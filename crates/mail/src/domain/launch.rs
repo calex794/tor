@@ -121,6 +121,15 @@ pub(crate) struct RegistrationProof {
     pub(crate) mailbox_revision: i64,
 }
 
+/// Exact terminal accounting reference, obtainable only from a successfully
+/// prepared registration attempt. No raw proof, address or send authority.
+pub struct RegistrationCompletion {
+    pub(crate) claim: MailClaim,
+    pub(crate) marker: String,
+    pub(crate) activation_digest: [u8; 32],
+    pub(crate) proof: RegistrationProof,
+}
+
 impl PreparedDispatch {
     pub(crate) fn new(
         grant: &DispatchGrant,
@@ -161,6 +170,21 @@ impl PreparedDispatch {
 
     pub fn marker(&self) -> &str {
         &self.marker
+    }
+
+    /// Take an accounting reference before the send-start witness consumes
+    /// preparation. Repeated references cannot change a terminal outcome.
+    pub fn registration_completion(&self) -> Option<RegistrationCompletion> {
+        let proof = self.registration.as_ref()?;
+        Some(RegistrationCompletion {
+            claim: self.grant.claim,
+            marker: self.marker.clone(),
+            activation_digest: *self.grant.digest()?,
+            proof: RegistrationProof {
+                digest: proof.digest,
+                mailbox_revision: proof.mailbox_revision,
+            },
+        })
     }
 
     pub(crate) fn fresh(&self) -> bool {

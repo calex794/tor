@@ -12,9 +12,17 @@ pub(super) async fn exercise_registration_dispatch(pool: &PgPool, fence: &Launch
     let feedback = PgPostboxFeedback::new(pool.clone());
     let signer = QuotaKeySigner::from_hex(&"4f".repeat(32)).unwrap();
 
-    // A successful admission, then a different attempt invalidated after
-    // preparation. The latter must not consume a process send permit.
-    for invalidate in [false, true] {
+    // Account invalidation comes last: a charged but unstarted attempt
+    // intentionally cannot advance the local activation counter.
+    for (index, (outcome, invalidate)) in [
+        (MailOutcome::Accepted, false),
+        (MailOutcome::Uncertain, false),
+        (MailOutcome::Failed, false),
+        (MailOutcome::Cancelled, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         clear(pool).await;
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -55,7 +63,7 @@ pub(super) async fn exercise_registration_dispatch(pool: &PgPool, fence: &Launch
             .unwrap();
         let snapshot = launch.snapshot().await.unwrap().unwrap();
         let grant = fence.authorize_dispatch(&snapshot, claim).unwrap();
-        let proof = if invalidate { [83; 32] } else { [82; 32] };
+        let proof = [82 + index as u8; 32];
 
         assert!(feedback
             .prepare_registration_dispatch(&grant, "ci-identity", &proof, 1, keys)
@@ -82,6 +90,7 @@ pub(super) async fn exercise_registration_dispatch(pool: &PgPool, fence: &Launch
             .unwrap()
             .unwrap();
         assert_eq!(prepared.claim(), claim);
+        let completion = prepared.registration_completion().unwrap();
         assert!(feedback
             .prepare_registration_dispatch(&grant, "ci-identity", &[84; 32], 1, keys)
             .await
@@ -99,9 +108,59 @@ pub(super) async fn exercise_registration_dispatch(pool: &PgPool, fence: &Launch
             let start = launch.dispatch_start(prepared).await.unwrap().unwrap();
             fence.consume_dispatch_start(start).unwrap();
         }
-        // No real SMTP. Remove fixture proof/account after the simulated
-        // terminal outcome; production finalization is still separate.
-        assert!(queue.finish(claim, MailOutcome::Cancelled).await.unwrap());
+        // No real SMTP. Exercise the exact terminal accounting transaction.
+        let receipt = format!("registration-receipt-{nonce}");
+        let provider_id = (outcome == MailOutcome::Accepted).then_some(receipt.as_str());
+        assert!(!feedback
+            .finish_registration(&completion, "wrong-identity", outcome, provider_id)
+            .await
+            .unwrap());
+        assert!(feedback
+            .finish_registration(&completion, "ci-identity", outcome, provider_id)
+            .await
+            .unwrap());
+        assert!(!feedback
+            .finish_registration(&completion, "ci-identity", MailOutcome::Cancelled, None)
+            .await
+            .unwrap());
+        let status: String = sqlx::query_scalar("SELECT status FROM mail_outbox WHERE id=$1")
+            .bind(claim.id)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+        assert_eq!(status, outcome.as_str());
+        let live: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM account_email_ownership
+             WHERE user_id=$1 AND challenge_sha256=$2 AND verified_at IS NULL)",
+        )
+        .bind(id)
+        .bind(proof.as_slice())
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            live,
+            matches!(outcome, MailOutcome::Accepted | MailOutcome::Uncertain)
+        );
+        let saved: Option<String> = sqlx::query_scalar(
+            "SELECT provider_message_id FROM mail_feedback_attempts
+             WHERE outbox_id=$1 AND generation=$2",
+        )
+        .bind(claim.id)
+        .bind(claim.generation)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(saved.as_deref(), provider_id);
+        let charged: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM mail_send_reservations WHERE outbox_id=$1 AND generation=$2",
+        )
+        .bind(claim.id)
+        .bind(claim.generation)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(charged, 1);
         sqlx::query("DELETE FROM users WHERE id=$1")
             .bind(id)
             .execute(pool)
