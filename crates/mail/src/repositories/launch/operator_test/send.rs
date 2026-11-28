@@ -29,7 +29,8 @@ impl PgMailLaunch {
         let observed = Instant::now();
         let marker = new_marker()?;
         let mut tx = self.pool.begin().await?;
-        let (current, context) = checked_context(&mut tx, grant, allowlisted_recipient, true).await?;
+        let (current, context) =
+            checked_context(&mut tx, grant, allowlisted_recipient, true).await?;
         if current.review_cost().submission(MailPurpose::ProjectNews) != QuotaDecision::Reserved {
             return Err(ProfileError::Conflict);
         }

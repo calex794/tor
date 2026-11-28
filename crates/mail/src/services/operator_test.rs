@@ -1,10 +1,8 @@
 //! Bounded one-shot diagnostic sender. Not wired to runtime or HTTP here.
 use crate::{
     domain::{
-        launch::OperatorTestGrant,
-        postbox_profile::ProfileMasterKey,
-        quota::identity::QuotaKeySigner,
-        MailOutcome,
+        launch::OperatorTestGrant, postbox_profile::ProfileMasterKey,
+        quota::identity::QuotaKeySigner, MailOutcome,
     },
     repositories::launch::PgMailLaunch,
     services::{
@@ -129,7 +127,12 @@ impl OperatorTestSender {
         };
         let Ok(start) = self
             .launch
-            .prepare_operator_test(grant, &reservation, &self.allowlisted_recipient, &self.signer)
+            .prepare_operator_test(
+                grant,
+                &reservation,
+                &self.allowlisted_recipient,
+                &self.signer,
+            )
             .await
         else {
             return Unavailable;

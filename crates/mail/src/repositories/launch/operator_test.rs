@@ -39,7 +39,8 @@ impl PgMailLaunch {
         allowlisted_recipient: &str,
     ) -> Result<OperatorTestContext, ProfileError> {
         let mut tx = self.pool.begin().await?;
-        let (current, context) = checked_context(&mut tx, grant, allowlisted_recipient, false).await?;
+        let (current, context) =
+            checked_context(&mut tx, grant, allowlisted_recipient, false).await?;
         tx.commit().await?;
         if !grant.matches(&current) {
             return Err(ProfileError::Conflict);
