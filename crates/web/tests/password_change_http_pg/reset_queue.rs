@@ -35,7 +35,7 @@ impl Drop for Environment {
     }
 }
 
-fn pg(url: &str, sql: &str) -> String {
+pub(super) fn pg(url: &str, sql: &str) -> String {
     assert!(url.starts_with("postgresql://tor_app:"));
     assert_eq!(
         url.rsplit_once('@').map(|(_, target)| target),
