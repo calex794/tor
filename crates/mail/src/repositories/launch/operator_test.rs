@@ -30,6 +30,21 @@ impl OperatorTestContext {
 }
 
 impl PgMailLaunch {
+    /// Pre-review/confirm check for the test mode. The expected address is
+    /// fixed server configuration, never a request parameter. Recheck it
+    /// again at reservation and send start under the same account locks.
+    pub async fn admin_test_actor(
+        &self,
+        digest: &[u8; 32],
+        allowlisted_recipient: &str,
+    ) -> Result<i64, ProfileError> {
+        let mut tx = self.pool.begin().await?;
+        let actor = operator(&mut tx, digest).await?;
+        exact_recipient(&mut tx, actor, allowlisted_recipient).await?;
+        tx.commit().await?;
+        Ok(actor)
+    }
+
     /// The caller must pass a server-configured, independently verified
     /// destination, never browser input. This check is not mailbox ownership
     /// proof. Repeat with the eventual exact shared-ledger send-start gate.
@@ -84,6 +99,19 @@ async fn checked_context(
     if !exact {
         return Err(ProfileError::Conflict);
     }
+    let recipient = exact_recipient(tx, actor, allowlisted_recipient).await?;
+    let profile = load_profile(tx).await?;
+    if !profile.valid() || &profile.intent_digest() != current.profile_digest() {
+        return Err(ProfileError::Conflict);
+    }
+    Ok((current, OperatorTestContext { recipient, profile }))
+}
+
+async fn exact_recipient(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    allowlisted_recipient: &str,
+) -> Result<String, ProfileError> {
     let recipient: String = sqlx::query_scalar(
         "SELECT email_normalized FROM users WHERE id=$1 AND account_state='active'",
     )
@@ -97,9 +125,5 @@ async fn checked_context(
     {
         return Err(ProfileError::Forbidden);
     }
-    let profile = load_profile(tx).await?;
-    if !profile.valid() || &profile.intent_digest() != current.profile_digest() {
-        return Err(ProfileError::Conflict);
-    }
-    Ok((current, OperatorTestContext { recipient, profile }))
+    Ok(recipient)
 }

@@ -462,13 +462,20 @@ async fn mail_03_profile_http_save_never_sends_or_reveals_credentials() {
     .unwrap();
     let review = "/odmen/system-mail/activation/review";
     let confirm = "/odmen/system-mail/activation/confirm";
-    let review_form = format!("csrf_token={csrf}&revision={policy_revision}");
+    let review_form = format!("csrf_token={csrf}&revision={policy_revision}&mode=dispatch");
     let confirm_form = format!(
-        "csrf_token={csrf}&challenge={}&evidence_sha256={}&reviewed=yes&current_password={password}",
+        "csrf_token={csrf}&challenge={}&evidence_sha256={}&reviewed=yes&current_password={password}&mode=dispatch",
         "ab".repeat(32),
         "cd".repeat(32),
     );
-    for (route, form) in [(review, review_form), (confirm, confirm_form)] {
+    let test_review = review_form.replace("mode=dispatch", "mode=operator_test");
+    let test_confirm = confirm_form.replace("mode=dispatch", "mode=operator_test");
+    for (route, form) in [
+        (review, review_form),
+        (confirm, confirm_form),
+        (review, test_review),
+        (confirm, test_confirm),
+    ] {
         assert_eq!(
             http(&app, "POST", route, None, &csrf, ORIGIN, form.clone())
                 .await

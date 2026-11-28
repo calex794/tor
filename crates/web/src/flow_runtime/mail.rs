@@ -4,14 +4,16 @@ use crate::auth::reset_queue::{build_password_reset_dispatch, configured_signer}
 use std::{future::Future, sync::Arc, time::Duration};
 use tokio::{sync::watch, task::JoinHandle};
 use tor_accounts::{
-    domain::email::disposable::DisposableMode,
+    domain::email::{delivery_address, disposable::DisposableMode},
     repositories::PgAccounts,
     services::{recipient_dns::MailDnsResolver, recipient_preflight::RecipientPreflight},
 };
 use tor_mail::{
-    domain::postbox_profile::ProfileMasterKey,
+    domain::{launch::LaunchSnapshot, postbox_profile::ProfileMasterKey},
+    repositories::launch::PgMailLaunch,
     services::{
         launch::{LaunchError, LaunchFence},
+        operator_test::{OperatorTestResult, OperatorTestSender},
         postbox::ResetOrigin,
     },
 };
@@ -24,11 +26,39 @@ const DRAIN_LIMIT: Duration = Duration::from_secs(95);
 #[derive(Clone)]
 pub(crate) struct MailControl {
     fence: Arc<LaunchFence>,
+    test: Option<Arc<TestRuntime>>,
+}
+
+struct TestRuntime {
+    recipient: String,
+    sender: OperatorTestSender,
 }
 
 impl MailControl {
     pub(crate) fn fence(&self) -> &LaunchFence {
         &self.fence
+    }
+
+    pub(crate) fn test_recipient(&self) -> Option<&str> {
+        self.test.as_ref().map(|test| test.recipient.as_str())
+    }
+
+    /// The HTTP request owns this bounded operation; no detached sender or
+    /// replay queue. HTTP graceful drain covers it, and shutdown retires
+    /// the same fence before another SMTP submission can begin.
+    pub(crate) async fn run_operator_test(
+        &self,
+        snapshot: &LaunchSnapshot,
+        actor: i64,
+        session: &[u8; 32],
+    ) -> OperatorTestResult {
+        let Some(test) = &self.test else {
+            return OperatorTestResult::NotSent;
+        };
+        let Ok(grant) = self.fence.authorize_operator_test(snapshot, actor, session) else {
+            return OperatorTestResult::NotSent;
+        };
+        test.sender.run(grant).await
     }
 
     pub(crate) fn stop(&self) -> Result<(), LaunchError> {
@@ -80,6 +110,21 @@ impl ManagedMail {
             DisposableMode::Observe,
         ));
         let fence = Arc::new(LaunchFence::new());
+        let test = match std::env::var("TOR_MAIL_OPERATOR_TEST_RECIPIENT") {
+            Ok(value) => {
+                let recipient = validate_test_recipient(value)?;
+                let sender = OperatorTestSender::new(
+                    PgMailLaunch::new(accounts.pool().clone()),
+                    fence.clone(),
+                    master.clone(),
+                    signer.clone(),
+                    recipient.clone(),
+                );
+                Some(Arc::new(TestRuntime { recipient, sender }))
+            }
+            Err(std::env::VarError::NotPresent) => None,
+            _ => return Err("invalid TOR_MAIL_OPERATOR_TEST_RECIPIENT"),
+        };
         let worker = build_password_reset_dispatch(
             accounts.clone(),
             signer,
@@ -90,12 +135,12 @@ impl ManagedMail {
         );
         // No DB observation, queue claim, DNS lookup or connection until
         // the same fresh process fence has been explicitly armed.
-        Ok(Some(Self::spawn(fence, move |shutdown| async move {
+        Ok(Some(Self::spawn(fence, test, move |shutdown| async move {
             worker.run(shutdown).await;
         })))
     }
 
-    fn spawn<F, Fut>(fence: Arc<LaunchFence>, run: F) -> Self
+    fn spawn<F, Fut>(fence: Arc<LaunchFence>, test: Option<Arc<TestRuntime>>, run: F) -> Self
     where
         F: FnOnce(watch::Receiver<bool>) -> Fut,
         Fut: Future<Output = ()> + Send + 'static,
@@ -103,7 +148,7 @@ impl ManagedMail {
         let (signal, receiver) = watch::channel(false);
         Self {
             stop: StopHandle {
-                control: MailControl { fence },
+                control: MailControl { fence, test },
                 signal,
             },
             task: Some(tokio::spawn(run(receiver))),
@@ -141,6 +186,18 @@ impl Drop for ManagedMail {
             task.abort();
         }
     }
+}
+
+/// A configured address must be the exact canonical account spelling and
+/// a valid ASCII transport mailbox. This does not verify mailbox ownership.
+fn validate_test_recipient(value: String) -> Result<String, &'static str> {
+    if !value.is_ascii()
+        || value.to_ascii_lowercase() != value
+        || delivery_address(&value).ok().as_deref() != Some(value.as_str())
+    {
+        return Err("invalid TOR_MAIL_OPERATOR_TEST_RECIPIENT");
+    }
+    Ok(value)
 }
 
 pub(crate) fn profile_master_key() -> Result<ProfileMasterKey, &'static str> {

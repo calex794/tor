@@ -174,7 +174,13 @@ async fn page(
         && !current.snapshot.limits.enabled
         && saved.identity.is_some()
     {
-        body.push_str(&activation::entry(&csrf, current.revision));
+        body.push_str(&activation::entry(
+            &csrf,
+            current.revision,
+            control
+                .as_ref()
+                .is_some_and(|value| value.0.test_recipient().is_some()),
+        ));
     }
     let mut response = private_response(
         pages::layout("Системная почта", "Локальная оценка бюджета Postbox", &body),

@@ -16,9 +16,12 @@ use tor_accounts::{
     services::security::{session_token_digest, verify_password_for_step_up},
 };
 use tor_mail::{
-    domain::{launch::LaunchSnapshot, postbox_profile::SealedProfile},
+    domain::{launch::LaunchSnapshot, postbox_profile::SealedProfile, MailOutcome},
     repositories::launch::PgMailLaunch,
-    services::launch::{LaunchError, LaunchScope},
+    services::{
+        launch::{LaunchError, LaunchScope},
+        operator_test::OperatorTestResult,
+    },
 };
 use zeroize::Zeroizing;
 
@@ -27,6 +30,7 @@ use zeroize::Zeroizing;
 pub(super) struct ReviewForm {
     csrf_token: String,
     revision: i64,
+    mode: ActivationMode,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +41,30 @@ pub(super) struct ConfirmForm {
     evidence_sha256: String,
     reviewed: String,
     current_password: String,
+    mode: ActivationMode,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ActivationMode {
+    Dispatch,
+    OperatorTest,
+}
+
+async fn scope_for(
+    launch: &PgMailLaunch,
+    control: &MailControl,
+    digest: &[u8; 32],
+    mode: ActivationMode,
+) -> Result<LaunchScope, StatusCode> {
+    match mode {
+        ActivationMode::Dispatch => Ok(LaunchScope::Dispatch),
+        ActivationMode::OperatorTest => {
+            let recipient = control.test_recipient().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+            let actor = launch.admin_test_actor(digest, recipient).await.map_err(profile::status)?;
+            Ok(LaunchScope::OperatorTest(actor))
+        }
+    }
 }
 
 fn decode32(value: &str) -> Option<[u8; 32]> {
@@ -55,14 +83,19 @@ fn launch_status(error: LaunchError) -> StatusCode {
     }
 }
 
-pub(super) fn entry(csrf: &str, revision: i64) -> String {
+pub(super) fn entry(csrf: &str, revision: i64, test_available: bool) -> String {
     let csrf = pages::escape_html(csrf);
+    let test = if test_available {
+        "<button type=\"submit\" name=\"mode\" value=\"operator_test\">Подготовить тестовое письмо</button>"
+    } else {
+        ""
+    };
     format!(
         "<section class=\"section\"><div class=\"container\"><h2>Активация отправки</h2>\
          <form method=\"post\" action=\"/odmen/system-mail/activation/review\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
          <input type=\"hidden\" name=\"revision\" value=\"{revision}\">\
-         <button type=\"submit\">Подготовить активацию</button></form></div></section>"
+         <button type=\"submit\" name=\"mode\" value=\"dispatch\">Подготовить рабочую отправку</button>{test}</form></div></section>"
     )
 }
 
@@ -71,7 +104,24 @@ fn review_body(
     candidate: &SealedProfile,
     challenge: &[u8; 32],
     csrf: &str,
+    scope: LaunchScope,
+    test_recipient: Option<&str>,
 ) -> Option<String> {
+    let (mode, explanation, button) = match scope {
+        LaunchScope::Dispatch => (
+            "dispatch",
+            "После подтверждения обработчик сможет отправлять письма восстановления пароля.".to_owned(),
+            "Проверить SMTP и включить отправку",
+        ),
+        LaunchScope::OperatorTest(_) => (
+            "operator_test",
+            format!(
+                "Будет разрешена одна тестовая отправка на {}. Обычная очередь не включится. После теста остановите допуск и выполните сверку расходов.",
+                pages::escape_html(test_recipient?),
+            ),
+            "Проверить SMTP и отправить тестовое письмо",
+        ),
+    };
     let cost = snapshot.review_cost();
     let usage = cost.usage?;
     let limits = cost.limits;
@@ -89,14 +139,15 @@ fn review_body(
          Базовые расходы: {}. Тариф за 1000: {}. Оценка: {}. Бюджет: {}.</p>\
          <p>Пороги: {}, {}, {}. SHA-256 сверки: <code>{evidence}</code>.</p>\
          <p>Независимо проверьте документ сверки и профиль. Подтверждение действует пять минут.\
-         После подтверждения обработчик сможет отправлять письма восстановления пароля.</p>\
+         {explanation}</p>\
          <form method=\"post\" action=\"/odmen/system-mail/activation/confirm\" autocomplete=\"off\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
          <input type=\"hidden\" name=\"challenge\" value=\"{challenge}\">\
+         <input type=\"hidden\" name=\"mode\" value=\"{mode}\">\
          <label>SHA-256 проверенного документа <input name=\"evidence_sha256\" minlength=\"64\" maxlength=\"64\" required></label>\
          <label><input type=\"checkbox\" name=\"reviewed\" value=\"yes\" required> Я проверил профиль, расходы и разрешаю отправку</label>\
          <label>Текущий пароль <input type=\"password\" name=\"current_password\" maxlength=\"512\" autocomplete=\"current-password\" required></label>\
-         <button type=\"submit\">Проверить SMTP и включить отправку</button></form>\
+         <button type=\"submit\">{button}</button></form>\
          <p><a href=\"/odmen/system-mail\">Отмена</a></p></div></section>",
         snapshot.policy_revision(),
         usage.reserved_attempts,
@@ -135,14 +186,25 @@ pub(super) async fn review(
     if snapshot.policy_revision() != form.revision {
         return deny(StatusCode::CONFLICT);
     }
+    let scope = match scope_for(&launch, &control, &digest, form.mode).await {
+        Ok(value) => value,
+        Err(error) => return deny(error),
+    };
     let challenge = match control
         .fence()
-        .begin_review(&snapshot, LaunchScope::Dispatch, digest)
+        .begin_review(&snapshot, scope, digest)
     {
         Ok(value) => value,
         Err(error) => return deny(launch_status(error)),
     };
-    let Some(body) = review_body(&snapshot, &candidate, &challenge, &form.csrf_token) else {
+    let Some(body) = review_body(
+        &snapshot,
+        &candidate,
+        &challenge,
+        &form.csrf_token,
+        scope,
+        control.test_recipient(),
+    ) else {
         return deny(StatusCode::CONFLICT);
     };
     private_response(
@@ -181,11 +243,15 @@ pub(super) async fn confirm(
         Ok(value) => value,
         Err(error) => return deny(profile::status(error)),
     };
+    let scope = match scope_for(&launch, &control, &digest, form.mode).await {
+        Ok(value) => value,
+        Err(error) => return deny(error),
+    };
     if let Err(error) = control.fence().precheck_review(
         &challenge,
         &digest,
         &snapshot,
-        LaunchScope::Dispatch,
+        scope,
         &evidence,
     ) {
         return deny(launch_status(error));
@@ -242,6 +308,11 @@ pub(super) async fn confirm(
     if fresh != snapshot || fresh_candidate.intent_digest() != candidate.intent_digest() {
         return deny(StatusCode::CONFLICT);
     }
+    match scope_for(&launch, &control, &digest, form.mode).await {
+        Ok(value) if value == scope => {}
+        Ok(_) => return deny(StatusCode::CONFLICT),
+        Err(error) => return deny(error),
+    }
     let intent = match control.fence().confirm_review(
         &challenge,
         &digest,
@@ -282,7 +353,29 @@ pub(super) async fn confirm(
         return deny(launch_status(error));
     }
     let _ = state.accounts.clear_auth_attempt(&attempt_key).await;
-    private_response(Redirect::to("/odmen/system-mail"), &[])
+    match scope {
+        LaunchScope::Dispatch => private_response(Redirect::to("/odmen/system-mail"), &[]),
+        LaunchScope::OperatorTest(actor) => {
+            let result = control.run_operator_test(&active, actor, &digest).await;
+            test_result(result)
+        }
+    }
+}
+
+fn test_result(result: OperatorTestResult) -> Response {
+    let message = match result {
+        OperatorTestResult::Terminal(MailOutcome::Accepted) => "SMTP принял письмо. Это не доказательство доставки во входящие.",
+        OperatorTestResult::Terminal(MailOutcome::Failed) => "SMTP отклонил письмо. Повторной отправки не будет.",
+        OperatorTestResult::Terminal(MailOutcome::Uncertain) => "Результат SMTP неопределён. Повторной отправки не будет.",
+        OperatorTestResult::Terminal(MailOutcome::Cancelled) | OperatorTestResult::NotSent => "Отправка не началась или была отменена. Резерв расходов мог сохраниться.",
+        OperatorTestResult::Unavailable => "Результат не подтверждён. Письмо могло быть принято, расходы могли быть учтены. Не повторяйте автоматически.",
+    };
+    let body = format!(
+        "<section class=\"section\"><div class=\"container\"><h1>Тестовое письмо</h1><p>{message}</p>\
+         <p>Обычная очередь не включалась. Проверьте результат у провайдера, остановите бюджетный допуск и выполните сверку перед новой активацией.</p>\
+         <p><a href=\"/odmen/system-mail\">Вернуться к системной почте</a></p></div></section>"
+    );
+    private_response(pages::layout("Тестовое письмо", "Результат попытки", &body), &[])
 }
 
 #[cfg(test)]
@@ -295,9 +388,14 @@ mod tests {
         assert!(decode32(&"00".repeat(32)).is_none());
         assert!(decode32(&"ab".repeat(33)).is_none());
         assert!(decode32(&"gg".repeat(32)).is_none());
-        let html = entry("<fixture>", 17);
+        let html = entry("<fixture>", 17, false);
         assert!(html.contains("&lt;fixture&gt;"));
         assert!(html.contains("/activation/review"));
         assert!(!html.contains("/activation/confirm"));
+        assert!(!html.contains("value=\"operator_test\""));
+        assert!(html.contains("value=\"dispatch\""));
+        let test = entry("<fixture>", 17, true);
+        assert!(test.contains("value=\"operator_test\""));
+        assert!(!test.contains("name=\"recipient\""));
     }
 }

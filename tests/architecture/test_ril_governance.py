@@ -98,6 +98,8 @@ class RilGovernanceTests(unittest.TestCase):
         for before, after in (
             ("!valid_csrf(&state, &headers, &form.csrf_token)", "false"),
             (".precheck_review(", ".skip_precheck("),
+            ("scope_for(&launch, &control, &digest, form.mode)", "unchecked_scope(&launch, &control, &digest, form.mode)"),
+            ("control.run_operator_test(&active, actor, &digest)", "unchecked_send(&active, actor, &digest)"),
             ("verify_password_for_step_up(&password, &hash)", "unchecked_password(&password, &hash)"),
             ("profile::probe_candidate(&master, &candidate)", "profile::skip_probe(&master, &candidate)"),
             (".issue_administrator_mail_activation_step_up(", ".unchecked_step_up("),
@@ -109,6 +111,23 @@ class RilGovernanceTests(unittest.TestCase):
                     self.assert_detected("POST /odmen/system-mail/activation/confirm")
                 finally:
                     target.write_text(original, encoding="utf-8")
+
+    def test_operator_mail_test_requires_exact_configured_recipient(self):
+        self.mutate(
+            "crates/mail/src/repositories/launch/operator_test.rs",
+            "|| recipient != allowlisted_recipient",
+            "|| false",
+        )
+        self.assert_detected("POST /odmen/system-mail/activation/review")
+        self.assert_detected("POST /odmen/system-mail/activation/confirm")
+
+    def test_operator_mail_test_cannot_skip_process_authorization(self):
+        self.mutate(
+            "crates/web/src/flow_runtime/mail.rs",
+            ".authorize_operator_test(snapshot, actor, session)",
+            ".unchecked_test(snapshot, actor, session)",
+        )
+        self.assert_detected("POST /odmen/system-mail/activation/confirm")
 
     def test_shared_postbox_probe_cannot_skip_authentication(self):
         self.mutate(

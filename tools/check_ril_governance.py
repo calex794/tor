@@ -643,6 +643,34 @@ def _system_mail_policy(entry: dict[str, str], body: str,
             launch = functions.get("__mail_launch_repository", "")
             runtime = re.sub(r"\s+", "", functions.get("__mail_profile_runtime", ""))
             compact = re.sub(r"\s+", "", body)
+            scope = re.sub(r"\s+", "", functions.get("scope_for", ""))
+            test_repo = re.sub(r"\s+", "", functions.get("__mail_test_repository", ""))
+            sender = re.sub(r"\s+", "", functions.get("__mail_test_sender", ""))
+            guarded = guarded and all(marker in scope for marker in (
+                "matchmode{ActivationMode::Dispatch=>Ok(LaunchScope::Dispatch),",
+                "ActivationMode::OperatorTest=>{",
+                "control.test_recipient().ok_or(StatusCode::SERVICE_UNAVAILABLE)?",
+                "launch.admin_test_actor(digest,recipient).await.map_err(profile::status)?",
+                "Ok(LaunchScope::OperatorTest(actor))",
+            )) and all(marker in test_repo for marker in (
+                "letactor=operator(&muttx,digest).await?;",
+                "exact_recipient(&muttx,actor,allowlisted_recipient).await?;",
+                "SELECTemail_normalizedFROMusersWHEREid=$1ANDaccount_state='active'",
+                "||recipient!=allowlisted_recipient",
+                "returnErr(ProfileError::Forbidden)",
+            )) and all(marker in runtime for marker in (
+                'std::env::var("TOR_MAIL_OPERATOR_TEST_RECIPIENT")',
+                "letrecipient=validate_test_recipient(value)?;",
+                "delivery_address(&value).ok().as_deref()!=Some(value.as_str())",
+                "self.test.as_ref().map(|test|test.recipient.as_str())",
+                "self.fence.authorize_operator_test(snapshot,actor,session)",
+                "test.sender.run(grant).await",
+            )) and all(marker in sender for marker in (
+                "self.fence.precheck_operator_test(grant,&before)",
+                ".reserve_operator_test(grant,&self.allowlisted_recipient,&self.signer)",
+                "self.fence.consume_operator_test_start(start)",
+                "connection.submit(message).await",
+            ))
             guarded = guarded and all(marker in body for marker in (
                 "|| !profile::secure_origin(&state)",
                 "let Some(Extension(control)) = control else",
@@ -671,23 +699,30 @@ def _system_mail_policy(entry: dict[str, str], body: str,
             if entry["handler"] == "activation::review":
                 guarded = guarded and (
                     "snapshot.policy_revision()!=form.revision" in compact
-                    and "control.fence().begin_review(&snapshot,LaunchScope::Dispatch,digest)" in compact
-                    and compact.index(".admin_review_candidate(") < compact.index(".begin_review(")
+                    and "letscope=matchscope_for(&launch,&control,&digest,form.mode).await" in compact
+                    and "control.fence().begin_review(&snapshot,scope,digest)" in compact
+                    and compact.index(".admin_review_candidate(") < compact.index("scope_for(") < compact.index(".begin_review(")
                     and ".admin_activate(" not in compact
                     and ".complete_activation(" not in compact
+                    and ".run_operator_test(" not in compact
                 )
             else:
                 sequence = (
                     ".admin_review_candidate(&digest).await",
-                    ".precheck_review(",
+                    "scope_for(&launch,&control,&digest,form.mode).await",
+                    ".precheck_review(&challenge,&digest,&snapshot,scope,&evidence,)",
                     "verify_password_for_step_up(&password,&hash)",
                     "profile::probe_candidate(&master,&candidate).await",
                     ".admin_review_candidate(&digest).await",
+                    "matchscope_for(&launch,&control,&digest,form.mode).await",
                     ".confirm_review(",
                     ".issue_administrator_mail_activation_step_up(",
                     ".admin_activate(&digest,&proof,&intent).await",
                     ".snapshot().await",
                     ".complete_activation(intent,&active)",
+                    "matchscope{LaunchScope::Dispatch=>",
+                    "LaunchScope::OperatorTest(actor)=>{",
+                    "control.run_operator_test(&active,actor,&digest).await",
                 )
                 cursor = 0
                 for marker in sequence:
@@ -698,6 +733,8 @@ def _system_mail_policy(entry: dict[str, str], body: str,
                     cursor = index + len(marker)
                 guarded = guarded and all(marker in compact for marker in (
                     'form.reviewed!="yes"', 'LaunchScope::Dispatch',
+                    "Ok(value)ifvalue==scope=>{}",
+                    "Ok(_)=>returndeny(StatusCode::CONFLICT)",
                     "permit_auth_attempt(&attempt_key,6,600)",
                     "permit_auth_attempt(&probe_key,3,60)",
                     'session_token_digest(&format!("mail:postbox-probe:{actor}"))',
@@ -2704,6 +2741,8 @@ def check(root: Path = ROOT) -> list[str]:
                 ("__mail_profile_http", "crates/web/src/auth/admin_mail_cost/profile.rs"),
                 ("__mail_profile_runtime", "crates/web/src/flow_runtime/mail.rs"),
                 ("__mail_activation_repository", "crates/mail/src/repositories/launch/activation.rs"),
+                ("__mail_test_repository", "crates/mail/src/repositories/launch/operator_test.rs"),
+                ("__mail_test_sender", "crates/mail/src/services/operator_test.rs"),
                 ("__mail_launch_repository", "crates/mail/src/repositories/launch.rs"),
                 ("__mail_relay_crypto", "crates/mail/src/domain/postbox/relay.rs"),
             ):
