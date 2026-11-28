@@ -99,6 +99,7 @@ mod notifications;
 mod package_covers;
 mod paid_completion;
 mod password_change;
+mod email_confirmation;
 mod password_reset;
 mod personal_books;
 mod postbox_feedback;

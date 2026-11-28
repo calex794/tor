@@ -3242,6 +3242,27 @@
       "source": "crates/web/src/auth/postbox_feedback.rs",
       "handler": "receive",
       "policy": "postbox_relay"
+    },
+    {
+      "method": "GET",
+      "template": "/confirm-email",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "email_confirmation::page",
+      "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/confirm-email",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "email_confirmation::confirm",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/account-email-confirm.js",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "email_confirmation::script",
+      "policy": "public"
     }
   ]
 }
