@@ -103,8 +103,9 @@ async fn mail_05_registration_handoff_is_exact_bounded_and_invalidated() {
 
     let proof = session_token_digest(&generate_session_token());
     seed_ownership(&db, request.recipient, &proof).await;
+    let session = live_session_digest(&db, request.recipient).await;
     assert!(accounts
-        .consume_email_ownership_proof(request.recipient, &proof)
+        .consume_email_ownership_proof(request.recipient, &session, &proof)
         .await
         .unwrap());
     assert!(accounts

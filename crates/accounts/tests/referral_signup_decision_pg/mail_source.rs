@@ -156,6 +156,18 @@ async fn seed_ownership(pool: &sqlx::PgPool, user: UserId, digest: &[u8; 32]) {
     .unwrap();
 }
 
+async fn live_session_digest(pool: &sqlx::PgPool, user: UserId) -> [u8; 32] {
+    let digest: Vec<u8> = sqlx::query_scalar(
+        "SELECT token_hash FROM sessions WHERE user_id=$1
+         AND revoked_at IS NULL AND expires_at>clock_timestamp() LIMIT 1",
+    )
+    .bind(user.get())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    digest.try_into().unwrap()
+}
+
 #[tokio::test]
 #[ignore = "requires migrated disposable PostgreSQL 18 tor_ci"]
 async fn mail_05_email_ownership_is_one_use_and_bound_to_live_mailbox() {
@@ -168,6 +180,8 @@ async fn mail_05_email_ownership_is_one_use_and_bound_to_live_mailbox() {
         .unwrap();
     let user = UserId::new(id).unwrap();
     let other = UserId::new(other_id).unwrap();
+    let session = live_session_digest(&db, user).await;
+    let other_session = live_session_digest(&db, other).await;
     let candidate = accounts.mailbox_candidate(user).await.unwrap().unwrap();
     assert_eq!(candidate.transport_address(), email);
     assert!(accounts
@@ -180,11 +194,34 @@ async fn mail_05_email_ownership_is_one_use_and_bound_to_live_mailbox() {
     let second = session_token_digest(&generate_session_token());
     seed_ownership(&db, user, &first).await;
     assert!(!accounts
-        .consume_email_ownership_proof(other, &first)
+        .consume_email_ownership_proof(user, &other_session, &first)
         .await
         .unwrap());
     assert!(!accounts
-        .consume_email_ownership_proof(user, &second)
+        .consume_email_ownership_proof(user, &[0; 32], &first)
+        .await
+        .unwrap());
+    sqlx::query("UPDATE sessions SET revoked_at=clock_timestamp() WHERE token_hash=$1")
+        .bind(session.as_slice())
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(!accounts
+        .consume_email_ownership_proof(user, &session, &first)
+        .await
+        .unwrap());
+    // Restore only the disposable fixture, not a production revoked session.
+    sqlx::query("UPDATE sessions SET revoked_at=NULL WHERE token_hash=$1")
+        .bind(session.as_slice())
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(!accounts
+        .consume_email_ownership_proof(other, &other_session, &first)
+        .await
+        .unwrap());
+    assert!(!accounts
+        .consume_email_ownership_proof(user, &session, &second)
         .await
         .unwrap());
     sqlx::query(
@@ -198,7 +235,7 @@ async fn mail_05_email_ownership_is_one_use_and_bound_to_live_mailbox() {
     .await
     .unwrap();
     assert!(!accounts
-        .consume_email_ownership_proof(user, &first)
+        .consume_email_ownership_proof(user, &session, &first)
         .await
         .unwrap());
     sqlx::query("DELETE FROM account_email_ownership WHERE user_id=$1")
@@ -208,12 +245,12 @@ async fn mail_05_email_ownership_is_one_use_and_bound_to_live_mailbox() {
         .unwrap();
     seed_ownership(&db, user, &second).await;
     let (a, b) = tokio::join!(
-        accounts.consume_email_ownership_proof(user, &second),
-        accounts.consume_email_ownership_proof(user, &second)
+        accounts.consume_email_ownership_proof(user, &session, &second),
+        accounts.consume_email_ownership_proof(user, &session, &second)
     );
     assert_ne!(a.unwrap(), b.unwrap());
     assert!(!accounts
-        .consume_email_ownership_proof(user, &second)
+        .consume_email_ownership_proof(user, &session, &second)
         .await
         .unwrap());
     assert_eq!(
@@ -261,7 +298,7 @@ async fn mail_05_email_ownership_is_one_use_and_bound_to_live_mailbox() {
         .await
         .unwrap();
     assert!(!accounts
-        .consume_email_ownership_proof(user, &third)
+        .consume_email_ownership_proof(user, &session, &third)
         .await
         .unwrap());
     for id in [id, other_id] {

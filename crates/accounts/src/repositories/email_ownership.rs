@@ -57,12 +57,13 @@ impl PgAccounts {
         }))
     }
 
-    /// Only a live authenticated actor may consume its own proof. The
-    /// caller resolves that actor from the session, not a posted user ID.
-    /// Confirmation is single-use and has no authentication side effect.
+    /// Only a live authenticated session may consume its own proof.
+    /// Lock account, then session, then proof; a revoked session cannot
+    /// win a race against logout or credential rotation. No login side effect.
     pub async fn consume_email_ownership_proof(
         &self,
         actor: UserId,
+        session_sha256: &[u8; 32],
         challenge_sha256: &[u8; 32],
     ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool().begin().await?;
@@ -76,17 +77,31 @@ impl PgAccounts {
         let Some((current, revision)) = current else {
             return Ok(false);
         };
+        let live: Option<i64> = sqlx::query_scalar(
+            "SELECT user_id FROM sessions WHERE user_id=$1 AND token_hash=$2
+             AND revoked_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE",
+        )
+        .bind(actor.get())
+        .bind(session_sha256.as_slice())
+        .fetch_optional(&mut *tx)
+        .await?;
+        if live.is_none() {
+            return Ok(false);
+        }
         let consumed: Option<i64> = sqlx::query_scalar(
             "UPDATE account_email_ownership
              SET verified_at=statement_timestamp(),challenge_sha256=NULL,expires_at=NULL
              WHERE user_id=$1 AND address_sha256=$2 AND challenge_sha256=$3
-               AND mailbox_revision=$4 AND verified_at IS NULL AND expires_at>statement_timestamp()
+               AND mailbox_revision=$4 AND verified_at IS NULL AND expires_at>clock_timestamp()
+               AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=$1 AND s.token_hash=$5
+                   AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp())
              RETURNING user_id",
         )
         .bind(actor.get())
         .bind(session_token_digest(&current).as_slice())
         .bind(challenge_sha256.as_slice())
         .bind(revision)
+        .bind(session_sha256.as_slice())
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;
