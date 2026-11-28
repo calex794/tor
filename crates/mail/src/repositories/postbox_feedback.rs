@@ -66,8 +66,13 @@ impl PgPostboxFeedback {
         identity_id: &str,
         token_hash: &[u8; 32],
     ) -> Result<Option<String>, sqlx::Error> {
-        self.prepare_inner(claim, identity_id, ProofPreparation::Reset(token_hash), None)
-            .await
+        self.prepare_inner(
+            claim,
+            identity_id,
+            ProofPreparation::Reset(token_hash),
+            None,
+        )
+        .await
     }
 
     /// For non-reset dispatch, require the exact charged recipient key.
@@ -147,7 +152,9 @@ impl PgPostboxFeedback {
         let correct_purpose = match (&proof, claim.intent.purpose) {
             (ProofPreparation::Reset(_), MailPurpose::PasswordReset) => true,
             (
-                ProofPreparation::Registration { mailbox_revision, .. },
+                ProofPreparation::Registration {
+                    mailbox_revision, ..
+                },
                 MailPurpose::RegistrationConfirmation,
             ) => grant.is_some() && *mailbox_revision > 0,
             (ProofPreparation::None, MailPurpose::SupportReply | MailPurpose::ProjectNews) => true,
