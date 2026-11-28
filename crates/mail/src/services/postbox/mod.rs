@@ -5,6 +5,7 @@ use crate::domain::{
     MailOutcome,
 };
 mod password_reset;
+mod registration;
 use lettre::{
     message::{
         header::{ContentTransferEncoding, ContentType},
@@ -51,6 +52,7 @@ pub enum PrepareFailure {
     InvalidSubject,
     InvalidBody,
     InvalidResetProof,
+    InvalidRegistrationProof,
     InvalidMarker,
     EncodingFailed,
 }
