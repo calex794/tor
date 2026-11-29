@@ -70,9 +70,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "s3-covers")]
     let cover_store: Option<Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>> =
         match env::var("TOR_COVER_S3_BUCKET") {
-            Ok(bucket) => {
-                Some(s3_auxiliary_bootstrap::covers(bucket, cdn_config.as_ref()).await?)
-            }
+            Ok(bucket) => Some(s3_auxiliary_bootstrap::covers(bucket, cdn_config.as_ref()).await?),
             Err(env::VarError::NotPresent) => None,
             Err(error) => return Err(error.into()),
         };

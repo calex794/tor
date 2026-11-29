@@ -2,10 +2,10 @@
 //! The caller retains independent feature, environment and worker gates.
 use std::{error::Error, sync::Arc};
 
-#[cfg(feature = "s3-covers")]
-use tor_ingest::services::cover_jobs::CoverObjectStore;
 #[cfg(feature = "s3-chapter-import")]
 use tor_imports::services::ChapterImportObjectStore;
+#[cfg(feature = "s3-covers")]
+use tor_ingest::services::cover_jobs::CoverObjectStore;
 
 /// Load each capability independently, preserving the existing SDK chain.
 /// Do not cache across capabilities, merge buckets, or read admin profiles.
