@@ -69,7 +69,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 50, 50, "postgres_reading", "text_issues_pg",
              ("reading_library", "referrals_recommendations_social")),
-            ("commerce", 61, 56, "slices_pg d_02_", "ril_behavior_consent_pg",
+            ("commerce", 62, 57, "slices_pg d_02_", "ril_behavior_consent_pg",
              ("commerce_support", "http_security")),
         )
         for shard, count, timed, first, last, phases in cases:
@@ -100,6 +100,8 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                             for row in rows), 1
                     )
                 if shard == "commerce":
+                    handoff = "test -p tor-web --lib mail_06_support_handoff_pg -- --ignored --test-threads=1"
+                    self.assertEqual(sum(row[0] == handoff for row in rows), 1)
                     self.assertEqual(
                         sum(row[0] == "test -p tor-web --test auth_spray_http_pg -- --ignored --test-threads=1"
                             for row in rows), 1
@@ -115,16 +117,18 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                              ("reading", "postgres_reading"),
                              ("commerce", "slices_pg d_02_"),
                              ("commerce", "d_06_swap_http_disabled_by_default"),
-                             ("commerce", "auth_spray_http_pg")):
+                             ("commerce", "auth_spray_http_pg"),
+                             ("commerce", "mail_06_support_handoff_pg")):
             with self.subTest(shard=shard, match=match):
                 result, rows = self.invoke(shard, match)
                 self.assertEqual(result.returncode, 17)
                 self.assertIn(match, rows[-1][0])
                 self.assertNotIn("CI_PG_PHASE_SECONDS phase=http_security", result.stdout)
-                if match not in ("d_06_swap_http_disabled_by_default", "auth_spray_http_pg"):
+                if match not in ("d_06_swap_http_disabled_by_default", "auth_spray_http_pg",
+                                 "mail_06_support_handoff_pg"):
                     self.assertEqual(len(rows), 1)
                     self.assertIn("status=17", result.stdout)
-                if match == "auth_spray_http_pg":
+                if match in ("auth_spray_http_pg", "mail_06_support_handoff_pg"):
                     self.assertIn("status=17", result.stdout)
                     self.assertFalse(any("ril_behavior_consent_pg" in row[0] for row in rows))
         for shard in ("", "all", "unknown"):

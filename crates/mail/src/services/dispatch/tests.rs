@@ -157,11 +157,7 @@ fn support_requires_exact_source_and_never_uses_registration_or_reset() {
     let original = ResolvedMail::from_decision(claim, resolved(claim.intent, 1, [1; 32]))
         .ok()
         .unwrap();
-    for (revision, digest, same) in [
-        (1, [1; 32], true),
-        (2, [1; 32], false),
-        (1, [2; 32], false),
-    ] {
+    for (revision, digest, same) in [(1, [1; 32], true), (2, [1; 32], false), (1, [2; 32], false)] {
         let next = ResolvedMail::from_decision(claim, resolved(claim.intent, revision, digest))
             .ok()
             .unwrap();

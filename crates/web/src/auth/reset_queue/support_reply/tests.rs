@@ -41,10 +41,16 @@ fn pg(url: &str, statement: &str) -> String {
             statement,
         ])
         .env("PGCONNECT_TIMEOUT", "5")
-        .env("PGOPTIONS", "-c statement_timeout=8000 -c lock_timeout=5000")
+        .env(
+            "PGOPTIONS",
+            "-c statement_timeout=8000 -c lock_timeout=5000",
+        )
         .output()
         .unwrap();
-    assert!(result.status.success(), "disposable support fixture SQL failed");
+    assert!(
+        result.status.success(),
+        "disposable support fixture SQL failed"
+    );
     String::from_utf8(result.stdout).unwrap().trim().to_owned()
 }
 
@@ -209,5 +215,8 @@ async fn mail_06_support_handoff_pg() {
         resolve(&accounts, &support, &signer, &preflight, claim).await,
         SourceDecision::Cancel
     ));
-    pg(&url, &format!("DELETE FROM users WHERE id IN ({user},{admin})"));
+    pg(
+        &url,
+        &format!("DELETE FROM users WHERE id IN ({user},{admin})"),
+    );
 }
