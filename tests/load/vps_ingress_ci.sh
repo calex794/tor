@@ -37,6 +37,21 @@ for namespace in "$CLIENT" "$EDGE" "$HOME"; do
   ip -n "$namespace" link set lo up
 done
 
+# The synthetic benchmark opens a fresh upstream TCP connection per request.
+# Seven consecutive stages can exhaust the default ephemeral port range before
+# TIME_WAIT expires. Enlarge ONLY the disposable edge namespace, not the host.
+# Preserve TCP close/reuse semantics and the original proxy topology.
+host_port_range="$(sysctl -n net.ipv4.ip_local_port_range)"
+ip netns exec "$EDGE" sysctl -n net.ipv4.ip_local_port_range \
+  > "$REPORT_DIR/edge-port-range-before.txt"
+ip netns exec "$EDGE" sysctl -w 'net.ipv4.ip_local_port_range=1024 65535' \
+  > "$REPORT_DIR/edge-port-range-after.txt"
+[[ "$(sysctl -n net.ipv4.ip_local_port_range)" == "$host_port_range" ]] || {
+  echo 'UNSAFE: runner port range changed' >&2
+  exit 1
+}
+printf 'stage\tedge_time_wait\n' > "$REPORT_DIR/edge-time-wait.tsv"
+
 # Client <-> public edge. No path from host runner into these namespaces.
 ip link add edge-public type veth peer name client-public
 ip link set edge-public netns "$EDGE"
@@ -197,6 +212,16 @@ for stage in '20 64k http' '50 64k http' '100 64k http' \
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$upload" "$body" "$scheme" "${rps:-?}" "${transfer:-?}" "${errors:-none}" \
     >> "$REPORT_DIR/metrics.tsv"
+  # Capture the state even on a failed load stage. Do not let an erroneous
+  # benchmark proceed to a misleading tunnel-recovery diagnosis.
+  time_wait="$(ip netns exec "$EDGE" ss -Htn state time-wait | wc -l)"
+  printf '%s-%s-%s\t%s\n' "$upload" "$body" "$scheme" "$time_wait" \
+    >> "$REPORT_DIR/edge-time-wait.tsv"
+  if [[ -n "$errors" || -z "$rps" || -z "$transfer" ]] ||
+      ! awk -v n="$rps" 'BEGIN { exit !(n ~ /^[0-9]+([.][0-9]+)?$/ && n > 0) }'; then
+    echo "Load stage $upload/$body/$scheme failed: ${errors:-missing throughput}" >&2
+    exit 1
+  fi
 done
 
 # Lost tunnel fails closed; restoring home-side WireGuard returns to HTTP 200.
@@ -222,6 +247,8 @@ printf 'Home-initiated tunnel recovered: PASS\n' >> "$REPORT_DIR/security.txt"
     "$REPORT_DIR/metrics.tsv"
   printf '\n### Security and tunnel recovery\n\n'
   sed 's/^/- /' "$REPORT_DIR/security.txt"
+  printf '\nNo wrk transport or non-success response errors in any stage.\n'
+  printf 'Disposable edge ephemeral port range 1024-65535; TIME_WAIT counts retained.\n'
   printf '\nSelf-signed HTTPS, shared GitHub-runner CPU; not a 1-vCPU VPS. '
   printf 'No real TOR, PostgreSQL, home ISP, or real WAN.\n'
 } > "$REPORT_DIR/summary.md"

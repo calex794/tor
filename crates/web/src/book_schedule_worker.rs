@@ -33,3 +33,28 @@ pub async fn drain_due_book_slots(author: &PgAuthoring) -> Result<(), AuthorErro
     }
     Ok(())
 }
+
+/// Start the existing bounded release loop from the authenticated runtime.
+pub fn start(author: PgAuthoring) -> tokio::task::JoinHandle<()> {
+    println!("TOR S058 scheduled release worker enabled");
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
+        interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            interval.tick().await;
+            for _ in 0..16 {
+                match author.process_one_due_scheduled_release().await {
+                    Ok(Some((_chapter, _outcome))) => (),
+                    Ok(None) => break,
+                    Err(error) => {
+                        tracing::warn!(?error, "S058 worker failed; lease retry pending");
+                        break;
+                    }
+                }
+            }
+            if let Err(error) = drain_due_book_slots(&author).await {
+                tracing::warn!(?error, "S058 book-slot worker failed; lease retry pending");
+            }
+        }
+    })
+}
