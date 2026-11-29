@@ -32,14 +32,34 @@ pub struct LegacyNotificationAuditBatch {
 }
 
 impl PgNotifications {
+    async fn legacy_notification_read_transaction(
+        &self,
+    ) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, MailError> {
+        let mut tx = self.pool.begin().await.map_err(unavailable)?;
+        for statement in [
+            "SET TRANSACTION READ ONLY",
+            "SET LOCAL lock_timeout='500ms'",
+            "SET LOCAL statement_timeout='2s'",
+        ] {
+            sqlx::query(sqlx::AssertSqlSafe(statement))
+                .execute(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+        }
+        Ok(tx)
+    }
+
     /// Capture an upper bound once for an operator's finite, read-only scan.
     /// This is not a transaction snapshot: a later pass may find concurrent
     /// writes in the scanned interval. No HTTP or periodic caller is enabled.
     pub async fn legacy_notification_audit_high_watermark(&self) -> Result<i64, MailError> {
-        sqlx::query_scalar("SELECT COALESCE(max(id),0) FROM user_notifications")
-            .fetch_one(&self.pool)
+        let mut tx = self.legacy_notification_read_transaction().await?;
+        let through_id = sqlx::query_scalar("SELECT COALESCE(max(id),0) FROM user_notifications")
+            .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)
+            .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(through_id)
     }
 
     /// Scan at most `limit` existing rows in (after_id, through_id].
@@ -56,6 +76,7 @@ impl PgNotifications {
         if after_id < 0 || through_id < after_id || !(1..=1000).contains(&limit) {
             return Err(MailError::Invalid);
         }
+        let mut tx = self.legacy_notification_read_transaction().await?;
         let sql = format!(
             "WITH batch AS MATERIALIZED (
                 SELECT n.id,n.kind,n.recipient_user_id,n.actor_user_id,n.source_event_id,
@@ -75,9 +96,10 @@ impl PgNotifications {
                 .bind(after_id)
                 .bind(through_id)
                 .bind(i64::from(limit))
-                .fetch_one(&self.pool)
+                .fetch_one(&mut *tx)
                 .await
                 .map_err(unavailable)?;
+        tx.commit().await.map_err(unavailable)?;
         Ok(LegacyNotificationAuditBatch {
             last_scanned_id,
             scanned,
