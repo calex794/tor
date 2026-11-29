@@ -212,7 +212,10 @@ async fn concurrent_generation_saves(
 ) {
     let bucket = "ci-disposable";
     let access = "CI_TEST_ACCESS_0000";
-    let secrets = ["CI_TEST_ROTATED_SECRET_000001", "CI_TEST_ROTATED_SECRET_000002"];
+    let secrets = [
+        "CI_TEST_ROTATED_SECRET_000001",
+        "CI_TEST_ROTATED_SECRET_000002",
+    ];
     let mut credentials = Vec::new();
     for (i, secret) in secrets.iter().enumerate() {
         let digest: [u8; 32] =
