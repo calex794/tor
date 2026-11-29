@@ -114,9 +114,43 @@ The existing automatic `TOR integration CI` and manual PostgreSQL/browser workfl
 
 ## Delivery and operating boundary
 
-Recovery defaults off. Enabling requires `TOR_PASSWORD_RESET_ENABLED=1`, an absolute executable `TOR_RESET_SENDMAIL`, a safe `TOR_RESET_MAIL_FROM`, and the existing validated public origin. The adapter invokes only fixed `-i -t` arguments, writes a bounded message on stdin, suppresses child output and kills/reaps after five seconds. Token links use a URL fragment; the page clears it before form submission. Reset secrets never enter request URLs, RIL or audit records. Password changes remain available without mail configuration.
+The historical A-07 loopback MTA acceptance above is not a production
+delivery procedure. The canonical recovery integration
+[MAIL-RESET-04 / #1391](https://github.com/calex794/tor/pull/1391)
+is now in main at `477347cfdc32e85aa657df78dcd506d296440de1`.
+Its exact branch head `40fa7c12b7d7964589c7178c58de33ae3308e60d`
+passed [Integration CI](https://github.com/calex794/tor/actions/runs/46252218000)
+23/23, [Repository rules](https://github.com/calex794/tor/actions/runs/46252217918)
+and [dependency security](https://github.com/calex794/tor/actions/runs/46252217921).
+The [post-merge integration](https://github.com/calex794/tor/actions/runs/46254265310)
+was pending at the time of this record; merge is not a claim of operational rollout.
 
-An accepted request is not proof of inbox delivery. The local MTA must durably queue accepted mail; end-to-end production delivery and MTA failure/restart monitoring require G/operator configuration and are not proven by the isolated test adapter. The application does not introduce another general-purpose outbox beside #277. A process crash before MTA handoff can lose a request; the reader can request another link. External notification cadence is only a saved preference, not a sender consent or active external newsletter.
+Recovery and live dispatch remain off by default. The current production
+design uses the shared durable mail queue and managed Postbox worker, not
+the historical local sendmail adapter. Follow the
+[mail contract](../contracts/mail-v1.md) and
+[dispatch contract](../contracts/mail-dispatch-v1.md) for all activation
+requirements. Queue ingress requires both reset flags and a valid quota
+key; the managed worker additionally requires its own opt-in, authenticated
+PostgreSQL, a valid profile key, configured HTTPS origin and system DNS.
+The worker always starts stopped, including on restored enabled state.
+Live dispatch requires separate current administrator review and password-bound
+activation; the one-shot operator test does not authorize ordinary dispatch.
+Do not enable the loopback test adapter or bypass the shared admission
+and cost controls.
+
+Account-owned source references and idempotent handoff protect the bounded
+pre-charge recovery path. The exact source, credential fingerprint, recipient,
+quota, suppression, lease and activation are revalidated before the common
+single-use send. No automatic replay or refund after charge; ambiguous
+SMTP results are not proof of delivery. The 256-bit reset proof is stored
+as a digest, expires after 30 minutes and is atomically consumed with
+credential rotation and session revocation. Links carry the secret in a
+fragment, cleared before form submission. Password changes remain available
+without mail configuration. External notification cadence is a saved
+preference, not sender consent. Mailbox ownership verification, other
+product mail sources, live provider delivery, independent operational
+acceptance and deployment retain their own gates.
 
 Account-owned cleanup runs bounded batches every five minutes: IP cleared after 30 days, login events after 90 days, expired reset proofs after two days, attempt counters after one day. Outage backlogs drain on restart. Production retention/privacy policy and initial administrator provisioning still require operator review. No VPS deployment is authorized or performed by this PR.
 
