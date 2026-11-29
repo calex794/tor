@@ -78,7 +78,9 @@ buckets = {
 }
 origins = {"TOR_FREE_S3_PUBLIC_ORIGIN", "TOR_PAID_S3_PUBLIC_ORIGIN"}
 keyring = {"TOR_CONTENT_KEK_V1", "TOR_CONTENT_KEK_V2"}
-allowed = flags | buckets | origins | keyring | {
+seo_mode = "TOR_SEO_MODE"
+seo_ready = "TOR_SEO_HTTP_READY"
+allowed = flags | buckets | origins | keyring | {seo_mode, seo_ready} | {
     "AWS_REGION", "AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY", "TOR_S3_ADMIN_MASTER_KEY",
     "TOR_CONTENT_ACTIVE_KEK_ID",
@@ -200,8 +202,10 @@ def validate(values, locations):
         return check(ok, reason, file, line, name)
 
     for name, value in values.items():
-        if name in flags:
+        if name in flags or name == seo_ready:
             setting(value in {"0", "1"}, name, "expected-boolean-01")
+        elif name == seo_mode:
+            setting(value in {"disabled", "pilot", "public"}, name, "invalid-seo-mode")
         elif name in buckets:
             setting(re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", value)
                     and ".." not in value, name, "invalid-bucket-name")
@@ -240,6 +244,10 @@ def validate(values, locations):
         elif name == "TOR_CONTENT_ACTIVE_KEK_ID":
             setting(value in {"content-kek-v1", "content-kek-v2"},
                     name, "invalid-active-kek-id")
+    # The operator's acknowledgement is not proof of actual indexing readiness.
+    # Preserve the runtime's two independent, default-off book SEO conditions.
+    if values.get(seo_ready) == "1":
+        setting(values.get(seo_mode) == "public", seo_ready, "requires-public-seo-mode")
     if (mail_master in values) != (mail_version in values):
         name = mail_master if mail_master in values else mail_version
         setting(False, name, "incomplete-mail-master-key-pair")
