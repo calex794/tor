@@ -2,6 +2,8 @@
 //! All DB writes are confined to disposable /tor_ci.
 #[path = "scheduled_release_http_pg/guest_access_decision.rs"]
 mod guest_access_decision;
+#[path = "scheduled_release_http_pg/guest_access_text.rs"]
+mod guest_access_text;
 #[path = "scheduled_release_http_pg/guest_prefix_checkpoint.rs"]
 mod guest_prefix_checkpoint;
 #[path = "scheduled_release_http_pg/guest_prefix_outbox.rs"]

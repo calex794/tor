@@ -27,7 +27,9 @@ pub use session_security::active_sessions;
 mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
+mod reader_guest;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
+pub(crate) use reader_guest::guest_chapter;
 mod reader_private;
 #[allow(unused_imports)]
 pub use reader_private::private_reader;
