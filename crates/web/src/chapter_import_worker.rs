@@ -304,17 +304,16 @@ fn start_worker(worker: ChapterImportWorker) -> JoinHandle<()> {
             // A timed-out task releases its database lease by expiry. Stop this
             // local runner rather than immediately claiming more work.
             let cycle = worker_runtime::cycle(Worker::Import);
-            let outcome = match tokio::time::timeout(Duration::from_secs(90), worker.run_one())
-                .await
-            {
-                Ok(Ok(ChapterImportWorkerResult::Idle | ChapterImportWorkerResult::Stale)) => {
-                    Outcome::Idle
-                }
-                Ok(Ok(ChapterImportWorkerResult::Completed)) => Outcome::Progress,
-                Ok(Ok(ChapterImportWorkerResult::Retried)) => Outcome::Retry,
-                Ok(Ok(ChapterImportWorkerResult::Failed)) | Ok(Err(_)) => Outcome::Failure,
-                Err(_) => Outcome::Timeout,
-            };
+            let outcome =
+                match tokio::time::timeout(Duration::from_secs(90), worker.run_one()).await {
+                    Ok(Ok(ChapterImportWorkerResult::Idle | ChapterImportWorkerResult::Stale)) => {
+                        Outcome::Idle
+                    }
+                    Ok(Ok(ChapterImportWorkerResult::Completed)) => Outcome::Progress,
+                    Ok(Ok(ChapterImportWorkerResult::Retried)) => Outcome::Retry,
+                    Ok(Ok(ChapterImportWorkerResult::Failed)) | Ok(Err(_)) => Outcome::Failure,
+                    Err(_) => Outcome::Timeout,
+                };
             cycle.finish(outcome);
             if outcome == Outcome::Timeout {
                 // Preserve the existing lease-based recovery delay.

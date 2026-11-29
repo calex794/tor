@@ -33,3 +33,51 @@ contention/rollback, mismatched actor binding, bounded batches, metadata
 equality, canonical stored URLs, recipient scoping and replay. No production
 scan, cleanup or deployment. Logical replacement is not physical removal from
 WAL, backups, logs or exports; those require independent approved procedures.
+
+## AUTH-PROFILE-06e — explicit operator repair invocation
+
+Use only after an independently approved read-only inventory, verified
+restorable backup, confirmed target identity and explicit operator approval
+for this maintenance interval. The example is not an HTTP endpoint, service
+worker or release startup action. Use a short-lived dedicated DB login with
+required SELECT/row-lock privileges and UPDATE only for the three snapshot
+columns where PostgreSQL permissions permit. Never use a database superuser;
+review effective grants, including inherited privileges and RLS, on the
+target beforehand. Revoke the temporary privileges after maintenance.
+
+Set TOR_NOTIFICATION_REPAIR_DATABASE_URL in the protected operator
+environment. This is separate from the read-only audit DSN and application
+DSN. The tool does not read those other settings. Run one bounded batch on
+the explicitly approved host, using the inventory's fixed high watermark:
+
+```sh
+cargo run --locked -p tor-social --example notification_privacy_repair -- apply-reviewed-batch 0 12345 100 --backup-reviewed
+```
+
+12345 is illustrative, not a production watermark. The literal
+--backup-reviewed confirms an operator decision; it does not verify a backup,
+host identity, grants or authorization by itself. Do not execute it until
+those prerequisites have been proven outside the tool.
+
+Each invocation validates the range and limit before opening its single
+connection. It invokes only the already accepted canonical repair method
+with its transaction, lock and statement timeouts; it does not duplicate
+SQL or expose any broader update, delete or automatic scan. On success
+the report includes aggregate scanned/eligible/repaired counts and the
+private numeric cursor. Preserve the same high watermark and only advance
+the cursor on confirmed success. On any failure, including uncertainty
+about the commit acknowledgement, retain the prior cursor and re-inventory
+or retry the same interval; never skip rows. An empty page or reaching the
+watermark ends this pass, not the independent archive/erasure review.
+
+Repeat the read-only inventory after completing the approved interval.
+Remaining marked/malformed or unmatched rows require separate review.
+Keep numeric cursors private and publish aggregate evidence only.
+
+Unit checks cover the explicit command and confirmation, invalid bounds
+and fixed output. A disposable PG test exercises the operator invocation
+against a genuine system-generated notification, checks the read-only
+inventory before/after, preserves metadata and repeats the repair.
+Automatic and manual foundation CI retain identical test coverage.
+No production invocation, new dependency, migration, route, deployment
+or archival deletion is authorized or performed by this change.
