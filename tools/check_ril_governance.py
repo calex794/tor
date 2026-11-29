@@ -1334,16 +1334,41 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str) -> l
             "StatusCode::FORBIDDEN", "StatusCode::UNAUTHORIZED",
             "operator(&state, &headers).await",
         ))
-        store_guard = all(v in repository for v in (
-            "TOR_S3_ADMIN_MASTER_KEY", "Aes256Gcm",
-            "FOR SHARE OF u,r", "account_state='active'",
-            "save_verified", "admin_s3_profile_audit",
-            "valid_bucket(bucket)", "UPDATE sessions SET step_up_used_at=clock_timestamp()",
-            "step_up_proof_hash=$3", "step_up_scope=$4",
-            "step_up_payload_digest=$5", "step_up_expires_at>clock_timestamp()",
-            "step_up_used_at IS NULL", "S3_CONNECTION_STEP_UP_SCOPE",
-            "if consumed != 1", "tx.commit().await",
-        ))
+        save = functions.get("__admin_s3_save", "")
+        consume = functions.get("__admin_s3_consume", "")
+        # Follow only the reviewed, exact helper call. Merely containing the
+        # SQL in another module is not evidence that the save uses it.
+        store_guard = (
+            all(v in repository for v in (
+                "TOR_S3_ADMIN_MASTER_KEY", "Aes256Gcm", "mod step_up;",
+            ))
+            and all(v in save for v in (
+                "valid_bucket(bucket)", "connection_intent_digest(bucket, access, secret)",
+                "encrypt(&key, bucket, access, secret)", "INSERT INTO admin_s3_profiles",
+                "INSERT INTO admin_s3_profile_generations", "admin_s3_profile_audit",
+                "active=FALSE", "tx.commit().await",
+            ))
+            and bool(re.search(
+                r"let actor = step_up::consume\(\s*&mut tx,\s*digest,\s*proof_token,"
+                r"\s*S3_CONNECTION_STEP_UP_SCOPE,\s*1,\s*&intent,\s*\)\s*\.await\?;",
+                save,
+            ))
+            and save.index("step_up::consume(") < save.index("INSERT INTO admin_s3_profiles")
+            < save.index("INSERT INTO admin_s3_profile_generations")
+            < save.index("admin_s3_profile_audit") < save.index("tx.commit().await")
+            and all(v in consume for v in (
+                "FOR SHARE OF u,r", "account_state='active'",
+                "r.role='administrator' AND r.is_active", "s.revoked_at IS NULL",
+                "s.expires_at>clock_timestamp()",
+                "UPDATE sessions SET step_up_used_at=clock_timestamp()",
+                "step_up_proof_hash=$3", "step_up_scope=$4",
+                "step_up_resource_id=1 AND step_up_revision=$6",
+                "step_up_payload_digest=$5", "step_up_expires_at>clock_timestamp()",
+                "step_up_used_at IS NULL", ".bind(scope)", ".bind(revision)",
+                ".bind(intent.as_slice())", "if consumed != 1",
+                "return Err(AdminS3Error::StepUpRequired)", "Ok(actor)",
+            ))
+        )
         connect_guard = (
             entry["method"] != "POST" or all(v in body for v in (
                 "state.cookies.same_origin(&headers)",
@@ -2798,9 +2823,21 @@ def check(root: Path = ROOT) -> list[str]:
                     source_cache[path]["__flow_" + name] = helper_functions.get(name, "")
         if entry.get("policy") == "admin_s3_connection":
             repository = root / "crates/storage/src/repositories/admin_s3_profiles.rs"
-            source_cache[path]["__admin_s3_repo"] = (
+            repo_source = (
                 _strip_comments(_production(repository.read_text(encoding="utf-8")))
                 if repository.exists() else ""
+            )
+            source_cache[path]["__admin_s3_repo"] = repo_source
+            # Normalize only impl-method declaration indentation, not bodies.
+            methods = _functions(re.sub(
+                r"(?m)^    (?=(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+)",
+                "", repo_source,
+            ))
+            source_cache[path]["__admin_s3_save"] = methods.get("save_verified", "")
+            helper = repository.parent / "admin_s3_profiles/step_up.rs"
+            source_cache[path]["__admin_s3_consume"] = (
+                _functions(helper.read_text(encoding="utf-8")).get("consume", "")
+                if helper.exists() else ""
             )
         if entry.get("policy") == "admin_session_management":
             repository = root / "crates/accounts/src/repositories/admin_sessions.rs"
