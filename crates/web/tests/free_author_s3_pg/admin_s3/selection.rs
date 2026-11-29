@@ -12,6 +12,9 @@ use tor_storage::repositories::admin_s3_profiles::{
     AdminS3Error, PgAdminS3Profiles,
 };
 
+#[path = "selection/activation.rs"]
+mod activation;
+
 const BUCKET: &str = "ci-s3-candidate";
 const PASSWORD: &str = "isolated-free-s3-password";
 
@@ -288,7 +291,7 @@ pub(super) async fn check_stopped_selection(
         profiles.prepare_free_snapshot(4, BUCKET, newest).await,
         Err(SelectionError::Conflict)
     ));
-    activation::check_durable_free_activation(accounts, profiles, actor, session, latest, newest)
+    activation::check_durable_free_activation(db, accounts, profiles, actor, session, latest, newest)
         .await;
     println!("S3_ADMIN_FREE_SNAPSHOT_PG_OK");
     println!("S3_ADMIN_REVIEWED_PREPARATION_OK");

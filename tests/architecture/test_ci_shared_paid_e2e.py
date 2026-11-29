@@ -61,8 +61,9 @@ if name == "cargo" and "repositories::admin_s3_profiles::selection::free_snapsho
             print("test repositories::admin_s3_profiles::selection::free_snapshot::"
                   + test_name + " ... ok")
 if name == "cargo" and "free_author_s3_pg" in args:
-    if os.environ.get("OMIT_EVIDENCE") != "S3_ADMIN_FREE_SNAPSHOT_PG_OK":
-        print("S3_ADMIN_FREE_SNAPSHOT_PG_OK")
+    for marker in ("S3_ADMIN_FREE_SNAPSHOT_PG_OK", "S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK"):
+        if os.environ.get("OMIT_EVIDENCE") != marker:
+            print(marker)
 if name == "cargo" and "free_inventory_operator_pg_minio" in args:
     print("MOCK operator output")
 if name == "bash" and args == ["tools/drop_04d_worker_ci.sh"]:
@@ -184,6 +185,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "every_pack_capability_rejects_another_valid_bucket_before_io",
             "all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped",
             "S3_ADMIN_FREE_SNAPSHOT_PG_OK",
+            "S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK",
         ):
             with self.subTest(missing=missing):
                 result, calls, receipt, leftovers = self.invoke(
@@ -192,7 +194,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 self.assertIn(missing, result.stderr)
                 self.assertIsNone(receipt)
                 self.assertEqual(leftovers, [])
-                expected = ("free_author_s3_pg" if missing == "S3_ADMIN_FREE_SNAPSHOT_PG_OK"
+                expected = ("free_author_s3_pg" if missing.startswith("S3_ADMIN_")
                             else "repositories::admin_s3_profiles::selection::free_snapshot")
                 self.assertIn(expected, calls[-1][1])
                 self.assertFalse(any("record-foundation" in c[1] for c in calls))

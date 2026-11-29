@@ -54,3 +54,18 @@ S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK marker in paid-private-e2e logs
 and all integration/rules checks. No external Yandex calls, operator
 attestations in production, active client publication, route or flag changes.
 PAID, cover/CDN and staging remain distinct. DATA-READY remains open.
+
+## Explicit acceptance and prepared SDK recovery
+
+Use the existing test-only psql pattern; tor-web does not link SQLx directly.
+The migration-owner helper accepts only the exact disposable CI URLs and
+never appears in production code. The required marker is checked by the
+shared real PG/MinIO script; a missing marker with successful fake Cargo
+must fail before the foundation receipt. The SDK recovery method now
+prepares the same fixed-bucket FREE snapshot from the exact latest durable
+authorization, retaining the review revision and immutable generation.
+A newer stopped review cannot replace it. The fixture verifies recovery,
+rotation, stale authorization refusal and rollback with retained old
+snapshots. This is not a running slot or provider revalidation. A future
+controller must recheck the full durable activation identity before local
+publication and enforce a bounded freshness/failure policy.

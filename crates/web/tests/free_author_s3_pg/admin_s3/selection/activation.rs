@@ -1,5 +1,6 @@
 //! Synthetic owner approvals and real A-issued proof on disposable PG18.
-use super::{intent, proof, BUCKET, PASSWORD};
+use super::{intent, pg, proof, BUCKET, PASSWORD};
+use std::process::{Command, Output};
 use tor_accounts::{
     repositories::PgAccounts,
     services::security::{
@@ -7,31 +8,56 @@ use tor_accounts::{
     },
 };
 use tor_storage::repositories::admin_s3_profiles::{
-    selection::{
-        activation::FreeActivationIntent, SelectionAction, SelectionError,
-    },
+    selection::{activation::FreeActivationIntent, SelectionAction, SelectionError},
     AdminS3Error, PgAdminS3Profiles,
 };
 
 const PROVIDER: [u8; 32] = [7; 32];
 const RECOVERY: [u8; 32] = [8; 32];
-const APPROVAL_SQL: &str = "INSERT INTO admin_s3_free_activation_approvals
-    (review_revision,bucket,selected_nonce,provider_sha256,recovery_sha256)
-    VALUES($1,$2,$3,$4,$5) RETURNING approval_id";
+const OWNER_URL: &str = "postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci";
+const APP_URL: &str = "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci";
 
-async fn approval(
-    pool: &sqlx::PgPool,
-    review: i64,
-    generation: [u8; 12],
-) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar(APPROVAL_SQL)
-        .bind(review)
-        .bind(BUCKET)
-        .bind(generation.as_slice())
-        .bind(PROVIDER.as_slice())
-        .bind(RECOVERY.as_slice())
-        .fetch_one(pool)
-        .await
+fn isolated_psql(url: &str, sql: &str) -> Output {
+    assert!(matches!(url, OWNER_URL | APP_URL));
+    Command::new("psql")
+        .args([
+            "-X",
+            "-A",
+            "-t",
+            "-q",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-v",
+            "VERBOSITY=verbose",
+            "--dbname",
+            url,
+            "--command",
+            sql,
+        ])
+        .output()
+        .expect("disposable PostgreSQL client")
+}
+
+fn approval_sql(review: i64, generation: [u8; 12]) -> String {
+    format!(
+        "INSERT INTO admin_s3_free_activation_approvals
+         (review_revision,bucket,selected_nonce,provider_sha256,recovery_sha256)
+         VALUES({review},'{BUCKET}',decode('{}','hex'),decode('{}','hex'),decode('{}','hex'))
+         RETURNING approval_id",
+        hex::encode(generation),
+        hex::encode(PROVIDER),
+        hex::encode(RECOVERY)
+    )
+}
+
+fn owner_sql(sql: &str) -> String {
+    let output = isolated_psql(OWNER_URL, sql);
+    assert!(output.status.success(), "isolated owner statement failed");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+fn approval(review: i64, generation: [u8; 12]) -> i64 {
+    owner_sql(&approval_sql(review, generation)).parse().unwrap()
 }
 
 fn activation_intent(
@@ -76,6 +102,7 @@ async fn activation_proof(
 }
 
 pub(super) async fn check_durable_free_activation(
+    db: &str,
     accounts: &PgAccounts,
     profiles: &PgAdminS3Profiles,
     actor: i64,
@@ -86,12 +113,8 @@ pub(super) async fn check_durable_free_activation(
     // All credentials and report hashes below are synthetic CI fixtures.
     // The operator role is used only in the exact isolated test database.
     let url = std::env::var("MIGRATOR_URL").unwrap();
-    assert_eq!(
-        url,
-        "postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci"
-    );
-    let owner = sqlx::PgPool::connect(&url).await.unwrap();
-    let app = accounts.pool();
+    assert_eq!(url, OWNER_URL);
+    assert_eq!(db, APP_URL);
     assert!(profiles.recorded_free_activation().await.unwrap().is_none());
     assert!(matches!(
         profiles
@@ -112,22 +135,14 @@ pub(super) async fn check_durable_free_activation(
 
     // Even accidental restoration of broad table grants cannot let the
     // app create an independent operator attestation.
-    sqlx::query("GRANT INSERT ON admin_s3_free_activation_approvals TO tor_app")
-        .execute(&owner)
-        .await
-        .unwrap();
-    let denied = approval(app, 4, initial).await.unwrap_err();
-    sqlx::query("REVOKE INSERT ON admin_s3_free_activation_approvals FROM tor_app")
-        .execute(&owner)
-        .await
-        .unwrap();
-    let error = denied.as_database_error().unwrap();
-    assert_eq!(error.code().as_deref(), Some("42501"));
-    assert_eq!(
-        error.message(),
-        "S3 activation approval requires migration owner"
-    );
-    let id = approval(&owner, 4, initial).await.unwrap();
+    owner_sql("GRANT INSERT ON admin_s3_free_activation_approvals TO tor_app");
+    let denied = isolated_psql(db, &approval_sql(4, initial));
+    owner_sql("REVOKE INSERT ON admin_s3_free_activation_approvals FROM tor_app");
+    assert!(!denied.status.success());
+    let error = String::from_utf8_lossy(&denied.stderr);
+    assert!(error.contains("42501"));
+    assert!(error.contains("S3 activation approval requires migration owner"));
+    let id = approval(4, initial);
     let first = activation_intent(1, 4, initial, id);
     let wrong = FreeActivationIntent {
         recovery_sha256: [9; 32],
@@ -172,13 +187,26 @@ pub(super) async fn check_durable_free_activation(
         profiles.recorded_free_activation().await.unwrap(),
         Some(recorded.clone())
     );
-    let recovered = PgAdminS3Profiles::new(app.clone());
+    let recovered = PgAdminS3Profiles::new(accounts.pool().clone());
     let old = recovered
         .prepare_recorded_free_generation(2, 4, BUCKET, initial)
         .await
         .unwrap();
     assert_eq!(old.revision(), initial);
     assert!(old.secret_access_key() == "CI_TEST_SECRET_000000000000");
+    let old_snapshot = recovered
+        .prepare_recorded_free_snapshot(2, 4, BUCKET, initial)
+        .await
+        .unwrap();
+    assert_eq!(old_snapshot.review_revision(), 4);
+    assert_eq!(old_snapshot.generation(), initial);
+    assert_eq!(old_snapshot.bucket(), BUCKET);
+    assert!(matches!(
+        recovered
+            .prepare_recorded_free_snapshot(2, 5, BUCKET, rotated)
+            .await,
+        Err(SelectionError::Conflict)
+    ));
     assert!(matches!(
         recovered
             .prepare_recorded_free_generation(2, 4, "other-bucket", initial)
@@ -194,18 +222,17 @@ pub(super) async fn check_durable_free_activation(
         Err(SelectionError::Conflict)
     );
 
-    let id = approval(&owner, 5, rotated).await.unwrap();
+    let id = approval(5, rotated);
     let next = activation_intent(2, 5, rotated, id);
     let second = session_token_digest(&generate_session_token());
-    sqlx::query(
-        "INSERT INTO sessions(user_id,token_hash,expires_at)
-         VALUES($1,$2,now()+INTERVAL '1 hour')",
-    )
-    .bind(actor)
-    .bind(second.as_slice())
-    .execute(app)
-    .await
-    .unwrap();
+    pg(
+        db,
+        &format!(
+            "INSERT INTO sessions(user_id,token_hash,expires_at)
+             VALUES({actor},decode('{}','hex'),now()+INTERVAL '1 hour')",
+            hex::encode(second)
+        ),
+    );
     let token = activation_proof(accounts, actor, &session, &next).await;
     let second_token = activation_proof(accounts, actor, &second, &next).await;
     let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
@@ -235,6 +262,19 @@ pub(super) async fn check_durable_free_activation(
         .await
         .unwrap();
     assert!(new.secret_access_key() == "CI_TEST_SELECTION_ROTATION_0001");
+    let new_snapshot = recovered
+        .prepare_recorded_free_snapshot(3, 5, BUCKET, rotated)
+        .await
+        .unwrap();
+    assert_eq!(new_snapshot.review_revision(), 5);
+    assert_eq!(new_snapshot.generation(), rotated);
+    assert_eq!(old_snapshot.generation(), initial);
+    assert!(matches!(
+        recovered
+            .prepare_recorded_free_snapshot(2, 4, BUCKET, initial)
+            .await,
+        Err(SelectionError::Conflict)
+    ));
 
     let rollback = intent(SelectionAction::Rollback, 5, initial);
     let token = proof(accounts, actor, &session, &rollback).await;
@@ -250,7 +290,7 @@ pub(super) async fn check_durable_free_activation(
         profiles.recorded_free_activation().await.unwrap(),
         Some(current)
     );
-    let id = approval(&owner, 6, initial).await.unwrap();
+    let id = approval(6, initial);
     let rollback = activation_intent(3, 6, initial, id);
     let token = activation_proof(accounts, actor, &session, &rollback).await;
     let restored = profiles
@@ -265,12 +305,16 @@ pub(super) async fn check_durable_free_activation(
         .await
         .unwrap();
     assert!(restored_key.secret_access_key() == old.secret_access_key());
-    let legacy_active: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM admin_s3_profiles WHERE active")
-            .fetch_one(app)
-            .await
-            .unwrap();
-    assert_eq!(legacy_active, 0);
-    owner.close().await;
+    let restored_snapshot = recovered
+        .prepare_recorded_free_snapshot(4, 6, BUCKET, initial)
+        .await
+        .unwrap();
+    assert_eq!(restored_snapshot.review_revision(), 6);
+    assert_eq!(restored_snapshot.generation(), old_snapshot.generation());
+    assert_eq!(new_snapshot.generation(), rotated);
+    assert_eq!(
+        pg(db, "SELECT count(*) FROM admin_s3_profiles WHERE active"),
+        "0"
+    );
     println!("S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK");
 }
