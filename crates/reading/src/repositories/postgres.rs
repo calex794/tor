@@ -345,4 +345,3 @@ mod guest_access;
 mod guest_excerpt;
 mod toc_window;
 pub use guest_access::{CurrentFreeDecision, CurrentFreeText};
-pub use guest_excerpt::GuestChapterExcerpt;

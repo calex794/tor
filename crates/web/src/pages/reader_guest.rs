@@ -1,7 +1,7 @@
 //! AUTH-READ: preview-only native page. Never use the full reader template.
 use super::{escape_html, layout};
 use axum::response::Html;
-use tor_reading::repositories::postgres::GuestChapterExcerpt;
+use tor_reading::services::GuestChapterExcerpt;
 
 pub(crate) fn guest_chapter(excerpt: &GuestChapterExcerpt) -> Html<String> {
     let text = if excerpt.text.trim().is_empty() {

@@ -1,20 +1,8 @@
 //! Restricted current FREE guest text; never a full-body or provider grant.
 use super::{map_db, positive_id, PgReader, ReadingError};
+use crate::services::GuestChapterExcerpt;
 use sqlx::Row;
 use tor_contracts::guest_prefix::{excerpt_from_projection, GUEST_PREFIX_ALGORITHM};
-
-/// Plain guest prose only. An empty excerpt is a login CTA, never an S3
-/// shell. Identity fields are for server-side rendering/revalidation.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct GuestChapterExcerpt {
-    pub book_id: u64,
-    pub chapter_id: u64,
-    pub version_id: u64,
-    pub policy_revision: i64,
-    pub book_title: String,
-    pub chapter_title: String,
-    pub text: String,
-}
 
 impl PgReader {
     /// Resolve guest eligibility and the exact bounded projection in the

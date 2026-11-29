@@ -309,7 +309,7 @@ pub(super) async fn reader_page(
 /// is reachable through this early-return response. Both GET and HEAD use
 /// the same private cache and indexing policy.
 fn guest_excerpt_response(
-    excerpt: &tor_reading::repositories::postgres::GuestChapterExcerpt,
+    excerpt: &tor_reading::services::GuestChapterExcerpt,
 ) -> Response {
     let csp = match free_reader_csp(false) {
         Ok(value) => value,
@@ -330,7 +330,7 @@ fn guest_excerpt_response(
 #[cfg(test)]
 mod guest_excerpt_response_tests {
     use super::*;
-    use tor_reading::repositories::postgres::GuestChapterExcerpt;
+    use tor_reading::services::GuestChapterExcerpt;
 
     #[test]
     fn guest_excerpt_is_private_noindex_and_has_no_storage_connection() {
