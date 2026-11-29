@@ -226,7 +226,13 @@ pub fn worker_enabled(
 ) -> Result<bool, &'static str> {
     let enabled = match setting {
         None => !demo && postgres_configured && authenticated && private_storage,
-        Some(_) => worker_opt_in(setting, demo, postgres_configured, authenticated, private_storage)?,
+        Some(_) => worker_opt_in(
+            setting,
+            demo,
+            postgres_configured,
+            authenticated,
+            private_storage,
+        )?,
     };
     if enabled && !destination_configured {
         if setting == Some("1") {
@@ -237,10 +243,7 @@ pub fn worker_enabled(
     Ok(enabled)
 }
 
-pub fn schema_ready(
-    probe: Result<(), &'static str>,
-    required: bool,
-) -> Result<bool, &'static str> {
+pub fn schema_ready(probe: Result<(), &'static str>, required: bool) -> Result<bool, &'static str> {
     match probe {
         Ok(()) => Ok(true),
         Err(reason) if required => Err(reason),
@@ -372,32 +375,12 @@ mod tests {
                     for storage in [false, true] {
                         for destination in [false, true] {
                             let ready = !demo && database && auth && storage && destination;
-                            let selected =
-                                worker_enabled(None, demo, database, auth, storage, destination);
-                            assert_eq!(selected, Ok(ready));
-                            assert_eq!(
-                                worker_enabled(
-                                    Some("0"),
-                                    demo,
-                                    database,
-                                    auth,
-                                    storage,
-                                    destination,
-                                ),
-                                Ok(false)
-                            );
-                            assert_eq!(
-                                worker_enabled(
-                                    Some("1"),
-                                    demo,
-                                    database,
-                                    auth,
-                                    storage,
-                                    destination,
-                                )
-                                .is_ok(),
-                                ready
-                            );
+                            let select = |setting| {
+                                worker_enabled(setting, demo, database, auth, storage, destination)
+                            };
+                            assert_eq!(select(None), Ok(ready));
+                            assert_eq!(select(Some("0")), Ok(false));
+                            assert_eq!(select(Some("1")).is_ok(), ready);
                         }
                     }
                 }
