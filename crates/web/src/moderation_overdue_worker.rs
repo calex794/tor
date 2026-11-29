@@ -2,6 +2,7 @@
 //! A failed or stopped worker cannot destroy observations already in PostgreSQL.
 use std::time::Duration;
 use tor_accounts::repositories::PgAccounts;
+use tor_web::worker_runtime::{self, Outcome, Worker};
 
 const PERIOD: Duration = Duration::from_secs(60);
 const BATCH_LIMIT: u16 = 250;
@@ -41,12 +42,14 @@ pub(crate) fn schema_ready(available: bool, required: bool) -> Result<bool, &'st
 /// This worker never calls the social notification consumer, mail provider,
 /// push endpoint, or the user-facing notification outbox.
 pub(crate) fn start(accounts: PgAccounts) -> tokio::task::JoinHandle<()> {
+    worker_runtime::started(Worker::Moderation);
     tokio::spawn(async move {
         let mut timer = tokio::time::interval(PERIOD);
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             timer.tick().await;
-            match accounts
+            let cycle = worker_runtime::cycle(Worker::Moderation);
+            let outcome = match accounts
                 .scan_moderation_overdue_observations(BATCH_LIMIT)
                 .await
             {
@@ -56,15 +59,18 @@ pub(crate) fn start(accounts: PgAccounts) -> tokio::task::JoinHandle<()> {
                         resolved = result.resolved,
                         "MOD overdue observations reconciled (no delivery)"
                     );
+                    Outcome::Progress
                 }
-                Ok(_) => {}
+                Ok(_) => Outcome::Idle,
                 Err(error) => {
                     tracing::warn!(
                         ?error,
                         "MOD overdue observation scan failed; will retry next tick"
                     );
+                    Outcome::Failure
                 }
-            }
+            };
+            cycle.finish(outcome);
         }
     })
 }

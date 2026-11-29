@@ -26,6 +26,17 @@ impl PgImportJobs {
         Ok(())
     }
 
+    /// Capped count of queued/running jobs for operator diagnostics.
+    pub async fn diagnostic_pending_count(&self) -> Result<i64, ImportJobsError> {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM (SELECT 1 FROM chapter_import_jobs
+             WHERE status IN ('queued','running') LIMIT 1001) AS sample",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)
+    }
+
     /// Check an earlier command before S3 upload. A replay remains safe after
     /// a terminal worker has deleted its private staging object.
     #[allow(clippy::too_many_arguments)]

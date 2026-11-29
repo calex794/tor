@@ -58,6 +58,19 @@ impl PgGuestPrefix {
         Ok(())
     }
 
+    /// Read-only capped count of this exact event family's unsettled tasks.
+    pub async fn diagnostic_pending_count(&self) -> Result<i64, AuthorError> {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM (SELECT 1 FROM outbox_events
+             WHERE event_type='GuestPrefixPrepare'
+               AND required_consumers=ARRAY['guest_prefix_prepare_v1']::text[]
+               AND delivered_at IS NULL AND dead_at IS NULL LIMIT 1001) AS sample",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)
+    }
+
     /// The checkpoint transaction ends before discovery or enqueue. A crash
     /// after enqueue but before advancing repeats the same deduplicated page.
     /// No connection is held between operations or during S3 work.

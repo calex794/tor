@@ -20,6 +20,16 @@ impl PgAccounts {
         Ok(())
     }
 
+    /// Read-only capped count of unresolved observations, not a notification queue.
+    pub async fn diagnostic_overdue_count(&self) -> Result<i64, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM (SELECT 1 FROM moderation_overdue_signals
+             WHERE signal_state='open' LIMIT 1001) AS sample",
+        )
+        .fetch_one(self.pool())
+        .await
+    }
+
     /// Manually invoked internal scan; no user-supplied values are used in SQL.
     /// Serializes concurrent scanners and reconciles immutable request keys.
     ///

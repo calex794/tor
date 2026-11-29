@@ -1,5 +1,6 @@
 //! Read-only numerical route diagnostics, independent from HTTP composition.
 use tor_books::repositories::PgCatalog;
+pub mod worker_runtime;
 
 pub async fn ril_cost_map_for_diagnostics(
     catalog: &PgCatalog,

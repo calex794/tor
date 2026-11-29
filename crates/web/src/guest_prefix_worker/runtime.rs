@@ -1,5 +1,6 @@
 //! Internal readiness-gated runner. One source attempt at a time per process.
 use super::{GuestPrefixConsumer, GuestPrefixWorkerOutcome, PgGuestPrefix};
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 use tor_books::repositories::{guest_prefix::GuestPrefixCheckpointOutcome, PgCatalog};
@@ -16,14 +17,16 @@ pub fn start_verified<S: FreeChapterStore + Send + Sync + 'static>(
 ) -> JoinHandle<()> {
     let repo = PgGuestPrefix::new(catalog.pool());
     let consumer = GuestPrefixConsumer::new(catalog);
+    worker_runtime::started(Worker::GuestPrefix);
     tokio::spawn(async move {
         loop {
+            let cycle = worker_runtime::cycle(Worker::GuestPrefix);
             let outcome = tokio::time::timeout(
                 Duration::from_secs(30),
                 consumer.run_one_verified(&store, &bucket),
             )
             .await;
-            let delay = match outcome {
+            let (delay, result) = match outcome {
                 Ok(Ok(GuestPrefixWorkerOutcome::Idle)) => {
                     // Drain due work before adding a new bounded catalog page.
                     // Retry-only rows are not busy-spun; PgOutbox owns backoff.
@@ -34,25 +37,34 @@ pub fn start_verified<S: FreeChapterStore + Send + Sync + 'static>(
                     .await
                     {
                         Ok(Ok(GuestPrefixCheckpointOutcome::Advanced { .. })) => {
-                            Duration::from_secs(1)
+                            (Duration::from_secs(1), Outcome::Progress)
                         }
-                        Ok(Ok(_)) => Duration::from_secs(2),
-                        _ => {
+                        Ok(Ok(_)) => (Duration::from_secs(2), Outcome::Idle),
+                        Err(_) => (Duration::from_secs(5), Outcome::Timeout),
+                        Ok(Err(_)) => {
                             tracing::warn!("AUTH-READ sweep unavailable; checkpoint retained");
-                            Duration::from_secs(5)
+                            (Duration::from_secs(5), Outcome::Failure)
                         }
                     }
                 }
                 Ok(Ok(GuestPrefixWorkerOutcome::DeadLetter)) => {
                     tracing::warn!("AUTH-READ guest-prefix task dead-lettered");
-                    Duration::from_secs(1)
+                    (Duration::from_secs(1), Outcome::Failure)
                 }
-                Ok(Ok(_)) => Duration::from_millis(250),
-                _ => {
+                Ok(Ok(GuestPrefixWorkerOutcome::RetryScheduled)) => {
+                    (Duration::from_millis(250), Outcome::Retry)
+                }
+                Ok(Ok(GuestPrefixWorkerOutcome::Stale)) => {
+                    (Duration::from_millis(250), Outcome::Idle)
+                }
+                Ok(Ok(_)) => (Duration::from_millis(250), Outcome::Progress),
+                Err(_) => (Duration::from_secs(5), Outcome::Timeout),
+                Ok(Err(_)) => {
                     tracing::warn!("AUTH-READ consumer unavailable; lease retry pending");
-                    Duration::from_secs(5)
+                    (Duration::from_secs(5), Outcome::Failure)
                 }
             };
+            cycle.finish(result);
             tokio::time::sleep(delay).await;
         }
     })

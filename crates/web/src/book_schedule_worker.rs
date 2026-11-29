@@ -4,6 +4,7 @@
 //! The worker may decide which due occurrence to attempt, but B remains the
 //! sole authority for book ACL, exact edition, release and retry fencing.
 use std::env;
+use tor_web::worker_runtime::{self, Outcome, Worker};
 use tor_accounts::services::security::generate_session_token;
 use tor_books::{
     repositories::postgres::{book_delayed_schedule::BookSlotFrontier, PgAuthoring},
@@ -92,7 +93,8 @@ pub async fn prepare(
     Ok(ready(probe, required)?.then_some(Pending { author, allow_paid }))
 }
 
-async fn drain_due_book_slots(author: &PgAuthoring, allow_paid: bool) -> Result<(), AuthorError> {
+async fn drain_due_book_slots(author: &PgAuthoring, allow_paid: bool) -> Result<bool, AuthorError> {
+    let mut processed = false;
     for _ in 0..MAX_BOOK_OCCURRENCES_PER_TICK {
         // A fresh, unguessable token fences this attempt against a later
         // worker reclaiming the same occurrence after its lease expires.
@@ -103,6 +105,7 @@ async fn drain_due_book_slots(author: &PgAuthoring, allow_paid: bool) -> Result<
         else {
             break;
         };
+        processed = true;
         match author
             .bind_book_slot_frontier_scoped(&claim, &token, allow_paid)
             .await?
@@ -120,12 +123,13 @@ async fn drain_due_book_slots(author: &PgAuthoring, allow_paid: bool) -> Result<
             BookSlotFrontier::Empty | BookSlotFrontier::Blocked { .. } => {}
         }
     }
-    Ok(())
+    Ok(processed)
 }
 
 /// Start the existing bounded release loop from the authenticated runtime.
 pub fn start(pending: Pending) -> tokio::task::JoinHandle<()> {
     let Pending { author, allow_paid } = pending;
+    worker_runtime::started(Worker::Schedule);
     println!("TOR S058 scheduled release worker enabled");
     println!("TOR S058 paid schedule release enabled={allow_paid}");
     tokio::spawn(async move {
@@ -133,19 +137,34 @@ pub fn start(pending: Pending) -> tokio::task::JoinHandle<()> {
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             interval.tick().await;
+            let cycle = worker_runtime::cycle(Worker::Schedule);
+            let mut processed = false;
+            let mut failed = false;
             for _ in 0..16 {
                 match author.process_one_due_scheduled_release().await {
-                    Ok(Some((_chapter, _outcome))) => (),
+                    Ok(Some((_chapter, _outcome))) => processed = true,
                     Ok(None) => break,
                     Err(error) => {
                         tracing::warn!(?error, "S058 worker failed; lease retry pending");
+                        failed = true;
                         break;
                     }
                 }
             }
-            if let Err(error) = drain_due_book_slots(&author, allow_paid).await {
-                tracing::warn!(?error, "S058 book-slot worker failed; lease retry pending");
+            match drain_due_book_slots(&author, allow_paid).await {
+                Ok(value) => processed |= value,
+                Err(error) => {
+                    failed = true;
+                    tracing::warn!(?error, "S058 book-slot worker failed; lease retry pending");
+                }
             }
+            cycle.finish(if failed {
+                Outcome::Failure
+            } else if processed {
+                Outcome::Progress
+            } else {
+                Outcome::Idle
+            });
         }
     })
 }

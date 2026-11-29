@@ -1,4 +1,5 @@
 //! S023: one bounded worker for owner-approved, canonical UTF-8 chapter batches.
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 
 mod attempt_trace;
@@ -294,6 +295,7 @@ pub fn start_chapter_import_worker_with_free(
 }
 
 fn start_worker(worker: ChapterImportWorker) -> JoinHandle<()> {
+    worker_runtime::started(Worker::Import);
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(3));
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -301,21 +303,22 @@ fn start_worker(worker: ChapterImportWorker) -> JoinHandle<()> {
             ticker.tick().await;
             // A timed-out task releases its database lease by expiry. Stop this
             // local runner rather than immediately claiming more work.
-            match tokio::time::timeout(Duration::from_secs(90), worker.run_one()).await {
-                Ok(Ok(
-                    ChapterImportWorkerResult::Idle
-                    | ChapterImportWorkerResult::Completed
-                    | ChapterImportWorkerResult::Retried
-                    | ChapterImportWorkerResult::Failed
-                    | ChapterImportWorkerResult::Stale,
-                )) => {}
-                Ok(Err(_)) => {}
-                Err(_) => {
-                    // The transaction may have committed or rolled back before
-                    // timeout cancellation. The job row is the source of truth;
-                    // wait briefly, then let its lease determine safe recovery.
-                    tokio::time::sleep(Duration::from_secs(30)).await;
+            let cycle = worker_runtime::cycle(Worker::Import);
+            let outcome = match tokio::time::timeout(Duration::from_secs(90), worker.run_one())
+                .await
+            {
+                Ok(Ok(ChapterImportWorkerResult::Idle | ChapterImportWorkerResult::Stale)) => {
+                    Outcome::Idle
                 }
+                Ok(Ok(ChapterImportWorkerResult::Completed)) => Outcome::Progress,
+                Ok(Ok(ChapterImportWorkerResult::Retried)) => Outcome::Retry,
+                Ok(Ok(ChapterImportWorkerResult::Failed)) | Ok(Err(_)) => Outcome::Failure,
+                Err(_) => Outcome::Timeout,
+            };
+            cycle.finish(outcome);
+            if outcome == Outcome::Timeout {
+                // Preserve the existing lease-based recovery delay.
+                tokio::time::sleep(Duration::from_secs(30)).await;
             }
         }
     })

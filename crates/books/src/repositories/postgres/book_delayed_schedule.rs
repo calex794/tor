@@ -171,6 +171,21 @@ impl PgAuthoring {
         Ok(())
     }
 
+    /// Capped counts of manual pending/claimed releases and due book cadences.
+    /// Due cadences can be blocked or deferred by paid capability.
+    pub async fn diagnostic_schedule_counts(&self) -> Result<(i64, i64), AuthorError> {
+        sqlx::query_as(
+            "SELECT
+             (SELECT count(*) FROM (SELECT 1 FROM chapter_scheduled_releases
+               WHERE status IN ('pending','claimed') LIMIT 1001) AS manual),
+             (SELECT count(*) FROM (SELECT 1 FROM book_delayed_publication_settings
+               WHERE enabled AND next_slot_at<=clock_timestamp() LIMIT 1001) AS cadence)",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)
+    }
+
     pub async fn get_book_delayed_schedule(
         &self,
         actor: i64,

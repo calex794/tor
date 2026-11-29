@@ -115,6 +115,7 @@ pub mod referral_consumer;
 mod ril;
 mod runtime_diagnostics;
 mod worker_health;
+pub use runtime_diagnostics::worker_runtime;
 pub use runtime_diagnostics::{
     ril_cost_map_for_diagnostics, ril_path_report_for_diagnostics, trace_snapshots_for_diagnostics,
 };

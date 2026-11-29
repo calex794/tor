@@ -11,6 +11,7 @@ mod s3_auxiliary_bootstrap;
 mod social_notification_consumer;
 mod support_cleanup;
 use std::{env, error::Error, net::SocketAddr, sync::Arc};
+use tor_web::worker_runtime::{self, Worker};
 use tor_accounts::repositories::PgAccounts;
 use tor_books::{
     repositories::{InMemoryCatalog, PgCatalog},
@@ -472,11 +473,42 @@ async fn main() -> Result<(), Box<dyn Error>> {
             // late-bound route group with the same process recorder before merge.
             app.merge(tor_web::instrument_additional_routes(routes))
         });
+    worker_runtime::record_startup(
+        Worker::Moderation,
+        overdue_setting.as_deref() == Some("0"),
+        overdue_observer_enabled,
+        pending_overdue_observer.is_some(),
+    );
+    worker_runtime::record_startup(
+        Worker::Covers,
+        worker_setting.as_deref() == Some("0"),
+        cover_worker_enabled,
+        pending_cover_worker.is_some(),
+    );
+    worker_runtime::record_startup(
+        Worker::Import,
+        env::var("TOR_CHAPTER_IMPORT_WORKER_ENABLED").as_deref() == Ok("0"),
+        chapter_import_requested,
+        pending_chapter_import_worker.is_some(),
+    );
+    worker_runtime::record_startup(
+        Worker::Schedule,
+        env::var("TOR_SCHEDULED_RELEASE_WORKER_ENABLED").as_deref() == Ok("0"),
+        schedule_mode.0,
+        pending_scheduled_release_worker.is_some(),
+    );
+    worker_runtime::record_startup(
+        Worker::GuestPrefix,
+        env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("0"),
+        guest_prefix_mode.0,
+        pending_guest_prefix.is_some(),
+    );
     let listener = tokio::net::TcpListener::bind(address).await?;
     // Bounded background task, fenced by PostgreSQL SKIP LOCKED and lease_epoch.
     let _cover_worker = if let Some((catalog, storage)) = pending_cover_worker {
         let started = tor_web::cover_worker::start_cover_worker_background(catalog, storage)
             .map_err(|reason| -> Box<dyn Error> { reason.into() })?;
+        worker_runtime::started(Worker::Covers);
         println!("TOR private cover worker enabled");
         Some(started)
     } else {
