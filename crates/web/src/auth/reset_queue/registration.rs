@@ -19,7 +19,9 @@ fn enabled(capture: Option<&str>, dispatch: Option<&str>) -> bool {
 /// The existing server-owned runtime and operator activation remain required.
 pub(super) fn selected() -> bool {
     enabled(
-        std::env::var("TOR_MAIL_CAPTURE_REGISTRATION").ok().as_deref(),
+        std::env::var("TOR_MAIL_CAPTURE_REGISTRATION")
+            .ok()
+            .as_deref(),
         std::env::var("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED")
             .ok()
             .as_deref(),

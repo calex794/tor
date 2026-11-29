@@ -32,7 +32,10 @@ struct ResetSource {
 impl DispatchSource for ResetSource {
     fn purposes(&self) -> &'static [MailPurpose] {
         if self.registration_enabled {
-            &[MailPurpose::PasswordReset, MailPurpose::RegistrationConfirmation]
+            &[
+                MailPurpose::PasswordReset,
+                MailPurpose::RegistrationConfirmation,
+            ]
         } else {
             &[MailPurpose::PasswordReset]
         }

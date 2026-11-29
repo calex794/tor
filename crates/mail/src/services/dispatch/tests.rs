@@ -79,17 +79,14 @@ fn registration_sources_cannot_be_substituted_or_reused_after_revision_change() 
         .unwrap()
         .keys("reader@example.invalid", None)
         .unwrap();
-    let reset = SourceDecision::PasswordReset(ResolvedReset::new(
-        "reader@example.invalid".into(),
-        keys,
-    ));
+    let reset =
+        SourceDecision::PasswordReset(ResolvedReset::new("reader@example.invalid".into(), keys));
     assert!(ResolvedMail::from_decision(claim, reset).is_err());
     let resolved = |revision| {
         ResolvedMail::from_decision(
             claim,
             SourceDecision::RegistrationConfirmation(
-                ResolvedRegistration::new("reader@example.invalid".into(), keys, revision)
-                    .unwrap(),
+                ResolvedRegistration::new("reader@example.invalid".into(), keys, revision).unwrap(),
             ),
         )
         .ok()

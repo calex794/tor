@@ -247,11 +247,10 @@ impl DispatchWorker {
         else {
             return Ok(WorkerStep::Idle);
         };
-        let first =
-            match ResolvedMail::from_decision(claim, self.source.resolve(claim).await) {
-                Ok(value) => value,
-                Err(decision) => return self.source_denied(claim, decision).await,
-            };
+        let first = match ResolvedMail::from_decision(claim, self.source.resolve(claim).await) {
+            Ok(value) => value,
+            Err(decision) => return self.source_denied(claim, decision).await,
+        };
         let Ok(grant) = self.fence.authorize_dispatch(&snapshot, claim) else {
             return self.defer(claim, DeferReason::ActivationUnavailable).await;
         };
@@ -281,11 +280,10 @@ impl DispatchWorker {
             }
         };
         drop(credentials);
-        let current =
-            match ResolvedMail::from_decision(claim, self.source.resolve(claim).await) {
-                Ok(value) => value,
-                Err(decision) => return self.source_denied(claim, decision).await,
-            };
+        let current = match ResolvedMail::from_decision(claim, self.source.resolve(claim).await) {
+            Ok(value) => value,
+            Err(decision) => return self.source_denied(claim, decision).await,
+        };
         if !first.same_source(&current) {
             return self.finish(claim, MailOutcome::Cancelled).await;
         }
