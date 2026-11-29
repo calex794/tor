@@ -170,7 +170,10 @@ pub(super) async fn confirm(
         {
             return response(status, &[]);
         }
-        state.accounts.consume_email_ownership_by_token(&digest).await
+        state
+            .accounts
+            .consume_email_ownership_by_token(&digest)
+            .await
     };
     match result {
         Ok(true) if form.mode == ConfirmationMode::Automatic => response(StatusCode::NO_CONTENT, &[]),

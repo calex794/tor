@@ -251,11 +251,23 @@ async fn a_07_email_confirmation_http_automatic_and_manual_one_use_proof() {
     let (a, b) = tokio::join!(
         send(
             &app,
-            request("POST", "/confirm-email", &manual_other, &csrf_cookie, ORIGIN),
+            request(
+                "POST",
+                "/confirm-email",
+                &manual_other,
+                &csrf_cookie,
+                ORIGIN
+            ),
         ),
         send(
             &app,
-            request("POST", "/confirm-email", &manual_other, &csrf_cookie, ORIGIN),
+            request(
+                "POST",
+                "/confirm-email",
+                &manual_other,
+                &csrf_cookie,
+                ORIGIN
+            ),
         )
     );
     let mut statuses = [a.status().as_u16(), b.status().as_u16()];
