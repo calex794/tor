@@ -398,6 +398,18 @@ revision change and hard hold; pure post-I/O tests reject changed revision,
 generation or transport. Restricted-row and browser delivery acceptance,
 PACK integration, and the progress-evidence audit are still required.
 
+03c2 uses one active PACK resolver for source plans and Range reads. B
+requires the generation from current C authorization, and C rechecks
+immediately after the physical lookup. G retains that opaque authority
+identity together with the verified frame across its existing 20-second
+budget and rejects changes even when decoded bytes/hash are identical.
+Historical pins keep their existing separate authority. No new PACK URL,
+client range, or fallback on missing proof is allowed. Existing gateway
+transport can serve eligible restricted PACK editions; restricted SINGLE
+browser selection remains a separate 03c3 step. The existing rollout fence
+stays closed. Pure identity tests and real PG/MinIO policy-change-after-Range
+regression exercise byte-identical stale authority rejection.
+
 Integration regression repair preserves the established direct FREE ACL for
 public unlisted pending-deletion books; the hold, deletion and visibility
 flags remain authoritative. The ordinary source response keeps the existing

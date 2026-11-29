@@ -3,7 +3,7 @@
 //! The original S349 signed SINGLE grant is unchanged when disabled.
 use crate::{
     auth_cookies::{private_response, CookiePolicy},
-    free_pack_gateway::{read_authorized_active, FreePackReadMode},
+    free_pack_gateway::{read_authorized_active, resolve_active_pack, FreePackReadMode},
     free_reader_http::{free_source_response, record_served_open},
 };
 use axum::{
@@ -119,40 +119,21 @@ async fn selected_source(
     mode: FreePackReadMode,
     digest: Option<&[u8; 32]>,
 ) -> Result<(FreeS3Ref, &'static str), StatusCode> {
-    let active = match mode {
-        FreePackReadMode::Published => {
-            state
-                .reference
-                .for_active_pack_session(chapter, digest)
-                .await
-        }
-        FreePackReadMode::Saved { version_id } => {
-            state
-                .reference
-                .for_saved_active_pack_session(chapter, version_id, digest)
-                .await
-        }
-    };
+    let active = resolve_active_pack(
+        &state.reference,
+        &state.placement,
+        chapter,
+        digest,
+        mode,
+    )
+    .await;
     let active = match active {
         Ok(record) => record,
+        Err(StorageError::Conflict) => return Err(StatusCode::CONFLICT),
         Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let (edition, transport) = if let Some(record) = active {
-        let proven = state
-            .placement
-            .active_verified_free_range(
-                record.chapter_id,
-                record.version_id,
-                record.sha256,
-                record.size_bytes,
-                &record.bucket,
-            )
-            .await;
-        match proven {
-            Ok(Some(_)) => (record, "gateway"),
-            Ok(None) => return Err(StatusCode::SERVICE_UNAVAILABLE),
-            Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
-        }
+    let (edition, transport) = if let Some((authority, _)) = active {
+        (authority.edition().clone(), "gateway")
     } else {
         let single = match mode {
             FreePackReadMode::Published => state.reference.for_session(chapter, digest).await,
@@ -299,6 +280,9 @@ async fn plan(
         }),
         &[],
     );
+    response
+        .headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("Cookie"));
     response.headers_mut().insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
@@ -329,9 +313,10 @@ async fn pack_response(
     if chapter <= 0 || headers.contains_key(header::RANGE) || headers.contains_key("if-range") {
         return deny(StatusCode::BAD_REQUEST);
     }
-    // No cross-origin content grants; the session cookie is SameSite=Strict.
-    // Anonymous public/basic access still returns no CORS permission.
-    if headers.get("sec-fetch-site").and_then(|s| s.to_str().ok()) == Some("cross-site")
+    // No cross-origin or speculative content grants. The session cookie
+    // is SameSite=Strict; anonymous public access gives no CORS permission.
+    if crate::public_reader_http::is_speculative_navigation(&headers)
+        || headers.get("sec-fetch-site").and_then(|s| s.to_str().ok()) == Some("cross-site")
         || headers
             .get(header::ORIGIN)
             .is_some_and(|s| s.to_str().ok() != Some(state.cookies.origin.as_str()))

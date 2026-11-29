@@ -9,11 +9,39 @@ use tor_books::{
 };
 use tor_ingest::repositories::outbox::PgOutbox;
 use tor_reading::repositories::free_s3_ref::PgFreeS3Ref;
-use tor_storage::repositories::free_chapter_s3::S3FreeChapterStore;
+use tor_storage::{
+    domain::provider::StorageError,
+    repositories::{
+        free_chapter_s3::S3FreeChapterStore, free_pack_range_s3::S3PackFrameStore,
+    },
+    services::{free_pack_read::PackFrameStore, free_placement::ValidatedPackReference},
+};
 use tor_web::{
     chapter_import_worker::ChapterImportWorkerResult,
+    free_pack_gateway::{read_authorized_active, FreePackReadMode},
     guest_prefix_worker::{prepare_verified_job, GuestPrefixConsumer, GuestPrefixWorkerOutcome},
 };
+
+struct PolicyChangeAfterRange {
+    store: S3PackFrameStore,
+    url: String,
+    book: i64,
+}
+
+#[async_trait::async_trait]
+impl PackFrameStore for PolicyChangeAfterRange {
+    async fn fetch_frame(&self, frame: &ValidatedPackReference) -> Result<Vec<u8>, StorageError> {
+        let bytes = self.store.fetch_frame(frame).await?;
+        pg(
+            &self.url,
+            &format!(
+                "UPDATE books SET guest_policy_revision=guest_policy_revision+1 WHERE id={}",
+                self.book
+            ),
+        );
+        Ok(bytes)
+    }
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "disposable PG18 and loopback MinIO only"]
@@ -164,6 +192,59 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         )
         .parse()
         .unwrap();
+        if packed {
+            let placement = tor_books::repositories::free_pack_attach::PgFreePackCatalog::new(
+                f.catalog.pool().clone(),
+            );
+            let record = references
+                .current_pack_session(chapter, None)
+                .await
+                .unwrap()
+                .unwrap();
+            let edition = &record.edition;
+            let generation = record.generation.unwrap();
+            assert!(placement
+                .active_verified_free_range_at_generation(
+                    chapter,
+                    edition.version_id,
+                    edition.sha256,
+                    edition.size_bytes,
+                    &edition.bucket,
+                    generation + 1,
+                )
+                .await
+                .unwrap()
+                .is_none());
+            let provider = S3PackFrameStore::new(f.client.clone());
+            let (_, bytes) = read_authorized_active(
+                &references,
+                &placement,
+                &provider,
+                chapter,
+                None,
+                FreePackReadMode::Published,
+            )
+            .await
+            .unwrap();
+            assert!(String::from_utf8_lossy(&bytes).contains("PRIVATE_TAIL"));
+            let changed = PolicyChangeAfterRange {
+                store: provider,
+                url: f.url.clone(),
+                book: f.book,
+            };
+            assert!(matches!(
+                read_authorized_active(
+                    &references,
+                    &placement,
+                    &changed,
+                    chapter,
+                    None,
+                    FreePackReadMode::Published,
+                )
+                .await,
+                Err(StorageError::Conflict)
+            ));
+        }
         pg(
             &f.url,
             &format!(
