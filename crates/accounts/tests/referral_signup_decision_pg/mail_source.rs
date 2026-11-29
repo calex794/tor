@@ -306,6 +306,24 @@ async fn mail_05_email_ownership_is_one_use_and_bound_to_live_mailbox() {
         .await
         .unwrap()
         .is_none());
+
+    // Also invalidate a distinct unconsumed challenge on state change.
+    let fourth = session_token_digest(&generate_session_token());
+    seed_ownership(&db, user, &fourth).await;
+    sqlx::query("UPDATE users SET account_state='suspended' WHERE id=$1")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET account_state='active' WHERE id=$1")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(!accounts
+        .consume_email_ownership_proof(user, &session, &fourth)
+        .await
+        .unwrap());
     for id in [id, other_id] {
         sqlx::query("DELETE FROM users WHERE id=$1")
             .bind(id)
