@@ -56,8 +56,8 @@ pub fn prepare_page(
     if !chapter_url.matches_path(request_target) {
         return None;
     }
-    let decision = SeoPolicy::new(SeoSite::Pandaolate, mode).decide(SeoPage::Chapter(
-        SeoChapterFacts {
+    let decision =
+        SeoPolicy::new(SeoSite::Pandaolate, mode).decide(SeoPage::Chapter(SeoChapterFacts {
             chapter_id: identity.chapter_id,
             guest_text: SeoChapterGuestText::Full,
             book: SeoBookFacts {
@@ -73,8 +73,7 @@ pub fn prepare_page(
             visibility: SeoVisibility::AnonymousPublic,
             access: SeoChapterAccess::Free,
             has_public_version: true,
-        },
-    ));
+        }));
     if !decision.indexable()
         || !decision.sitemap_included
         || decision
