@@ -7,8 +7,8 @@ use tor_books::{
     },
     services::authoring::AuthorError,
 };
-use tor_ingest::repositories::outbox::PgOutbox;
 use tor_contracts::paid_delivery::SecretValue;
+use tor_ingest::repositories::outbox::PgOutbox;
 use tor_reading::repositories::{free_s3_ref::PgFreeS3Ref, PgReader};
 use tor_search::PgSearch;
 use tor_storage::{
@@ -263,7 +263,10 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
             .unwrap();
         assert_eq!(proof.candidate().policy_revision, 1);
         assert!(proof.chapter().body_markdown.contains("FIRST_PRIVATE_TAIL"));
-        assert!(!proof.chapter().body_markdown.contains("SECOND_PRIVATE_TAIL"));
+        assert!(!proof
+            .chapter()
+            .body_markdown
+            .contains("SECOND_PRIVATE_TAIL"));
 
         let changing = tor_web::free_author_publish::PgFreeAuthorPublisher::new(
             tor_books::repositories::free_s3_publish::PgFreeS3Publication::new(
@@ -277,10 +280,12 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
             BUCKET.to_owned(),
         )
         .unwrap();
-        assert!(prepare_with_store(&search, &reader, chapter as u64, &changing)
-            .await
-            .unwrap()
-            .is_none());
+        assert!(
+            prepare_with_store(&search, &reader, chapter as u64, &changing)
+                .await
+                .unwrap()
+                .is_none()
+        );
         pg(
             &f.url,
             &format!(
