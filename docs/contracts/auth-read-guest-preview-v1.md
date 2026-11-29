@@ -322,6 +322,30 @@ grant: subsequent full-body and transport queries must embed the predicate
 in their own SQL and repeat exact checks after provider I/O. No serving path
 is switched by 03a and the existing owner activation fence stays closed.
 
+AUTH-READ-03b1 embeds the canonical decision in the existing PG full-text
+selection itself. GuestExcerpt is never returned via the legacy full-body
+port, even when a prepared prefix is absent. A separate typed excerpt query
+selects only the current immutable bounded projection and verifies its
+algorithm, registered source digest (when present), shape and prefix hash
+before re-cutting the verified stored maximum using the shared grapheme
+algorithm. Missing, unsupported or invalid projection gives CTA-only.
+No stored maximum prefix, source digest or scalar count is returned by
+this port. Open and hard-denial PG regressions plus pure projection parity
+run with the activation fence intact; actual restricted rows and every HTTP
+transport must be covered by isolated rollout acceptance before activation.
+
+03b2 mounts the typed guest excerpt as an early return of the existing
+ordinary chapter page, before any private redirect, paid fallback, open
+capture, comments, progress permits, recommendations or full-reader render.
+The native preview-only template reuses the site's layout and login/return
+path; it escapes plain text once and includes no full-reader/source loader,
+version/offset manifest, discussion or chapter media. CTA-only output uses
+the same branch when a projection is unavailable. Response is private,
+no-store, Vary Cookie, noindex/nofollow and same-origin CSP, with no storage
+origin connection. Pure renderer/response tests do not alter the SQL
+rollout fence. Persisted restricted-row and actual GET/HEAD/crawler tests
+remain mandatory before opening that fence.
+
 Existing code anchors on inspected main:
 - `crates/reading/src/repositories/postgres.rs`:
   public_chapter_for_session currently selects body_markdown; basic bypasses
@@ -359,6 +383,31 @@ issuing progress evidence. Test mode switch during source read and session
 revocation during signing/Range. No fallback from denial to legacy full.
 
 ## 5. Storage delivery and transition safety
+
+03c1 resolves current SINGLE and active PACK references under the canonical
+live policy predicate, with the exact policy revision and active generation
+retained in a typed server-side identity. SINGLE rejects an active non-SINGLE
+placement, and the existing signed lookup cannot authorize a restricted
+edition. The ordinary SINGLE HTTP grant repeats the typed identity after
+signing or verified source retrieval; restricted full uses the existing
+same-origin format=source path only. Invalid published version overrides
+are rejected; saved/historical rights remain independent. Old PACK callers
+remain restricted-policy-denying until their plan/Range and browser paths
+carry the same typed identity. Real PG/MinIO fixtures cover open placements,
+revision change and hard hold; pure post-I/O tests reject changed revision,
+generation or transport. Restricted-row and browser delivery acceptance,
+PACK integration, and the progress-evidence audit are still required.
+
+Integration regression repair preserves the established direct FREE ACL for
+public unlisted pending-deletion books; the hold, deletion and visibility
+flags remain authoritative. The ordinary source response keeps the existing
+no-store header contract and varies on Cookie. Historical analytics tests
+retain the exact 192 migration checksums, with only 310/311/312/314 added
+as an explicit SQLx reader compatibility overlay on the disposable legacy
+database. No analytics-retirement barrier is installed/disabled and the
+reader rollout fence remains validated. Current production SQL never falls
+back to the old unguarded full-body query when policy schema is missing.
+
 
 Open FREE books and eligible open-prefix chapters keep existing S349 and
 PACK behavior. For login_preview chapters beyond N an eligible ordinary full reader uses bounded same-origin, no-store
