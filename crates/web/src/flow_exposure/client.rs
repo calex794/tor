@@ -32,7 +32,9 @@ fn dialog_only_directive(directive: &str) -> bool {
 }
 
 fn script_free_directive(directive: &str) -> bool {
-    directive.split_ascii_whitespace().eq(["script-src", "'none'"])
+    directive
+        .split_ascii_whitespace()
+        .eq(["script-src", "'none'"])
 }
 
 fn pinned_directive(directive: &str) -> bool {

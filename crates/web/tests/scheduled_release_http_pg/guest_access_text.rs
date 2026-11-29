@@ -7,6 +7,9 @@ use tor_books::repositories::{
     guest_prefix::{GuestPrefixPreparation, GuestPrefixTarget, PgGuestPrefix},
     postgres::PgAuthoring,
 };
+use tor_discussions::repositories::public_chapter_comments::{
+    CreateResult, NewAnchor, NewChapterComment, PgPublicChapterComments,
+};
 use tor_reading::repositories::PgReader;
 
 #[tokio::test]
@@ -34,11 +37,12 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
         Ok(GuestPrefixPreparation::Stored)
     );
     let id = saved.chapter_id as u64;
-    let full = reader
-        .public_chapter_for_session(id, None)
+    let (full, requires_same_origin) = reader
+        .public_chapter_with_transport_for_session(id, None)
         .await
         .unwrap()
         .unwrap();
+    assert!(!requires_same_origin);
     assert_eq!(full.version_id, saved.version_id as u64);
     assert_eq!(full.body_markdown, source);
     assert!(full.body_markdown.contains("PRIVATE_TAIL"));
@@ -75,4 +79,65 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
     );
     assert_eq!(reader.guest_chapter_excerpt(id, None).await.unwrap(), None);
     assert_eq!(reader.guest_chapter_excerpt(0, None).await.unwrap(), None);
+}
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn auth_read_comment_pages_preserve_exact_free_edition_and_hard_denials() {
+    let (url, catalog, owner, book) = fixture().await;
+    let author = PgAuthoring::new(catalog.pool().clone());
+    let comments = PgPublicChapterComments::new(catalog.pool().clone());
+    let saved = publish(&author, owner, book, 11, 'c', "Exact visible beginning.").await;
+    let chapter = saved.chapter_id;
+    let version = saved.version_id;
+    let marker = "A quote comment on this exact edition";
+    let key = "c".repeat(43);
+    let result = comments
+        .create_free(
+            owner,
+            NewChapterComment {
+                chapter_id: chapter,
+                version_id: version,
+                body: marker,
+                command_key: &key,
+                payload_hash: &[7; 32],
+                parent_id: None,
+                anchor: Some(NewAnchor {
+                    block_index: 1,
+                    start_utf16: 0,
+                    end_utf16: 5,
+                    quote: "Exact",
+                }),
+            },
+        )
+        .await;
+    assert!(matches!(result, CreateResult::Created(_)));
+    let page = comments
+        .list_free(chapter, version, None, 25)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.items.len(), 1);
+    assert_eq!(page.items[0].body, marker);
+    assert_eq!(page.items[0].anchor.as_ref().unwrap().end_utf16, 5);
+    assert!(comments
+        .list_free(chapter, version + 1, None, 25)
+        .await
+        .unwrap()
+        .is_none());
+
+    pg(
+        &url,
+        &format!(
+            "UPDATE chapters SET admin_hold=TRUE WHERE id={chapter};
+             UPDATE outbox_events SET dead_at=clock_timestamp()
+             WHERE event_type='GuestPrefixPrepare' AND aggregate_id={chapter}
+               AND delivered_at IS NULL AND dead_at IS NULL"
+        ),
+    );
+    assert!(comments
+        .list_free(chapter, version, None, 25)
+        .await
+        .unwrap()
+        .is_none());
 }

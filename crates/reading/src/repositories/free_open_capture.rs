@@ -74,6 +74,18 @@ impl PgFreeOpenCapture {
         edition: i64,
         sha256_hex: &str,
     ) -> Result<bool, sqlx::Error> {
+        self.record_confirmed_for_session(actor, chapter, edition, sha256_hex, None)
+            .await
+    }
+
+    pub async fn record_confirmed_for_session(
+        &self,
+        actor: i64,
+        chapter: i64,
+        edition: i64,
+        sha256_hex: &str,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<bool, sqlx::Error> {
         if actor <= 0 || chapter <= 0 || edition <= 0 {
             return Ok(false);
         }
@@ -93,7 +105,8 @@ impl PgFreeOpenCapture {
         if !permitted {
             return Ok(false);
         }
-        self.record(actor, chapter, edition).await
+        self.record_for_session(actor, chapter, edition, session_digest)
+            .await
     }
 
     /// Records a version selected by the trusted reader or a browser-confirmed,
@@ -104,6 +117,16 @@ impl PgFreeOpenCapture {
         actor: i64,
         chapter: i64,
         edition: i64,
+    ) -> Result<bool, sqlx::Error> {
+        self.record_for_session(actor, chapter, edition, None).await
+    }
+
+    pub async fn record_for_session(
+        &self,
+        actor: i64,
+        chapter: i64,
+        edition: i64,
+        session_digest: Option<&[u8; 32]>,
     ) -> Result<bool, sqlx::Error> {
         if actor <= 0 || chapter <= 0 || edition <= 0 {
             return Ok(false);
@@ -116,6 +139,9 @@ impl PgFreeOpenCapture {
             return Ok(false);
         };
         let mut tx = self.pool.begin().await?;
+        if !super::free_session::lock_actor_session(&mut tx, actor, session_digest).await? {
+            return Ok(false);
+        }
         lock_actor_book(&mut tx, actor, book).await?;
         let eligible: Option<i64> = sqlx::query_scalar(
             "SELECT b.id FROM chapters c
@@ -129,6 +155,11 @@ impl PgFreeOpenCapture {
                AND b.visibility='public' AND b.visibility_status='active'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND NOT b.admin_hold AND NOT b.is_deleted
+               AND (auth_read_guest_extent(b.guest_read_mode,b.guest_open_through_chapter_no,
+                    b.guest_preview_percent,b.guest_policy_revision,c.chapter_no)='full'
+                 OR ($5::bytea IS NOT NULL AND auth_read_free_decision(
+                    b.guest_read_mode,b.guest_open_through_chapter_no,b.guest_preview_percent,
+                    b.guest_policy_revision,c.chapter_no,b.access_level,$5::bytea)='full_restricted'))
                AND (b.access_level='basic'
                     OR (b.access_level='adult' AND u.adult_enabled)
                     OR (b.access_level='pro_adult' AND EXISTS (
@@ -141,6 +172,7 @@ impl PgFreeOpenCapture {
         .bind(chapter)
         .bind(edition)
         .bind(book)
+        .bind(session_digest.map(|digest| digest.as_slice()))
         .fetch_optional(&mut *tx)
         .await?;
         if eligible.is_none() {
