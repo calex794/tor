@@ -30,6 +30,22 @@ async fn mail_04_resend_source_is_session_bound_bounded_and_non_reused() {
     }
     let old_proof = session_token_digest(&generate_session_token());
     seed_ownership(&db, actor, &old_proof).await;
+    // A user cannot invalidate a still usable code by requesting another.
+    assert!(accounts
+        .request_registration_resend(actor, &session, &candidate, evidence)
+        .await
+        .unwrap()
+        .is_none());
+    sqlx::query(
+        "UPDATE account_email_ownership SET
+             issued_at=clock_timestamp()-interval '31 minutes',
+             expires_at=clock_timestamp()-interval '1 minute'
+         WHERE user_id=$1",
+    )
+    .bind(id)
+    .execute(&db)
+    .await
+    .unwrap();
     let (a, b) = tokio::join!(
         accounts.request_registration_resend(actor, &session, &candidate, evidence),
         accounts.request_registration_resend(actor, &session, &candidate, evidence)
@@ -152,15 +168,22 @@ async fn mail_04_resend_source_is_session_bound_bounded_and_non_reused() {
     .unwrap();
     assert_eq!(count, 0);
 
-    // Clicking resend leaves an existing valid proof usable. Once verified,
-    // pending resend references are ineligible and new requests are refused.
+    // A concurrent verification invalidates pending requests; seed a new
+    // live proof here using the same test-only ownership helper.
     let third = restarted
         .request_registration_resend(actor, &session, &candidate, evidence)
         .await
         .unwrap()
         .unwrap();
+    sqlx::query("DELETE FROM account_email_ownership WHERE user_id=$1")
+        .bind(id)
+        .execute(&db)
+        .await
+        .unwrap();
+    let live_proof = session_token_digest(&generate_session_token());
+    seed_ownership(&db, actor, &live_proof).await;
     assert!(restarted
-        .consume_email_ownership_proof(actor, &session, &old_proof)
+        .consume_email_ownership_proof(actor, &session, &live_proof)
         .await
         .unwrap());
     assert!(restarted

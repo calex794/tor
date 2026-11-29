@@ -1,4 +1,4 @@
-//! Explicit account-owned resend reference. No HTTP, proof issuance or queue writes.
+//! Explicit account-owned resend reference. No HTTP or direct queue writes.
 use super::{email_ownership::MailboxCandidate, registration_mail::digest, PgAccounts};
 use tor_contracts::{
     auth::UserId,
@@ -86,7 +86,8 @@ impl PgAccounts {
                  AND revoked_at IS NULL AND expires_at>clock_timestamp()
              ) AND NOT EXISTS (
                  SELECT 1 FROM account_email_ownership
-                 WHERE user_id=$1 AND verified_at IS NOT NULL
+                 WHERE user_id=$1
+                   AND (verified_at IS NOT NULL OR expires_at>clock_timestamp())
              )
              ON CONFLICT(user_id) DO UPDATE SET
                  id=EXCLUDED.id,mailbox_revision=EXCLUDED.mailbox_revision,
@@ -105,12 +106,22 @@ impl PgAccounts {
         .bind(source.key_binding.as_slice())
         .fetch_optional(&mut *tx)
         .await?;
+        if event.is_some() {
+            // A committed explicit resend permanently supersedes initial
+            // delivery for this mailbox. Preserve the old source's evidence.
+            sqlx::query(
+                "UPDATE account_registration_mail_sources SET superseded_at=clock_timestamp()
+                 WHERE user_id=$1 AND superseded_at IS NULL",
+            )
+            .bind(actor.get())
+            .execute(&mut *tx)
+            .await?;
+        }
         tx.commit().await?;
         event.map(|id| intent(actor.get(), id)).transpose()
     }
 
-    /// The future shared handoff must acknowledge only after a committed
-    /// unique queue receipt. No caller of this port is installed yet.
+    /// The shared handoff acknowledges only after a committed queue receipt.
     pub async fn pending_registration_resend_intents(
         &self,
         limit: u32,
@@ -123,7 +134,8 @@ impl PgAccounts {
                AND r.address_sha256=sha256(convert_to(u.email_normalized,'UTF8'))
                AND r.created_at>clock_timestamp()-interval '10 minutes'
                AND NOT EXISTS (SELECT 1 FROM account_email_ownership p
-                   WHERE p.user_id=u.id AND p.verified_at IS NOT NULL)
+                   WHERE p.user_id=u.id AND (p.verified_at IS NOT NULL
+                     OR p.expires_at>clock_timestamp()))
              ORDER BY r.id LIMIT $1",
         )
         .bind(i64::from(limit.min(100)))
@@ -171,7 +183,8 @@ impl PgAccounts {
                AND r.address_sha256=sha256(convert_to(u.email_normalized,'UTF8'))
                AND r.created_at>clock_timestamp()-interval '10 minutes'
                AND NOT EXISTS (SELECT 1 FROM account_email_ownership p
-                   WHERE p.user_id=u.id AND p.verified_at IS NOT NULL)",
+                   WHERE p.user_id=u.id AND (p.verified_at IS NOT NULL
+                     OR p.expires_at>clock_timestamp()))",
         )
         .bind(request.event_id.get())
         .bind(request.recipient.get())

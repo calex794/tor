@@ -37,3 +37,22 @@ accurate deferred/unavailable status and browser+PG+SMTPS acceptance.
 No resend by arbitrary email address and no account enumeration. Use the
 existing confirmation link/manual form. Do not enable delivery before
 combined CI and operator acceptance. No new application flag or provider.
+
+## 04b — common dispatch admission
+
+Conservative first rollout: an existing unexpired or verified ownership proof
+blocks a resend request. A lost but still potentially deliverable code remains
+valid for its original 30-minute lifetime; do not invalidate it merely to
+resend. A fresh request after expiry can replace only an expired unverified
+proof, atomically in the existing charged correlation transaction. The new
+request permanently supersedes the original signup source, retaining its
+captured evidence until normal retention. A separate security-invoker source
+view binds the exact initial or resend event, mailbox revision, key binding,
+recipient/IP evidence and expiry. Live reservation, proof preparation and final
+send-start share that view; terminal completion remains bound to its original
+charged attempt independent of later source changes. The same worker and
+registration purpose select up to 100 combined references per handoff pass,
+prioritizing explicit requests. No quota increase, new flag or new sender.
+Existing migration checksums are unchanged. The real dispatch-grant PG fixture
+now covers expired-proof replacement for accepted, uncertain and failed
+outcomes. New HTTP/UI and end-to-end loopback acceptance remain outstanding.
