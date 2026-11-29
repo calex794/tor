@@ -625,3 +625,18 @@ remain independent. Tests cover open response metadata, shell marker and
 the open PG transport flag while the SQL rollout fence stays closed.
 Actual restricted-row/browser, ancillary and progress-evidence acceptance
 remain required before activation.
+
+03d1 moves the chapter-comment view DTOs into E's service layer, with
+compatibility reexports for existing repository callers. Both the initial
+publication lock and the actual discussion body/anchor query now require
+the canonical full current FREE decision. The restricted anonymous
+excerpt decision cannot retrieve comment bodies or anchor offsets.
+The existing internal validator used by chapter comment and text issue
+submission resolves current SINGLE or active PACK under the same live
+policy and checks exact edition, bucket and physical identity again
+after verified storage I/O. It has a single 20-second budget, never
+signs a source, and never downgrades a missing PACK proof to SINGLE.
+The existing authenticated mutation contracts remain unchanged.
+Real PG open/held/wrong-edition comment regression is added; actual
+restricted-row, session revocation and quote/asset/progress acceptance
+still require isolated rollout testing.
