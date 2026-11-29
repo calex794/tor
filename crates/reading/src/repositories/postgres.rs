@@ -344,4 +344,6 @@ impl PublicReadingRepository for PgReader {
     }
 }
 
+mod guest_access;
 mod toc_window;
+pub use guest_access::{CurrentFreeDecision, CurrentFreeText};
