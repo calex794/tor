@@ -126,7 +126,12 @@ async fn auth_06_s3_connection_proof_consumed_atomically_and_only_once() {
     ] {
         let rejected = sqlx::query(command).execute(&pool).await.unwrap_err();
         let db_error = rejected.as_database_error().unwrap();
-        assert_eq!(db_error.code().as_deref(), Some("23514"));
+        let expected = if command.starts_with("TRUNCATE") {
+            "42501"
+        } else {
+            "23514"
+        };
+        assert_eq!(db_error.code().as_deref(), Some(expected));
     }
     let saved = profiles.overview().await.unwrap().unwrap();
     assert_eq!(saved.bucket, bucket);

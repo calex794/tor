@@ -176,10 +176,20 @@ pub(super) async fn check_stopped_selection(
     assert_eq!(restored.selected, Some(latest));
     assert_eq!(restored.previous, Some(newest));
     assert_eq!(profiles.selection_state().await.unwrap(), restored);
-    assert_eq!(pg(db, "SELECT count(*) FROM admin_s3_generation_selections"), "3");
-    assert_eq!(pg(db, "SELECT count(*) FROM admin_s3_profiles WHERE active"), "0");
     assert_eq!(
-        profiles.load_verified_candidate(BUCKET).await.unwrap().revision(),
+        pg(db, "SELECT count(*) FROM admin_s3_generation_selections"),
+        "3"
+    );
+    assert_eq!(
+        pg(db, "SELECT count(*) FROM admin_s3_profiles WHERE active"),
+        "0"
+    );
+    assert_eq!(
+        profiles
+            .load_verified_candidate(BUCKET)
+            .await
+            .unwrap()
+            .revision(),
         newest
     );
     println!("S3_ADMIN_STOPPED_SELECTION_CAS_OK");
