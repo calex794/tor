@@ -3,6 +3,9 @@
 use super::{pg, ORIGIN};
 use reqwest::{Client, StatusCode};
 
+#[path = "admin_s3/selection.rs"]
+mod selection;
+
 const ROUTE: &str = "/odmen/storage/s3";
 const VALID_SHAPE: &str =
     "bucket=ci-disposable&access_key_id=CI_TEST_ACCESS_0000&secret_access_key=CI_TEST_SECRET_000000000000";
@@ -241,6 +244,16 @@ async fn check_candidate_roundtrip(
             .await,
         Err(AdminS3Error::Forbidden)
     );
+    selection::check_stopped_selection(
+        db,
+        &accounts,
+        &profiles,
+        actor,
+        digest,
+        prepared.revision(),
+        rotated.revision(),
+    )
+    .await;
     println!("S3_ADMIN_CANDIDATE_ROUNDTRIP_OK");
 }
 

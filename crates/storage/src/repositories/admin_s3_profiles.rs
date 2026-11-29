@@ -10,6 +10,9 @@ use sqlx::PgPool;
 use tor_contracts::auth::S3_CONNECTION_STEP_UP_SCOPE;
 use zeroize::Zeroizing;
 
+pub mod selection;
+mod step_up;
+
 const AAD_V2: &[u8] = b"tor:s3-admin:yandex:v2:";
 const ENVELOPE_VERSION: i16 = 2;
 pub const YANDEX_ENDPOINT: &str = "https://storage.yandexcloud.net";
@@ -136,14 +139,6 @@ impl PgAdminS3Profiles {
         if !valid_bucket(bucket) || !valid_access_key(access) || !valid_secret_key(secret) {
             return Err(AdminS3Error::Invalid);
         }
-        if proof_token.len() != 43
-            || !proof_token
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-        {
-            return Err(AdminS3Error::StepUpRequired);
-        }
-        let proof_hash = Sha256::digest(proof_token.as_bytes());
         let intent = connection_intent_digest(bucket, access, secret);
         let key = master_key_from_env()?;
         let (nonce, ciphertext) = encrypt(&key, bucket, access, secret)?;
@@ -152,47 +147,15 @@ impl PgAdminS3Profiles {
             .begin()
             .await
             .map_err(|_| AdminS3Error::Unavailable)?;
-        let actor: Option<i64> = sqlx::query_scalar(
-            "SELECT u.id FROM users u
-             JOIN sessions s ON s.user_id=u.id
-             JOIN account_roles r ON r.user_id=u.id
-                AND r.role='administrator' AND r.is_active
-             WHERE s.token_hash=$1 AND s.revoked_at IS NULL
-                AND s.expires_at>clock_timestamp() AND u.account_state='active'
-             FOR SHARE OF u,r",
+        let actor = step_up::consume(
+            &mut tx,
+            digest,
+            proof_token,
+            S3_CONNECTION_STEP_UP_SCOPE,
+            1,
+            &intent,
         )
-        .bind(digest.as_slice())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AdminS3Error::Unavailable)?;
-        let Some(actor) = actor else {
-            return Err(AdminS3Error::Forbidden);
-        };
-        // This conditional update locks the session and rechecks its current
-        // lifetime after the role/account locks. The proof is consumed only if
-        // the enclosing transaction commits, and cannot be replayed.
-        let consumed = sqlx::query(
-            "UPDATE sessions SET step_up_used_at=clock_timestamp()
-             WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL
-               AND expires_at>clock_timestamp()
-               AND step_up_proof_hash=$3 AND step_up_scope=$4
-               AND step_up_resource_id=1 AND step_up_revision=1
-               AND step_up_payload_digest=$5
-               AND step_up_issued_at<=clock_timestamp()
-               AND step_up_expires_at>clock_timestamp() AND step_up_used_at IS NULL",
-        )
-        .bind(actor)
-        .bind(digest.as_slice())
-        .bind(proof_hash.as_slice())
-        .bind(S3_CONNECTION_STEP_UP_SCOPE)
-        .bind(intent.as_slice())
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AdminS3Error::Unavailable)?
-        .rows_affected();
-        if consumed != 1 {
-            return Err(AdminS3Error::StepUpRequired);
-        }
+        .await?;
         sqlx::query(
             "INSERT INTO admin_s3_profiles
                 (id,bucket,ciphertext,nonce,updated_by_user_id,verified_at,encryption_version)

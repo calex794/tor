@@ -35,3 +35,6 @@ pub const POSTBOX_PROFILE_STEP_UP_SCOPE: &str = "mail.postbox.profile.save.v1";
 
 /// Separate exact-intent password proof for activating the mail launch gate.
 pub const MAIL_ACTIVATION_STEP_UP_SCOPE: &str = "mail.launch.activate.v1";
+
+/// Separate proof for reviewing an exact S3 generation, not live activation.
+pub const S3_GENERATION_SELECTION_STEP_UP_SCOPE: &str = "storage.s3.generation.select.v1";

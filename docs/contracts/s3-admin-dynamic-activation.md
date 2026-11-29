@@ -62,3 +62,21 @@ explicit administrator activation scope and provider evidence. Before live
 activation, define bounded secret retention/revocation and independent restore
 of the master key; encrypted old snapshots are not permission to keep old
 provider credentials usable. No production migration or provider calls.
+
+## S3-ADMIN-02b2 — stopped generation selection and rollback
+
+The selected and previous generations are derived from the latest immutable
+review receipt. An empty journal is revision 1. Each successful review
+increments revision exactly once. A distinct password proof binds action,
+expected revision, independent exact bucket and target nonce. Shared proof
+consumption retains the existing role/account and session lock order; the
+singleton row serializes saves and reviews. A new review can only select the
+current authenticated V2 candidate; rollback can only select the preceding
+reviewed generation. A different bucket, stale revision, arbitrary history,
+replayed proof, revoked authority or failed envelope refuses without writing.
+New credential saves never change the review journal. No runtime client reads
+this selection, no HTTP route exists, and the original active=false check
+remains. This is not a permission to activate or a provider evidence receipt.
+Future activation must separately validate provider policy, independent DR,
+key retention and coherent request/job snapshots. CI uses the existing real
+password issuer and synthetic PG fixture for concurrent reviews and rollback.
