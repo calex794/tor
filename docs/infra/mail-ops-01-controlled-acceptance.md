@@ -6,6 +6,10 @@ shutdown envelope. It does not configure the VPS, provision keys, activate a
 sender, contact Postbox or send real mail. The operator must explicitly approve
 each of the following production actions.
 
+For the production operator's concrete DNS, identity, release and evidence
+checklist after MAIL-OPS-02, see [MAIL-OPS-03](mail-ops-03-production-checklist.md).
+The checklist does not authorize or perform any production operation.
+
 ## 1. Prepare while disabled
 
 Keep the existing `/etc/tor/tor-app.env` and optional
