@@ -3255,7 +3255,7 @@
       "template": "/confirm-email",
       "source": "crates/web/src/auth/settings_routes.rs",
       "handler": "email_confirmation::confirm",
-      "policy": "session"
+      "policy": "recovery"
     },
     {
       "method": "GET",

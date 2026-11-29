@@ -115,6 +115,30 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("system mail missing live role")
 
+    def test_registration_automatic_mode_cannot_skip_owner_session(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            "if form.mode == ConfirmationMode::Automatic && actor.is_none()",
+            "if false",
+        )
+        self.assert_detected("email confirmation missing automatic-owner")
+
+    def test_registration_manual_mode_cannot_skip_explicit_mode(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            "if form.mode != ConfirmationMode::Manual",
+            "if false",
+        )
+        self.assert_detected("email confirmation missing automatic-owner")
+
+    def test_registration_manual_mode_cannot_skip_rate_limit(self):
+        self.mutate(
+            "crates/web/src/auth/login_limiter.rs",
+            ".permit_auth_attempt(&key, 300, 600)",
+            ".permit_auth_attempt(&key, 30000, 600)",
+        )
+        self.assert_detected("email confirmation missing bounded anonymous rate limit")
+
     def test_s018_email_proof_routes_require_actor_scope_and_csrf(self):
         self.mutate(
             "crates/web/src/auth/notification_settings.rs",
