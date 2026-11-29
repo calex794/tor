@@ -38,9 +38,8 @@ pub(super) async fn enqueue_targets<'e>(
     if chapters.is_empty() {
         return Ok(0);
     }
-    Ok(
-        sqlx::query(
-            "INSERT INTO outbox_events
+    Ok(sqlx::query(
+        "INSERT INTO outbox_events
                (event_type,schema_version,aggregate_kind,aggregate_id,
                 dedupe_key,payload,required_consumers)
              SELECT $6,1,'chapter',c.id,
@@ -104,19 +103,18 @@ pub(super) async fn enqueue_targets<'e>(
                    )
                )
              ON CONFLICT(dedupe_key) DO NOTHING",
-        )
-        .bind(book_id)
-        .bind(policy_revision)
-        .bind(chapters)
-        .bind(versions)
-        .bind(GUEST_PREFIX_ALGORITHM)
-        .bind(GUEST_PREFIX_EVENT)
-        .bind(GUEST_PREFIX_CONSUMER)
-        .bind(REPAIR_SUFFIX)
-        .bind(allow_repair)
-        .execute(executor)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?
-        .rows_affected(),
     )
+    .bind(book_id)
+    .bind(policy_revision)
+    .bind(chapters)
+    .bind(versions)
+    .bind(GUEST_PREFIX_ALGORITHM)
+    .bind(GUEST_PREFIX_EVENT)
+    .bind(GUEST_PREFIX_CONSUMER)
+    .bind(REPAIR_SUFFIX)
+    .bind(allow_repair)
+    .execute(executor)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?
+    .rows_affected())
 }

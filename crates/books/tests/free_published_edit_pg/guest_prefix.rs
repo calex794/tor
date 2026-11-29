@@ -33,7 +33,6 @@ pub(super) async fn prepare_book(pool: &PgPool, book: i64) {
     assert_eq!(changed.rows_affected(), 1);
 }
 
-
 async fn assert_and_retire_publication_event(pool: &PgPool, target: GuestPrefixTarget) {
     // These direct preparation fixtures do not run the outbox consumer.
     // Isolate their events from other tests without deleting history.
