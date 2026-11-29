@@ -121,15 +121,25 @@ pub(super) async fn activate_support_dispatch(
         .prepare_operator_test(&grant, &receipt, &address, &signer)
         .await
         .unwrap();
-    let marker = tor_mail::domain::postbox::marker_token(start.marker())
-        .unwrap()
-        .to_owned();
+    let marker: String = sqlx::query_scalar(
+        "SELECT marker FROM mail_feedback_attempts WHERE outbox_id=$1 AND generation=$2",
+    )
+    .bind(receipt.outbox_id())
+    .bind(receipt.generation())
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(start.marker(), format!("<tor-{marker}@pandaolate.ru>"));
     let code = signer.operator_delivery_code(&marker);
     let completion = test_fence.consume_operator_test_start(start).unwrap();
     // Simulated SMTP acknowledgement only; the worker SMTP acceptance
     // remains a separate slice. No network or provider credentials.
     assert!(launch
-        .finish_operator_test(&completion, MailOutcome::Accepted, Some("ci-support-receipt"))
+        .finish_operator_test(
+            &completion,
+            MailOutcome::Accepted,
+            Some("ci-support-receipt")
+        )
         .await
         .unwrap());
     PgMailCost::new(pool.clone())
