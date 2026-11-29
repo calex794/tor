@@ -322,6 +322,18 @@ grant: subsequent full-body and transport queries must embed the predicate
 in their own SQL and repeat exact checks after provider I/O. No serving path
 is switched by 03a and the existing owner activation fence stays closed.
 
+AUTH-READ-03b1 embeds the canonical decision in the existing PG full-text
+selection itself. GuestExcerpt is never returned via the legacy full-body
+port, even when a prepared prefix is absent. A separate typed excerpt query
+selects only the current immutable bounded projection and verifies its
+algorithm, registered source digest (when present), shape and prefix hash
+before re-cutting the verified stored maximum using the shared grapheme
+algorithm. Missing, unsupported or invalid projection gives CTA-only.
+No stored maximum prefix, source digest or scalar count is returned by
+this port. Open and hard-denial PG regressions plus pure projection parity
+run with the activation fence intact; actual restricted rows and every HTTP
+transport must be covered by isolated rollout acceptance before activation.
+
 Existing code anchors on inspected main:
 - `crates/reading/src/repositories/postgres.rs`:
   public_chapter_for_session currently selects body_markdown; basic bypasses
