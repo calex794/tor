@@ -25,8 +25,13 @@ HTTP_FIXTURE_LIMITS = {
     'rights.json': 16 * 1024,
     'pack.zst': 1024 * 1024,
     'pack.manifest.json': 1024 * 1024,
+    's334-state.json': 16 * 1024,
+    's334-v1.enc': 1024 * 1024,
+    's334-v2.enc': 1024 * 1024,
+    's334-content-kek.bin': 32,
+    's334-content-kek-v2.bin': 32,
 }
-HTTP_EXECUTABLES = ('minio', 'http-reader-test')
+HTTP_EXECUTABLES = ('minio', 'http-reader-test', 'paid-http-test')
 CHECKS = (
     'source_removed', 'base_marker_restored', 'post_backup_wal_marker_restored',
     'post_target_marker_absent', 'wrong_key_rejected', 'unreachable_target_rejected',
@@ -42,6 +47,10 @@ CHECKS = (
     'post_target_wallet_change_excluded',
     'physical_http_primary_cutoff_verified',
     'physical_free_layer_pack_http_verified',
+    'physical_paid_http_v1_v2_verified',
+    'physical_paid_webcrypto_v1_v2_verified',
+    'physical_paid_finance_unchanged_before_revocation',
+    'physical_paid_revocations_verified',
 )
 LIMITATIONS = (
     'production_tested', 'offsite_tested', 'application_acl_tested',
@@ -57,14 +66,17 @@ FIXTURE_MODULES = (
     'tor_recovery_pg_run.py',
     'i11_pitr_run_paused.py',
     'i11_finance_restore_facts.sql',
+    'i11_s334_paid_recovery_facts.sql',
     'i11_paid_restore_facts.sql',
     'i11_historical_rights_restore_facts.sql',
     'i11_pitr_http_fixture.py',
     'i11_pitr_http.sh',
+    'i11_pitr_paid_http.sh',
+    'paid_grant_webcrypto_e2e.mjs',
 )
 DOCKERFILE = b'''FROM postgres:18
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends pgbackrest python3 curl \\\n    && rm -rf /var/lib/apt/lists/*
+RUN apt-get update && apt-get install -y --no-install-recommends pgbackrest python3 curl nodejs \\\n    && rm -rf /var/lib/apt/lists/*
 COPY drill.sh /opt/tor-i11-drill.sh
 COPY modules/ /opt/tor-i11-tools/
 COPY bin/ /opt/tor-i11-bin/
@@ -143,9 +155,11 @@ def load_http_executables(destination: Path, work: Path) -> dict[str, bytes]:
         raise ValueError('pinned MinIO executable digest differs')
     with private_file(work / 'http-reader-test', MAX_EXECUTABLE, 0o700) as f:
         reader = f.read()
-    if not all(data.startswith(b'\x7fELF') for data in (minio, reader)):
+    with private_file(work / 'paid-http-test', MAX_EXECUTABLE, 0o700) as f:
+        paid = f.read()
+    if not all(data.startswith(b'\x7fELF') for data in (minio, reader, paid)):
         raise ValueError('expected locally built Linux HTTP fixture executables')
-    return {'minio': minio, 'http-reader-test': reader}
+    return {'minio': minio, 'http-reader-test': reader, 'paid-http-test': paid}
 
 
 def runtime_bundle(archive, work: Path):
@@ -161,6 +175,8 @@ def runtime_bundle(archive, work: Path):
                 with private_file(work / name, limit, 0o600) as stream:
                     item = tarfile.TarInfo(name)
                     item.size = os.fstat(stream.fileno()).st_size
+                    if name in ('s334-content-kek.bin', 's334-content-kek-v2.bin') and item.size != 32:
+                        raise ValueError('invalid synthetic KEK length')
                     item.mode = 0o600
                     tar.addfile(item, stream)
         bundle.seek(0)
@@ -209,7 +225,7 @@ def validate_report(raw: str) -> dict:
                 'backup_label', 'drill_elapsed_seconds', *CHECKS, *LIMITATIONS}
     if set(report) != expected:
         raise ValueError('incomplete or unexpected report fields')
-    if type(report['schema_version']) is not int or report['schema_version'] != 7:
+    if type(report['schema_version']) is not int or report['schema_version'] != 8:
         raise ValueError('unsupported report schema')
     if report['scope'] != 'isolated_container_fixture':
         raise ValueError('invalid evidence scope')
@@ -324,6 +340,7 @@ def main() -> int:
             output.write('\n')
         print(json.dumps(report, sort_keys=True, allow_nan=False))
         print('I11_PITR_ISOLATED_DRILL_OK report=' + output.name)
+        print('I11_S334_PHYSICAL_PAID_SCHEMA8_OK')
         return 0
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         if isinstance(error, subprocess.CalledProcessError):
