@@ -11,11 +11,12 @@ fn body(origin: &ResetOrigin, token: &str) -> Option<Zeroizing<String>> {
     }
     Some(Zeroizing::new(format!(
         "Подтвердите адрес электронной почты для своей учётной записи NEwBOO.\n\n\
-         Откройте ссылку и подтвердите адрес в своей учётной записи (ссылка действует 30 минут):\n\
-         {}/confirm-email#{}\n\n\
+         Откройте ссылку для подтверждения адреса (ссылка и код действуют 30 минут):\n\
+         {}/confirm-email#{token}\n\n\
+         Если ссылка не открывается, введите код на странице подтверждения:\n\
+         {token}\n\n\
          Если вы не регистрировались на NEwBOO, проигнорируйте это письмо.\n",
-        origin.as_str(),
-        token
+        origin.as_str()
     )))
 }
 
@@ -52,7 +53,7 @@ mod tests {
         assert!(rendered.contains(&format!("https://books.example/confirm-email#{token}")));
         assert!(!rendered.contains('?'));
         assert!(!rendered.contains("reset-password"));
-        assert_eq!(rendered.matches(&token).count(), 1);
+        assert_eq!(rendered.matches(&token).count(), 2);
         assert!(rendered.contains("30 минут"));
         for invalid in ["short", &format!("{}\n", "A".repeat(42)), &"A".repeat(44)] {
             assert!(body(&origin, invalid).is_none());
