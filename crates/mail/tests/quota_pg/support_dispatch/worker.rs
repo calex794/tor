@@ -106,6 +106,9 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
         });
         assert!(queue.enqueue(intent).await.unwrap());
         assert!(!queue.enqueue(intent).await.unwrap());
+        // Honor the real global one-second pace after the diagnostic
+        // reservation and between product sends; do not erase ledger rows.
+        tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
         let before = attempts(pool).await;
         let a = worker(pool, fence.clone(), source.clone());
         let b = worker(pool, fence.clone(), source.clone());
