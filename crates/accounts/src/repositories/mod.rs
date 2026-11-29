@@ -24,6 +24,7 @@ pub mod profile;
 pub mod recipient_dns;
 mod registration_delivery;
 mod registration_mail;
+mod registration_resend;
 pub mod security_history;
 mod security_retention;
 pub mod sessions;

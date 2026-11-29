@@ -1,0 +1,39 @@
+# MAIL-AUTH-04 — explicit resend of account email confirmation
+
+04a is a separate staged account-source candidate on #1423. Initial signup
+remains unchanged. The source supports an active signed-in account even if
+its original signup evidence expired or never existed. Trusted composition
+must derive recipient/IP/key binding from the exact current account and
+verified ingress peer; the browser never supplies an event ID, digest or
+recipient. Recheck account, mailbox revision/digest, session and unverified
+ownership under account-first locking. The provisional source cooldown is
+120 seconds, the request lifetime 10 minutes, one live reference per account.
+These are additional request protections, not an increase to existing
+registration quotas (3 per recipient and 10 per IP per rolling day).
+Retain only keyed evidence, no raw recipient/IP or proof. Unique non-reused
+sequence event IDs cannot equal the recipient ID; initial queue identity
+remains distinct. Replacements, expiry, mailbox/state changes and verified
+ownership deny old source resolution. Cleanup shares bounded account retention.
+
+The source is NOT exposed in HTTP and the existing worker cannot claim it
+from these new ports. No initial event supersession or proof replacement
+occurs yet. Do not enqueue these references manually. Tests in the existing
+disposable PostgreSQL registration target exercise concurrent requests,
+foreign session/candidate, distinct events, exact acknowledgement, restart,
+expiry/cleanup, preserved existing proof, verified refusal, mailbox
+change-away-and-back and revoked session. No real mail or provider contact.
+
+04b: connect the exact source to the existing shared dispatch; explicitly
+supersede pending initial/replaced events without losing prior usable
+proofs on request. Charge the same quotas and recheck the newest source,
+revision, recipient/IP/key binding and launch fence in the reservation,
+atomic replacement proof preparation, final send-start and completion.
+Replacement must happen only inside a charged correlation transaction,
+and never overwrite verified ownership or mint a new proof twice for one
+attempt. Test stale/uncertain/failed and concurrent send-start outcomes.
+
+04c: authenticated same-origin/CSRF/rate-limited POST, account page action,
+accurate deferred/unavailable status and browser+PG+SMTPS acceptance.
+No resend by arbitrary email address and no account enumeration. Use the
+existing confirmation link/manual form. Do not enable delivery before
+combined CI and operator acceptance. No new application flag or provider.
