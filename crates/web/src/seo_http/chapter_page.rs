@@ -45,8 +45,7 @@ impl PreparedGuestChapterPage {
         search: &PgSearch,
         render_generation: i64,
     ) -> Result<bool, SearchError> {
-        let Some(remaining) = Duration::from_secs(30).checked_sub(self.started_at.elapsed())
-        else {
+        let Some(remaining) = Duration::from_secs(30).checked_sub(self.started_at.elapsed()) else {
             return Ok(false);
         };
         tokio::time::timeout(
