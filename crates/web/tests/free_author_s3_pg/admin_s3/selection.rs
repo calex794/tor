@@ -60,6 +60,12 @@ pub(super) async fn check_stopped_selection(
     let empty = profiles.selection_state().await.unwrap();
     assert_eq!(empty.revision, 1);
     assert_eq!(empty.selected, None);
+    assert!(matches!(
+        profiles
+            .prepare_reviewed_generation(1, BUCKET, latest)
+            .await,
+        Err(SelectionError::Conflict)
+    ));
     let stale = intent(SelectionAction::Select, 1, older);
     let token = proof(accounts, actor, &session, &stale).await;
     assert_eq!(
@@ -102,6 +108,31 @@ pub(super) async fn check_stopped_selection(
     assert_eq!(chosen.revision, 2);
     assert_eq!(chosen.selected, Some(latest));
     assert_eq!(chosen.previous, None);
+    let initial_snapshot = profiles
+        .prepare_free_snapshot(2, BUCKET, latest)
+        .await
+        .unwrap();
+    assert_eq!(initial_snapshot.review_revision(), 2);
+    assert_eq!(initial_snapshot.generation(), latest);
+    assert_eq!(initial_snapshot.bucket(), BUCKET);
+    let prepared = profiles
+        .prepare_reviewed_generation(2, BUCKET, latest)
+        .await
+        .unwrap();
+    assert_eq!(prepared.bucket(), BUCKET);
+    assert_eq!(prepared.revision(), latest);
+    assert!(prepared.access_key_id() == "CI_TEST_ACCESS_0000");
+    assert!(prepared.secret_access_key() == "CI_TEST_SECRET_000000000000");
+    assert!(matches!(
+        profiles.prepare_reviewed_generation(2, BUCKET, older).await,
+        Err(SelectionError::Conflict)
+    ));
+    assert!(matches!(
+        profiles
+            .prepare_reviewed_generation(2, "other-bucket", latest)
+            .await,
+        Err(SelectionError::Conflict)
+    ));
 
     // New credential save does not alter the independently reviewed pointer.
     let access = "CI_TEST_ACCESS_0000";
@@ -131,6 +162,17 @@ pub(super) async fn check_stopped_selection(
         .await
         .unwrap()
         .revision();
+    let still_reviewed = profiles
+        .prepare_reviewed_generation(2, BUCKET, latest)
+        .await
+        .unwrap();
+    assert!(still_reviewed.secret_access_key() == prepared.secret_access_key());
+    assert!(matches!(
+        profiles
+            .prepare_reviewed_generation(2, BUCKET, newest)
+            .await,
+        Err(SelectionError::Conflict)
+    ));
     let rotate = intent(SelectionAction::Select, 2, newest);
     let token = proof(accounts, actor, &session, &rotate).await;
     let rotated = profiles
@@ -140,6 +182,29 @@ pub(super) async fn check_stopped_selection(
     assert_eq!(rotated.revision, 3);
     assert_eq!(rotated.selected, Some(newest));
     assert_eq!(rotated.previous, Some(latest));
+    assert!(matches!(
+        profiles
+            .prepare_reviewed_generation(2, BUCKET, latest)
+            .await,
+        Err(SelectionError::Conflict)
+    ));
+    let current = profiles
+        .prepare_reviewed_generation(3, BUCKET, newest)
+        .await
+        .unwrap();
+    assert!(current.secret_access_key() == secret);
+    let rotated_snapshot = profiles
+        .prepare_free_snapshot(3, BUCKET, newest)
+        .await
+        .unwrap();
+    assert_eq!(rotated_snapshot.review_revision(), 3);
+    assert_eq!(rotated_snapshot.generation(), newest);
+    assert_eq!(rotated_snapshot.bucket(), initial_snapshot.bucket());
+    assert_eq!(initial_snapshot.generation(), latest);
+    assert!(matches!(
+        profiles.prepare_free_snapshot(2, BUCKET, latest).await,
+        Err(SelectionError::Conflict)
+    ));
     assert_eq!(
         profiles.review_generation(&session, &token, &rotate).await,
         Err(SelectionError::Profile(AdminS3Error::StepUpRequired))
@@ -192,5 +257,38 @@ pub(super) async fn check_stopped_selection(
             .revision(),
         newest
     );
+    let rollback_prepared = profiles
+        .prepare_reviewed_generation(4, BUCKET, latest)
+        .await
+        .unwrap();
+    assert!(rollback_prepared.secret_access_key() == prepared.secret_access_key());
+    assert!(matches!(
+        profiles
+            .prepare_reviewed_generation(3, BUCKET, newest)
+            .await,
+        Err(SelectionError::Conflict)
+    ));
+    assert!(matches!(
+        profiles
+            .prepare_reviewed_generation(4, BUCKET, newest)
+            .await,
+        Err(SelectionError::Conflict)
+    ));
+    let restored_snapshot = profiles
+        .prepare_free_snapshot(4, BUCKET, latest)
+        .await
+        .unwrap();
+    assert_eq!(restored_snapshot.review_revision(), 4);
+    assert_eq!(
+        restored_snapshot.generation(),
+        initial_snapshot.generation()
+    );
+    assert_eq!(rotated_snapshot.generation(), newest);
+    assert!(matches!(
+        profiles.prepare_free_snapshot(4, BUCKET, newest).await,
+        Err(SelectionError::Conflict)
+    ));
+    println!("S3_ADMIN_FREE_SNAPSHOT_PG_OK");
+    println!("S3_ADMIN_REVIEWED_PREPARATION_OK");
     println!("S3_ADMIN_STOPPED_SELECTION_CAS_OK");
 }

@@ -2,6 +2,7 @@
 //! No environment/HTTP setting can select this endpoint; normal builds
 //! contain neither the fixture nor the trust root.
 use super::{ConfigurationError, PostboxTransport, TlsParameters, TlsVersion};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use lettre::{
     transport::smtp::client::{Certificate, CertificateStore},
     Address,
@@ -54,11 +55,47 @@ pub(super) fn transport(
     })
 }
 
+fn acceptor() -> TlsAcceptor {
+    let key = PrivateKeyDer::from_pem_slice(KEY).unwrap();
+    let cert = CertificateDer::from_pem_slice(CERT).unwrap();
+    let config =
+        ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(vec![cert], key)
+            .unwrap();
+    TlsAcceptor::from(Arc::new(config))
+}
+
+async fn probe_once(listener: &TcpListener, acceptor: &TlsAcceptor) {
+    let (socket, _) = listener.accept().await.unwrap();
+    let socket = acceptor.accept(socket).await.unwrap();
+    let mut probe = BufStream::new(socket);
+    authenticate(&mut probe).await;
+    assert_eq!(line(&mut probe).await, "NOOP\r\n");
+    respond(&mut probe, b"250 2.0.0 OK\r\n").await;
+}
+
+async fn no_more_connections(listener: &TcpListener) {
+    assert!(
+        tokio::time::timeout(Duration::from_millis(250), listener.accept())
+            .await
+            .is_err()
+    );
+}
+
+/// Captured from the actual SMTP DATA, not from PostgreSQL or the signer.
+pub struct ReceivedTest {
+    pub marker: String,
+    pub delivery_code: String,
+}
+
 /// The fixture owns its randomly assigned loopback port and cannot be
 /// constructed from an arbitrary address. Exactly one probe and one DATA.
 pub struct Fixture {
     address: SocketAddr,
-    server: JoinHandle<String>,
+    server: JoinHandle<ReceivedTest>,
 }
 
 impl Fixture {
@@ -66,24 +103,9 @@ impl Fixture {
         assert!(super::mailbox(&recipient).is_some());
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let key = PrivateKeyDer::from_pem_slice(KEY).unwrap();
-        let cert = CertificateDer::from_pem_slice(CERT).unwrap();
-        let config =
-            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-                .with_safe_default_protocol_versions()
-                .unwrap()
-                .with_no_client_auth()
-                .with_single_cert(vec![cert], key)
-                .unwrap();
+        let acceptor = acceptor();
         let server = tokio::spawn(async move {
-            let acceptor = TlsAcceptor::from(Arc::new(config));
-            let (socket, _) = listener.accept().await.unwrap();
-            let socket = acceptor.accept(socket).await.unwrap();
-            let mut probe = BufStream::new(socket);
-            authenticate(&mut probe).await;
-            assert_eq!(line(&mut probe).await, "NOOP\r\n");
-            respond(&mut probe, b"250 2.0.0 OK\r\n").await;
-            drop(probe);
+            probe_once(&listener, &acceptor).await;
 
             let (socket, _) = listener.accept().await.unwrap();
             let socket = acceptor.accept(socket).await.unwrap();
@@ -115,7 +137,18 @@ impl Fixture {
                 .find_map(|line| line.strip_prefix("Message-ID: "))
                 .unwrap()
                 .to_owned();
-            assert!(crate::domain::postbox::marker_token(&marker).is_some());
+            let marker_token = crate::domain::postbox::marker_token(&marker).unwrap();
+            let (_, body) = data.split_once("\r\n\r\n").unwrap();
+            let encoded: String = body.lines().collect();
+            let decoded = String::from_utf8(STANDARD.decode(encoded).unwrap()).unwrap();
+            let delivery_code = decoded
+                .lines()
+                .find_map(|line| line.strip_prefix("Delivery code: "))
+                .unwrap()
+                .to_owned();
+            assert_eq!(delivery_code.len(), 64);
+            assert!(delivery_code.bytes().all(|b| b.is_ascii_hexdigit()));
+            assert_ne!(delivery_code, marker_token);
             respond(
                 &mut send,
                 b"250 2.6.0 OK: queued as ci-loopback-receipt\r\n",
@@ -123,12 +156,11 @@ impl Fixture {
             .await;
             drop(send);
             // Any unexpected third connection (including replay) fails.
-            assert!(
-                tokio::time::timeout(Duration::from_millis(250), listener.accept())
-                    .await
-                    .is_err()
-            );
-            marker
+            no_more_connections(&listener).await;
+            ReceivedTest {
+                marker,
+                delivery_code,
+            }
         });
         Self { address, server }
     }
@@ -138,7 +170,11 @@ impl Fixture {
         ENDPOINT.scope(self.address, future).await
     }
 
-    pub async fn finish(mut self) -> String {
+    pub async fn finish(self) -> String {
+        self.finish_with_code().await.marker
+    }
+
+    pub async fn finish_with_code(mut self) -> ReceivedTest {
         tokio::time::timeout(Duration::from_secs(8), &mut self.server)
             .await
             .unwrap()
@@ -147,6 +183,43 @@ impl Fixture {
 }
 
 impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+/// A separate endpoint for the subsequent activation: AUTH/NOOP only,
+/// never a DATA operation. All negative confirmation requests use its scope.
+pub struct ProbeFixture {
+    address: SocketAddr,
+    server: JoinHandle<()>,
+}
+
+impl ProbeFixture {
+    pub async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let acceptor = acceptor();
+        let server = tokio::spawn(async move {
+            probe_once(&listener, &acceptor).await;
+            no_more_connections(&listener).await;
+        });
+        Self { address, server }
+    }
+
+    pub async fn scope<T>(&self, future: impl Future<Output = T>) -> T {
+        ENDPOINT.scope(self.address, future).await
+    }
+
+    pub async fn finish(mut self) {
+        tokio::time::timeout(Duration::from_secs(8), &mut self.server)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+}
+
+impl Drop for ProbeFixture {
     fn drop(&mut self) {
         self.server.abort();
     }

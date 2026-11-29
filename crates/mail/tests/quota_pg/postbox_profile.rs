@@ -1,5 +1,4 @@
 use super::*;
-use dispatch_activation::activate_dispatch;
 use sha2::{Digest, Sha256};
 use tor_contracts::auth::POSTBOX_PROFILE_STEP_UP_SCOPE;
 use tor_mail::{
@@ -428,13 +427,13 @@ async fn exercise_launch_fence(
     )
     .await;
     cost.admin_stop(digest).await.unwrap();
-    let (support_fence, _, _) = activate_dispatch(
+    let support_fence = dispatch_activation::activate_support_dispatch(
         pool,
         digest,
         profile_digest,
+        actor,
         &mut reconciliation,
         &month,
-        [20; 32],
     )
     .await;
     super::support_dispatch::exercise_support_dispatch(pool, &support_fence, actor).await;
@@ -457,32 +456,181 @@ async fn exercise_dispatch_grant(
     month: &str,
 ) {
     use tor_mail::{
-        repositories::{launch::PgMailLaunch, postbox_feedback::PgPostboxFeedback},
+        repositories::{
+            cost::PgMailCost,
+            launch::{DispatchDelivery, PgMailLaunch},
+            postbox_feedback::PgPostboxFeedback,
+        },
         services::launch::{LaunchError, LaunchFence, LaunchScope},
     };
 
-    let (fence, active, activation) = activate_dispatch(
-        pool,
-        session,
-        profile_digest,
-        reconciliation,
-        month,
-        [19; 32],
-    )
-    .await;
+    let cost = PgMailCost::new(pool.clone());
     let launch = PgMailLaunch::new(pool.clone());
     let quota = PgMailQuota::new(pool.clone());
     let feedback = PgPostboxFeedback::new(pool.clone());
     let queue = PgMailQueue::new(pool.clone());
-
-    clear(pool).await;
-    let user = UserId::new(actor).unwrap();
+    let fence = LaunchFence::new();
+    let revision = cost.admin_view(session).await.unwrap().revision;
+    reconciliation.usage.reserved_attempts = sqlx::query_scalar(
+        "SELECT reserved_attempts FROM mail_cost_months WHERE month_start=$1::date",
+    )
+    .bind(month)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    reconciliation.evidence_sha256 = [19; 32];
+    cost.admin_reconcile_month(session, revision, reconciliation)
+        .await
+        .unwrap();
+    let stopped = launch.snapshot().await.unwrap().unwrap();
+    let challenge = fence
+        .begin_review(&stopped, LaunchScope::Dispatch, *session)
+        .unwrap();
+    let intent = fence
+        .confirm_review(
+            &challenge,
+            session,
+            &stopped,
+            &reconciliation.evidence_sha256,
+            profile_digest,
+        )
+        .unwrap();
+    let proof = "z".repeat(43);
+    let proof_hash: [u8; 32] = Sha256::digest(proof.as_bytes()).into();
+    let activation = intent.proof_digest();
+    sqlx::query(
+        "UPDATE sessions SET step_up_proof_hash=$1,step_up_scope=$2,
+         step_up_resource_id=1,step_up_revision=$3,step_up_payload_digest=$4,
+         step_up_issued_at=clock_timestamp(),step_up_expires_at=clock_timestamp()+interval '2 minutes',
+         step_up_used_at=NULL WHERE token_hash=$5",
+    )
+    .bind(proof_hash.as_slice())
+    .bind(tor_contracts::auth::MAIL_ACTIVATION_STEP_UP_SCOPE)
+    .bind(intent.policy_revision())
+    .bind(activation.as_slice())
+    .bind(session.as_slice())
+    .execute(pool)
+    .await
+    .unwrap();
+    let marker: String = sqlx::query_scalar(
+        "SELECT f.marker FROM mail_feedback_attempts f JOIN mail_outbox m ON m.id=f.outbox_id \
+         WHERE m.purpose='operator_test' AND m.recipient_user_id=$1 AND m.status='accepted'",
+    )
+    .bind(actor)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        launch.admin_activate(session, &proof, &intent).await,
+        Err(ProfileError::Conflict)
+    );
     let address: String = sqlx::query_scalar("SELECT email_normalized FROM users WHERE id=$1")
         .bind(actor)
         .fetch_one(pool)
         .await
         .unwrap();
     let signer = QuotaKeySigner::from_hex(&"4f".repeat(32)).unwrap();
+    let code = signer.operator_delivery_code(&marker);
+    let delivery = DispatchDelivery::new(&code, &address, &signer);
+    let wrong = "00".repeat(32);
+    for invalid in [&wrong, &marker] {
+        assert_eq!(
+            launch
+                .admin_activate_with_delivery(
+                    session,
+                    &proof,
+                    &intent,
+                    Some(DispatchDelivery::new(invalid, &address, &signer)),
+                )
+                .await,
+            Err(ProfileError::Conflict)
+        );
+    }
+    assert_eq!(
+        launch
+            .admin_check_dispatch_delivery(
+                session,
+                &stopped,
+                DispatchDelivery::new(&code, "foreign@example.invalid", &signer),
+            )
+            .await,
+        Err(ProfileError::Forbidden)
+    );
+    let other_signer = QuotaKeySigner::from_hex(&"5a".repeat(32)).unwrap();
+    assert_eq!(
+        launch
+            .admin_check_dispatch_delivery(
+                session,
+                &stopped,
+                DispatchDelivery::new(&code, &address, &other_signer),
+            )
+            .await,
+        Err(ProfileError::Conflict)
+    );
+    for status in ["failed", "uncertain", "cancelled"] {
+        sqlx::query(
+            "UPDATE mail_outbox SET status=$1 WHERE purpose='operator_test' AND recipient_user_id=$2 AND event_id=(SELECT max(new_revision) FROM mail_launch_activation_audit)",
+        )
+        .bind(status)
+        .bind(actor)
+        .execute(pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            launch
+                .admin_check_dispatch_delivery(session, &stopped, delivery)
+                .await,
+            Err(ProfileError::Conflict)
+        );
+    }
+    sqlx::query(
+        "UPDATE mail_outbox SET status='accepted' WHERE purpose='operator_test' AND recipient_user_id=$1 AND event_id=(SELECT max(new_revision) FROM mail_launch_activation_audit)",
+    )
+    .bind(actor)
+    .execute(pool)
+    .await
+    .unwrap();
+    // Disposable fixture only: a new profile revision must invalidate the
+    // old test even against a fresh stopped observation, not just a stale one.
+    sqlx::query("UPDATE mail_postbox_profile SET revision=revision+1 WHERE singleton")
+        .execute(pool)
+        .await
+        .unwrap();
+    let changed = launch.snapshot().await.unwrap().unwrap();
+    assert_ne!(changed.profile_digest(), stopped.profile_digest());
+    assert_eq!(
+        launch
+            .admin_check_dispatch_delivery(session, &changed, delivery)
+            .await,
+        Err(ProfileError::Conflict)
+    );
+    sqlx::query("UPDATE mail_postbox_profile SET revision=revision-1 WHERE singleton")
+        .execute(pool)
+        .await
+        .unwrap();
+    launch
+        .admin_check_dispatch_delivery(session, &stopped, delivery)
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(
+        launch.admin_activate_with_delivery(session, &proof, &intent, Some(delivery)),
+        launch.admin_activate_with_delivery(session, &proof, &intent, Some(delivery))
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(()), Err(ProfileError::Conflict)) | (Err(ProfileError::Conflict), Ok(()))
+    ));
+    assert_eq!(
+        launch
+            .admin_activate_with_delivery(session, &proof, &intent, Some(delivery))
+            .await,
+        Err(ProfileError::Conflict)
+    );
+    let active = launch.snapshot().await.unwrap().unwrap();
+    fence.complete_activation(intent, &active).unwrap();
+
+    clear(pool).await;
+    let user = UserId::new(actor).unwrap();
     let (event, source) = super::reset_proof::reset_source(pool, user, &address, &signer).await;
     let reset = claim(&queue, user, event, MailPurpose::PasswordReset).await;
     assert_eq!(reset.intent.event_id.get(), event);

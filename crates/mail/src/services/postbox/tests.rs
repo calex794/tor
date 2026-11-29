@@ -371,11 +371,17 @@ async fn operator_test_fixed_message_uses_single_authenticated_smtps_session() {
     let (address, server) = loopback(Reply::Accept, |_| {}).await;
     let transport = transport("localhost");
     let message = transport
-        .prepare_operator_test("reader@example.com", &marker())
+        .prepare_operator_test("reader@example.com", &marker(), &"cd".repeat(32))
         .unwrap();
     let wire = String::from_utf8(message.message.formatted()).unwrap();
     assert!(wire.contains("Subject: TOR: test of system mail"));
     assert!(wire.contains(&marker()));
+    let (_, body) = wire.split_once("\r\n\r\n").unwrap();
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let encoded: String = body.lines().collect();
+    let decoded = String::from_utf8(STANDARD.decode(encoded).unwrap()).unwrap();
+    assert!(decoded.contains(&format!("Delivery code: {}", "cd".repeat(32))));
+    assert!(!decoded.contains(&marker()));
     assert!(!wire.contains("Bcc:"));
     let connection = transport
         .connect_at(address, &credentials(), Duration::from_secs(3))

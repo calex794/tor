@@ -1,6 +1,9 @@
 //! Positive real HTTP -> PostgreSQL -> loopback SMTPS composition.
 use super::*;
-use tor_mail::services::postbox::test_loopback::Fixture;
+use tor_mail::services::{
+    launch::{LaunchError, LaunchScope},
+    postbox::test_loopback::{Fixture, ProbeFixture},
+};
 
 pub(super) struct Scenario<'a> {
     pub app: &'a Router,
@@ -50,7 +53,7 @@ pub(super) async fn exercise(s: Scenario<'_>) {
             s.recipient.to_owned(),
         ),
     });
-    let mail = ManagedMail::spawn(fence, Some(test), |mut stop| async move {
+    let mail = ManagedMail::spawn(fence.clone(), Some(test), |mut stop| async move {
         if !*stop.borrow() {
             let _ = stop.changed().await;
         }
@@ -96,7 +99,8 @@ pub(super) async fn exercise(s: Scenario<'_>) {
             .0,
         StatusCode::CONFLICT
     );
-    let marker = fixture.finish().await;
+    let received = fixture.finish_with_code().await;
+    assert!(!html.contains(&received.delivery_code));
     let row = pg(
         s.url,
         &format!(
@@ -114,7 +118,10 @@ pub(super) async fn exercise(s: Scenario<'_>) {
     let outbox_id = fields[0].parse::<i64>().unwrap();
     assert_eq!(fields[1], "accepted");
     assert_eq!(fields[2], "1");
-    assert_eq!(marker, format!("<tor-{}@pandaolate.ru>", fields[3]));
+    assert_eq!(
+        received.marker,
+        format!("<tor-{}@pandaolate.ru>", fields[3])
+    );
     assert_eq!(fields[4], "ci-loopback-receipt");
     assert_eq!(
         pg(
@@ -144,6 +151,16 @@ pub(super) async fn exercise(s: Scenario<'_>) {
         .0,
         StatusCode::SEE_OTHER
     );
+    let usage = after.review_cost().usage.unwrap();
+    exercise_dispatch(
+        &s,
+        &managed,
+        &fence,
+        &received.delivery_code,
+        fields[3],
+        &usage,
+    )
+    .await;
     assert!(mail.drain().await);
     assert_eq!(
         pg(
@@ -171,4 +188,154 @@ pub(super) async fn exercise(s: Scenario<'_>) {
              AND NOT EXISTS(SELECT 1 FROM mail_recipient_suppression)",
         );
     }
+}
+
+// Complete the staged route using only the code captured from SMTP DATA.
+// The subsequent fixture accepts exactly one non-sending AUTH/NOOP.
+async fn exercise_dispatch(
+    s: &Scenario<'_>,
+    app: &Router,
+    fence: &LaunchFence,
+    code: &str,
+    marker: &str,
+    usage: &MonthUsage,
+) {
+    let review = |revision: i64| {
+        post(
+            app,
+            REVIEW,
+            s.session,
+            s.csrf,
+            format!("csrf_token={}&revision={revision}&mode=dispatch", s.csrf),
+        )
+    };
+    let stopped = s.launch.snapshot().await.unwrap().unwrap();
+    assert_eq!(
+        review(stopped.policy_revision()).await.0,
+        StatusCode::CONFLICT
+    );
+
+    let reconcile = |revision: i64, evidence: &[u8; 32]| {
+        post(
+            app,
+            "/odmen/system-mail/reconcile",
+            s.session,
+            s.csrf,
+            format!(
+                "csrf_token={}&revision={revision}&month={}&free_allowance={}&baseline_kopecks={}&rate_per_thousand={}&reserved_attempts={}&evidence_sha256={}&reviewed=yes",
+                s.csrf,
+                &usage.month_start[..7],
+                usage.free_allowance,
+                usage.baseline_kopecks,
+                usage.rate_per_thousand,
+                usage.reserved_attempts,
+                hex::encode(evidence)
+            ),
+        )
+    };
+    let confirm = |nonce: &str, evidence: &[u8; 32], supplied: &str| {
+        post(
+            app,
+            CONFIRM,
+            s.session,
+            s.csrf,
+            format!(
+                "csrf_token={}&challenge={nonce}&evidence_sha256={}&reviewed=yes&current_password={PASSWORD}&mode=dispatch{supplied}",
+                s.csrf,
+                hex::encode(evidence)
+            ),
+        )
+    };
+    let probe = ProbeFixture::start().await;
+    let valid = format!("&delivery_code={code}");
+    // A repeated billing document is not fresh post-test evidence.
+    assert_eq!(
+        reconcile(stopped.policy_revision(), s.evidence).await.0,
+        StatusCode::SEE_OTHER
+    );
+    let same = s.launch.snapshot().await.unwrap().unwrap();
+    let (status, html) = review(same.policy_revision()).await;
+    assert_eq!(status, StatusCode::OK);
+    let nonce = challenge(&html);
+    assert_eq!(
+        probe.scope(confirm(&nonce, s.evidence, &valid)).await.0,
+        StatusCode::CONFLICT
+    );
+    let evidence = [29; 32];
+    assert_eq!(
+        reconcile(same.policy_revision(), &evidence).await.0,
+        StatusCode::SEE_OTHER
+    );
+    let ready = s.launch.snapshot().await.unwrap().unwrap();
+    let (status, html) = review(ready.policy_revision()).await;
+    assert_eq!(status, StatusCode::OK);
+    let nonce = challenge(&html);
+    assert!(html.contains("name=\"delivery_code\""));
+    assert!(!html.contains(code));
+    for supplied in ["".to_owned(), format!("&delivery_code={marker}")] {
+        assert_eq!(
+            probe.scope(confirm(&nonce, &evidence, &supplied)).await.0,
+            StatusCode::CONFLICT
+        );
+    }
+    assert_eq!(
+        probe.scope(confirm(&nonce, &evidence, &valid)).await.0,
+        StatusCode::SEE_OTHER
+    );
+    let active = s.launch.snapshot().await.unwrap().unwrap();
+    assert_eq!(active.policy_revision(), ready.policy_revision() + 1);
+    fence
+        .permit_reservation(&active, LaunchScope::Dispatch)
+        .unwrap();
+    assert_eq!(
+        LaunchFence::new().permit_reservation(&active, LaunchScope::Dispatch),
+        Err(LaunchError::Stopped)
+    );
+    assert_eq!(
+        active.review_cost().usage.unwrap().reserved_attempts,
+        usage.reserved_attempts
+    );
+    assert_eq!(
+        probe.scope(confirm(&nonce, &evidence, &valid)).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        pg(
+            s.url,
+            &format!(
+                "SELECT count(*) FROM mail_launch_activation_audit WHERE actor_user_id={} AND mode='dispatch'",
+                s.actor
+            ),
+        ),
+        "1"
+    );
+    assert_eq!(
+        post(
+            app,
+            "/odmen/system-mail/stop",
+            s.session,
+            s.csrf,
+            format!("csrf_token={}", s.csrf)
+        )
+        .await
+        .0,
+        StatusCode::SEE_OTHER
+    );
+    let stopped_again = s.launch.snapshot().await.unwrap().unwrap();
+    let next_evidence = [31; 32];
+    assert_eq!(
+        reconcile(stopped_again.policy_revision(), &next_evidence)
+            .await
+            .0,
+        StatusCode::SEE_OTHER
+    );
+    let reviewed = s.launch.snapshot().await.unwrap().unwrap();
+    let (status, html) = review(reviewed.policy_revision()).await;
+    assert_eq!(status, StatusCode::OK);
+    let nonce = challenge(&html);
+    assert_eq!(
+        probe.scope(confirm(&nonce, &next_evidence, &valid)).await.0,
+        StatusCode::CONFLICT
+    );
+    probe.finish().await;
 }

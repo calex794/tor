@@ -103,11 +103,50 @@ class RilGovernanceTests(unittest.TestCase):
             ("verify_password_for_step_up(&password, &hash)", "unchecked_password(&password, &hash)"),
             ("profile::probe_candidate(&master, &candidate)", "profile::skip_probe(&master, &candidate)"),
             (".issue_administrator_mail_activation_step_up(", ".unchecked_step_up("),
+            (".admin_check_dispatch_delivery(", ".unchecked_delivery("),
+            (".admin_activate_with_delivery(", ".unchecked_activate("),
             (".complete_activation(intent, &active)", ".unchecked_activation(intent, &active)"),
         ):
             with self.subTest(before=before):
                 try:
                     self.mutate(path, before, after, start="pub(super) async fn confirm(")
+                    self.assert_detected("POST /odmen/system-mail/activation/confirm")
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_mail_dispatch_requires_transactional_delivery_gate(self):
+        for path, before, after in (
+            (
+                "crates/mail/src/repositories/launch/activation.rs",
+                "!super::delivery::verified(&mut tx, actor, &current, code).await?",
+                "false",
+            ),
+            (
+                "crates/mail/src/repositories/launch/delivery.rs",
+                "a.profile_digest=$3",
+                "true",
+            ),
+            (
+                "crates/mail/src/repositories/launch/delivery.rs",
+                "m.status='accepted'",
+                "true",
+            ),
+            (
+                "crates/mail/src/repositories/launch/delivery.rs",
+                "c.evidence_sha256<>a.evidence_sha256",
+                "true",
+            ),
+            (
+                "crates/mail/src/domain/quota/identity/mod.rs",
+                "mac.verify_slice(&bytes[..]).is_ok()",
+                "true",
+            ),
+        ):
+            target = self.root / path
+            original = target.read_text(encoding="utf-8")
+            with self.subTest(path=path, before=before):
+                try:
+                    self.mutate(path, before, after)
                     self.assert_detected("POST /odmen/system-mail/activation/confirm")
                 finally:
                     target.write_text(original, encoding="utf-8")

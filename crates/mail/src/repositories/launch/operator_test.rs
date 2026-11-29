@@ -107,7 +107,7 @@ async fn checked_context(
     Ok((current, OperatorTestContext { recipient, profile }))
 }
 
-async fn exact_recipient(
+pub(super) async fn exact_recipient(
     tx: &mut Transaction<'_, Postgres>,
     actor: i64,
     allowlisted_recipient: &str,
