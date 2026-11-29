@@ -425,9 +425,7 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
     assert!(html.contains(">Создать главу</a>"));
     let import = "href=\"/me/books/42/chapters/import\"";
     assert_eq!(html.matches(import).count(), 1);
-    assert!(
-        html.find(import).unwrap() < html.find("id=\"author-book-chapters\"").unwrap()
-    );
+    assert!(html.find(import).unwrap() < html.find("id=\"author-book-chapters\"").unwrap());
     assert!(!html.contains("action=\"/me/books/42/publish\""));
     assert!(!html.contains("src=\"/covers/42/main.webp\""));
     assert!(html.contains("author-book-workspace__cover-placeholder"));
