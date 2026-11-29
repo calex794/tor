@@ -100,18 +100,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         None
     };
-    // Explicit opt-in only. Never start image jobs in demo, without PostgreSQL,
-    // without a compiled private S3 adapter, or on malformed configuration.
+    // Automatic private image processing in authenticated PostgreSQL with S3.
+    // Preserve the explicit stop and validate all explicit operator settings.
     let worker_setting = match env::var("TOR_COVER_WORKER_ENABLED") {
         Ok(setting) => Some(setting),
         Err(env::VarError::NotPresent) => None,
         Err(error) => return Err(error.into()),
     };
-    let cover_worker_enabled = match tor_web::cover_worker::worker_opt_in(
+    let cover_worker_enabled = match tor_web::cover_worker::worker_enabled(
         worker_setting.as_deref(),
         demo,
         env::var_os("DATABASE_URL").is_some(),
         cover_store.is_some(),
+        env::var("TOR_AUTH_ENABLED").as_deref() == Ok("1"),
     ) {
         Ok(enabled) => enabled,
         Err(reason) => return Err(reason.into()),
@@ -271,6 +272,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
             html_collector = Some(tor_web::flow_runtime::HtmlCollector::start(&catalog));
             let reader = PgReader::new(pool.clone());
             reader.probe().await?;
+            // Share the resolved readiness with HTTP so it cannot enqueue
+            // author jobs into a worker deliberately skipped at startup.
+            let cover_worker_enabled = if cover_worker_enabled {
+                tor_web::cover_worker::schema_ready(
+                    tor_web::cover_worker::probe_worker_schema(&catalog).await,
+                    worker_setting.as_deref() == Some("1"),
+                )?
+            } else {
+                false
+            };
             if cover_worker_enabled {
                 pending_cover_worker = cover_store
                     .as_ref()

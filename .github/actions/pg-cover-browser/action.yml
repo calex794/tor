@@ -82,7 +82,6 @@ runs:
       shell: bash -e {0}
       env:
         TOR_COVER_S3_BUCKET: tor-private-cover-ci
-        TOR_COVER_WORKER_ENABLED: '1'
         TOR_COVER_EXPECT_LOSSY_WEBP: '1'
         TOR_AUTH_ENABLED: '1'
         TOR_PUBLIC_ORIGIN: http://127.0.0.1:3098
@@ -100,6 +99,8 @@ runs:
         TOR_RESET_TEST_MAIL_DIR: ${{ runner.temp }}/account-reset-mail
       run: |
         set -euo pipefail
+        # Exercise the actual default, not an inherited legacy opt-in.
+        unset TOR_COVER_WORKER_ENABLED
         mkdir -p "$TOR_COVER_BROWSER_SHOTS"
         ./target/debug/tor-web > "$RUNNER_TEMP/cover-web.log" 2>&1 &
         server=$!
@@ -110,6 +111,7 @@ runs:
           sleep 1
         done
         if [ "$ready" != 1 ]; then cat "$RUNNER_TEMP/cover-web.log"; exit 1; fi
+        grep -Fq 'TOR private cover worker enabled' "$RUNNER_TEMP/cover-web.log"
         node tools/author_cover_pg_visual_smoke.cjs
         node tools/account_line_browser.cjs
         # The private bucket must stay inaccessible to anonymous browsers.

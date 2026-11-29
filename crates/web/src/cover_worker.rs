@@ -146,7 +146,8 @@ impl CoverRunnerMonitor {
     }
 }
 
-/// The operator must explicitly opt in. Invalid combinations fail startup.
+/// Validate a legacy explicit operator setting. Invalid combinations fail startup.
+/// The application selects automatic mode via `worker_enabled`.
 pub fn worker_opt_in(
     setting: Option<&str>,
     demo: bool,
@@ -158,6 +159,50 @@ pub fn worker_opt_in(
         Some("1") if !demo && postgres_configured && private_storage => Ok(true),
         Some("1") => Err("Cover worker needs PostgreSQL, private S3 and non-demo runtime"),
         Some(_) => Err("TOR_COVER_WORKER_ENABLED must be 0 or 1"),
+    }
+}
+
+/// Absent setting enables processing only in the authenticated runtime with a
+/// configured private store. Explicit settings retain their original meaning,
+/// including a separately operated reader-only worker.
+pub fn worker_enabled(
+    setting: Option<&str>,
+    demo: bool,
+    postgres_configured: bool,
+    private_storage: bool,
+    auth_enabled: bool,
+) -> Result<bool, &'static str> {
+    match setting {
+        None => Ok(!demo && postgres_configured && private_storage && auth_enabled),
+        Some(_) => worker_opt_in(setting, demo, postgres_configured, private_storage),
+    }
+}
+
+/// Read-only checks in the owning repositories before allowing author uploads
+/// or claiming jobs. Configured S3 is not a claim about live provider health.
+pub async fn probe_worker_schema(catalog: &PgCatalog) -> Result<(), &'static str> {
+    let pool = catalog.pool();
+    PgCoverJobs::new(pool.clone())
+        .probe_worker_schema()
+        .await
+        .map_err(|_| "private cover job schema unavailable")?;
+    PgCoverSlots::new(pool)
+        .probe_worker_schema()
+        .await
+        .map_err(|_| "cover moderation schema or approval guard unavailable")
+}
+
+pub fn schema_ready(
+    probe: Result<(), &'static str>,
+    explicitly_enabled: bool,
+) -> Result<bool, &'static str> {
+    match probe {
+        Ok(()) => Ok(true),
+        Err(reason) if explicitly_enabled => Err(reason),
+        Err(reason) => {
+            tracing::warn!(reason, "automatic cover worker unavailable; restart after remediation");
+            Ok(false)
+        }
     }
 }
 
@@ -219,8 +264,8 @@ pub fn cover_runner_snapshot() -> Option<CoverRunnerSnapshot> {
     COVER_MONITOR.get().map(CoverRunnerMonitor::snapshot)
 }
 
-/// Call only after PostgreSQL readiness, private S3 setup, and an explicit
-/// TOR_COVER_WORKER_ENABLED=1; keep the JoinHandle alive until shutdown.
+/// Call only after worker selection, PostgreSQL schema readiness and private
+/// S3 setup; keep the JoinHandle alive until shutdown.
 pub fn start_cover_worker_background(
     catalog: PgCatalog,
     storage: Arc<dyn CoverObjectStore>,
@@ -252,6 +297,37 @@ mod tests {
         for value in ["yes", "true", "", "2", "01"] {
             assert!(worker_opt_in(Some(value), false, true, true).is_err());
         }
+    }
+
+    #[test]
+    fn automatic_selection_requires_auth_database_and_private_store() {
+        for demo in [false, true] {
+            for database in [false, true] {
+                for storage in [false, true] {
+                    for auth in [false, true] {
+                        let ready = !demo && database && storage && auth;
+                        assert_eq!(worker_enabled(None, demo, database, storage, auth), Ok(ready));
+                        assert_eq!(
+                            worker_enabled(Some("0"), demo, database, storage, auth),
+                            Ok(false)
+                        );
+                        assert_eq!(
+                            worker_enabled(Some("1"), demo, database, storage, auth).is_ok(),
+                            !demo && database && storage
+                        );
+                    }
+                }
+            }
+        }
+        assert!(worker_enabled(Some("yes"), false, true, true, true).is_err());
+    }
+
+    #[test]
+    fn unavailable_schema_skips_automatic_but_refuses_explicit_start() {
+        assert_eq!(schema_ready(Ok(()), false), Ok(true));
+        assert_eq!(schema_ready(Ok(()), true), Ok(true));
+        assert_eq!(schema_ready(Err("missing"), false), Ok(false));
+        assert_eq!(schema_ready(Err("missing"), true), Err("missing"));
     }
 
     #[tokio::test]

@@ -62,6 +62,11 @@ if [[ "$ready" != 1 ]]; then
   echo 'TOR_PRODUCTION_SMOKE_REFUSED: full-feature release did not start' >&2
   exit 1
 fi
+# Explicit emergency stop must override the new automatic default.
+if grep -Fq 'TOR private cover worker enabled' "$log"; then
+  echo 'TOR_PRODUCTION_SMOKE_REFUSED: cover worker ignored explicit stop' >&2
+  exit 1
+fi
 curl -fsS --max-time 10 "http://127.0.0.1:$port/catalog" >/dev/null
 login_html=$(curl -fsS --max-time 10 "http://127.0.0.1:$port/login")
 [[ "$login_html" == *'name="csrf_token"'* ]]
