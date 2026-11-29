@@ -71,6 +71,19 @@ pub struct PublicChapterPage {
     pub book_completed: bool,
 }
 
+/// Plain guest prose only. An empty excerpt is a login CTA, never an S3
+/// shell. Identity fields are for server-side rendering/revalidation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuestChapterExcerpt {
+    pub book_id: u64,
+    pub chapter_id: u64,
+    pub version_id: u64,
+    pub policy_revision: i64,
+    pub book_title: String,
+    pub chapter_title: String,
+    pub text: String,
+}
+
 impl PublicChapterPage {
     pub fn continuation(&self) -> PublicContinuation {
         match self.next_chapter_id {
