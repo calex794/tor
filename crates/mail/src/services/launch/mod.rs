@@ -332,4 +332,4 @@ fn matches_approval(approval: &Approval, current: &LaunchSnapshot, scope: Launch
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

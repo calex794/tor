@@ -295,10 +295,16 @@ async fn exercise_launch_fence(
     .execute(pool)
     .await
     .unwrap();
-    launch
-        .admin_activate(digest, &proof, &intent)
-        .await
-        .unwrap();
+    // Competing requests with the same exact password proof can commit
+    // only one durable activation, even if they pass local checks together.
+    let (a, b) = tokio::join!(
+        launch.admin_activate(digest, &proof, &intent),
+        launch.admin_activate(digest, &proof, &intent)
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(()), Err(ProfileError::Conflict)) | (Err(ProfileError::Conflict), Ok(()))
+    ));
     assert_eq!(
         launch.admin_activate(digest, &proof, &intent).await,
         Err(ProfileError::Conflict)

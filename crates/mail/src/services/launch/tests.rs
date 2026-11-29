@@ -26,7 +26,7 @@ fn stopped() -> LaunchSnapshot {
     }
 }
 
-fn armed(scope: LaunchScope) -> (LaunchFence, LaunchSnapshot) {
+pub(crate) fn armed(scope: LaunchScope) -> (LaunchFence, LaunchSnapshot) {
     let gate = LaunchFence::new();
     let mut snapshot = stopped();
     let challenge = gate.begin_review(&snapshot, scope, SESSION).unwrap();
