@@ -61,7 +61,9 @@ pub(super) async fn check_stopped_selection(
     assert_eq!(empty.revision, 1);
     assert_eq!(empty.selected, None);
     assert!(matches!(
-        profiles.prepare_reviewed_generation(1, BUCKET, latest).await,
+        profiles
+            .prepare_reviewed_generation(1, BUCKET, latest)
+            .await,
         Err(SelectionError::Conflict)
     ));
     let stale = intent(SelectionAction::Select, 1, older);
@@ -159,7 +161,9 @@ pub(super) async fn check_stopped_selection(
         .unwrap();
     assert!(still_reviewed.secret_access_key() == prepared.secret_access_key());
     assert!(matches!(
-        profiles.prepare_reviewed_generation(2, BUCKET, newest).await,
+        profiles
+            .prepare_reviewed_generation(2, BUCKET, newest)
+            .await,
         Err(SelectionError::Conflict)
     ));
     let rotate = intent(SelectionAction::Select, 2, newest);
@@ -172,7 +176,9 @@ pub(super) async fn check_stopped_selection(
     assert_eq!(rotated.selected, Some(newest));
     assert_eq!(rotated.previous, Some(latest));
     assert!(matches!(
-        profiles.prepare_reviewed_generation(2, BUCKET, latest).await,
+        profiles
+            .prepare_reviewed_generation(2, BUCKET, latest)
+            .await,
         Err(SelectionError::Conflict)
     ));
     let current = profiles
@@ -238,11 +244,15 @@ pub(super) async fn check_stopped_selection(
         .unwrap();
     assert!(rollback_prepared.secret_access_key() == prepared.secret_access_key());
     assert!(matches!(
-        profiles.prepare_reviewed_generation(3, BUCKET, newest).await,
+        profiles
+            .prepare_reviewed_generation(3, BUCKET, newest)
+            .await,
         Err(SelectionError::Conflict)
     ));
     assert!(matches!(
-        profiles.prepare_reviewed_generation(4, BUCKET, newest).await,
+        profiles
+            .prepare_reviewed_generation(4, BUCKET, newest)
+            .await,
         Err(SelectionError::Conflict)
     ));
     println!("S3_ADMIN_REVIEWED_PREPARATION_OK");
