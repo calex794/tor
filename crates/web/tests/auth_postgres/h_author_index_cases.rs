@@ -77,11 +77,7 @@ pub(super) async fn publication_result(
     assert_eq!(released.status(), StatusCode::SEE_OTHER);
     let registration_path = format!("{book_path}/registration-status");
     assert_eq!(released.headers()[header::LOCATION], registration_path);
-    let status = send(
-        app,
-        request("GET", &registration_path, "", session, ORIGIN),
-    )
-    .await;
+    let status = send(app, request("GET", &registration_path, "", session, ORIGIN)).await;
     assert_eq!(status.status(), StatusCode::OK);
     assert_eq!(status.headers()[header::CACHE_CONTROL], "no-store");
     let status_html = body_of(status).await;

@@ -1,6 +1,6 @@
 //! MAIL-01f2a: domain-separated, versioned quota identifiers.
 //! Secret material is provisioned and recovered by the operator, never logged.
-use super::QuotaKeys;
+use super::{QuotaKeys, SupportBinding};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use std::net::IpAddr;
@@ -65,6 +65,7 @@ impl QuotaKeySigner {
             key_binding: self.digest(b"tor/mail/quota/v1/key-binding\0", b""),
             registration_intent: None,
             reset_intent: None,
+            support: None,
         })
     }
 
@@ -113,6 +114,32 @@ impl QuotaKeySigner {
         }
         keys.registration_ip = evidence.source.request_ip_key;
         keys.reset_intent = Some(intent);
+        Ok(keys)
+    }
+
+    /// Trusted account/support resolver only: use the same verified candidate
+    /// for the transport address, original normalized digest and revision.
+    /// No signup IP or news consent can authorize this purpose.
+    pub fn keys_for_support_reply(
+        &self,
+        intent: tor_contracts::mail::MailIntent,
+        current_transport_address: &str,
+        mailbox_revision: i64,
+        address_sha256: [u8; 32],
+    ) -> Result<QuotaKeys, &'static str> {
+        if intent.purpose != tor_contracts::mail::MailPurpose::SupportReply
+            || mailbox_revision <= 0
+            || address_sha256 == [0; 32]
+        {
+            return Err("invalid support mailbox evidence");
+        }
+        let mut keys = self.keys(current_transport_address, None)?;
+        keys.support = Some(SupportBinding {
+            intent,
+            mailbox_revision,
+            address_sha256,
+            recipient_key: keys.recipient,
+        });
         Ok(keys)
     }
 

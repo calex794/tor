@@ -23,14 +23,21 @@ impl ResetOrigin {
         }
         Some(Self(origin.to_owned()))
     }
+
+    pub(super) fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+pub(super) fn valid_proof(token: &str) -> bool {
+    token.len() == 43
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
 }
 
 fn body(origin: &ResetOrigin, token: &str) -> Option<Zeroizing<String>> {
-    if token.len() != 43
-        || !token
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
-    {
+    if !valid_proof(token) {
         return None;
     }
     Some(Zeroizing::new(format!(

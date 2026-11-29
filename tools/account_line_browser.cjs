@@ -6,6 +6,7 @@ const path=require('node:path');
 const {createHash}=require('node:crypto');
 const base='http://127.0.0.1:3098';
 const honeypotBrowser=require('./a09_honeypot_browser.cjs');
+const emailConfirmationBrowser=require('./email_confirmation_browser.cjs');
 const password='OriginalSecurePassword2026';
 const replacement='ReplacementSecurePassword2026';
 const nonce=Date.now().toString();
@@ -65,6 +66,7 @@ async function inspectAccountNavigation(page,width) {
     const alice=await register(browser,email);
     await honeypotBrowser.rejectedLogin(browser,base,email,password);
     const bob=await register(browser,`b-browser-${nonce}@example.invalid`);
+    await emailConfirmationBrowser(browser,base,alice,bob,email,`b-browser-${nonce}@example.invalid`);
     const bobName=await bob.page.locator('.me-role-card__value').innerText();
     assert.match(bobName,/^Читатель №[0-9a-f]{16}$/);
     assert.notEqual(await alice.page.locator('.me-role-card__value').innerText(),bobName);

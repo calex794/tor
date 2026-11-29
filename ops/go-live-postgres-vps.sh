@@ -63,7 +63,12 @@ flags = {
     "TOR_COVER_WORKER_ENABLED",
     "TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
     "TOR_MAIL_DISPATCH_WORKER_ENABLED",
+    "TOR_MAIL_CAPTURE_REGISTRATION", "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED",
+    "TOR_MAIL_SUPPORT_DISPATCH_ENABLED",
 }
+mail_capture = "TOR_MAIL_CAPTURE_REGISTRATION"
+mail_registration = "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED"
+mail_support = "TOR_MAIL_SUPPORT_DISPATCH_ENABLED"
 mail_flags = (
     "TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
     "TOR_MAIL_DISPATCH_WORKER_ENABLED",
@@ -252,7 +257,16 @@ def validate(values, locations):
         except (ValueError, binascii.Error):
             different = False
         setting(different, mail_master, "reused-or-invalid-mail-key-material")
-    selected = [name for name in mail_flags if values.get(name) == "1"]
+    # Capture alone only records keyed signup evidence. It does not enqueue
+    # or authorize delivery. Product dispatch requires the complete managed
+    # runtime and, for registration, explicit capture.
+    if values.get(mail_capture) == "1":
+        setting(mail_key in values, mail_capture, "missing-" + mail_key)
+    if values.get(mail_registration) == "1":
+        setting(values.get(mail_capture) == "1", mail_registration,
+                "requires-" + mail_capture)
+    selected = [name for name in (*mail_flags, mail_registration, mail_support)
+                if values.get(name) == "1"]
     if selected:
         # Production release accepts only the complete managed queue path,
         # not legacy local MTA or a public reset queue with no sender runtime.
