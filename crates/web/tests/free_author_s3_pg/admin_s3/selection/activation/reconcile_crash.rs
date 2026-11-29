@@ -12,8 +12,7 @@ use std::{
 use tor_books::repositories::PgCatalog;
 
 const CHILD_MODE: &str = "TOR_TEST_STOPPED_FREE_RECOVERY_CHILD";
-const TEST_NAME: &str =
-    "admin_s3::selection::activation::reconcile_crash::recover_in_child";
+const TEST_NAME: &str = "admin_s3::selection::activation::reconcile_crash::recover_in_child";
 const READY: &str = "S3_STOPPED_CHILD_READY";
 
 fn isolated(db: &str) {
