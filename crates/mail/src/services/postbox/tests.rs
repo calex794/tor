@@ -71,7 +71,16 @@ async fn respond<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     stream.flush().await.unwrap();
 }
 
-async fn loopback(reply: Reply) -> (SocketAddr, JoinHandle<bool>) {
+async fn reject_replay(listener: &TcpListener) {
+    assert!(timeout(Duration::from_millis(250), listener.accept())
+        .await
+        .is_err());
+}
+
+async fn loopback(
+    reply: Reply,
+    check_data: impl FnOnce(&str) + Send + 'static,
+) -> (SocketAddr, JoinHandle<bool>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let key = PrivateKeyDer::from_pem_slice(KEY).unwrap();
@@ -119,6 +128,8 @@ async fn loopback(reply: Reply) -> (SocketAddr, JoinHandle<bool>) {
             respond(&mut stream, b"454 Sending rate exceeded\r\n").await;
             let _ = line(&mut stream).await;
             respond(&mut stream, b"221 Bye\r\n").await;
+            drop(stream);
+            reject_replay(&listener).await;
             return false;
         }
         respond(&mut stream, b"250 2.1.5 OK\r\n").await;
@@ -136,6 +147,7 @@ async fn loopback(reply: Reply) -> (SocketAddr, JoinHandle<bool>) {
         assert!(data.contains(&marker()));
         assert!(data.contains("Content-Transfer-Encoding: base64"));
         assert!(data.is_ascii());
+        check_data(&data);
         match reply {
             Reply::Accept => {
                 respond(&mut stream, b"250 2.6.0 OK: queued as receipt-123\r\n").await;
@@ -153,13 +165,15 @@ async fn loopback(reply: Reply) -> (SocketAddr, JoinHandle<bool>) {
             _ => unreachable!(),
         }
         // Abrupt connection close is intentional: a final 250 is sufficient.
+        drop(stream);
+        reject_replay(&listener).await;
         true
     });
     (address, task)
 }
 
 async fn send(reply: Reply) -> Submission {
-    let (address, server) = loopback(reply).await;
+    let (address, server) = loopback(reply, |_| {}).await;
     let transport = transport("localhost");
     let message = transport
         .prepare("reader@example.com", "Тест", "Письмо\n.строка", &marker())
@@ -248,7 +262,7 @@ async fn definitive_rejections_are_distinct_from_ambiguous_submission() {
 
 #[tokio::test]
 async fn certificate_mismatch_and_authentication_failure_never_submit() {
-    let (address, server) = loopback(Reply::Accept).await;
+    let (address, server) = loopback(Reply::Accept, |_| {}).await;
     assert!(matches!(
         transport("wrong.example.com")
             .connect_at(address, &credentials(), Duration::from_secs(3))
@@ -259,7 +273,7 @@ async fn certificate_mismatch_and_authentication_failure_never_submit() {
         .await
         .unwrap()
         .unwrap());
-    let (address, server) = loopback(Reply::RejectAuthentication).await;
+    let (address, server) = loopback(Reply::RejectAuthentication, |_| {}).await;
     assert!(matches!(
         transport("localhost")
             .connect_at(address, &credentials(), Duration::from_secs(3))
@@ -274,7 +288,7 @@ async fn certificate_mismatch_and_authentication_failure_never_submit() {
 
 #[tokio::test]
 async fn unexpected_positive_auth_reply_cannot_authorize_submission() {
-    let (address, server) = loopback(Reply::UnexpectedAuthenticationCode).await;
+    let (address, server) = loopback(Reply::UnexpectedAuthenticationCode, |_| {}).await;
     assert!(matches!(
         transport("localhost")
             .connect_at(address, &credentials(), Duration::from_secs(3))
@@ -289,7 +303,7 @@ async fn unexpected_positive_auth_reply_cannot_authorize_submission() {
 
 #[tokio::test]
 async fn authenticated_probe_only_uses_noop() {
-    let (address, server) = loopback(Reply::Probe).await;
+    let (address, server) = loopback(Reply::Probe, |_| {}).await;
     let mut session = transport("localhost")
         .connect_at(address, &credentials(), Duration::from_secs(3))
         .await
@@ -305,7 +319,7 @@ async fn authenticated_probe_only_uses_noop() {
 
 #[tokio::test]
 async fn password_reset_message_uses_the_same_authenticated_smtps_transport() {
-    let (address, server) = loopback(Reply::Accept).await;
+    let (address, server) = loopback(Reply::Accept, |_| {}).await;
     let transport = transport("localhost");
     let origin = ResetOrigin::new("https://books.example").unwrap();
     let token = "A".repeat(43);
@@ -354,7 +368,7 @@ fn reset_delivery_classification_never_retries_uncertain_or_positive_ack() {
 
 #[tokio::test]
 async fn operator_test_fixed_message_uses_single_authenticated_smtps_session() {
-    let (address, server) = loopback(Reply::Accept).await;
+    let (address, server) = loopback(Reply::Accept, |_| {}).await;
     let transport = transport("localhost");
     let message = transport
         .prepare_operator_test("reader@example.com", &marker())
@@ -377,3 +391,5 @@ async fn operator_test_fixed_message_uses_single_authenticated_smtps_session() {
         .unwrap()
         .unwrap());
 }
+
+mod product_messages;
