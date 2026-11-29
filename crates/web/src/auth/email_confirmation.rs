@@ -197,7 +197,11 @@ pub(super) fn resend_available(state: &AuthState) -> bool {
         && std::env::var("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED").as_deref() == Ok("1")
 }
 
-pub(super) fn account_markup(status: RegistrationEmailState, available: bool, csrf: &str) -> String {
+pub(super) fn account_markup(
+    status: RegistrationEmailState,
+    available: bool,
+    csrf: &str,
+) -> String {
     use RegistrationEmailState::*;
     if status == Verified {
         return "<p id=\"account-email-status\">Электронная почта подтверждена.</p>".to_owned();

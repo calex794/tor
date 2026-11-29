@@ -349,7 +349,11 @@ async fn a_07_email_resend_http_is_bounded_and_disappears_after_confirmation() {
     let cookies = format!("{session}; {csrf_cookie}");
     for (bad_cookies, origin, expected) in [
         (csrf_cookie.as_str(), ORIGIN, StatusCode::UNAUTHORIZED),
-        (cookies.as_str(), "https://evil.invalid", StatusCode::FORBIDDEN),
+        (
+            cookies.as_str(),
+            "https://evil.invalid",
+            StatusCode::FORBIDDEN,
+        ),
         (session.as_str(), ORIGIN, StatusCode::FORBIDDEN),
     ] {
         let rejected = send(&app, request("POST", route, &form, bad_cookies, origin)).await;
