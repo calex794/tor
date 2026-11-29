@@ -173,6 +173,7 @@ class FoundationLogTests(unittest.TestCase):
             "I11_PITR_ISOLATED_DRILL_OK report=/runner/drill.json",
             "I11_S334_SHARED_CIPHERTEXT_ARCHIVE_OK",
             "I11_S334_SHARED_WAL_SNAPSHOT_OK",
+            "I11_S334_PHYSICAL_PAID_SCHEMA8_OK",
         ]
         self.assertEqual(verify_foundation_log(job, log, SHA), f"{SHA}:{job}")
         with self.assertRaisesRegex(GateError, "WAL recovery"):

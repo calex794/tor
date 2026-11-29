@@ -18,7 +18,7 @@ spec.loader.exec_module(drill)
 
 
 def valid_report():
-    return {'schema_version': 7, 'scope': 'isolated_container_fixture',
+    return {'schema_version': 8, 'scope': 'isolated_container_fixture',
             'postgres_version': 'postgres (PostgreSQL) 18.1',
             'pgbackrest_version': 'pgBackRest 2.57.0',
             'backup_label': '20261111-120000F', 'drill_elapsed_seconds': 2.5,
@@ -60,7 +60,7 @@ class RecoveryContract(unittest.TestCase):
         report['secret'] = 'must not appear in output'
         with self.assertRaises(ValueError):
             drill.validate_report(json.dumps(report))
-        for version in (True, 1, 2, 3, 4, 5, 6, '7'):
+        for version in (True, 1, 2, 3, 4, 5, 6, 7, '8'):
             report = valid_report()
             report['schema_version'] = version
             with self.assertRaises(ValueError):
@@ -98,7 +98,7 @@ class Isolation(unittest.TestCase):
         archive.chmod(0o600)
         for name in drill.HTTP_FIXTURE_LIMITS:
             fixture = parent / name
-            fixture.write_bytes(b'synthetic-' + name.encode())
+            fixture.write_bytes(b'k' * 32 if name.endswith('.bin') else b'synthetic-' + name.encode())
             fixture.chmod(0o600)
         return archive
 

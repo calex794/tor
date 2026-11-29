@@ -12,8 +12,13 @@ LIMITS = {
     'rights.json': 16 * 1024,
     'pack.zst': 1024 * 1024,
     'pack.manifest.json': 1024 * 1024,
+    's334-state.json': 16 * 1024,
+    's334-v1.enc': 1024 * 1024,
+    's334-v2.enc': 1024 * 1024,
+    's334-content-kek.bin': 32,
+    's334-content-kek-v2.bin': 32,
 }
-MAX_BUNDLE = 67 * 1024 * 1024
+MAX_BUNDLE = 69 * 1024 * 1024
 
 
 def unpack(work: Path) -> None:
@@ -27,6 +32,9 @@ def unpack(work: Path) -> None:
                     or not member.isfile() or member.issparse()
                     or not 0 < member.size <= LIMITS[member.name]):
                 raise ValueError('unexpected runtime bundle member')
+            if (member.name in ('s334-content-kek.bin', 's334-content-kek-v2.bin')
+                    and member.size != 32):
+                raise ValueError('invalid synthetic KEK length')
             seen.add(member.name)
             with tar.extractfile(member) as source, (work / member.name).open('xb') as dest:
                 shutil.copyfileobj(source, dest)

@@ -370,6 +370,19 @@ print(paths[0])
 ')"
 strip --strip-debug -o "$work/http-reader-test" "$reader_test"
 chmod 700 "$work/http-reader-test"
+# Transport the existing paid test binary, not a second implementation.
+paid_test="$(cargo test -p tor-web --features s3-paid --test s334_paid_restore_pg_s3 \
+  --no-run --message-format=json | python3 -c '
+import json, sys
+paths = [event["executable"] for event in map(json.loads, sys.stdin)
+         if event.get("reason") == "compiler-artifact"
+         and event.get("target", {}).get("name") == "s334_paid_restore_pg_s3"
+         and event.get("executable")]
+assert len(paths) == 1
+print(paths[0])
+')"
+strip --strip-debug -o "$work/paid-http-test" "$paid_test"
+chmod 700 "$work/paid-http-test"
 # The existing sealed-remote-copy job also proves WAL replay, not only pg_dump.
 # This independent sandbox has no ports, host bind mounts or runtime network.
 finance_sha256="$(printf '%s' "$source_finance" | sha256sum | cut -d ' ' -f 1)"
