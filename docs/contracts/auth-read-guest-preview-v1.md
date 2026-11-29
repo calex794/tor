@@ -398,6 +398,16 @@ revision change and hard hold; pure post-I/O tests reject changed revision,
 generation or transport. Restricted-row and browser delivery acceptance,
 PACK integration, and the progress-evidence audit are still required.
 
+Integration regression repair preserves the established direct FREE ACL for
+public unlisted pending-deletion books; the hold, deletion and visibility
+flags remain authoritative. The ordinary source response keeps the existing
+no-store header contract and varies on Cookie. Historical analytics tests
+retain the exact 192 migration checksums, with only 310/311/312/314 added
+as an explicit SQLx reader compatibility overlay on the disposable legacy
+database. No analytics-retirement barrier is installed/disabled and the
+reader rollout fence remains validated. Current production SQL never falls
+back to the old unguarded full-body query when policy schema is missing.
+
 
 Open FREE books and eligible open-prefix chapters keep existing S349 and
 PACK behavior. For login_preview chapters beyond N an eligible ordinary full reader uses bounded same-origin, no-store
