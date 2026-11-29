@@ -64,3 +64,5 @@ fn operator_test_address_requires_exact_canonical_ascii_mailbox() {
         assert!(validate_test_recipient(invalid.into()).is_err());
     }
 }
+
+mod activation_http;
