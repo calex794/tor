@@ -24,10 +24,15 @@ fn subject_header(wire: &str) -> String {
 
 fn decoded_body(wire: &str) -> String {
     let (headers, encoded) = wire.split_once("\r\n\r\n").unwrap();
-    assert!(headers.to_ascii_lowercase().contains("content-type: text/plain"));
+    assert!(headers
+        .to_ascii_lowercase()
+        .contains("content-type: text/plain"));
     assert!(headers.contains("Content-Transfer-Encoding: base64"));
     assert_eq!(
-        headers.lines().filter(|line| line.starts_with("Message-ID:")).count(),
+        headers
+            .lines()
+            .filter(|line| line.starts_with("Message-ID:"))
+            .count(),
         1
     );
     assert!(!headers.lines().any(|line| line.starts_with("Bcc:")));
@@ -92,7 +97,11 @@ async fn support_notification_mime_and_terminal_smtp_outcomes() {
             },
             true,
         ),
-        (Reply::TemporaryRecipient, Submission::TemporaryRejected, false),
+        (
+            Reply::TemporaryRecipient,
+            Submission::TemporaryRejected,
+            false,
+        ),
         (Reply::PermanentData, Submission::PermanentRejected, true),
         (Reply::LostAck, Submission::Uncertain, true),
         (Reply::Stall, Submission::Uncertain, true),
@@ -150,20 +159,15 @@ async fn registration_and_reset_keep_distinct_product_mime_on_same_transport() {
     for (message, subject, path, forbidden, proof_count) in cases {
         let proof = token.clone();
         let expected = format!("https://books.example{path}{proof}");
-        let (result, received) = submit_product(
-            &transport,
-            message,
-            subject,
-            Reply::Accept,
-            move |body| {
+        let (result, received) =
+            submit_product(&transport, message, subject, Reply::Accept, move |body| {
                 assert!(body.contains(&expected));
                 assert_eq!(body.matches(&proof).count(), proof_count);
                 assert_eq!(body.matches("https://").count(), 1);
                 assert!(!body.contains(forbidden));
                 assert!(!body.contains("/support"));
-            },
-        )
-        .await;
+            })
+            .await;
         assert!(received);
         assert_eq!(result.terminal_outcome(), MailOutcome::Accepted);
         assert_eq!(result.accepted_id(), Some("receipt-123"));
