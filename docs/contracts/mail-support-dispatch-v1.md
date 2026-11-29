@@ -1,0 +1,9 @@
+# MAIL-06a — support reply mailbox and fixed notification
+
+This is a non-sending foundation stacked on the MAIL-05 account ownership implementation. Reuse the immutable support reply reference and security-invoker eligibility view from MAIL-05e. The verified mailbox candidate requires the exact recorded positive mailbox revision, active account, current proof and address digest in one database observation. It is an observation, not an SMTP permit. The existing verified address read delegates to the same query. Never recover the address from the request, queue, support message, or browser.
+
+Support email has a fixed Russian subject and generic body pointing only to the configured HTTPS /support. The shared Postbox MIME validation and correlation marker are mandatory. The private conversation, admin name, user name, chat/message ID, code, session token, arbitrary URL and news consent are not template inputs. Reading a reply remains subject to ordinary on-site authorization.
+
+Acceptance extends the existing disposable ownership PostgreSQL fixture with pending, invalid revision, foreign/unverified account, verified current revision, change-away-and-back with new verification, and state invalidation checks. Two unit tests cover the fixed HTTPS template and reused recipient/marker validation.
+
+Next: bounded idempotent support handoff in the existing task, trusted source resolution against the captured event and exact verified mailbox, common quota and charged correlation with a typed revision, final database recheck of the same eligibility view, exact terminal accounting, and loopback acceptance. No support purpose selection, new worker, migration, production setting, provider connection, send or deployment in this slice. Keep Draft until MAIL-05 and exact-head CI have passed.

@@ -6,6 +6,7 @@ use crate::domain::{
 };
 mod password_reset;
 mod registration;
+mod support_reply;
 use lettre::{
     message::{
         header::{ContentTransferEncoding, ContentType},

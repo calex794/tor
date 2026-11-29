@@ -301,6 +301,11 @@ async fn mail_05_email_ownership_is_one_use_and_bound_to_live_mailbox() {
         .consume_email_ownership_proof(user, &session, &third)
         .await
         .unwrap());
+    assert!(accounts
+        .verified_mailbox_candidate(user, fresh.revision())
+        .await
+        .unwrap()
+        .is_none());
     for id in [id, other_id] {
         sqlx::query("DELETE FROM users WHERE id=$1")
             .bind(id)

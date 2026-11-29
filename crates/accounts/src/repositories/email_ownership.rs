@@ -144,22 +144,51 @@ impl PgAccounts {
         Ok(consumed.is_some())
     }
 
-    /// For future support notifications. A saved address, DNS routing or
-    /// reader-news subscription never substitutes for mailbox ownership.
+    /// Resolve a verified transport mailbox for the exact revision recorded
+    /// on the committed support event. A later re-verification cannot make
+    /// an older event eligible. Address and revision share one DB snapshot.
+    pub async fn verified_mailbox_candidate(
+        &self,
+        actor: UserId,
+        expected_revision: i64,
+    ) -> Result<Option<MailboxCandidate>, sqlx::Error> {
+        if expected_revision <= 0 {
+            return Ok(None);
+        }
+        self.verified_mailbox(actor, Some(expected_revision)).await
+    }
+
+    /// A saved address, DNS routing or reader-news subscription never
+    /// substitutes for mailbox ownership.
     pub async fn verified_mail_delivery_address(
         &self,
         actor: UserId,
     ) -> Result<Option<String>, sqlx::Error> {
-        let address: Option<String> = sqlx::query_scalar(
-            "SELECT u.email_normalized FROM users u
+        Ok(self
+            .verified_mailbox(actor, None)
+            .await?
+            .map(|candidate| candidate.transport))
+    }
+
+    async fn verified_mailbox(
+        &self,
+        actor: UserId,
+        expected_revision: Option<i64>,
+    ) -> Result<Option<MailboxCandidate>, sqlx::Error> {
+        let row: Option<(String, i64)> = sqlx::query_as(
+            "SELECT u.email_normalized,u.mail_ownership_revision FROM users u
              JOIN account_email_ownership p ON p.user_id=u.id
              WHERE u.id=$1 AND u.account_state='active' AND p.verified_at IS NOT NULL
                AND p.address_sha256=sha256(convert_to(u.email_normalized,'UTF8'))
-               AND p.mailbox_revision=u.mail_ownership_revision",
+               AND p.mailbox_revision=u.mail_ownership_revision
+               AND ($2::bigint IS NULL OR u.mail_ownership_revision=$2)",
         )
         .bind(actor.get())
+        .bind(expected_revision)
         .fetch_optional(self.pool())
         .await?;
-        Ok(address.and_then(|address| delivery_address(&address).ok()))
+        Ok(row.and_then(|(address, revision)| {
+            MailboxCandidate::from_account(actor, &address, revision)
+        }))
     }
 }
