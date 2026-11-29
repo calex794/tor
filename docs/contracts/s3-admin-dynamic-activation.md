@@ -98,3 +98,21 @@ exact identity with a separate authorized CAS and provider/DR evidence.
 The existing isolated PostgreSQL fixture covers empty, exact, wrong target,
 wrong bucket, candidate save independence, rotation, stale revision and
 rollback. Require S3_ADMIN_REVIEWED_PREPARATION_OK alongside existing checks.
+
+## S3-ADMIN-03b2a — prepared immutable FREE client snapshot
+
+Prepare one explicitly pinned Yandex SDK client from the exact reviewed
+FREE generation and an independently configured private FREE bucket. The
+static credential provider, fixed HTTPS endpoint and region do not inherit
+an environment credential chain. The snapshot contains the review revision,
+generation nonce and bucket; it can be retained by Arc for an in-flight
+request. A new prepared snapshot does not mutate an older one. The chapter
+adapter is constructed only for the snapshot bucket, with no raw SDK client
+getter. This is intentionally FREE SINGLE only: PACK adapters and separate
+PAID, cover/CDN and staging profiles require their own wiring/acceptance.
+Unit tests presign synthetic requests locally and verify both generations'
+credential identity, region and endpoint without sending requests. No
+provider approval, database migration, feature activation, HTTP endpoint,
+worker wiring or live publication. Before runtime publication, recheck exact
+review identity under the authorized durable activation CAS, enforce
+provider/DR evidence and bounded credential revocation policy.

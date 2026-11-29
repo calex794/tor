@@ -5,6 +5,9 @@ use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use tor_contracts::auth::S3_GENERATION_SELECTION_STEP_UP_SCOPE;
 
+#[cfg(feature = "s3")]
+pub mod free_snapshot;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SelectionAction {
     Select,
