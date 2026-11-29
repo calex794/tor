@@ -38,3 +38,16 @@ Main delegates grant/author construction to the PAID startup module;
 G-09 clones only the store, not the content keyring. No provider changes,
 new feature flags, production migration, runtime activation or credential
 pinning. Existing SDK refresh behavior remains in place.
+
+## S3-ADMIN-03a3 — auxiliary capability construction
+
+Move the already shared private cover/public-CDN adapter and private S023
+staging adapter into dedicated startup constructors. Main retains the exact
+feature/environment/worker checks and shares each adapter via its existing
+Arc. Each enabled capability constructs its own SDK client as before; no
+cross-capability cache, no merged buckets or permissions. CDN still uses
+its separately validated bucket/origin and lifecycle opt-in. The import
+staging adapter still stores only private staging; publication uses FREE.
+All four S3 capability families now have explicit composition boundaries;
+main does not load an SDK configuration directly. This extraction changes
+neither the number of cover/staging SDK loads nor the live activation state.

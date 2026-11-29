@@ -6,6 +6,8 @@ mod guest_prefix_bootstrap;
 mod moderation_overdue_bell_worker;
 mod moderation_overdue_worker;
 mod paid_author_bootstrap;
+#[cfg(any(feature = "s3-covers", feature = "s3-chapter-import"))]
+mod s3_auxiliary_bootstrap;
 mod social_notification_consumer;
 mod support_cleanup;
 use std::{env, error::Error, net::SocketAddr, sync::Arc};
@@ -69,15 +71,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let cover_store: Option<Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>> =
         match env::var("TOR_COVER_S3_BUCKET") {
             Ok(bucket) => {
-                let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-                let client = aws_sdk_s3::Client::new(&config);
-                let store = tor_ingest::repositories::s3::S3CoverStore::new(client, bucket)?;
-                let store = if let Some(cdn) = cdn_config.as_ref() {
-                    store.with_public_cdn(cdn.bucket.clone(), cdn.origin.clone())?
-                } else {
-                    store
-                };
-                Some(Arc::new(store))
+                Some(s3_auxiliary_bootstrap::covers(bucket, cdn_config.as_ref()).await?)
             }
             Err(env::VarError::NotPresent) => None,
             Err(error) => return Err(error.into()),
@@ -94,14 +88,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "s3-chapter-import")]
     let chapter_import_store: Option<Arc<dyn tor_imports::services::ChapterImportObjectStore>> =
         match env::var("TOR_CHAPTER_IMPORT_S3_BUCKET") {
-            Ok(bucket) => {
-                let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-                let client = aws_sdk_s3::Client::new(&config);
-                let store =
-                    tor_imports::repositories::s3::S3ChapterImportStore::new(client, bucket)
-                        .map_err(|_| "Invalid TOR_CHAPTER_IMPORT_S3_BUCKET")?;
-                Some(Arc::new(store))
-            }
+            Ok(bucket) => Some(s3_auxiliary_bootstrap::chapter_import(bucket).await?),
             Err(env::VarError::NotPresent) => None,
             Err(error) => return Err(error.into()),
         };
@@ -431,11 +418,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     return Err("TOR_FREE_S3_BUCKET requires --features s3-free".into());
                 }
                 #[cfg(feature = "s3-paid")]
-                let (paid_storage, paid_author) = paid_author_bootstrap::runtime::configure_delivery(
-                    &catalog,
-                    paid_flags,
-                    paid_s3.as_ref(),
-                )?;
+                let (paid_storage, paid_author) =
+                    paid_author_bootstrap::runtime::configure_delivery(
+                        &catalog,
+                        paid_flags,
+                        paid_s3.as_ref(),
+                    )?;
                 #[cfg(not(feature = "s3-paid"))]
                 let paid_storage: Option<Arc<dyn PrivateObjectDeliveryPort>> = None;
                 auth_startup::AuthInputs {

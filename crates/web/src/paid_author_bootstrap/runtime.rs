@@ -9,7 +9,10 @@ use tor_storage::{
 };
 
 type PaidAuthor = tor_web::PgPaidAuthorPublisher<S3PrivateStore>;
-type PreparedDelivery = (Option<Arc<dyn PrivateObjectDeliveryPort>>, Option<PaidAuthor>);
+type PreparedDelivery = (
+    Option<Arc<dyn PrivateObjectDeliveryPort>>,
+    Option<PaidAuthor>,
+);
 
 pub(crate) struct PaidS3Startup {
     bucket: String,

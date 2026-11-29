@@ -64,5 +64,28 @@ class PaidStartupSnapshot(unittest.TestCase):
         self.assertNotIn("PgAdminS3Profiles", paid)
 
 
+class AuxiliaryStartupSnapshot(unittest.TestCase):
+    def test_cover_and_import_constructors_keep_capability_boundaries(self):
+        main = (ROOT / "crates/web/src/main.rs").read_text()
+        aux = (ROOT / "crates/web/src/s3_auxiliary_bootstrap.rs").read_text()
+        self.assertNotIn("aws_config::load_defaults(", main)
+        self.assertEqual(aux.count("aws_config::load_defaults("), 1)
+        self.assertEqual(aux.count("client().await"), 2)
+        self.assertIn("s3_auxiliary_bootstrap::covers(bucket, cdn_config.as_ref())", main)
+        self.assertIn("s3_auxiliary_bootstrap::chapter_import(bucket)", main)
+        self.assertIn("S3CoverStore::new(client().await, bucket)", aux)
+        self.assertIn("S3ChapterImportStore::new(client().await, bucket)", aux)
+        self.assertIn("with_public_cdn(cdn.bucket.clone(), cdn.origin.clone())", aux)
+        for flag in (
+            "TOR_COVER_S3_BUCKET",
+            "TOR_CHAPTER_IMPORT_S3_BUCKET",
+            "TOR_COVER_WORKER_ENABLED",
+            "TOR_CDN_COVER_LIFECYCLE_WORKER_ENABLED",
+        ):
+            self.assertIn(flag, main)
+        self.assertNotIn("PgAdminS3Profiles", aux)
+        self.assertNotIn("ContentKeyring", aux)
+
+
 if __name__ == "__main__":
     unittest.main()
