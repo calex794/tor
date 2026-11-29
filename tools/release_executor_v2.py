@@ -303,7 +303,7 @@ class Application:
         trace_inactive()
         if self.current() not in (previous, candidate):
             raise ExecutorError("application pointer changed outside outage transaction")
-        command("systemctl", "stop", APP, timeout=90)
+        command("systemctl", "stop", APP, timeout=210)
         require_stopped_web()
         self.store.switch(previous, candidate)
         require_stopped_web()
@@ -314,7 +314,7 @@ class Application:
         command("systemctl", "daemon-reload")
         # Clear a failed candidate start limit on the fixed web unit.
         command("systemctl", "reset-failed", APP)
-        command("systemctl", "restart", APP, timeout=90)
+        command("systemctl", "restart", APP, timeout=300)
         # Retain the additive SQLx schema and all database contents.
         for _ in range(20):
             try:

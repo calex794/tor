@@ -142,12 +142,7 @@ async fn auth_read_current_free_decision_checks_policy_and_live_session() {
         .unwrap();
     assert_eq!(
         demand
-            .record_verified_continuation_for_session(
-                owner,
-                book,
-                saved.chapter_id,
-                Some(&digest),
-            )
+            .record_verified_continuation_for_session(owner, book, saved.chapter_id, Some(&digest),)
             .await,
         Err(DemandError::NotEligible)
     );
