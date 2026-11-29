@@ -10,8 +10,9 @@ use tor_accounts::{
 };
 use tor_books::repositories::postgres::PgAuthoring;
 use tor_reading::repositories::{
+    demand::DemandError,
     postgres::{CurrentFreeDecision, CurrentFreeText},
-    PgReader, PgReadingProgress, PgReadingSync,
+    PgContinuationDemand, PgReader, PgReadingProgress, PgReadingSync,
 };
 use tor_reading::services::{progress::ReadingPlace, sync::SyncError};
 
@@ -24,7 +25,8 @@ async fn auth_read_current_free_decision_checks_policy_and_live_session() {
     let reader = PgReader::new(pool.clone());
     let accounts = PgAccounts::from_pool(pool.clone());
     let sync = PgReadingSync::new(pool.clone());
-    let progress = PgReadingProgress::new(pool);
+    let progress = PgReadingProgress::new(pool.clone());
+    let demand = PgContinuationDemand::new(pool);
     // Keep the rollout fence closed and avoid producing prefix jobs here.
     pg(
         &url,
@@ -108,6 +110,47 @@ async fn auth_read_current_free_decision_checks_policy_and_live_session() {
         .await
         .unwrap();
     assert_eq!(receipt.revision, 1);
+    // A partial position cannot create a continuation event.
+    assert_eq!(
+        demand
+            .record_verified_continuation_for_session(
+                account,
+                book,
+                saved.chapter_id,
+                Some(&digest),
+            )
+            .await,
+        Err(DemandError::NotEligible)
+    );
+    let receipt = sync
+        .save_free_for_session(
+            account,
+            saved.chapter_id,
+            saved.version_id,
+            ReadingPlace {
+                block_index: 1,
+                char_offset: "Exact current FREE source".encode_utf16().count() as i32,
+            },
+            receipt.revision,
+            Some(&digest),
+        )
+        .await
+        .unwrap();
+    demand
+        .record_verified_continuation_for_session(account, book, saved.chapter_id, Some(&digest))
+        .await
+        .unwrap();
+    assert_eq!(
+        demand
+            .record_verified_continuation_for_session(
+                owner,
+                book,
+                saved.chapter_id,
+                Some(&digest),
+            )
+            .await,
+        Err(DemandError::NotEligible)
+    );
     assert_eq!(
         pg(
             &url,
@@ -138,6 +181,17 @@ async fn auth_read_current_free_decision_checks_policy_and_live_session() {
         &format!("UPDATE sessions SET revoked_at=clock_timestamp() WHERE token_hash={digest_sql}"),
     );
     assert_eq!(restricted("basic", &digest_sql), "guest_excerpt");
+    assert_eq!(
+        demand
+            .record_verified_continuation_for_session(
+                account,
+                book,
+                saved.chapter_id,
+                Some(&digest),
+            )
+            .await,
+        Err(DemandError::NotEligible)
+    );
     let later = ReadingPlace {
         block_index: 1,
         char_offset: 10,
