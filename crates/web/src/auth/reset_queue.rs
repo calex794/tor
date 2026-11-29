@@ -6,6 +6,7 @@ use tor_mail::{domain::quota::identity::QuotaKeySigner, repositories::PgMailQueu
 use zeroize::Zeroizing;
 
 mod dispatch;
+mod registration;
 pub use dispatch::build_password_reset_dispatch;
 
 const DATABASE_BUDGET: Duration = Duration::from_secs(3);
@@ -103,6 +104,7 @@ pub fn start_handoff(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHa
     let accounts = accounts?;
     ResetQueue::from_env()?;
     let queue = PgMailQueue::new(accounts.pool().clone());
+    let registration_enabled = registration::selected();
     Some(tokio::spawn(async move {
         let mut timer = tokio::time::interval(Duration::from_secs(5));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -113,6 +115,18 @@ pub fn start_handoff(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHa
                 Ok(Ok(()))
             ) {
                 eprintln!("TOR_RESET_HANDOFF_UNAVAILABLE");
+            }
+            if registration_enabled
+                && !matches!(
+                    tokio::time::timeout(
+                        DATABASE_BUDGET,
+                        registration::handoff_once(&accounts, &queue),
+                    )
+                    .await,
+                    Ok(Ok(()))
+                )
+            {
+                eprintln!("TOR_REGISTRATION_MAIL_HANDOFF_UNAVAILABLE");
             }
         }
     }))

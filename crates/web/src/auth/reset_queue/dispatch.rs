@@ -26,11 +26,31 @@ struct ResetSource {
     accounts: PgAccounts,
     signer: Arc<QuotaKeySigner>,
     preflight: Arc<RecipientPreflight>,
+    registration_enabled: bool,
 }
 
 impl DispatchSource for ResetSource {
+    fn purposes(&self) -> &'static [MailPurpose] {
+        if self.registration_enabled {
+            &[MailPurpose::PasswordReset, MailPurpose::RegistrationConfirmation]
+        } else {
+            &[MailPurpose::PasswordReset]
+        }
+    }
+
     fn resolve(&self, claim: MailClaim) -> Resolve<'_> {
         Box::pin(async move {
+            if claim.intent.purpose == MailPurpose::RegistrationConfirmation
+                && self.registration_enabled
+            {
+                return super::registration::resolve(
+                    &self.accounts,
+                    &self.signer,
+                    &self.preflight,
+                    claim,
+                )
+                .await;
+            }
             if claim.intent.purpose != MailPurpose::PasswordReset {
                 return SourceDecision::Cancel;
             }
@@ -66,6 +86,11 @@ impl DispatchSource for ResetSource {
     fn fresh_reset_proof(&self) -> Option<Zeroizing<String>> {
         Some(Zeroizing::new(generate_session_token()))
     }
+
+    fn fresh_registration_proof(&self) -> Option<Zeroizing<String>> {
+        self.registration_enabled
+            .then(|| Zeroizing::new(generate_session_token()))
+    }
 }
 
 /// Composition seam for the single future server-owned mail runtime.
@@ -83,6 +108,7 @@ pub fn build_password_reset_dispatch(
         accounts,
         signer,
         preflight,
+        registration_enabled: super::registration::selected(),
     });
     DispatchWorker::new(DispatchStores::new(pool), fence, source, master, origin)
 }
