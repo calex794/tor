@@ -535,29 +535,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
         println!("TOR moderation overdue in-app admin bell enabled (no external delivery)");
         moderation_overdue_bell_worker::start(notifications)
     });
-    let _scheduled_release_worker = pending_scheduled_release_worker.map(|author| {
-        println!("TOR S058 scheduled release worker enabled");
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                interval.tick().await;
-                for _ in 0..16 {
-                    match author.process_one_due_scheduled_release().await {
-                        Ok(Some((_chapter, _outcome))) => (),
-                        Ok(None) => break,
-                        Err(error) => {
-                            tracing::warn!(?error, "S058 worker failed; lease retry pending");
-                            break;
-                        }
-                    }
-                }
-                if let Err(error) = book_schedule_worker::drain_due_book_slots(&author).await {
-                    tracing::warn!(?error, "S058 book-slot worker failed; lease retry pending");
-                }
-            }
-        })
-    });
+    let _scheduled_release_worker =
+        pending_scheduled_release_worker.map(book_schedule_worker::start);
     #[cfg(feature = "s3-free")]
     let _drop_pack_services = pending_drop_pack_services.map(drop_pack_bootstrap::start_services);
     let _chapter_import_worker = pending_chapter_import_worker.map(|(catalog, storage)| {
