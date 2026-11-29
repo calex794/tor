@@ -696,3 +696,24 @@ verified result is not durable sitemap authority. 04c2 must persist
 bounded generation evidence and intersect it with live facts on every
 sitemap read, without per-entry remote GETs. Runtime integration,
 load/egress acceptance and rollout remain fenced.
+
+04c2a adds rebuildable F-owned SEO delivery evidence, keyed by reviewed
+renderer generation and chapter, with exact edition and policy revision,
+source SHA/size and an opaque metadata fingerprint including active storage
+generation, SINGLE admission and PACK identity. H compares the fingerprint
+before/after verified source I/O. Only a successfully prepared full
+canonical SSR response calls the trusted evidence persistence bridge; F
+rechecks the live guest-full intersection and exact metadata and source
+digest in the write. The in-memory proof has a 30-second budget from the
+beginning of preparation, including persistence; it cannot renew old
+receipts indefinitely. The bounded 10,000-ID shard query uses the same live
+gate and current fingerprint, excludes stale generations/revisions/holds,
+and does not read body bytes, query S3 or sign URLs. Evidence is advisory,
+not a storage-availability guarantee or reading right; seven days is a
+provisional maximum evidence age subject to load acceptance, and the actual
+reader must always reverify current delivery. No FK to content editions or
+retention effect. No existing book sitemap/HTTP changes, no activation.
+A reviewed active renderer/runtime generation, bounded staged worker and
+cleanup/invalidation, publication barrier and load/egress acceptance
+remain required. Real PG and MinIO fixtures exercise stored evidence,
+revision/ownership withdrawal and exact source delivery with the fence closed.

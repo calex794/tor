@@ -71,8 +71,62 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
     }
     let page = prepare_page(&proof, SeoMode::Public, &origin, &path).unwrap();
     assert_eq!(page.identity(), proof.candidate());
+    let generation = saved.chapter_id;
+    let bucket = u32::try_from((id - 1) / 10_000).unwrap();
+    assert!(search
+        .seo_verified_chapters_in_bucket(generation, bucket)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(page.persist_evidence(&search, generation).await.unwrap());
+    assert_eq!(
+        search
+            .seo_verified_chapters_in_bucket(generation, bucket)
+            .await
+            .unwrap(),
+        vec![proof.candidate()]
+    );
+    assert!(!search
+        .seo_verified_chapters_in_bucket(generation + 1, bucket)
+        .await
+        .unwrap()
+        .contains(&proof.candidate()));
+    pg(
+        &url,
+        &format!(
+            "UPDATE seo_chapter_delivery_evidence SET verified_at=now()-interval '8 days'
+             WHERE render_generation={generation} AND chapter_id={id}"
+        ),
+    );
+    assert!(search
+        .seo_verified_chapters_in_bucket(generation, bucket)
+        .await
+        .unwrap()
+        .is_empty());
     let canonical = format!("https://pandaolate.ru{path}");
     assert_eq!(page.canonical_url(), canonical.as_str());
+    // Change the revision without changing the exact edition bytes.
+    // Previously prepared SSR cannot refresh stale evidence.
+    pg(
+        &url,
+        &format!("UPDATE books SET guest_policy_revision=2 WHERE id={book}"),
+    );
+    assert!(!page.persist_evidence(&search, generation).await.unwrap());
+    assert!(search
+        .seo_verified_chapters_in_bucket(generation, bucket)
+        .await
+        .unwrap()
+        .is_empty());
+    let fresh = prepare_pg(&search, &reader, id).await.unwrap().unwrap();
+    let page = prepare_page(&fresh, SeoMode::Public, &origin, &path).unwrap();
+    assert!(page.persist_evidence(&search, generation).await.unwrap());
+    assert_eq!(
+        search
+            .seo_verified_chapters_in_bucket(generation, bucket)
+            .await
+            .unwrap(),
+        vec![fresh.candidate()]
+    );
     let response = page.into_response();
     assert_eq!(response.headers()["x-robots-tag"], "index,follow");
     assert_eq!(response.headers()["cache-control"], "no-store");
@@ -102,6 +156,11 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
         .unwrap();
     assert_eq!(unlisted.body_markdown, source);
     assert!(prepare_pg(&search, &reader, id).await.unwrap().is_none());
+    assert!(search
+        .seo_verified_chapters_in_bucket(generation, bucket)
+        .await
+        .unwrap()
+        .is_empty());
     assert_eq!(reader.guest_chapter_excerpt(id, None).await.unwrap(), None);
 
     // A held chapter is neither a guest excerpt nor a full-body read.
@@ -122,6 +181,10 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
     assert_eq!(reader.guest_chapter_excerpt(id, None).await.unwrap(), None);
     assert_eq!(reader.guest_chapter_excerpt(0, None).await.unwrap(), None);
     assert!(prepare_pg(&search, &reader, id).await.unwrap().is_none());
+    pg(
+        &url,
+        &format!("DELETE FROM seo_chapter_delivery_evidence WHERE chapter_id={id}"),
+    );
 }
 
 #[tokio::test]

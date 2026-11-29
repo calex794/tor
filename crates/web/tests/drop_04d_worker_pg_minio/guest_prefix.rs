@@ -277,6 +277,16 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         let path = format!("/reader/{chapter}");
         let page = prepare_page(&proof, SeoMode::Public, &origin, &path).unwrap();
         assert_eq!(page.identity(), proof.candidate());
+        let generation = chapter;
+        let bucket = u32::try_from((chapter - 1) / 10_000).unwrap();
+        assert!(page.persist_evidence(&search, generation).await.unwrap());
+        assert_eq!(
+            search
+                .seo_verified_chapters_in_bucket(generation, bucket)
+                .await
+                .unwrap(),
+            vec![proof.candidate()]
+        );
         let response = page.into_response();
         assert_eq!(response.headers()["x-robots-tag"], "index,follow");
         let body = axum::body::to_bytes(response.into_body(), 2_000_000)
@@ -305,6 +315,11 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
                 .unwrap()
                 .is_none()
         );
+        assert!(search
+            .seo_verified_chapters_in_bucket(generation, bucket)
+            .await
+            .unwrap()
+            .is_empty());
         pg(
             &f.url,
             &format!(
@@ -385,6 +400,15 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         }
         .unwrap();
         assert_eq!(updated.policy_revision, 2);
+        assert!(search
+            .seo_verified_chapters_in_bucket(generation, bucket)
+            .await
+            .unwrap()
+            .is_empty());
+        pg(
+            &f.url,
+            &format!("DELETE FROM seo_chapter_delivery_evidence WHERE chapter_id={chapter}"),
+        );
         pg(
             &f.url,
             &format!("UPDATE chapters SET admin_hold=TRUE WHERE id={chapter}"),

@@ -7,6 +7,8 @@ use axum::{
     http::{header, HeaderValue},
     response::{Html, Response},
 };
+use sha2::{Digest, Sha256};
+use std::time::{Duration, Instant};
 use tor_search::{
     domain::{
         seo::{
@@ -15,21 +17,44 @@ use tor_search::{
         },
         seo_urls::{ChapterUrl, TrustedSeoOrigin},
     },
-    repositories::seo_chapter_candidates::SeoChapterCandidate,
+    repositories::{
+        seo_chapter_candidates::SeoChapterCandidate, seo_chapter_evidence::SeoDeliveryEvidence,
+    },
     services::seo::SeoPolicy,
+    PgSearch, SearchError,
 };
 
 /// Indexing metadata and SSR are prepared together from the same exact proof.
 /// This is not a durable receipt and must not be cached as sitemap authority.
 pub struct PreparedGuestChapterPage {
-    identity: SeoChapterCandidate,
+    evidence: SeoDeliveryEvidence,
+    started_at: Instant,
     canonical_url: String,
     response: Response,
 }
 
 impl PreparedGuestChapterPage {
     pub fn identity(&self) -> SeoChapterCandidate {
-        self.identity
+        self.evidence.identity.candidate
+    }
+
+    /// Only a successfully prepared canonical full SSR page can reach this
+    /// trusted persistence bridge. F rechecks live metadata and source SHA.
+    pub async fn persist_evidence(
+        &self,
+        search: &PgSearch,
+        render_generation: i64,
+    ) -> Result<bool, SearchError> {
+        let Some(remaining) = Duration::from_secs(30).checked_sub(self.started_at.elapsed())
+        else {
+            return Ok(false);
+        };
+        tokio::time::timeout(
+            remaining,
+            search.record_seo_delivery_evidence(render_generation, self.evidence),
+        )
+        .await
+        .map_err(|_| SearchError::Unavailable)?
     }
 
     pub fn canonical_url(&self) -> &str {
@@ -99,8 +124,14 @@ pub fn prepare_page(
         "x-robots-tag",
         HeaderValue::from_static(decision.robots.meta()),
     );
+    let body = proof.chapter().body_markdown.as_bytes();
     Some(PreparedGuestChapterPage {
-        identity,
+        evidence: SeoDeliveryEvidence {
+            identity: proof.identity(),
+            body_sha256: Sha256::digest(body).into(),
+            body_bytes: i32::try_from(body.len()).ok()?,
+        },
+        started_at: proof.started_at(),
         canonical_url,
         response,
     })

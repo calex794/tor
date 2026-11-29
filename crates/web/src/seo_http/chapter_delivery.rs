@@ -2,13 +2,16 @@
 //! This is an internal preparation port; it does not mount a route, publish
 //! a sitemap, enable indexing, issue a grant or capture reading evidence.
 use crate::author_chapter_http::FreeChapterPublisher;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
 use tor_reading::{
     domain::renderer::valid_reader_length, repositories::PgReader, services::PublicChapterPage,
 };
 use tor_search::{
-    repositories::seo_chapter_candidates::SeoChapterCandidate, PgSearch, SearchError,
+    repositories::{
+        seo_chapter_candidates::SeoChapterCandidate, seo_chapter_evidence::SeoDeliveryIdentity,
+    },
+    PgSearch, SearchError,
 };
 
 // Separate small admission budget for future server-side SEO delivery. Do
@@ -19,13 +22,22 @@ static REMOTE_SSR_SLOTS: Semaphore = Semaphore::const_new(4);
 /// Constructed only after anonymous C and current F facts agree before
 /// and after verified delivery. This is not a transferable authorization.
 pub struct VerifiedGuestChapter {
-    candidate: SeoChapterCandidate,
+    identity: SeoDeliveryIdentity,
+    started_at: Instant,
     chapter: PublicChapterPage,
 }
 
 impl VerifiedGuestChapter {
     pub fn candidate(&self) -> SeoChapterCandidate {
-        self.candidate
+        self.identity.candidate
+    }
+
+    pub(super) fn identity(&self) -> SeoDeliveryIdentity {
+        self.identity
+    }
+
+    pub(super) fn started_at(&self) -> Instant {
+        self.started_at
     }
 
     pub fn chapter(&self) -> &PublicChapterPage {
@@ -75,9 +87,11 @@ async fn prepare_inner(
     chapter_id: u64,
     source: Option<&dyn FreeChapterPublisher>,
 ) -> Result<Option<VerifiedGuestChapter>, SearchError> {
-    let Some(candidate) = search.seo_guest_full_chapter_candidate(chapter_id).await? else {
+    let started_at = Instant::now();
+    let Some(identity) = search.seo_delivery_identity(chapter_id).await? else {
         return Ok(None);
     };
+    let candidate = identity.candidate;
     let Some((mut chapter, restricted)) = reader
         .public_chapter_with_transport_for_session(chapter_id, None)
         .await
@@ -120,8 +134,12 @@ async fn prepare_inner(
     }
     // Recheck the live F intersection, including SEO owner and policy, after
     // C's verified content read. The exact publication must still match.
-    if search.seo_guest_full_chapter_candidate(chapter_id).await? != Some(candidate) {
+    if search.seo_delivery_identity(chapter_id).await? != Some(identity) {
         return Ok(None);
     }
-    Ok(Some(VerifiedGuestChapter { candidate, chapter }))
+    Ok(Some(VerifiedGuestChapter {
+        identity,
+        started_at,
+        chapter,
+    }))
 }
