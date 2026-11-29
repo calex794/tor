@@ -710,7 +710,7 @@ def _system_mail_policy(entry: dict[str, str], body: str,
                 sequence = (
                     ".admin_review_candidate(&digest).await",
                     "scope_for(&launch,&control,&digest,form.mode).await",
-                    ".precheck_review(&challenge,&digest,&snapshot,scope,&evidence,)",
+                    ".precheck_review(&challenge,&digest,&snapshot,scope,&evidence)",
                     "verify_password_for_step_up(&password,&hash)",
                     "profile::probe_candidate(&master,&candidate).await",
                     ".admin_review_candidate(&digest).await",

@@ -60,8 +60,13 @@ async fn scope_for(
     match mode {
         ActivationMode::Dispatch => Ok(LaunchScope::Dispatch),
         ActivationMode::OperatorTest => {
-            let recipient = control.test_recipient().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-            let actor = launch.admin_test_actor(digest, recipient).await.map_err(profile::status)?;
+            let recipient = control
+                .test_recipient()
+                .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+            let actor = launch
+                .admin_test_actor(digest, recipient)
+                .await
+                .map_err(profile::status)?;
             Ok(LaunchScope::OperatorTest(actor))
         }
     }
@@ -190,10 +195,7 @@ pub(super) async fn review(
         Ok(value) => value,
         Err(error) => return deny(error),
     };
-    let challenge = match control
-        .fence()
-        .begin_review(&snapshot, scope, digest)
-    {
+    let challenge = match control.fence().begin_review(&snapshot, scope, digest) {
         Ok(value) => value,
         Err(error) => return deny(launch_status(error)),
     };
@@ -247,13 +249,10 @@ pub(super) async fn confirm(
         Ok(value) => value,
         Err(error) => return deny(error),
     };
-    if let Err(error) = control.fence().precheck_review(
-        &challenge,
-        &digest,
-        &snapshot,
-        scope,
-        &evidence,
-    ) {
+    if let Err(error) = control
+        .fence()
+        .precheck_review(&challenge, &digest, &snapshot, scope, &evidence)
+    {
         return deny(launch_status(error));
     }
     let actor = match state.accounts.session_actor(&digest).await {
@@ -375,7 +374,10 @@ fn test_result(result: OperatorTestResult) -> Response {
          <p>Обычная очередь не включалась. Проверьте результат у провайдера, остановите бюджетный допуск и выполните сверку перед новой активацией.</p>\
          <p><a href=\"/odmen/system-mail\">Вернуться к системной почте</a></p></div></section>"
     );
-    private_response(pages::layout("Тестовое письмо", "Результат попытки", &body), &[])
+    private_response(
+        pages::layout("Тестовое письмо", "Результат попытки", &body),
+        &[],
+    )
 }
 
 #[cfg(test)]

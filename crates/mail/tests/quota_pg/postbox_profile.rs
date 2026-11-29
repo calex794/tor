@@ -365,7 +365,9 @@ async fn exercise_launch_fence(
         actor
     );
     assert_eq!(
-        launch.admin_test_actor(digest, "foreign@example.invalid").await,
+        launch
+            .admin_test_actor(digest, "foreign@example.invalid")
+            .await,
         Err(ProfileError::Forbidden)
     );
     let context = launch
