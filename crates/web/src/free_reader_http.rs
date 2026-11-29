@@ -205,6 +205,16 @@ async fn grant(
             Err(status) => return private_response(status, &[]),
         };
         if !saved && method == Method::GET {
+            // The restricted scripted reader uses the same source endpoint
+            // as no-script navigation. Allow its verified render ACK only
+            // after the full source was successfully retrieved and rechecked.
+            if matches!(&record, AuthorizedFree::Current(current) if current.requires_same_origin) {
+                if let Err(status) =
+                    issue_open_intent(&state, digest.as_ref(), record.edition(), true).await
+                {
+                    return private_response(status, &[]);
+                }
+            }
             record_served_open(
                 &state.accounts,
                 &state.opened,
@@ -213,7 +223,7 @@ async fn grant(
             )
             .await;
         }
-        return free_source_response(bytes);
+        return free_source_response_with_identity(bytes, record.edition());
     }
     // Recheck after signing to prevent a stale capability after a hide, age
     // revocation or publication change during the storage call.
@@ -227,21 +237,8 @@ async fn grant(
     // A verified signed SINGLE may finish loading after V2 is published.
     // Save an actor/version/SHA permit before releasing the signed URL.
     if !saved && method == Method::GET {
-        if let Some(digest) = digest.as_ref() {
-            let actor = match state.accounts.active_session_user(digest).await {
-                Ok(value) => value,
-                Err(_) => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
-            };
-            if let Some(actor) = actor {
-                if state
-                    .opened
-                    .issue_intent(actor, id, record.version_id, record.sha256)
-                    .await
-                    .is_err()
-                {
-                    return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
-                }
-            }
+        if let Err(status) = issue_open_intent(&state, digest.as_ref(), record, false).await {
+            return private_response(status, &[]);
         }
     }
     let sha256 = record
@@ -258,6 +255,60 @@ async fn grant(
         size_bytes: record.size_bytes,
     });
     free_response(private_response(response, &[]))
+}
+
+async fn issue_open_intent(
+    state: &FreeGrantState,
+    digest: Option<&[u8; 32]>,
+    edition: &FreeS3Ref,
+    require_actor: bool,
+) -> Result<(), StatusCode> {
+    let actor = match digest {
+        Some(digest) => state
+            .accounts
+            .active_session_user(digest)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        None => None,
+    };
+    if let Some(actor) = actor {
+        state
+            .opened
+            .issue_intent(
+                actor,
+                edition.chapter_id,
+                edition.version_id,
+                edition.sha256,
+            )
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+    } else if require_actor {
+        Err(StatusCode::UNAUTHORIZED)
+    } else {
+        Ok(())
+    }
+}
+
+/// Both same-origin transports return only verified edition metadata.
+/// No storage key, provider URL, physical generation or policy is exposed.
+pub(crate) fn free_source_response_with_identity(bytes: Vec<u8>, edition: &FreeS3Ref) -> Response {
+    let mut response = free_source_response(bytes);
+    let sha = edition
+        .sha256
+        .iter()
+        .map(|octet| format!("{octet:02x}"))
+        .collect::<String>();
+    for (key, value) in [
+        ("x-tor-free-version-id", edition.version_id.to_string()),
+        ("x-tor-free-sha256", sha),
+        ("x-tor-free-size", edition.size_bytes.to_string()),
+    ] {
+        let Ok(value) = HeaderValue::from_str(&value) else {
+            return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+        };
+        response.headers_mut().insert(key, value);
+    }
+    response
 }
 
 pub(crate) fn free_source_response(bytes: Vec<u8>) -> Response {
@@ -292,7 +343,7 @@ pub(crate) async fn record_served_open(
     let result = match accounts.active_session_user(digest).await {
         Ok(Some(actor)) => {
             opened
-                .record(actor, edition.chapter_id, edition.version_id)
+                .record_for_session(actor, edition.chapter_id, edition.version_id, Some(digest))
                 .await
         }
         Ok(None) => Ok(false),
@@ -345,7 +396,7 @@ async fn confirm_open(
     // Checking current publication instead would discard a real V1 open.
     match state
         .opened
-        .record_confirmed(actor, chapter, version, &confirm.sha256)
+        .record_confirmed_for_session(actor, chapter, version, &confirm.sha256, Some(&digest))
         .await
     {
         Ok(true) => private_response(StatusCode::NO_CONTENT, &[]),

@@ -20,6 +20,7 @@ mod admin;
 mod import;
 mod owner_pack;
 mod pack_direct;
+mod reader_source;
 
 pub type S3FreeAuthor =
     PgFreeAuthorPublisher<tor_storage::repositories::free_chapter_s3::S3FreeChapterStore>;
@@ -209,44 +210,7 @@ impl<S: FreeChapterStore> FreeChapterPublisher for PgFreeAuthorPublisher<S> {
         version: i64,
         digest: Option<&[u8; 32]>,
     ) -> Result<Option<String>, AuthorError> {
-        let record = self
-            .references
-            .for_session(chapter, digest)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        let Some(record) = record.filter(|r| r.version_id == version) else {
-            return Ok(None);
-        };
-        if record.bucket != self.bucket {
-            return Err(AuthorError::Unavailable);
-        }
-        let object =
-            FreeChapterObject::from_metadata(chapter, version, record.sha256, record.size_bytes)
-                .map_err(map_storage)?;
-        let bytes = self
-            .store
-            .get_verified(&object)
-            .await
-            .map_err(map_storage)?;
-        if !self
-            .references
-            .record_single_delivery(&record)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?
-        {
-            return Err(AuthorError::Unavailable);
-        }
-        let current = self
-            .references
-            .for_session(chapter, digest)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        if current.as_ref() != Some(&record) {
-            return Err(AuthorError::Missing);
-        }
-        String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|_| AuthorError::Unavailable)
+        self.reader_source(chapter, version, digest).await
     }
     async fn import_batch(
         &self,
