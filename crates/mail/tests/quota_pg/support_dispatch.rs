@@ -227,3 +227,6 @@ async fn change_mailbox(pool: &PgPool, id: i64, nonce: u128) {
         .await
         .unwrap();
 }
+
+#[cfg(feature = "test-mail-loopback")]
+pub(super) mod worker;

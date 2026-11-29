@@ -434,10 +434,26 @@ async fn exercise_launch_fence(
         actor,
         &mut reconciliation,
         &month,
+        [[21; 32], [20; 32]],
     )
     .await;
     super::support_dispatch::exercise_support_dispatch(pool, &support_fence, actor).await;
     cost.admin_stop(digest).await.unwrap();
+    #[cfg(feature = "test-mail-loopback")]
+    {
+        let worker_fence = dispatch_activation::activate_support_dispatch(
+            pool,
+            digest,
+            profile_digest,
+            actor,
+            &mut reconciliation,
+            &month,
+            [[22; 32], [23; 32]],
+        )
+        .await;
+        super::support_dispatch::worker::exercise(pool, worker_fence, actor).await;
+        cost.admin_stop(digest).await.unwrap();
+    }
     sqlx::query("DELETE FROM mail_cost_months")
         .execute(pool)
         .await

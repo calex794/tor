@@ -111,25 +111,7 @@ impl Fixture {
             let socket = acceptor.accept(socket).await.unwrap();
             let mut send = BufStream::new(socket);
             authenticate(&mut send).await;
-            assert!(line(&mut send)
-                .await
-                .starts_with("MAIL FROM:<sender@example.invalid>"));
-            respond(&mut send, b"250 2.1.0 OK\r\n").await;
-            let expected = format!("RCPT TO:<{recipient}>");
-            assert!(line(&mut send).await.starts_with(&expected));
-            respond(&mut send, b"250 2.1.5 OK\r\n").await;
-            assert_eq!(line(&mut send).await, "DATA\r\n");
-            respond(&mut send, b"354 End data with dot\r\n").await;
-            let mut data = String::new();
-            loop {
-                let next = line(&mut send).await;
-                assert!(!next.is_empty());
-                if next == ".\r\n" {
-                    break;
-                }
-                data.push_str(&next);
-                assert!(data.len() < 16384);
-            }
+            let data = receive_data(&mut send, &recipient).await;
             assert!(data.contains("Subject: TOR: test of system mail"));
             assert!(data.contains("Content-Transfer-Encoding: base64"));
             let marker = data
@@ -225,6 +207,35 @@ impl Drop for ProbeFixture {
     }
 }
 
+async fn receive_data<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut BufStream<S>,
+    recipient: &str,
+) -> String {
+    assert!(line(stream)
+        .await
+        .starts_with("MAIL FROM:<sender@example.invalid>"));
+    respond(stream, b"250 2.1.0 OK\r\n").await;
+    let expected = format!("RCPT TO:<{recipient}>");
+    assert!(line(stream).await.starts_with(&expected));
+    respond(stream, b"250 2.1.5 OK\r\n").await;
+    assert_eq!(line(stream).await, "DATA\r\n");
+    respond(stream, b"354 End data with dot\r\n").await;
+    let mut data = String::new();
+    loop {
+        let next = line(stream).await;
+        assert!(!next.is_empty());
+        if next == ".\r\n" {
+            break;
+        }
+        data.push_str(&next);
+        assert!(data.len() < 16384);
+    }
+    data
+}
+
+mod dispatch;
+pub use dispatch::{SupportFixture, SupportReply};
+
 async fn line<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     stream: &mut BufStream<S>,
 ) -> String {
@@ -244,11 +255,18 @@ async fn respond<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
 async fn authenticate<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     stream: &mut BufStream<S>,
 ) {
+    authenticate_expected(stream, "AUTH PLAIN AGNpLXVzZXIAY2ktb25seQ==").await;
+}
+
+async fn authenticate_expected<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut BufStream<S>,
+    expected: &str,
+) {
     respond(stream, b"220 localhost ESMTP\r\n").await;
     assert!(line(stream).await.starts_with("EHLO "));
     respond(stream, b"250-localhost\r\n250 AUTH PLAIN\r\n").await;
     let auth = line(stream).await;
-    // AUTH PLAIN for the public ci-user / ci-only fixture only.
-    assert_eq!(auth.trim_end(), "AUTH PLAIN AGNpLXVzZXIAY2ktb25seQ==");
+    // Public, disposable fixture credentials only.
+    assert_eq!(auth.trim_end(), expected);
     respond(stream, b"235 2.7.0 Authenticated\r\n").await;
 }

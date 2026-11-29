@@ -80,7 +80,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 mail = [row for row in rows if row[0].startswith("test -p tor-mail ")]
                 self.assertEqual(len(mail), int(shard == "commerce"))
                 if mail:
-                    self.assertEqual(mail[0][0], "test -p tor-mail --test slices_pg -- --ignored --test-threads=1")
+                    self.assertEqual(mail[0][0], "test -p tor-mail --features test-mail-loopback --test slices_pg -- --ignored --test-threads=1")
                 support = [row for row in rows if row[0].startswith("test -p tor-support ")]
                 self.assertEqual(len(support), int(shard == "commerce"))
                 if support:

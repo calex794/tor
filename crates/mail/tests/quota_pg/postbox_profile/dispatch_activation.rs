@@ -91,6 +91,7 @@ pub(super) async fn activate_support_dispatch(
     actor: i64,
     reconciliation: &mut MonthReconciliation,
     month: &str,
+    evidence: [[u8; 32]; 2],
 ) -> LaunchFence {
     let launch = PgMailLaunch::new(pool.clone());
     let signer = QuotaKeySigner::from_hex(&"4f".repeat(32)).unwrap();
@@ -101,7 +102,7 @@ pub(super) async fn activate_support_dispatch(
         .unwrap();
     // A prior dispatch activation cannot authorize a second dispatch.
     // Obtain a new diagnostic receipt through the real repository/fence.
-    reconcile(pool, session, reconciliation, month, [21; 32]).await;
+    reconcile(pool, session, reconciliation, month, evidence[0]).await;
     let (test_fence, active) = activate(
         pool,
         session,
@@ -146,7 +147,7 @@ pub(super) async fn activate_support_dispatch(
         .admin_stop(session)
         .await
         .unwrap();
-    reconcile(pool, session, reconciliation, month, [20; 32]).await;
+    reconcile(pool, session, reconciliation, month, evidence[1]).await;
     activate(
         pool,
         session,
