@@ -3,6 +3,7 @@
 use super::{escape_html, layout, reader_free_comments, reader_free_issues};
 use axum::response::Html;
 use std::fmt::Write;
+use tor_discussions::services::chapter_comments::ChapterCommentPage;
 
 struct ProgressView {
     html: String,
@@ -89,7 +90,7 @@ pub fn reader_with_public_discussions(
     chapter_id: Option<u64>,
     csrf: Option<&str>,
     issue_feedback: Option<&str>,
-    comments: Option<&tor_discussions::repositories::public_chapter_comments::ChapterCommentPage>,
+    comments: Option<&ChapterCommentPage>,
     comment_feedback: Option<&str>,
 ) -> Html<String> {
     reader_with_public_transport(
@@ -108,7 +109,7 @@ pub(crate) fn reader_with_public_transport(
     chapter_id: Option<u64>,
     csrf: Option<&str>,
     issue_feedback: Option<&str>,
-    comments: Option<&tor_discussions::repositories::public_chapter_comments::ChapterCommentPage>,
+    comments: Option<&ChapterCommentPage>,
     comment_feedback: Option<&str>,
     requires_same_origin: bool,
 ) -> Html<String> {
