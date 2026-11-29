@@ -46,6 +46,7 @@ pub(crate) struct Observation {
     pub active: Option<Instant>,
     pub last_cycle: Option<Instant>,
     pub last_ok: Option<Instant>,
+    pub last_progress: Option<Instant>,
     pub cycles: u64,
     pub progress: u64,
     pub retries: u64,
@@ -55,12 +56,13 @@ pub(crate) struct Observation {
 }
 
 impl Observation {
-    const EMPTY: Self = Self {
+    pub(crate) const EMPTY: Self = Self {
         status: Status::Unknown,
         started: None,
         active: None,
         last_cycle: None,
         last_ok: None,
+        last_progress: None,
         cycles: 0,
         progress: 0,
         retries: 0,
@@ -79,6 +81,7 @@ impl Observation {
                 self.consecutive_errors = 0;
                 if outcome == Outcome::Progress {
                     self.progress = self.progress.saturating_add(1);
+                    self.last_progress = Some(now);
                 }
             }
             Outcome::Retry | Outcome::Failure | Outcome::Timeout => {
@@ -160,8 +163,14 @@ mod tests {
     #[test]
     fn startup_does_not_invent_running_worker() {
         assert_eq!(startup_status(true, true, true), Status::StoppedByConfig);
-        assert_eq!(startup_status(false, false, false), Status::DependenciesMissing);
-        assert_eq!(startup_status(false, true, false), Status::ReadinessUnavailable);
+        assert_eq!(
+            startup_status(false, false, false),
+            Status::DependenciesMissing
+        );
+        assert_eq!(
+            startup_status(false, true, false),
+            Status::ReadinessUnavailable
+        );
         assert_eq!(startup_status(false, true, true), Status::Ready);
     }
 
@@ -180,10 +189,12 @@ mod tests {
         assert_eq!((row.retries, row.failures, row.timeouts), (1, 1, 1));
         row.finish(now, Outcome::Idle);
         assert_eq!(row.progress, 0);
+        assert!(row.last_progress.is_none());
         assert_eq!(row.last_ok, Some(now));
         assert_eq!(row.consecutive_errors, 0);
         row.finish(now, Outcome::Progress);
         assert_eq!(row.progress, 1);
+        assert_eq!(row.last_progress, Some(now));
         assert!(row.active.is_none());
     }
 }

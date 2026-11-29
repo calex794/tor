@@ -100,26 +100,33 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
     );
     for worker in Worker::ALL {
         let row = &snapshot.runtime[worker as usize];
-        let (name, dependencies, limit, queue) = match worker {
+        let (key, name, dependencies, limit, queue) = match worker {
             Worker::Moderation => (
+                "moderation",
                 "Наблюдатель модерации",
                 "Авторизация, PostgreSQL и журнал наблюдений",
                 180,
-                format!("Открытые наблюдения: {}", capped(snapshot.queues.moderation)),
+                format!(
+                    "Открытые наблюдения: {}",
+                    capped(snapshot.queues.moderation)
+                ),
             ),
             Worker::Covers => (
+                "covers",
                 "Обработка обложек",
                 "PostgreSQL, приватный S3, схема модерации",
                 95,
                 "См. отдельные показатели обложек".to_owned(),
             ),
             Worker::Import => (
+                "import",
                 "Импорт глав",
                 "Авторизация, PostgreSQL, S3 исходников и публикации",
                 150,
                 format!("Активные задания: {}", capped(snapshot.queues.import)),
             ),
             Worker::Schedule => (
+                "schedule",
                 "Отложенная публикация",
                 "Авторизация, PostgreSQL, схема расписаний и хранилище",
                 180,
@@ -130,6 +137,7 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 ),
             ),
             Worker::GuestPrefix => (
+                "guest-prefix",
                 "Подготовка гостевых фрагментов",
                 "Авторизация, PostgreSQL, FREE S3 и схема производных",
                 90,
@@ -138,11 +146,12 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
         };
         write!(
             html,
-            "<h3>{name}</h3><p>{}</p><p class=\"muted\">{dependencies}</p><p>{queue}</p>",
+            "<div data-worker=\"{key}\"><h3>{name}</h3><p>{}</p><p class=\"muted\">{dependencies}</p><p>{queue}</p>",
             status_text(row.status),
         )
         .expect("write String");
         if row.status != Status::Started || worker == Worker::Covers {
+            html.push_str("</div>");
             continue;
         }
         let warning = stale(now, row, limit) || row.consecutive_errors >= 3;
@@ -156,7 +165,8 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
              <dt>Повторы</dt><dd>{}</dd><dt>Ошибки</dt><dd>{}</dd>
              <dt>Тайм-ауты</dt><dd>{}</dd>
              <dt>Последнее завершение</dt><dd>{}</dd>
-             <dt>Последний цикл без технической ошибки</dt><dd>{}</dd></dl>",
+             <dt>Последний цикл без технической ошибки</dt><dd>{}</dd>
+             <dt>Последний цикл с продвижением</dt><dd>{}</dd></dl></div>",
             row.cycles,
             row.progress,
             row.retries,
@@ -164,6 +174,7 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
             row.timeouts,
             age(now, row.last_cycle),
             age(now, row.last_ok),
+            age(now, row.last_progress),
         )
         .expect("write String");
     }
@@ -180,8 +191,33 @@ mod tests {
         assert_eq!(capped(None), "Нет измерения");
         assert_eq!(capped(Some(0)), "0");
         assert_eq!(capped(Some(1001)), "1001+");
-        let text = render(&Snapshot::default());
+        let text = render(&Snapshot {
+            runtime: [Observation::EMPTY; 5],
+            queues: Queues::default(),
+        });
         assert!(text.contains("Готовность фоновых обработчиков"));
         assert!(!text.contains("user_id"));
+        assert!(text.contains("Нет локального свидетельства запуска"));
+    }
+
+    #[test]
+    fn stopped_and_stale_worker_are_not_reported_as_healthy() {
+        let now = Instant::now();
+        let mut runtime = [Observation::EMPTY; 5];
+        runtime[Worker::Covers as usize].status = Status::StoppedByConfig;
+        runtime[Worker::Import as usize] = Observation {
+            status: Status::Started,
+            started: now.checked_sub(Duration::from_secs(160)),
+            ..Observation::EMPTY
+        };
+        let row = &runtime[Worker::Import as usize];
+        assert!(stale(now, row, 150));
+        let html = render(&Snapshot {
+            runtime,
+            queues: Queues::default(),
+        });
+        assert!(html.contains("Отключён настройкой"));
+        assert!(html.contains("role=\"alert\""));
+        assert!(html.contains("Последний цикл с продвижением</dt><dd>Нет измерения"));
     }
 }

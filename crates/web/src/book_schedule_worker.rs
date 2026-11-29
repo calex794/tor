@@ -4,12 +4,12 @@
 //! The worker may decide which due occurrence to attempt, but B remains the
 //! sole authority for book ACL, exact edition, release and retry fencing.
 use std::env;
-use tor_web::worker_runtime::{self, Outcome, Worker};
 use tor_accounts::services::security::generate_session_token;
 use tor_books::{
     repositories::postgres::{book_delayed_schedule::BookSlotFrontier, PgAuthoring},
     services::authoring::AuthorError,
 };
+use tor_web::worker_runtime::{self, Outcome, Worker};
 
 const MAX_BOOK_OCCURRENCES_PER_TICK: usize = 16;
 

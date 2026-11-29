@@ -40,7 +40,10 @@ pub fn start_verified<S: FreeChapterStore + Send + Sync + 'static>(
                             (Duration::from_secs(1), Outcome::Progress)
                         }
                         Ok(Ok(_)) => (Duration::from_secs(2), Outcome::Idle),
-                        Err(_) => (Duration::from_secs(5), Outcome::Timeout),
+                        Err(_) => {
+                            tracing::warn!("AUTH-READ sweep unavailable; checkpoint retained");
+                            (Duration::from_secs(5), Outcome::Timeout)
+                        }
                         Ok(Err(_)) => {
                             tracing::warn!("AUTH-READ sweep unavailable; checkpoint retained");
                             (Duration::from_secs(5), Outcome::Failure)
@@ -58,7 +61,10 @@ pub fn start_verified<S: FreeChapterStore + Send + Sync + 'static>(
                     (Duration::from_millis(250), Outcome::Idle)
                 }
                 Ok(Ok(_)) => (Duration::from_millis(250), Outcome::Progress),
-                Err(_) => (Duration::from_secs(5), Outcome::Timeout),
+                Err(_) => {
+                    tracing::warn!("AUTH-READ consumer unavailable; lease retry pending");
+                    (Duration::from_secs(5), Outcome::Timeout)
+                }
                 Ok(Err(_)) => {
                     tracing::warn!("AUTH-READ consumer unavailable; lease retry pending");
                     (Duration::from_secs(5), Outcome::Failure)

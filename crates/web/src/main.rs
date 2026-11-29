@@ -11,7 +11,6 @@ mod s3_auxiliary_bootstrap;
 mod social_notification_consumer;
 mod support_cleanup;
 use std::{env, error::Error, net::SocketAddr, sync::Arc};
-use tor_web::worker_runtime::{self, Worker};
 use tor_accounts::repositories::PgAccounts;
 use tor_books::{
     repositories::{InMemoryCatalog, PgCatalog},
@@ -20,6 +19,7 @@ use tor_books::{
 #[cfg(not(feature = "s3-paid"))]
 use tor_contracts::paid_delivery::PrivateObjectDeliveryPort;
 use tor_reading::repositories::PgReader;
+use tor_web::worker_runtime::{self, Worker};
 /// No schema changes happen during HTTP startup.
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {

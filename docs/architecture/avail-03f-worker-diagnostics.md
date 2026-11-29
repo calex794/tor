@@ -7,8 +7,8 @@ stop, missing prerequisites, failed readiness, ready and local task start are
 distinct. Embedded/test routers without startup evidence show unknown.
 
 Moderation, import, scheduled release and verified guest-prefix runners
-record bounded numeric cycle outcomes, last completed cycle and last cycle
-without technical error. Idle, progress, retry, failure and timeout are
+record bounded numeric cycle outcomes, last completed cycle, last cycle
+without technical error and last cycle with actual processing progress. Idle, progress, retry, failure and timeout are
 distinct. Progress is a completed processing step, not a count of successful
 publications; a schedule tick may settle stale/blocked work. Covers retain the
 existing richer local heartbeat and queue diagnostics. No claim about another
@@ -25,7 +25,8 @@ Queries have bounded returned rows and a timeout; no new DB index or migration.
 No new route, permissions, workers, payment flags, deployment, or dependency.
 
 Acceptance: startup-state/actual-cycle tests, capped count/unknown rendering
-test, existing operator auth/no-store tests, and exact-head Integration CI.
+test, existing operator auth/no-store tests, real S059 Chromium assertions
+for the five rows and explicit cover stop, and exact-head Integration CI.
 A later load test must quantify additional overview query cost and exercise
 real worker metrics through a production-shaped process. PERF-02c remains a
 separate integration blocker; no query threshold is changed in this slice.
