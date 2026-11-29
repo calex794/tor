@@ -50,6 +50,7 @@ mod homepage_updates;
 mod layer_reader_assets;
 mod layer_reader_pages;
 pub mod package_cover_cleanup;
+mod product_defaults;
 mod recommendation_http;
 pub mod recommendation_worker;
 mod referral_book_http;

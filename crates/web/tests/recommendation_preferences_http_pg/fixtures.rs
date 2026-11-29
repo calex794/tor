@@ -38,8 +38,13 @@ pub struct Harness {
 impl Harness {
     pub async fn new(enabled: bool) -> Self {
         let setting = if enabled { "1" } else { "0" };
+        // Exercise the product default, not an opt-in supplied by the test runner.
+        if enabled {
+            std::env::remove_var("TOR_RECOMMENDATIONS_ENABLED");
+        } else {
+            std::env::set_var("TOR_RECOMMENDATIONS_ENABLED", "0");
+        }
         for name in [
-            "TOR_RECOMMENDATIONS_ENABLED",
             "TOR_REC_ATTRIBUTION_ENABLED",
             "TOR_ORGANIC_ATTRIBUTION_ENABLED",
             "TOR_FLOW_VISITS_ENABLED",
