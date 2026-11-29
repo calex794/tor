@@ -11,8 +11,9 @@ use tor_accounts::{
 use tor_books::repositories::postgres::PgAuthoring;
 use tor_reading::repositories::{
     postgres::{CurrentFreeDecision, CurrentFreeText},
-    PgReader,
+    PgReader, PgReadingProgress, PgReadingSync,
 };
+use tor_reading::services::{progress::ReadingPlace, sync::SyncError};
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
@@ -21,7 +22,9 @@ async fn auth_read_current_free_decision_checks_policy_and_live_session() {
     let pool = catalog.pool();
     let author = PgAuthoring::new(pool.clone());
     let reader = PgReader::new(pool.clone());
-    let accounts = PgAccounts::from_pool(pool);
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let sync = PgReadingSync::new(pool.clone());
+    let progress = PgReadingProgress::new(pool);
     // Keep the rollout fence closed and avoid producing prefix jobs here.
     pg(
         &url,
@@ -77,6 +80,34 @@ async fn auth_read_current_free_decision_checks_policy_and_live_session() {
     assert_eq!(restricted("adult", &digest_sql), "denied");
     assert_eq!(restricted("pro_adult", &digest_sql), "denied");
     assert_eq!(restricted("unknown", &digest_sql), "denied");
+    let place = ReadingPlace {
+        block_index: 1,
+        char_offset: 5,
+    };
+    assert!(matches!(
+        sync.save_free_for_session(
+            owner,
+            saved.chapter_id,
+            saved.version_id,
+            place,
+            0,
+            Some(&digest),
+        )
+        .await,
+        Err(SyncError::NotFound)
+    ));
+    let receipt = sync
+        .save_free_for_session(
+            account,
+            saved.chapter_id,
+            saved.version_id,
+            place,
+            0,
+            Some(&digest),
+        )
+        .await
+        .unwrap();
+    assert_eq!(receipt.revision, 1);
     assert_eq!(
         pg(
             &url,
@@ -107,6 +138,32 @@ async fn auth_read_current_free_decision_checks_policy_and_live_session() {
         &format!("UPDATE sessions SET revoked_at=clock_timestamp() WHERE token_hash={digest_sql}"),
     );
     assert_eq!(restricted("basic", &digest_sql), "guest_excerpt");
+    let later = ReadingPlace {
+        block_index: 1,
+        char_offset: 10,
+    };
+    assert!(matches!(
+        sync.save_free_for_session(
+            account,
+            saved.chapter_id,
+            saved.version_id,
+            later,
+            receipt.revision,
+            Some(&digest),
+        )
+        .await,
+        Err(SyncError::NotFound)
+    ));
+    assert!(progress
+        .save_position_for_session(
+            account,
+            saved.chapter_id,
+            saved.version_id,
+            later,
+            Some(&digest),
+        )
+        .await
+        .is_err());
     assert_eq!(restricted("adult", &digest_sql), "denied");
 
     // The metadata decision must retain hard denials independently of policy.
