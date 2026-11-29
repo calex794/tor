@@ -12,7 +12,9 @@ pub enum CurrentFreeText {
     FullAuthenticated,
     /// Login-preview beyond N: full delivery must be same-origin.
     FullRestricted,
-    GuestExcerpt { percent: u8 },
+    GuestExcerpt {
+        percent: u8,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
