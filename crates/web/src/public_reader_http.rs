@@ -132,7 +132,10 @@ pub(super) async fn reader_page(
         return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
     };
     let digest = reader_session_digest(&state, &headers);
-    let chapter = match reader.public_chapter_for_session(id, digest.as_ref()).await {
+    let (chapter, requires_same_origin) = match reader
+        .public_chapter_with_transport_for_session(id, digest.as_ref())
+        .await
+    {
         Ok(Some(chapter)) => chapter,
         Ok(None) => {
             // Never render a restricted guest as a bodyless full-reader shell.
@@ -193,10 +196,16 @@ pub(super) async fn reader_page(
                 Some(control) => match control.verified_reader(&headers).await {
                     Ok(actor) => actor,
                     Err(_) => {
+                        if requires_same_origin {
+                            return auth_cookies::private_response(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                &[],
+                            );
+                        }
                         return auth_cookies::private_response(
                             pages::reader_with_login_link(&chapter, Some(id)),
                             &[],
-                        )
+                        );
                     }
                 },
                 None => None,
@@ -255,14 +264,26 @@ pub(super) async fn reader_page(
     } else {
         None
     };
-    let html = pages::reader_with_public_discussions(
-        &chapter,
-        Some(id),
-        progress_csrf.as_deref(),
-        query.issue.as_deref(),
-        discussion.as_ref(),
-        query.comment.as_deref(),
-    );
+    let html = if requires_same_origin {
+        pages::reader_with_public_transport(
+            &chapter,
+            Some(id),
+            progress_csrf.as_deref(),
+            query.issue.as_deref(),
+            discussion.as_ref(),
+            query.comment.as_deref(),
+            true,
+        )
+    } else {
+        pages::reader_with_public_discussions(
+            &chapter,
+            Some(id),
+            progress_csrf.as_deref(),
+            query.issue.as_deref(),
+            discussion.as_ref(),
+            query.comment.as_deref(),
+        )
+    };
     let html = if let Some(editorial) = &state.editorial {
         editorial
             .attach(
@@ -277,13 +298,24 @@ pub(super) async fn reader_page(
         html
     };
     let mut response = auth_cookies::private_response(html, &progress_cookies);
-    let csp = match free_reader_csp(cfg!(feature = "s3-free") && chapter.body_markdown.is_empty()) {
+    let csp = match free_reader_csp(
+        cfg!(feature = "s3-free") && chapter.body_markdown.is_empty() && !requires_same_origin,
+    ) {
         Ok(value) => value,
         Err(error) => return auth_cookies::private_response(error, &[]),
     };
     response
         .headers_mut()
         .insert("content-security-policy", csp);
+    if requires_same_origin {
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Cookie"));
+        response.headers_mut().insert(
+            "x-robots-tag",
+            HeaderValue::from_static("noindex, nofollow"),
+        );
+    }
     // Record only a successfully rendered plaintext FREE chapter, using the
     // server-selected exact version, never a book bookmark or TOC preview.
     // S3 bodyless HTML is merely a shell: its reader confirms after SHA check.
@@ -295,7 +327,7 @@ pub(super) async fn reader_page(
             i64::try_from(chapter.version_id),
         ) {
             if let Err(error) = PgFreeOpenCapture::new(catalog.pool().clone())
-                .record(actor, chapter_id, version_id)
+                .record_for_session(actor, chapter_id, version_id, digest.as_ref())
                 .await
             {
                 tracing::warn!(?error, "exact FREE open not recorded");

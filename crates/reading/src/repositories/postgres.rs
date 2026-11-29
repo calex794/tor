@@ -252,6 +252,19 @@ impl PgReader {
         id: u64,
         session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<PublicChapterPage>, ReadingError> {
+        Ok(self
+            .public_chapter_with_transport_for_session(id, session_digest)
+            .await?
+            .map(|(chapter, _)| chapter))
+    }
+
+    /// The transport flag comes from the same authorized full-text snapshot.
+    /// No preflight query or client flag can grant full reading.
+    pub async fn public_chapter_with_transport_for_session(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<(PublicChapterPage, bool)>, ReadingError> {
         let Ok(id) = i64::try_from(id) else {
             return Ok(None);
         };
@@ -271,12 +284,20 @@ impl PgReader {
                        AND NOT prior.admin_hold AND NOT prior.is_deleted \
                        AND (prior.reader_released_at IS NULL OR prior.reader_released_at <= now()) \
                      ORDER BY prior.chapter_no DESC LIMIT 1) AS previous_chapter_id, \
+                    (acl.decision='full_restricted') AS requires_same_origin, \
                     next_public.id AS next_chapter_id, \
                     COALESCE(next_public.access_level = 'paid', FALSE) AS next_chapter_is_paid \
              FROM chapters AS c \
              JOIN books AS b ON b.id = c.book_id \
              JOIN chapter_publications AS p ON p.chapter_id = c.id \
              JOIN chapter_versions AS v ON v.id = p.version_id AND v.chapter_id = c.id \
+             CROSS JOIN LATERAL ( \
+                 SELECT auth_read_free_decision( \
+                   b.guest_read_mode,b.guest_open_through_chapter_no, \
+                   b.guest_preview_percent,b.guest_policy_revision, \
+                   c.chapter_no,b.access_level,$2::bytea \
+                 ) AS decision \
+             ) AS acl \
              LEFT JOIN LATERAL ( \
                 SELECT following.id, following.access_level FROM chapters following \
                 JOIN chapter_publications fp ON fp.chapter_id = following.id \
@@ -292,11 +313,7 @@ impl PgReader {
                AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
                AND c.price_amount=0 \
-               AND auth_read_free_decision( \
-                   b.guest_read_mode,b.guest_open_through_chapter_no, \
-                   b.guest_preview_percent,b.guest_policy_revision, \
-                   c.chapter_no,b.access_level,$2::bytea \
-               ) IN ('full_open','full_authenticated','full_restricted')",
+               AND acl.decision IN ('full_open','full_authenticated','full_restricted')",
         )
         .bind(id)
         .bind(session_digest.map(|digest| digest.as_slice()))
@@ -304,7 +321,7 @@ impl PgReader {
         .await
         .map_err(map_db)?;
         row.map(|row| {
-            Ok(PublicChapterPage {
+            let chapter = PublicChapterPage {
                 version_id: positive_id(row.try_get("version_id").map_err(map_db)?)?,
                 book_id: positive_id(row.try_get("book_id").map_err(map_db)?)?,
                 book_title: row.try_get("book_title").map_err(map_db)?,
@@ -323,7 +340,9 @@ impl PgReader {
                     .transpose()?,
                 next_chapter_is_paid: row.try_get("next_chapter_is_paid").map_err(map_db)?,
                 book_completed: row.try_get("book_completed").map_err(map_db)?,
-            })
+            };
+            let requires_same_origin = row.try_get("requires_same_origin").map_err(map_db)?;
+            Ok((chapter, requires_same_origin))
         })
         .transpose()
     }
