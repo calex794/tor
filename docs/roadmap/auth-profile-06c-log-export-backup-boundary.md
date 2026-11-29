@@ -53,3 +53,21 @@ including a synthetic mailbox-bearing redirect. The lab log itself is not
 uploaded. A separate benchmark fix addresses observed upstream EADDRNOTAVAIL
 and records per-stage TIME_WAIT; see [ingress sizing](../infra/vps-ingress-sizing.md).
 No production sysctl, Nginx routing, or backup changes are introduced by it.
+
+## Separate HTTP load regression exposed by the lab changes
+
+The HTTP load workflow (run 46211454837) completed 601 public and 121 paid
+journeys but all 781 authenticated writer journeys failed at the immediate
+readback after successful progress saves. The test used a manually constructed
+Cookie header together with the automatic k6 cookie jar; current TOR may renew
+the session on accepted reading activity and rejects duplicated cookie names.
+This is the leading fixture-level explanation, not a confirmed server failure
+or proven cause: the old summary did not retain the individual HTTP status.
+Use a separate k6 CookieJar per authenticated journey, seed it from the actual
+registration/login response, and keep it throughout save, readback and comment
+or purchase operations. Server-issued cookie refresh remains authoritative.
+The existing exact readback, comments, purchase and PostgreSQL persistence gates
+remain mandatory; additionally require single session and CSRF cookies after
+save, and record only the status and cookie counts on a readback failure (once
+per VU). No auth or reading production code or security rules are changed.
+New CI must confirm the diagnosis before acceptance.
