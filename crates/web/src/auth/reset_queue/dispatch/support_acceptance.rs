@@ -24,7 +24,10 @@ pub(crate) async fn exercise_support_worker(
     let selectable = "purpose IN ('password_reset','support_reply')
         AND (status='pending' OR (status='deferred' AND next_attempt_at<=clock_timestamp()))";
     assert_eq!(
-        pg(url, &format!("SELECT count(*) FROM mail_outbox WHERE {selectable}")),
+        pg(
+            url,
+            &format!("SELECT count(*) FROM mail_outbox WHERE {selectable}")
+        ),
         "0"
     );
     let nonce = generate_session_token().to_ascii_lowercase();
@@ -59,7 +62,10 @@ pub(crate) async fn exercise_support_worker(
         id: user,
         guest: None,
     };
-    service.send(&requester, "PRIVATE question", None).await.unwrap();
+    service
+        .send(&requester, "PRIVATE question", None)
+        .await
+        .unwrap();
     let chat = service
         .messages(&requester, None, None, 100)
         .await
@@ -95,15 +101,15 @@ pub(crate) async fn exercise_support_worker(
         reply.id
     );
     assert_eq!(
-        pg(url, &format!("SELECT count(*) FROM mail_outbox WHERE {filter}")),
+        pg(
+            url,
+            &format!("SELECT count(*) FROM mail_outbox WHERE {filter}")
+        ),
         "1"
     );
-    let outbox: i64 = pg(
-        url,
-        &format!("SELECT id FROM mail_outbox WHERE {filter}"),
-    )
-    .parse()
-    .unwrap();
+    let outbox: i64 = pg(url, &format!("SELECT id FROM mail_outbox WHERE {filter}"))
+        .parse()
+        .unwrap();
     // Use the real product resolver with the explicit support selection;
     // no mutation of process-wide environment or alternative sender.
     let source = Arc::new(ResetSource {

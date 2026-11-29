@@ -250,9 +250,13 @@ async fn exercise_dispatch(
     let valid = format!("&delivery_code={code}");
     // A repeated billing document is not fresh post-test evidence.
     assert_eq!(
-        reconcile(stopped.policy_revision(), s.evidence, usage.reserved_attempts)
-            .await
-            .0,
+        reconcile(
+            stopped.policy_revision(),
+            s.evidence,
+            usage.reserved_attempts
+        )
+        .await
+        .0,
         StatusCode::SEE_OTHER
     );
     let same = s.launch.snapshot().await.unwrap().unwrap();

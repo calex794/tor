@@ -3,8 +3,8 @@
 //! The original S349 signed SINGLE grant is unchanged when disabled.
 use crate::{
     auth_cookies::{private_response, CookiePolicy},
-    free_pack_gateway::{read_authorized_active, FreePackReadMode},
-    free_reader_http::{free_source_response, record_served_open},
+    free_pack_gateway::{read_authorized_active_identity, resolve_active_pack, FreePackReadMode},
+    free_reader_http::{free_source_response_with_identity, record_served_open},
 };
 use axum::{
     extract::{Path, Query, State},
@@ -119,52 +119,39 @@ async fn selected_source(
     mode: FreePackReadMode,
     digest: Option<&[u8; 32]>,
 ) -> Result<(FreeS3Ref, &'static str), StatusCode> {
-    let active = match mode {
-        FreePackReadMode::Published => {
-            state
-                .reference
-                .for_active_pack_session(chapter, digest)
-                .await
-        }
-        FreePackReadMode::Saved { version_id } => {
-            state
-                .reference
-                .for_saved_active_pack_session(chapter, version_id, digest)
-                .await
-        }
-    };
+    let active =
+        resolve_active_pack(&state.reference, &state.placement, chapter, digest, mode).await;
     let active = match active {
         Ok(record) => record,
+        Err(StorageError::Conflict) => return Err(StatusCode::CONFLICT),
         Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let (edition, transport) = if let Some(record) = active {
-        let proven = state
-            .placement
-            .active_verified_free_range(
-                record.chapter_id,
-                record.version_id,
-                record.sha256,
-                record.size_bytes,
-                &record.bucket,
-            )
-            .await;
-        match proven {
-            Ok(Some(_)) => (record, "gateway"),
-            Ok(None) => return Err(StatusCode::SERVICE_UNAVAILABLE),
-            Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
-        }
+    let (edition, transport) = if let Some((authority, _)) = active {
+        (authority.edition().clone(), "gateway")
     } else {
         let single = match mode {
-            FreePackReadMode::Published => state.reference.for_session(chapter, digest).await,
-            FreePackReadMode::Saved { version_id } => {
-                state
-                    .reference
-                    .for_saved_session(chapter, version_id, digest)
-                    .await
-            }
+            FreePackReadMode::Published => state
+                .reference
+                .current_single_session(chapter, digest)
+                .await
+                .map(|record| {
+                    record.map(|current| {
+                        let transport = if current.requires_same_origin {
+                            "same-origin-single"
+                        } else {
+                            "signed-single"
+                        };
+                        (current.edition, transport)
+                    })
+                }),
+            FreePackReadMode::Saved { version_id } => state
+                .reference
+                .for_saved_session(chapter, version_id, digest)
+                .await
+                .map(|record| record.map(|edition| (edition, "signed-single"))),
         };
         match single {
-            Ok(Some(record)) => (record, "signed-single"),
+            Ok(Some(record)) => record,
             Ok(None) => return Err(StatusCode::NOT_FOUND),
             Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
         }
@@ -212,7 +199,7 @@ async fn no_js_source(
         Err(status) => return deny(status),
     };
     if transport == "gateway" {
-        return pack_response(state, chapter, query, headers, method == Method::GET).await;
+        return pack_response(state, chapter, query, headers, method, true).await;
     }
     // Redirects always target a same-origin literal route, not arbitrary S3.
     // The S349 grant independently checks publication, pin and age again.
@@ -239,7 +226,8 @@ async fn plan(
     if chapter <= 0 || headers.contains_key(header::RANGE) || headers.contains_key("if-range") {
         return deny(StatusCode::BAD_REQUEST);
     }
-    if headers.get("sec-fetch-site").and_then(|s| s.to_str().ok()) == Some("cross-site")
+    if crate::public_reader_http::is_speculative_navigation(&headers)
+        || headers.get("sec-fetch-site").and_then(|s| s.to_str().ok()) == Some("cross-site")
         || headers
             .get(header::ORIGIN)
             .is_some_and(|s| s.to_str().ok() != Some(state.cookies.origin.as_str()))
@@ -257,32 +245,12 @@ async fn plan(
         .cookies
         .session_token(&headers)
         .map(|token| session_token_digest(&token));
-    let published = matches!(mode, FreePackReadMode::Published);
     let (edition, transport) = match selected_source(&state, chapter, mode, digest.as_ref()).await {
         Ok(selection) => selection,
         Err(status) => return deny(status),
     };
-    // The server advertises the verified exact PACK edition before download.
-    // Keep a short-lived actor-specific permit so a concurrent author edit
-    // cannot erase a later, valid V1 browser acknowledgement.
-    if published {
-        if let Some(digest) = digest.as_ref() {
-            let actor = match state.accounts.active_session_user(digest).await {
-                Ok(value) => value,
-                Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-            };
-            if let Some(actor) = actor {
-                if state
-                    .opened
-                    .issue_intent(actor, chapter, edition.version_id, edition.sha256)
-                    .await
-                    .is_err()
-                {
-                    return deny(StatusCode::SERVICE_UNAVAILABLE);
-                }
-            }
-        }
-    }
+    // A plan is metadata only. Only a verified GET or signed grant issues
+    // a browser acknowledgement intent, never a plan or speculative HEAD.
     let sha = edition
         .sha256
         .iter()
@@ -299,6 +267,9 @@ async fn plan(
         }),
         &[],
     );
+    response
+        .headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("Cookie"));
     response.headers_mut().insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
@@ -315,8 +286,9 @@ async fn source(
     Path(chapter): Path<i64>,
     Query(query): Query<Lookup>,
     headers: HeaderMap,
+    method: Method,
 ) -> Response {
-    pack_response(state, chapter, query, headers, false).await
+    pack_response(state, chapter, query, headers, method, false).await
 }
 
 async fn pack_response(
@@ -324,14 +296,16 @@ async fn pack_response(
     chapter: i64,
     query: Lookup,
     headers: HeaderMap,
+    method: Method,
     record_open: bool,
 ) -> Response {
     if chapter <= 0 || headers.contains_key(header::RANGE) || headers.contains_key("if-range") {
         return deny(StatusCode::BAD_REQUEST);
     }
-    // No cross-origin content grants; the session cookie is SameSite=Strict.
-    // Anonymous public/basic access still returns no CORS permission.
-    if headers.get("sec-fetch-site").and_then(|s| s.to_str().ok()) == Some("cross-site")
+    // No cross-origin or speculative content grants. The session cookie
+    // is SameSite=Strict; anonymous public access gives no CORS permission.
+    if crate::public_reader_http::is_speculative_navigation(&headers)
+        || headers.get("sec-fetch-site").and_then(|s| s.to_str().ok()) == Some("cross-site")
         || headers
             .get(header::ORIGIN)
             .is_some_and(|s| s.to_str().ok() != Some(state.cookies.origin.as_str()))
@@ -354,7 +328,7 @@ async fn pack_response(
         .cookies
         .session_token(&headers)
         .map(|token| session_token_digest(&token));
-    let (edition, bytes) = match read_authorized_active(
+    let (authority, bytes) = match read_authorized_active_identity(
         &state.reference,
         &state.placement,
         &state.frame_store,
@@ -371,31 +345,38 @@ async fn pack_response(
             return deny(StatusCode::SERVICE_UNAVAILABLE);
         }
     };
+    let edition = authority.edition();
     if edition.bucket != state.bucket {
         return deny(StatusCode::SERVICE_UNAVAILABLE);
     }
-    let mut response = free_source_response(bytes);
-    let sha = edition
-        .sha256
-        .iter()
-        .map(|octet| format!("{octet:02x}"))
-        .collect::<String>();
-    for (key, value) in [
-        ("x-tor-free-version-id", edition.version_id.to_string()),
-        ("x-tor-free-sha256", sha),
-        ("x-tor-free-size", edition.size_bytes.to_string()),
-    ] {
-        let Ok(header) = HeaderValue::from_str(&value) else {
-            return deny(StatusCode::SERVICE_UNAVAILABLE);
+    if method == Method::GET && matches!(mode, FreePackReadMode::Published) {
+        let actor = match digest.as_ref() {
+            Some(digest) => match state.accounts.active_session_user(digest).await {
+                Ok(actor) => actor,
+                Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+            },
+            None => None,
         };
-        response.headers_mut().insert(key, header);
+        if authority.requires_same_origin() && actor.is_none() {
+            return deny(StatusCode::UNAUTHORIZED);
+        }
+        // Only a verified full Range GET can create an ACK intent. A plan
+        // and HEAD have no reader side effects. Saved pins remain separate.
+        if let Some(actor) = actor {
+            if state
+                .opened
+                .issue_intent(actor, chapter, edition.version_id, edition.sha256)
+                .await
+                .is_err()
+            {
+                return deny(StatusCode::SERVICE_UNAVAILABLE);
+            }
+        }
+        if record_open {
+            record_served_open(&state.accounts, &state.opened, digest.as_ref(), edition).await;
+        }
     }
-    // The no-script document response already contains the verified PACK
-    // frame. Scripted requests are recorded by the browser after rendering.
-    if record_open && matches!(mode, FreePackReadMode::Published) {
-        record_served_open(&state.accounts, &state.opened, digest.as_ref(), &edition).await;
-    }
-    response
+    free_source_response_with_identity(bytes, edition)
 }
 
 #[cfg(test)]

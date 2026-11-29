@@ -565,7 +565,7 @@ async fn save_place(
     }
     match state
         .progress
-        .save_position(actor, chapter_id, version_id, place)
+        .save_position_for_session(actor, chapter_id, version_id, place, Some(&digest))
         .await
     {
         Ok(()) => private_response(

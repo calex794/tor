@@ -5,7 +5,7 @@ use std::fmt::Write;
 use tor_accounts::services::security::generate_session_token;
 use tor_discussions::{
     domain::spoilers::{mask_mentions, parse, Segment},
-    repositories::public_chapter_comments::{ChapterComment, ChapterCommentPage},
+    services::chapter_comments::{ChapterComment, ChapterCommentPage},
 };
 
 fn comment_body_html(body: &str) -> String {
