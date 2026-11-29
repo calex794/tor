@@ -6,8 +6,9 @@ use super::{
 use tor_books::{
     repositories::{
         guest_prefix::{
+            GuestPrefixPreparation,
             GuestPrefixSweepCursor::{Books, Chapters},
-            GuestPrefixPreparation, PgGuestPrefix, MAX_GUEST_PREFIX_BOOK_PAGE,
+            PgGuestPrefix, MAX_GUEST_PREFIX_BOOK_PAGE,
         },
         postgres::PgAuthoring,
     },
