@@ -172,7 +172,8 @@ impl PgAdminS3Profiles {
                 bucket,selected_nonce,approval_id,actor_user_id,intent_digest)
              SELECT $1,$2,a.review_revision,a.bucket,a.selected_nonce,a.approval_id,$3,$4
              FROM admin_s3_free_activation_approvals a
-             WHERE a.approval_id=$5 AND a.expires_at>clock_timestamp()",
+             WHERE a.approval_id=$5 AND a.approved_at<=clock_timestamp()
+               AND a.expires_at>clock_timestamp()",
         )
         .bind(next)
         .bind(current.as_ref().map(|receipt| receipt.activation_revision))

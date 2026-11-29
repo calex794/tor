@@ -103,6 +103,90 @@ async fn activation_proof(
         .unwrap()
 }
 
+// Create only a historical synthetic attestation in the exact isolated
+// owner database. The insert-stamping trigger is restored in the same
+// transaction; the production admission procedure is never changed.
+fn expired_approval(review: i64, generation: [u8; 12]) -> i64 {
+    owner_sql(&format!(
+        "BEGIN;
+         ALTER TABLE admin_s3_free_activation_approvals
+             DISABLE TRIGGER admin_s3_free_approval_owner;
+         INSERT INTO admin_s3_free_activation_approvals
+             (review_revision,bucket,selected_nonce,provider_sha256,recovery_sha256,
+              approved_at,expires_at)
+         VALUES({review},'{BUCKET}',decode('{}','hex'),decode('{}','hex'),decode('{}','hex'),
+                now()-INTERVAL '16 minutes',now()-INTERVAL '1 minute')
+         RETURNING approval_id;
+         ALTER TABLE admin_s3_free_activation_approvals
+             ENABLE TRIGGER admin_s3_free_approval_owner;
+         COMMIT;",
+        hex::encode(generation),
+        hex::encode(PROVIDER),
+        hex::encode(RECOVERY)
+    ))
+    .parse()
+    .unwrap()
+}
+
+fn assert_proof_unused(db: &str, session: &[u8; 32]) {
+    assert_eq!(
+        pg(
+            db,
+            &format!(
+                "SELECT step_up_used_at IS NULL FROM sessions WHERE token_hash=decode('{}','hex')",
+                hex::encode(session)
+            ),
+        ),
+        "t"
+    );
+}
+
+async fn check_activation_negative_controls(
+    db: &str,
+    accounts: &PgAccounts,
+    profiles: &PgAdminS3Profiles,
+    actor: i64,
+    session: &[u8; 32],
+    generation: [u8; 12],
+    first: &FreeActivationIntent<'_>,
+) {
+    let expired = activation_intent(1, 4, generation, expired_approval(4, generation));
+    let token = activation_proof(accounts, actor, session, &expired).await;
+    assert_eq!(
+        profiles
+            .record_free_activation(session, &token, &expired)
+            .await,
+        Err(SelectionError::Conflict)
+    );
+    assert_proof_unused(db, session);
+
+    let hash = accounts
+        .password_hash_for_user(actor)
+        .await
+        .unwrap()
+        .unwrap();
+    let verified = verify_password_for_step_up(PASSWORD, &hash).unwrap();
+    // Same exact digest and revision, but issued for the stopped review
+    // scope. It must not be accepted for activation.
+    let token = accounts
+        .issue_administrator_s3_selection_step_up(
+            actor,
+            session,
+            &verified,
+            first.expected_activation_revision,
+            &first.digest(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        profiles.record_free_activation(session, &token, first).await,
+        Err(SelectionError::Profile(AdminS3Error::StepUpRequired))
+    );
+    assert_proof_unused(db, session);
+    assert!(profiles.recorded_free_activation().await.unwrap().is_none());
+    println!("S3_ADMIN_FREE_ACTIVATION_NEGATIVE_CONTROLS_PG_OK");
+}
+
 pub(super) async fn check_durable_free_activation(
     db: &str,
     accounts: &PgAccounts,
@@ -146,6 +230,10 @@ pub(super) async fn check_durable_free_activation(
     assert!(error.contains("S3 activation approval requires migration owner"));
     let id = approval(4, initial);
     let first = activation_intent(1, 4, initial, id);
+    check_activation_negative_controls(
+        db, accounts, profiles, actor, &session, initial, &first,
+    )
+    .await;
     let wrong = FreeActivationIntent {
         recovery_sha256: [9; 32],
         ..first
@@ -157,6 +245,7 @@ pub(super) async fn check_durable_free_activation(
             .await,
         Err(SelectionError::Conflict)
     );
+    assert_proof_unused(db, &session);
     let token = activation_proof(accounts, actor, &session, &first).await;
     assert_eq!(
         profiles
@@ -164,6 +253,7 @@ pub(super) async fn check_durable_free_activation(
             .await,
         Err(SelectionError::Profile(AdminS3Error::StepUpRequired))
     );
+    assert_proof_unused(db, &session);
     let recorded = profiles
         .record_free_activation(&session, &token, &first)
         .await

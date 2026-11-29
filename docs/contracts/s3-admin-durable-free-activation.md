@@ -69,3 +69,17 @@ rotation, stale authorization refusal and rollback with retained old
 snapshots. This is not a running slot or provider revalidation. A future
 controller must recheck the full durable activation identity before local
 publication and enforce a bounded freshness/failure policy.
+
+## Negative controls before local publication
+
+The isolated PG fixture creates an already expired synthetic attestation
+using a transaction scoped to the exact disposable migration-owner DB;
+the insert stamping trigger is re-enabled before commit. No production
+admission path is weakened. A real A-issued activation proof with this
+expired attestation must fail without consuming the proof or appending a
+receipt. A real review-scoped proof with identical activation digest and
+revision must also fail without consumption. The shared S349 fixture
+checks these controls before emitting its existing mandatory durable
+marker. The final INSERT rechecks both bounds of the approval lifetime,
+not only expiry. Neither a failed validation nor an aborted transaction
+may promote the selected credentials.
