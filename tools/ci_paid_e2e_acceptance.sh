@@ -15,7 +15,8 @@ fi
 set -euo pipefail
 export TOR_PAID_GRANT_FIXTURE_PATH="$RUNNER_TEMP/paid-grant-e2e.json"
 foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
-trap 'rm -f "$TOR_PAID_GRANT_FIXTURE_PATH" "$foundation_log"' EXIT
+snapshot_log="$(mktemp "$RUNNER_TEMP/tor-s3-snapshot.XXXXXXXX")"
+trap 'rm -f "$TOR_PAID_GRANT_FIXTURE_PATH" "$foundation_log" "$snapshot_log"' EXIT
 python3 tools/check_feature_layout.py
 cargo fmt -p tor-web -- --check
 node --check tools/paid_grant_webcrypto_e2e.mjs
@@ -41,9 +42,25 @@ node tools/paid_reader_minio_chromium_e2e.cjs
 node tools/paid_reader_private_media_browser.cjs
 cargo test -p tor-web --features s3-paid --test paid_author_pg -- --ignored --test-threads=1
 cargo test -p tor-web --features s3-paid --test paid_scheduled_author_pg -- --ignored --test-threads=1
+# Both features are required; neither the default nor S3-only suites
+# execute these prepared-client unit tests. Require all four results.
+cargo test -p tor-storage --features pg,s3 --lib repositories::admin_s3_profiles::selection::free_snapshot | tee "$snapshot_log"
+for name in old_request_keeps_exact_credentials_after_new_snapshot_is_prepared \
+  refuses_non_private_bucket_and_initial_review_revision \
+  every_pack_capability_rejects_another_valid_bucket_before_io \
+  all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped; do
+  if ! grep -Fq "::${name} ... ok" "$snapshot_log"; then
+    echo "Missing required prepared snapshot test: $name" >&2
+    exit 1
+  fi
+done
 # free_author_s3_pg includes the DROP-04b/06b PG18+MinIO cases;
 # do not rerun the same fixed-identity fixtures in this database.
-TOR_S3_ADMIN_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free --test free_author_s3_pg -- --ignored --test-threads=1 --show-output
+TOR_S3_ADMIN_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free --test free_author_s3_pg -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
+if ! grep -Fxq S3_ADMIN_FREE_SNAPSHOT_PG_OK "$snapshot_log"; then
+  echo 'Missing S3_ADMIN_FREE_SNAPSHOT_PG_OK' >&2
+  exit 1
+fi
 # D-05/#1022: a real old Layer buyer opens immutable FREE V1
 # from private SINGLE after owner deletion and moderator approval.
 TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free,s3-paid --test layer_free_private_s3_pg -- --ignored --test-threads=1 --show-output
