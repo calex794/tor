@@ -125,7 +125,6 @@ impl GuestPrefix {
     }
 }
 
-
 /// Select the requested guest percentage from a verified stored projection.
 /// The caller checks exact immutable edition/source identity and prefix hash.
 /// Reject impossible shapes before returning any text; never accept full
@@ -168,7 +167,8 @@ mod stored_projection_tests {
             assert_eq!(restored, projection.excerpt(percent).unwrap());
             assert!(!restored.contains("PRIVATE_TAIL"));
             assert!(
-                restored.chars().count() <= projection.visible_scalar_count() * percent as usize / 100
+                restored.chars().count()
+                    <= projection.visible_scalar_count() * percent as usize / 100
             );
         }
     }
