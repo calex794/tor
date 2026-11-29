@@ -333,12 +333,17 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     );
                 }
                 if overdue_observer_enabled {
-                    let available = accounts.probe_moderation_overdue_observations().await.is_ok();
+                    let available = accounts
+                        .probe_moderation_overdue_observations()
+                        .await
+                        .is_ok();
                     let required = overdue_setting.as_deref() == Some("1") || bell_delivery_enabled;
                     if moderation_overdue_worker::schema_ready(available, required)? {
                         pending_overdue_observer = Some(accounts.clone());
                     } else {
-                        tracing::warn!("MOD overdue observation unavailable; restart after schema is ready");
+                        tracing::warn!(
+                            "MOD overdue observation unavailable; restart after schema is ready"
+                        );
                     }
                 }
                 if bell_delivery_enabled {

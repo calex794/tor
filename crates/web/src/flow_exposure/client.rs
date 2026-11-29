@@ -31,6 +31,10 @@ fn dialog_only_directive(directive: &str) -> bool {
         && tokens.next().is_none()
 }
 
+fn script_free_directive(directive: &str) -> bool {
+    directive.split_ascii_whitespace().eq(["script-src", "'none'"])
+}
+
 pub(super) async fn script() -> Response {
     (
         [
@@ -105,7 +109,11 @@ pub(super) async fn append_script(mut request: Request, next: Next) -> Response 
         .headers
         .get("content-security-policy")
         .and_then(|h| h.to_str().ok())
-        .is_some_and(|policy| policy.split(';').any(dialog_only_directive));
+        .is_some_and(|policy| {
+            policy.split(';').any(|directive| {
+                dialog_only_directive(directive) || script_free_directive(directive)
+            })
+        });
     if pinned {
         let integrity = observation_integrity();
         html.insert_str(
@@ -146,7 +154,11 @@ fn observation_policy(policy: &str) -> String {
         has_connect |= name == "connect-src";
         if dialog_only_directive(directive) {
             directives.push(format!("{directive} '{}'", observation_integrity()));
-        } else if matches!(name, "script-src" | "connect-src")
+        } else if script_free_directive(directive) {
+            // A proof-bearing page needs this reviewed asset, not general
+            // same-origin script access. Preserve the existing strict boundary.
+            directives.push(format!("script-src '{}'", observation_integrity()));
+        } else if name == "connect-src"
             && tokens.next() == Some("'none'")
             && tokens.next().is_none()
         {

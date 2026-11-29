@@ -81,7 +81,10 @@ mod tests {
                     let ready = !demo && database && auth;
                     assert_eq!(worker_opt_in(None, demo, database, auth), Ok(ready));
                     assert_eq!(worker_opt_in(Some("0"), demo, database, auth), Ok(false));
-                    assert_eq!(worker_opt_in(Some("1"), demo, database, auth).is_ok(), ready);
+                    assert_eq!(
+                        worker_opt_in(Some("1"), demo, database, auth).is_ok(),
+                        ready
+                    );
                 }
             }
         }

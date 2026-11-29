@@ -200,7 +200,10 @@ pub fn schema_ready(
         Ok(()) => Ok(true),
         Err(reason) if explicitly_enabled => Err(reason),
         Err(reason) => {
-            tracing::warn!(reason, "automatic cover worker unavailable; restart after remediation");
+            tracing::warn!(
+                reason,
+                "automatic cover worker unavailable; restart after remediation"
+            );
             Ok(false)
         }
     }
@@ -306,7 +309,10 @@ mod tests {
                 for storage in [false, true] {
                     for auth in [false, true] {
                         let ready = !demo && database && storage && auth;
-                        assert_eq!(worker_enabled(None, demo, database, storage, auth), Ok(ready));
+                        assert_eq!(
+                            worker_enabled(None, demo, database, storage, auth),
+                            Ok(ready)
+                        );
                         assert_eq!(
                             worker_enabled(Some("0"), demo, database, storage, auth),
                             Ok(false)
