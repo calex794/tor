@@ -161,12 +161,8 @@ mod tests {
         let mail = MailService::new(PgMail::new(pool.clone()));
         let notices = PgNotifications::new(pool.clone());
         let conversation = mail.start(users[0], users[1]).await.unwrap();
-        mail.send(
-            users[0],
-            conversation,
-            "Keep private message",
-            &format!("{123:043}"),
-        )
+        let key = format!("{:043}", 123);
+        mail.send(users[0], conversation, "Keep private message", &key)
             .await
             .unwrap();
         for _ in 0..12 {
