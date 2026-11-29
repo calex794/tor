@@ -257,7 +257,10 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        pg(&url, &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")),
+        pg(
+            &url,
+            &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+        ),
         450
     );
 
@@ -269,9 +272,14 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         false,
         ORIGIN.to_owned(),
     );
-    assert_eq!(get(&stopped, &path, None).await.status(), StatusCode::NOT_FOUND);
     assert_eq!(
-        get(&stopped, "/me/library/layers", Some(&buyer_token)).await.status(),
+        get(&stopped, &path, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&stopped, "/me/library/layers", Some(&buyer_token))
+            .await
+            .status(),
         StatusCode::NOT_FOUND
     );
     std::env::remove_var("TOR_LAYER_PAGES_ENABLED");

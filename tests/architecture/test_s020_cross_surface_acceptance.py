@@ -80,7 +80,9 @@ class S020CrossSurfaceCoverage(unittest.TestCase):
             with self.subTest(route=route):
                 self.assertIn(route, http)
         for token in (
-            "s020_age_editor_is_off_by_default_and_monotonic_under_live_http",
+            "s020_age_editor_defaults_on_and_respects_stop_and_monotonic_http",
+            'std::env::set_var("TOR_S020_ACCESS_EDITOR_ENABLED", "0")',
+            'std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED")',
             '"adult"',
             '"pro_adult"',
             "adult_enabled=TRUE",

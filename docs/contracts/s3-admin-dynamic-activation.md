@@ -80,3 +80,73 @@ remains. This is not a permission to activate or a provider evidence receipt.
 Future activation must separately validate provider policy, independent DR,
 key retention and coherent request/job snapshots. CI uses the existing real
 password issuer and synthetic PG fixture for concurrent reviews and rollback.
+
+## S3-ADMIN-03b1 — exact reviewed generation preparation (stopped)
+
+Backend preparation takes an independently configured bucket, exact latest
+review revision and exact selected nonce. The single PostgreSQL statement
+selects the latest review **before** filtering the expected identity, joins
+its immutable encrypted generation and authenticates the V2 envelope. Empty,
+stale, wrong-target or cross-bucket requests fail closed; saving a new
+candidate never changes the reviewed credentials. Rollback uses the newly
+recorded review revision, not a historical revision. No arbitrary historical
+credential lookup, singleton fallback, HTTP route, client switch or provider
+request is introduced. Secrets remain in the existing non-serializable
+zeroizing candidate type. A read observes one committed review snapshot; a
+concurrent later review may supersede it. Future publication must recheck
+exact identity with a separate authorized CAS and provider/DR evidence.
+The existing isolated PostgreSQL fixture covers empty, exact, wrong target,
+wrong bucket, candidate save independence, rotation, stale revision and
+rollback. Require S3_ADMIN_REVIEWED_PREPARATION_OK alongside existing checks.
+
+## S3-ADMIN-03b2a — prepared immutable FREE client snapshot
+
+Prepare one explicitly pinned Yandex SDK client from the exact reviewed
+FREE generation and an independently configured private FREE bucket. The
+static credential provider, fixed HTTPS endpoint and region do not inherit
+an environment credential chain. The snapshot contains the review revision,
+generation nonce and bucket; it can be retained by Arc for an in-flight
+request. A new prepared snapshot does not mutate an older one. The chapter
+adapter is constructed only for the snapshot bucket, with no raw SDK client
+getter. This is intentionally FREE SINGLE only: PACK adapters and separate
+PAID, cover/CDN and staging profiles require their own wiring/acceptance.
+Unit tests presign synthetic requests locally and verify both generations'
+credential identity, region and endpoint without sending requests. No
+provider approval, database migration, feature activation, HTTP endpoint,
+worker wiring or live publication. Before runtime publication, recheck exact
+review identity under the authorized durable activation CAS, enforce
+provider/DR evidence and bounded credential revocation policy.
+
+## S3-ADMIN-03b2b — bucket-bound FREE PACK capabilities
+
+Extend the prepared FREE snapshot with separate Range reader, immutable PACK
+writer and independent full proof adapters. All retain the exact same Arc
+and fixed client generation. Existing PACK adapters accept trusted locators
+with their own bucket; a snapshot wrapper must reject any mismatch before
+calling them, even if the other bucket is otherwise valid. The wrappers
+reuse existing validation, bounded Range, conditional PUT and full readback
+without changing active call sites, exposing a raw SDK client, or giving the
+reader a write/full GET capability. Offline tests prepare a structurally
+valid foreign-bucket PACK and check all three refusals, shared Arc identity
+and release after the final adapter drops. The matching-bucket guard is
+also tested without sending requests. No provider probe or live activation.
+Inventory, quarantine and other independent capability wiring are excluded.
+
+## S3-ADMIN-03b acceptance — run both feature gates explicitly
+
+The default storage crypto and S3-only provider unit suites do not enable
+both pg and s3. Use the existing isolated paid/free PG18+MinIO CI entrypoint
+to execute the four prepared snapshot unit tests with both features, and
+require each named passing test in the captured output. The S349 real PG
+fixture now also prepares exact FREE SDK snapshots before and after rotation
+and rollback, verifies earlier snapshots retain identity, rejects stale or
+wrong generations and emits S3_ADMIN_FREE_SNAPSHOT_PG_OK. The CI entrypoint
+requires this exact marker. No external Yandex request is sent. Keep the
+runtime activation/authorization, provider evidence and retirement stages
+separate. Unit results alone do not prove actual provider readiness.
+
+The shared shell-control-flow tests simulate the four named unit results and
+the PG marker only inside their isolated fake Cargo process. They separately
+omit each required result while returning success from Cargo and require the
+real shell entrypoint to stop without a foundation receipt or leftover logs.
+Pipe failures also remain fatal. Real PG/S3 acceptance is unchanged.

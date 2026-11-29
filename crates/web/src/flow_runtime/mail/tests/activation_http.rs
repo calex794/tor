@@ -321,6 +321,23 @@ async fn managed_mail_activation_http_pg() {
     .await;
     assert_eq!(status, StatusCode::OK);
     let third = challenge(&html);
+    assert!(html.contains("name=\"delivery_code\""));
+    // A correctly authenticated direct POST cannot skip the delivery proof.
+    // The test profile cannot connect; both requests must fail before SMTP.
+    for extra in [String::new(), format!("&delivery_code={}", "ab".repeat(32))] {
+        assert_eq!(
+            post(
+                &managed,
+                CONFIRM,
+                &session,
+                &csrf,
+                confirm(&third, "dispatch", &evidence, PASSWORD) + &extra
+            )
+            .await
+            .0,
+            StatusCode::CONFLICT
+        );
+    }
     mail.stop_handle().request_stop();
     assert_eq!(
         post(

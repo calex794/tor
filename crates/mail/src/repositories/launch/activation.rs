@@ -1,5 +1,5 @@
 //! One explicit, password-protected transaction. No network or worker start.
-use super::{load, load_profile, lock_guard, PgMailLaunch};
+use super::{load, load_profile, lock_guard, DispatchDelivery, PgMailLaunch};
 use crate::{
     domain::{
         launch::{ActivationIntent, LaunchScope, LaunchSnapshot},
@@ -41,6 +41,19 @@ impl PgMailLaunch {
         proof: &str,
         intent: &ActivationIntent,
     ) -> Result<(), ProfileError> {
+        self.admin_activate_with_delivery(digest, proof, intent, None)
+            .await
+    }
+
+    /// Normal dispatch additionally requires the secret delivered test code.
+    /// The original entry point cannot bypass this check.
+    pub async fn admin_activate_with_delivery(
+        &self,
+        digest: &[u8; 32],
+        proof: &str,
+        intent: &ActivationIntent,
+        delivery_code: Option<DispatchDelivery<'_>>,
+    ) -> Result<(), ProfileError> {
         if &intent.session != digest || !intent.fresh() {
             return Err(ProfileError::Conflict);
         }
@@ -62,6 +75,15 @@ impl PgMailLaunch {
         let current = load(&mut tx).await?.ok_or(ProfileError::Conflict)?;
         if current != intent.reviewed || !current.ready_for_review() || !intent.fresh() {
             return Err(ProfileError::Conflict);
+        }
+        match (intent.scope, delivery_code) {
+            (LaunchScope::Dispatch, Some(code)) => {
+                if !super::delivery::verified(&mut tx, actor, &current, code).await? {
+                    return Err(ProfileError::Conflict);
+                }
+            }
+            (LaunchScope::OperatorTest(_), None) => {}
+            _ => return Err(ProfileError::Conflict),
         }
         let revision = current.policy_revision();
         let next = revision.checked_add(1).ok_or(ProfileError::Unavailable)?;
