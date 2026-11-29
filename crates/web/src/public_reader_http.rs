@@ -308,9 +308,7 @@ pub(super) async fn reader_page(
 /// No full reader, open/progress evidence, comment/quote data or provider grant
 /// is reachable through this early-return response. Both GET and HEAD use
 /// the same private cache and indexing policy.
-fn guest_excerpt_response(
-    excerpt: &tor_reading::services::GuestChapterExcerpt,
-) -> Response {
+fn guest_excerpt_response(excerpt: &tor_reading::services::GuestChapterExcerpt) -> Response {
     let csp = match free_reader_csp(false) {
         Ok(value) => value,
         Err(status) => return auth_cookies::private_response(status, &[]),
@@ -322,7 +320,10 @@ fn guest_excerpt_response(
         HeaderValue::from_static("private, no-store"),
     );
     headers.insert(header::VARY, HeaderValue::from_static("Cookie"));
-    headers.insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
+    headers.insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
     headers.insert("content-security-policy", csp);
     response
 }
