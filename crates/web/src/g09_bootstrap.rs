@@ -1,4 +1,6 @@
 //! Explicit operator opt-in and private S3 provider wiring for G-09.
+#[cfg(feature = "s3-paid")]
+use super::paid_author_bootstrap::runtime::PaidS3Startup;
 use axum::Router;
 use std::env;
 use tor_accounts::repositories::PgAccounts;
@@ -51,16 +53,11 @@ pub async fn routes(
     accounts: PgAccounts,
     secure: bool,
     origin: String,
+    #[cfg(feature = "s3-paid")] snapshot: &PaidS3Startup,
 ) -> Result<Router, Box<dyn std::error::Error>> {
     #[cfg(feature = "s3-paid")]
     {
-        let bucket = env::var("TOR_PAID_S3_BUCKET")?;
-        let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-        let store = tor_storage::repositories::s3::S3PrivateStore::new(
-            aws_sdk_s3::Client::new(&config),
-            bucket,
-        )
-        .map_err(|_| "Invalid G-09 S3 bucket")?;
+        let store = snapshot.store();
         let run_schedule = schedule_opt_in(schedule_setting()?.as_deref(), true)?;
         if run_schedule {
             // Reject explicit scheduler opt-in without its G-owned migrations.

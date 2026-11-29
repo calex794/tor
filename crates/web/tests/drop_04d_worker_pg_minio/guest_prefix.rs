@@ -8,6 +8,7 @@ use tor_books::{
     services::authoring::AuthorError,
 };
 use tor_ingest::repositories::outbox::PgOutbox;
+use tor_reading::repositories::free_s3_ref::PgFreeS3Ref;
 use tor_storage::repositories::free_chapter_s3::S3FreeChapterStore;
 use tor_web::{
     chapter_import_worker::ChapterImportWorkerResult,
@@ -50,6 +51,7 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
             ),
         );
         let repo = PgGuestPrefix::new(f.catalog.pool().clone());
+        let references = PgFreeS3Ref::new(f.catalog.pool().clone());
         let outbox = PgOutbox::new(f.catalog.pool().clone());
         let store = S3FreeChapterStore::new(f.client.clone(), BUCKET.to_owned()).unwrap();
         let page = repo.enqueue_missing_page(f.book, 1, 0, 64).await.unwrap();
@@ -68,6 +70,28 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
                 .unwrap()
                 .unwrap();
             assert_eq!(job.target().book_id, f.book);
+            let chapter = job.target().chapter_id;
+            let single = references
+                .current_single_session(chapter, None)
+                .await
+                .unwrap();
+            let pack = references
+                .current_pack_session(chapter, None)
+                .await
+                .unwrap();
+            let selected = if packed {
+                assert!(single.is_none(), "active PACK cannot downgrade to SINGLE");
+                pack.unwrap()
+            } else {
+                assert!(pack.is_none());
+                single.unwrap()
+            };
+            assert_eq!(selected.edition.version_id, job.target().version_id);
+            assert_eq!(selected.policy_revision, 1);
+            assert!(!selected.requires_same_origin);
+            if packed {
+                assert!(selected.generation.is_some());
+            }
             let plan = repo.claimed_source(&job).await.unwrap().unwrap();
             assert!(match plan {
                 GuestPrefixSource::Pack { .. } => packed,
@@ -131,6 +155,46 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         }
         assert!(outbox
             .claim_next_for_consumer(GUEST_PREFIX_EVENT, GUEST_PREFIX_CONSUMER)
+            .await
+            .unwrap()
+            .is_none());
+        let chapter: i64 = pg(
+            &f.url,
+            &format!("SELECT min(id) FROM chapters WHERE book_id={}", f.book),
+        )
+        .parse()
+        .unwrap();
+        pg(
+            &f.url,
+            &format!(
+                "UPDATE books SET guest_policy_revision=2,lifecycle_status='pending_deletion' WHERE id={}",
+                f.book
+            ),
+        );
+        let updated = if packed {
+            references
+                .current_pack_session(chapter, None)
+                .await
+                .unwrap()
+        } else {
+            references
+                .current_single_session(chapter, None)
+                .await
+                .unwrap()
+        }
+        .unwrap();
+        assert_eq!(updated.policy_revision, 2);
+        pg(
+            &f.url,
+            &format!("UPDATE chapters SET admin_hold=TRUE WHERE id={chapter}"),
+        );
+        assert!(references
+            .current_single_session(chapter, None)
+            .await
+            .unwrap()
+            .is_none());
+        assert!(references
+            .current_pack_session(chapter, None)
             .await
             .unwrap()
             .is_none());

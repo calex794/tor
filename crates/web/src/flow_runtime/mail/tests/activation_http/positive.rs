@@ -118,7 +118,10 @@ pub(super) async fn exercise(s: Scenario<'_>) {
     let outbox_id = fields[0].parse::<i64>().unwrap();
     assert_eq!(fields[1], "accepted");
     assert_eq!(fields[2], "1");
-    assert_eq!(received.marker, format!("<tor-{}@pandaolate.ru>", fields[3]));
+    assert_eq!(
+        received.marker,
+        format!("<tor-{}@pandaolate.ru>", fields[3])
+    );
     assert_eq!(fields[4], "ci-loopback-receipt");
     assert_eq!(
         pg(
@@ -321,7 +324,9 @@ async fn exercise_dispatch(
     let stopped_again = s.launch.snapshot().await.unwrap().unwrap();
     let next_evidence = [31; 32];
     assert_eq!(
-        reconcile(stopped_again.policy_revision(), &next_evidence).await.0,
+        reconcile(stopped_again.policy_revision(), &next_evidence)
+            .await
+            .0,
         StatusCode::SEE_OTHER
     );
     let reviewed = s.launch.snapshot().await.unwrap().unwrap();

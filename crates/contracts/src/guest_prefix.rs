@@ -1,7 +1,7 @@
 //! AUTH-READ-02a: deterministic, bounded visible-text derivative.
 //! This is not a content authority. The caller must bind the result to the
 //! exact verified normalized source and edition before persisting it.
-use crate::reader_text::{valid_reader_length, visible_text};
+use crate::reader_text::{valid_reader_length, visible_text, MAX_READER_CHARS};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub const GUEST_PREFIX_ALGORITHM: &str = "GUEST-PREFIX-1";
@@ -122,5 +122,65 @@ impl GuestPrefix {
             true,
         );
         Ok(&self.prefix[..end])
+    }
+}
+
+/// Select the requested guest percentage from a verified stored projection.
+/// The caller checks exact immutable edition/source identity and prefix hash.
+/// Reject impossible shapes before returning any text; never accept full
+/// source here or reinterpret the persisted plain text as Markdown.
+pub fn excerpt_from_projection(
+    prefix: &str,
+    visible_scalar_count: usize,
+    percent: u8,
+) -> Option<&str> {
+    if !matches!(percent, 10 | 20 | 30 | 50)
+        || visible_scalar_count > MAX_READER_CHARS
+        || prefix.len() > MAX_PREFIX_BYTES
+        || prefix.chars().count() > limit(visible_scalar_count, 50)
+        || unsupported_literal(prefix)
+    {
+        return None;
+    }
+    let end = cut(prefix, limit(visible_scalar_count, percent), true);
+    Some(&prefix[..end])
+}
+
+#[cfg(test)]
+mod stored_projection_tests {
+    use super::{excerpt_from_projection, GuestPrefix};
+
+    #[test]
+    fn stored_projection_uses_identical_grapheme_and_percentage_rules() {
+        let source = format!(
+            "Beginning. {} PRIVATE_TAIL",
+            "слово 👩‍💻 e\u{301} 中文. ".repeat(120)
+        );
+        let projection = GuestPrefix::from_source(&source).unwrap();
+        for percent in [10, 20, 30, 50] {
+            let restored = excerpt_from_projection(
+                projection.maximum_prefix(),
+                projection.visible_scalar_count(),
+                percent,
+            )
+            .unwrap();
+            assert_eq!(restored, projection.excerpt(percent).unwrap());
+            assert!(!restored.contains("PRIVATE_TAIL"));
+            assert!(
+                restored.chars().count()
+                    <= projection.visible_scalar_count() * percent as usize / 100
+            );
+        }
+    }
+
+    #[test]
+    fn impossible_projection_shape_is_rejected_without_full_text_fallback() {
+        assert_eq!(excerpt_from_projection("x", 1, 50), None);
+        assert_eq!(excerpt_from_projection("too long", 4, 20), None);
+        assert_eq!(excerpt_from_projection("x", 50_001, 20), None);
+        assert_eq!(excerpt_from_projection("x", 10, 15), None);
+        assert_eq!(excerpt_from_projection("![asset](private)", 100, 50), None);
+        assert_eq!(excerpt_from_projection("", 0, 20), Some(""));
+        assert_eq!(excerpt_from_projection("", 1, 50), Some(""));
     }
 }
