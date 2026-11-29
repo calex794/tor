@@ -40,6 +40,7 @@ pub(super) async fn check_connection_form(
     db: &str,
     admin_session: &str,
     reader_session: &str,
+    actor: i64,
 ) {
     let admin = format!("tor-dev-session={admin_session}");
     let reader = format!("tor-dev-session={reader_session}");
@@ -83,6 +84,7 @@ pub(super) async fn check_connection_form(
     assert!(html.contains(&format!("action=\"{ROUTE}\"")));
     assert!(html.contains("type=\"password\" name=\"access_key_id\""));
     assert!(html.contains("type=\"password\" name=\"secret_access_key\""));
+    assert!(html.contains("type=\"password\" name=\"current_password\""));
     assert!(!html.contains("CI_TEST_SECRET_000000000000"));
     let csrf = html
         .split("name=\"csrf_token\" value=\"")
@@ -110,35 +112,73 @@ pub(super) async fn check_connection_form(
         StatusCode::BAD_REQUEST
     );
     assert_eq!(
+        post(client, &cookies, ORIGIN, &payload).await,
+        StatusCode::UNAUTHORIZED,
+        "valid administrator cookie and CSRF alone cannot save S3 credentials"
+    );
+    let wrong_password = format!("{payload}&current_password=wrong-password");
+    assert_eq!(
+        post(client, &cookies, ORIGIN, &wrong_password).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
         pg(db, PROFILE_COUNT_SQL),
         before,
         "rejected connection forms must not create a profile or audit write"
     );
-    check_candidate_roundtrip(db, admin_session, client, &admin).await;
+    check_candidate_roundtrip(db, admin_session, client, &admin, actor).await;
 }
 
-/// A synthetic PG fixture invokes the repository directly, never pretending
-/// that an external HeadBucket succeeded. The fixed Yandex host is not contacted.
+/// Isolated PG fixture: issue the real password-bound proof, then invoke the
+/// repository directly. Never pretend that an external HeadBucket succeeded.
 async fn check_candidate_roundtrip(
     db: &str,
     admin_session: &str,
     client: &Client,
     cookie: &str,
+    actor: i64,
 ) {
-    use tor_accounts::services::security::session_token_digest;
+    use tor_accounts::{
+        repositories::PgAccounts,
+        services::security::{session_token_digest, verify_password_for_step_up},
+    };
     use tor_books::repositories::PgCatalog;
-    use tor_storage::repositories::admin_s3_profiles::{AdminS3Error, PgAdminS3Profiles};
+    use tor_storage::repositories::admin_s3_profiles::{
+        connection_intent_digest, AdminS3Error, PgAdminS3Profiles,
+    };
 
+    assert_eq!(
+        std::env::var("TOR_S3_ADMIN_MASTER_KEY").as_deref(),
+        Ok("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+    );
     let catalog = PgCatalog::connect(db).await.unwrap();
+    let accounts = PgAccounts::from_pool(catalog.pool().clone());
     let profiles = PgAdminS3Profiles::new(catalog.pool().clone());
     let digest = session_token_digest(admin_session);
     let bucket = "ci-s3-candidate";
     let access = "CI_TEST_ACCESS_0000";
     let secret = "CI_TEST_SECRET_000000000000";
-    profiles
-        .save_verified(&digest, bucket, access, secret)
+    let hash = accounts
+        .password_hash_for_user(actor)
+        .await
+        .unwrap()
+        .unwrap();
+    let verified = verify_password_for_step_up("isolated-free-s3-password", &hash).unwrap();
+    let intent = connection_intent_digest(bucket, access, secret);
+    let proof = accounts
+        .issue_administrator_s3_step_up(actor, &digest, &verified, &intent)
         .await
         .unwrap();
+    profiles
+        .save_verified(&digest, &proof, bucket, access, secret)
+        .await
+        .unwrap();
+    assert_eq!(
+        profiles
+            .save_verified(&digest, &proof, bucket, access, secret)
+            .await,
+        Err(AdminS3Error::StepUpRequired)
+    );
     let prepared = profiles.load_verified_candidate(bucket).await.unwrap();
     assert_eq!(prepared.bucket(), bucket);
     assert!(prepared.access_key_id() == access);
@@ -148,7 +188,10 @@ async fn check_candidate_roundtrip(
         .await
         .is_err());
     assert_eq!(
-        pg(db, "SELECT count(*) FROM admin_s3_profiles WHERE encryption_version=2 AND NOT active"),
+        pg(
+            db,
+            "SELECT count(*) FROM admin_s3_profiles WHERE encryption_version=2 AND NOT active"
+        ),
         "1"
     );
     let page = get(client, cookie).await.text().await.unwrap();
@@ -156,7 +199,10 @@ async fn check_candidate_roundtrip(
     assert!(!page.contains(access));
     assert!(!page.contains(secret));
 
-    pg(db, "UPDATE admin_s3_profiles SET bucket='ci-substituted-bucket'");
+    pg(
+        db,
+        "UPDATE admin_s3_profiles SET bucket='ci-substituted-bucket'",
+    );
     assert!(profiles
         .load_verified_candidate("ci-substituted-bucket")
         .await
@@ -166,8 +212,13 @@ async fn check_candidate_roundtrip(
         "UPDATE admin_s3_profiles SET bucket='ci-s3-candidate',encryption_version=1",
     );
     assert!(profiles.load_verified_candidate(bucket).await.is_err());
+    let verified = verify_password_for_step_up("isolated-free-s3-password", &hash).unwrap();
+    let next_proof = accounts
+        .issue_administrator_s3_step_up(actor, &digest, &verified, &intent)
+        .await
+        .unwrap();
     profiles
-        .save_verified(&digest, bucket, access, secret)
+        .save_verified(&digest, &next_proof, bucket, access, secret)
         .await
         .unwrap();
     let rotated = profiles.load_verified_candidate(bucket).await.unwrap();
@@ -179,7 +230,7 @@ async fn check_candidate_roundtrip(
     let unknown = [0_u8; 32];
     assert_eq!(
         profiles
-            .save_verified(&unknown, bucket, access, secret)
+            .save_verified(&unknown, &next_proof, bucket, access, secret)
             .await,
         Err(AdminS3Error::Forbidden)
     );

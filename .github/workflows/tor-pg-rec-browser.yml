@@ -61,66 +61,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Feature boundary checks
-        run: python3 tools/check_feature_layout.py
-      - name: Prepare isolated database
-        run: |
-          # GitHub ubuntu-24.04 typically includes psql and pg_isready already.
-          # Fall back to apt if a future runner image removes either binary.
-          if command -v psql >/dev/null 2>&1 && command -v pg_isready >/dev/null 2>&1; then
-            psql --version
-            echo "Using preinstalled PostgreSQL client"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
-          psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE tor_migrator LOGIN PASSWORD 'isolated-migrate';
-          CREATE ROLE tor_app LOGIN PASSWORD 'isolated-app';
-          CREATE DATABASE tor_ci OWNER tor_migrator;
-          SQL
-          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
-          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-          GRANT USAGE ON SCHEMA public TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
-          SQL
-      - name: Apply real SQLx migrations twice
-        run: |
-          DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
-          DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
-      - name: Prepare explicit legacy and installed-upgrade analytics databases
-        if: ${{ matrix.lane == 'historical' }}
-        run: |
-          psql -X -v ON_ERROR_STOP=1 -d postgres <<'SQL'
-          CREATE DATABASE tor_ci_legacy_analytics OWNER tor_migrator;
-          CREATE DATABASE tor_ci_collection_retirement_upgrade OWNER tor_migrator;
-          CREATE DATABASE tor_ci_collection_retirement_startup OWNER tor_migrator;
-          SQL
-          for fixture_database in tor_ci_legacy_analytics tor_ci_collection_retirement_upgrade tor_ci_collection_retirement_startup; do
-            psql -X -v ON_ERROR_STOP=1 -v fixture_database="$fixture_database" -d "$fixture_database" <<'SQL'
-          REVOKE ALL ON DATABASE :"fixture_database" FROM PUBLIC;
-          GRANT CONNECT ON DATABASE :"fixture_database" TO tor_app;
-          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-          GRANT USAGE ON SCHEMA public TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
-          SQL
-          done
-          cargo test -p tor-migrations --test legacy_analytics_baseline_pg -- --ignored --test-threads=1
-          cargo test -p tor-migrations --test collection_retirement_startup_baseline_pg -- --ignored --test-threads=1
-      - name: Installed 190 to current analytics retirement with canonical and preference preservation
-        if: ${{ matrix.lane == 'historical' }}
-        run: cargo test -p tor-migrations --test collection_retirement_installed_upgrade_pg -- --ignored --test-threads=1 --nocapture
-      - name: REC13 real Chromium and historical HTTP acceptance
-        env:
-          TOR_REC13_LANE: ${{ matrix.lane }}
-        run: bash tools/rec13_browser_acceptance.sh
-      - name: 100k catalogue contextual model PostgreSQL acceptance
-        if: ${{ matrix.lane == 'current' }}
-        run: cargo test -p tor-recommendations --test catalog_feed_pg contextual_scale::model_page_is_bounded_with_100k_books_and_reader_requests -- --ignored --exact --test-threads=1
+      - name: Run shared PostgreSQL REC13 browser acceptance
+        uses: ./.github/actions/pg-rec-browser
+        with:
+          lane: ${{ matrix.lane }}
       - name: Confirm committed source was tested
         if: always()
         run: git diff --exit-code

@@ -12,8 +12,13 @@ the environment of a running process.
   validates envelope version, lengths, integrity and credential shape;
   returns zeroizing, non-serializable candidate credentials and a revision.
   No missing/invalid profile fallback, no HTTP endpoint, no runtime switch.
+- Existing AUTH-06b live-administrator and exact-intent password proof
+  consumption remain mandatory and atomic with each encrypted save. A fresh
+  proof is required for rotation; replay and revoked authority fail closed.
 - Isolated PostgreSQL + MinIO HTTP acceptance uses synthetic keys and an
-  explicitly synthetic master key. No request to Yandex, real objects or VPS.
+  explicitly synthetic master key, issued proof, and a shared CI entrypoint.
+  The repository fixture does not simulate a successful external HeadBucket.
+  No request to Yandex, real objects or VPS.
 
 ## Remaining activation acceptance (separate changes)
 1. Inventory current startup consumers: FREE SINGLE/reader, PACK
