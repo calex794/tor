@@ -1,0 +1,56 @@
+# S3-ADMIN-03b3b — durable FREE authorization (stopped runtime)
+
+After #1409, a reviewed generation can be prepared exactly. A later save or
+stopped selection must not implicitly change the last durably authorized
+generation. This slice is separate from the local prepared slot (#1415).
+
+## Independent operator evidence
+
+The additive migration adds a migration-owner attestation table, with a
+foreign key to the exact reviewed revision, bucket and immutable nonce.
+The two SHA-256 values identify independently reviewed provider-policy and
+DR reports. Hashes alone are not verification. The application cannot
+admit attestations: revoke its writes, reject non-owner inserts even after
+a broad grant, and make all records immutable. The attestation is stamped
+by PostgreSQL, valid for recording for 15 minutes, and may be used once.
+No external evidence has been produced by this change. The future operator
+admission procedure must verify the actual reports, their scope, provider
+permissions, release and recovery requirements before inserting a record;
+there is deliberately no HTTP or app admission API.
+
+## Durable compare-and-swap
+
+The A-owned scope storage.s3.free.activate.v1 binds a new one-use password
+proof to the expected activation revision, exact reviewed generation,
+independent FREE bucket, approval ID and both evidence hashes. G consumes
+the proof under the existing account/role → session → profile lock order.
+The latest activation receipt and latest review must match the intent.
+Authenticated V2 credentials must exist; the approval must match and still
+be unexpired. Append exactly one new authorization receipt in the same PG
+transaction. The new activation revision is monotone, independent of review
+revision. Rotating or rolling back to a previously used generation needs a
+new review, approval and proof. Replaying a committed proof or stale CAS
+cannot create a second receipt.
+
+Empty history means activation revision 1 and no authorization. Recovery
+selects the latest authorization **before** filtering the expected complete
+identity. A newer stopped review is not an authorization. The receipt
+survives approval expiry; expiry limits the recording operation, not
+retention of an already committed receipt. Recovering a candidate is not
+permission to expose the SDK client. Before wiring a live process, require
+post-commit reconciliation (including lost ACK and process restart),
+independent provider/DR revalidation and bounded old credential lifetime.
+No arbitrary old generation fallback.
+
+## Verification and scope
+
+The existing isolated S349 PG18 fixture uses only synthetic report digests,
+the separate local migration-owner connection and real A-issued password
+proofs. It tests missing/mismatched evidence, denial of application inserts
+even after a temporary broad grant, exact proof binding, replay, review
+independence, new repository recovery, stale identity, racing activation
+writers and a new authorization for rollback. Require the exact
+S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK marker in paid-private-e2e logs
+and all integration/rules checks. No external Yandex calls, operator
+attestations in production, active client publication, route or flag changes.
+PAID, cover/CDN and staging remain distinct. DATA-READY remains open.

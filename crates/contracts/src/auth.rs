@@ -38,3 +38,6 @@ pub const MAIL_ACTIVATION_STEP_UP_SCOPE: &str = "mail.launch.activate.v1";
 
 /// Separate proof for reviewing an exact S3 generation, not live activation.
 pub const S3_GENERATION_SELECTION_STEP_UP_SCOPE: &str = "storage.s3.generation.select.v1";
+
+/// Separate one-use proof for recording an approved FREE S3 activation.
+pub const S3_FREE_ACTIVATION_STEP_UP_SCOPE: &str = "storage.s3.free.activate.v1";
