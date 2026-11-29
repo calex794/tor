@@ -112,9 +112,7 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
         let smtp = SupportFixture::start(address, reply).await;
         // Inline polling keeps both worker steps in the task-local TLS scope.
         // No real provider route is selected even if admission regresses.
-        let (first, second) = smtp
-            .scope(async { tokio::join!(a.step(), b.step()) })
-            .await;
+        let (first, second) = smtp.scope(async { tokio::join!(a.step(), b.step()) }).await;
         assert!(
             (first == WorkerStep::Terminal(outcome) && second == WorkerStep::Busy)
                 || (second == WorkerStep::Terminal(outcome) && first == WorkerStep::Busy)
@@ -156,13 +154,12 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
             .unwrap()
             .is_none());
         assert_eq!(attempts(pool).await, before + 1);
-        let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM mail_feedback_attempts WHERE outbox_id=$1",
-        )
-        .bind(row.0)
-        .fetch_one(pool)
-        .await
-        .unwrap();
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM mail_feedback_attempts WHERE outbox_id=$1")
+                .bind(row.0)
+                .fetch_one(pool)
+                .await
+                .unwrap();
         assert_eq!(count, 1);
         // Only disposable fixture rows are removed; production never
         // refunds a charged send or erases a terminal outcome.
