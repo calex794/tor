@@ -3,8 +3,8 @@
 use crate::{
     domain::{
         dispatch::{DeferDecision, DeferReason},
+        launch::{RegistrationCompletion, SupportCompletion},
         postbox_profile::ProfileMasterKey,
-        quota::QuotaKeys,
         MailClaim, MailOutcome,
     },
     repositories::{
@@ -17,50 +17,23 @@ use crate::{
     },
 };
 use sha2::{Digest, Sha256};
-use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 use tokio::{sync::watch, time::timeout};
-use tor_contracts::mail::MailPurpose;
-use zeroize::Zeroizing;
-
 mod policy;
+mod source;
 use policy::{quota_action, QuotaAction};
+pub use source::{
+    DispatchSource, Resolve, ResolvedRegistration, ResolvedReset, ResolvedSupport, SourceDecision,
+};
+use source::{ResolvedMail, SourceRefusal};
 
 const STEP_LIMIT: Duration = Duration::from_secs(90);
 const TICK: Duration = Duration::from_secs(1);
 
-/// Contains a private transport address, never logged, Debug or serialized.
-pub struct ResolvedReset {
-    recipient: String,
-    keys: QuotaKeys,
-}
-
-impl ResolvedReset {
-    pub fn new(recipient: String, keys: QuotaKeys) -> Self {
-        Self { recipient, keys }
-    }
-
-    fn same_source(&self, other: &Self) -> bool {
-        self.recipient == other.recipient
-            && self.keys.recipient() == other.keys.recipient()
-            && self.keys.registration_ip() == other.keys.registration_ip()
-            && self.keys.key_binding() == other.keys.key_binding()
-    }
-}
-
-pub enum SourceDecision {
-    PasswordReset(ResolvedReset),
-    Cancel,
-    Defer(DeferReason),
-    Unavailable,
-}
-
-pub type Resolve<'a> = Pin<Box<dyn Future<Output = SourceDecision> + Send + 'a>>;
-
-/// Trusted account/service port. Never implemented from HTTP input or a
-/// queue-stored address. The same source is resolved again after SMTP AUTH.
-pub trait DispatchSource: Send + Sync {
-    fn resolve(&self, claim: MailClaim) -> Resolve<'_>;
-    fn fresh_reset_proof(&self) -> Option<Zeroizing<String>>;
+enum Completion {
+    Reset([u8; 32]),
+    Registration(RegistrationCompletion),
+    Support(SupportCompletion),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -167,19 +140,18 @@ impl DispatchWorker {
             return Ok(WorkerStep::Stopped);
         }
         self.queue.recover_expired().await.map_err(|_| ())?;
-        // Never take a registration/support/news claim before that flow has
-        // its trusted source and final consent checks implemented.
+        // Only installed and explicitly selected sources can claim work.
         let Some(claim) = self
             .queue
-            .claim_next_for(&[MailPurpose::PasswordReset])
+            .claim_next_for(self.source.purposes())
             .await
             .map_err(|_| ())?
         else {
             return Ok(WorkerStep::Idle);
         };
-        let first = match self.source.resolve(claim).await {
-            SourceDecision::PasswordReset(value) => value,
-            decision => return self.source_denied(claim, decision).await,
+        let first = match ResolvedMail::from_decision(claim, self.source.resolve(claim).await) {
+            Ok(value) => value,
+            Err(decision) => return self.source_denied(claim, decision).await,
         };
         let Ok(grant) = self.fence.authorize_dispatch(&snapshot, claim) else {
             return self.defer(claim, DeferReason::ActivationUnavailable).await;
@@ -210,9 +182,9 @@ impl DispatchWorker {
             }
         };
         drop(credentials);
-        let current = match self.source.resolve(claim).await {
-            SourceDecision::PasswordReset(value) => value,
-            decision => return self.source_denied(claim, decision).await,
+        let current = match ResolvedMail::from_decision(claim, self.source.resolve(claim).await) {
+            Ok(value) => value,
+            Err(decision) => return self.source_denied(claim, decision).await,
         };
         if !first.same_source(&current) {
             return self.finish(claim, MailOutcome::Cancelled).await;
@@ -222,7 +194,7 @@ impl DispatchWorker {
         }
         let reservation = self
             .quota
-            .reserve_dispatch(&grant, current.keys)
+            .reserve_dispatch(&grant, current.mailbox().keys)
             .await
             .map_err(|_| ())?;
         match quota_action(reservation) {
@@ -238,47 +210,100 @@ impl DispatchWorker {
 
         // From here no retry is legal. A failure before consume_start also
         // leaves a charged counter not consumed by the process approval.
-        let Some(token) = self.source.fresh_reset_proof() else {
+        let token = match &current {
+            ResolvedMail::Reset(_) => self.source.fresh_reset_proof(),
+            ResolvedMail::Registration(_) => self.source.fresh_registration_proof(),
+            ResolvedMail::Support(_) => None,
+        };
+        if !matches!(&current, ResolvedMail::Support(_)) && token.is_none() {
             self.fence.stop().map_err(|_| ())?;
             return self.finish(claim, MailOutcome::Failed).await;
+        }
+        let digest: Option<[u8; 32]> = token
+            .as_ref()
+            .map(|value| Sha256::digest(value.as_bytes()).into());
+        let mailbox = current.mailbox();
+        let prepared = match &current {
+            ResolvedMail::Reset(_) => {
+                self.feedback
+                    .prepare_password_reset_dispatch(
+                        &grant,
+                        identity,
+                        digest.as_ref().ok_or(())?,
+                        mailbox.keys,
+                    )
+                    .await
+            }
+            ResolvedMail::Registration(value) => {
+                self.feedback
+                    .prepare_registration_dispatch(
+                        &grant,
+                        identity,
+                        digest.as_ref().ok_or(())?,
+                        value.revision,
+                        mailbox.keys,
+                    )
+                    .await
+            }
+            ResolvedMail::Support(_) => {
+                self.feedback
+                    .prepare_support_reply_dispatch(&grant, identity, mailbox.keys)
+                    .await
+            }
         };
-        let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
-        let Some(prepared) = self
-            .feedback
-            .prepare_password_reset_dispatch(&grant, identity, &digest, current.keys)
-            .await
-            .map_err(|_| ())?
-        else {
+        let Some(prepared) = prepared.map_err(|_| ())? else {
             self.fence.stop().map_err(|_| ())?;
             return self.finish(claim, MailOutcome::Cancelled).await;
         };
-        let message = transport.prepare_reset_message(
-            &self.origin,
-            &current.recipient,
-            token.as_str(),
-            prepared.marker(),
-        );
+        let (completion, message) = match &current {
+            ResolvedMail::Reset(_) => (
+                Completion::Reset(digest.ok_or(())?),
+                transport.prepare_reset_message(
+                    &self.origin,
+                    &mailbox.recipient,
+                    token.as_ref().ok_or(())?.as_str(),
+                    prepared.marker(),
+                ),
+            ),
+            ResolvedMail::Registration(_) => (
+                Completion::Registration(prepared.registration_completion().ok_or(())?),
+                transport.prepare_registration_message(
+                    &self.origin,
+                    &mailbox.recipient,
+                    token.as_ref().ok_or(())?.as_str(),
+                    prepared.marker(),
+                ),
+            ),
+            ResolvedMail::Support(_) => (
+                Completion::Support(prepared.support_completion().ok_or(())?),
+                transport.prepare_support_reply_message(
+                    &self.origin,
+                    &mailbox.recipient,
+                    prepared.marker(),
+                ),
+            ),
+        };
         drop(token);
         let Ok(message) = message else {
-            return self.abort_prepared(claim, identity, &digest).await;
+            return self.abort_prepared(claim, identity, &completion).await;
         };
         let Some(start) = self.launch.dispatch_start(prepared).await.map_err(|_| ())? else {
-            return self.abort_prepared(claim, identity, &digest).await;
+            return self.abort_prepared(claim, identity, &completion).await;
         };
         if self.fence.consume_dispatch_start(start).is_err() {
-            return self.abort_prepared(claim, identity, &digest).await;
+            return self.abort_prepared(claim, identity, &completion).await;
         }
         // No intervening await before starting the single-use SMTPS session.
         let submission = connection.submit(message).await;
         let outcome = submission.terminal_outcome();
-        if !self
-            .feedback
-            .finish_password_reset(claim, identity, &digest, outcome, submission.accepted_id())
-            .await
-            .map_err(|_| ())?
-        {
-            return Err(());
-        }
+        self.finish_prepared(
+            claim,
+            identity,
+            &completion,
+            outcome,
+            submission.accepted_id(),
+        )
+        .await?;
         if outcome == MailOutcome::Uncertain {
             // The provider may have accepted it. Do not retry; require
             // operator review before starting a new unrelated message.
@@ -290,12 +315,12 @@ impl DispatchWorker {
     async fn source_denied(
         &self,
         claim: MailClaim,
-        decision: SourceDecision,
+        decision: SourceRefusal,
     ) -> Result<WorkerStep, ()> {
         match decision {
-            SourceDecision::Cancel => self.finish(claim, MailOutcome::Cancelled).await,
-            SourceDecision::Defer(reason) => self.defer(claim, reason).await,
-            SourceDecision::Unavailable | SourceDecision::PasswordReset(_) => Err(()),
+            SourceRefusal::Cancel => self.finish(claim, MailOutcome::Cancelled).await,
+            SourceRefusal::Defer(reason) => self.defer(claim, reason).await,
+            SourceRefusal::Unavailable => Err(()),
         }
     }
 
@@ -320,23 +345,47 @@ impl DispatchWorker {
         }
     }
 
+    async fn finish_prepared(
+        &self,
+        claim: MailClaim,
+        identity: &str,
+        completion: &Completion,
+        outcome: MailOutcome,
+        provider_id: Option<&str>,
+    ) -> Result<WorkerStep, ()> {
+        let finished = match completion {
+            Completion::Reset(digest) => {
+                self.feedback
+                    .finish_password_reset(claim, identity, digest, outcome, provider_id)
+                    .await
+            }
+            Completion::Registration(reference) => {
+                self.feedback
+                    .finish_registration(reference, identity, outcome, provider_id)
+                    .await
+            }
+            Completion::Support(reference) => {
+                self.feedback
+                    .finish_support_reply(reference, identity, outcome, provider_id)
+                    .await
+            }
+        };
+        if finished.map_err(|_| ())? {
+            Ok(WorkerStep::Terminal(outcome))
+        } else {
+            Err(())
+        }
+    }
+
     async fn abort_prepared(
         &self,
         claim: MailClaim,
         identity: &str,
-        digest: &[u8; 32],
+        completion: &Completion,
     ) -> Result<WorkerStep, ()> {
         self.fence.stop().map_err(|_| ())?;
-        if self
-            .feedback
-            .finish_password_reset(claim, identity, digest, MailOutcome::Cancelled, None)
+        self.finish_prepared(claim, identity, completion, MailOutcome::Cancelled, None)
             .await
-            .map_err(|_| ())?
-        {
-            Ok(WorkerStep::Terminal(MailOutcome::Cancelled))
-        } else {
-            Err(())
-        }
     }
 }
 

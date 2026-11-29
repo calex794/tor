@@ -56,6 +56,14 @@ impl PgMailQuota {
         {
             return Ok(QuotaDecision::PasswordResetEvidenceRequired);
         }
+        let support = if grant.is_some() && claim.intent.purpose == MailPurpose::SupportReply {
+            let Some(binding) = keys.support_binding(claim.intent) else {
+                return Ok(QuotaDecision::DispatchNotAuthorized);
+            };
+            Some(binding)
+        } else {
+            None
+        };
         let mut tx = self.pool.begin().await?;
         // Serialize all providers/credentials/workers against the same initial
         // budget. Do not use transaction-start time after waiting for this lock.
@@ -71,6 +79,13 @@ impl PgMailQuota {
         if !allowed {
             tx.rollback().await?;
             return Ok(QuotaDecision::DispatchNotAuthorized);
+        }
+
+        if let Some(binding) = support {
+            if !super::postbox_feedback::support_reply::eligible(&mut tx, &binding).await? {
+                tx.rollback().await?;
+                return Ok(QuotaDecision::DispatchNotAuthorized);
+            }
         }
 
         let active = sqlx::query_scalar::<_, i64>(

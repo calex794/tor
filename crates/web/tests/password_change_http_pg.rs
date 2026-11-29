@@ -268,5 +268,7 @@ async fn password_rotation_impl() {
     assert_eq!(admitted.status(), StatusCode::SEE_OTHER);
 }
 
+#[path = "password_change_http_pg/email_confirmation.rs"]
+mod email_confirmation;
 #[path = "password_change_http_pg/reset_queue.rs"]
 mod reset_queue;
