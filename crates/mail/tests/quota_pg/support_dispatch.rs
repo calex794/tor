@@ -124,7 +124,13 @@ pub(super) async fn exercise_support_dispatch(pool: &PgPool, fence: &LaunchFence
             .await
             .unwrap()
             .is_none());
-        for rejected in [generic, wrong_revision, wrong_digest, wrong_recipient, wrong_event] {
+        for rejected in [
+            generic,
+            wrong_revision,
+            wrong_digest,
+            wrong_recipient,
+            wrong_event,
+        ] {
             assert!(feedback
                 .prepare_support_reply_dispatch(&grant, "ci-identity", rejected)
                 .await

@@ -151,8 +151,18 @@ impl PgMailLaunch {
         .bind(prepared.registration.as_ref().map(|p| p.digest.as_slice()))
         .bind(prepared.registration.as_ref().map(|p| p.mailbox_revision))
         .bind(prepared.support.as_ref().map(|s| s.mailbox_revision))
-        .bind(prepared.support.as_ref().map(|s| s.address_sha256.as_slice()))
-        .bind(prepared.support.as_ref().map(|s| s.recipient_key.as_slice()))
+        .bind(
+            prepared
+                .support
+                .as_ref()
+                .map(|s| s.address_sha256.as_slice()),
+        )
+        .bind(
+            prepared
+                .support
+                .as_ref()
+                .map(|s| s.recipient_key.as_slice()),
+        )
         .fetch_one(&mut *tx)
         .await?;
         if !exact {

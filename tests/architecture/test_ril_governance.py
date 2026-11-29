@@ -1101,8 +1101,30 @@ class RilGovernanceTests(unittest.TestCase):
 
     def test_s3_connection_requires_one_use_consumption(self):
         self.mutate(
-            "crates/storage/src/repositories/admin_s3_profiles.rs",
+            "crates/storage/src/repositories/admin_s3_profiles/step_up.rs",
             "step_up_used_at IS NULL", "TRUE",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_must_call_reviewed_proof_consumer(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles.rs",
+            "let actor = step_up::consume(", "let actor = unchecked_consume(",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_consumer_requires_live_role(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles/step_up.rs",
+            "r.role='administrator' AND r.is_active", "TRUE",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_must_bind_exact_save_scope(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles.rs",
+            "S3_CONNECTION_STEP_UP_SCOPE,\n            1,", "\"wrong.scope\",\n            1,",
+            start="pub async fn save_verified(",
         )
         self.assert_detected("S3 connection missing live role")
 

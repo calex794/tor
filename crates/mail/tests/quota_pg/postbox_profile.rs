@@ -461,8 +461,15 @@ async fn exercise_dispatch_grant(
         services::launch::{LaunchError, LaunchFence, LaunchScope},
     };
 
-    let (fence, active, activation) =
-        activate_dispatch(pool, session, profile_digest, reconciliation, month, [19; 32]).await;
+    let (fence, active, activation) = activate_dispatch(
+        pool,
+        session,
+        profile_digest,
+        reconciliation,
+        month,
+        [19; 32],
+    )
+    .await;
     let launch = PgMailLaunch::new(pool.clone());
     let quota = PgMailQuota::new(pool.clone());
     let feedback = PgPostboxFeedback::new(pool.clone());
@@ -589,7 +596,6 @@ async fn exercise_dispatch_grant(
     );
     clear(pool).await;
 }
-
 
 mod dispatch_activation;
 mod operator_test;
