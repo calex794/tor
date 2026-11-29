@@ -464,7 +464,7 @@
 }
 .author-import-page__confirm h2 { margin-bottom:12px; }
 .author-import-page__confirm-actions { display:flex; gap:10px; flex-wrap:wrap; }
-.author-import-page #chapter-import-cancel[hidden] { display:none; }
+.author-import-page #chapter-import-cancel[hidden], .author-import-page #chapter-import-restart[hidden] { display:none; }
 @media (max-width:700px) {
   .author-import-page__steps { grid-template-columns:minmax(0,1fr); }
   .author-import-page__fields { grid-template-columns:minmax(0,1fr); }
