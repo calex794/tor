@@ -20,7 +20,7 @@ use tor_commerce::repositories::layer_entitlements::PgLayerChapterEntitlements;
 use tor_contracts::paid_delivery::SecretValue;
 use tor_reading::repositories::{
     free_open_capture::PgFreeOpenCapture,
-    free_s3_ref::{FreeS3Ref, PgFreeS3Ref},
+    free_s3_ref::{CurrentFreeStorageRef, FreeS3Ref, PgFreeS3Ref},
 };
 use tor_storage::{
     repositories::free_chapter_s3::S3FreeChapterStore,
@@ -41,6 +41,23 @@ struct FreeGrantState {
     source_slots: Arc<Semaphore>,
     bucket: String,
     s3_origin: String,
+}
+
+/// Keep current policy and placement identity through the provider call.
+/// Saved editions retain their independently authenticated pin contract.
+#[derive(Clone, Eq, PartialEq)]
+enum AuthorizedFree {
+    Current(CurrentFreeStorageRef),
+    Saved(FreeS3Ref),
+}
+
+impl AuthorizedFree {
+    fn edition(&self) -> &FreeS3Ref {
+        match self {
+            Self::Current(current) => &current.edition,
+            Self::Saved(saved) => saved,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -141,22 +158,33 @@ async fn grant(
         _ => return private_response(StatusCode::BAD_REQUEST, &[]),
     };
     if saved && query.version_id.is_none_or(|id| id <= 0)
+        || !saved && query.version_id.is_some()
         || query.format.as_deref().is_some_and(|s| s != "source")
     {
         return private_response(StatusCode::BAD_REQUEST, &[]);
     }
+    let source = query.format.as_deref() == Some("source");
     let resolve = || async {
         let result = if saved {
             state
                 .references
                 .for_saved_session(id, query.version_id.unwrap_or(0), digest.as_ref())
                 .await
+                .map(|record| record.map(AuthorizedFree::Saved))
         } else {
-            state.references.for_session(id, digest.as_ref()).await
+            state
+                .references
+                .current_single_session(id, digest.as_ref())
+                .await
+                .map(|record| {
+                    record
+                        .filter(|record| source || !record.requires_same_origin)
+                        .map(AuthorizedFree::Current)
+                })
         };
         result.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
     };
-    if query.format.as_deref() == Some("source") {
+    if source {
         if !state.cookies.same_origin(&headers)
             || crate::public_reader_http::is_speculative_navigation(&headers)
         {
@@ -168,23 +196,28 @@ async fn grant(
         let Ok(_slot) = state.source_slots.try_acquire() else {
             return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
         };
-        let (record, bytes) =
-            match verified_grant::issue(resolve, |record| read_source(&state, record)).await {
-                Ok(source) => source,
-                Err(status) => return private_response(status, &[]),
-            };
+        let (record, bytes) = match verified_grant::issue(resolve, |record| {
+            read_source(&state, record.edition().clone())
+        })
+        .await
+        {
+            Ok(source) => source,
+            Err(status) => return private_response(status, &[]),
+        };
         if !saved && method == Method::GET {
-            record_served_open(&state.accounts, &state.opened, digest.as_ref(), &record).await;
+            record_served_open(&state.accounts, &state.opened, digest.as_ref(), record.edition())
+                .await;
         }
         return free_source_response(bytes);
     }
     // Recheck after signing to prevent a stale capability after a hide, age
     // revocation or publication change during the storage call.
-    let (record, signed) = match verified_grant::issue(resolve, |record| sign(&state, record)).await
-    {
-        Ok(grant) => grant,
-        Err(status) => return private_response(status, &[]),
-    };
+    let (authorized, signed) =
+        match verified_grant::issue(resolve, |record| sign(&state, record.edition().clone())).await {
+            Ok(grant) => grant,
+            Err(status) => return private_response(status, &[]),
+        };
+    let record = authorized.edition();
     // A verified signed SINGLE may finish loading after V2 is published.
     // Save an actor/version/SHA permit before releasing the signed URL.
     if !saved && method == Method::GET {
@@ -229,6 +262,13 @@ pub(crate) fn free_source_response(bytes: Vec<u8>) -> Response {
 }
 
 fn free_response(mut response: Response) -> Response {
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    response
+        .headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("Cookie"));
     response.headers_mut().insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),

@@ -384,6 +384,21 @@ revocation during signing/Range. No fallback from denial to legacy full.
 
 ## 5. Storage delivery and transition safety
 
+03c1 resolves current SINGLE and active PACK references under the canonical
+live policy predicate, with the exact policy revision and active generation
+retained in a typed server-side identity. SINGLE rejects an active non-SINGLE
+placement, and the existing signed lookup cannot authorize a restricted
+edition. The ordinary SINGLE HTTP grant repeats the typed identity after
+signing or verified source retrieval; restricted full uses the existing
+same-origin format=source path only. Invalid published version overrides
+are rejected; saved/historical rights remain independent. Old PACK callers
+remain restricted-policy-denying until their plan/Range and browser paths
+carry the same typed identity. Real PG/MinIO fixtures cover open placements,
+revision change and hard hold; pure post-I/O tests reject changed revision,
+generation or transport. Restricted-row and browser delivery acceptance,
+PACK integration, and the progress-evidence audit are still required.
+
+
 Open FREE books and eligible open-prefix chapters keep existing S349 and
 PACK behavior. For login_preview chapters beyond N an eligible ordinary full reader uses bounded same-origin, no-store
 verified SINGLE source or existing PACK Range gateway (both reauthorize
