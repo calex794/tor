@@ -291,16 +291,12 @@ impl PgReader {
                AND NOT b.is_deleted AND c.visibility = 'public' AND c.access_level = 'free' \
                AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
-             AND (b.access_level = 'basic' OR EXISTS ( \
-                 SELECT 1 FROM sessions sess JOIN users acct ON acct.id=sess.user_id \
-                 WHERE sess.token_hash=$2::bytea AND sess.revoked_at IS NULL \
-                   AND sess.expires_at>now() AND acct.account_state='active' \
-                   AND ((b.access_level='adult' AND acct.adult_enabled) \
-                     OR (b.access_level='pro_adult' AND EXISTS ( \
-                        SELECT 1 FROM user_level_grants ag \
-                        WHERE ag.user_id=acct.id AND ag.level='pro_adult' \
-                          AND ag.is_active))) \
-             ))",
+               AND c.price_amount=0 \
+               AND auth_read_free_decision( \
+                   b.guest_read_mode,b.guest_open_through_chapter_no, \
+                   b.guest_preview_percent,b.guest_policy_revision, \
+                   c.chapter_no,b.access_level,$2::bytea \
+               ) IN ('full_open','full_authenticated','full_restricted')",
         )
         .bind(id)
         .bind(session_digest.map(|digest| digest.as_slice()))
@@ -345,5 +341,6 @@ impl PublicReadingRepository for PgReader {
 }
 
 mod guest_access;
+mod guest_excerpt;
 mod toc_window;
 pub use guest_access::{CurrentFreeDecision, CurrentFreeText};
