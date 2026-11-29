@@ -136,3 +136,23 @@ refresh test must succeed and retain one Arc; earlier retained snapshot
 identity stays unchanged. These controls precede the mandatory existing
 reconciliation PG marker. This tests cancellation before publication, not
 process kill after publication, distributed freshness or remote revocation.
+
+## S3-ADMIN-03b4c — stopped recovery in fresh OS processes
+
+The existing isolated S349 integration fixture starts the same test binary
+as a separate, explicitly selected test helper with fresh PG connections,
+no inherited local slot, and only the disposable loopback database. The
+child reads the latest durable receipt and reconciles an empty stopped slot,
+then reports its non-secret full identity (no SDK credentials). The parent
+requires the expected identity, observes that the child is alive, forcibly
+terminates and reaps it. Repeat after a newer stopped review but unchanged
+authorization, after a committed rotation, and after an authorized rollback.
+Each child has a bounded readiness wait and watchdog; RAII kills it on
+failure. The parent emits S3_ADMIN_STOPPED_FREE_PROCESS_RESTART_PG_OK only
+after all three real subprocess checks. Shared CI explicitly requires that
+marker and tests failure if missing. The helper is excluded from the normal
+ignored parent run; without explicit child mode it performs no I/O.
+This proves process-loss recovery of a previously committed authorization
+and prepared local client; it does not simulate loss of a PG commit ACK,
+kill mid-transaction, live traffic, credential revocation or external DR.
+No production binary, migration or dependency changed.

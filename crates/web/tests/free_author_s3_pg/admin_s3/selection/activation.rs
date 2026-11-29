@@ -20,6 +20,8 @@ use tor_storage::repositories::admin_s3_profiles::{
     AdminS3Error, PgAdminS3Profiles,
 };
 
+#[path = "activation/reconcile_crash.rs"]
+mod reconcile_crash;
 #[path = "activation/reconcile_failure.rs"]
 mod reconcile_failure;
 
@@ -319,6 +321,8 @@ pub(super) async fn check_durable_free_activation(
         .unwrap()
         .unwrap();
     assert!(Arc::ptr_eq(&pinned, &unchanged));
+    // The review has moved, but the committed authorization has not.
+    reconcile_crash::recover_then_kill(db, &recorded);
     let old = recovered
         .prepare_recorded_free_generation(2, 4, BUCKET, initial)
         .await
@@ -414,6 +418,7 @@ pub(super) async fn check_durable_free_activation(
         .unwrap();
     assert_eq!(restart_receipt, current);
     assert_eq!(restart_snapshot.generation(), rotated);
+    reconcile_crash::recover_then_kill(db, &current);
     assert!(matches!(
         recovered
             .prepare_recorded_free_generation(2, 4, BUCKET, initial)
@@ -490,6 +495,8 @@ pub(super) async fn check_durable_free_activation(
         .unwrap()
         .unwrap();
     assert_eq!(restart_receipt, restored);
+    reconcile_crash::recover_then_kill(db, &restored);
+    println!("S3_ADMIN_STOPPED_FREE_PROCESS_RESTART_PG_OK");
     let restored_key = recovered
         .prepare_recorded_free_generation(4, 6, BUCKET, initial)
         .await
