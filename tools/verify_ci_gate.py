@@ -48,6 +48,7 @@ FOUNDATION_MARKERS = {
         "WAL recovery": r"I11_PITR_ISOLATED_DRILL_OK report=\S+",
         "S334 independent ciphertext archive": r"I11_S334_SHARED_CIPHERTEXT_ARCHIVE_OK",
         "S334 exact financial WAL snapshot": r"I11_S334_SHARED_WAL_SNAPSHOT_OK",
+        "S334 physical paid schema 8": r"I11_S334_PHYSICAL_PAID_SCHEMA8_OK",
     },
     "purchased-v1-recovery": {
         "purchased V1 and KEK": r"S334_PURCHASED_V1_AFTER_V2_PG_S3_KEK_RESTORE_PASS",

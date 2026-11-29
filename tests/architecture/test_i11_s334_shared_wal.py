@@ -40,7 +40,33 @@ class SharedS334Wal(unittest.TestCase):
         self.assertIn('"$TOR_I11_FINANCE_SHA256"', shell)
         self.assertLess(host.index("python3 tools/i11_pitr_drill.py --fixture-dump"),
                         host.index("I11_S334_SHARED_WAL_SNAPSHOT_OK"))
-        self.assertIn("'schema_version': 7", shell)
+        self.assertIn("'schema_version': 8", shell)
+
+
+    def test_physical_paid_reuses_binary_webcrypto_and_checks_ledger_before_revocation(self):
+        host = (ROOT / "tools/tor_dr_s3_backup_smoke.sh").read_text()
+        paid_path = ROOT / "tools/i11_pitr_paid_http.sh"
+        subprocess.run(["bash", "-n", str(paid_path)], check=True)
+        paid = paid_path.read_text()
+        shell = (ROOT / "tools/i11_pitr_container.sh").read_text()
+        launcher = (ROOT / "tools/i11_pitr_drill.py").read_text()
+        self.assertIn("--test s334_paid_restore_pg_s3", host)
+        self.assertIn('strip --strip-debug -o "$work/paid-http-test"', host)
+        self.assertIn("i11_pitr_paid_http.sh", shell)
+        self.assertIn("paid_grant_webcrypto_e2e.mjs", launcher)
+        self.assertLess(paid.index("s3_34_verify_physical_paid_v1_and_rejected_keys"),
+                        paid.index("paid_grant_webcrypto_e2e.mjs"))
+        self.assertLess(paid.index("paid_grant_webcrypto_e2e.mjs"),
+                        paid.index('[[ "$digest" == "$TOR_I11_FINANCE_SHA256" ]]'))
+        self.assertLess(paid.index('[[ "$digest" == "$TOR_I11_FINANCE_SHA256" ]]'),
+                        paid.index("s3_34_verify_physical_paid_revocations_after_witness"))
+        self.assertIn("S334 unexpected pre-refund revocation", paid)
+        for field in ("physical_paid_http_v1_v2_verified",
+                      "physical_paid_webcrypto_v1_v2_verified",
+                      "physical_paid_finance_unchanged_before_revocation",
+                      "physical_paid_revocations_verified"):
+            self.assertIn("'" + field + "': True", shell)
+            self.assertIn("'" + field + "'", launcher)
 
 
 if __name__ == "__main__":
