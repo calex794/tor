@@ -58,7 +58,6 @@ impl PgReader {
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
                AND b.visibility='public' AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')",
         )
         .bind(id)
         .bind(session_digest.map(|digest| digest.as_slice()))

@@ -44,6 +44,20 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
     assert!(full.body_markdown.contains("PRIVATE_TAIL"));
     assert_eq!(reader.guest_chapter_excerpt(id, None).await.unwrap(), None);
 
+    // Existing direct FREE reads survive unlisting. A separate site hold
+    // revokes them; policy preparation must not silently change that contract.
+    pg(
+        &url,
+        &format!("UPDATE books SET lifecycle_status='pending_deletion' WHERE id={book}"),
+    );
+    let unlisted = reader
+        .public_chapter_for_session(id, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(unlisted.body_markdown, source);
+    assert_eq!(reader.guest_chapter_excerpt(id, None).await.unwrap(), None);
+
     // A held chapter is neither a guest excerpt nor a full-body read.
     pg(
         &url,

@@ -205,15 +205,21 @@ async fn grant(
             Err(status) => return private_response(status, &[]),
         };
         if !saved && method == Method::GET {
-            record_served_open(&state.accounts, &state.opened, digest.as_ref(), record.edition())
-                .await;
+            record_served_open(
+                &state.accounts,
+                &state.opened,
+                digest.as_ref(),
+                record.edition(),
+            )
+            .await;
         }
         return free_source_response(bytes);
     }
     // Recheck after signing to prevent a stale capability after a hide, age
     // revocation or publication change during the storage call.
     let (authorized, signed) =
-        match verified_grant::issue(resolve, |record| sign(&state, record.edition().clone())).await {
+        match verified_grant::issue(resolve, |record| sign(&state, record.edition().clone())).await
+        {
             Ok(grant) => grant,
             Err(status) => return private_response(status, &[]),
         };
@@ -262,10 +268,6 @@ pub(crate) fn free_source_response(bytes: Vec<u8>) -> Response {
 }
 
 fn free_response(mut response: Response) -> Response {
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, no-store"),
-    );
     response
         .headers_mut()
         .insert(header::VARY, HeaderValue::from_static("Cookie"));

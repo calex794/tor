@@ -328,6 +328,22 @@ fn guest_excerpt_response(excerpt: &tor_reading::services::GuestChapterExcerpt) 
     response
 }
 
+/// Pin storage connections to the configured public origin; never reflect a request URL.
+pub(crate) fn free_reader_csp(s3: bool) -> Result<axum::http::HeaderValue, StatusCode> {
+    let connect = if s3 {
+        let origin = std::env::var("TOR_FREE_S3_PUBLIC_ORIGIN")
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if !super::paid_grants_http::valid_reader_s3_origin(&origin) {
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
+        format!("'self' {origin}")
+    } else {
+        "'self'".to_owned()
+    };
+    axum::http::HeaderValue::from_str(&format!("default-src 'none'; script-src 'self'; connect-src {connect}; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"))
+        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)
+}
+
 #[cfg(test)]
 mod guest_excerpt_response_tests {
     use super::*;
@@ -356,20 +372,4 @@ mod guest_excerpt_response_tests {
         assert!(!headers.contains_key(header::SET_COOKIE));
         assert!(!headers.contains_key(header::ETAG));
     }
-}
-
-/// Pin storage connections to the configured public origin; never reflect a request URL.
-pub(crate) fn free_reader_csp(s3: bool) -> Result<axum::http::HeaderValue, StatusCode> {
-    let connect = if s3 {
-        let origin = std::env::var("TOR_FREE_S3_PUBLIC_ORIGIN")
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        if !super::paid_grants_http::valid_reader_s3_origin(&origin) {
-            return Err(StatusCode::SERVICE_UNAVAILABLE);
-        }
-        format!("'self' {origin}")
-    } else {
-        "'self'".to_owned()
-    };
-    axum::http::HeaderValue::from_str(&format!("default-src 'none'; script-src 'self'; connect-src {connect}; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"))
-        .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)
 }

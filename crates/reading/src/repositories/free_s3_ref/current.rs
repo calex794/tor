@@ -66,7 +66,6 @@ impl PgFreeS3Ref {
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
                AND b.visibility='public' AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND acl.decision IN ('full_open','full_authenticated','full_restricted')
                AND (a.generation IS NULL OR (
                     g.placement_kind='single' AND g.content_sha256=f.sha256
@@ -129,7 +128,6 @@ impl PgFreeS3Ref {
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
                AND b.visibility='public' AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND acl.decision IN ('full_open','full_authenticated','full_restricted')",
         )
         .bind(chapter_id)
@@ -147,10 +145,16 @@ fn decode_current(row: PgRow) -> Result<CurrentFreeStorageRef, sqlx::Error> {
     let requires_same_origin = match decision.as_str() {
         "full_open" | "full_authenticated" => false,
         "full_restricted" => true,
-        _ => return Err(sqlx::Error::Protocol("invalid current FREE decision".into())),
+        _ => {
+            return Err(sqlx::Error::Protocol(
+                "invalid current FREE decision".into(),
+            ))
+        }
     };
     if policy_revision < 0 || generation.is_some_and(|generation| generation <= 0) {
-        return Err(sqlx::Error::Protocol("invalid current FREE identity".into()));
+        return Err(sqlx::Error::Protocol(
+            "invalid current FREE identity".into(),
+        ));
     }
     Ok(CurrentFreeStorageRef {
         edition: decode(row)?,

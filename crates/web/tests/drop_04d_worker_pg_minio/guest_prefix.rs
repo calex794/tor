@@ -71,8 +71,14 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
                 .unwrap();
             assert_eq!(job.target().book_id, f.book);
             let chapter = job.target().chapter_id;
-            let single = references.current_single_session(chapter, None).await.unwrap();
-            let pack = references.current_pack_session(chapter, None).await.unwrap();
+            let single = references
+                .current_single_session(chapter, None)
+                .await
+                .unwrap();
+            let pack = references
+                .current_pack_session(chapter, None)
+                .await
+                .unwrap();
             let selected = if packed {
                 assert!(single.is_none(), "active PACK cannot downgrade to SINGLE");
                 pack.unwrap()
@@ -160,12 +166,21 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         .unwrap();
         pg(
             &f.url,
-            &format!("UPDATE books SET guest_policy_revision=2 WHERE id={}", f.book),
+            &format!(
+                "UPDATE books SET guest_policy_revision=2,lifecycle_status='pending_deletion' WHERE id={}",
+                f.book
+            ),
         );
         let updated = if packed {
-            references.current_pack_session(chapter, None).await.unwrap()
+            references
+                .current_pack_session(chapter, None)
+                .await
+                .unwrap()
         } else {
-            references.current_single_session(chapter, None).await.unwrap()
+            references
+                .current_single_session(chapter, None)
+                .await
+                .unwrap()
         }
         .unwrap();
         assert_eq!(updated.policy_revision, 2);

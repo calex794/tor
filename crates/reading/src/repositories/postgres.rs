@@ -292,7 +292,6 @@ impl PgReader {
                AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
                AND c.price_amount=0 \
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') \
                AND auth_read_free_decision( \
                    b.guest_read_mode,b.guest_open_through_chapter_no, \
                    b.guest_preview_percent,b.guest_policy_revision, \
