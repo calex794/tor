@@ -372,7 +372,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         ));
                 }
                 #[cfg(feature = "s3-free")]
-                let free_author = auth_startup::configured_free_publisher(&catalog).await?;
+                let free_s3 = auth_startup::FreeS3Startup::from_environment().await?;
+                #[cfg(feature = "s3-free")]
+                let free_author =
+                    auth_startup::configured_free_publisher(&catalog, free_s3.as_ref())?;
                 pending_guest_prefix = guest_prefix_bootstrap::prepare(
                     guest_prefix_enabled,
                     &catalog,
@@ -388,6 +391,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     pending_drop_pack_services = Some(
                         drop_pack_bootstrap::configure_services(
                             &catalog,
+                            free_s3.as_ref().ok_or("DROP requires FREE S3 configuration")?,
                             drop_pack_worker_enabled,
                             drop_pack_planner_enabled,
                             drop_pack_cutover_enabled,
@@ -404,6 +408,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     }
                     pending_free_import_author = drop_pack_bootstrap::configure_import(
                         free_author.clone(),
+                        free_s3.as_ref(),
                         pack_direct_import_enabled,
                         chapter_import_worker_enabled,
                     )
@@ -478,9 +483,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     paid_author,
                     #[cfg(feature = "s3-free")]
                     free_author,
+                    #[cfg(feature = "s3-free")]
+                    free_s3,
                 }
-                .router()
-                .await?
+                .router()?
             } else {
                 if let Some(store) = cover_store {
                     tor_web::router_with_postgres_reading_covers(catalog, reader, store)
