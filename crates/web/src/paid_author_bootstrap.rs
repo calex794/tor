@@ -2,6 +2,9 @@
 //! Validate configuration before opening PostgreSQL or S3 connections.
 use std::env;
 
+#[cfg(feature = "s3-paid")]
+pub(super) mod runtime;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) struct PaidFlags {
     pub grants: bool,

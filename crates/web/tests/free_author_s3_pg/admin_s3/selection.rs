@@ -108,6 +108,13 @@ pub(super) async fn check_stopped_selection(
     assert_eq!(chosen.revision, 2);
     assert_eq!(chosen.selected, Some(latest));
     assert_eq!(chosen.previous, None);
+    let initial_snapshot = profiles
+        .prepare_free_snapshot(2, BUCKET, latest)
+        .await
+        .unwrap();
+    assert_eq!(initial_snapshot.review_revision(), 2);
+    assert_eq!(initial_snapshot.generation(), latest);
+    assert_eq!(initial_snapshot.bucket(), BUCKET);
     let prepared = profiles
         .prepare_reviewed_generation(2, BUCKET, latest)
         .await
@@ -186,6 +193,18 @@ pub(super) async fn check_stopped_selection(
         .await
         .unwrap();
     assert!(current.secret_access_key() == secret);
+    let rotated_snapshot = profiles
+        .prepare_free_snapshot(3, BUCKET, newest)
+        .await
+        .unwrap();
+    assert_eq!(rotated_snapshot.review_revision(), 3);
+    assert_eq!(rotated_snapshot.generation(), newest);
+    assert_eq!(rotated_snapshot.bucket(), initial_snapshot.bucket());
+    assert_eq!(initial_snapshot.generation(), latest);
+    assert!(matches!(
+        profiles.prepare_free_snapshot(2, BUCKET, latest).await,
+        Err(SelectionError::Conflict)
+    ));
     assert_eq!(
         profiles.review_generation(&session, &token, &rotate).await,
         Err(SelectionError::Profile(AdminS3Error::StepUpRequired))
@@ -255,6 +274,18 @@ pub(super) async fn check_stopped_selection(
             .await,
         Err(SelectionError::Conflict)
     ));
+    let restored_snapshot = profiles
+        .prepare_free_snapshot(4, BUCKET, latest)
+        .await
+        .unwrap();
+    assert_eq!(restored_snapshot.review_revision(), 4);
+    assert_eq!(restored_snapshot.generation(), initial_snapshot.generation());
+    assert_eq!(rotated_snapshot.generation(), newest);
+    assert!(matches!(
+        profiles.prepare_free_snapshot(4, BUCKET, newest).await,
+        Err(SelectionError::Conflict)
+    ));
+    println!("S3_ADMIN_FREE_SNAPSHOT_PG_OK");
     println!("S3_ADMIN_REVIEWED_PREPARATION_OK");
     println!("S3_ADMIN_STOPPED_SELECTION_CAS_OK");
 }

@@ -131,3 +131,16 @@ valid foreign-bucket PACK and check all three refusals, shared Arc identity
 and release after the final adapter drops. The matching-bucket guard is
 also tested without sending requests. No provider probe or live activation.
 Inventory, quarantine and other independent capability wiring are excluded.
+
+## S3-ADMIN-03b acceptance — run both feature gates explicitly
+
+The default storage crypto and S3-only provider unit suites do not enable
+both pg and s3. Use the existing isolated paid/free PG18+MinIO CI entrypoint
+to execute the four prepared snapshot unit tests with both features, and
+require each named passing test in the captured output. The S349 real PG
+fixture now also prepares exact FREE SDK snapshots before and after rotation
+and rollback, verifies earlier snapshots retain identity, rejects stale or
+wrong generations and emits S3_ADMIN_FREE_SNAPSHOT_PG_OK. The CI entrypoint
+requires this exact marker. No external Yandex request is sent. Keep the
+runtime activation/authorization, provider evidence and retirement stages
+separate. Unit results alone do not prove actual provider readiness.

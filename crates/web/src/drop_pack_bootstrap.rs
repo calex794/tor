@@ -1,4 +1,6 @@
 //! R4b3: explicit private PACK worker startup, isolated from HTTP routes.
+#[cfg(feature = "s3-free")]
+use super::auth_startup::FreeS3Startup;
 use std::env;
 #[cfg(feature = "s3-free")]
 use std::error::Error;
@@ -38,6 +40,7 @@ pub fn import_enabled(demo: bool, worker: bool) -> Result<bool, &'static str> {
 #[cfg(feature = "s3-free")]
 pub async fn configure_import(
     writer: Option<tor_web::free_author_publish::S3FreeAuthor>,
+    snapshot: Option<&FreeS3Startup>,
     enabled: bool,
     worker_enabled: bool,
 ) -> Result<Option<tor_web::free_author_publish::S3FreeAuthor>, Box<dyn Error>> {
@@ -56,11 +59,12 @@ pub async fn configure_import(
         return Ok(None);
     }
     let writer = writer.ok_or("PACK-direct import requires FREE S3 publisher")?;
-    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    Ok(Some(writer.with_pack_import_policy(
-        aws_sdk_s3::Client::new(&config),
-        enabled,
-    )))
+    let snapshot = snapshot.ok_or("PACK-direct import requires FREE S3 startup configuration")?;
+    let (_, bucket) = writer.reader_store();
+    snapshot.require_bucket(&bucket)?;
+    Ok(Some(
+        writer.with_pack_import_policy(snapshot.client(), enabled),
+    ))
 }
 
 #[cfg(feature = "s3-free")]
@@ -109,6 +113,7 @@ pub fn enabled(demo: bool) -> Result<bool, &'static str> {
 #[cfg(feature = "s3-free")]
 pub async fn configure(
     catalog: &tor_books::repositories::PgCatalog,
+    snapshot: &FreeS3Startup,
 ) -> Result<
     tor_web::free_pack_worker::runner::DropPackWorker<
         tor_storage::repositories::free_chapter_s3::S3FreeChapterStore,
@@ -116,14 +121,12 @@ pub async fn configure(
     Box<dyn Error>,
 > {
     use tor_books::repositories::free_pack_attach::PgFreePackCatalog;
-    use tor_storage::repositories::{
-        free_chapter_s3::S3FreeChapterStore, free_pack_write_s3::S3FreePackWriter,
-    };
+    use tor_storage::repositories::free_pack_write_s3::S3FreePackWriter;
 
-    let bucket = env::var("TOR_FREE_S3_BUCKET")?;
-    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    let client = aws_sdk_s3::Client::new(&config);
-    let single = S3FreeChapterStore::new(client.clone(), bucket.clone())
+    let bucket = snapshot.bucket().to_owned();
+    let client = snapshot.client();
+    let single = snapshot
+        .single_store()
         .map_err(|_| "Invalid private DROP FREE S3 bucket")?;
     let b = PgFreePackCatalog::new(catalog.pool().clone());
     b.probe_pack_worker_schema()
@@ -157,6 +160,7 @@ pub fn planner_enabled(demo: bool, worker_enabled: bool) -> Result<bool, &'stati
 #[cfg(feature = "s3-free")]
 pub async fn configure_planner(
     catalog: &tor_books::repositories::PgCatalog,
+    snapshot: &FreeS3Startup,
 ) -> Result<
     tor_web::free_pack_planner::DropPackPlanner<
         tor_storage::repositories::free_chapter_s3::S3FreeChapterStore,
@@ -166,12 +170,10 @@ pub async fn configure_planner(
     use tor_books::repositories::{
         free_pack_attach::PgFreePackCatalog, free_pack_planner::PackPlannerPolicy,
     };
-    use tor_storage::repositories::free_chapter_s3::S3FreeChapterStore;
 
-    let bucket = env::var("TOR_FREE_S3_BUCKET")?;
-    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    let client = aws_sdk_s3::Client::new(&config);
-    let single = S3FreeChapterStore::new(client, bucket.clone())
+    let bucket = snapshot.bucket().to_owned();
+    let single = snapshot
+        .single_store()
         .map_err(|_| "Invalid DROP planner FREE S3 bucket")?;
     let b = PgFreePackCatalog::new(catalog.pool().clone());
     b.probe_pack_planner_schema()
@@ -221,6 +223,7 @@ pub fn cutover_enabled(demo: bool, worker_enabled: bool) -> Result<bool, &'stati
 #[cfg(feature = "s3-free")]
 pub async fn configure_cutover(
     catalog: &tor_books::repositories::PgCatalog,
+    snapshot: &FreeS3Startup,
 ) -> Result<
     tor_web::free_pack_worker::activation::DropPackActivationWorker<
         tor_storage::repositories::free_chapter_s3::S3FreeChapterStore,
@@ -228,14 +231,12 @@ pub async fn configure_cutover(
     Box<dyn Error>,
 > {
     use tor_books::repositories::free_pack_attach::PgFreePackCatalog;
-    use tor_storage::repositories::{
-        free_chapter_s3::S3FreeChapterStore, free_pack_proof_s3::S3PackProofStore,
-    };
+    use tor_storage::repositories::free_pack_proof_s3::S3PackProofStore;
 
-    let bucket = env::var("TOR_FREE_S3_BUCKET")?;
-    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    let client = aws_sdk_s3::Client::new(&config);
-    let single = S3FreeChapterStore::new(client.clone(), bucket.clone())
+    let bucket = snapshot.bucket().to_owned();
+    let client = snapshot.client();
+    let single = snapshot
+        .single_store()
         .map_err(|_| "Invalid private DROP activation bucket")?;
     let b = PgFreePackCatalog::new(catalog.pool().clone());
     b.probe_pack_worker_schema()
@@ -279,23 +280,24 @@ pub struct PreparedDropServices {
 #[cfg(feature = "s3-free")]
 pub async fn configure_services(
     catalog: &tor_books::repositories::PgCatalog,
+    snapshot: &FreeS3Startup,
     worker_enabled: bool,
     planner_enabled: bool,
     cutover_enabled: bool,
 ) -> Result<PreparedDropServices, Box<dyn Error>> {
     Ok(PreparedDropServices {
         worker: if worker_enabled {
-            Some(configure(catalog).await?)
+            Some(configure(catalog, snapshot).await?)
         } else {
             None
         },
         planner: if planner_enabled {
-            Some(configure_planner(catalog).await?)
+            Some(configure_planner(catalog, snapshot).await?)
         } else {
             None
         },
         cutover: if cutover_enabled {
-            Some(configure_cutover(catalog).await?)
+            Some(configure_cutover(catalog, snapshot).await?)
         } else {
             None
         },
