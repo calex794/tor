@@ -26,9 +26,7 @@ impl PgGuestPrefix {
     /// The checkpoint transaction ends before discovery or enqueue. A crash
     /// after enqueue but before advancing repeats the same deduplicated page.
     /// No connection is held between operations or during S3 work.
-    pub async fn checkpoint_sweep_step(
-        &self,
-    ) -> Result<GuestPrefixCheckpointOutcome, AuthorError> {
+    pub async fn checkpoint_sweep_step(&self) -> Result<GuestPrefixCheckpointOutcome, AuthorError> {
         let claim: Option<(i64, i64, i32, i64)> = sqlx::query_as(
             "UPDATE guest_prefix_sweep_checkpoint
              SET lease_epoch=lease_epoch+1,
@@ -57,9 +55,7 @@ impl PgGuestPrefix {
         // Any failure preserves the previous cursor; the lease expires.
         let step = self.sweep_step(cursor).await?;
         let (book, revision, chapter, pass_complete) = match step.next {
-            Some(GuestPrefixSweepCursor::Books { after_book_id }) => {
-                (after_book_id, 0, 0, false)
-            }
+            Some(GuestPrefixSweepCursor::Books { after_book_id }) => (after_book_id, 0, 0, false),
             Some(GuestPrefixSweepCursor::Chapters {
                 book_id,
                 policy_revision,
