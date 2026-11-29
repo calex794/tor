@@ -19,6 +19,12 @@ pub fn registration(
     if !(1..=80).contains(&length) || display_name.chars().any(char::is_control) {
         return Err("Имя должно содержать от 1 до 80 символов");
     }
+    if display_name
+        .to_ascii_lowercase()
+        .contains(&email.to_ascii_lowercase())
+    {
+        return Err("Не используйте свою электронную почту в публичном имени");
+    }
     if !(12..=128).contains(&password.chars().count()) || password.len() > 512 {
         return Err("Пароль должен содержать от 12 до 128 символов");
     }
@@ -26,6 +32,26 @@ pub fn registration(
         email,
         display_name: display_name.to_owned(),
     })
+}
+
+/// New registration clients may omit their public name. Generate an
+/// independent neutral name, never derive it from a private email address.
+/// The optional name preserves the existing named-client contract.
+pub fn registration_with_optional_name(
+    email: &str,
+    display_name: Option<&str>,
+    password: &str,
+) -> Result<NewAccount, &'static str> {
+    use rand::RngCore;
+
+    match display_name {
+        Some(name) => registration(email, name, password),
+        None => {
+            let suffix = rand::rngs::OsRng.next_u64();
+            let generated = format!("Читатель №{suffix:016x}");
+            registration(email, &generated, password)
+        }
+    }
 }
 
 /// The current password may be shorter (legacy users); the new one must
@@ -73,11 +99,41 @@ mod tests {
             .expect("valid registration");
         assert_eq!(account.email, "user@example.com");
         assert_eq!(account.display_name, "Автор");
+        assert!(registration(
+            "user@example.com",
+            "Reader USER@EXAMPLE.COM",
+            "мой_надежный_пароль"
+        )
+        .is_err());
         assert!(registration("invalid", "Автор", "мой_надежный_пароль").is_err());
         assert!(registration("a@b", "", "мой_надежный_пароль").is_err());
         assert!(registration("a@b", "A\nB", "мой_надежный_пароль").is_err());
         assert!(registration("a@b", "Автор", "short").is_err());
         assert!(registration("a@b", "Автор", &"x".repeat(129)).is_err());
+    }
+
+    #[test]
+    fn nameless_registration_creates_independent_public_names() {
+        let password = "мой_надежный_пароль";
+        let a = registration_with_optional_name("private@example.com", None, password).unwrap();
+        let b = registration_with_optional_name("private@example.com", None, password).unwrap();
+        assert_eq!(a.email, "private@example.com");
+        let suffix = a.display_name.strip_prefix("Читатель №").unwrap();
+        assert_eq!(suffix.len(), 16);
+        assert!(suffix.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        assert_ne!(a.display_name, b.display_name);
+        assert!(!a.display_name.contains("private"));
+        assert!(registration_with_optional_name("invalid", None, password).is_err());
+        assert!(registration_with_optional_name("private@example.com", None, "short").is_err());
+        assert!(
+            registration_with_optional_name("private@example.com", Some(""), password).is_err()
+        );
+        assert_eq!(
+            registration_with_optional_name("private@example.com", Some("Автор"), password)
+                .unwrap()
+                .display_name,
+            "Автор"
+        );
     }
 
     #[test]
