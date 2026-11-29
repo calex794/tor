@@ -8,16 +8,23 @@ use tor_books::{
     services::authoring::AuthorError,
 };
 use tor_ingest::repositories::outbox::PgOutbox;
-use tor_reading::repositories::free_s3_ref::PgFreeS3Ref;
+use tor_contracts::paid_delivery::SecretValue;
+use tor_reading::repositories::{free_s3_ref::PgFreeS3Ref, PgReader};
+use tor_search::PgSearch;
 use tor_storage::{
     domain::provider::StorageError,
     repositories::{free_chapter_s3::S3FreeChapterStore, free_pack_range_s3::S3PackFrameStore},
-    services::{free_pack_read::PackFrameStore, free_placement::ValidatedPackReference},
+    services::{
+        free_chapter::{FreeChapterObject, FreeChapterStore},
+        free_pack_read::PackFrameStore,
+        free_placement::ValidatedPackReference,
+    },
 };
 use tor_web::{
     chapter_import_worker::ChapterImportWorkerResult,
     free_pack_gateway::{read_authorized_active, FreePackReadMode},
     guest_prefix_worker::{prepare_verified_job, GuestPrefixConsumer, GuestPrefixWorkerOutcome},
+    seo_http::chapter_delivery::{prepare_pg, prepare_with_store},
 };
 
 struct PolicyChangeAfterRange {
@@ -38,6 +45,60 @@ impl PackFrameStore for PolicyChangeAfterRange {
             ),
         );
         Ok(bytes)
+    }
+}
+
+// The C reader still permits anonymous text when only F's SEO owner
+// changes. The final SEO proof must nevertheless reject the stale result.
+struct SeoOwnerChangeAfterSource {
+    store: S3FreeChapterStore,
+    url: String,
+    book: i64,
+}
+
+impl SeoOwnerChangeAfterSource {
+    fn withdraw_index_owner(&self) {
+        pg(
+            &self.url,
+            &format!(
+                "UPDATE books SET seo_index_owner='shadow',shadow_enabled=TRUE WHERE id={}",
+                self.book
+            ),
+        );
+    }
+}
+
+#[async_trait::async_trait]
+impl FreeChapterStore for SeoOwnerChangeAfterSource {
+    async fn put_immutable(
+        &self,
+        _object: &FreeChapterObject,
+        _bytes: &[u8],
+    ) -> Result<(), StorageError> {
+        Err(StorageError::Invalid)
+    }
+
+    async fn get_verified(&self, object: &FreeChapterObject) -> Result<Vec<u8>, StorageError> {
+        let bytes = self.store.get_verified(object).await?;
+        self.withdraw_index_owner();
+        Ok(bytes)
+    }
+
+    async fn get_verified_pack(
+        &self,
+        frame: &ValidatedPackReference,
+    ) -> Result<Vec<u8>, StorageError> {
+        let bytes = self.store.get_verified_pack(frame).await?;
+        self.withdraw_index_owner();
+        Ok(bytes)
+    }
+
+    async fn presign_verified(
+        &self,
+        _object: &FreeChapterObject,
+        _ttl: std::time::Duration,
+    ) -> Result<SecretValue, StorageError> {
+        Err(StorageError::Invalid)
     }
 }
 
@@ -190,6 +251,43 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         )
         .parse()
         .unwrap();
+        let search = PgSearch::new(f.catalog.pool().clone());
+        let reader = PgReader::new(f.catalog.pool().clone());
+        assert!(prepare_pg(&search, &reader, chapter as u64)
+            .await
+            .unwrap()
+            .is_none());
+        let proof = prepare_with_store(&search, &reader, chapter as u64, &f.author())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(proof.candidate().policy_revision, 1);
+        assert!(proof.chapter().body_markdown.contains("FIRST_PRIVATE_TAIL"));
+        assert!(!proof.chapter().body_markdown.contains("SECOND_PRIVATE_TAIL"));
+
+        let changing = tor_web::free_author_publish::PgFreeAuthorPublisher::new(
+            tor_books::repositories::free_s3_publish::PgFreeS3Publication::new(
+                f.catalog.pool().clone(),
+            ),
+            SeoOwnerChangeAfterSource {
+                store,
+                url: f.url.clone(),
+                book: f.book,
+            },
+            BUCKET.to_owned(),
+        )
+        .unwrap();
+        assert!(prepare_with_store(&search, &reader, chapter as u64, &changing)
+            .await
+            .unwrap()
+            .is_none());
+        pg(
+            &f.url,
+            &format!(
+                "UPDATE books SET seo_index_owner='pandaolate',shadow_enabled=FALSE WHERE id={}",
+                f.book
+            ),
+        );
         if packed {
             let placement = tor_books::repositories::free_pack_attach::PgFreePackCatalog::new(
                 f.catalog.pool().clone(),

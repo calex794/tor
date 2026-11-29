@@ -11,6 +11,8 @@ use tor_discussions::repositories::public_chapter_comments::{
     CreateResult, NewAnchor, NewChapterComment, PgPublicChapterComments,
 };
 use tor_reading::repositories::PgReader;
+use tor_search::PgSearch;
+use tor_web::seo_http::chapter_delivery::prepare_pg;
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
@@ -19,6 +21,7 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
     let pool = catalog.pool();
     let author = PgAuthoring::new(pool.clone());
     let prefix = PgGuestPrefix::new(pool.clone());
+    let search = PgSearch::new(pool.clone());
     let reader = PgReader::new(pool);
     let source = format!("Visible beginning. {} PRIVATE_TAIL", "слово ".repeat(100));
     let saved = publish(&author, owner, book, 11, 'a', &source).await;
@@ -46,6 +49,10 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
     assert_eq!(full.version_id, saved.version_id as u64);
     assert_eq!(full.body_markdown, source);
     assert!(full.body_markdown.contains("PRIVATE_TAIL"));
+    let proof = prepare_pg(&search, &reader, id).await.unwrap().unwrap();
+    assert_eq!(proof.candidate().version_id, full.version_id);
+    assert_eq!(proof.candidate().policy_revision, 1);
+    assert_eq!(proof.chapter().body_markdown, source);
     assert_eq!(reader.guest_chapter_excerpt(id, None).await.unwrap(), None);
 
     // Existing direct FREE reads survive unlisting. A separate site hold
@@ -60,6 +67,7 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
         .unwrap()
         .unwrap();
     assert_eq!(unlisted.body_markdown, source);
+    assert!(prepare_pg(&search, &reader, id).await.unwrap().is_none());
     assert_eq!(reader.guest_chapter_excerpt(id, None).await.unwrap(), None);
 
     // A held chapter is neither a guest excerpt nor a full-body read.
@@ -79,6 +87,7 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
     );
     assert_eq!(reader.guest_chapter_excerpt(id, None).await.unwrap(), None);
     assert_eq!(reader.guest_chapter_excerpt(0, None).await.unwrap(), None);
+    assert!(prepare_pg(&search, &reader, id).await.unwrap().is_none());
 }
 
 #[tokio::test]

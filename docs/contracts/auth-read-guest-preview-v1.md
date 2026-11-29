@@ -669,3 +669,16 @@ and frontier. No preview can create a completion or continuation event.
 Trusted actor-only continuation compatibility remains guest-open-only.
 Paid/Layer illustration and existing historical archive paths are unchanged.
 Full restricted-row and browser/asset acceptance is still required.
+
+04b prepares a typed verified guest-full chapter delivery in H before any
+chapter indexing is mounted. It checks F's exact anonymous candidate,
+uses C's actual anonymous full-text selection and, only for a bodyless
+edition, the existing verified SINGLE/PACK source port with no session.
+It rejects empty/oversize/invalid text and rechecks the exact F candidate
+after source retrieval (including SEO owner and policy revision). It
+never uses a guest projection, signed URL or reader ACK. A 20-second
+overall budget and four non-queued remote SSR slots bound this preparation
+path; integration into the runtime still requires load/egress acceptance.
+Real PG and PG/MinIO fixtures cover legacy text, bodyless source without
+a provider, exact SINGLE/PACK source and withdrawal of SEO ownership
+after actual provider GET. No HTTP, sitemap or indexing activation yet.

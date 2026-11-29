@@ -1,6 +1,8 @@
 //! SEO-06: read-only public sitemap and robots projection.
 //! Indexing stays disabled unless the operator explicitly enables the
 //! public mode AND confirms the HTTP publication barrier.
+pub mod chapter_delivery;
+
 use super::{pages, AppState};
 use axum::{
     extract::{Path, State},

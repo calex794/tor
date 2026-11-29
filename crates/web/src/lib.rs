@@ -54,7 +54,7 @@ mod recommendation_http;
 pub mod recommendation_worker;
 mod referral_book_http;
 pub mod seo_analytics_worker;
-mod seo_http;
+pub mod seo_http;
 pub use cover_http::{
     router_with_postgres_reading_auth_cover_uploads, router_with_postgres_reading_auth_covers,
     router_with_postgres_reading_covers,
