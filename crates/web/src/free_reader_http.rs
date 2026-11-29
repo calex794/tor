@@ -343,7 +343,7 @@ pub(crate) async fn record_served_open(
     let result = match accounts.active_session_user(digest).await {
         Ok(Some(actor)) => {
             opened
-                .record(actor, edition.chapter_id, edition.version_id)
+                .record_for_session(actor, edition.chapter_id, edition.version_id, Some(digest))
                 .await
         }
         Ok(None) => Ok(false),
@@ -396,7 +396,7 @@ async fn confirm_open(
     // Checking current publication instead would discard a real V1 open.
     match state
         .opened
-        .record_confirmed(actor, chapter, version, &confirm.sha256)
+        .record_confirmed_for_session(actor, chapter, version, &confirm.sha256, Some(&digest))
         .await
     {
         Ok(true) => private_response(StatusCode::NO_CONTENT, &[]),

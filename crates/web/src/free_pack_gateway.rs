@@ -104,6 +104,10 @@ impl ActivePackAuthority {
             Self::Saved(saved) => saved,
         }
     }
+
+    pub(crate) fn requires_same_origin(&self) -> bool {
+        matches!(self, Self::Current(current) if current.requires_same_origin)
+    }
 }
 
 async fn active_authority(
@@ -205,10 +209,23 @@ pub async fn read_authorized_active<Store: PackFrameStore>(
     session_digest: Option<&[u8; 32]>,
     mode: FreePackReadMode,
 ) -> Result<(FreeS3Ref, Vec<u8>), StorageError> {
-    let (authority, bytes) = read_reauthorized_pack_with_identity(
+    let (authority, bytes) =
+        read_authorized_active_identity(c, b, s3, chapter, session_digest, mode).await?;
+    Ok((authority.edition().clone(), bytes))
+}
+
+/// HTTP retains the exact authorization kind through delivery accounting.
+pub(crate) async fn read_authorized_active_identity<Store: PackFrameStore>(
+    c: &PgFreeS3Ref,
+    b: &PgFreePackCatalog,
+    s3: &Store,
+    chapter: i64,
+    session_digest: Option<&[u8; 32]>,
+    mode: FreePackReadMode,
+) -> Result<(ActivePackAuthority, Vec<u8>), StorageError> {
+    read_reauthorized_pack_with_identity(
         || resolve_active_pack(c, b, chapter, session_digest, mode),
         s3,
     )
-    .await?;
-    Ok((authority.edition().clone(), bytes))
+    .await
 }

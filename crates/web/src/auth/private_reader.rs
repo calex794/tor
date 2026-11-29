@@ -140,7 +140,7 @@ pub(super) async fn page(
     // for the browser SHA-checked confirmation endpoint.
     if method == Method::GET && !chapter.body_markdown.is_empty() {
         if let Err(error) = PgFreeOpenCapture::new(state.accounts.pool().clone())
-            .record(actor, chapter_id, version_id)
+            .record_for_session(actor, chapter_id, version_id, Some(&digest))
             .await
         {
             tracing::warn!(?error, "private exact FREE open not recorded");

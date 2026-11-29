@@ -640,3 +640,18 @@ The existing authenticated mutation contracts remain unchanged.
 Real PG open/held/wrong-edition comment regression is added; actual
 restricted-row, session revocation and quote/asset/progress acceptance
 still require isolated rollout testing.
+
+03d2a keeps the guest excerpt outside every current-FREE position and open
+mutation. Manual save and CAS/completion HTTP adapters pass the actual
+session to C; C locks the matching live actor session inside the transaction
+and checks guest extent or full restricted eligibility in the locked
+edition query and position write. Legacy trusted actor-only callers cannot
+mutate restricted current FREE positions. Exact opened-edition/pin capture
+also locks the supplied live session and rejects restricted actor-only
+calls. PACK source plans are metadata-only, including HEAD. The verified
+full PACK GET issues the actor/version/SHA acknowledgement intent only
+after bounded Range verification and the post-I/O authority check. Saved
+and paid paths are unchanged. Existing explicit completion/position
+semantics are retained for fully authorized readers; a position alone
+does not prove that a human read the entire text. Actual restricted-row
+delivery and guest bypass acceptance remain required before activation.

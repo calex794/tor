@@ -327,7 +327,7 @@ pub(super) async fn reader_page(
             i64::try_from(chapter.version_id),
         ) {
             if let Err(error) = PgFreeOpenCapture::new(catalog.pool().clone())
-                .record(actor, chapter_id, version_id)
+                .record_for_session(actor, chapter_id, version_id, digest.as_ref())
                 .await
             {
                 tracing::warn!(?error, "exact FREE open not recorded");
