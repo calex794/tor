@@ -62,8 +62,17 @@ provider feedback. Stop and reconcile again. An accepted SMTP receipt is not
 proof of inbox delivery; never retry an uncertain attempt automatically.
 
 Before normal dispatch, separately approve the delivery/restore/feedback
-evidence and the public reset flow. An application-enforced staged dispatch
-admission check is still a follow-up; this document is not a substitute for it.
+evidence and the public reset flow. Reconcile again with a new evidence hash
+after the accepted test has finished. The same administrator must enter the
+64-character delivery code from that test message and confirm with a fresh
+password. The server requires the latest activation to be the exact accepted
+operator test for the same profile, month, database incarnation and actor.
+A failed/missing test, a reused code after dispatch, changed profile, absent
+ledger/correlation or unchanged reconciliation evidence refuses activation.
+The code is a domain-separated HMAC of the test correlation, using the
+existing quota key. The Message-ID or webhook marker is not the code.
+The configured mailbox and live account address must still match the exact
+charged recipient. The code is not provider-signed proof of inbox placement.
 Registration confirmation, support notifications and opt-in news are separate
 product source gates; do not claim they are installed outbound handlers.
 
