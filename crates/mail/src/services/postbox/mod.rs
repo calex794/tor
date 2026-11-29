@@ -229,12 +229,11 @@ impl PostboxTransport {
         recipient: &str,
         marker: &str,
     ) -> Result<PreparedPostboxMessage, PrepareFailure> {
-        self.prepare(
-            recipient,
-            "TOR: test of system mail",
-            "This is a one-time operator test of the TOR system mail transport. No action is required.",
-            marker,
-        )
+        let code = marker_token(marker).ok_or(PrepareFailure::InvalidMarker)?;
+        let body = format!(
+            "TOR system mail test. Confirm receipt in the system mail administration page.\n\nDelivery code: {code}\n\nDo not share this code."
+        );
+        self.prepare(recipient, "TOR: test of system mail", &body, marker)
     }
 
     /// Connect and authenticate without sending any message. The worker must

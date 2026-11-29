@@ -11,6 +11,7 @@ use sqlx::{PgPool, Postgres, Row, Transaction};
 use tor_contracts::mail::MailPurpose;
 
 mod activation;
+mod delivery;
 mod operator_test;
 pub use operator_test::{OperatorTestContext, OperatorTestReservation, OperatorTestReserveError};
 

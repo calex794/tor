@@ -491,8 +491,31 @@ async fn exercise_dispatch_grant(
     .execute(pool)
     .await
     .unwrap();
+    let code: String = sqlx::query_scalar(
+        "SELECT f.marker FROM mail_feedback_attempts f JOIN mail_outbox m ON m.id=f.outbox_id \
+         WHERE m.purpose='operator_test' AND m.recipient_user_id=$1 AND m.status='accepted'",
+    )
+    .bind(actor)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        launch.admin_activate(session, &proof, &intent).await,
+        Err(ProfileError::Conflict)
+    );
+    let wrong = "00".repeat(32);
+    assert_eq!(
+        launch
+            .admin_activate_with_delivery(session, &proof, &intent, Some(&wrong))
+            .await,
+        Err(ProfileError::Conflict)
+    );
     launch
-        .admin_activate(session, &proof, &intent)
+        .admin_check_dispatch_delivery(session, &stopped, &code)
+        .await
+        .unwrap();
+    launch
+        .admin_activate_with_delivery(session, &proof, &intent, Some(&code))
         .await
         .unwrap();
     let active = launch.snapshot().await.unwrap().unwrap();
