@@ -1,4 +1,4 @@
-"""Exercise the actual schema-7 runtime archive parser with synthetic bytes."""
+"""Exercise the actual schema-8 runtime archive parser with synthetic bytes."""
 import importlib.util
 import io
 from pathlib import Path
@@ -20,6 +20,11 @@ def valid_members():
         ("rights.json", b"{}", tarfile.REGTYPE),
         ("pack.zst", b"synthetic PACK", tarfile.REGTYPE),
         ("pack.manifest.json", b"{}", tarfile.REGTYPE),
+        ("s334-state.json", b"{}", tarfile.REGTYPE),
+        ("s334-v1.enc", b"ciphertext-v1", tarfile.REGTYPE),
+        ("s334-v2.enc", b"ciphertext-v2", tarfile.REGTYPE),
+        ("s334-content-kek.bin", b"a" * 32, tarfile.REGTYPE),
+        ("s334-content-kek-v2.bin", b"b" * 32, tarfile.REGTYPE),
     ]
 
 
@@ -97,6 +102,11 @@ class RuntimeArchiveParser(unittest.TestCase):
                 self.write_archive([("rights.json", data, tarfile.REGTYPE)])
                 with self.assertRaisesRegex(ValueError, "unexpected runtime bundle member"):
                     fixture.unpack(self.work)
+
+    def test_short_paid_key_member_is_rejected(self):
+        self.write_archive([("s334-content-kek.bin", b"x" * 31, tarfile.REGTYPE)])
+        with self.assertRaisesRegex(ValueError, "invalid synthetic KEK length"):
+            fixture.unpack(self.work)
 
     def test_archive_size_is_bounded_before_parsing(self):
         archive = self.work / "runtime.tar"
