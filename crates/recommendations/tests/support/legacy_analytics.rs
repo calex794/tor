@@ -13,8 +13,13 @@ pub fn url(variable: &str, role: &str) -> String {
 }
 
 pub async fn assert_schema(pool: &PgPool) {
-    let (database, exact_ledger, primitives, barrier, reader_fence): (String, bool, bool, bool, bool) =
-        sqlx::query_as(
+    let (database, exact_ledger, primitives, barrier, reader_fence): (
+        String,
+        bool,
+        bool,
+        bool,
+        bool,
+    ) = sqlx::query_as(
         "SELECT current_database()::text,
            count(*)=196 AND bool_and(success)
              AND count(*) FILTER (WHERE version<=202611163827)=192
@@ -33,8 +38,14 @@ pub async fn assert_schema(pool: &PgPool) {
     .await
     .unwrap();
     assert_eq!(database, "tor_ci_legacy_analytics");
-    assert!(exact_ledger, "exact 192 historical migrations plus four reader migrations");
-    assert!(reader_fence, "historical fixture cannot activate restricted reading");
+    assert!(
+        exact_ledger,
+        "exact 192 historical migrations plus four reader migrations"
+    );
+    assert!(
+        reader_fence,
+        "historical fixture cannot activate restricted reading"
+    );
     assert!(
         primitives,
         "the explicit pre-barrier baseline with anonymous observation tables includes invalidation primitives"
