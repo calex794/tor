@@ -312,7 +312,11 @@ function makeDocxXml(xml) {
         // site-moderator action, simulated only in disposable tor_ci.
         await page.goto(base + '/me/books/' + id);
         await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/books/' + id);
+        await page.waitForURL(base + '/me/books/' + id + '/registration-status');
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+          'Publication must return the owner to the current review status');
+        assert(await page.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + id,
+          'Owner must be able to return to the book workspace');
         const pending = await page.goto(base + '/books/' + id);
         assert(pending && pending.status() === 404,
           name + ': imported book bypassed site moderation');

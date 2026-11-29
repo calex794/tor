@@ -454,7 +454,11 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByRole('button', { name: 'Сохранить главу' }).click();
         await page.waitForURL(base + '/me/books/' + bookId);
         await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/books/' + bookId);
+        await page.waitForURL(base + '/me/books/' + bookId + '/registration-status');
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+          'Publication must return the owner to the current review status');
+        assert(await page.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + bookId,
+          'Owner must be able to return to the book workspace');
         const awaitingApproval = await page.goto(base + '/books/' + bookId);
         assert(awaitingApproval && awaitingApproval.status() === 404,
           'Unapproved Book unexpectedly has a public cover page');
