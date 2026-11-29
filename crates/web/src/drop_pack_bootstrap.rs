@@ -1,7 +1,7 @@
 //! R4b3: explicit private PACK worker startup, isolated from HTTP routes.
-use std::env;
 #[cfg(feature = "s3-free")]
 use super::auth_startup::FreeS3Startup;
+use std::env;
 #[cfg(feature = "s3-free")]
 use std::error::Error;
 
@@ -62,7 +62,9 @@ pub async fn configure_import(
     let snapshot = snapshot.ok_or("PACK-direct import requires FREE S3 startup configuration")?;
     let (_, bucket) = writer.reader_store();
     snapshot.require_bucket(&bucket)?;
-    Ok(Some(writer.with_pack_import_policy(snapshot.client(), enabled)))
+    Ok(Some(
+        writer.with_pack_import_policy(snapshot.client(), enabled),
+    ))
 }
 
 #[cfg(feature = "s3-free")]

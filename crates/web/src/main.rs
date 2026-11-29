@@ -14,6 +14,7 @@ use tor_books::{
     repositories::{InMemoryCatalog, PgCatalog},
     services::PublicBookRepository,
 };
+#[cfg(not(feature = "s3-paid"))]
 use tor_contracts::paid_delivery::PrivateObjectDeliveryPort;
 use tor_reading::repositories::PgReader;
 /// No schema changes happen during HTTP startup.
@@ -44,12 +45,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // S3-only paid author writes require explicit independent operator consent.
     // This does not modify any deployed flag or production storage.
     let paid_flags = paid_author_bootstrap::from_environment(demo)?;
-    let paid_grants_enabled = paid_flags.grants;
-    let paid_author_enabled = paid_flags.author;
-    #[cfg(feature = "s3-paid")]
-    let paid_author_s3_only_enabled = paid_flags.s3_only;
     #[cfg(not(feature = "s3-paid"))]
-    let _ = (paid_grants_enabled, paid_author_enabled, paid_flags.s3_only);
+    let _ = paid_flags;
     let g09_operator_enabled = g09_bootstrap::enabled(demo)?;
     let guest_prefix_enabled = guest_prefix_bootstrap::enabled(demo)?;
     let mut pending_guest_prefix = None;
@@ -322,9 +319,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
                 let accounts = PgAccounts::from_pool(pool.clone());
                 accounts.probe().await?;
+                #[cfg(feature = "s3-paid")]
+                let paid_s3 = paid_author_bootstrap::runtime::PaidS3Startup::from_environment(
+                    paid_flags.grants || g09_operator_enabled,
+                )
+                .await?;
                 if g09_operator_enabled {
                     pending_g09_routes = Some(
-                        g09_bootstrap::routes(accounts.clone(), secure, origin.clone()).await?,
+                        g09_bootstrap::routes(
+                            accounts.clone(),
+                            secure,
+                            origin.clone(),
+                            #[cfg(feature = "s3-paid")]
+                            paid_s3.as_ref().ok_or("Missing G-09 S3 configuration")?,
+                        )
+                        .await?,
                     );
                 }
                 if overdue_observer_enabled {
@@ -391,7 +400,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     pending_drop_pack_services = Some(
                         drop_pack_bootstrap::configure_services(
                             &catalog,
-                            free_s3.as_ref().ok_or("DROP requires FREE S3 configuration")?,
+                            free_s3
+                                .as_ref()
+                                .ok_or("DROP requires FREE S3 configuration")?,
                             drop_pack_worker_enabled,
                             drop_pack_planner_enabled,
                             drop_pack_cutover_enabled,
@@ -420,54 +431,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     return Err("TOR_FREE_S3_BUCKET requires --features s3-free".into());
                 }
                 #[cfg(feature = "s3-paid")]
-                let (paid_storage, paid_author): (
-                    Option<Arc<dyn PrivateObjectDeliveryPort>>,
-                    Option<
-                        tor_web::PgPaidAuthorPublisher<
-                            tor_storage::repositories::s3::S3PrivateStore,
-                        >,
-                    >,
-                ) = if paid_grants_enabled {
-                    let bucket = env::var("TOR_PAID_S3_BUCKET")
-                        .map_err(|_| "Missing or invalid TOR_PAID_S3_BUCKET")?;
-                    let keyring = Arc::new(
-                        tor_storage::services::crypto::ContentKeyring::from_environment()
-                            .map_err(|_| "Invalid private content KEK V1/V2 configuration")?,
-                    );
-                    let config =
-                        aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-                    let client = aws_sdk_s3::Client::new(&config);
-                    let store =
-                        tor_storage::repositories::s3::S3PrivateStore::new(client, bucket.clone())
-                            .map_err(|_| "Invalid TOR_PAID_S3_BUCKET")?;
-                    let author = if paid_author_enabled {
-                        let publisher = tor_web::PgPaidAuthorPublisher::new(
-                            catalog.clone(),
-                            store.clone(),
-                            keyring.clone(),
-                            bucket.clone(),
-                        )
-                        .map_err(|_| "Invalid paid author publisher configuration")?;
-                        Some(if paid_author_s3_only_enabled {
-                            publisher.with_bodyless_http()
-                        } else {
-                            publisher
-                        })
-                    } else {
-                        None
-                    };
-                    let signer =
-                        tor_storage::repositories::paid_delivery::PgPrivateDelivery::with_keyring(
-                            pool.clone(),
-                            store,
-                            keyring,
-                            bucket,
-                        )
-                        .map_err(|_| "Invalid G paid delivery configuration")?;
-                    (Some(Arc::new(signer)), author)
-                } else {
-                    (None, None)
-                };
+                let (paid_storage, paid_author) = paid_author_bootstrap::runtime::configure_delivery(
+                    &catalog,
+                    paid_flags,
+                    paid_s3.as_ref(),
+                )?;
                 #[cfg(not(feature = "s3-paid"))]
                 let paid_storage: Option<Arc<dyn PrivateObjectDeliveryPort>> = None;
                 auth_startup::AuthInputs {
@@ -572,7 +540,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let contextual_builder =
         tor_web::recommendation_worker::start_contextual(pending_security_retention.clone());
     let seo_import = tor_web::seo_analytics_worker::start(pending_security_retention.clone());
-    let mut backgrounds = tor_web::flow_signal_worker::start(pending_security_retention.clone());
+    let mut backgrounds =
+        tor_web::flow_runtime::Backgrounds::start(pending_security_retention.clone())?;
     backgrounds.extend(pending_guest_prefix.map(guest_prefix_bootstrap::start));
     let (app, observations) =
         tor_web::flow_exposure::start_managed(app, pending_security_retention.clone()).await;

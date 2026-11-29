@@ -10,9 +10,11 @@ It preserves the existing environment opt-ins and provider/credential chain.
   planner and cutover: auth_startup and drop_pack_bootstrap. Six separate
   calls to aws_config::load_defaults previously constructed these adapters.
   All now derive from one validated FREE bucket and one SDK client config.
-- PAID publisher and signer already share a store and content keyring in
-  main; G-09 inventory/operator/scheduler independently builds a PAID client
-  in g09_bootstrap. Remains a separate next slice.
+- PAID publisher, signer and G-09 inventory/operator/scheduler now share
+  one PAID startup snapshot. Previously two SDK configurations were loaded
+  when both grants and the operator were enabled. G-09 alone does not load
+  the content keyring or enable delivery; neither feature alone implies
+  author publication or scheduling.
 - Private covers and optional separate public CDN bucket share a cover
   store in main; cover worker and HTTP consume its Arc. Preserve isolated
   CDN origin and capability, not a bucket rename.
@@ -26,3 +28,13 @@ credentials at runtime, or bind all capability families to one admin row.
 No HTTP or database activation, new dependency or migration. The existing
 default-off flags, schema probes and separate buckets remain unchanged.
 Run complete feature-matrix and real PG18/MinIO regression before merge.
+
+## S3-ADMIN-03a2 — PAID startup composition
+
+The shared PAID snapshot remains distinct from FREE, covers/CDN and staging.
+No SDK load when both PAID grants and G-09 are off. Keep the existing
+grant, author, S3-only, G-09 operator and scheduler checks independent.
+Main delegates grant/author construction to the PAID startup module;
+G-09 clones only the store, not the content keyring. No provider changes,
+new feature flags, production migration, runtime activation or credential
+pinning. Existing SDK refresh behavior remains in place.

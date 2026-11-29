@@ -36,5 +36,33 @@ class FreeStartupSnapshot(unittest.TestCase):
         self.assertNotIn("review_generation", drop)
 
 
+class PaidStartupSnapshot(unittest.TestCase):
+    def test_paid_grants_and_g09_share_store_without_sharing_authority(self):
+        main = (ROOT / "crates/web/src/main.rs").read_text()
+        paid = (ROOT / "crates/web/src/paid_author_bootstrap/runtime.rs").read_text()
+        flags = (ROOT / "crates/web/src/paid_author_bootstrap.rs").read_text()
+        g09 = (ROOT / "crates/web/src/g09_bootstrap.rs").read_text()
+        self.assertEqual(paid.count("aws_config::load_defaults("), 1)
+        self.assertNotIn("aws_config::load_defaults(", g09)
+        self.assertNotIn('env::var("TOR_PAID_S3_BUCKET")', main)
+        self.assertIn("paid_flags.grants || g09_operator_enabled", main)
+        self.assertIn("runtime::configure_delivery(", main)
+        self.assertIn("let store = snapshot.store();", g09)
+        self.assertNotIn("ContentKeyring", g09)
+        self.assertLess(paid.index("if !required"), paid.index("aws_config::load_defaults("))
+        self.assertLess(paid.index("if !flags.grants"), paid.index("ContentKeyring::from_environment()"))
+        self.assertIn("if flags.author", paid)
+        self.assertIn("if flags.s3_only", paid)
+        for flag in (
+            "TOR_PAID_GRANTS_ENABLED",
+            "TOR_PAID_AUTHOR_PUBLISH_ENABLED",
+            "TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
+        ):
+            self.assertIn(flag, flags)
+        self.assertIn("TOR_G09_OPERATOR_ENABLED", g09)
+        self.assertIn("TOR_G09_SCHEDULE_ENABLED", g09)
+        self.assertNotIn("PgAdminS3Profiles", paid)
+
+
 if __name__ == "__main__":
     unittest.main()
