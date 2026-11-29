@@ -428,34 +428,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
         ),
     )
     .await;
-    assert_eq!(released.status(), StatusCode::SEE_OTHER);
-    let registration_path = format!("/me/books/{book_id}/registration-status");
-    assert_eq!(released.headers()[header::LOCATION], registration_path);
-    let status = send(
-        &app,
-        request("GET", &registration_path, "", &author_cookies, ORIGIN),
-    )
-    .await;
-    assert_eq!(status.status(), StatusCode::OK);
-    assert_eq!(status.headers()[header::CACHE_CONTROL], "no-store");
-    let status_html = body_of(status).await;
-    assert!(status_html.contains("Ожидает модерации"));
-    assert!(status_html.contains("Вернуться к книге"));
-    assert_eq!(
-        send(&app, request("GET", &registration_path, "", "", ORIGIN))
-            .await
-            .status(),
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        send(
-            &app,
-            request("GET", &format!("/books/{book_id}"), "", "", ORIGIN)
-        )
-        .await
-        .status(),
-        StatusCode::NOT_FOUND
-    );
+    h_author_index_cases::publication_result(&app, &author_cookies, &book_path, released).await;
     b04_cases::approve_pending_book_ci(&app, book_id).await;
     let public_book = send(
         &app,
