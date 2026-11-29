@@ -202,6 +202,8 @@ async fn exercise_launch_fence(
 
     let cost = PgMailCost::new(pool.clone());
     let launch = PgMailLaunch::new(pool.clone());
+    // Disposable fixture only: isolate rolling quota rows for this test.
+    clear(pool).await;
     // Disposable fixture only: create a genuinely reconciled, stopped month.
     // The production repository must never reset accounting or audit history.
     sqlx::query("DELETE FROM mail_cost_months")
@@ -209,6 +211,10 @@ async fn exercise_launch_fence(
         .await
         .unwrap();
     assert!(launch.snapshot().await.unwrap().is_none());
+    assert!(matches!(
+        launch.admin_review_candidate(digest).await,
+        Err(ProfileError::Conflict)
+    ));
     let month: String = sqlx::query_scalar(
         "SELECT date_trunc('month',clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date::text",
     )
@@ -246,6 +252,13 @@ async fn exercise_launch_fence(
     assert_eq!(stopped.month(), month);
     assert_eq!(stopped.profile_digest(), profile_digest);
     assert_eq!(stopped.evidence(), &reconciliation.evidence_sha256);
+    let (review, candidate) = launch.admin_review_candidate(digest).await.unwrap();
+    assert!(review == stopped);
+    assert_eq!(&candidate.intent_digest(), profile_digest);
+    assert!(matches!(
+        launch.admin_review_candidate(&[0; 32]).await,
+        Err(ProfileError::Forbidden)
+    ));
     let scope = LaunchScope::OperatorTest(actor);
     let fence = LaunchFence::new();
     let challenge = fence.begin_review(&stopped, scope, *digest).unwrap();
@@ -282,15 +295,25 @@ async fn exercise_launch_fence(
     .execute(pool)
     .await
     .unwrap();
-    launch
-        .admin_activate(digest, &proof, &intent)
-        .await
-        .unwrap();
+    // Competing requests with the same exact password proof can commit
+    // only one durable activation, even if they pass local checks together.
+    let (a, b) = tokio::join!(
+        launch.admin_activate(digest, &proof, &intent),
+        launch.admin_activate(digest, &proof, &intent)
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(()), Err(ProfileError::Conflict)) | (Err(ProfileError::Conflict), Ok(()))
+    ));
     assert_eq!(
         launch.admin_activate(digest, &proof, &intent).await,
         Err(ProfileError::Conflict)
     );
     let active = launch.snapshot().await.unwrap().unwrap();
+    assert!(matches!(
+        launch.admin_review_candidate(digest).await,
+        Err(ProfileError::Conflict)
+    ));
     assert_eq!(
         fence.permit_reservation(&active, scope),
         Err(LaunchError::Stopped)
@@ -305,25 +328,96 @@ async fn exercise_launch_fence(
     .await
     .unwrap();
     assert_eq!(receipt, ("operator_test".to_owned(), Some(actor)));
+    let queue = PgMailQueue::new(pool.clone());
+    let probe_claim = claim(
+        &queue,
+        UserId::new(actor).unwrap(),
+        901,
+        MailPurpose::SupportReply,
+    )
+    .await;
+    assert_eq!(
+        PgMailQuota::new(pool.clone())
+            .reserve(probe_claim, super::keys(19, None))
+            .await
+            .unwrap(),
+        QuotaDecision::DispatchNotAuthorized
+    );
+    assert!(queue
+        .finish(probe_claim, MailOutcome::Cancelled)
+        .await
+        .unwrap());
     assert_eq!(
         LaunchFence::new().permit_reservation(&active, scope),
         Err(LaunchError::Stopped)
     );
     fence.permit_reservation(&active, scope).unwrap();
-    sqlx::query(
-        "UPDATE mail_cost_months SET reserved_attempts=reserved_attempts+1 WHERE month_start=$1::date",
-    )
-    .bind(&month)
-    .execute(pool)
-    .await
-    .unwrap();
+    let grant = fence
+        .authorize_operator_test(&active, actor, digest)
+        .unwrap();
+    let recipient: String = sqlx::query_scalar("SELECT email_normalized FROM users WHERE id=$1")
+        .bind(actor)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        launch
+            .operator_test_context(&grant, "foreign@example.invalid")
+            .await,
+        Err(ProfileError::Forbidden)
+    ));
+    assert_eq!(
+        launch.admin_test_actor(digest, &recipient).await.unwrap(),
+        actor
+    );
+    assert_eq!(
+        launch
+            .admin_test_actor(digest, "foreign@example.invalid")
+            .await,
+        Err(ProfileError::Forbidden)
+    );
+    let context = launch
+        .operator_test_context(&grant, &recipient)
+        .await
+        .unwrap();
+    assert_eq!(context.recipient(), recipient);
+    assert_eq!(&context.profile().intent_digest(), profile_digest);
+    assert!(launch.snapshot().await.unwrap().unwrap() == active);
+    sqlx::query("UPDATE account_roles SET is_active=false WHERE user_id=$1")
+        .bind(actor)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        launch.operator_test_context(&grant, &recipient).await,
+        Err(ProfileError::Forbidden)
+    ));
+    sqlx::query("UPDATE account_roles SET is_active=true WHERE user_id=$1")
+        .bind(actor)
+        .execute(pool)
+        .await
+        .unwrap();
+    operator_test::exercise(pool, &launch, &fence, &grant, &recipient, &active).await;
     let reserved = launch.snapshot().await.unwrap().unwrap();
-    fence.consume_start(&reserved, scope).unwrap();
+    assert!(matches!(
+        launch.operator_test_context(&grant, &recipient).await,
+        Err(ProfileError::Conflict)
+    ));
+    assert_eq!(
+        fence.consume_start(&reserved, scope),
+        Err(LaunchError::Conflict)
+    );
     assert_eq!(
         fence.permit_reservation(&reserved, scope),
         Err(LaunchError::Stopped)
     );
 
+    assert!(matches!(
+        fence.authorize_dispatch(&reserved, probe_claim),
+        Err(LaunchError::Stopped)
+    ));
+    cost.admin_stop(digest).await.unwrap();
+    exercise_dispatch_grant(pool, digest, profile_digest, actor, reconciliation, &month).await;
     cost.admin_stop(digest).await.unwrap();
     sqlx::query("DELETE FROM mail_cost_months")
         .execute(pool)
@@ -331,3 +425,198 @@ async fn exercise_launch_fence(
         .unwrap();
     assert!(launch.snapshot().await.unwrap().is_none());
 }
+
+/// Use the same disposable operator/profile fixture and actual activation
+/// transaction. No DNS, SMTP connection or real credentials.
+async fn exercise_dispatch_grant(
+    pool: &PgPool,
+    session: &[u8; 32],
+    profile_digest: &[u8; 32],
+    actor: i64,
+    mut reconciliation: tor_mail::repositories::cost::admin::MonthReconciliation,
+    month: &str,
+) {
+    use tor_mail::{
+        repositories::{
+            cost::PgMailCost, launch::PgMailLaunch, postbox_feedback::PgPostboxFeedback,
+        },
+        services::launch::{LaunchError, LaunchFence, LaunchScope},
+    };
+
+    let cost = PgMailCost::new(pool.clone());
+    let launch = PgMailLaunch::new(pool.clone());
+    let quota = PgMailQuota::new(pool.clone());
+    let feedback = PgPostboxFeedback::new(pool.clone());
+    let queue = PgMailQueue::new(pool.clone());
+    let fence = LaunchFence::new();
+    let revision = cost.admin_view(session).await.unwrap().revision;
+    reconciliation.usage.reserved_attempts = sqlx::query_scalar(
+        "SELECT reserved_attempts FROM mail_cost_months WHERE month_start=$1::date",
+    )
+    .bind(month)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    reconciliation.evidence_sha256 = [19; 32];
+    cost.admin_reconcile_month(session, revision, &reconciliation)
+        .await
+        .unwrap();
+    let stopped = launch.snapshot().await.unwrap().unwrap();
+    let challenge = fence
+        .begin_review(&stopped, LaunchScope::Dispatch, *session)
+        .unwrap();
+    let intent = fence
+        .confirm_review(
+            &challenge,
+            session,
+            &stopped,
+            &reconciliation.evidence_sha256,
+            profile_digest,
+        )
+        .unwrap();
+    let proof = "z".repeat(43);
+    let proof_hash: [u8; 32] = Sha256::digest(proof.as_bytes()).into();
+    let activation = intent.proof_digest();
+    sqlx::query(
+        "UPDATE sessions SET step_up_proof_hash=$1,step_up_scope=$2,
+         step_up_resource_id=1,step_up_revision=$3,step_up_payload_digest=$4,
+         step_up_issued_at=clock_timestamp(),step_up_expires_at=clock_timestamp()+interval '2 minutes',
+         step_up_used_at=NULL WHERE token_hash=$5",
+    )
+    .bind(proof_hash.as_slice())
+    .bind(tor_contracts::auth::MAIL_ACTIVATION_STEP_UP_SCOPE)
+    .bind(intent.policy_revision())
+    .bind(activation.as_slice())
+    .bind(session.as_slice())
+    .execute(pool)
+    .await
+    .unwrap();
+    launch
+        .admin_activate(session, &proof, &intent)
+        .await
+        .unwrap();
+    let active = launch.snapshot().await.unwrap().unwrap();
+    fence.complete_activation(intent, &active).unwrap();
+
+    clear(pool).await;
+    let user = UserId::new(actor).unwrap();
+    let address: String = sqlx::query_scalar("SELECT email_normalized FROM users WHERE id=$1")
+        .bind(actor)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let signer = QuotaKeySigner::from_hex(&"4f".repeat(32)).unwrap();
+    let (event, source) = super::reset_proof::reset_source(pool, user, &address, &signer).await;
+    let reset = claim(&queue, user, event, MailPurpose::PasswordReset).await;
+    assert_eq!(reset.intent.event_id.get(), event);
+    assert_eq!(reset.intent.purpose, MailPurpose::PasswordReset);
+    let other = claim(&queue, user, 101, MailPurpose::SupportReply).await;
+    let keys = signer
+        .keys_for_password_reset(
+            reset.intent,
+            &address,
+            PasswordResetMailEvidence {
+                intent: reset.intent,
+                source,
+            },
+        )
+        .unwrap();
+    assert!(matches!(
+        LaunchFence::new().authorize_dispatch(&active, reset),
+        Err(LaunchError::Stopped)
+    ));
+    let grant = fence.authorize_dispatch(&active, reset).unwrap();
+    let other_grant = fence.authorize_dispatch(&active, other).unwrap();
+    let loaded = launch.dispatch_profile(&grant).await.unwrap().unwrap();
+    assert_eq!(&loaded.intent_digest(), profile_digest);
+    assert_eq!(
+        quota.reserve(reset, keys).await.unwrap(),
+        QuotaDecision::DispatchNotAuthorized
+    );
+    let reset_hash: [u8; 32] = Sha256::digest(activation).into();
+    assert!(feedback
+        .prepare_password_reset_dispatch(&grant, "ci-identity", &reset_hash, keys)
+        .await
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        quota.reserve_dispatch(&grant, keys).await.unwrap(),
+        QuotaDecision::Reserved
+    );
+    let bound: Vec<u8> = sqlx::query_scalar(
+        "SELECT launch_intent_digest FROM mail_send_reservations
+         WHERE outbox_id=$1 AND generation=$2",
+    )
+    .bind(reset.id)
+    .bind(reset.generation)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(bound.as_slice(), activation.as_slice());
+    assert_eq!(
+        quota.reserve_dispatch(&grant, keys).await.unwrap(),
+        QuotaDecision::DispatchNotAuthorized
+    );
+    assert_eq!(
+        quota
+            .reserve_dispatch(&other_grant, super::keys(19, None))
+            .await
+            .unwrap(),
+        QuotaDecision::DispatchNotAuthorized
+    );
+    assert!(feedback
+        .prepare_dispatch(&other_grant, "ci-identity", super::keys(19, None))
+        .await
+        .unwrap()
+        .is_none());
+    assert!(feedback
+        .prepare_password_reset(reset, "ci-identity", &reset_hash)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(feedback
+        .prepare_password_reset_dispatch(&grant, "wrong-identity", &reset_hash, keys)
+        .await
+        .unwrap()
+        .is_none());
+    let wrong = super::reset_keys(reset, 250, None);
+    assert!(feedback
+        .prepare_password_reset_dispatch(&grant, "ci-identity", &reset_hash, wrong)
+        .await
+        .unwrap()
+        .is_none());
+    let prepared = feedback
+        .prepare_password_reset_dispatch(&grant, "ci-identity", &reset_hash, keys)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(prepared.claim(), reset);
+    assert!(prepared.marker().starts_with("<tor-"));
+    assert!(feedback
+        .prepare_password_reset_dispatch(&grant, "ci-identity", &reset_hash, keys)
+        .await
+        .unwrap()
+        .is_none());
+    let start = launch.dispatch_start(prepared).await.unwrap().unwrap();
+    fence.consume_dispatch_start(start).unwrap();
+    // A simulated ambiguous submission, not a network call.
+    assert!(feedback
+        .finish_password_reset(
+            reset,
+            "ci-identity",
+            &reset_hash,
+            MailOutcome::Uncertain,
+            None,
+        )
+        .await
+        .unwrap());
+    assert!(queue.finish(other, MailOutcome::Cancelled).await.unwrap());
+    let current = launch.snapshot().await.unwrap().unwrap();
+    assert_eq!(
+        fence.consume_start(&current, LaunchScope::Dispatch),
+        Err(LaunchError::Conflict)
+    );
+    clear(pool).await;
+}
+
+mod operator_test;

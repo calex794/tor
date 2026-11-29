@@ -1,0 +1,181 @@
+//! Compile-only, task-scoped, loopback-only SMTP acceptance fixture.
+//! No environment/HTTP setting can select this endpoint; normal builds
+//! contain neither the fixture nor the trust root.
+use super::{ConfigurationError, PostboxTransport, TlsParameters, TlsVersion};
+use lettre::{
+    transport::smtp::client::{Certificate, CertificateStore},
+    Address,
+};
+use std::{future::Future, net::SocketAddr, sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncBufReadExt, AsyncWriteExt, BufStream},
+    net::TcpListener,
+    task::JoinHandle,
+};
+use tokio_rustls::{
+    rustls::{
+        self,
+        pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer},
+        ServerConfig,
+    },
+    TlsAcceptor,
+};
+
+const CA: &[u8] = include_bytes!("fixtures/ca.pem");
+const CERT: &[u8] = include_bytes!("fixtures/localhost.pem");
+const KEY: &[u8] = include_bytes!("fixtures/localhost-test-key.pem");
+
+tokio::task_local! {
+    static ENDPOINT: SocketAddr;
+}
+
+pub(super) fn endpoint() -> Option<SocketAddr> {
+    ENDPOINT.try_with(|address| *address).ok()
+}
+
+pub(super) fn transport(
+    sender: Address,
+    address: SocketAddr,
+) -> Result<PostboxTransport, ConfigurationError> {
+    if !address.ip().is_loopback() {
+        return Err(ConfigurationError::TlsUnavailable);
+    }
+    let root = Certificate::from_pem(CA).map_err(|_| ConfigurationError::TlsUnavailable)?;
+    let tls = TlsParameters::builder("localhost".to_owned())
+        .certificate_store(CertificateStore::None)
+        .add_root_certificate(root)
+        .set_min_tls_version(TlsVersion::Tlsv12)
+        .build_rustls()
+        .map_err(|_| ConfigurationError::TlsUnavailable)?;
+    Ok(PostboxTransport {
+        sender,
+        tls,
+        fixture: Some(address),
+    })
+}
+
+/// The fixture owns its randomly assigned loopback port and cannot be
+/// constructed from an arbitrary address. Exactly one probe and one DATA.
+pub struct Fixture {
+    address: SocketAddr,
+    server: JoinHandle<String>,
+}
+
+impl Fixture {
+    pub async fn start(recipient: String) -> Self {
+        assert!(super::mailbox(&recipient).is_some());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let key = PrivateKeyDer::from_pem_slice(KEY).unwrap();
+        let cert = CertificateDer::from_pem_slice(CERT).unwrap();
+        let config =
+            ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(vec![cert], key)
+                .unwrap();
+        let server = tokio::spawn(async move {
+            let acceptor = TlsAcceptor::from(Arc::new(config));
+            let (socket, _) = listener.accept().await.unwrap();
+            let socket = acceptor.accept(socket).await.unwrap();
+            let mut probe = BufStream::new(socket);
+            authenticate(&mut probe).await;
+            assert_eq!(line(&mut probe).await, "NOOP\r\n");
+            respond(&mut probe, b"250 2.0.0 OK\r\n").await;
+            drop(probe);
+
+            let (socket, _) = listener.accept().await.unwrap();
+            let socket = acceptor.accept(socket).await.unwrap();
+            let mut send = BufStream::new(socket);
+            authenticate(&mut send).await;
+            assert!(line(&mut send)
+                .await
+                .starts_with("MAIL FROM:<sender@example.invalid>"));
+            respond(&mut send, b"250 2.1.0 OK\r\n").await;
+            let expected = format!("RCPT TO:<{recipient}>");
+            assert!(line(&mut send).await.starts_with(&expected));
+            respond(&mut send, b"250 2.1.5 OK\r\n").await;
+            assert_eq!(line(&mut send).await, "DATA\r\n");
+            respond(&mut send, b"354 End data with dot\r\n").await;
+            let mut data = String::new();
+            loop {
+                let next = line(&mut send).await;
+                assert!(!next.is_empty());
+                if next == ".\r\n" {
+                    break;
+                }
+                data.push_str(&next);
+                assert!(data.len() < 16384);
+            }
+            assert!(data.contains("Subject: TOR: test of system mail"));
+            assert!(data.contains("Content-Transfer-Encoding: base64"));
+            let marker = data
+                .lines()
+                .find_map(|line| line.strip_prefix("Message-ID: "))
+                .unwrap()
+                .to_owned();
+            assert!(crate::domain::postbox::marker_token(&marker).is_some());
+            respond(
+                &mut send,
+                b"250 2.6.0 OK: queued as ci-loopback-receipt\r\n",
+            )
+            .await;
+            drop(send);
+            // Any unexpected third connection (including replay) fails.
+            assert!(
+                tokio::time::timeout(Duration::from_millis(250), listener.accept())
+                    .await
+                    .is_err()
+            );
+            marker
+        });
+        Self { address, server }
+    }
+
+    /// The scoped future and its inline children alone see the test endpoint.
+    pub async fn scope<T>(&self, future: impl Future<Output = T>) -> T {
+        ENDPOINT.scope(self.address, future).await
+    }
+
+    pub async fn finish(mut self) -> String {
+        tokio::time::timeout(Duration::from_secs(8), &mut self.server)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
+}
+
+async fn line<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut BufStream<S>,
+) -> String {
+    let mut line = String::new();
+    stream.read_line(&mut line).await.unwrap();
+    line
+}
+
+async fn respond<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut BufStream<S>,
+    bytes: &[u8],
+) {
+    stream.write_all(bytes).await.unwrap();
+    stream.flush().await.unwrap();
+}
+
+async fn authenticate<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut BufStream<S>,
+) {
+    respond(stream, b"220 localhost ESMTP\r\n").await;
+    assert!(line(stream).await.starts_with("EHLO "));
+    respond(stream, b"250-localhost\r\n250 AUTH PLAIN\r\n").await;
+    let auth = line(stream).await;
+    // AUTH PLAIN for the public ci-user / ci-only fixture only.
+    assert_eq!(auth.trim_end(), "AUTH PLAIN AGNpLXVzZXIAY2ktb25seQ==");
+    respond(stream, b"235 2.7.0 Authenticated\r\n").await;
+}

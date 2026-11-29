@@ -566,7 +566,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let contextual_builder =
         tor_web::recommendation_worker::start_contextual(pending_security_retention.clone());
     let seo_import = tor_web::seo_analytics_worker::start(pending_security_retention.clone());
-    let mut backgrounds = tor_web::flow_signal_worker::start(pending_security_retention.clone());
+    let mut backgrounds =
+        tor_web::flow_runtime::Backgrounds::start(pending_security_retention.clone())?;
     backgrounds.extend(pending_guest_prefix.map(guest_prefix_bootstrap::start));
     let (app, observations) =
         tor_web::flow_exposure::start_managed(app, pending_security_retention.clone()).await;

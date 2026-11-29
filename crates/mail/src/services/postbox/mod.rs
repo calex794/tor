@@ -1,6 +1,10 @@
 //! MAIL 2/6: authenticated, fixed-endpoint Postbox SMTP over TLS.
 //! This adapter never starts a worker, reads environment secrets or retries.
-use crate::domain::postbox::{marker_token, valid_id};
+use crate::domain::{
+    postbox::{marker_token, valid_id},
+    MailOutcome,
+};
+mod password_reset;
 use lettre::{
     message::{
         header::{ContentTransferEncoding, ContentType},
@@ -14,6 +18,7 @@ use lettre::{
     },
     Address, Message,
 };
+pub use password_reset::ResetOrigin;
 use std::time::Duration;
 use tokio::{net::ToSocketAddrs, time::timeout};
 use zeroize::Zeroizing;
@@ -45,6 +50,7 @@ pub enum PrepareFailure {
     InvalidRecipient,
     InvalidSubject,
     InvalidBody,
+    InvalidResetProof,
     InvalidMarker,
     EncodingFailed,
 }
@@ -58,6 +64,28 @@ pub enum Submission {
     PermanentRejected,
     InvalidPreparedSender,
     Uncertain,
+}
+
+impl Submission {
+    /// One actual SMTP transaction, no automatic replay. Invalid sender is
+    /// rejected before any MAIL FROM; uncertainty must preserve the proof.
+    pub fn terminal_outcome(&self) -> MailOutcome {
+        match self {
+            Self::Accepted { .. } => MailOutcome::Accepted,
+            Self::TemporaryRejected | Self::PermanentRejected => MailOutcome::Failed,
+            Self::InvalidPreparedSender => MailOutcome::Cancelled,
+            Self::Uncertain => MailOutcome::Uncertain,
+        }
+    }
+
+    pub fn accepted_id(&self) -> Option<&str> {
+        match self {
+            Self::Accepted {
+                provider_message_id,
+            } => provider_message_id.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 /// No Debug/Serialize. The library necessarily makes short-lived credential
@@ -125,17 +153,28 @@ pub struct PreparedPostboxMessage {
 pub struct PostboxTransport {
     sender: Address,
     tls: TlsParameters,
+    #[cfg(feature = "test-mail-loopback")]
+    fixture: Option<std::net::SocketAddr>,
 }
 
 impl PostboxTransport {
     /// No user-supplied host, port, roots, certificate bypass or plaintext.
     pub fn new(sender: &str) -> Result<Self, ConfigurationError> {
         let sender = mailbox(sender).ok_or(ConfigurationError::InvalidSender)?;
+        #[cfg(feature = "test-mail-loopback")]
+        if let Some(address) = test_loopback::endpoint() {
+            return test_loopback::transport(sender, address);
+        }
         let tls = TlsParameters::builder(POSTBOX_HOST.to_owned())
             .set_min_tls_version(TlsVersion::Tlsv12)
             .build_rustls()
             .map_err(|_| ConfigurationError::TlsUnavailable)?;
-        Ok(Self { sender, tls })
+        Ok(Self {
+            sender,
+            tls,
+            #[cfg(feature = "test-mail-loopback")]
+            fixture: None,
+        })
     }
 
     /// The caller resolves the recipient and source event, and supplies the
@@ -184,6 +223,20 @@ impl PostboxTransport {
         })
     }
 
+    /// Fixed non-transactional diagnostic, no user text, links or reset proof.
+    pub(crate) fn prepare_operator_test(
+        &self,
+        recipient: &str,
+        marker: &str,
+    ) -> Result<PreparedPostboxMessage, PrepareFailure> {
+        self.prepare(
+            recipient,
+            "TOR: test of system mail",
+            "This is a one-time operator test of the TOR system mail transport. No action is required.",
+            marker,
+        )
+    }
+
     /// Connect and authenticate without sending any message. The worker must
     /// check the final DB/source/budget fence again before consuming the
     /// authenticated session in submit().
@@ -191,6 +244,10 @@ impl PostboxTransport {
         &self,
         credentials: &PostboxCredentials,
     ) -> Result<AuthenticatedPostbox, ConnectFailure> {
+        #[cfg(feature = "test-mail-loopback")]
+        if let Some(address) = self.fixture {
+            return self.connect_at(address, credentials, CONNECT_LIMIT).await;
+        }
         self.connect_at((POSTBOX_HOST, POSTBOX_PORT), credentials, CONNECT_LIMIT)
             .await
     }
@@ -304,6 +361,10 @@ fn accepted_message_id(reply: &Response) -> Option<String> {
         .unwrap_or(token);
     valid_id(token).then(|| token.to_owned())
 }
+
+#[cfg(feature = "test-mail-loopback")]
+#[doc(hidden)]
+pub mod test_loopback;
 
 #[cfg(test)]
 mod tests;
