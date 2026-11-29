@@ -3,6 +3,23 @@
   const form = document.querySelector('form[action="/me/books"]');
   const output = document.getElementById('book-title-suggestions');
   if (!form || !output) return;
+  // Enhance the full HTML form, rather than hiding inputs without JS.
+  const optional = document.getElementById('book-optional-fields');
+  if (optional && form.contains(optional)) {
+    const details = document.createElement('details');
+    details.className = 'author-editor__optional';
+    const summary = document.createElement('summary');
+    summary.textContent = 'Дополнительные сведения (необязательно)';
+    details.open = Array.from(optional.querySelectorAll('input, select, textarea'))
+      .some(control => control.value.trim() !== '');
+    optional.before(details);
+    details.append(summary, optional);
+    // Closed details still participate in native validation. Reveal an
+    // invalid optional field before the browser tries to focus it.
+    form.addEventListener('invalid', event => {
+      if (optional.contains(event.target)) details.open = true;
+    }, true);
+  }
   const fields = ['title', 'original_title', 'alt_title_1', 'alt_title_2', 'alt_title_3'];
   let timer, controller, generation = 0;
   const update = () => {
