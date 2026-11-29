@@ -50,7 +50,10 @@ pub(super) async fn capture_reply(
 impl PgSupport {
     /// Resolve only a committed, still eligible original reply. This
     /// returns a revision, not the mailbox, message, or send authority.
-    pub async fn mail_reply_revision(&self, intent: MailIntent) -> Result<Option<i64>, SupportError> {
+    pub async fn mail_reply_revision(
+        &self,
+        intent: MailIntent,
+    ) -> Result<Option<i64>, SupportError> {
         if intent.purpose != MailPurpose::SupportReply {
             return Ok(None);
         }
