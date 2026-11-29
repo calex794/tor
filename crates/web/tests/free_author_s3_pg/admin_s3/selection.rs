@@ -279,7 +279,10 @@ pub(super) async fn check_stopped_selection(
         .await
         .unwrap();
     assert_eq!(restored_snapshot.review_revision(), 4);
-    assert_eq!(restored_snapshot.generation(), initial_snapshot.generation());
+    assert_eq!(
+        restored_snapshot.generation(),
+        initial_snapshot.generation()
+    );
     assert_eq!(rotated_snapshot.generation(), newest);
     assert!(matches!(
         profiles.prepare_free_snapshot(4, BUCKET, newest).await,

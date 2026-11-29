@@ -195,3 +195,19 @@ fn reset_evidence_binds_exact_intent_address_key_and_original_ip() {
         .keys_for_password_reset(intent, "reader@example.com", evidence)
         .is_err());
 }
+
+#[test]
+fn operator_delivery_code_is_not_the_public_marker() {
+    let signer = signer("4f");
+    let other = QuotaKeySigner::from_hex(&"5a".repeat(32)).unwrap();
+    let marker = "ab".repeat(32);
+    let code = signer.operator_delivery_code(&marker);
+    assert_eq!(code.len(), 64);
+    assert_ne!(code, marker);
+    assert!(signer.verify_operator_delivery_code(&marker, &code));
+    assert!(!signer.verify_operator_delivery_code(&marker, &marker));
+    assert!(!signer.verify_operator_delivery_code(&"ac".repeat(32), &code));
+    assert!(!other.verify_operator_delivery_code(&marker, &code));
+    assert!(!signer.verify_operator_delivery_code(&marker, "invalid"));
+    assert!(!signer.verify_operator_delivery_code(&marker, &code.to_uppercase()));
+}

@@ -42,6 +42,7 @@ pub(super) struct ConfirmForm {
     reviewed: String,
     current_password: String,
     mode: ActivationMode,
+    delivery_code: Option<String>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -115,7 +116,7 @@ fn review_body(
     let (mode, explanation, button) = match scope {
         LaunchScope::Dispatch => (
             "dispatch",
-            "После подтверждения обработчик сможет отправлять письма восстановления пароля.".to_owned(),
+            "Для рабочей отправки нужен код из последнего полученного тестового письма и новая сверка расходов после теста.".to_owned(),
             "Проверить SMTP и включить отправку",
         ),
         LaunchScope::OperatorTest(_) => (
@@ -126,6 +127,11 @@ fn review_body(
             ),
             "Проверить SMTP и отправить тестовое письмо",
         ),
+    };
+    let delivery = if scope == LaunchScope::Dispatch {
+        "<label>Код из полученного тестового письма <input name=\"delivery_code\" minlength=\"64\" maxlength=\"64\" required autocomplete=\"off\"></label>"
+    } else {
+        ""
     };
     let cost = snapshot.review_cost();
     let usage = cost.usage?;
@@ -151,6 +157,7 @@ fn review_body(
          <input type=\"hidden\" name=\"mode\" value=\"{mode}\">\
          <label>SHA-256 проверенного документа <input name=\"evidence_sha256\" minlength=\"64\" maxlength=\"64\" required></label>\
          <label><input type=\"checkbox\" name=\"reviewed\" value=\"yes\" required> Я проверил профиль, расходы и разрешаю отправку</label>\
+         {delivery}\
          <label>Текущий пароль <input type=\"password\" name=\"current_password\" maxlength=\"512\" autocomplete=\"current-password\" required></label>\
          <button type=\"submit\">{button}</button></form>\
          <p><a href=\"/odmen/system-mail\">Отмена</a></p></div></section>",
@@ -222,6 +229,7 @@ pub(super) async fn confirm(
     Form(form): Form<ConfirmForm>,
 ) -> Response {
     let password = Zeroizing::new(form.current_password);
+    let delivery_code = form.delivery_code.map(Zeroizing::new);
     let digest = match operator(&state, &headers).await {
         Ok(value) => value,
         Err(error) => return deny(error),
@@ -255,6 +263,22 @@ pub(super) async fn confirm(
     {
         return deny(launch_status(error));
     }
+    let delivery = match (scope, delivery_code.as_ref()) {
+        (LaunchScope::Dispatch, Some(code)) => {
+            let Some(proof) = control.delivery_proof(code.as_str()) else {
+                return deny(StatusCode::SERVICE_UNAVAILABLE);
+            };
+            if let Err(error) = launch
+                .admin_check_dispatch_delivery(&digest, &snapshot, proof)
+                .await
+            {
+                return deny(profile::status(error));
+            }
+            Some(proof)
+        }
+        (LaunchScope::OperatorTest(_), None) => None,
+        _ => return deny(StatusCode::CONFLICT),
+    };
     let actor = match state.accounts.session_actor(&digest).await {
         Ok(Some(value)) if value.administrator => value.actor.user_id.get(),
         Ok(_) => return deny(StatusCode::NOT_FOUND),
@@ -339,7 +363,10 @@ pub(super) async fn confirm(
         Err(StepUpIssueError::InvalidIntent) => return deny(StatusCode::BAD_REQUEST),
         Err(StepUpIssueError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    if let Err(error) = launch.admin_activate(&digest, &proof, &intent).await {
+    if let Err(error) = launch
+        .admin_activate_with_delivery(&digest, &proof, &intent, delivery)
+        .await
+    {
         return deny(profile::status(error));
     }
     // A DB commit alone cannot arm sending. Never automatically roll back

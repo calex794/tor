@@ -1,10 +1,10 @@
 //! Bounded one-shot diagnostic sender. Not wired to runtime or HTTP here.
 use crate::{
     domain::{
-        launch::OperatorTestGrant, postbox_profile::ProfileMasterKey,
+        launch::OperatorTestGrant, postbox::marker_token, postbox_profile::ProfileMasterKey,
         quota::identity::QuotaKeySigner, MailOutcome,
     },
-    repositories::launch::PgMailLaunch,
+    repositories::launch::{DispatchDelivery, PgMailLaunch},
     services::{
         launch::LaunchFence,
         postbox::{PostboxCredentials, PostboxTransport},
@@ -12,6 +12,7 @@ use crate::{
 };
 use std::{sync::Arc, time::Duration};
 use tokio::time::timeout;
+use zeroize::Zeroizing;
 
 const TEST_LIMIT: Duration = Duration::from_secs(90);
 
@@ -62,6 +63,10 @@ impl OperatorTestSender {
             signer,
             allowlisted_recipient,
         }
+    }
+
+    pub fn delivery_proof<'a>(&'a self, code: &'a str) -> DispatchDelivery<'a> {
+        DispatchDelivery::new(code, &self.allowlisted_recipient, &self.signer)
     }
 
     /// One call, no automatic retry. Share serialization with normal dispatch.
@@ -137,9 +142,15 @@ impl OperatorTestSender {
         else {
             return Unavailable;
         };
-        let Ok(message) = transport.prepare_operator_test(start.recipient(), start.marker()) else {
+        let Some(marker) = marker_token(start.marker()) else {
             return NotSent;
         };
+        let code = Zeroizing::new(self.signer.operator_delivery_code(marker));
+        let Ok(message) = transport.prepare_operator_test(start.recipient(), start.marker(), &code)
+        else {
+            return NotSent;
+        };
+        drop(code);
         let Ok(completion) = self.fence.consume_operator_test_start(start) else {
             return NotSent;
         };

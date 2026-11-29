@@ -703,6 +703,7 @@ def _system_mail_policy(entry: dict[str, str], body: str,
                     and "control.fence().begin_review(&snapshot,scope,digest)" in compact
                     and compact.index(".admin_review_candidate(") < compact.index("scope_for(") < compact.index(".begin_review(")
                     and ".admin_activate(" not in compact
+                    and ".admin_activate_with_delivery(" not in compact
                     and ".complete_activation(" not in compact
                     and ".run_operator_test(" not in compact
                 )
@@ -711,13 +712,15 @@ def _system_mail_policy(entry: dict[str, str], body: str,
                     ".admin_review_candidate(&digest).await",
                     "scope_for(&launch,&control,&digest,form.mode).await",
                     ".precheck_review(&challenge,&digest,&snapshot,scope,&evidence)",
+                    "control.delivery_proof(code.as_str())",
+                    ".admin_check_dispatch_delivery(&digest,&snapshot,proof).await",
                     "verify_password_for_step_up(&password,&hash)",
                     "profile::probe_candidate(&master,&candidate).await",
                     ".admin_review_candidate(&digest).await",
                     "matchscope_for(&launch,&control,&digest,form.mode).await",
                     ".confirm_review(",
                     ".issue_administrator_mail_activation_step_up(",
-                    ".admin_activate(&digest,&proof,&intent).await",
+                    ".admin_activate_with_delivery(&digest,&proof,&intent,delivery).await",
                     ".snapshot().await",
                     ".complete_activation(intent,&active)",
                     "matchscope{LaunchScope::Dispatch=>",
@@ -742,6 +745,62 @@ def _system_mail_policy(entry: dict[str, str], body: str,
                     "&candidate.intent_digest()", "&intent.proof_digest()",
                     "matchprofile::master_key()",
                 )) and _mail_probe_guard(helper)
+                activation_guard = re.sub(r"\s+", "", activation)
+                delivery_repo = re.sub(r"\s+", "", functions.get("__mail_delivery_repository", ""))
+                delivery_crypto = re.sub(r"\s+", "", functions.get("__mail_delivery_crypto", ""))
+                guarded = guarded and all(marker in compact for marker in (
+                    "letdelivery=match(scope,delivery_code.as_ref())",
+                    "(LaunchScope::Dispatch,Some(code))=>{",
+                    "(LaunchScope::OperatorTest(_),None)=>None",
+                    "_=>returndeny(StatusCode::CONFLICT)",
+                )) and all(marker in activation_guard for marker in (
+                    "self.admin_activate_with_delivery(digest,proof,intent,None).await",
+                    "match(intent.scope,delivery_code)",
+                    "(LaunchScope::Dispatch,Some(code))=>{if!super::delivery::verified(&muttx,actor,&current,code).await?{returnErr(ProfileError::Conflict);}}",
+                    "(LaunchScope::OperatorTest(_),None)=>{}",
+                    "_=>returnErr(ProfileError::Conflict)",
+                ))
+                activation_sequence = (
+                    "lock_guard(&muttx).await?;",
+                    "current!=intent.reviewed",
+                    "match(intent.scope,delivery_code)",
+                    "letconsumed=sqlx::query(",
+                    "UPDATEmail_cost_policySETenabled=true",
+                    "INSERTINTOmail_launch_activation_audit",
+                    "tx.commit().await?",
+                )
+                cursor = activation_guard.find("pubasyncfnadmin_activate_with_delivery(")
+                if cursor < 0:
+                    guarded = False
+                else:
+                    for marker in activation_sequence:
+                        index = activation_guard.find(marker, cursor)
+                        if index < 0:
+                            guarded = False
+                            break
+                        cursor = index + len(marker)
+                guarded = guarded and all(marker in runtime for marker in (
+                    "self.test.as_ref().map(|test|test.sender.delivery_proof(code))",
+                )) and all(marker in sender for marker in (
+                    "DispatchDelivery::new(code,&self.allowlisted_recipient,&self.signer)",
+                    "self.signer.operator_delivery_code(marker)",
+                )) and all(marker in delivery_repo for marker in (
+                    "exact_recipient(tx,actor,proof.recipient).await?",
+                    "ORDERBYnew_revisionDESCLIMIT1",
+                    "a.mode='operator_test'ANDa.actor_user_id=$2ANDa.test_user_id=$2",
+                    "a.profile_digest=$3ANDa.month_start=$4::date",
+                    "a.postmaster_epoch=$5ANDa.database_oid=$6",
+                    "c.evidence_sha256<>a.evidence_sha256",
+                    "c.new_reserved_attempts>a.reserved_attempts",
+                    "m.status='accepted'",
+                    "m.finished_at<=c.created_at",
+                    "r.launch_intent_digest=a.intent_digest",
+                    "r.recipient_key=$8ANDg.key_binding=$9",
+                    "proof.signer.verify_operator_delivery_code(&marker,proof.code)",
+                )) and all(marker in delivery_crypto for marker in (
+                    'mac.update(b"tor/mail/operator-delivery/v1\\0")',
+                    "mac.verify_slice(&bytes[..]).is_ok()",
+                ))
                 wrapper = re.sub(r"\s+", "", _functions(helper).get("master_key", ""))
                 guarded = guarded and wrapper == (
                     "pub(super)fnmaster_key()->Result<ProfileMasterKey,StatusCode>{"
@@ -2766,6 +2825,8 @@ def check(root: Path = ROOT) -> list[str]:
                 ("__mail_profile_http", "crates/web/src/auth/admin_mail_cost/profile.rs"),
                 ("__mail_profile_runtime", "crates/web/src/flow_runtime/mail.rs"),
                 ("__mail_activation_repository", "crates/mail/src/repositories/launch/activation.rs"),
+                ("__mail_delivery_repository", "crates/mail/src/repositories/launch/delivery.rs"),
+                ("__mail_delivery_crypto", "crates/mail/src/domain/quota/identity/mod.rs"),
                 ("__mail_test_repository", "crates/mail/src/repositories/launch/operator_test.rs"),
                 ("__mail_test_sender", "crates/mail/src/services/operator_test.rs"),
                 ("__mail_launch_repository", "crates/mail/src/repositories/launch.rs"),

@@ -184,6 +184,24 @@ async function openDialog(page, mobile = false) {
     await noJs.getByRole('link', { name: 'Зарегистрироваться', exact: true }).click();
     await noJs.waitForURL('**/register');
     await noJs.locator('form[action="/register"]').waitFor();
+
+    // Native navigation must remain usable without the dialog script.
+    // A real claimed handle resolves the same account and the server alone
+    // enforces the allowlisted return destination.
+    await noJs.goto(base + '/me/library');
+    await noJs.waitForURL(base + '/login?next=/me/library');
+    const nativeForm = noJs.locator('form[action="/login"]');
+    assert.equal(await nativeForm.locator('[name="next"]').inputValue(), '/me/library');
+    await nativeForm.getByLabel('Логин или электронная почта', { exact: true }).fill(handle.toUpperCase());
+    await nativeForm.getByLabel('Пароль', { exact: true }).fill(password);
+    await Promise.all([
+      noJs.waitForURL(base + '/me/library'),
+      nativeForm.getByRole('button', { name: 'Войти', exact: true }).click(),
+    ]);
+    await noJs.locator('.site-header__auth a[href="/me"]').waitFor();
+    const nativeProfile = await noJs.request.get(base + '/api/v1/me');
+    assert.equal(nativeProfile.status(), 200);
+    assert.equal((await nativeProfile.json()).handle, handle);
     await noJs.close();
     console.log('TOR_AUTH_DIALOG_BROWSER_OK');
   } finally {

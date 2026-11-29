@@ -144,3 +144,9 @@ wrong generations and emits S3_ADMIN_FREE_SNAPSHOT_PG_OK. The CI entrypoint
 requires this exact marker. No external Yandex request is sent. Keep the
 runtime activation/authorization, provider evidence and retirement stages
 separate. Unit results alone do not prove actual provider readiness.
+
+The shared shell-control-flow tests simulate the four named unit results and
+the PG marker only inside their isolated fake Cargo process. They separately
+omit each required result while returning success from Cargo and require the
+real shell entrypoint to stop without a foundation receipt or leftover logs.
+Pipe failures also remain fatal. Real PG/S3 acceptance is unchanged.
