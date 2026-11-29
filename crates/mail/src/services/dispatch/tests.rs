@@ -60,3 +60,43 @@ fn retry_classification_never_retries_a_charged_or_unknown_reservation() {
     assert_eq!(quota_action(DispatchNotAuthorized), QuotaAction::Stop);
     assert_eq!(quota_action(KeyMismatch), QuotaAction::Stop);
 }
+
+#[test]
+fn registration_sources_cannot_be_substituted_or_reused_after_revision_change() {
+    use crate::domain::quota::identity::QuotaKeySigner;
+    use tor_contracts::{auth::UserId, mail::MailIntent, paid_delivery::PositiveId};
+
+    let claim = MailClaim {
+        id: 1,
+        generation: 1,
+        intent: MailIntent {
+            purpose: MailPurpose::RegistrationConfirmation,
+            event_id: PositiveId::new(1).unwrap(),
+            recipient: UserId::new(1).unwrap(),
+        },
+    };
+    let keys = QuotaKeySigner::from_hex(&"4f".repeat(32))
+        .unwrap()
+        .keys("reader@example.invalid", None)
+        .unwrap();
+    let reset = SourceDecision::PasswordReset(ResolvedReset::new(
+        "reader@example.invalid".into(),
+        keys,
+    ));
+    assert!(ResolvedMail::from_decision(claim, reset).is_err());
+    let resolved = |revision| {
+        ResolvedMail::from_decision(
+            claim,
+            SourceDecision::RegistrationConfirmation(
+                ResolvedRegistration::new("reader@example.invalid".into(), keys, revision)
+                    .unwrap(),
+            ),
+        )
+        .ok()
+        .unwrap()
+    };
+    assert!(resolved(1).same_source(&resolved(1)));
+    assert!(!resolved(1).same_source(&resolved(2)));
+    assert!(ResolvedRegistration::new("reader@example.invalid".into(), keys, 0).is_none());
+    assert_eq!(NeverResolve.purposes(), &[MailPurpose::PasswordReset]);
+}
