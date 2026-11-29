@@ -3,7 +3,7 @@ use super::suppression::record_attempt;
 use crate::domain::{
     launch::{DispatchGrant, PreparedDispatch},
     postbox::{valid_id, PostboxEvent},
-    quota::{identity::QuotaKeySigner, QuotaKeys},
+    quota::{identity::QuotaKeySigner, QuotaKeys, SupportBinding},
     suppression::{AttemptRef, FeedbackDecision},
     MailClaim, MailOutcome,
 };
@@ -12,7 +12,9 @@ use sqlx::{PgPool, Postgres, Transaction};
 use std::time::Instant;
 use tor_contracts::mail::MailPurpose;
 
+mod correlated;
 mod registration;
+pub(super) mod support_reply;
 
 #[derive(Clone)]
 pub struct PgPostboxFeedback {
@@ -34,6 +36,7 @@ enum ProofPreparation<'a> {
         digest: &'a [u8; 32],
         mailbox_revision: i64,
     },
+    Support(SupportBinding),
 }
 
 async fn guard(tx: &mut Transaction<'_, Postgres>) -> Result<Option<Vec<u8>>, sqlx::Error> {
@@ -159,7 +162,12 @@ impl PgPostboxFeedback {
                 },
                 MailPurpose::RegistrationConfirmation,
             ) => grant.is_some() && *mailbox_revision > 0,
-            (ProofPreparation::None, MailPurpose::SupportReply | MailPurpose::ProjectNews) => true,
+            (ProofPreparation::Support(binding), MailPurpose::SupportReply) => {
+                grant.is_some() && binding.intent == claim.intent
+            }
+            // Preserve offline fixture admission, never an untyped live grant.
+            (ProofPreparation::None, MailPurpose::SupportReply) => grant.is_none(),
+            (ProofPreparation::None, MailPurpose::ProjectNews) => true,
             _ => false,
         };
         if !correct_purpose {
@@ -170,7 +178,7 @@ impl PgPostboxFeedback {
         }
         let marker = new_marker()?;
         let mut tx = self.pool.begin().await?;
-        // For proof-bearing messages, lock the account before the shared
+        // For account-bound messages, lock the account before the shared
         // quota guard/outbox/source/proof. No locks survive into SMTP.
         if !matches!(&proof, ProofPreparation::None) {
             let active: Option<i64> = sqlx::query_scalar(
@@ -191,6 +199,12 @@ impl PgPostboxFeedback {
         if !super::cost::submission_enabled(&mut tx, claim).await? {
             tx.rollback().await?;
             return Ok(None);
+        }
+        if let ProofPreparation::Support(binding) = &proof {
+            if !support_reply::eligible(&mut tx, binding).await? {
+                tx.rollback().await?;
+                return Ok(None);
+            }
         }
         let launch_digest = if let Some((grant, keys)) = grant {
             if binding.as_slice() != keys.key_binding()

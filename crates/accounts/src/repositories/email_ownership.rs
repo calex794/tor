@@ -30,6 +30,12 @@ impl MailboxCandidate {
         self.revision
     }
 
+    /// Server-only evidence for the exact stored account identity. The
+    /// normalized account domain may differ from its ASCII SMTP spelling.
+    pub fn address_digest(&self) -> &[u8; 32] {
+        &self.address_sha256
+    }
+
     /// Compare only private, account-owned facts, not a posted address.
     pub fn same_mailbox(&self, other: &Self) -> bool {
         self.user_id == other.user_id

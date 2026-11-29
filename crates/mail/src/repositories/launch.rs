@@ -131,6 +131,13 @@ impl PgMailLaunch {
                         AND s.recipient_key=r.recipient_key AND s.key_binding=g.key_binding
                         AND s.registration_ip_key IS NOT DISTINCT FROM r.registration_ip_key
                   ))
+                  AND (m.purpose<>'support_reply' OR EXISTS (
+                      SELECT 1 FROM support_reply_mail_ready s
+                      JOIN account_email_ownership p ON p.user_id=s.recipient_user_id
+                      WHERE s.event_id=m.event_id AND s.recipient_user_id=u.id
+                        AND s.mailbox_revision=$11 AND p.address_sha256=$12
+                        AND r.recipient_key=$13 AND r.registration_ip_key IS NULL
+                  ))
             )"#,
         )
         .bind(claim.id)
@@ -143,6 +150,9 @@ impl PgMailLaunch {
         .bind(prepared.reset_hash.as_ref().map(|hash| hash.as_slice()))
         .bind(prepared.registration.as_ref().map(|p| p.digest.as_slice()))
         .bind(prepared.registration.as_ref().map(|p| p.mailbox_revision))
+        .bind(prepared.support.as_ref().map(|s| s.mailbox_revision))
+        .bind(prepared.support.as_ref().map(|s| s.address_sha256.as_slice()))
+        .bind(prepared.support.as_ref().map(|s| s.recipient_key.as_slice()))
         .fetch_one(&mut *tx)
         .await?;
         if !exact {

@@ -1,4 +1,5 @@
 use super::*;
+use dispatch_activation::activate_dispatch;
 use sha2::{Digest, Sha256};
 use tor_contracts::auth::POSTBOX_PROFILE_STEP_UP_SCOPE;
 use tor_mail::{
@@ -234,7 +235,7 @@ async fn exercise_launch_fence(
     .await
     .unwrap();
     let revision = cost.admin_view(digest).await.unwrap().revision;
-    let reconciliation = MonthReconciliation {
+    let mut reconciliation = MonthReconciliation {
         usage: MonthUsage {
             month_start: month.clone(),
             free_allowance: 0,
@@ -417,7 +418,26 @@ async fn exercise_launch_fence(
         Err(LaunchError::Stopped)
     ));
     cost.admin_stop(digest).await.unwrap();
-    exercise_dispatch_grant(pool, digest, profile_digest, actor, reconciliation, &month).await;
+    exercise_dispatch_grant(
+        pool,
+        digest,
+        profile_digest,
+        actor,
+        &mut reconciliation,
+        &month,
+    )
+    .await;
+    cost.admin_stop(digest).await.unwrap();
+    let (support_fence, _, _) = activate_dispatch(
+        pool,
+        digest,
+        profile_digest,
+        &mut reconciliation,
+        &month,
+        [20; 32],
+    )
+    .await;
+    super::support_dispatch::exercise_support_dispatch(pool, &support_fence, actor).await;
     cost.admin_stop(digest).await.unwrap();
     sqlx::query("DELETE FROM mail_cost_months")
         .execute(pool)
@@ -433,70 +453,20 @@ async fn exercise_dispatch_grant(
     session: &[u8; 32],
     profile_digest: &[u8; 32],
     actor: i64,
-    mut reconciliation: tor_mail::repositories::cost::admin::MonthReconciliation,
+    reconciliation: &mut tor_mail::repositories::cost::admin::MonthReconciliation,
     month: &str,
 ) {
     use tor_mail::{
-        repositories::{
-            cost::PgMailCost, launch::PgMailLaunch, postbox_feedback::PgPostboxFeedback,
-        },
+        repositories::{launch::PgMailLaunch, postbox_feedback::PgPostboxFeedback},
         services::launch::{LaunchError, LaunchFence, LaunchScope},
     };
 
-    let cost = PgMailCost::new(pool.clone());
+    let (fence, active, activation) =
+        activate_dispatch(pool, session, profile_digest, reconciliation, month, [19; 32]).await;
     let launch = PgMailLaunch::new(pool.clone());
     let quota = PgMailQuota::new(pool.clone());
     let feedback = PgPostboxFeedback::new(pool.clone());
     let queue = PgMailQueue::new(pool.clone());
-    let fence = LaunchFence::new();
-    let revision = cost.admin_view(session).await.unwrap().revision;
-    reconciliation.usage.reserved_attempts = sqlx::query_scalar(
-        "SELECT reserved_attempts FROM mail_cost_months WHERE month_start=$1::date",
-    )
-    .bind(month)
-    .fetch_one(pool)
-    .await
-    .unwrap();
-    reconciliation.evidence_sha256 = [19; 32];
-    cost.admin_reconcile_month(session, revision, &reconciliation)
-        .await
-        .unwrap();
-    let stopped = launch.snapshot().await.unwrap().unwrap();
-    let challenge = fence
-        .begin_review(&stopped, LaunchScope::Dispatch, *session)
-        .unwrap();
-    let intent = fence
-        .confirm_review(
-            &challenge,
-            session,
-            &stopped,
-            &reconciliation.evidence_sha256,
-            profile_digest,
-        )
-        .unwrap();
-    let proof = "z".repeat(43);
-    let proof_hash: [u8; 32] = Sha256::digest(proof.as_bytes()).into();
-    let activation = intent.proof_digest();
-    sqlx::query(
-        "UPDATE sessions SET step_up_proof_hash=$1,step_up_scope=$2,
-         step_up_resource_id=1,step_up_revision=$3,step_up_payload_digest=$4,
-         step_up_issued_at=clock_timestamp(),step_up_expires_at=clock_timestamp()+interval '2 minutes',
-         step_up_used_at=NULL WHERE token_hash=$5",
-    )
-    .bind(proof_hash.as_slice())
-    .bind(tor_contracts::auth::MAIL_ACTIVATION_STEP_UP_SCOPE)
-    .bind(intent.policy_revision())
-    .bind(activation.as_slice())
-    .bind(session.as_slice())
-    .execute(pool)
-    .await
-    .unwrap();
-    launch
-        .admin_activate(session, &proof, &intent)
-        .await
-        .unwrap();
-    let active = launch.snapshot().await.unwrap().unwrap();
-    fence.complete_activation(intent, &active).unwrap();
 
     clear(pool).await;
     let user = UserId::new(actor).unwrap();
@@ -620,4 +590,6 @@ async fn exercise_dispatch_grant(
     clear(pool).await;
 }
 
+
+mod dispatch_activation;
 mod operator_test;
