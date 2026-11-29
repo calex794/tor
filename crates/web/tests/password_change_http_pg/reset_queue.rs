@@ -259,3 +259,121 @@ async fn a_07_reset_queue_http_generic_ack_and_restart_handoff() {
         .is_some());
     pg(&url, &format!("DELETE FROM users WHERE id={user}"));
 }
+
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL 18 tor_ci; no mail sender"]
+async fn a_07_registration_handoff_restarts_without_duplicate_or_charge() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:"));
+    assert_eq!(
+        url.rsplit_once('@').map(|(_, target)| target),
+        Some("127.0.0.1:5432/tor_ci")
+    );
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let key = "4f".repeat(32);
+    let _env = Environment::set(&[
+        ("TOR_AUTH_ENABLED", "1"),
+        ("TOR_PASSWORD_RESET_ENABLED", "1"),
+        ("TOR_PASSWORD_RESET_QUEUE_ENABLED", "1"),
+        ("TOR_MAIL_QUOTA_KEY", key.as_str()),
+        ("TOR_MAIL_CAPTURE_REGISTRATION", "1"),
+        ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", "1"),
+    ]);
+    let signer = QuotaKeySigner::from_hex(&key).unwrap();
+    let queue = PgMailQueue::new(accounts.pool().clone());
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let mut ids = Vec::new();
+    for index in 0..3 {
+        let address = format!("signup-handoff-{nonce}-{index}@example.invalid");
+        let id = accounts
+            .insert_user(&address, "Signup fixture", "$argon2id$fixture")
+            .await
+            .unwrap();
+        let evidence = signer.keys(&address, None).unwrap().signup_source();
+        let recipient = hex::encode(evidence.recipient_key);
+        let binding = hex::encode(evidence.key_binding);
+        pg(
+            &url,
+            &format!(
+                "INSERT INTO account_registration_mail_sources
+                   (user_id,recipient_key,key_binding)
+                 VALUES({id},decode('{recipient}','hex'),decode('{binding}','hex'))"
+            ),
+        );
+        ids.push(id);
+    }
+    let intent = MailIntent {
+        purpose: MailPurpose::RegistrationConfirmation,
+        event_id: PositiveId::new(ids[0]).unwrap(),
+        recipient: UserId::new(ids[0]).unwrap(),
+    };
+    // Crash window: the queue committed, but the source acknowledgement did not.
+    assert!(queue.enqueue(intent).await.unwrap());
+    pg(
+        &url,
+        &format!(
+            "UPDATE users SET email_normalized='changed-{nonce}@example.invalid' WHERE id={}",
+            ids[2]
+        ),
+    );
+    // The existing handoff task handles both purposes; no SMTP worker exists.
+    for _ in 0..2 {
+        let task =
+            tor_web::flow_runtime::start_password_reset_handoff(Some(accounts.clone())).unwrap();
+        tokio::time::timeout(Duration::from_secs(12), async {
+            loop {
+                let forwarded = pg(
+                    &url,
+                    &format!(
+                        "SELECT count(*) FROM account_registration_mail_sources
+                         WHERE user_id IN ({},{}) AND forwarded_at IS NOT NULL",
+                        ids[0], ids[1]
+                    ),
+                );
+                if forwarded == "2" {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        })
+        .await
+        .expect("registration handoff must acknowledge the committed references");
+        task.abort();
+        let _ = task.await;
+    }
+    let users = format!("{},{},{}", ids[0], ids[1], ids[2]);
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM mail_outbox WHERE purpose='registration_confirmation'
+                 AND recipient_user_id IN ({users}) AND status='pending'"
+            ),
+        ),
+        "2"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM mail_send_reservations r
+                 JOIN mail_outbox m ON m.id=r.outbox_id
+                 WHERE m.purpose='registration_confirmation'
+                   AND m.recipient_user_id IN ({users})"
+            ),
+        ),
+        "0"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM account_email_ownership WHERE user_id IN ({users})"),
+        ),
+        "0"
+    );
+    pg(&url, &format!("DELETE FROM users WHERE id IN ({users})"));
+}

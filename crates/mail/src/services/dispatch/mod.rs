@@ -89,13 +89,19 @@ pub trait DispatchSource: Send + Sync {
     }
 }
 
+enum SourceRefusal {
+    Cancel,
+    Defer(DeferReason),
+    Unavailable,
+}
+
 enum ResolvedMail {
     Reset(ResolvedReset),
     Registration(ResolvedRegistration),
 }
 
 impl ResolvedMail {
-    fn from_decision(claim: MailClaim, decision: SourceDecision) -> Result<Self, SourceDecision> {
+    fn from_decision(claim: MailClaim, decision: SourceDecision) -> Result<Self, SourceRefusal> {
         match (claim.intent.purpose, decision) {
             (MailPurpose::PasswordReset, SourceDecision::PasswordReset(value)) => {
                 Ok(Self::Reset(value))
@@ -104,7 +110,9 @@ impl ResolvedMail {
                 MailPurpose::RegistrationConfirmation,
                 SourceDecision::RegistrationConfirmation(value),
             ) => Ok(Self::Registration(value)),
-            (_, decision) => Err(decision),
+            (_, SourceDecision::Cancel) => Err(SourceRefusal::Cancel),
+            (_, SourceDecision::Defer(reason)) => Err(SourceRefusal::Defer(reason)),
+            _ => Err(SourceRefusal::Unavailable),
         }
     }
 
@@ -386,14 +394,12 @@ impl DispatchWorker {
     async fn source_denied(
         &self,
         claim: MailClaim,
-        decision: SourceDecision,
+        decision: SourceRefusal,
     ) -> Result<WorkerStep, ()> {
         match decision {
-            SourceDecision::Cancel => self.finish(claim, MailOutcome::Cancelled).await,
-            SourceDecision::Defer(reason) => self.defer(claim, reason).await,
-            SourceDecision::Unavailable
-            | SourceDecision::PasswordReset(_)
-            | SourceDecision::RegistrationConfirmation(_) => Err(()),
+            SourceRefusal::Cancel => self.finish(claim, MailOutcome::Cancelled).await,
+            SourceRefusal::Defer(reason) => self.defer(claim, reason).await,
+            SourceRefusal::Unavailable => Err(()),
         }
     }
 
