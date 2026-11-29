@@ -374,7 +374,7 @@ async fn s349_author_form_bodyless_pg_direct_browser_and_tamper_denial() {
         "a held SINGLE must not retain its no-JS source"
     );
     pg(&url,&format!("INSERT INTO account_roles(user_id,role,is_active) VALUES({owner},'administrator',true)"));
-    admin_s3::check_connection_form(&http, &url, &session, &no_js_session).await;
+    admin_s3::check_connection_form(&http, &url, &session, &no_js_session, owner).await;
     let admin = browser(json!({"mode":"read","admin":true,"origin":ORIGIN,
         "storage_origin":ENDPOINT,"chapter":chapter,"session":session,"marker":MARKER}));
     assert_eq!(admin["read"], true);
