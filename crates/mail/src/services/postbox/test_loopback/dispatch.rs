@@ -18,6 +18,20 @@ pub struct SupportFixture {
 
 impl SupportFixture {
     pub async fn start(recipient: String, reply: SupportReply) -> Self {
+        Self::start_with_credentials(recipient, reply, b"\0ci-profile-access\0ci-profile-secret")
+            .await
+    }
+
+    /// The existing managed HTTP activation fixture uses public ci-user/ci-only.
+    pub async fn start_managed(recipient: String, reply: SupportReply) -> Self {
+        Self::start_with_credentials(recipient, reply, b"\0ci-user\0ci-only").await
+    }
+
+    async fn start_with_credentials(
+        recipient: String,
+        reply: SupportReply,
+        credentials: &'static [u8],
+    ) -> Self {
         assert!(super::super::mailbox(&recipient).is_some());
         assert!(recipient.ends_with("@example.invalid"));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -28,11 +42,7 @@ impl SupportFixture {
             let (socket, _) = listener.accept().await.unwrap();
             let socket = acceptor.accept(socket).await.unwrap();
             let mut stream = BufStream::new(socket);
-            // The disposable PostgreSQL profile fixture uses these credentials.
-            let expected = format!(
-                "AUTH PLAIN {}",
-                STANDARD.encode(b"\0ci-profile-access\0ci-profile-secret")
-            );
+            let expected = format!("AUTH PLAIN {}", STANDARD.encode(credentials));
             authenticate_expected(&mut stream, &expected).await;
             if matches!(reply, SupportReply::NoData) {
                 expect_close(&mut stream).await;

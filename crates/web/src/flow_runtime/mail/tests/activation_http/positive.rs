@@ -195,7 +195,7 @@ pub(super) async fn exercise(s: Scenario<'_>) {
 async fn exercise_dispatch(
     s: &Scenario<'_>,
     app: &Router,
-    fence: &LaunchFence,
+    fence: &Arc<LaunchFence>,
     code: &str,
     marker: &str,
     usage: &MonthUsage,
@@ -215,7 +215,7 @@ async fn exercise_dispatch(
         StatusCode::CONFLICT
     );
 
-    let reconcile = |revision: i64, evidence: &[u8; 32]| {
+    let reconcile = |revision: i64, evidence: &[u8; 32], reserved_attempts: i64| {
         post(
             app,
             "/odmen/system-mail/reconcile",
@@ -228,7 +228,7 @@ async fn exercise_dispatch(
                 usage.free_allowance,
                 usage.baseline_kopecks,
                 usage.rate_per_thousand,
-                usage.reserved_attempts,
+                reserved_attempts,
                 hex::encode(evidence)
             ),
         )
@@ -250,7 +250,9 @@ async fn exercise_dispatch(
     let valid = format!("&delivery_code={code}");
     // A repeated billing document is not fresh post-test evidence.
     assert_eq!(
-        reconcile(stopped.policy_revision(), s.evidence).await.0,
+        reconcile(stopped.policy_revision(), s.evidence, usage.reserved_attempts)
+            .await
+            .0,
         StatusCode::SEE_OTHER
     );
     let same = s.launch.snapshot().await.unwrap().unwrap();
@@ -263,7 +265,9 @@ async fn exercise_dispatch(
     );
     let evidence = [29; 32];
     assert_eq!(
-        reconcile(same.policy_revision(), &evidence).await.0,
+        reconcile(same.policy_revision(), &evidence, usage.reserved_attempts)
+            .await
+            .0,
         StatusCode::SEE_OTHER
     );
     let ready = s.launch.snapshot().await.unwrap().unwrap();
@@ -309,6 +313,13 @@ async fn exercise_dispatch(
         ),
         "1"
     );
+    crate::auth::reset_queue::exercise_support_worker(
+        s.url,
+        s.actor,
+        fence.clone(),
+        Arc::new(profile_master_key().unwrap()),
+    )
+    .await;
     assert_eq!(
         post(
             app,
@@ -324,9 +335,13 @@ async fn exercise_dispatch(
     let stopped_again = s.launch.snapshot().await.unwrap().unwrap();
     let next_evidence = [31; 32];
     assert_eq!(
-        reconcile(stopped_again.policy_revision(), &next_evidence)
-            .await
-            .0,
+        reconcile(
+            stopped_again.policy_revision(),
+            &next_evidence,
+            stopped_again.review_cost().usage.unwrap().reserved_attempts,
+        )
+        .await
+        .0,
         StatusCode::SEE_OTHER
     );
     let reviewed = s.launch.snapshot().await.unwrap().unwrap();

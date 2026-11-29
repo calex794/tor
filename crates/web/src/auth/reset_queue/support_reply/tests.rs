@@ -24,7 +24,7 @@ fn support_delivery_requires_both_exact_enable_flags() {
     }
 }
 
-fn pg(url: &str, statement: &str) -> String {
+pub(in crate::auth::reset_queue) fn pg(url: &str, statement: &str) -> String {
     assert!(url.starts_with("postgresql://tor_app:"));
     assert_eq!(
         url.rsplit_once('@').map(|(_, target)| target),
@@ -54,7 +54,7 @@ fn pg(url: &str, statement: &str) -> String {
     String::from_utf8(result.stdout).unwrap().trim().to_owned()
 }
 
-struct FixtureDns;
+pub(in crate::auth::reset_queue) struct FixtureDns;
 
 impl MailDnsResolver for FixtureDns {
     fn mx<'a>(&'a self, domain: &'a str) -> Lookup<'a, Vec<MxRecord>> {

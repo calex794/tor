@@ -161,3 +161,8 @@ mod tests {
         }
     }
 }
+
+#[cfg(all(test, feature = "test-mail-loopback"))]
+mod support_acceptance;
+#[cfg(all(test, feature = "test-mail-loopback"))]
+pub(crate) use support_acceptance::exercise_support_worker;

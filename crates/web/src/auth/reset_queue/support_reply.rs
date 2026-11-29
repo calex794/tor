@@ -100,3 +100,5 @@ pub(super) async fn resolve(
 
 #[cfg(test)]
 mod tests;
+#[cfg(all(test, feature = "test-mail-loopback"))]
+pub(super) use tests::{pg, FixtureDns};

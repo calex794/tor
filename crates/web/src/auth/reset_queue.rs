@@ -9,6 +9,8 @@ mod dispatch;
 mod registration;
 mod support_reply;
 pub use dispatch::build_password_reset_dispatch;
+#[cfg(all(test, feature = "test-mail-loopback"))]
+pub(crate) use dispatch::exercise_support_worker;
 
 const DATABASE_BUDGET: Duration = Duration::from_secs(3);
 

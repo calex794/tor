@@ -19,7 +19,10 @@ async fn setup(pool: &PgPool, actor: i64) -> (Arc<FixtureSource>, i64, u128) {
     let keys = signer
         .keys_for_support_reply(intent, &address, 1, digest)
         .unwrap();
-    assert!(PgMailQueue::new(pool.clone()).enqueue(intent).await.unwrap());
+    assert!(PgMailQueue::new(pool.clone())
+        .enqueue(intent)
+        .await
+        .unwrap());
     (
         Arc::new(FixtureSource {
             intent,
@@ -114,7 +117,10 @@ pub(super) async fn mailbox_changed_after_auth(pool: &PgPool, fence: Arc<LaunchF
     .unwrap();
     assert_eq!(row, ("cancelled".to_owned(), 1, 0, 0));
     assert_eq!(attempts(pool).await, before);
-    assert!(!PgMailQueue::new(pool.clone()).enqueue(intent).await.unwrap());
+    assert!(!PgMailQueue::new(pool.clone())
+        .enqueue(intent)
+        .await
+        .unwrap());
     sqlx::query("DELETE FROM users WHERE id=$1")
         .bind(user)
         .execute(pool)
@@ -128,7 +134,8 @@ pub(in crate::quota_pg) async fn crash_after_data(pool: &PgPool, fence: LaunchFe
     // Keep the diagnostic reservation and honor the real global pace.
     tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
     let before = attempts(pool).await;
-    let smtp = SupportFixture::start(source.address.clone(), SupportReply::HoldAcknowledgement).await;
+    let smtp =
+        SupportFixture::start(source.address.clone(), SupportReply::HoldAcknowledgement).await;
     let dispatch = worker(pool, Arc::new(fence), source.clone());
     let wire_marker = smtp
         .scope(async {
