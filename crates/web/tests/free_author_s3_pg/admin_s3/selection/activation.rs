@@ -215,7 +215,11 @@ pub(super) async fn check_durable_free_activation(
     assert_eq!(url, OWNER_URL);
     assert_eq!(db, APP_URL);
     let reconciler = StoppedFreeS3Reconciler::new(BUCKET).unwrap();
-    assert!(reconciler.reconcile(profiles, None).await.unwrap().is_none());
+    assert!(reconciler
+        .reconcile(profiles, None)
+        .await
+        .unwrap()
+        .is_none());
     assert!(profiles.recorded_free_activation().await.unwrap().is_none());
     assert!(matches!(
         profiles
