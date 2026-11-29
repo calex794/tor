@@ -438,7 +438,9 @@ async fn exercise_dispatch_grant(
 ) {
     use tor_mail::{
         repositories::{
-            cost::PgMailCost, launch::PgMailLaunch, postbox_feedback::PgPostboxFeedback,
+            cost::PgMailCost,
+            launch::{DispatchDelivery, PgMailLaunch},
+            postbox_feedback::PgPostboxFeedback,
         },
         services::launch::{LaunchError, LaunchFence, LaunchScope},
     };
@@ -491,21 +493,125 @@ async fn exercise_dispatch_grant(
     .execute(pool)
     .await
     .unwrap();
-    launch
-        .admin_activate(session, &proof, &intent)
-        .await
-        .unwrap();
-    let active = launch.snapshot().await.unwrap().unwrap();
-    fence.complete_activation(intent, &active).unwrap();
-
-    clear(pool).await;
-    let user = UserId::new(actor).unwrap();
+    let marker: String = sqlx::query_scalar(
+        "SELECT f.marker FROM mail_feedback_attempts f JOIN mail_outbox m ON m.id=f.outbox_id \
+         WHERE m.purpose='operator_test' AND m.recipient_user_id=$1 AND m.status='accepted'",
+    )
+    .bind(actor)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        launch.admin_activate(session, &proof, &intent).await,
+        Err(ProfileError::Conflict)
+    );
     let address: String = sqlx::query_scalar("SELECT email_normalized FROM users WHERE id=$1")
         .bind(actor)
         .fetch_one(pool)
         .await
         .unwrap();
     let signer = QuotaKeySigner::from_hex(&"4f".repeat(32)).unwrap();
+    let code = signer.operator_delivery_code(&marker);
+    let delivery = DispatchDelivery::new(&code, &address, &signer);
+    let wrong = "00".repeat(32);
+    for invalid in [&wrong, &marker] {
+        assert_eq!(
+            launch
+                .admin_activate_with_delivery(
+                    session,
+                    &proof,
+                    &intent,
+                    Some(DispatchDelivery::new(invalid, &address, &signer)),
+                )
+                .await,
+            Err(ProfileError::Conflict)
+        );
+    }
+    assert_eq!(
+        launch
+            .admin_check_dispatch_delivery(
+                session,
+                &stopped,
+                DispatchDelivery::new(&code, "foreign@example.invalid", &signer),
+            )
+            .await,
+        Err(ProfileError::Forbidden)
+    );
+    let other_signer = QuotaKeySigner::from_hex(&"5a".repeat(32)).unwrap();
+    assert_eq!(
+        launch
+            .admin_check_dispatch_delivery(
+                session,
+                &stopped,
+                DispatchDelivery::new(&code, &address, &other_signer),
+            )
+            .await,
+        Err(ProfileError::Conflict)
+    );
+    for status in ["failed", "uncertain", "cancelled"] {
+        sqlx::query(
+            "UPDATE mail_outbox SET status=$1 WHERE purpose='operator_test' AND recipient_user_id=$2 AND event_id=(SELECT max(new_revision) FROM mail_launch_activation_audit)",
+        )
+        .bind(status)
+        .bind(actor)
+        .execute(pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            launch
+                .admin_check_dispatch_delivery(session, &stopped, delivery)
+                .await,
+            Err(ProfileError::Conflict)
+        );
+    }
+    sqlx::query(
+        "UPDATE mail_outbox SET status='accepted' WHERE purpose='operator_test' AND recipient_user_id=$1 AND event_id=(SELECT max(new_revision) FROM mail_launch_activation_audit)",
+    )
+    .bind(actor)
+    .execute(pool)
+    .await
+    .unwrap();
+    // Disposable fixture only: a new profile revision must invalidate the
+    // old test even against a fresh stopped observation, not just a stale one.
+    sqlx::query("UPDATE mail_postbox_profile SET revision=revision+1 WHERE singleton")
+        .execute(pool)
+        .await
+        .unwrap();
+    let changed = launch.snapshot().await.unwrap().unwrap();
+    assert_ne!(changed.profile_digest(), stopped.profile_digest());
+    assert_eq!(
+        launch
+            .admin_check_dispatch_delivery(session, &changed, delivery)
+            .await,
+        Err(ProfileError::Conflict)
+    );
+    sqlx::query("UPDATE mail_postbox_profile SET revision=revision-1 WHERE singleton")
+        .execute(pool)
+        .await
+        .unwrap();
+    launch
+        .admin_check_dispatch_delivery(session, &stopped, delivery)
+        .await
+        .unwrap();
+    let (a, b) = tokio::join!(
+        launch.admin_activate_with_delivery(session, &proof, &intent, Some(delivery)),
+        launch.admin_activate_with_delivery(session, &proof, &intent, Some(delivery))
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(()), Err(ProfileError::Conflict)) | (Err(ProfileError::Conflict), Ok(()))
+    ));
+    assert_eq!(
+        launch
+            .admin_activate_with_delivery(session, &proof, &intent, Some(delivery))
+            .await,
+        Err(ProfileError::Conflict)
+    );
+    let active = launch.snapshot().await.unwrap().unwrap();
+    fence.complete_activation(intent, &active).unwrap();
+
+    clear(pool).await;
+    let user = UserId::new(actor).unwrap();
     let (event, source) = super::reset_proof::reset_source(pool, user, &address, &signer).await;
     let reset = claim(&queue, user, event, MailPurpose::PasswordReset).await;
     assert_eq!(reset.intent.event_id.get(), event);

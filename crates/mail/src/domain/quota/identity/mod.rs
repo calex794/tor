@@ -116,6 +116,29 @@ impl QuotaKeySigner {
         Ok(keys)
     }
 
+    /// Separate secret proof for a diagnostic email. The public Message-ID
+    /// and webhook marker are not sufficient to derive it without this key.
+    pub fn operator_delivery_code(&self, marker: &str) -> String {
+        hex::encode(self.digest(b"tor/mail/operator-delivery/v1\0", marker.as_bytes()))
+    }
+
+    pub(crate) fn verify_operator_delivery_code(&self, marker: &str, code: &str) -> bool {
+        let mut bytes = Zeroizing::new([0_u8; 32]);
+        if code.len() != 64
+            || !code
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+            || hex::decode_to_slice(code, &mut bytes[..]).is_err()
+        {
+            return false;
+        }
+        let mut mac =
+            Hmac::<Sha256>::new_from_slice(&self.key[..]).expect("HMAC accepts a 256-bit key");
+        mac.update(b"tor/mail/operator-delivery/v1\0");
+        mac.update(marker.as_bytes());
+        mac.verify_slice(&bytes[..]).is_ok()
+    }
+
     fn ip_key(&self, ip: IpAddr) -> [u8; 32] {
         match ip {
             IpAddr::V4(ip) => self.digest(b"tor/mail/quota/v1/ip/v4\0", &ip.octets()),
