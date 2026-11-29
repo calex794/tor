@@ -13,10 +13,16 @@ impl PgImportJobs {
     }
 
     pub async fn probe(&self) -> Result<(), ImportJobsError> {
-        sqlx::query("SELECT id FROM chapter_import_jobs LIMIT 0")
-            .execute(&self.pool)
-            .await
-            .map_err(|_| ImportJobsError::Unavailable)?;
+        sqlx::query(
+            "SELECT id,book_id,actor_user_id,command_key,source_key,source_filename,
+                    source_sha256,source_bytes,approved_fingerprint,expected_chapter_count,
+                    status,lease_epoch,locked_until,attempts,run_after,saved_count,
+                    last_error_code,created_at,updated_at,finished_at,parent_trace_id
+             FROM chapter_import_jobs LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)?;
         Ok(())
     }
 

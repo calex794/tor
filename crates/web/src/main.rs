@@ -144,10 +144,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     } else {
         None
     };
-    let chapter_import_worker_enabled =
+    let (chapter_import_requested, chapter_import_required) =
         drop_pack_bootstrap::chapter_import_enabled(demo, chapter_import_store.is_some())?;
     let pack_direct_import_enabled =
-        drop_pack_bootstrap::import_enabled(demo, chapter_import_worker_enabled)?;
+        drop_pack_bootstrap::import_enabled(demo, chapter_import_requested)?;
     // Do not start jobs until the HTTP application and listener have passed
     // their own readiness checks. No second database pool is opened.
     let mut pending_cover_worker: Option<(
@@ -365,11 +365,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         .map_err(|_| "S058 book-level slot migrations are not applied")?;
                     pending_scheduled_release_worker = Some(author);
                 }
+                #[cfg(feature = "s3-free")]
+                let free_s3 = auth_startup::FreeS3Startup::from_environment().await?;
+                #[cfg(feature = "s3-free")]
+                let free_author =
+                    auth_startup::configured_free_publisher(&catalog, free_s3.as_ref())?;
+                let chapter_import_worker_enabled = drop_pack_bootstrap::prepare_chapter_import(
+                    chapter_import_requested,
+                    chapter_import_required || pack_direct_import_enabled,
+                    &catalog,
+                    #[cfg(feature = "s3-free")]
+                    free_author.as_ref(),
+                )
+                .await?;
                 if chapter_import_worker_enabled {
-                    tor_imports::repositories::postgres::PgImportJobs::new(pool.clone())
-                        .probe()
-                        .await
-                        .map_err(|_| "S023 chapter import migration is not applied")?;
                     let storage = chapter_import_store
                         .as_ref()
                         .expect("validated chapter import S3 configuration")
@@ -383,11 +392,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             storage,
                         ));
                 }
-                #[cfg(feature = "s3-free")]
-                let free_s3 = auth_startup::FreeS3Startup::from_environment().await?;
-                #[cfg(feature = "s3-free")]
-                let free_author =
-                    auth_startup::configured_free_publisher(&catalog, free_s3.as_ref())?;
                 pending_guest_prefix = guest_prefix_bootstrap::prepare(
                     guest_prefix_enabled,
                     &catalog,
@@ -414,19 +418,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     );
                 }
                 #[cfg(feature = "s3-free")]
-                {
-                    if chapter_import_worker_enabled && free_author.is_none() {
-                        return Err(
-                            "S3-free import worker requires configured TOR_FREE_S3_BUCKET".into(),
-                        );
-                    }
+                if chapter_import_worker_enabled {
                     pending_free_import_author = drop_pack_bootstrap::configure_import(
                         free_author.clone(),
                         free_s3.as_ref(),
                         pack_direct_import_enabled,
-                        chapter_import_worker_enabled,
-                    )
-                    .await?;
+                    )?;
                 }
 
                 #[cfg(not(feature = "s3-free"))]
@@ -518,6 +515,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "s3-free")]
     let _drop_pack_services = pending_drop_pack_services.map(drop_pack_bootstrap::start_services);
     let _chapter_import_worker = pending_chapter_import_worker.map(|(catalog, storage)| {
+        println!("TOR private chapter import worker enabled");
         #[cfg(feature = "s3-free")]
         {
             drop_pack_bootstrap::start_import(catalog, storage, pending_free_import_author)

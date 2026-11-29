@@ -127,6 +127,7 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
     assert!(url.ends_with("/tor_ci"), "no production database");
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool();
+    PgImportJobs::new(pool.clone()).probe().await.unwrap();
     let accounts = PgAccounts::from_pool(pool.clone());
     let authoring = PgAuthoring::new(pool.clone());
     let nonce = SystemTime::now()

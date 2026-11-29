@@ -198,7 +198,7 @@ impl ChapterImportWorker {
     }
 }
 
-/// Explicit opt-in only; a demo, missing PG, or missing private S3 fails closed.
+/// Validate the legacy explicit setting; automatic selection uses `worker_enabled`.
 pub fn worker_opt_in(
     setting: Option<&str>,
     demo: bool,
@@ -211,6 +211,46 @@ pub fn worker_opt_in(
         Some("1") if !demo && postgres_configured && authenticated && private_storage => Ok(true),
         Some("1") => Err("Chapter import worker requires authenticated PostgreSQL and private S3"),
         Some(_) => Err("TOR_CHAPTER_IMPORT_WORKER_ENABLED must be 0 or 1"),
+    }
+}
+
+/// Automatic import requires the existing authenticated private queue and
+/// a destination supported by this build. Explicit opt-in remains strict.
+pub fn worker_enabled(
+    setting: Option<&str>,
+    demo: bool,
+    postgres_configured: bool,
+    authenticated: bool,
+    private_storage: bool,
+    destination_configured: bool,
+) -> Result<bool, &'static str> {
+    let enabled = match setting {
+        None => !demo && postgres_configured && authenticated && private_storage,
+        Some(_) => worker_opt_in(setting, demo, postgres_configured, authenticated, private_storage)?,
+    };
+    if enabled && !destination_configured {
+        if setting == Some("1") {
+            return Err("S3-free import worker requires configured TOR_FREE_S3_BUCKET");
+        }
+        return Ok(false);
+    }
+    Ok(enabled)
+}
+
+pub fn schema_ready(
+    probe: Result<(), &'static str>,
+    required: bool,
+) -> Result<bool, &'static str> {
+    match probe {
+        Ok(()) => Ok(true),
+        Err(reason) if required => Err(reason),
+        Err(reason) => {
+            tracing::warn!(
+                reason,
+                "automatic chapter import unavailable; restart after remediation"
+            );
+            Ok(false)
+        }
     }
 }
 
@@ -322,5 +362,55 @@ mod tests {
         for value in ["yes", "true", "", "2", "01"] {
             assert!(worker_opt_in(Some(value), false, true, true, true).is_err());
         }
+    }
+
+    #[test]
+    fn automatic_selection_requires_queue_and_destination() {
+        for demo in [false, true] {
+            for database in [false, true] {
+                for auth in [false, true] {
+                    for storage in [false, true] {
+                        for destination in [false, true] {
+                            let ready = !demo && database && auth && storage && destination;
+                            let selected =
+                                worker_enabled(None, demo, database, auth, storage, destination);
+                            assert_eq!(selected, Ok(ready));
+                            assert_eq!(
+                                worker_enabled(
+                                    Some("0"),
+                                    demo,
+                                    database,
+                                    auth,
+                                    storage,
+                                    destination,
+                                ),
+                                Ok(false)
+                            );
+                            assert_eq!(
+                                worker_enabled(
+                                    Some("1"),
+                                    demo,
+                                    database,
+                                    auth,
+                                    storage,
+                                    destination,
+                                )
+                                .is_ok(),
+                                ready
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(worker_enabled(Some("yes"), false, true, true, true, true).is_err());
+    }
+
+    #[test]
+    fn automatic_missing_schema_skips_but_required_import_refuses_startup() {
+        assert_eq!(schema_ready(Ok(()), false), Ok(true));
+        assert_eq!(schema_ready(Ok(()), true), Ok(true));
+        assert_eq!(schema_ready(Err("missing"), false), Ok(false));
+        assert_eq!(schema_ready(Err("missing"), true), Err("missing"));
     }
 }
