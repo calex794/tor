@@ -15,9 +15,9 @@ sequence event IDs cannot equal the recipient ID; initial queue identity
 remains distinct. Replacements, expiry, mailbox/state changes and verified
 ownership deny old source resolution. Cleanup shares bounded account retention.
 
-The source is NOT exposed in HTTP and the existing worker cannot claim it
-from these new ports. No initial event supersession or proof replacement
-occurs yet. Do not enqueue these references manually. Tests in the existing
+At the 04a source-only stage the source was not exposed in HTTP and the worker
+could not claim it. Section 04b below supersedes that limitation for internal
+worker composition. No HTTP entrypoint yet; do not enqueue references manually. Tests in the existing
 disposable PostgreSQL registration target exercise concurrent requests,
 foreign session/candidate, distinct events, exact acknowledgement, restart,
 expiry/cleanup, preserved existing proof, verified refusal, mailbox

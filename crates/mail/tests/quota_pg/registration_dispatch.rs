@@ -83,8 +83,8 @@ pub(super) async fn exercise_registration_dispatch(pool: &PgPool, fence: &Launch
                       challenge_sha256,issued_at,expires_at)
                  SELECT id,sha256(convert_to(email_normalized,'UTF8')),mail_ownership_revision,
                         9223372036854775807,1,$2,
-                        clock_timestamp()-interval '31 minutes',
-                        clock_timestamp()-interval '1 minute'
+                        statement_timestamp()-interval '31 minutes',
+                        statement_timestamp()-interval '1 minute'
                  FROM users WHERE id=$1",
             )
             .bind(id)

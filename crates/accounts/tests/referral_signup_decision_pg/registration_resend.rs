@@ -38,8 +38,8 @@ async fn mail_04_resend_source_is_session_bound_bounded_and_non_reused() {
         .is_none());
     sqlx::query(
         "UPDATE account_email_ownership SET
-             issued_at=clock_timestamp()-interval '31 minutes',
-             expires_at=clock_timestamp()-interval '1 minute'
+             issued_at=statement_timestamp()-interval '31 minutes',
+             expires_at=statement_timestamp()-interval '1 minute'
          WHERE user_id=$1",
     )
     .bind(id)
