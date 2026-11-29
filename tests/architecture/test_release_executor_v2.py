@@ -219,7 +219,7 @@ class ExecutorTests(unittest.TestCase):
              patch.object(executor, "require_stopped_web") as stopped, \
              patch.object(executor, "command") as cmd:
             app.restore_outage(A, B)
-            cmd.assert_called_once_with("systemctl", "stop", executor.APP, timeout=90)
+            cmd.assert_called_once_with("systemctl", "stop", executor.APP, timeout=210)
             self.assertEqual(stopped.call_count, 2)
             self.assertEqual(self.store.current(), A)
 
