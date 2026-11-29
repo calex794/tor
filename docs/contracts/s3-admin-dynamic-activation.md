@@ -80,3 +80,21 @@ remains. This is not a permission to activate or a provider evidence receipt.
 Future activation must separately validate provider policy, independent DR,
 key retention and coherent request/job snapshots. CI uses the existing real
 password issuer and synthetic PG fixture for concurrent reviews and rollback.
+
+## S3-ADMIN-03b1 — exact reviewed generation preparation (stopped)
+
+Backend preparation takes an independently configured bucket, exact latest
+review revision and exact selected nonce. The single PostgreSQL statement
+selects the latest review **before** filtering the expected identity, joins
+its immutable encrypted generation and authenticates the V2 envelope. Empty,
+stale, wrong-target or cross-bucket requests fail closed; saving a new
+candidate never changes the reviewed credentials. Rollback uses the newly
+recorded review revision, not a historical revision. No arbitrary historical
+credential lookup, singleton fallback, HTTP route, client switch or provider
+request is introduced. Secrets remain in the existing non-serializable
+zeroizing candidate type. A read observes one committed review snapshot; a
+concurrent later review may supersede it. Future publication must recheck
+exact identity with a separate authorized CAS and provider/DR evidence.
+The existing isolated PostgreSQL fixture covers empty, exact, wrong target,
+wrong bucket, candidate save independence, rotation, stale revision and
+rollback. Require S3_ADMIN_REVIEWED_PREPARATION_OK alongside existing checks.

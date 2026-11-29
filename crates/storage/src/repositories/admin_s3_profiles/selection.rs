@@ -108,6 +108,45 @@ impl PgAdminS3Profiles {
         Ok(current)
     }
 
+    /// Prepare exactly the latest reviewed generation, not the latest save.
+    /// The caller supplies an independent bucket and the reviewed revision
+    /// and nonce. One statement observes a coherent committed selection.
+    /// This is not authorization to activate: a later CAS must recheck the
+    /// revision after preparation and validate independent provider evidence.
+    pub async fn prepare_reviewed_generation(
+        &self,
+        expected_revision: i64,
+        expected_bucket: &str,
+        expected_generation: [u8; 12],
+    ) -> Result<super::PreparedS3Candidate, SelectionError> {
+        if expected_revision < 1 || !valid_bucket(expected_bucket) {
+            return Err(AdminS3Error::Invalid.into());
+        }
+        let key = master_key_from_env()?;
+        let row: Option<(String, Vec<u8>, Vec<u8>)> = sqlx::query_as(
+            "SELECT g.bucket,g.nonce,g.ciphertext
+             FROM (SELECT revision,bucket,selected_nonce
+                   FROM admin_s3_generation_selections
+                   ORDER BY revision DESC LIMIT 1) s
+             JOIN admin_s3_profile_generations g
+               ON g.bucket=s.bucket AND g.nonce=s.selected_nonce
+             WHERE s.revision=$1 AND s.bucket=$2 AND s.selected_nonce=$3",
+        )
+        .bind(expected_revision)
+        .bind(expected_bucket)
+        .bind(expected_generation.as_slice())
+        .fetch_optional(&self.pool)
+        .await?;
+        let (bucket, nonce, ciphertext) = row.ok_or(SelectionError::Conflict)?;
+        Ok(decode_candidate(
+            &key,
+            bucket,
+            &nonce,
+            &ciphertext,
+            ENVELOPE_VERSION,
+        )?)
+    }
+
     /// A successful review is an immutable decision, not a provider probe or
     /// active runtime configuration. Callers must supply the independently
     /// configured exact bucket and a fresh A-issued one-use proof.
