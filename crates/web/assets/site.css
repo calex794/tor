@@ -371,6 +371,8 @@ button:disabled, input:disabled { cursor: not-allowed; }
 .auth-section { min-height: min(700px, 78vh); }
 .auth-card { margin-inline: auto; }
 .auth-form { display: grid; gap: 10px; }
+/* The successful email confirmation form must stay hidden despite its grid layout. */
+#email-confirm-form[hidden] { display: none; }
 .auth-form label { font-size: 14px; font-weight: 700; color: var(--text-main, #111827); }
 .auth-form input { width: 100%; min-height: 44px; padding: 10px 12px; background: var(--bg-surface, #fff); color: var(--text-main, #111827); border-radius: var(--radius-sm, 8px); border: 1px solid var(--border-dark, #d1d5db); margin-bottom: 11px; }
 .auth-form input:focus-visible, .auth-form select:focus-visible, .auth-form textarea:focus-visible, .author-form select:focus-visible, .author-form textarea:focus-visible { border-color: var(--primary-color, #4f46e5); outline: 3px solid var(--focus-ring-color, rgba(79,70,229,.28)); outline-offset: 2px; }
