@@ -334,6 +334,18 @@ this port. Open and hard-denial PG regressions plus pure projection parity
 run with the activation fence intact; actual restricted rows and every HTTP
 transport must be covered by isolated rollout acceptance before activation.
 
+03b2 mounts the typed guest excerpt as an early return of the existing
+ordinary chapter page, before any private redirect, paid fallback, open
+capture, comments, progress permits, recommendations or full-reader render.
+The native preview-only template reuses the site's layout and login/return
+path; it escapes plain text once and includes no full-reader/source loader,
+version/offset manifest, discussion or chapter media. CTA-only output uses
+the same branch when a projection is unavailable. Response is private,
+no-store, Vary Cookie, noindex/nofollow and same-origin CSP, with no storage
+origin connection. Pure renderer/response tests do not alter the SQL
+rollout fence. Persisted restricted-row and actual GET/HEAD/crawler tests
+remain mandatory before opening that fence.
+
 Existing code anchors on inspected main:
 - `crates/reading/src/repositories/postgres.rs`:
   public_chapter_for_session currently selects body_markdown; basic bypasses

@@ -135,6 +135,15 @@ pub(super) async fn reader_page(
     let chapter = match reader.public_chapter_for_session(id, digest.as_ref()).await {
         Ok(Some(chapter)) => chapter,
         Ok(None) => {
+            // Never render a restricted guest as a bodyless full-reader shell.
+            // The excerpt query independently rechecks the exact live ACL.
+            match reader.guest_chapter_excerpt(id, digest.as_ref()).await {
+                Ok(Some(excerpt)) => return guest_excerpt_response(&excerpt),
+                Ok(None) => {}
+                Err(_) => {
+                    return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
+                }
+            }
             // NEwBOO parity: the same ordinary /reader link works for an
             // administrator on hidden/held sealed chapters and unsealed drafts.
             // Guests and ordinary readers retain the public paywall/404.
@@ -294,6 +303,58 @@ pub(super) async fn reader_page(
         }
     }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
+}
+
+/// No full reader, open/progress evidence, comment/quote data or provider grant
+/// is reachable through this early-return response. Both GET and HEAD use
+/// the same private cache and indexing policy.
+fn guest_excerpt_response(
+    excerpt: &tor_reading::repositories::postgres::GuestChapterExcerpt,
+) -> Response {
+    let csp = match free_reader_csp(false) {
+        Ok(value) => value,
+        Err(status) => return auth_cookies::private_response(status, &[]),
+    };
+    let mut response = auth_cookies::private_response(pages::guest_chapter(excerpt), &[]);
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    headers.insert(header::VARY, HeaderValue::from_static("Cookie"));
+    headers.insert("x-robots-tag", HeaderValue::from_static("noindex, nofollow"));
+    headers.insert("content-security-policy", csp);
+    response
+}
+
+#[cfg(test)]
+mod guest_excerpt_response_tests {
+    use super::*;
+    use tor_reading::repositories::postgres::GuestChapterExcerpt;
+
+    #[test]
+    fn guest_excerpt_is_private_noindex_and_has_no_storage_connection() {
+        let response = guest_excerpt_response(&GuestChapterExcerpt {
+            book_id: 1,
+            chapter_id: 2,
+            version_id: 3,
+            policy_revision: 4,
+            book_title: "Book".into(),
+            chapter_title: "Chapter".into(),
+            text: String::new(),
+        });
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers();
+        assert_eq!(headers[header::CACHE_CONTROL], "private, no-store");
+        assert_eq!(headers[header::VARY], "Cookie");
+        assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
+        assert!(headers["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("connect-src 'self';"));
+        assert!(!headers.contains_key(header::SET_COOKIE));
+        assert!(!headers.contains_key(header::ETAG));
+    }
 }
 
 /// Pin storage connections to the configured public origin; never reflect a request URL.
