@@ -1,5 +1,7 @@
 use super::*;
 use crate::domain::quota::QuotaDecision;
+use tor_contracts::mail::MailPurpose;
+use zeroize::Zeroizing;
 
 struct NeverResolve;
 
@@ -119,4 +121,50 @@ fn registration_sources_cannot_be_substituted_or_reused_after_revision_change() 
     assert!(!resolved(1).same_source(&resolved(2)));
     assert!(ResolvedRegistration::new("reader@example.invalid".into(), keys, 0).is_none());
     assert_eq!(NeverResolve.purposes(), &[MailPurpose::PasswordReset]);
+}
+
+#[test]
+fn support_requires_exact_source_and_never_uses_registration_or_reset() {
+    use crate::domain::quota::identity::QuotaKeySigner;
+    use tor_contracts::{auth::UserId, mail::MailIntent, paid_delivery::PositiveId};
+
+    let claim = MailClaim {
+        id: 1,
+        generation: 1,
+        intent: MailIntent {
+            purpose: MailPurpose::SupportReply,
+            event_id: PositiveId::new(1).unwrap(),
+            recipient: UserId::new(2).unwrap(),
+        },
+    };
+    let signer = QuotaKeySigner::from_hex(&"4f".repeat(32)).unwrap();
+    let address = "reader@example.invalid";
+    let generic = signer.keys(address, None).unwrap();
+    assert!(ResolvedSupport::new(claim.intent, address.into(), generic).is_none());
+    let resolved = |intent, revision, digest| {
+        let keys = signer
+            .keys_for_support_reply(intent, address, revision, digest)
+            .unwrap();
+        SourceDecision::SupportReply(ResolvedSupport::new(intent, address.into(), keys).unwrap())
+    };
+    let reset = SourceDecision::PasswordReset(ResolvedReset::new(address.into(), generic));
+    assert!(ResolvedMail::from_decision(claim, reset).is_err());
+    let foreign = MailIntent {
+        event_id: PositiveId::new(3).unwrap(),
+        ..claim.intent
+    };
+    assert!(ResolvedMail::from_decision(claim, resolved(foreign, 1, [1; 32])).is_err());
+    let original = ResolvedMail::from_decision(claim, resolved(claim.intent, 1, [1; 32]))
+        .ok()
+        .unwrap();
+    for (revision, digest, same) in [
+        (1, [1; 32], true),
+        (2, [1; 32], false),
+        (1, [2; 32], false),
+    ] {
+        let next = ResolvedMail::from_decision(claim, resolved(claim.intent, revision, digest))
+            .ok()
+            .unwrap();
+        assert_eq!(original.same_source(&next), same);
+    }
 }

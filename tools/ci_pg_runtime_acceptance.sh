@@ -200,6 +200,7 @@ if [[ "$CI_PG_SHARD" == "commerce" ]]; then
   cargo test -p tor-support --test slices_pg -- --ignored --test-threads=1
   cargo test -p tor-mail --test slices_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test support_http_pg e_11_ -- --ignored --test-threads=1
+  cargo test -p tor-web --lib mail_06_support_handoff_pg -- --ignored --test-threads=1
   ci_pg_phase_done "commerce_support"
 fi
 if [[ "$CI_PG_SHARD" == "commerce" ]]; then

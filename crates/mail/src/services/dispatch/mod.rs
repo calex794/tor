@@ -3,9 +3,8 @@
 use crate::{
     domain::{
         dispatch::{DeferDecision, DeferReason},
-        launch::RegistrationCompletion,
+        launch::{RegistrationCompletion, SupportCompletion},
         postbox_profile::ProfileMasterKey,
-        quota::QuotaKeys,
         MailClaim, MailOutcome,
     },
     repositories::{
@@ -18,125 +17,23 @@ use crate::{
     },
 };
 use sha2::{Digest, Sha256};
-use std::{future::Future, pin::Pin, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 use tokio::{sync::watch, time::timeout};
-use tor_contracts::mail::MailPurpose;
-use zeroize::Zeroizing;
-
 mod policy;
+mod source;
 use policy::{quota_action, QuotaAction};
+pub use source::{
+    DispatchSource, Resolve, ResolvedRegistration, ResolvedReset, ResolvedSupport, SourceDecision,
+};
+use source::{ResolvedMail, SourceRefusal};
 
 const STEP_LIMIT: Duration = Duration::from_secs(90);
 const TICK: Duration = Duration::from_secs(1);
 
-/// Contains a private transport address, never logged, Debug or serialized.
-pub struct ResolvedReset {
-    recipient: String,
-    keys: QuotaKeys,
-}
-
-impl ResolvedReset {
-    pub fn new(recipient: String, keys: QuotaKeys) -> Self {
-        Self { recipient, keys }
-    }
-
-    fn same_source(&self, other: &Self) -> bool {
-        self.recipient == other.recipient
-            && self.keys.recipient() == other.keys.recipient()
-            && self.keys.registration_ip() == other.keys.registration_ip()
-            && self.keys.key_binding() == other.keys.key_binding()
-    }
-}
-
-/// Exact registration mailbox and original, non-reused account revision.
-pub struct ResolvedRegistration {
-    mailbox: ResolvedReset,
-    revision: i64,
-}
-
-impl ResolvedRegistration {
-    pub fn new(recipient: String, keys: QuotaKeys, mailbox_revision: i64) -> Option<Self> {
-        (mailbox_revision > 0).then(|| Self {
-            mailbox: ResolvedReset::new(recipient, keys),
-            revision: mailbox_revision,
-        })
-    }
-}
-
-pub enum SourceDecision {
-    PasswordReset(ResolvedReset),
-    RegistrationConfirmation(ResolvedRegistration),
-    Cancel,
-    Defer(DeferReason),
-    Unavailable,
-}
-
-pub type Resolve<'a> = Pin<Box<dyn Future<Output = SourceDecision> + Send + 'a>>;
-
-/// Trusted account/service port. Never implemented from HTTP input or a
-/// queue-stored address. The same source is resolved again after SMTP AUTH.
-pub trait DispatchSource: Send + Sync {
-    /// Existing reset-only sources cannot accidentally claim registration.
-    fn purposes(&self) -> &'static [MailPurpose] {
-        &[MailPurpose::PasswordReset]
-    }
-
-    fn resolve(&self, claim: MailClaim) -> Resolve<'_>;
-    fn fresh_reset_proof(&self) -> Option<Zeroizing<String>>;
-
-    fn fresh_registration_proof(&self) -> Option<Zeroizing<String>> {
-        None
-    }
-}
-
-enum SourceRefusal {
-    Cancel,
-    Defer(DeferReason),
-    Unavailable,
-}
-
-enum ResolvedMail {
-    Reset(ResolvedReset),
-    Registration(ResolvedRegistration),
-}
-
-impl ResolvedMail {
-    fn from_decision(claim: MailClaim, decision: SourceDecision) -> Result<Self, SourceRefusal> {
-        match (claim.intent.purpose, decision) {
-            (MailPurpose::PasswordReset, SourceDecision::PasswordReset(value)) => {
-                Ok(Self::Reset(value))
-            }
-            (
-                MailPurpose::RegistrationConfirmation,
-                SourceDecision::RegistrationConfirmation(value),
-            ) => Ok(Self::Registration(value)),
-            (_, SourceDecision::Cancel) => Err(SourceRefusal::Cancel),
-            (_, SourceDecision::Defer(reason)) => Err(SourceRefusal::Defer(reason)),
-            _ => Err(SourceRefusal::Unavailable),
-        }
-    }
-
-    fn mailbox(&self) -> &ResolvedReset {
-        match self {
-            Self::Reset(value) => value,
-            Self::Registration(value) => &value.mailbox,
-        }
-    }
-
-    fn same_source(&self, other: &Self) -> bool {
-        match (self, other) {
-            (Self::Reset(a), Self::Reset(b)) => a.same_source(b),
-            (Self::Registration(a), Self::Registration(b)) => {
-                a.revision == b.revision && a.mailbox.same_source(&b.mailbox)
-            }
-            _ => false,
-        }
-    }
-}
-
 enum Completion {
     Reset([u8; 32]),
     Registration(RegistrationCompletion),
+    Support(SupportCompletion),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -316,17 +213,25 @@ impl DispatchWorker {
         let token = match &current {
             ResolvedMail::Reset(_) => self.source.fresh_reset_proof(),
             ResolvedMail::Registration(_) => self.source.fresh_registration_proof(),
+            ResolvedMail::Support(_) => None,
         };
-        let Some(token) = token else {
+        if !matches!(&current, ResolvedMail::Support(_)) && token.is_none() {
             self.fence.stop().map_err(|_| ())?;
             return self.finish(claim, MailOutcome::Failed).await;
-        };
-        let digest: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+        }
+        let digest: Option<[u8; 32]> = token
+            .as_ref()
+            .map(|value| Sha256::digest(value.as_bytes()).into());
         let mailbox = current.mailbox();
         let prepared = match &current {
             ResolvedMail::Reset(_) => {
                 self.feedback
-                    .prepare_password_reset_dispatch(&grant, identity, &digest, mailbox.keys)
+                    .prepare_password_reset_dispatch(
+                        &grant,
+                        identity,
+                        digest.as_ref().ok_or(())?,
+                        mailbox.keys,
+                    )
                     .await
             }
             ResolvedMail::Registration(value) => {
@@ -334,10 +239,15 @@ impl DispatchWorker {
                     .prepare_registration_dispatch(
                         &grant,
                         identity,
-                        &digest,
+                        digest.as_ref().ok_or(())?,
                         value.revision,
                         mailbox.keys,
                     )
+                    .await
+            }
+            ResolvedMail::Support(_) => {
+                self.feedback
+                    .prepare_support_reply_dispatch(&grant, identity, mailbox.keys)
                     .await
             }
         };
@@ -347,11 +257,11 @@ impl DispatchWorker {
         };
         let (completion, message) = match &current {
             ResolvedMail::Reset(_) => (
-                Completion::Reset(digest),
+                Completion::Reset(digest.ok_or(())?),
                 transport.prepare_reset_message(
                     &self.origin,
                     &mailbox.recipient,
-                    token.as_str(),
+                    token.as_ref().ok_or(())?.as_str(),
                     prepared.marker(),
                 ),
             ),
@@ -360,7 +270,15 @@ impl DispatchWorker {
                 transport.prepare_registration_message(
                     &self.origin,
                     &mailbox.recipient,
-                    token.as_str(),
+                    token.as_ref().ok_or(())?.as_str(),
+                    prepared.marker(),
+                ),
+            ),
+            ResolvedMail::Support(_) => (
+                Completion::Support(prepared.support_completion().ok_or(())?),
+                transport.prepare_support_reply_message(
+                    &self.origin,
+                    &mailbox.recipient,
                     prepared.marker(),
                 ),
             ),
@@ -444,6 +362,11 @@ impl DispatchWorker {
             Completion::Registration(reference) => {
                 self.feedback
                     .finish_registration(reference, identity, outcome, provider_id)
+                    .await
+            }
+            Completion::Support(reference) => {
+                self.feedback
+                    .finish_support_reply(reference, identity, outcome, provider_id)
                     .await
             }
         };

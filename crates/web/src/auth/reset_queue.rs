@@ -7,6 +7,7 @@ use zeroize::Zeroizing;
 
 mod dispatch;
 mod registration;
+mod support_reply;
 pub use dispatch::build_password_reset_dispatch;
 
 const DATABASE_BUDGET: Duration = Duration::from_secs(3);
@@ -110,6 +111,8 @@ pub fn start_handoff(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHa
     ResetQueue::from_env()?;
     let queue = PgMailQueue::new(accounts.pool().clone());
     let registration_enabled = registration::selected();
+    let support_enabled = support_reply::selected();
+    let support = tor_support::repositories::postgres::PgSupport::new(accounts.pool().clone());
     Some(tokio::spawn(async move {
         let mut timer = tokio::time::interval(Duration::from_secs(5));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -132,6 +135,18 @@ pub fn start_handoff(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHa
                 )
             {
                 eprintln!("TOR_REGISTRATION_MAIL_HANDOFF_UNAVAILABLE");
+            }
+            if support_enabled
+                && !matches!(
+                    tokio::time::timeout(
+                        DATABASE_BUDGET,
+                        support_reply::handoff_once(&support, &queue),
+                    )
+                    .await,
+                    Ok(Ok(()))
+                )
+            {
+                eprintln!("TOR_SUPPORT_MAIL_HANDOFF_UNAVAILABLE");
             }
         }
     }))
