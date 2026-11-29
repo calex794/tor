@@ -177,7 +177,7 @@ mod stored_projection_tests {
     fn guest_derivatives_never_expose_link_or_image_destinations() {
         for source in [
             "Beginning ![illustration](asset:private-image) followed by prose.",
-            "Beginning [reference](https://example.invalid/private-source) followed by prose.",
+            "Beginning [reference](javascript:private-source) followed by prose.",
             "Beginning <img src='private-image'> followed by prose.",
             "Beginning <a href='private-source'>link</a> followed by prose.",
         ] {
@@ -187,6 +187,26 @@ mod stored_projection_tests {
             ));
             assert_eq!(excerpt_from_projection(source, 1_000, 50), None);
         }
+    }
+
+    #[test]
+    fn supported_link_retains_only_its_visible_label() {
+        let source =
+            "Beginning [reference](https://example.invalid/private-source) followed by prose.";
+        let plain = "Beginning reference followed by prose.";
+        let projection = GuestPrefix::from_source(source).unwrap();
+        let expected = GuestPrefix::from_source(plain).unwrap();
+        assert_eq!(
+            projection.visible_scalar_count(),
+            expected.visible_scalar_count()
+        );
+        assert_eq!(projection.maximum_prefix(), expected.maximum_prefix());
+        for percent in [10, 20, 30, 50] {
+            assert_eq!(projection.excerpt(percent), expected.excerpt(percent));
+        }
+        // A stored projection is plain text, not Markdown. Reject even an
+        // otherwise supported link if its raw destination survived storage.
+        assert_eq!(excerpt_from_projection(source, 1_000, 50), None);
     }
 
     #[test]
