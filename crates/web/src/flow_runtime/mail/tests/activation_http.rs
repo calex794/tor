@@ -192,7 +192,7 @@ async fn managed_mail_activation_http_pg() {
             fence.clone(),
             Arc::new(profile_master_key().unwrap()),
             Arc::new(QuotaKeySigner::from_hex(&"4f".repeat(32)).unwrap()),
-            recipient,
+            recipient.clone(),
         ),
     });
     let mail = ManagedMail::spawn(fence, Some(test), |mut stop| async move {
@@ -353,10 +353,10 @@ async fn managed_mail_activation_http_pg() {
             let _ = stop.changed().await;
         }
     });
-    let app = app.layer(Extension(restarted.control()));
+    let restarted_app = app.clone().layer(Extension(restarted.control()));
     assert_eq!(
         post(
-            &app,
+            &restarted_app,
             CONFIRM,
             &session,
             &csrf,
@@ -368,7 +368,7 @@ async fn managed_mail_activation_http_pg() {
     );
     assert_eq!(
         post(
-            &app,
+            &restarted_app,
             REVIEW,
             &session,
             &csrf,
@@ -396,6 +396,19 @@ async fn managed_mail_activation_http_pg() {
         ),
         "0"
     );
+    #[cfg(feature = "test-mail-loopback")]
+    positive::exercise(positive::Scenario {
+        app: &app,
+        url: &url,
+        actor,
+        session: &session,
+        csrf: &csrf,
+        recipient: &recipient,
+        launch: &launch,
+        evidence: &evidence,
+        known,
+    })
+    .await;
     pg(
         &url,
         &format!(
@@ -407,3 +420,6 @@ async fn managed_mail_activation_http_pg() {
         ),
     );
 }
+
+#[cfg(feature = "test-mail-loopback")]
+mod positive;

@@ -157,6 +157,11 @@ impl LaunchFence {
         probed_profile: &[u8; 32],
     ) -> Result<ActivationIntent, LaunchError> {
         let mut state = self.state.lock().map_err(|_| LaunchError::Unavailable)?;
+        // A duplicate confirmation racing an already consumed challenge
+        // must not erase the winner's confirming or armed state.
+        if !matches!(&*state, State::Reviewing(_)) {
+            return Err(LaunchError::Stopped);
+        }
         let State::Reviewing(review) = mem::take(&mut *state) else {
             return Err(LaunchError::Stopped);
         };

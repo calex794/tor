@@ -36,6 +36,8 @@ enum Reply {
 fn transport(host: &str) -> PostboxTransport {
     PostboxTransport {
         sender: mailbox("sender@example.com").unwrap(),
+        #[cfg(feature = "test-mail-loopback")]
+        fixture: None,
         tls: TlsParameters::builder(host.to_owned())
             .certificate_store(CertificateStore::None)
             .add_root_certificate(Certificate::from_pem(CA).unwrap())

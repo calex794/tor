@@ -530,3 +530,38 @@ fn operator_test_witness_is_process_bound_fresh_and_single_use() {
         Err(LaunchError::Conflict)
     ));
 }
+
+#[test]
+fn duplicate_confirmation_cannot_revoke_the_winning_activation() {
+    let gate = LaunchFence::new();
+    let mut snapshot = stopped();
+    let challenge = gate
+        .begin_review(&snapshot, LaunchScope::Dispatch, SESSION)
+        .unwrap();
+    let confirm = || {
+        gate.confirm_review(
+            &challenge,
+            &SESSION,
+            &snapshot,
+            snapshot.evidence(),
+            snapshot.profile_digest(),
+        )
+    };
+    let intent = confirm().unwrap();
+    assert!(matches!(confirm(), Err(LaunchError::Stopped)));
+    snapshot.enabled = true;
+    snapshot.policy_revision += 1;
+    snapshot.activation_digest = Some(intent.proof_digest());
+    gate.complete_activation(intent, &snapshot).unwrap();
+    assert!(matches!(
+        gate.confirm_review(
+            &challenge,
+            &SESSION,
+            &snapshot,
+            snapshot.evidence(),
+            snapshot.profile_digest(),
+        ),
+        Err(LaunchError::Stopped)
+    ));
+    assert!(gate.dispatch_armed());
+}

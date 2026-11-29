@@ -92,7 +92,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                         sum("--test admin_s3_step_up_pg " in row[0] for row in rows), 1
                     )
                     self.assertEqual(
-                        sum(row[0] == "test -p tor-web --lib managed_mail_activation_http_pg -- --ignored --test-threads=1"
+                        sum(row[0] == "test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1"
                             for row in rows), 1
                     )
                 if shard == "commerce":
