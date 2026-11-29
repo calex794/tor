@@ -9,6 +9,8 @@ license-file.workspace = true
 default = []
 # Explicitly selected only by isolated PG/MinIO/CDN HTTP tests; not a runtime flag.
 test-cdn-loopback = []
+# Only explicit isolated PostgreSQL + SMTPS acceptance; no runtime switch.
+test-mail-loopback = ["tor-mail/test-mail-loopback"]
 s3-covers = ["tor-ingest/s3", "dep:aws-config", "dep:aws-sdk-s3"]
 s3-paid = ["dep:tor-storage", "dep:aws-config", "dep:aws-sdk-s3"]
 s3-free = ["dep:tor-storage", "dep:aws-config", "dep:aws-sdk-s3"]

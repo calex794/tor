@@ -1,9 +1,19 @@
 //! A process-local, fail-closed second gate. It cannot enable PostgreSQL.
 //! All web/worker clones must share a single instance. Never deserialize it.
 pub use crate::domain::launch::LaunchScope;
-use crate::domain::launch::{ActivationIntent, LaunchSnapshot, REVIEW_LIMIT};
+use crate::domain::{
+    launch::{ActivationIntent, DispatchGrant, DispatchStart, LaunchSnapshot, REVIEW_LIMIT},
+    MailClaim,
+};
 use rand::{rngs::OsRng, RngCore};
-use std::{mem, sync::Mutex, time::Instant};
+use std::{
+    mem,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex,
+    },
+    time::Instant,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LaunchError {
@@ -20,6 +30,7 @@ enum State {
     Reviewing(Review),
     Confirming([u8; 32]),
     Armed(Approval),
+    Testing(TestApproval),
 }
 
 struct Review {
@@ -35,18 +46,37 @@ struct Approval {
     scope: LaunchScope,
     high_water: i64,
     activation_digest: [u8; 32],
+    session: [u8; 32],
+    started: Instant,
 }
+
+mod operator_test;
+use operator_test::TestApproval;
 
 /// A DB backup cannot restore this state. Every new process is stopped,
 /// even if its database contains an enabled policy and old audit receipts.
 #[derive(Default)]
 pub struct LaunchFence {
     state: Mutex<State>,
+    retired: AtomicBool,
+    dispatch_serial: tokio::sync::Mutex<()>,
 }
 
 impl LaunchFence {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// One dispatcher per process, shared across all runtime handles.
+    pub(crate) fn try_dispatch_worker(&self) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        self.dispatch_serial.try_lock().ok()
+    }
+
+    /// The idle worker must not disturb a pending review or test-only grant.
+    pub(crate) fn dispatch_armed(&self) -> bool {
+        self.state.lock().is_ok_and(|state| {
+            matches!(&*state, State::Armed(approval) if approval.scope == LaunchScope::Dispatch)
+        })
     }
 
     /// Caller first authenticates the live administrator. The returned nonce
@@ -60,6 +90,11 @@ impl LaunchFence {
     ) -> Result<[u8; 32], LaunchError> {
         let mut state = self.state.lock().map_err(|_| LaunchError::Unavailable)?;
         *state = State::Stopped;
+        // A server shutdown is irreversible within this process. Check
+        // under the same lock used to publish an approval.
+        if self.retired.load(Ordering::Relaxed) {
+            return Err(LaunchError::Stopped);
+        }
         if !snapshot.ready_for_review()
             || matches!(scope, LaunchScope::OperatorTest(id) if id <= 0)
             || session == [0; 32]
@@ -80,6 +115,34 @@ impl LaunchFence {
         Ok(challenge)
     }
 
+    /// Reject stale/foreign challenges before any provider I/O or password work.
+    /// Non-consuming and advisory only: confirm_review and the database
+    /// transaction must repeat their own full checks after the probe.
+    pub fn precheck_review(
+        &self,
+        challenge: &[u8; 32],
+        session: &[u8; 32],
+        current: &LaunchSnapshot,
+        scope: LaunchScope,
+        external_evidence: &[u8; 32],
+    ) -> Result<(), LaunchError> {
+        let state = self.state.lock().map_err(|_| LaunchError::Unavailable)?;
+        let State::Reviewing(review) = &*state else {
+            return Err(LaunchError::Stopped);
+        };
+        if review.started.elapsed() >= REVIEW_LIMIT
+            || &review.challenge != challenge
+            || &review.session != session
+            || review.scope != scope
+            || &review.snapshot != current
+            || !current.ready_for_review()
+            || current.evidence() != external_evidence
+        {
+            return Err(LaunchError::Conflict);
+        }
+        Ok(())
+    }
+
     /// Caller rechecks live administrator authority, successful non-sending
     /// probe of this exact profile, and independently reviewed billing/restore
     /// evidence. The hash is a reference, NOT proof of authenticity. This
@@ -94,6 +157,11 @@ impl LaunchFence {
         probed_profile: &[u8; 32],
     ) -> Result<ActivationIntent, LaunchError> {
         let mut state = self.state.lock().map_err(|_| LaunchError::Unavailable)?;
+        // A duplicate confirmation racing an already consumed challenge
+        // must not erase the winner's confirming or armed state.
+        if !matches!(&*state, State::Reviewing(_)) {
+            return Err(LaunchError::Stopped);
+        }
         let State::Reviewing(review) = mem::take(&mut *state) else {
             return Err(LaunchError::Stopped);
         };
@@ -143,6 +211,8 @@ impl LaunchFence {
             reviewed: intent.reviewed,
             scope: intent.scope,
             activation_digest: digest,
+            session: intent.session,
+            started: intent.started,
         };
         if !matches_approval(&approval, current, approval.scope)
             || current.reserved_attempts != approval.high_water
@@ -175,12 +245,46 @@ impl LaunchFence {
         Ok(())
     }
 
-    /// Called only after an exact claim/attempt reservation commits and the
-    /// durable send-start/feedback gate succeeds. Fetch a fresh observation
-    /// immediately before submission; never hold SQL locks across SMTP.
-    /// A replayed/decreasing counter or different mode invalidates approval.
-    /// One dispatch worker must serialize this check and actual send start.
+    /// Bind the current process approval to a particular queue claim. The
+    /// database must still compare the grant under its quota singleton.
+    pub fn authorize_dispatch(
+        &self,
+        current: &LaunchSnapshot,
+        claim: MailClaim,
+    ) -> Result<DispatchGrant, LaunchError> {
+        if claim.id <= 0 || claim.generation <= 0 {
+            return Err(LaunchError::Conflict);
+        }
+        self.permit_reservation(current, LaunchScope::Dispatch)?;
+        Ok(DispatchGrant {
+            claim,
+            before: current.clone(),
+        })
+    }
+
+    /// The common worker consumes the same grant after final preparation
+    /// and a fresh observation, immediately before starting its SMTP send.
+    pub fn consume_dispatch_start(&self, start: DispatchStart) -> Result<(), LaunchError> {
+        if !start.prepared.fresh() || !start.prepared.grant.matches(&start.current, true) {
+            self.stop()?;
+            return Err(LaunchError::Conflict);
+        }
+        self.consume_counter(&start.current, LaunchScope::Dispatch)
+    }
+
+    /// Compatibility denial: a raw monthly counter is never evidence of
+    /// an exact reservation, in either dispatch or operator-test mode.
+    /// Operator tests must acquire their own one-shot typed grant first.
     pub fn consume_start(
+        &self,
+        _current: &LaunchSnapshot,
+        _scope: LaunchScope,
+    ) -> Result<(), LaunchError> {
+        self.stop()?;
+        Err(LaunchError::Conflict)
+    }
+
+    fn consume_counter(
         &self,
         current: &LaunchSnapshot,
         scope: LaunchScope,
@@ -200,6 +304,15 @@ impl LaunchFence {
         }
         // OperatorTest consumes the entire approval, regardless of SMTP
         // result; it can never authorize a second attempt.
+        Ok(())
+    }
+
+    /// Permanently retire this process's launch authority before HTTP drain.
+    /// No later review or committed activation can resurrect it.
+    pub fn retire(&self) -> Result<(), LaunchError> {
+        let mut state = self.state.lock().map_err(|_| LaunchError::Unavailable)?;
+        self.retired.store(true, Ordering::Relaxed);
+        *state = State::Stopped;
         Ok(())
     }
 
@@ -224,4 +337,4 @@ fn matches_approval(approval: &Approval, current: &LaunchSnapshot, scope: Launch
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
