@@ -50,7 +50,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(not(feature = "s3-paid"))]
     let _ = paid_flags;
     let g09_operator_enabled = g09_bootstrap::enabled(demo)?;
-    let guest_prefix_enabled = guest_prefix_bootstrap::enabled(demo)?;
+    let guest_prefix_mode = guest_prefix_bootstrap::requested(demo)?;
     let mut pending_guest_prefix = None;
     // Optional numeric-only SQLx telemetry. Never enables raw SQL logs.
     if !demo && env::var("DATABASE_URL").is_ok() && !tor_web::activate_ril_sqlx_observation() {
@@ -367,7 +367,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         ));
                 }
                 pending_guest_prefix = guest_prefix_bootstrap::prepare(
-                    guest_prefix_enabled,
+                    guest_prefix_mode,
                     &catalog,
                     #[cfg(feature = "s3-free")]
                     free_author.as_ref(),

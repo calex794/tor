@@ -1,4 +1,4 @@
-//! Explicit operator-only preparation; the reader mode remains inactive.
+//! Automatic internal preparation; independent of reader-mode activation.
 use std::{env, error::Error};
 use tokio::task::JoinHandle;
 use tor_books::repositories::PgCatalog;
@@ -8,28 +8,31 @@ pub enum Pending {
     Verified(PgCatalog, tor_web::free_author_publish::S3FreeAuthor),
 }
 
-fn opt_in(
+/// Return (requested, required). Explicit requests preserve strict validation.
+fn selection(
     setting: Option<&str>,
     demo: bool,
     postgres: bool,
     auth: bool,
     s3_free: bool,
-) -> Result<bool, &'static str> {
+) -> Result<(bool, bool), &'static str> {
+    let ready = !demo && postgres && auth && s3_free;
     match setting {
-        None | Some("0") => Ok(false),
-        Some("1") if !demo && postgres && auth && s3_free => Ok(true),
+        None => Ok((ready, false)),
+        Some("0") => Ok((false, false)),
+        Some("1") if ready => Ok((true, true)),
         Some("1") => Err("AUTH-READ worker requires authenticated PostgreSQL and s3-free"),
         _ => Err("TOR_GUEST_PREFIX_WORKER_ENABLED must be 0 or 1"),
     }
 }
 
-pub fn enabled(demo: bool) -> Result<bool, Box<dyn Error>> {
+pub fn requested(demo: bool) -> Result<(bool, bool), Box<dyn Error>> {
     let setting = match env::var("TOR_GUEST_PREFIX_WORKER_ENABLED") {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
         Err(error) => return Err(error.into()),
     };
-    Ok(opt_in(
+    Ok(selection(
         setting.as_deref(),
         demo,
         env::var_os("DATABASE_URL").is_some(),
@@ -38,26 +41,44 @@ pub fn enabled(demo: bool) -> Result<bool, Box<dyn Error>> {
     )?)
 }
 
+#[cfg(any(feature = "s3-free", test))]
+fn unavailable(required: bool, reason: &'static str) -> Result<Option<Pending>, Box<dyn Error>> {
+    if required {
+        return Err(reason.into());
+    }
+    tracing::warn!(reason, "automatic guest-prefix preparation unavailable");
+    Ok(None)
+}
+
 pub async fn prepare(
-    enabled: bool,
+    mode: (bool, bool),
     catalog: &PgCatalog,
     #[cfg(feature = "s3-free")] author: Option<&tor_web::free_author_publish::S3FreeAuthor>,
 ) -> Result<Option<Pending>, Box<dyn Error>> {
-    if !enabled {
+    let (requested, required) = mode;
+    if !requested {
         return Ok(None);
     }
     #[cfg(feature = "s3-free")]
     {
-        let author = author.ok_or("AUTH-READ worker requires configured TOR_FREE_S3_BUCKET")?;
-        tor_books::repositories::guest_prefix::PgGuestPrefix::new(catalog.pool())
-            .probe_sweep_checkpoint()
+        let Some(author) = author else {
+            return unavailable(
+                required,
+                "AUTH-READ worker requires configured TOR_FREE_S3_BUCKET",
+            );
+        };
+        if tor_books::repositories::guest_prefix::PgGuestPrefix::new(catalog.pool())
+            .probe_preparation_schema()
             .await
-            .map_err(|_| "AUTH-READ sweep checkpoint unavailable")?;
+            .is_err()
+        {
+            return unavailable(required, "AUTH-READ preparation schema unavailable");
+        }
         Ok(Some(Pending::Verified(catalog.clone(), author.clone())))
     }
     #[cfg(not(feature = "s3-free"))]
     {
-        let _ = catalog;
+        let _ = (catalog, required);
         Err("AUTH-READ worker requires s3-free".into())
     }
 }
@@ -68,7 +89,7 @@ pub fn start(pending: Pending) -> JoinHandle<()> {
         #[cfg(feature = "s3-free")]
         Pending::Verified(catalog, author) => {
             let (store, bucket) = author.reader_store();
-            println!("TOR opt-in guest-prefix preparation worker enabled");
+            println!("TOR guest-prefix preparation worker enabled");
             tor_web::guest_prefix_worker::start_verified(&catalog, store, bucket)
         }
     }
@@ -76,17 +97,38 @@ pub fn start(pending: Pending) -> JoinHandle<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::opt_in;
+    use super::{selection, unavailable};
 
     #[test]
-    fn guest_prefix_worker_is_explicit_and_requires_verified_runtime() {
-        assert_eq!(opt_in(None, false, true, true, true), Ok(false));
-        assert_eq!(opt_in(Some("0"), true, false, false, false), Ok(false));
-        assert!(opt_in(Some("yes"), false, true, true, true).is_err());
-        assert!(opt_in(Some("1"), true, true, true, true).is_err());
-        assert!(opt_in(Some("1"), false, false, true, true).is_err());
-        assert!(opt_in(Some("1"), false, true, false, true).is_err());
-        assert!(opt_in(Some("1"), false, true, true, false).is_err());
-        assert_eq!(opt_in(Some("1"), false, true, true, true), Ok(true));
+    fn guest_prefix_automatic_selection_requires_verified_runtime() {
+        for demo in [false, true] {
+            for database in [false, true] {
+                for auth in [false, true] {
+                    for s3_free in [false, true] {
+                        let ready = !demo && database && auth && s3_free;
+                        let select = |setting| selection(setting, demo, database, auth, s3_free);
+                        assert_eq!(select(None), Ok((ready, false)));
+                        assert_eq!(select(Some("0")), Ok((false, false)));
+                        assert_eq!(select(Some("1")).is_ok(), ready);
+                        assert!(select(Some("yes")).is_err());
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            selection(Some("1"), false, true, true, true),
+            Ok((true, true))
+        );
+    }
+
+    #[test]
+    fn missing_provider_or_schema_skips_only_automatic_mode() {
+        for reason in [
+            "AUTH-READ worker requires configured TOR_FREE_S3_BUCKET",
+            "AUTH-READ preparation schema unavailable",
+        ] {
+            assert!(matches!(unavailable(false, reason), Ok(None)));
+            assert_eq!(unavailable(true, reason).err().unwrap().to_string(), reason);
+        }
     }
 }

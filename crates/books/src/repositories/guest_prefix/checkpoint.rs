@@ -23,6 +23,41 @@ impl PgGuestPrefix {
         Ok(())
     }
 
+    /// Read-only startup proof for the cursor, exact derivative, live policy,
+    /// and queue envelope. Require the independent database write fences.
+    pub async fn probe_preparation_schema(&self) -> Result<(), AuthorError> {
+        self.probe_sweep_checkpoint().await?;
+        sqlx::query(
+            "SELECT s.book_id,s.policy_revision,s.after_chapter_no,s.lease_epoch,
+                    s.lease_until,s.next_step_at,b.guest_policy_revision,
+                    b.guest_open_through_chapter_no,b.guest_preview_percent,
+                    g.chapter_id,g.version_id,g.algorithm_version,g.source_sha256,
+                    g.visible_scalar_count,g.prefix_text,g.prefix_sha256,g.projection_status,
+                    e.id,e.event_type,e.schema_version,e.aggregate_kind,e.aggregate_id,
+                    e.dedupe_key,e.payload,e.required_consumers,e.lease_epoch,e.lease_until,
+                    e.delivered_at,e.dead_at,d.event_id,d.consumer
+             FROM guest_prefix_sweep_checkpoint s
+             CROSS JOIN books b CROSS JOIN chapter_version_guest_prefixes g
+             CROSS JOIN outbox_events e CROSS JOIN event_deliveries d LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let guarded: bool = sqlx::query_scalar(
+            "SELECT count(*)=2 FROM pg_catalog.pg_trigger
+             WHERE tgrelid=to_regclass('public.chapter_version_guest_prefixes')
+               AND tgname IN ('auth_read_guard_guest_prefix','auth_read_guest_prefix_no_rewrite')
+               AND tgenabled IN ('O','A') AND NOT tgisinternal",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if !guarded {
+            return Err(AuthorError::Unavailable);
+        }
+        Ok(())
+    }
+
     /// The checkpoint transaction ends before discovery or enqueue. A crash
     /// after enqueue but before advancing repeats the same deduplicated page.
     /// No connection is held between operations or during S3 work.

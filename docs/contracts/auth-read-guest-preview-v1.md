@@ -256,9 +256,12 @@ complete passes at one per minute. The verified runner processes at most one
 source job at a time per process, gives due events priority over discovery,
 uses a 30-second outer consumer budget and a 10-second sweep budget, and
 backs off on infrastructure errors. The process entry point starts it only
-with TOR_GUEST_PREFIX_WORKER_ENABLED=1, authenticated PostgreSQL, compiled
-s3-free, the existing configured private FREE provider and a live checkpoint
-probe. Default off, no credentials or provider duplicated. The task is
+in authenticated PostgreSQL with compiled s3-free, the existing configured
+private FREE provider and a live preparation-schema probe (AVAIL-03e).
+An absent TOR_GUEST_PREFIX_WORKER_ENABLED setting selects automatic preparation;
+explicit 0 stops and explicit 1 retains strict validation. Missing provider
+or schema skips automatic mode with a warning and requires restart after repair.
+No reader-mode activation, credentials or provider duplication. The task is
 registered in the existing HTTP shutdown background join list; abort/restart
 relies on durable leases, not a fabricated completion. No request-path I/O
 or reader activation. Operator recovery and full route gates remain required.

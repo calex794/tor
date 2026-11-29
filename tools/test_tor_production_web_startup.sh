@@ -39,6 +39,7 @@ fixture=(
 # secret-free error for a configured FREE bucket without the reader origin.
 status=0
 timeout 15s env -i "${fixture[@]}" TOR_CHAPTER_IMPORT_WORKER_ENABLED=0 \
+  TOR_SCHEDULED_RELEASE_WORKER_ENABLED=0 TOR_GUEST_PREFIX_WORKER_ENABLED=0 \
   target/release/tor-web > "$log" 2>&1 || status=$?
 if [[ "$status" != 1 ]] || ! grep -Fq 'Missing or invalid TOR_FREE_S3_PUBLIC_ORIGIN' "$log"; then
   tail -n 60 "$log" >&2
@@ -63,7 +64,8 @@ start_ready() {
   echo 'TOR_PRODUCTION_SMOKE_REFUSED: full-feature release did not start' >&2
   exit 1
 }
-start_ready TOR_CHAPTER_IMPORT_WORKER_ENABLED=0 TOR_SCHEDULED_RELEASE_WORKER_ENABLED=0
+start_ready TOR_CHAPTER_IMPORT_WORKER_ENABLED=0 TOR_SCHEDULED_RELEASE_WORKER_ENABLED=0 \
+  TOR_GUEST_PREFIX_WORKER_ENABLED=0
 # Explicit emergency stop must override the new automatic default.
 if grep -Fq 'TOR private cover worker enabled' "$log"; then
   echo 'TOR_PRODUCTION_SMOKE_REFUSED: cover worker ignored explicit stop' >&2
@@ -74,6 +76,10 @@ login_html=$(curl -fsS --max-time 10 "http://127.0.0.1:$port/login")
 [[ "$login_html" == *'name="csrf_token"'* ]]
 if grep -Fq 'TOR S058 scheduled release worker enabled' "$log"; then
   echo 'TOR_PRODUCTION_SMOKE_REFUSED: S058 worker ignored explicit stop' >&2
+  exit 1
+fi
+if grep -Fq 'TOR guest-prefix preparation worker enabled' "$log"; then
+  echo 'TOR_PRODUCTION_SMOKE_REFUSED: guest-prefix worker ignored explicit stop' >&2
   exit 1
 fi
 if grep -Fq 'TOR private chapter import worker enabled' "$log"; then
@@ -91,11 +97,21 @@ pid=""
 [[ $(psql "$expected_db" -XAt -v ON_ERROR_STOP=1 -c \
   "SELECT NOT EXISTS(SELECT 1 FROM chapter_scheduled_releases WHERE status IN ('pending','claimed'))
      AND NOT EXISTS(SELECT 1 FROM book_delayed_publication_settings WHERE enabled)") == t ]]
+# The projection worker is independent of the book's actual reading policy.
+policy_before=$(psql "$expected_db" -XAt -v ON_ERROR_STOP=1 -c \
+  "SELECT md5(COALESCE(string_agg(id::text || ':' || guest_read_mode || ':' ||
+          guest_policy_revision::text, ',' ORDER BY id),'')) FROM books")
 start_ready
+grep -Fq 'TOR guest-prefix preparation worker enabled' "$log"
 grep -Fq 'TOR S058 scheduled release worker enabled' "$log"
 grep -Fq 'TOR S058 paid schedule release enabled=false' "$log"
 grep -Fq 'TOR private chapter import worker enabled' "$log"
 # The route now exists, but an unauthenticated caller is still refused.
 [[ $(curl -sS -o /dev/null -w '%{http_code}' "$queue_route") == 401 ]]
+policy_after=$(psql "$expected_db" -XAt -v ON_ERROR_STOP=1 -c \
+  "SELECT md5(COALESCE(string_agg(id::text || ':' || guest_read_mode || ':' ||
+          guest_policy_revision::text, ',' ORDER BY id),'')) FROM books")
+[[ "$policy_before" == "$policy_after" ]]
+echo 'TOR_PRODUCTION_GUEST_PREFIX_AUTO_AND_STOP_OK'
 echo 'TOR_PRODUCTION_IMPORT_AUTO_AND_STOP_OK'
 echo 'TOR_PRODUCTION_WEB_STARTUP_OK: PostgreSQL and configured S3 adapters'

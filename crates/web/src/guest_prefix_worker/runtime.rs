@@ -1,4 +1,4 @@
-//! Internal opt-in runner. One source attempt at a time per process.
+//! Internal readiness-gated runner. One source attempt at a time per process.
 use super::{GuestPrefixConsumer, GuestPrefixWorkerOutcome, PgGuestPrefix};
 use std::time::Duration;
 use tokio::task::JoinHandle;
