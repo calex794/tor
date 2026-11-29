@@ -129,10 +129,9 @@ mod cases {
         let html = "<html><body><h1>Book</h1></body></html>";
         let policy = "default-src 'none'; script-src 'none'; frame-ancestors 'none';";
         let mut input = response(Body::from(html));
-        input.headers_mut().insert(
-            "content-security-policy",
-            HeaderValue::from_static(policy),
-        );
+        input
+            .headers_mut()
+            .insert("content-security-policy", HeaderValue::from_static(policy));
         let output = apply(input).await;
         isolated(&output);
         assert_eq!(output.headers()["content-security-policy"], policy);
