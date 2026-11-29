@@ -1,6 +1,9 @@
 //! Synthetic owner approvals and real A-issued proof on disposable PG18.
 use super::{intent, pg, proof, BUCKET, PASSWORD};
-use std::process::{Command, Output};
+use std::{
+    process::{Command, Output},
+    sync::Arc,
+};
 use tor_accounts::{
     repositories::PgAccounts,
     services::security::{
@@ -8,7 +11,12 @@ use tor_accounts::{
     },
 };
 use tor_storage::repositories::admin_s3_profiles::{
-    selection::{activation::FreeActivationIntent, SelectionAction, SelectionError},
+    selection::{
+        activation::{
+            reconcile::StoppedFreeS3Reconciler, FreeActivationIntent, FreeActivationReceipt,
+        },
+        SelectionAction, SelectionError,
+    },
     AdminS3Error, PgAdminS3Profiles,
 };
 
@@ -203,6 +211,8 @@ pub(super) async fn check_durable_free_activation(
     let url = std::env::var("MIGRATOR_URL").unwrap();
     assert_eq!(url, OWNER_URL);
     assert_eq!(db, APP_URL);
+    let reconciler = StoppedFreeS3Reconciler::new(BUCKET).unwrap();
+    assert!(reconciler.reconcile(profiles, None).await.unwrap().is_none());
     assert!(profiles.recorded_free_activation().await.unwrap().is_none());
     assert!(matches!(
         profiles
@@ -261,6 +271,22 @@ pub(super) async fn check_durable_free_activation(
     assert_eq!(recorded.activation_revision, 2);
     assert_eq!(recorded.review_revision, 4);
     assert_eq!(recorded.generation, initial);
+    let (receipt, pinned) = reconciler
+        .reconcile(profiles, Some(&recorded))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(receipt, recorded);
+    assert_eq!(pinned.generation(), initial);
+    assert!(matches!(
+        reconciler.reconcile(profiles, None).await,
+        Err(SelectionError::Conflict)
+    ));
+    let other = StoppedFreeS3Reconciler::new("other-bucket").unwrap();
+    assert!(matches!(
+        other.reconcile(profiles, Some(&recorded)).await,
+        Err(SelectionError::Profile(AdminS3Error::Invalid))
+    ));
     assert_eq!(
         profiles
             .record_free_activation(&session, &token, &first)
@@ -280,6 +306,12 @@ pub(super) async fn check_durable_free_activation(
         Some(recorded.clone())
     );
     let recovered = PgAdminS3Profiles::new(accounts.pool().clone());
+    let (_, unchanged) = reconciler
+        .reconcile(&recovered, Some(&recorded))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(Arc::ptr_eq(&pinned, &unchanged));
     let old = recovered
         .prepare_recorded_free_generation(2, 4, BUCKET, initial)
         .await
@@ -343,6 +375,36 @@ pub(super) async fn check_durable_free_activation(
     assert_eq!(current.activation_revision, 3);
     assert_eq!(current.review_revision, 5);
     assert_eq!(current.generation, rotated);
+    // Two refreshes for one committed receipt reuse exactly one local Arc.
+    let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        tokio::join!(
+            reconciler.reconcile(&recovered, Some(&current)),
+            reconciler.reconcile(&recovered, Some(&current))
+        )
+    })
+    .await
+    .expect("bounded concurrent reconciliation");
+    let (a_receipt, active_prepared) = a.unwrap().unwrap();
+    let (b_receipt, duplicate) = b.unwrap().unwrap();
+    assert_eq!(a_receipt, current);
+    assert_eq!(b_receipt, current);
+    assert!(Arc::ptr_eq(&active_prepared, &duplicate));
+    assert!(!Arc::ptr_eq(&pinned, &active_prepared));
+    assert_eq!(pinned.generation(), initial);
+    assert_eq!(active_prepared.generation(), rotated);
+    // A cold reconciler rejects a receipt superseded before refresh.
+    let restarted = StoppedFreeS3Reconciler::new(BUCKET).unwrap();
+    assert!(matches!(
+        restarted.reconcile(&recovered, Some(&recorded)).await,
+        Err(SelectionError::Conflict)
+    ));
+    let (restart_receipt, restart_snapshot) = restarted
+        .reconcile(&recovered, Some(&current))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(restart_receipt, current);
+    assert_eq!(restart_snapshot.generation(), rotated);
     assert!(matches!(
         recovered
             .prepare_recorded_free_generation(2, 4, BUCKET, initial)
@@ -380,7 +442,7 @@ pub(super) async fn check_durable_free_activation(
     );
     assert_eq!(
         profiles.recorded_free_activation().await.unwrap(),
-        Some(current)
+        Some(current.clone())
     );
     let id = approval(6, initial);
     let rollback = activation_intent(3, 6, initial, id);
@@ -392,6 +454,33 @@ pub(super) async fn check_durable_free_activation(
     assert_eq!(restored.activation_revision, 4);
     assert_eq!(restored.review_revision, 6);
     assert_eq!(restored.generation, initial);
+    let (_, rolled_back) = reconciler
+        .reconcile(&recovered, Some(&restored))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rolled_back.generation(), pinned.generation());
+    assert_eq!(rolled_back.review_revision(), 6);
+    assert_eq!(active_prepared.generation(), rotated);
+    assert!(matches!(
+        reconciler.reconcile(&recovered, Some(&current)).await,
+        Err(SelectionError::Conflict)
+    ));
+    // A mismatch in approval ID is rejected even when review and nonce match.
+    let forged = FreeActivationReceipt {
+        approval_id: restored.approval_id + 1,
+        ..restored.clone()
+    };
+    assert!(matches!(
+        restarted.reconcile(&recovered, Some(&forged)).await,
+        Err(SelectionError::Conflict)
+    ));
+    let (restart_receipt, _) = restarted
+        .reconcile(&recovered, Some(&restored))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(restart_receipt, restored);
     let restored_key = recovered
         .prepare_recorded_free_generation(4, 6, BUCKET, initial)
         .await
@@ -408,5 +497,6 @@ pub(super) async fn check_durable_free_activation(
         pg(db, "SELECT count(*) FROM admin_s3_profiles WHERE active"),
         "0"
     );
+    println!("S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK");
     println!("S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK");
 }

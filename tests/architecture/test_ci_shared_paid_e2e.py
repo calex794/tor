@@ -65,7 +65,8 @@ if name == "cargo" and "repositories::admin_s3_profiles::selection::free_snapsho
             print("test repositories::admin_s3_profiles::selection::free_snapshot::"
                   + test_name + " ... ok")
 if name == "cargo" and "free_author_s3_pg" in args:
-    for marker in ("S3_ADMIN_FREE_SNAPSHOT_PG_OK", "S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK"):
+    for marker in ("S3_ADMIN_FREE_SNAPSHOT_PG_OK", "S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK",
+                   "S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "cargo" and "free_inventory_operator_pg_minio" in args:
@@ -194,6 +195,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "slot_poison_fails_closed_without_recovery_or_fallback",
             "S3_ADMIN_FREE_SNAPSHOT_PG_OK",
             "S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK",
+            "S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK",
         ):
             with self.subTest(missing=missing):
                 result, calls, receipt, leftovers = self.invoke(

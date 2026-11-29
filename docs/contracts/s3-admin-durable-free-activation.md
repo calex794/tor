@@ -95,3 +95,28 @@ No runtime publication is authorized by this combined change; controller
 reconciliation and external evidence admission remain separate. Full
 exact-head integration and Repository rules are required on the current
 main base before any merge.
+
+## S3-ADMIN-03b4a — stopped durable-to-local reconciliation
+
+A private local slot and its full durable receipt are serialized by a
+process-local async refresh mutex. The caller supplies the complete latest
+receipt or explicitly expects an empty ledger. A duplicate successful
+refresh reuses the same Arc. Preparation occurs outside the database fence.
+Then a read-committed transaction takes a shared lock on the same singleton
+row as activation writers, checks the exact committed receipt including
+approval ID, and performs the short local CAS before releasing the fence.
+Wrong bucket, old/nonmonotonic receipts, wrong approval, and disappeared
+ledger are refused. No arbitrary reviewed snapshot enters this private slot.
+The returned Arc is prepared only and is not a request or worker lease.
+Errors return no snapshot. An interrupted read transaction after local CAS
+may leave a prepared pair in memory; the next refresh must recheck the
+receipt before returning it. No distributed atomicity or remote credential
+revocation is claimed. No provider I/O or client construction under the
+PG lock, no running route or worker wiring, and no new migration/dependency.
+The existing real PG fixture checks empty startup, duplicate refresh, new
+review independence, concurrent refreshes, old Arc retention, cold restart,
+stale receipt, wrong bucket/approval and rollback. Require the exact
+S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK marker in existing acceptance
+and an isolated shell mock negative control. A fresh provider/DR gate,
+process restart/failure fencing and bounded request/job lifetime remain
+required before any live publication.

@@ -61,7 +61,8 @@ done
 # free_author_s3_pg includes the DROP-04b/06b PG18+MinIO cases;
 # do not rerun the same fixed-identity fixtures in this database.
 TOR_S3_ADMIN_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free --test free_author_s3_pg -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
-for marker in S3_ADMIN_FREE_SNAPSHOT_PG_OK S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK; do
+for marker in S3_ADMIN_FREE_SNAPSHOT_PG_OK S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK \
+  S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK; do
   if ! grep -Fxq "$marker" "$snapshot_log"; then
     echo "Missing $marker" >&2
     exit 1
