@@ -224,6 +224,13 @@ async fn check_candidate_roundtrip(
     let rotated = profiles.load_verified_candidate(bucket).await.unwrap();
     assert_ne!(prepared.revision(), rotated.revision());
     assert_eq!(
+        pg(
+            db,
+            "SELECT count(*) FROM admin_s3_profile_generations WHERE bucket='ci-s3-candidate'"
+        ),
+        "2"
+    );
+    assert_eq!(
         pg(db, "SELECT count(*) FROM admin_s3_profiles WHERE active"),
         "0"
     );

@@ -38,3 +38,27 @@ the environment of a running process.
 5. Production release and live provider changes remain separately authorized.
    No active flag, deployment, live migration, physical deletion, or automatic
    activation belongs to this slice.
+
+## S3-ADMIN-02b1 — immutable candidate custody
+
+Each successful V2 save appends an exact encrypted generation in the same
+transaction as the existing step-up consumption, singleton write and audit.
+The random nonce is the immutable generation identity. The singleton remains
+inert and is only the latest candidate locator, not an active runtime config.
+The loader requires matching nonce, bucket, ciphertext, verification instant
+and actor in both rows and authenticates the V2 envelope with the independent
+expected bucket. An old binary writing a new singleton without a generation,
+V1, a missing generation or mismatched metadata fails closed. The migration
+backfills only the current structurally valid V2 candidate; it does not invent
+historical saves. Update/delete/truncate of generations is rejected even if
+broad application DML grants are reapplied. Synthetic PG tests require
+concurrent saves from two sessions to retain both generations, preserve the
+first receipt, reject proof replay and expose only one current candidate.
+
+This is not activation or rollback. No runtime clients or endpoints are wired,
+no historical key retrieval API and no active generation pointer. The next
+slice must define a separate exact-generation CAS, active/previous pointer,
+explicit administrator activation scope and provider evidence. Before live
+activation, define bounded secret retention/revocation and independent restore
+of the master key; encrypted old snapshots are not permission to keep old
+provider credentials usable. No production migration or provider calls.

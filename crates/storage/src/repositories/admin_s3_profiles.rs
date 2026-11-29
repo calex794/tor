@@ -105,8 +105,13 @@ impl PgAdminS3Profiles {
         }
         let key = master_key_from_env()?;
         let row: Option<(String, Vec<u8>, Vec<u8>, i16)> = sqlx::query_as(
-            "SELECT bucket,nonce,ciphertext,encryption_version
-             FROM admin_s3_profiles WHERE id=1 AND bucket=$1 AND NOT active",
+            "SELECT g.bucket,g.nonce,g.ciphertext,p.encryption_version
+             FROM admin_s3_profiles p
+             JOIN admin_s3_profile_generations g
+               ON g.nonce=p.nonce AND g.bucket=p.bucket
+              AND g.ciphertext=p.ciphertext AND g.verified_at=p.verified_at
+              AND g.updated_by_user_id=p.updated_by_user_id
+             WHERE p.id=1 AND p.bucket=$1 AND p.encryption_version=2 AND NOT p.active",
         )
         .bind(expected_bucket)
         .fetch_optional(&self.pool)
@@ -207,6 +212,21 @@ impl PgAdminS3Profiles {
         .execute(&mut *tx)
         .await
         .map_err(|_| AdminS3Error::Unavailable)?;
+        // The singleton upsert serializes concurrent saves. Capture the exact
+        // new envelope while still holding its row lock; never replace history.
+        let recorded = sqlx::query(
+            "INSERT INTO admin_s3_profile_generations
+                (nonce,bucket,ciphertext,verified_at,updated_by_user_id)
+             SELECT nonce,bucket,ciphertext,verified_at,updated_by_user_id
+             FROM admin_s3_profiles WHERE id=1 AND encryption_version=2 AND NOT active",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AdminS3Error::Unavailable)?
+        .rows_affected();
+        if recorded != 1 {
+            return Err(AdminS3Error::Unavailable);
+        }
         sqlx::query(
             "INSERT INTO admin_s3_profile_audit(performed_by_user_id,action)
              VALUES($1,'save_verified_connection')",
