@@ -2370,6 +2370,21 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str) -> l
                 and "WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL" in session
                 and "expires_at>clock_timestamp() FOR SHARE" in session
             )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) ==
+              ("POST", "/read/{id}/want-continuation", "continuation_demand::submit")):
+            repo = _production((ROOT / "crates/reading/src/repositories/demand.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = bool(
+                re.search(r"\.record_verified_continuation_for_session\s*\(\s*actor\s*,\s*book\s*,\s*chapter_id\s*,\s*Some\(&digest\)\s*\)", body)
+                and "session_user(&state, &headers)" in body
+                and "current_free_decision(id, Some(&digest))" in body
+                and "CurrentFreeText::FullRestricted" in body
+                and "lock_actor_session(&mut tx, actor, session_digest)" in repo
+                and "auth_read_free_decision(" in repo
+                and "reader_chapter_completions AS finished" in repo
+                and "FOR SHARE OF b,ch,p" in repo
+            )
         elif retired_policy:
             # No actor-bound mutation is permitted after retirement. The exact
             # route must instead prove guarded terminal 410 and no analytics IO.

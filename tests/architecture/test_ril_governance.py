@@ -668,8 +668,8 @@ class RilGovernanceTests(unittest.TestCase):
     def test_continuation_demand_cannot_ignore_actor_scope(self):
         self.mutate(
             "crates/web/src/auth/continuation_demand.rs",
-            "record_verified_continuation(actor, book, chapter_id)",
-            "record_verified_continuation(book, chapter_id)",
+            "record_verified_continuation_for_session(actor, book, chapter_id, Some(&digest))",
+            "record_verified_continuation_for_session(book, chapter_id, Some(&digest))",
             start="pub(super) async fn submit(",
         )
         self.assert_detected("missing actor-bound scoped repository call")

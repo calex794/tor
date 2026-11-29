@@ -655,3 +655,17 @@ and paid paths are unchanged. Existing explicit completion/position
 semantics are retained for fully authorized readers; a position alone
 does not prove that a human read the entire text. Actual restricted-row
 delivery and guest bypass acceptance remain required before activation.
+
+03d3: inspected the registered reader asset routes: chapter illustration
+grants are in the separate authenticated paid/Layer/admin entitlement
+surface; the current FREE guest view never calls it. The bounded derivative
+rejects literal link/image destinations and HTML-like markup, including
+a persisted malformed projection. Added regressions for these forms.
+Continuation requests no longer perform an anonymous full-text lookup.
+The HTTP adapter requires the same live full current decision (metadata
+only), and the transaction locks the actor's session and current book,
+chapter and publication before checking the existing verified completion
+and frontier. No preview can create a completion or continuation event.
+Trusted actor-only continuation compatibility remains guest-open-only.
+Paid/Layer illustration and existing historical archive paths are unchanged.
+Full restricted-row and browser/asset acceptance is still required.
