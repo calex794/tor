@@ -24,15 +24,9 @@ pub(super) async fn exercise(s: Scenario<'_>) {
         s.csrf
     );
     assert_eq!(
-        post(
-            s.app,
-            "/odmen/system-mail/profile",
-            s.session,
-            s.csrf,
-            form
-        )
-        .await
-        .0,
+        post(s.app, "/odmen/system-mail/profile", s.session, s.csrf, form)
+            .await
+            .0,
         StatusCode::SEE_OTHER
     );
     let before = s.launch.snapshot().await.unwrap().unwrap();
@@ -67,7 +61,10 @@ pub(super) async fn exercise(s: Scenario<'_>) {
         REVIEW,
         s.session,
         s.csrf,
-        format!("csrf_token={}&revision={revision}&mode=operator_test", s.csrf),
+        format!(
+            "csrf_token={}&revision={revision}&mode=operator_test",
+            s.csrf
+        ),
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -94,13 +91,7 @@ pub(super) async fn exercise(s: Scenario<'_>) {
     assert!(!html.contains("ci-only"));
     assert_eq!(
         fixture
-            .scope(post(
-                &managed,
-                CONFIRM,
-                s.session,
-                s.csrf,
-                confirmation,
-            ))
+            .scope(post(&managed, CONFIRM, s.session, s.csrf, confirmation,))
             .await
             .0,
         StatusCode::CONFLICT
@@ -155,7 +146,10 @@ pub(super) async fn exercise(s: Scenario<'_>) {
     );
     assert!(mail.drain().await);
     assert_eq!(
-        pg(s.url, "SELECT enabled FROM mail_cost_policy WHERE singleton"),
+        pg(
+            s.url,
+            "SELECT enabled FROM mail_cost_policy WHERE singleton"
+        ),
         "f"
     );
     // Disposable fixture cleanup only. Production never refunds or deletes

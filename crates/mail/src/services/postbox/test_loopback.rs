@@ -116,12 +116,18 @@ impl Fixture {
                 .unwrap()
                 .to_owned();
             assert!(crate::domain::postbox::marker_token(&marker).is_some());
-            respond(&mut send, b"250 2.6.0 OK: queued as ci-loopback-receipt\r\n").await;
+            respond(
+                &mut send,
+                b"250 2.6.0 OK: queued as ci-loopback-receipt\r\n",
+            )
+            .await;
             drop(send);
             // Any unexpected third connection (including replay) fails.
-            assert!(tokio::time::timeout(Duration::from_millis(250), listener.accept())
-                .await
-                .is_err());
+            assert!(
+                tokio::time::timeout(Duration::from_millis(250), listener.accept())
+                    .await
+                    .is_err()
+            );
             marker
         });
         Self { address, server }
