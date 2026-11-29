@@ -682,3 +682,17 @@ path; integration into the runtime still requires load/egress acceptance.
 Real PG and PG/MinIO fixtures cover legacy text, bodyless source without
 a provider, exact SINGLE/PACK source and withdrawal of SEO ownership
 after actual provider GET. No HTTP, sitemap or indexing activation yet.
+
+04c1 binds a verified anonymous full-delivery proof to the existing F
+chapter SEO decision and one stable numeric ChapterUrl. The shared
+TrustedSeoOrigin produces the absolute canonical URL; no request Host,
+User-Agent, private reader alias or query variant participates. The
+prepared response uses the existing safe full reader renderer, exactly
+one matching robots meta/header and canonical/og:url in its server head.
+Disabled and unapproved pilot modes cannot produce an indexable response.
+PG and real SINGLE/PACK SSR fixtures check the full body and absence of
+a bodyless loader. The preparation API is not mounted: its ephemeral
+verified result is not durable sitemap authority. 04c2 must persist
+bounded generation evidence and intersect it with live facts on every
+sitemap read, without per-entry remote GETs. Runtime integration,
+load/egress acceptance and rollout remain fenced.

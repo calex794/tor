@@ -11,8 +11,11 @@ use tor_discussions::repositories::public_chapter_comments::{
     CreateResult, NewAnchor, NewChapterComment, PgPublicChapterComments,
 };
 use tor_reading::repositories::PgReader;
-use tor_search::PgSearch;
-use tor_web::seo_http::chapter_delivery::prepare_pg;
+use tor_search::{
+    domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
+    PgSearch,
+};
+use tor_web::seo_http::{chapter_delivery::prepare_pg, chapter_page::prepare_page};
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
@@ -53,6 +56,37 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
     assert_eq!(proof.candidate().version_id, full.version_id);
     assert_eq!(proof.candidate().policy_revision, 1);
     assert_eq!(proof.chapter().body_markdown, source);
+    let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
+    let path = format!("/reader/{id}");
+    for mode in [SeoMode::Disabled, SeoMode::Pilot] {
+        assert!(prepare_page(&proof, mode, &origin, &path).is_none());
+    }
+    for target in [
+        format!("/reader/0{id}"),
+        format!("/read/{id}"),
+        format!("{path}?comment=ok"),
+        format!("{path}?"),
+    ] {
+        assert!(prepare_page(&proof, SeoMode::Public, &origin, &target).is_none());
+    }
+    let page = prepare_page(&proof, SeoMode::Public, &origin, &path).unwrap();
+    assert_eq!(page.identity(), proof.candidate());
+    let canonical = format!("https://pandaolate.ru{path}");
+    assert_eq!(page.canonical_url(), canonical.as_str());
+    let response = page.into_response();
+    assert_eq!(response.headers()["x-robots-tag"], "index,follow");
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(response.headers()["vary"], "Cookie");
+    assert!(!response.headers().contains_key("set-cookie"));
+    let html = axum::body::to_bytes(response.into_body(), 2_000_000)
+        .await
+        .unwrap();
+    let html = std::str::from_utf8(&html).unwrap();
+    assert!(html.contains("PRIVATE_TAIL"));
+    assert!(!html.contains("data-free-s3-chapter="));
+    assert_eq!(html.matches("name=\"robots\"").count(), 1);
+    assert_eq!(html.matches("rel=\"canonical\"").count(), 1);
+    assert!(html.contains(&format!("href=\"{canonical}\"")));
     assert_eq!(reader.guest_chapter_excerpt(id, None).await.unwrap(), None);
 
     // Existing direct FREE reads survive unlisting. A separate site hold

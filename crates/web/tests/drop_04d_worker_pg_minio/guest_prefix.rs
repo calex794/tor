@@ -10,7 +10,10 @@ use tor_books::{
 use tor_contracts::paid_delivery::SecretValue;
 use tor_ingest::repositories::outbox::PgOutbox;
 use tor_reading::repositories::{free_s3_ref::PgFreeS3Ref, PgReader};
-use tor_search::PgSearch;
+use tor_search::{
+    domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
+    PgSearch,
+};
 use tor_storage::{
     domain::provider::StorageError,
     repositories::{free_chapter_s3::S3FreeChapterStore, free_pack_range_s3::S3PackFrameStore},
@@ -24,7 +27,10 @@ use tor_web::{
     chapter_import_worker::ChapterImportWorkerResult,
     free_pack_gateway::{read_authorized_active, FreePackReadMode},
     guest_prefix_worker::{prepare_verified_job, GuestPrefixConsumer, GuestPrefixWorkerOutcome},
-    seo_http::chapter_delivery::{prepare_pg, prepare_with_store},
+    seo_http::{
+        chapter_delivery::{prepare_pg, prepare_with_store},
+        chapter_page::prepare_page,
+    },
 };
 
 struct PolicyChangeAfterRange {
@@ -267,6 +273,19 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
             .chapter()
             .body_markdown
             .contains("SECOND_PRIVATE_TAIL"));
+        let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
+        let path = format!("/reader/{chapter}");
+        let page = prepare_page(&proof, SeoMode::Public, &origin, &path).unwrap();
+        assert_eq!(page.identity(), proof.candidate());
+        let response = page.into_response();
+        assert_eq!(response.headers()["x-robots-tag"], "index,follow");
+        let body = axum::body::to_bytes(response.into_body(), 2_000_000)
+            .await
+            .unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("FIRST_PRIVATE_TAIL"));
+        assert!(!html.contains("SECOND_PRIVATE_TAIL"));
+        assert!(!html.contains("data-free-s3-chapter="));
 
         let changing = tor_web::free_author_publish::PgFreeAuthorPublisher::new(
             tor_books::repositories::free_s3_publish::PgFreeS3Publication::new(
