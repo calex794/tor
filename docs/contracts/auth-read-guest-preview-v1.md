@@ -398,6 +398,18 @@ revision change and hard hold; pure post-I/O tests reject changed revision,
 generation or transport. Restricted-row and browser delivery acceptance,
 PACK integration, and the progress-evidence audit are still required.
 
+03c2 uses one active PACK resolver for source plans and Range reads. B
+requires the generation from current C authorization, and C rechecks
+immediately after the physical lookup. G retains that opaque authority
+identity together with the verified frame across its existing 20-second
+budget and rejects changes even when decoded bytes/hash are identical.
+Historical pins keep their existing separate authority. No new PACK URL,
+client range, or fallback on missing proof is allowed. Existing gateway
+transport can serve eligible restricted PACK editions; restricted SINGLE
+browser selection remains a separate 03c3 step. The existing rollout fence
+stays closed. Pure identity tests and real PG/MinIO policy-change-after-Range
+regression exercise byte-identical stale authority rejection.
+
 Integration regression repair preserves the established direct FREE ACL for
 public unlisted pending-deletion books; the hold, deletion and visibility
 flags remain authoritative. The ordinary source response keeps the existing
@@ -595,3 +607,65 @@ operational acceptance are complete. No VPS changes or automatic deployment.
 [SEO](seo-policy-v1.md) · [D-001](../roadmap/decisions-v1.md) ·
 [Release checklist](../roadmap/release-checklist.md) ·
 [Task #1349](https://github.com/calex794/tor/issues/1349).
+
+03c3a carries the restricted transport flag in the authorized PG full-text
+snapshot for both ordinary and authenticated private reader shells. Restricted
+shells have self-only connection CSP; they cannot request a signed SINGLE
+grant in the browser. The existing source plan advertises same-origin-single
+for restricted SINGLE and gateway for verified PACK. With the optional PACK
+router disabled, a restricted SINGLE shell directly requests the existing
+same-origin format=source endpoint. Both same-origin responses expose the
+exact version, byte count and SHA-256 (no provider metadata); the browser
+checks those against the shell/plan, enforces the byte cap and hashes before
+render. There is no fallback to a signed grant on failure. The restricted
+SINGLE source may create a browser acknowledgement intent only after a
+successful verified GET and a live actor lookup. HEAD/speculative source
+plans create no intent. Existing historical pins and ordinary signed SINGLE
+remain independent. Tests cover open response metadata, shell marker and
+the open PG transport flag while the SQL rollout fence stays closed.
+Actual restricted-row/browser, ancillary and progress-evidence acceptance
+remain required before activation.
+
+03d1 moves the chapter-comment view DTOs into E's service layer, with
+compatibility reexports for existing repository callers. Both the initial
+publication lock and the actual discussion body/anchor query now require
+the canonical full current FREE decision. The restricted anonymous
+excerpt decision cannot retrieve comment bodies or anchor offsets.
+The existing internal validator used by chapter comment and text issue
+submission resolves current SINGLE or active PACK under the same live
+policy and checks exact edition, bucket and physical identity again
+after verified storage I/O. It has a single 20-second budget, never
+signs a source, and never downgrades a missing PACK proof to SINGLE.
+The existing authenticated mutation contracts remain unchanged.
+Real PG open/held/wrong-edition comment regression is added; actual
+restricted-row, session revocation and quote/asset/progress acceptance
+still require isolated rollout testing.
+
+03d2a keeps the guest excerpt outside every current-FREE position and open
+mutation. Manual save and CAS/completion HTTP adapters pass the actual
+session to C; C locks the matching live actor session inside the transaction
+and checks guest extent or full restricted eligibility in the locked
+edition query and position write. Legacy trusted actor-only callers cannot
+mutate restricted current FREE positions. Exact opened-edition/pin capture
+also locks the supplied live session and rejects restricted actor-only
+calls. PACK source plans are metadata-only, including HEAD. The verified
+full PACK GET issues the actor/version/SHA acknowledgement intent only
+after bounded Range verification and the post-I/O authority check. Saved
+and paid paths are unchanged. Existing explicit completion/position
+semantics are retained for fully authorized readers; a position alone
+does not prove that a human read the entire text. Actual restricted-row
+delivery and guest bypass acceptance remain required before activation.
+
+03d3: inspected the registered reader asset routes: chapter illustration
+grants are in the separate authenticated paid/Layer/admin entitlement
+surface; the current FREE guest view never calls it. The bounded derivative
+rejects literal link/image destinations and HTML-like markup, including
+a persisted malformed projection. Added regressions for these forms.
+Continuation requests no longer perform an anonymous full-text lookup.
+The HTTP adapter requires the same live full current decision (metadata
+only), and the transaction locks the actor's session and current book,
+chapter and publication before checking the existing verified completion
+and frontier. No preview can create a completion or continuation event.
+Trusted actor-only continuation compatibility remains guest-open-only.
+Paid/Layer illustration and existing historical archive paths are unchanged.
+Full restricted-row and browser/asset acceptance is still required.

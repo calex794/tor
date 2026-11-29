@@ -1,5 +1,6 @@
 // S349: browser downloads a verified FREE edition directly from private S3.
-// No chapter text is routed through TOR, injected as HTML or persisted locally.
+// Restricted SINGLE and PACK use verified same-origin source; open SINGLE may use S3.
+// Chapter text is never injected as HTML or persisted locally.
 (() => {
   "use strict";
   const article = document.querySelector("#chapter-text[data-free-s3-chapter]");
@@ -7,6 +8,7 @@
   const chapter = article.dataset.freeS3Chapter;
   const version = article.dataset.freeS3Version;
   const csrf = article.dataset.freeS3Csrf || "";
+  const requiresSameOrigin = article.dataset.freeSameOrigin === "1";
   if (!/^[1-9]\d*$/.test(chapter || "") ||
       !/^[1-9]\d*$/.test(version || "")) return;
 
@@ -270,7 +272,7 @@
           .decode(await readBounded(response, 4096)));
         if (plan?.schema !== "tor.free-source-plan.v1" ||
             plan.chapter_id !== chapter || plan.version_id !== version ||
-            !["gateway", "signed-single"].includes(plan.transport) ||
+            !["gateway", "signed-single", "same-origin-single"].includes(plan.transport) ||
             !Number.isInteger(plan.size_bytes) || plan.size_bytes < 1 ||
             plan.size_bytes > 200000 ||
             !/^[a-f0-9]{64}$/.test(plan.sha256 || "")) throw Error("invalid plan");
@@ -281,23 +283,36 @@
             "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-source-plan" + query,
             { ...common, headers: { "Accept": "application/json" } }))
         : null;
+      // A stale restricted shell must never switch to a transferable S3
+      // capability even if the book becomes open while the plan is resolved.
+      if (requiresSameOrigin && plan?.transport === "signed-single") {
+        throw Error("reader policy changed");
+      }
       let bytes, expected;
-      if (plan?.transport === "gateway") {
+      if (plan?.transport === "gateway" || plan?.transport === "same-origin-single" ||
+          (requiresSameOrigin && !plan)) {
+        const path = plan?.transport === "gateway"
+          ? "/free-pack-source" + query
+          : "/free-grant" + (query ? query + "&format=source" : "?format=source");
         const response = await fetch(
-          "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-pack-source" + query,
+          "/api/v1/chapters/" + encodeURIComponent(chapter) + path,
           { ...common, headers: { "Accept": "text/plain" } });
+        const sha256 = response.headers.get("x-tor-free-sha256") || "";
+        const size = response.headers.get("x-tor-free-size") || "";
+        const sizeBytes = Number(size);
         if (response.status !== 200 || response.redirected ||
             !/^text\/plain\b/i.test(response.headers.get("content-type") || "") ||
             response.headers.get("x-tor-free-version-id") !== version ||
-            response.headers.get("x-tor-free-sha256") !== plan.sha256 ||
-            response.headers.get("x-tor-free-size") !== String(plan.size_bytes)) {
-          throw Error("invalid PACK source");
+            !/^[a-f0-9]{64}$/.test(sha256) || !/^[1-9]\d*$/.test(size) ||
+            !Number.isSafeInteger(sizeBytes) || sizeBytes > 200000 ||
+            (plan && (sha256 !== plan.sha256 || size !== String(plan.size_bytes)))) {
+          throw Error("invalid same-origin source");
         }
-        bytes = await readBounded(response, plan.size_bytes);
-        expected = plan;
+        bytes = await readBounded(response, sizeBytes);
+        expected = { sha256, size_bytes: sizeBytes };
       } else {
-        // A signed SINGLE is permitted only when the server selected SINGLE.
-        // Failure to fetch a selected PACK never downgrades to this path.
+        // A signed SINGLE is permitted only on the ordinary open transport.
+        // Failure to fetch a selected same-origin source never downgrades here.
         const grantResponse = await fetch(
           "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-grant" + query,
           { ...common, headers: { "Accept": "application/json" } });

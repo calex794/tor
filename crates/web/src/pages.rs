@@ -28,11 +28,13 @@ mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
 mod reader_guest;
+pub(crate) use reader_free::reader_with_public_transport;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
 pub(crate) use reader_guest::guest_chapter;
 mod reader_private;
 #[allow(unused_imports)]
 pub use reader_private::private_reader;
+pub(crate) use reader_private::private_reader_with_transport;
 pub use reader_private::{private_reader_with_options, PrivateReaderOptions};
 mod paywall;
 pub use paywall::{paid_chapter_paywall, paid_chapter_paywall_checkout};

@@ -214,12 +214,13 @@ pub(super) async fn put_free(
     }
     match state
         .sync
-        .save_free(
+        .save_free_for_session(
             actor,
             chapter_id,
             version_id,
             place,
             command.expected_revision,
+            Some(&digest),
         )
         .await
     {
