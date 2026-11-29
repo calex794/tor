@@ -150,3 +150,22 @@ the PG marker only inside their isolated fake Cargo process. They separately
 omit each required result while returning success from Cargo and require the
 real shell entrypoint to stop without a foundation receipt or leftover logs.
 Pipe failures also remain fatal. Real PG/S3 acceptance is unchanged.
+
+## S3-ADMIN-03b3a — stopped process-local prepared snapshot CAS
+
+The fixed private FREE bucket slot starts empty. Acquisition clones a single
+Arc under a read lock; replacement compares the full (review revision,
+generation nonce) identity under one write lock. Reject a wrong bucket,
+stale expected identity, duplicate or nonmonotonic revision. Rollback may
+reuse the previous nonce only with a strictly newer review revision, so ABA
+cannot revive a stale writer. Poisoned locks fail closed. No SDK construction,
+await, provider I/O or retirement work under the lock. Existing requests
+keep the Arc they acquired; dropping the final owner releases the old
+snapshot, not necessarily every SDK clone or remote signed URL.
+This local CAS is intentionally stopped: not wired into request handlers,
+workers or durable activation. No runtime permission, PG activation receipt,
+provider/DR approval or credential-revocation assertion. Later publication
+must use a separately authorized durable CAS, crash/restart reconciliation
+and request/job lifetime policy. The existing pg+s3 acceptance now requires
+four additional named unit tests (eight total), and mock negative controls
+omit each new marker individually. No dependencies or migrations.
