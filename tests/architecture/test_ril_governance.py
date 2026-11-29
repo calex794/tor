@@ -704,6 +704,22 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("missing distributed authentication rate limit")
 
+    def test_distributed_identity_rate_limiter_removal_fails(self):
+        self.mutate(
+            "crates/web/src/auth/login_limiter.rs",
+            ".permit_auth_attempt(&identity_key, 8, 600)",
+            ".unlimited_auth_attempt(&identity_key, 8, 600)",
+        )
+        self.assert_detected("missing distributed authentication rate limit")
+
+    def test_distributed_identity_delegation_removal_fails(self):
+        self.mutate(
+            "crates/web/src/auth/login_limiter.rs",
+            "limit_identity(state, action, email).await",
+            "unlimited_identity(state, action, email).await",
+        )
+        self.assert_detected("missing distributed authentication rate limit")
+
     def test_policy_cannot_downgrade_private_route_to_public(self):
         path = self.root / INVENTORY
         data = json.loads(path.read_text(encoding="utf-8"))

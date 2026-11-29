@@ -213,3 +213,39 @@ non-redirecting HTTP client and scoped server lifetime. Preserve the existing
 logical restore, ciphertext, key, revocation and WebCrypto assertions. This
 change does not yet join S334 to the physical PITR fixture; schema 7 and the
 independent-host acceptance boundary are unchanged.
+
+## RECOVERY-10e-c1: shared sealed archive and exact S334 WAL snapshot
+
+Seed the actual S334 paid V1/V2 checkouts, with independent KEKs, in the
+same disposable `tor_ci` as the existing sealed recovery fixture. Use a
+separate loopback source MinIO; copy only verified ciphertext to the existing
+backup vault, deny anonymous access, delete both source objects, and retrieve
+the exact archived bytes against the original PostgreSQL registry SHA-256.
+Keep both KEKs and the synthetic session fixture only in the private CI work
+folder. Never transfer either key or session file to the vault or image.
+
+The existing read-only finance snapshot now also runs the independent S334
+witness. Compare the composite exact snapshot before backup, after sealed
+logical restore, after physical import, during paused WAL replay, and before
+and after FREE/Layer HTTP on the promoted copy. Require the original digest
+and both new exact CI log markers. This does not yet execute PAID HTTP,
+WebCrypto or paid revocation controls inside the physical sandbox. Report
+schema remains 7; schema 8 is reserved for that complete integration. No
+production keys, production changes, offsite/SLO claim or deployment.
+
+## RECOVERY-10e-c2: physical paid V1/V2 and schema 8
+
+Reuse the existing S334 Rust TCP HTTP verifier and Node WebCrypto program
+inside the same network-none, mount-free promoted PG18 sandbox. The fixed
+runtime tar allowlist now includes the two verified ciphertexts, synthetic
+session fixture and two 32-byte KEKs; none enters the image or logs. The
+image includes Node only for this isolated verification. Restore both
+immutable objects from a private loopback backup bucket; deny missing or
+wrong KEKs, absent objects, foreign purchases and anonymous delivery.
+Require actual signed S3 GET, exact V1 and V2 plaintext, tampered crypto and
+signed-URL denial. Recheck the independent composite finance SHA before
+revoking both purchases in the isolated promoted copy; require 403 and the
+original read-only S334 witness to reject the revoked state. The earlier
+paused copies and source remain unchanged. Schema 8 requires all four
+additional booleans and the exact CI marker. This is not a production
+refund, real Yandex provider, independent DR, RPO/RTO or release approval.
