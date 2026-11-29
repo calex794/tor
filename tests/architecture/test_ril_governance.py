@@ -208,6 +208,22 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("email confirmation missing automatic-owner")
 
+    def test_registration_resend_cannot_skip_rate_limit(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            '"email-confirm-resend"',
+            '"unreviewed-action"',
+        )
+        self.assert_detected("email resend missing authenticated bounded source gate")
+
+    def test_registration_resend_cannot_skip_verified_state(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            "Ok(Some(RegistrationEmailState::Verified))",
+            "Ok(Some(RegistrationEmailState::CodeActive))",
+        )
+        self.assert_detected("email resend missing authenticated bounded source gate")
+
     def test_registration_manual_mode_cannot_skip_explicit_mode(self):
         self.mutate(
             "crates/web/src/auth/email_confirmation.rs",

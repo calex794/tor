@@ -28,7 +28,48 @@ fn resend(request: MailIntent) -> bool {
 
 type SourceRow = (String, i64, Vec<u8>, Option<Vec<u8>>, Vec<u8>);
 
+/// Private account-page state. A saved address is not proof of ownership.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RegistrationEmailState {
+    Verified,
+    CodeActive,
+    Waiting,
+    Ready,
+}
+
 impl PgAccounts {
+    pub async fn registration_email_state(
+        &self,
+        actor: UserId,
+    ) -> Result<Option<RegistrationEmailState>, sqlx::Error> {
+        let row: Option<String> = sqlx::query_scalar(
+            "SELECT CASE
+                 WHEN p.verified_at IS NOT NULL THEN 'verified'
+                 WHEN p.expires_at>clock_timestamp() THEN 'code_active'
+                 WHEN r.created_at>clock_timestamp()-interval '120 seconds' THEN 'waiting'
+                 ELSE 'ready' END
+             FROM users u
+             LEFT JOIN account_email_ownership p ON p.user_id=u.id
+               AND p.mailbox_revision=u.mail_ownership_revision
+               AND p.address_sha256=sha256(convert_to(u.email_normalized,'UTF8'))
+             LEFT JOIN account_registration_resend_requests r ON r.user_id=u.id
+               AND r.mailbox_revision=u.mail_ownership_revision
+               AND r.address_sha256=sha256(convert_to(u.email_normalized,'UTF8'))
+             WHERE u.id=$1 AND u.account_state='active'",
+        )
+        .bind(actor.get())
+        .fetch_optional(self.pool())
+        .await?;
+        row.map(|state| match state.as_str() {
+            "verified" => Ok(RegistrationEmailState::Verified),
+            "code_active" => Ok(RegistrationEmailState::CodeActive),
+            "waiting" => Ok(RegistrationEmailState::Waiting),
+            "ready" => Ok(RegistrationEmailState::Ready),
+            _ => Err(invalid()),
+        })
+        .transpose()
+    }
+
     /// Trusted ingress: the candidate and quota evidence must come from the
     /// current account, signer and verified peer, never browser fields.
     /// Recheck the exact mailbox and live session under the account lock.
@@ -102,7 +143,12 @@ impl PgAccounts {
         .bind(current.revision())
         .bind(current.address_digest().as_slice())
         .bind(source.recipient_key.as_slice())
-        .bind(source.registration_ip_key.as_ref().map(|key| key.as_slice()))
+        .bind(
+            source
+                .registration_ip_key
+                .as_ref()
+                .map(|key| key.as_slice()),
+        )
         .bind(source.key_binding.as_slice())
         .fetch_optional(&mut *tx)
         .await?;

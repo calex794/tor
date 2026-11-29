@@ -56,3 +56,19 @@ prioritizing explicit requests. No quota increase, new flag or new sender.
 Existing migration checksums are unchanged. The real dispatch-grant PG fixture
 now covers expired-proof replacement for accepted, uncertain and failed
 outcomes. New HTTP/UI and end-to-end loopback acceptance remain outstanding.
+
+## 04c — account action and abuse limits
+
+The account home renders a private server-derived status; a verified mailbox
+has no confirmation or resend action in the returned HTML. The ready state
+shows a POST-only button when the existing managed runtime and registration
+selections are present. A pending request or still-valid code suppresses
+that button; revisit the page to refresh state. A stale tab cannot bypass
+session, Origin/CSRF, distributed HTTP throttling, exact account/mailbox,
+120-second request cooldown and existing charged 3/recipient and 10/IP per
+24-hour registration quotas. The form carries only CSRF, never a recipient.
+The response means a durable request, not successful delivery. Actual
+SMTP remains operator-gated. Test-only HTTP fixture submits 50 requests,
+asserts one source and no transport side effects, verifies the account via
+the existing confirmation route, checks the button is absent and stale
+POST cannot create a new request. Full SMTP integration remains to verify.

@@ -56,13 +56,12 @@ async fn mail_04_resend_source_is_session_bound_bounded_and_non_reused() {
     assert_eq!(first.recipient, actor);
     assert_eq!(first.purpose, MailPurpose::RegistrationConfirmation);
     assert_ne!(first.event_id.get(), id);
-    let unchanged: Vec<u8> = sqlx::query_scalar(
-        "SELECT challenge_sha256 FROM account_email_ownership WHERE user_id=$1",
-    )
-    .bind(id)
-    .fetch_one(&db)
-    .await
-    .unwrap();
+    let unchanged: Vec<u8> =
+        sqlx::query_scalar("SELECT challenge_sha256 FROM account_email_ownership WHERE user_id=$1")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
     assert_eq!(unchanged, old_proof.to_vec());
     let (resolved, captured) = accounts
         .resolve_registration_resend(first)
