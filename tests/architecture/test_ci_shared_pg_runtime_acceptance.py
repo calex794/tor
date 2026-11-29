@@ -65,7 +65,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
 
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
-            ("foundation", 61, 61, "ril_rollups_pg", "paid_assets_pg",
+            ("foundation", 62, 62, "ril_rollups_pg", "paid_assets_pg",
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 50, 50, "postgres_reading", "text_issues_pg",
              ("reading_library", "referrals_recommendations_social")),
@@ -94,6 +94,10 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 if shard == "foundation":
                     self.assertEqual(
                         sum("--test admin_s3_step_up_pg " in row[0] for row in rows), 1
+                    )
+                    self.assertEqual(
+                        sum(row[0] == "test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1"
+                            for row in rows), 1
                     )
                 if shard == "commerce":
                     self.assertEqual(

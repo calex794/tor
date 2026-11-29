@@ -204,12 +204,17 @@ impl DispatchWorker {
                 }
             }
         }
-        let _ = self.fence.stop();
+        let _ = self.fence.retire();
     }
 
     /// One bounded, serialized attempt. An error/timeout can mean a committed
     /// reservation or a delivered message, so stop rather than replay.
     pub async fn step(&self) -> WorkerStep {
+        // A stopped or test-only fence must not compete for the sender lock.
+        // Repeat under the lock because activation can change concurrently.
+        if !self.fence.dispatch_armed() {
+            return WorkerStep::Stopped;
+        }
         let Some(_serial) = self.fence.try_dispatch_worker() else {
             return WorkerStep::Busy;
         };

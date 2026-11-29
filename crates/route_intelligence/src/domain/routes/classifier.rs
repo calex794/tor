@@ -473,9 +473,11 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/odmen/system-mail/profile"), "POST") => Some(458),
         (Some("/odmen/system-mail/probe"), "POST") => Some(459),
         (Some("/users/by-handle/{handle}"), "GET") => Some(460),
-        (Some("/confirm-email"), "GET") => Some(461),
-        (Some("/confirm-email"), "POST") => Some(462),
-        (Some("/assets/account-email-confirm.js"), "GET") => Some(463),
+        (Some("/odmen/system-mail/activation/review"), "POST") => Some(461),
+        (Some("/odmen/system-mail/activation/confirm"), "POST") => Some(462),
+        (Some("/confirm-email"), "GET") => Some(463),
+        (Some("/confirm-email"), "POST") => Some(464),
+        (Some("/assets/account-email-confirm.js"), "GET") => Some(465),
         _ => None,
     };
     index

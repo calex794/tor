@@ -202,6 +202,8 @@ async fn exercise_launch_fence(
 
     let cost = PgMailCost::new(pool.clone());
     let launch = PgMailLaunch::new(pool.clone());
+    // Disposable fixture only: isolate rolling quota rows for this test.
+    clear(pool).await;
     // Disposable fixture only: create a genuinely reconciled, stopped month.
     // The production repository must never reset accounting or audit history.
     sqlx::query("DELETE FROM mail_cost_months")
@@ -209,6 +211,10 @@ async fn exercise_launch_fence(
         .await
         .unwrap();
     assert!(launch.snapshot().await.unwrap().is_none());
+    assert!(matches!(
+        launch.admin_review_candidate(digest).await,
+        Err(ProfileError::Conflict)
+    ));
     let month: String = sqlx::query_scalar(
         "SELECT date_trunc('month',clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date::text",
     )
@@ -246,6 +252,13 @@ async fn exercise_launch_fence(
     assert_eq!(stopped.month(), month);
     assert_eq!(stopped.profile_digest(), profile_digest);
     assert_eq!(stopped.evidence(), &reconciliation.evidence_sha256);
+    let (review, candidate) = launch.admin_review_candidate(digest).await.unwrap();
+    assert!(review == stopped);
+    assert_eq!(&candidate.intent_digest(), profile_digest);
+    assert!(matches!(
+        launch.admin_review_candidate(&[0; 32]).await,
+        Err(ProfileError::Forbidden)
+    ));
     let scope = LaunchScope::OperatorTest(actor);
     let fence = LaunchFence::new();
     let challenge = fence.begin_review(&stopped, scope, *digest).unwrap();
@@ -282,15 +295,25 @@ async fn exercise_launch_fence(
     .execute(pool)
     .await
     .unwrap();
-    launch
-        .admin_activate(digest, &proof, &intent)
-        .await
-        .unwrap();
+    // Competing requests with the same exact password proof can commit
+    // only one durable activation, even if they pass local checks together.
+    let (a, b) = tokio::join!(
+        launch.admin_activate(digest, &proof, &intent),
+        launch.admin_activate(digest, &proof, &intent)
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(()), Err(ProfileError::Conflict)) | (Err(ProfileError::Conflict), Ok(()))
+    ));
     assert_eq!(
         launch.admin_activate(digest, &proof, &intent).await,
         Err(ProfileError::Conflict)
     );
     let active = launch.snapshot().await.unwrap().unwrap();
+    assert!(matches!(
+        launch.admin_review_candidate(digest).await,
+        Err(ProfileError::Conflict)
+    ));
     assert_eq!(
         fence.permit_reservation(&active, scope),
         Err(LaunchError::Stopped)
@@ -329,15 +352,61 @@ async fn exercise_launch_fence(
         Err(LaunchError::Stopped)
     );
     fence.permit_reservation(&active, scope).unwrap();
-    sqlx::query(
-        "UPDATE mail_cost_months SET reserved_attempts=reserved_attempts+1 WHERE month_start=$1::date",
-    )
-    .bind(&month)
-    .execute(pool)
-    .await
-    .unwrap();
+    let grant = fence
+        .authorize_operator_test(&active, actor, digest)
+        .unwrap();
+    let recipient: String = sqlx::query_scalar("SELECT email_normalized FROM users WHERE id=$1")
+        .bind(actor)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        launch
+            .operator_test_context(&grant, "foreign@example.invalid")
+            .await,
+        Err(ProfileError::Forbidden)
+    ));
+    assert_eq!(
+        launch.admin_test_actor(digest, &recipient).await.unwrap(),
+        actor
+    );
+    assert_eq!(
+        launch
+            .admin_test_actor(digest, "foreign@example.invalid")
+            .await,
+        Err(ProfileError::Forbidden)
+    );
+    let context = launch
+        .operator_test_context(&grant, &recipient)
+        .await
+        .unwrap();
+    assert_eq!(context.recipient(), recipient);
+    assert_eq!(&context.profile().intent_digest(), profile_digest);
+    assert!(launch.snapshot().await.unwrap().unwrap() == active);
+    sqlx::query("UPDATE account_roles SET is_active=false WHERE user_id=$1")
+        .bind(actor)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert!(matches!(
+        launch.operator_test_context(&grant, &recipient).await,
+        Err(ProfileError::Forbidden)
+    ));
+    sqlx::query("UPDATE account_roles SET is_active=true WHERE user_id=$1")
+        .bind(actor)
+        .execute(pool)
+        .await
+        .unwrap();
+    operator_test::exercise(pool, &launch, &fence, &grant, &recipient, &active).await;
     let reserved = launch.snapshot().await.unwrap().unwrap();
-    fence.consume_start(&reserved, scope).unwrap();
+    assert!(matches!(
+        launch.operator_test_context(&grant, &recipient).await,
+        Err(ProfileError::Conflict)
+    ));
+    assert_eq!(
+        fence.consume_start(&reserved, scope),
+        Err(LaunchError::Conflict)
+    );
     assert_eq!(
         fence.permit_reservation(&reserved, scope),
         Err(LaunchError::Stopped)
@@ -550,3 +619,5 @@ async fn exercise_dispatch_grant(
     );
     clear(pool).await;
 }
+
+mod operator_test;

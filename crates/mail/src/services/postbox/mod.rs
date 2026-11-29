@@ -155,17 +155,28 @@ pub struct PreparedPostboxMessage {
 pub struct PostboxTransport {
     sender: Address,
     tls: TlsParameters,
+    #[cfg(feature = "test-mail-loopback")]
+    fixture: Option<std::net::SocketAddr>,
 }
 
 impl PostboxTransport {
     /// No user-supplied host, port, roots, certificate bypass or plaintext.
     pub fn new(sender: &str) -> Result<Self, ConfigurationError> {
         let sender = mailbox(sender).ok_or(ConfigurationError::InvalidSender)?;
+        #[cfg(feature = "test-mail-loopback")]
+        if let Some(address) = test_loopback::endpoint() {
+            return test_loopback::transport(sender, address);
+        }
         let tls = TlsParameters::builder(POSTBOX_HOST.to_owned())
             .set_min_tls_version(TlsVersion::Tlsv12)
             .build_rustls()
             .map_err(|_| ConfigurationError::TlsUnavailable)?;
-        Ok(Self { sender, tls })
+        Ok(Self {
+            sender,
+            tls,
+            #[cfg(feature = "test-mail-loopback")]
+            fixture: None,
+        })
     }
 
     /// The caller resolves the recipient and source event, and supplies the
@@ -214,6 +225,20 @@ impl PostboxTransport {
         })
     }
 
+    /// Fixed non-transactional diagnostic, no user text, links or reset proof.
+    pub(crate) fn prepare_operator_test(
+        &self,
+        recipient: &str,
+        marker: &str,
+    ) -> Result<PreparedPostboxMessage, PrepareFailure> {
+        self.prepare(
+            recipient,
+            "TOR: test of system mail",
+            "This is a one-time operator test of the TOR system mail transport. No action is required.",
+            marker,
+        )
+    }
+
     /// Connect and authenticate without sending any message. The worker must
     /// check the final DB/source/budget fence again before consuming the
     /// authenticated session in submit().
@@ -221,6 +246,10 @@ impl PostboxTransport {
         &self,
         credentials: &PostboxCredentials,
     ) -> Result<AuthenticatedPostbox, ConnectFailure> {
+        #[cfg(feature = "test-mail-loopback")]
+        if let Some(address) = self.fixture {
+            return self.connect_at(address, credentials, CONNECT_LIMIT).await;
+        }
         self.connect_at((POSTBOX_HOST, POSTBOX_PORT), credentials, CONNECT_LIMIT)
             .await
     }
@@ -334,6 +363,10 @@ fn accepted_message_id(reply: &Response) -> Option<String> {
         .unwrap_or(token);
     valid_id(token).then(|| token.to_owned())
 }
+
+#[cfg(feature = "test-mail-loopback")]
+#[doc(hidden)]
+pub mod test_loopback;
 
 #[cfg(test)]
 mod tests;

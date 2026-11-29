@@ -26,7 +26,7 @@ fn stopped() -> LaunchSnapshot {
     }
 }
 
-fn armed(scope: LaunchScope) -> (LaunchFence, LaunchSnapshot) {
+pub(crate) fn armed(scope: LaunchScope) -> (LaunchFence, LaunchSnapshot) {
     let gate = LaunchFence::new();
     let mut snapshot = stopped();
     let challenge = gate.begin_review(&snapshot, scope, SESSION).unwrap();
@@ -141,12 +141,25 @@ fn test_authority_is_one_use_and_not_a_dispatch_grant() {
     let (gate, active) = armed(scope);
     snapshot = active;
     gate.permit_reservation(&snapshot, scope).unwrap();
-    snapshot.reserved_attempts += 1;
-    gate.consume_start(&snapshot, scope).unwrap();
+    let grant = gate
+        .authorize_operator_test(&snapshot, 7, &SESSION)
+        .unwrap();
+    assert_eq!(grant.actor(), 7);
+    assert_eq!(gate.precheck_operator_test(&grant, &snapshot), Ok(()));
+    assert!(matches!(
+        gate.authorize_operator_test(&snapshot, 7, &SESSION),
+        Err(LaunchError::Stopped)
+    ));
+    assert!(!gate.dispatch_armed());
+    assert_eq!(gate.precheck_operator_test(&grant, &snapshot), Ok(()));
     snapshot.reserved_attempts += 1;
     assert_eq!(
+        gate.precheck_operator_test(&grant, &snapshot),
+        Err(LaunchError::Conflict)
+    );
+    assert_eq!(
         gate.consume_start(&snapshot, scope),
-        Err(LaunchError::Stopped)
+        Err(LaunchError::Conflict)
     );
 }
 
@@ -299,4 +312,256 @@ fn raw_counter_cannot_authorize_dispatch() {
         gate.consume_start(&current, LaunchScope::Dispatch),
         Err(LaunchError::Conflict)
     );
+}
+
+#[test]
+fn shutdown_retires_authority_and_rejects_late_activation() {
+    let gate = LaunchFence::new();
+    let mut snapshot = stopped();
+    let challenge = gate
+        .begin_review(&snapshot, LaunchScope::Dispatch, SESSION)
+        .unwrap();
+    let intent = gate
+        .confirm_review(
+            &challenge,
+            &SESSION,
+            &snapshot,
+            snapshot.evidence(),
+            snapshot.profile_digest(),
+        )
+        .unwrap();
+    let original = snapshot.clone();
+    snapshot.enabled = true;
+    snapshot.policy_revision += 1;
+    snapshot.activation_digest = Some(intent.proof_digest());
+    gate.retire().unwrap();
+    assert_eq!(
+        gate.complete_activation(intent, &snapshot),
+        Err(LaunchError::Stopped)
+    );
+    gate.stop().unwrap();
+    assert_eq!(
+        gate.begin_review(&original, LaunchScope::Dispatch, SESSION),
+        Err(LaunchError::Stopped)
+    );
+    let (active, snapshot) = armed(LaunchScope::Dispatch);
+    active.retire().unwrap();
+    assert_eq!(
+        active.permit_reservation(&snapshot, LaunchScope::Dispatch),
+        Err(LaunchError::Stopped)
+    );
+}
+
+#[test]
+fn review_precheck_is_exact_non_consuming_and_never_arms_dispatch() {
+    let gate = LaunchFence::new();
+    let snapshot = stopped();
+    let scope = LaunchScope::Dispatch;
+    let challenge = gate.begin_review(&snapshot, scope, SESSION).unwrap();
+    let evidence = snapshot.evidence();
+    assert_eq!(
+        gate.precheck_review(&challenge, &SESSION, &snapshot, scope, evidence),
+        Ok(())
+    );
+    let mut wrong_nonce = challenge;
+    wrong_nonce[0] ^= 1;
+    assert_eq!(
+        gate.precheck_review(&wrong_nonce, &SESSION, &snapshot, scope, evidence),
+        Err(LaunchError::Conflict)
+    );
+    assert_eq!(
+        gate.precheck_review(&challenge, &[8; 32], &snapshot, scope, evidence),
+        Err(LaunchError::Conflict)
+    );
+    assert_eq!(
+        gate.precheck_review(
+            &challenge,
+            &SESSION,
+            &snapshot,
+            LaunchScope::OperatorTest(7),
+            evidence,
+        ),
+        Err(LaunchError::Conflict)
+    );
+    assert_eq!(
+        gate.precheck_review(&challenge, &SESSION, &snapshot, scope, &[6; 32]),
+        Err(LaunchError::Conflict)
+    );
+    let mut changed = snapshot.clone();
+    changed.policy_revision += 1;
+    assert_eq!(
+        gate.precheck_review(&challenge, &SESSION, &changed, scope, evidence),
+        Err(LaunchError::Conflict)
+    );
+    assert_eq!(
+        gate.permit_reservation(&snapshot, scope),
+        Err(LaunchError::Stopped)
+    );
+    assert_eq!(
+        gate.precheck_review(&challenge, &SESSION, &snapshot, scope, evidence),
+        Ok(())
+    );
+    let intent = gate
+        .confirm_review(
+            &challenge,
+            &SESSION,
+            &snapshot,
+            evidence,
+            snapshot.profile_digest(),
+        )
+        .unwrap();
+    assert_eq!(
+        gate.precheck_review(&challenge, &SESSION, &snapshot, scope, evidence),
+        Err(LaunchError::Stopped)
+    );
+    drop(intent);
+    let challenge = gate.begin_review(&snapshot, scope, SESSION).unwrap();
+    let mut state = gate.state.lock().unwrap();
+    let State::Reviewing(review) = &mut *state else {
+        panic!("missing review");
+    };
+    review.started -= REVIEW_LIMIT;
+    drop(state);
+    assert_eq!(
+        gate.precheck_review(&challenge, &SESSION, &snapshot, scope, evidence),
+        Err(LaunchError::Conflict)
+    );
+    gate.retire().unwrap();
+    assert_eq!(
+        gate.precheck_review(&challenge, &SESSION, &snapshot, scope, evidence),
+        Err(LaunchError::Stopped)
+    );
+}
+
+#[test]
+fn operator_test_requires_exact_actor_session_and_live_process() {
+    let scope = LaunchScope::OperatorTest(7);
+    let (gate, current) = armed(scope);
+    assert!(matches!(
+        gate.authorize_operator_test(&current, 8, &SESSION),
+        Err(LaunchError::Conflict)
+    ));
+    let (gate, current) = armed(scope);
+    assert!(matches!(
+        gate.authorize_operator_test(&current, 7, &[8; 32]),
+        Err(LaunchError::Conflict)
+    ));
+    let (gate, current) = armed(scope);
+    let mut state = gate.state.lock().unwrap();
+    let State::Armed(approval) = &mut *state else {
+        panic!("missing approval");
+    };
+    approval.started -= REVIEW_LIMIT;
+    drop(state);
+    assert!(matches!(
+        gate.authorize_operator_test(&current, 7, &SESSION),
+        Err(LaunchError::Conflict)
+    ));
+    let (gate, current) = armed(scope);
+    let grant = gate.authorize_operator_test(&current, 7, &SESSION).unwrap();
+    assert_eq!(
+        LaunchFence::new().precheck_operator_test(&grant, &current),
+        Err(LaunchError::Stopped)
+    );
+    gate.retire().unwrap();
+    assert_eq!(
+        gate.precheck_operator_test(&grant, &current),
+        Err(LaunchError::Stopped)
+    );
+    let (gate, current) = armed(LaunchScope::Dispatch);
+    assert!(matches!(
+        gate.authorize_operator_test(&current, 7, &SESSION),
+        Err(LaunchError::Conflict)
+    ));
+}
+
+#[test]
+fn operator_test_witness_is_process_bound_fresh_and_single_use() {
+    use crate::domain::launch::{OperatorTestGrant, OperatorTestStart};
+    let (gate, current) = armed(LaunchScope::OperatorTest(7));
+    let grant = gate.authorize_operator_test(&current, 7, &SESSION).unwrap();
+    let mut charged = current.clone();
+    charged.reserved_attempts += 1;
+    let witness = |observed| OperatorTestStart {
+        grant: OperatorTestGrant {
+            actor: grant.actor,
+            session: grant.session,
+            before: grant.before.clone(),
+            started: grant.started,
+        },
+        current: charged.clone(),
+        outbox_id: 1,
+        recipient: "fixture@example.invalid".into(),
+        recipient_key: [6; 32],
+        key_binding: [7; 32],
+        identity: "fixture".into(),
+        marker: format!("<tor-{}@pandaolate.ru>", "a".repeat(64)),
+        observed,
+    };
+    assert!(matches!(
+        LaunchFence::new().consume_operator_test_start(witness(Instant::now())),
+        Err(LaunchError::Stopped)
+    ));
+    assert!(gate
+        .consume_operator_test_start(witness(Instant::now()))
+        .is_ok());
+    assert!(matches!(
+        gate.consume_operator_test_start(witness(Instant::now())),
+        Err(LaunchError::Stopped)
+    ));
+
+    let (gate, current) = armed(LaunchScope::OperatorTest(7));
+    let grant = gate.authorize_operator_test(&current, 7, &SESSION).unwrap();
+    let mut charged = current;
+    charged.reserved_attempts += 1;
+    let stale = OperatorTestStart {
+        grant,
+        current: charged,
+        outbox_id: 2,
+        recipient: "fixture@example.invalid".into(),
+        recipient_key: [6; 32],
+        key_binding: [7; 32],
+        identity: "fixture".into(),
+        marker: format!("<tor-{}@pandaolate.ru>", "b".repeat(64)),
+        observed: Instant::now() - std::time::Duration::from_secs(5),
+    };
+    assert!(matches!(
+        gate.consume_operator_test_start(stale),
+        Err(LaunchError::Conflict)
+    ));
+}
+
+#[test]
+fn duplicate_confirmation_cannot_revoke_the_winning_activation() {
+    let gate = LaunchFence::new();
+    let mut snapshot = stopped();
+    let challenge = gate
+        .begin_review(&snapshot, LaunchScope::Dispatch, SESSION)
+        .unwrap();
+    let confirm = || {
+        gate.confirm_review(
+            &challenge,
+            &SESSION,
+            &snapshot,
+            snapshot.evidence(),
+            snapshot.profile_digest(),
+        )
+    };
+    let intent = confirm().unwrap();
+    assert!(matches!(confirm(), Err(LaunchError::Stopped)));
+    snapshot.enabled = true;
+    snapshot.policy_revision += 1;
+    snapshot.activation_digest = Some(intent.proof_digest());
+    gate.complete_activation(intent, &snapshot).unwrap();
+    assert!(matches!(
+        gate.confirm_review(
+            &challenge,
+            &SESSION,
+            &snapshot,
+            snapshot.evidence(),
+            snapshot.profile_digest(),
+        ),
+        Err(LaunchError::Stopped)
+    ));
+    assert!(gate.dispatch_armed());
 }

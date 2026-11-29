@@ -14,7 +14,7 @@ impl DispatchSource for NeverResolve {
 }
 
 #[tokio::test]
-async fn stopped_and_busy_workers_do_not_even_connect_to_the_database() {
+async fn stopped_test_only_and_busy_workers_do_not_even_connect_to_the_database() {
     use base64::{engine::general_purpose::STANDARD, Engine};
 
     // Lazy pool: no TCP connection unless a query is actually attempted.
@@ -29,9 +29,32 @@ async fn stopped_and_busy_workers_do_not_even_connect_to_the_database() {
     );
     assert_eq!(worker.step().await, WorkerStep::Stopped);
     let serial = fence.try_dispatch_worker().unwrap();
-    assert_eq!(worker.step().await, WorkerStep::Busy);
+    // A stopped dispatcher must yield to the test sender even while busy.
+    assert_eq!(worker.step().await, WorkerStep::Stopped);
     drop(serial);
     assert_eq!(worker.step().await, WorkerStep::Stopped);
+    for (scope, expected) in [
+        (LaunchScope::Dispatch, WorkerStep::Busy),
+        (LaunchScope::OperatorTest(7), WorkerStep::Stopped),
+    ] {
+        let (fence, _) = crate::services::launch::tests::armed(scope);
+        let fence = Arc::new(fence);
+        let worker = DispatchWorker::new(
+            DispatchStores::lazy_fixture(),
+            fence.clone(),
+            Arc::new(NeverResolve),
+            Arc::new(ProfileMasterKey::from_base64(1, &STANDARD.encode([7; 32])).unwrap()),
+            ResetOrigin::new("https://books.example").unwrap(),
+        );
+        let serial = fence.try_dispatch_worker().unwrap();
+        assert_eq!(worker.step().await, expected);
+        drop(serial);
+        if matches!(scope, LaunchScope::OperatorTest(_)) {
+            assert_eq!(worker.step().await, WorkerStep::Stopped);
+        }
+        fence.retire().unwrap();
+        assert_eq!(worker.step().await, WorkerStep::Stopped);
+    }
     let (sender, receiver) = watch::channel(true);
     worker.run(receiver).await;
     drop(sender);

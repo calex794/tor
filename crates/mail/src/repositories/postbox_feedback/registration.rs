@@ -1,5 +1,5 @@
 //! Terminal registration accounting, sharing the existing feedback guard.
-use super::{bind_final_receipt, guard, PgPostboxFeedback};
+use super::{bind_receipt, guard, PgPostboxFeedback};
 use crate::domain::{
     launch::RegistrationCompletion,
     postbox::{marker_token, valid_id},
@@ -89,7 +89,9 @@ impl PgPostboxFeedback {
             .execute(&mut *tx)
             .await?;
         }
-        bind_final_receipt(&mut tx, claim, identity_id, provider_message_id).await?;
+        if let Some(message_id) = provider_message_id.filter(|id| valid_id(id)) {
+            bind_receipt(&mut tx, claim.id, claim.generation, identity_id, message_id).await?;
+        }
         tx.commit().await?;
         Ok(true)
     }

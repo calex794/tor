@@ -184,4 +184,15 @@ async fn auth_read_sweep_advances_over_skips_and_terminal_results() {
         repo.missing_page(book, 2, 0, 2).await,
         Err(AuthorError::Conflict)
     );
+    // This fixture directly prepares projections; do not leak its pending
+    // publication events into other real-PG outbox acceptance tests.
+    sqlx::query(
+        "UPDATE outbox_events SET dead_at=clock_timestamp()
+         WHERE event_type='GuestPrefixPrepare' AND payload->>'book_id'=$1::text
+           AND delivered_at IS NULL AND dead_at IS NULL",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
 }

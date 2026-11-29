@@ -159,7 +159,109 @@ numbers even when all are ineligible or already prepared; a short/empty page
 ends the sweep. No source body, provider request or full-catalog scan.
 Discovery is advisory: another writer may change eligibility before
 preparation; prepare_current still enforces the exact revision/source.
-A separate fenced G consumer and scheduling integration remain required.
+02c2a uses the existing outbox_events, not a new job queue. A bounded
+missing-page producer rechecks current candidate facts in one INSERT/SELECT
+and enqueues a distinct GuestPrefixPrepare event for guest_prefix_prepare_v1.
+Payload is exactly book/chapter/version/revision/algorithm plus the registered
+source digest (NULL only for legacy PG editions without a stored digest).
+No source text, URL, storage key or session. One dedupe key per exact target
+and revision; duplicate sweeps cannot enqueue duplicate events. Discovery
+and enqueue are advisory, so a concurrent change is still rejected at the
+consumer's write. A subsequent reconciliation pass starts a new keyset
+sweep; delivery of a stale event is not proof of any current projection.
+The fenced preparation port validates the actual claimed event and payload;
+after locking book/chapter/publication, it locks that same live outbox row,
+checks epoch, deadline, expected digest and unacknowledged consumer, then
+rechecks the lease before committing the immutable derivative. A successor
+cannot claim the locked row mid-commit. A lost acknowledgement permits an
+identical idempotent retry via PgOutbox, not a second derivative. Unfenced
+prepare_current is retained only for trusted direct preparation and tests;
+the background consumer must call prepare_claimed. The existing G consumer
+owns acknowledgement/retry.
+
+02c2b binds source retrieval without mounting a reader route or starting a
+worker. B resolves the exact live claimed event and current eligible FREE
+edition in one PG snapshot. For legacy editions only, return the bounded
+immutable PG body and verify its registered digest when present. For
+bodyless editions require the stored SHA, select the active generation,
+and reuse the B active_verified_free_range proof for PACK. Without an
+active pointer, only an admitted exact S349 SINGLE receipt is valid.
+An active PACK cannot fall back to SINGLE. Wrong/missing metadata is an
+error, not an obsolete success. B repeats the snapshot after PACK proof.
+The internal web bridge uses existing G FreeChapterStore verified GET /
+bounded PACK Range + decode, checks the configured bucket, exact length,
+SHA and UTF-8, and repeats B source/placement/lease resolution after I/O
+within one 20-second monotonic budget. It then invokes prepare_claimed,
+whose write transaction again checks current publication, policy, source
+digest and live claim. A placement change after the last source recheck
+cannot substitute different bytes for the immutable edition SHA. No public
+grant, signing, progress capture or storage call from a guest request.
+The PG-only bridge uses the same claim fence without requiring S3.
+None means there is no currently eligible live claim; it is not itself
+an acknowledgement or a permanent obsolete classification.
+
+02c3a introduces a one-attempt G consumer over the existing PgOutbox.
+It claims only GuestPrefixPrepare/guest_prefix_prepare_v1, loads the
+validated event, invokes the legacy or configured verified storage bridge,
+and acknowledges only a committed/idempotent derivative or a proven
+strictly newer book policy revision. A changed publication pointer, hold,
+temporary loss of eligibility, missing source and transient errors remain
+retryable; these do not silently become successful receipts. The existing
+outbox provides exponential retry, bounded attempts, dead-letter and epoch
+checks. Malformed events are dead-lettered without a delivery receipt;
+a lost epoch is reported as stale, not successful. Neither source text
+nor payload is logged by the consumer. Scheduler integration, automatic
+publication hooks, bounded book discovery and repair of dead/delivered
+missing derivatives remain required before activation. In particular,
+a temporary hold can outlast the existing retry budget; a future repair
+operation must make that case recoverable without erasing receipts.
+02c3b1 adds one internal catalog sweep step: at most 32 existing book IDs
+are examined before eligibility filtering, then a later step uses the existing
+64-chapter producer for the selected exact policy revision. The explicit
+metadata-only book/chapter cursor advances after empty pages and stale books;
+transient errors preserve the caller's prior cursor. Repeated passes discover
+later publications; duplicates use the existing exact dedupe key. No source
+body or S3 read, automatic startup, durable checkpoint or publication hook
+is added by this slice.
+02c3b2 allows one separate repair generation per exact target and revision,
+using the original key plus :repair:1. The same bounded producer only creates
+it when the current eligible projection is absent, the original valid
+single-consumer event is exhausted (12 attempts, no receipt) or delivered
+(with receipt), no lease is active, and at least one hour has elapsed. The
+new payload uses current source metadata; exact key, epoch, payload and source
+checks still apply to every repair claim and write. Original events and
+receipts are never reset/deleted. Early permanent failures, malformed original
+payloads, existing projections and any already-created repair are excluded.
+The extra generation has the existing 12-attempt budget. A further failure
+requires explicit operator investigation/recovery; no unbounded retry loop.
+02c3b3 shares the bounded SQL producer between reconciliation and exact
+first-release/revision transactions. A single publication supplies one
+chapter/version and the live policy revision, never a repair generation.
+It reuses the same eligibility, digest and dedupe rules, with no full body
+or S3 I/O. Both existing ChapterPublished and eligible GuestPrefixPrepare
+events commit with the publication pointer; replay cannot create duplicates.
+The verified S3 first-release path makes the chapter visible within its
+transaction before invoking the shared hook. Draft staging and unprepared,
+held, non-basic, not-yet-released and fully open prefix chapters are skipped.
+Draft batch imports and book-wide eligibility/policy changes are covered
+by bounded recurring catalog reconciliation, not an unbounded synchronous
+chapter scan inside a publication transaction. Durable runtime scheduling,
+operator repair and full route gates remain mandatory before activation.
+02c3b4 persists one rebuildable catalog cursor with a 30-second epoch-fenced
+lease. A sweep claims the cursor, runs the existing bounded step without
+holding its row lock or a connection between calls, then advances only
+with the live epoch. Failure or cancellation repeats the deduplicated page
+after lease expiry. Pace successful steps at one per second globally and
+complete passes at one per minute. The verified runner processes at most one
+source job at a time per process, gives due events priority over discovery,
+uses a 30-second outer consumer budget and a 10-second sweep budget, and
+backs off on infrastructure errors. The process entry point starts it only
+with TOR_GUEST_PREFIX_WORKER_ENABLED=1, authenticated PostgreSQL, compiled
+s3-free, the existing configured private FREE provider and a live checkpoint
+probe. Default off, no credentials or provider duplicated. The task is
+registered in the existing HTTP shutdown background join list; abort/restart
+relies on durable leases, not a fabricated completion. No request-path I/O
+or reader activation. Operator recovery and full route gates remain required.
 Unsupported literal markup is persisted as an immutable terminal
 projection_status=unsupported with empty text, zero count and the exact
 source hash; a valid empty/tiny projection is status=ready. Retries only
@@ -208,6 +310,17 @@ never produce full text or positive SEO eligibility.
 Do not infer authorization from a cookie's presence, an empty body_markdown,
 a TOC row, query parameter or client-side state. Repository selection for a
 guest excerpt must not fetch full Markdown or the full S3 object.
+
+AUTH-READ-03a introduces invoker SQL functions auth_read_guest_extent and
+auth_read_free_decision (policy + live session/age facts) and a metadata-only
+CurrentFreeDecision on the exact current FREE publication. The four positive
+outcomes distinguish public full, age-gated authenticated full, restricted
+authenticated full (same-origin only), and guest excerpt. Invalid policy or
+unknown age tier cannot yield full access. No body, derivative or storage
+reference is read by this diagnostic/decision port. It is not a transferable
+grant: subsequent full-body and transport queries must embed the predicate
+in their own SQL and repeat exact checks after provider I/O. No serving path
+is switched by 03a and the existing owner activation fence stays closed.
 
 Existing code anchors on inspected main:
 - `crates/reading/src/repositories/postgres.rs`:
