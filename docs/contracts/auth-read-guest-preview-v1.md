@@ -311,6 +311,17 @@ Do not infer authorization from a cookie's presence, an empty body_markdown,
 a TOC row, query parameter or client-side state. Repository selection for a
 guest excerpt must not fetch full Markdown or the full S3 object.
 
+AUTH-READ-03a introduces invoker SQL functions auth_read_guest_extent and
+auth_read_free_decision (policy + live session/age facts) and a metadata-only
+CurrentFreeDecision on the exact current FREE publication. The four positive
+outcomes distinguish public full, age-gated authenticated full, restricted
+authenticated full (same-origin only), and guest excerpt. Invalid policy or
+unknown age tier cannot yield full access. No body, derivative or storage
+reference is read by this diagnostic/decision port. It is not a transferable
+grant: subsequent full-body and transport queries must embed the predicate
+in their own SQL and repeat exact checks after provider I/O. No serving path
+is switched by 03a and the existing owner activation fence stays closed.
+
 Existing code anchors on inspected main:
 - `crates/reading/src/repositories/postgres.rs`:
   public_chapter_for_session currently selects body_markdown; basic bypasses
