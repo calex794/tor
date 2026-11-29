@@ -34,11 +34,12 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
         Ok(GuestPrefixPreparation::Stored)
     );
     let id = saved.chapter_id as u64;
-    let full = reader
-        .public_chapter_for_session(id, None)
+    let (full, requires_same_origin) = reader
+        .public_chapter_with_transport_for_session(id, None)
         .await
         .unwrap()
         .unwrap();
+    assert!(!requires_same_origin);
     assert_eq!(full.version_id, saved.version_id as u64);
     assert_eq!(full.body_markdown, source);
     assert!(full.body_markdown.contains("PRIVATE_TAIL"));

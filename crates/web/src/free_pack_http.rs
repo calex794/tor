@@ -4,7 +4,7 @@
 use crate::{
     auth_cookies::{private_response, CookiePolicy},
     free_pack_gateway::{read_authorized_active, resolve_active_pack, FreePackReadMode},
-    free_reader_http::{free_source_response, record_served_open},
+    free_reader_http::{free_source_response_with_identity, record_served_open},
 };
 use axum::{
     extract::{Path, Query, State},
@@ -130,16 +130,28 @@ async fn selected_source(
         (authority.edition().clone(), "gateway")
     } else {
         let single = match mode {
-            FreePackReadMode::Published => state.reference.for_session(chapter, digest).await,
-            FreePackReadMode::Saved { version_id } => {
-                state
-                    .reference
-                    .for_saved_session(chapter, version_id, digest)
-                    .await
-            }
+            FreePackReadMode::Published => state
+                .reference
+                .current_single_session(chapter, digest)
+                .await
+                .map(|record| {
+                    record.map(|current| {
+                        let transport = if current.requires_same_origin {
+                            "same-origin-single"
+                        } else {
+                            "signed-single"
+                        };
+                        (current.edition, transport)
+                    })
+                }),
+            FreePackReadMode::Saved { version_id } => state
+                .reference
+                .for_saved_session(chapter, version_id, digest)
+                .await
+                .map(|record| record.map(|edition| (edition, "signed-single"))),
         };
         match single {
-            Ok(Some(record)) => (record, "signed-single"),
+            Ok(Some(record)) => record,
             Ok(None) => return Err(StatusCode::NOT_FOUND),
             Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE),
         }
@@ -210,11 +222,13 @@ async fn plan(
     Path(chapter): Path<i64>,
     Query(query): Query<Lookup>,
     headers: HeaderMap,
+    method: Method,
 ) -> Response {
     if chapter <= 0 || headers.contains_key(header::RANGE) || headers.contains_key("if-range") {
         return deny(StatusCode::BAD_REQUEST);
     }
-    if headers.get("sec-fetch-site").and_then(|s| s.to_str().ok()) == Some("cross-site")
+    if crate::public_reader_http::is_speculative_navigation(&headers)
+        || headers.get("sec-fetch-site").and_then(|s| s.to_str().ok()) == Some("cross-site")
         || headers
             .get(header::ORIGIN)
             .is_some_and(|s| s.to_str().ok() != Some(state.cookies.origin.as_str()))
@@ -240,7 +254,7 @@ async fn plan(
     // The server advertises the verified exact PACK edition before download.
     // Keep a short-lived actor-specific permit so a concurrent author edit
     // cannot erase a later, valid V1 browser acknowledgement.
-    if published {
+    if published && method == Method::GET {
         if let Some(digest) = digest.as_ref() {
             let actor = match state.accounts.active_session_user(digest).await {
                 Ok(value) => value,
@@ -353,22 +367,7 @@ async fn pack_response(
     if edition.bucket != state.bucket {
         return deny(StatusCode::SERVICE_UNAVAILABLE);
     }
-    let mut response = free_source_response(bytes);
-    let sha = edition
-        .sha256
-        .iter()
-        .map(|octet| format!("{octet:02x}"))
-        .collect::<String>();
-    for (key, value) in [
-        ("x-tor-free-version-id", edition.version_id.to_string()),
-        ("x-tor-free-sha256", sha),
-        ("x-tor-free-size", edition.size_bytes.to_string()),
-    ] {
-        let Ok(header) = HeaderValue::from_str(&value) else {
-            return deny(StatusCode::SERVICE_UNAVAILABLE);
-        };
-        response.headers_mut().insert(key, header);
-    }
+    let response = free_source_response_with_identity(bytes, &edition);
     // The no-script document response already contains the verified PACK
     // frame. Scripted requests are recorded by the browser after rendering.
     if record_open && matches!(mode, FreePackReadMode::Published) {

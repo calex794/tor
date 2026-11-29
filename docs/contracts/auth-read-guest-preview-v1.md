@@ -607,3 +607,21 @@ operational acceptance are complete. No VPS changes or automatic deployment.
 [SEO](seo-policy-v1.md) · [D-001](../roadmap/decisions-v1.md) ·
 [Release checklist](../roadmap/release-checklist.md) ·
 [Task #1349](https://github.com/calex794/tor/issues/1349).
+
+03c3a carries the restricted transport flag in the authorized PG full-text
+snapshot for both ordinary and authenticated private reader shells. Restricted
+shells have self-only connection CSP; they cannot request a signed SINGLE
+grant in the browser. The existing source plan advertises same-origin-single
+for restricted SINGLE and gateway for verified PACK. With the optional PACK
+router disabled, a restricted SINGLE shell directly requests the existing
+same-origin format=source endpoint. Both same-origin responses expose the
+exact version, byte count and SHA-256 (no provider metadata); the browser
+checks those against the shell/plan, enforces the byte cap and hashes before
+render. There is no fallback to a signed grant on failure. The restricted
+SINGLE source may create a browser acknowledgement intent only after a
+successful verified GET and a live actor lookup. HEAD/speculative source
+plans create no intent. Existing historical pins and ordinary signed SINGLE
+remain independent. Tests cover open response metadata, shell marker and
+the open PG transport flag while the SQL rollout fence stays closed.
+Actual restricted-row/browser, ancillary and progress-evidence acceptance
+remain required before activation.
