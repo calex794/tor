@@ -20,6 +20,9 @@ use tor_storage::repositories::admin_s3_profiles::{
     AdminS3Error, PgAdminS3Profiles,
 };
 
+#[path = "activation/reconcile_failure.rs"]
+mod reconcile_failure;
+
 const PROVIDER: [u8; 32] = [7; 32];
 const RECOVERY: [u8; 32] = [8; 32];
 const OWNER_URL: &str = "postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci";
@@ -375,6 +378,8 @@ pub(super) async fn check_durable_free_activation(
     assert_eq!(current.activation_revision, 3);
     assert_eq!(current.review_revision, 5);
     assert_eq!(current.generation, rotated);
+    reconcile_failure::check_blocked_refresh(db, &recovered, &reconciler, &current).await;
+    assert_eq!(pinned.generation(), initial);
     // Two refreshes for one committed receipt reuse exactly one local Arc.
     let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
         tokio::join!(

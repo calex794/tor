@@ -6,8 +6,10 @@ use crate::repositories::admin_s3_profiles::{
     selection::free_snapshot::{PreparedFreeS3Slot, PreparedFreeS3Snapshot},
     AdminS3Error,
 };
-use std::sync::Arc;
-use tokio::sync::Mutex;
+use std::{sync::Arc, time::Duration};
+use tokio::{sync::Mutex, time::timeout};
+
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub type StoppedPreparedFreeS3 = (FreeActivationReceipt, Arc<PreparedFreeS3Snapshot>);
 
@@ -43,6 +45,16 @@ impl StoppedFreeS3Reconciler {
     /// alone cannot replace a recorded snapshot; an older ledger or receipt
     /// fails closed. This is a stopped preparation result, not a runtime lease.
     pub async fn reconcile(
+        &self,
+        profiles: &PgAdminS3Profiles,
+        expected: Option<&FreeActivationReceipt>,
+    ) -> Result<Option<StoppedPreparedFreeS3>, SelectionError> {
+        timeout(REFRESH_TIMEOUT, self.reconcile_inner(profiles, expected))
+            .await
+            .map_err(|_| AdminS3Error::Unavailable)?
+    }
+
+    async fn reconcile_inner(
         &self,
         profiles: &PgAdminS3Profiles,
         expected: Option<&FreeActivationReceipt>,
@@ -97,6 +109,14 @@ impl StoppedFreeS3Reconciler {
         // after any competing writer releases its lock.
         let mut tx = profiles.pool.begin().await?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            .execute(&mut *tx)
+            .await?;
+        // Bound server-side work as well as the caller's async deadline.
+        // Dropping a future must not leave an indefinite blocked PG query.
+        sqlx::query("SET LOCAL lock_timeout = '3s'")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SET LOCAL statement_timeout = '5s'")
             .execute(&mut *tx)
             .await?;
         let locked: Option<i16> =

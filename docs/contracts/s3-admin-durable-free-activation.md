@@ -120,3 +120,19 @@ S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK marker in existing acceptance
 and an isolated shell mock negative control. A fresh provider/DR gate,
 process restart/failure fencing and bounded request/job lifetime remain
 required before any live publication.
+
+## S3-ADMIN-03b4b — bounded refresh and cancellation
+
+Limit the entire stopped refresh (including refresh mutex and pool acquisition)
+to eight seconds; independently set transaction-local PostgreSQL lock timeout
+3s and statement timeout 5s. Timeout returns Unavailable, never a stale
+prepared result. Server-side limits prevent an indefinitely blocked SQL
+statement even when the caller drops the future. No production timeout or
+pool defaults change. The disposable S349 fixture holds the singleton row
+in another real PG session, observes the refresh blocked in pg_stat_activity,
+drops that future, and verifies a subsequent attempt returns Unavailable
+while the gate is still held. After releasing it, the existing concurrent
+refresh test must succeed and retain one Arc; earlier retained snapshot
+identity stays unchanged. These controls precede the mandatory existing
+reconciliation PG marker. This tests cancellation before publication, not
+process kill after publication, distributed freshness or remote revocation.
