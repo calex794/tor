@@ -86,11 +86,8 @@ mod tests {
 
     fn snapshot(revision: i64, bucket: &str, access: &str) -> Arc<PreparedFreeS3Snapshot> {
         Arc::new(
-            PreparedFreeS3Snapshot::new(
-                revision,
-                super::super::tests::candidate(bucket, access),
-            )
-            .unwrap(),
+            PreparedFreeS3Snapshot::new(revision, super::super::tests::candidate(bucket, access))
+                .unwrap(),
         )
     }
 
@@ -108,7 +105,10 @@ mod tests {
             slot.replace_prepared(Some(first.identity()), Arc::clone(&first)),
             Err(StorageError::Conflict)
         );
-        assert_eq!(slot.replace_prepared(None, other), Err(StorageError::Invalid));
+        assert_eq!(
+            slot.replace_prepared(None, other),
+            Err(StorageError::Invalid)
+        );
         assert!(slot.acquire().unwrap().is_none());
         slot.replace_prepared(None, Arc::clone(&first)).unwrap();
         let stale = PreparedFreeS3Identity {
