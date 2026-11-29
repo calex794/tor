@@ -228,8 +228,16 @@ impl PostboxTransport {
         &self,
         recipient: &str,
         marker: &str,
+        code: &str,
     ) -> Result<PreparedPostboxMessage, PrepareFailure> {
-        let code = marker_token(marker).ok_or(PrepareFailure::InvalidMarker)?;
+        if marker_token(marker).is_none()
+            || code.len() != 64
+            || !code
+                .bytes()
+                .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+        {
+            return Err(PrepareFailure::InvalidMarker);
+        }
         let body = format!(
             "TOR system mail test. Confirm receipt in the system mail administration page.\n\nDelivery code: {code}\n\nDo not share this code."
         );

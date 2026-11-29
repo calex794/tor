@@ -13,6 +13,7 @@ use tor_contracts::mail::MailPurpose;
 mod activation;
 mod delivery;
 mod operator_test;
+pub use delivery::DispatchDelivery;
 pub use operator_test::{OperatorTestContext, OperatorTestReservation, OperatorTestReserveError};
 
 type DispatchProfileRow = (String, String, i64, i32, Vec<u8>, Vec<u8>);

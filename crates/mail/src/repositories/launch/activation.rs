@@ -1,5 +1,5 @@
 //! One explicit, password-protected transaction. No network or worker start.
-use super::{load, load_profile, lock_guard, PgMailLaunch};
+use super::{load, load_profile, lock_guard, DispatchDelivery, PgMailLaunch};
 use crate::{
     domain::{
         launch::{ActivationIntent, LaunchScope, LaunchSnapshot},
@@ -45,14 +45,14 @@ impl PgMailLaunch {
             .await
     }
 
-    /// Normal dispatch additionally requires the exact delivered test marker.
+    /// Normal dispatch additionally requires the secret delivered test code.
     /// The original entry point cannot bypass this check.
     pub async fn admin_activate_with_delivery(
         &self,
         digest: &[u8; 32],
         proof: &str,
         intent: &ActivationIntent,
-        delivery_code: Option<&str>,
+        delivery_code: Option<DispatchDelivery<'_>>,
     ) -> Result<(), ProfileError> {
         if &intent.session != digest || !intent.fresh() {
             return Err(ProfileError::Conflict);

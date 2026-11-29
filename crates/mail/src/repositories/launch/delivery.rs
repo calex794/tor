@@ -1,12 +1,31 @@
 //! Staged dispatch admission under the shared quota transaction.
-//! The operator must supply the random marker from the accepted test mail.
-//! Knowledge of a marker is not a provider-signed inbox-delivery receipt.
-use super::{load, lock_guard, PgMailLaunch};
+//! The operator supplies a keyed secret from the accepted test mail, not the
+//! public Message-ID. This is not a provider-signed inbox-delivery receipt.
+use super::{load, lock_guard, operator_test::exact_recipient, PgMailLaunch};
 use crate::{
-    domain::launch::LaunchSnapshot,
+    domain::{launch::LaunchSnapshot, quota::identity::QuotaKeySigner},
     repositories::postbox_profile::{operator, ProfileError},
 };
 use sqlx::{Postgres, Transaction};
+
+/// Constructed from the server-owned sender configuration, never a request
+/// recipient or signing key. The only browser input is the code.
+#[derive(Clone, Copy)]
+pub struct DispatchDelivery<'a> {
+    code: &'a str,
+    recipient: &'a str,
+    signer: &'a QuotaKeySigner,
+}
+
+impl<'a> DispatchDelivery<'a> {
+    pub fn new(code: &'a str, recipient: &'a str, signer: &'a QuotaKeySigner) -> Self {
+        Self {
+            code,
+            recipient,
+            signer,
+        }
+    }
+}
 
 impl PgMailLaunch {
     /// Advisory check before password verification or a provider probe.
@@ -15,7 +34,7 @@ impl PgMailLaunch {
         &self,
         digest: &[u8; 32],
         reviewed: &LaunchSnapshot,
-        code: &str,
+        proof: DispatchDelivery<'_>,
     ) -> Result<(), ProfileError> {
         let mut tx = self.pool.begin().await?;
         let actor = operator(&mut tx, digest).await?;
@@ -23,7 +42,7 @@ impl PgMailLaunch {
         let current = load(&mut tx).await?.ok_or(ProfileError::Conflict)?;
         if &current != reviewed
             || !current.ready_for_review()
-            || !verified(&mut tx, actor, &current, code).await?
+            || !verified(&mut tx, actor, &current, proof).await?
         {
             return Err(ProfileError::Conflict);
         }
@@ -39,22 +58,27 @@ pub(super) async fn verified(
     tx: &mut Transaction<'_, Postgres>,
     actor: i64,
     current: &LaunchSnapshot,
-    code: &str,
-) -> Result<bool, sqlx::Error> {
-    if code.len() != 64
-        || !code
+    proof: DispatchDelivery<'_>,
+) -> Result<bool, ProfileError> {
+    if proof.code.len() != 64
+        || !proof
+            .code
             .bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
     {
         return Ok(false);
     }
-    sqlx::query_scalar(
+    let recipient = exact_recipient(tx, actor, proof.recipient).await?;
+    let keys = proof
+        .signer
+        .keys(&recipient, None)
+        .map_err(|_| ProfileError::Invalid)?;
+    let marker: Option<String> = sqlx::query_scalar(
         r#"WITH latest AS (
             SELECT * FROM mail_launch_activation_audit
             ORDER BY new_revision DESC LIMIT 1
         )
-        SELECT EXISTS (
-            SELECT 1 FROM latest a
+        SELECT f.marker FROM latest a
             JOIN mail_outbox m ON m.event_id=a.new_revision
               AND m.purpose='operator_test' AND m.recipient_user_id=a.actor_user_id
             JOIN mail_send_reservations r ON r.outbox_id=m.id AND r.generation=m.generation
@@ -75,11 +99,12 @@ pub(super) async fn verified(
               AND m.finished_at<=c.created_at AND c.created_at<=clock_timestamp()
               AND f.recipient_key=r.recipient_key AND f.reserved_at=r.reserved_at
               AND g.singleton AND f.key_binding=g.key_binding
-              AND p.singleton AND f.identity_id=p.identity_id AND f.marker=$8
+              AND p.singleton AND f.identity_id=p.identity_id
+              AND r.recipient_key=$8 AND g.key_binding=$9
               AND NOT EXISTS (SELECT 1 FROM mail_recipient_suppression s
                   WHERE s.recipient_key=r.recipient_key
                     AND (s.suppressed_until IS NULL OR s.suppressed_until>clock_timestamp()))
-        )"#,
+        "#,
     )
     .bind(current.policy_revision())
     .bind(actor)
@@ -88,7 +113,11 @@ pub(super) async fn verified(
     .bind(current.binding.postmaster_epoch)
     .bind(current.binding.database_oid)
     .bind(current.evidence().as_slice())
-    .bind(code)
-    .fetch_one(&mut **tx)
-    .await
+    .bind(keys.recipient().as_slice())
+    .bind(keys.key_binding().as_slice())
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(marker.is_some_and(|marker| {
+        proof.signer.verify_operator_delivery_code(&marker, proof.code)
+    }))
 }

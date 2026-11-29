@@ -10,7 +10,7 @@ use tor_accounts::{
 };
 use tor_mail::{
     domain::{launch::LaunchSnapshot, postbox_profile::ProfileMasterKey},
-    repositories::launch::PgMailLaunch,
+    repositories::launch::{DispatchDelivery, PgMailLaunch},
     services::{
         launch::{LaunchError, LaunchFence},
         operator_test::{OperatorTestResult, OperatorTestSender},
@@ -41,6 +41,10 @@ impl MailControl {
 
     pub(crate) fn test_recipient(&self) -> Option<&str> {
         self.test.as_ref().map(|test| test.recipient.as_str())
+    }
+
+    pub(crate) fn delivery_proof<'a>(&'a self, code: &'a str) -> Option<DispatchDelivery<'a>> {
+        self.test.as_ref().map(|test| test.sender.delivery_proof(code))
     }
 
     /// The HTTP request owns this bounded operation; no detached sender or

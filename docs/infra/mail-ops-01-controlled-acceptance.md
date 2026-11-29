@@ -69,8 +69,10 @@ password. The server requires the latest activation to be the exact accepted
 operator test for the same profile, month, database incarnation and actor.
 A failed/missing test, a reused code after dispatch, changed profile, absent
 ledger/correlation or unchanged reconciliation evidence refuses activation.
-The marker proves knowledge of that test correlation, not provider-signed
-proof of inbox placement. Never copy it from logs instead of the mailbox.
+The code is a domain-separated HMAC of the test correlation, using the
+existing quota key. The Message-ID or webhook marker is not the code.
+The configured mailbox and live account address must still match the exact
+charged recipient. The code is not provider-signed proof of inbox placement.
 Registration confirmation, support notifications and opt-in news are separate
 product source gates; do not claim they are installed outbound handlers.
 

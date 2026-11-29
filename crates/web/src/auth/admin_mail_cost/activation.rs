@@ -229,6 +229,7 @@ pub(super) async fn confirm(
     Form(form): Form<ConfirmForm>,
 ) -> Response {
     let password = Zeroizing::new(form.current_password);
+    let delivery_code = form.delivery_code.map(Zeroizing::new);
     let digest = match operator(&state, &headers).await {
         Ok(value) => value,
         Err(error) => return deny(error),
@@ -262,18 +263,22 @@ pub(super) async fn confirm(
     {
         return deny(launch_status(error));
     }
-    match (scope, form.delivery_code.as_deref()) {
+    let delivery = match (scope, delivery_code.as_ref()) {
         (LaunchScope::Dispatch, Some(code)) => {
+            let Some(proof) = control.delivery_proof(code.as_str()) else {
+                return deny(StatusCode::SERVICE_UNAVAILABLE);
+            };
             if let Err(error) = launch
-                .admin_check_dispatch_delivery(&digest, &snapshot, code)
+                .admin_check_dispatch_delivery(&digest, &snapshot, proof)
                 .await
             {
                 return deny(profile::status(error));
             }
+            Some(proof)
         }
-        (LaunchScope::OperatorTest(_), None) => {}
+        (LaunchScope::OperatorTest(_), None) => None,
         _ => return deny(StatusCode::CONFLICT),
-    }
+    };
     let actor = match state.accounts.session_actor(&digest).await {
         Ok(Some(value)) if value.administrator => value.actor.user_id.get(),
         Ok(_) => return deny(StatusCode::NOT_FOUND),
@@ -359,7 +364,7 @@ pub(super) async fn confirm(
         Err(StepUpIssueError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     if let Err(error) = launch
-        .admin_activate_with_delivery(&digest, &proof, &intent, form.delivery_code.as_deref())
+        .admin_activate_with_delivery(&digest, &proof, &intent, delivery)
         .await
     {
         return deny(profile::status(error));
