@@ -56,6 +56,10 @@ if name == "cargo" and "repositories::admin_s3_profiles::selection::free_snapsho
         "refuses_non_private_bucket_and_initial_review_revision",
         "every_pack_capability_rejects_another_valid_bucket_before_io",
         "all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped",
+        "slot_rejects_wrong_bucket_stale_and_nonmonotonic_identity",
+        "slot_concurrent_writers_only_one_cas_wins",
+        "slot_rotation_rollback_preserves_old_request_and_rejects_aba",
+        "slot_poison_fails_closed_without_recovery_or_fallback",
     ):
         if os.environ.get("OMIT_EVIDENCE") != test_name:
             print("test repositories::admin_s3_profiles::selection::free_snapshot::"
@@ -184,6 +188,10 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "refuses_non_private_bucket_and_initial_review_revision",
             "every_pack_capability_rejects_another_valid_bucket_before_io",
             "all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped",
+            "slot_rejects_wrong_bucket_stale_and_nonmonotonic_identity",
+            "slot_concurrent_writers_only_one_cas_wins",
+            "slot_rotation_rollback_preserves_old_request_and_rejects_aba",
+            "slot_poison_fails_closed_without_recovery_or_fallback",
             "S3_ADMIN_FREE_SNAPSHOT_PG_OK",
             "S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK",
         ):

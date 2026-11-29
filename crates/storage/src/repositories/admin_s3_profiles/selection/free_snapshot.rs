@@ -15,6 +15,8 @@ use std::sync::Arc;
 
 mod pack;
 pub use pack::{BoundFreePackFrameStore, BoundFreePackProofStore, BoundFreePackWriter};
+mod slot;
+pub use slot::{PreparedFreeS3Identity, PreparedFreeS3Slot};
 
 /// One immutable, fixed-bucket SDK configuration. A request holding an Arc
 /// keeps its own generation. No mutable environment, default credential

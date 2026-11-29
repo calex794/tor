@@ -43,12 +43,16 @@ node tools/paid_reader_private_media_browser.cjs
 cargo test -p tor-web --features s3-paid --test paid_author_pg -- --ignored --test-threads=1
 cargo test -p tor-web --features s3-paid --test paid_scheduled_author_pg -- --ignored --test-threads=1
 # Both features are required; neither the default nor S3-only suites
-# execute these prepared-client unit tests. Require all four results.
+# execute these prepared-client unit tests. Require every named result.
 cargo test -p tor-storage --features pg,s3 --lib repositories::admin_s3_profiles::selection::free_snapshot | tee "$snapshot_log"
 for name in old_request_keeps_exact_credentials_after_new_snapshot_is_prepared \
   refuses_non_private_bucket_and_initial_review_revision \
   every_pack_capability_rejects_another_valid_bucket_before_io \
-  all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped; do
+  all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped \
+  slot_rejects_wrong_bucket_stale_and_nonmonotonic_identity \
+  slot_concurrent_writers_only_one_cas_wins \
+  slot_rotation_rollback_preserves_old_request_and_rejects_aba \
+  slot_poison_fails_closed_without_recovery_or_fallback; do
   if ! grep -Fq "::${name} ... ok" "$snapshot_log"; then
     echo "Missing required prepared snapshot test: $name" >&2
     exit 1

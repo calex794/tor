@@ -83,3 +83,15 @@ checks these controls before emitting its existing mandatory durable
 marker. The final INSERT rechecks both bounds of the approval lifetime,
 not only expiry. Neither a failed validation nor an aborted transaction
 may promote the selected credentials.
+
+## Combined acceptance with the prepared local CAS
+
+Integrate the independently accepted local slot from #1415 with durable
+authorization in this branch. The existing PG/MinIO lane must execute all
+eight named pg+s3 unit tests and both PG evidence markers. The shell mock
+negative controls omit each result individually. Preserve the local slot's
+strict revision/nonce CAS, old snapshot lifetime and poison failure.
+No runtime publication is authorized by this combined change; controller
+reconciliation and external evidence admission remain separate. Full
+exact-head integration and Repository rules are required on the current
+main base before any merge.

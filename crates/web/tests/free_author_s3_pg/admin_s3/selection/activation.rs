@@ -179,7 +179,9 @@ async fn check_activation_negative_controls(
         .await
         .unwrap();
     assert_eq!(
-        profiles.record_free_activation(session, &token, first).await,
+        profiles
+            .record_free_activation(session, &token, first)
+            .await,
         Err(SelectionError::Profile(AdminS3Error::StepUpRequired))
     );
     assert_proof_unused(db, session);
@@ -230,10 +232,8 @@ pub(super) async fn check_durable_free_activation(
     assert!(error.contains("S3 activation approval requires migration owner"));
     let id = approval(4, initial);
     let first = activation_intent(1, 4, initial, id);
-    check_activation_negative_controls(
-        db, accounts, profiles, actor, &session, initial, &first,
-    )
-    .await;
+    check_activation_negative_controls(db, accounts, profiles, actor, &session, initial, &first)
+        .await;
     let wrong = FreeActivationIntent {
         recovery_sha256: [9; 32],
         ..first
