@@ -57,7 +57,9 @@ fn owner_sql(sql: &str) -> String {
 }
 
 fn approval(review: i64, generation: [u8; 12]) -> i64 {
-    owner_sql(&approval_sql(review, generation)).parse().unwrap()
+    owner_sql(&approval_sql(review, generation))
+        .parse()
+        .unwrap()
 }
 
 fn activation_intent(
