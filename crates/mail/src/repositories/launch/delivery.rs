@@ -118,6 +118,8 @@ pub(super) async fn verified(
     .fetch_optional(&mut **tx)
     .await?;
     Ok(marker.is_some_and(|marker| {
-        proof.signer.verify_operator_delivery_code(&marker, proof.code)
+        proof
+            .signer
+            .verify_operator_delivery_code(&marker, proof.code)
     }))
 }

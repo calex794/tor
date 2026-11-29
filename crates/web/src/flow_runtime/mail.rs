@@ -44,7 +44,9 @@ impl MailControl {
     }
 
     pub(crate) fn delivery_proof<'a>(&'a self, code: &'a str) -> Option<DispatchDelivery<'a>> {
-        self.test.as_ref().map(|test| test.sender.delivery_proof(code))
+        self.test
+            .as_ref()
+            .map(|test| test.sender.delivery_proof(code))
     }
 
     /// The HTTP request owns this bounded operation; no detached sender or

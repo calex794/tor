@@ -558,7 +558,9 @@ async fn exercise_dispatch_grant(
         .await
         .unwrap();
         assert_eq!(
-            launch.admin_check_dispatch_delivery(session, &stopped, delivery).await,
+            launch
+                .admin_check_dispatch_delivery(session, &stopped, delivery)
+                .await,
             Err(ProfileError::Conflict)
         );
     }
@@ -569,6 +571,24 @@ async fn exercise_dispatch_grant(
     .execute(pool)
     .await
     .unwrap();
+    // Disposable fixture only: a new profile revision must invalidate the
+    // old test even against a fresh stopped observation, not just a stale one.
+    sqlx::query("UPDATE mail_postbox_profile SET revision=revision+1 WHERE singleton")
+        .execute(pool)
+        .await
+        .unwrap();
+    let changed = launch.snapshot().await.unwrap().unwrap();
+    assert_ne!(changed.profile_digest(), stopped.profile_digest());
+    assert_eq!(
+        launch
+            .admin_check_dispatch_delivery(session, &changed, delivery)
+            .await,
+        Err(ProfileError::Conflict)
+    );
+    sqlx::query("UPDATE mail_postbox_profile SET revision=revision-1 WHERE singleton")
+        .execute(pool)
+        .await
+        .unwrap();
     launch
         .admin_check_dispatch_delivery(session, &stopped, delivery)
         .await
@@ -582,7 +602,9 @@ async fn exercise_dispatch_grant(
         (Ok(()), Err(ProfileError::Conflict)) | (Err(ProfileError::Conflict), Ok(()))
     ));
     assert_eq!(
-        launch.admin_activate_with_delivery(session, &proof, &intent, Some(delivery)).await,
+        launch
+            .admin_activate_with_delivery(session, &proof, &intent, Some(delivery))
+            .await,
         Err(ProfileError::Conflict)
     );
     let active = launch.snapshot().await.unwrap().unwrap();
