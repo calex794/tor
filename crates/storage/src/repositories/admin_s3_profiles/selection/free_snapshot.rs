@@ -13,6 +13,9 @@ use aws_sdk_s3::{
 };
 use std::sync::Arc;
 
+mod pack;
+pub use pack::{BoundFreePackFrameStore, BoundFreePackProofStore, BoundFreePackWriter};
+
 /// One immutable, fixed-bucket SDK configuration. A request holding an Arc
 /// keeps its own generation. No mutable environment, default credential
 /// chain, raw client getter, serialization or shared PAID/CDN/staging cache.
@@ -103,7 +106,7 @@ mod tests {
     use aws_sdk_s3::presigning::PresigningConfig;
     use std::time::Duration;
 
-    fn candidate(bucket: &str, access: &str) -> PreparedS3Candidate {
+    pub(super) fn candidate(bucket: &str, access: &str) -> PreparedS3Candidate {
         let key = [7_u8; 32];
         let (nonce, ciphertext) =
             encrypt(&key, bucket, access, "synthetic-only-secret-value").unwrap();

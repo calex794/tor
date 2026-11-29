@@ -116,3 +116,18 @@ provider approval, database migration, feature activation, HTTP endpoint,
 worker wiring or live publication. Before runtime publication, recheck exact
 review identity under the authorized durable activation CAS, enforce
 provider/DR evidence and bounded credential revocation policy.
+
+## S3-ADMIN-03b2b — bucket-bound FREE PACK capabilities
+
+Extend the prepared FREE snapshot with separate Range reader, immutable PACK
+writer and independent full proof adapters. All retain the exact same Arc
+and fixed client generation. Existing PACK adapters accept trusted locators
+with their own bucket; a snapshot wrapper must reject any mismatch before
+calling them, even if the other bucket is otherwise valid. The wrappers
+reuse existing validation, bounded Range, conditional PUT and full readback
+without changing active call sites, exposing a raw SDK client, or giving the
+reader a write/full GET capability. Offline tests prepare a structurally
+valid foreign-bucket PACK and check all three refusals, shared Arc identity
+and release after the final adapter drops. The matching-bucket guard is
+also tested without sending requests. No provider probe or live activation.
+Inventory, quarantine and other independent capability wiring are excluded.
