@@ -2,6 +2,7 @@ mod auth_startup;
 mod book_schedule_worker;
 mod drop_pack_bootstrap;
 mod g09_bootstrap;
+mod guest_prefix_bootstrap;
 mod moderation_overdue_bell_worker;
 mod moderation_overdue_worker;
 mod paid_author_bootstrap;
@@ -50,6 +51,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(not(feature = "s3-paid"))]
     let _ = (paid_grants_enabled, paid_author_enabled, paid_flags.s3_only);
     let g09_operator_enabled = g09_bootstrap::enabled(demo)?;
+    let guest_prefix_enabled = guest_prefix_bootstrap::enabled(demo)?;
+    let mut pending_guest_prefix = None;
     // Optional numeric-only SQLx telemetry. Never enables raw SQL logs.
     if !demo && env::var("DATABASE_URL").is_ok() && !tor_web::activate_ril_sqlx_observation() {
         eprintln!("RIL SQLx completion telemetry disabled (subscriber unavailable)");
@@ -370,6 +373,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
                 #[cfg(feature = "s3-free")]
                 let free_author = auth_startup::configured_free_publisher(&catalog).await?;
+                pending_guest_prefix = guest_prefix_bootstrap::prepare(
+                    guest_prefix_enabled,
+                    &catalog,
+                    #[cfg(feature = "s3-free")]
+                    free_author.as_ref(),
+                )
+                .await?;
                 #[cfg(feature = "s3-free")]
                 if drop_pack_worker_enabled
                     || drop_pack_planner_enabled
@@ -578,6 +588,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         tor_web::recommendation_worker::start_contextual(pending_security_retention.clone());
     let seo_import = tor_web::seo_analytics_worker::start(pending_security_retention.clone());
     let mut backgrounds = tor_web::flow_signal_worker::start(pending_security_retention.clone());
+    backgrounds.extend(pending_guest_prefix.map(guest_prefix_bootstrap::start));
     let (app, observations) =
         tor_web::flow_exposure::start_managed(app, pending_security_retention.clone()).await;
     let account_retention =

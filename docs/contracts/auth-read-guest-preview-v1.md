@@ -247,6 +247,21 @@ Draft batch imports and book-wide eligibility/policy changes are covered
 by bounded recurring catalog reconciliation, not an unbounded synchronous
 chapter scan inside a publication transaction. Durable runtime scheduling,
 operator repair and full route gates remain mandatory before activation.
+02c3b4 persists one rebuildable catalog cursor with a 30-second epoch-fenced
+lease. A sweep claims the cursor, runs the existing bounded step without
+holding its row lock or a connection between calls, then advances only
+with the live epoch. Failure or cancellation repeats the deduplicated page
+after lease expiry. Pace successful steps at one per second globally and
+complete passes at one per minute. The verified runner processes at most one
+source job at a time per process, gives due events priority over discovery,
+uses a 30-second outer consumer budget and a 10-second sweep budget, and
+backs off on infrastructure errors. The process entry point starts it only
+with TOR_GUEST_PREFIX_WORKER_ENABLED=1, authenticated PostgreSQL, compiled
+s3-free, the existing configured private FREE provider and a live checkpoint
+probe. Default off, no credentials or provider duplicated. The task is
+registered in the existing HTTP shutdown background join list; abort/restart
+relies on durable leases, not a fabricated completion. No request-path I/O
+or reader activation. Operator recovery and full route gates remain required.
 Unsupported literal markup is persisted as an immutable terminal
 projection_status=unsupported with empty text, zero count and the exact
 source hash; a valid empty/tiny projection is status=ready. Retries only

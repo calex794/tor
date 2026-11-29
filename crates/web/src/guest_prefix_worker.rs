@@ -1,5 +1,5 @@
 //! AUTH-READ: internal one-claim source preparation bridge, not an HTTP API.
-//! Consumer settlement is separate from source acquisition; no startup loop.
+//! Consumer settlement is separate from source acquisition and scheduling.
 use std::time::Duration;
 use tor_books::{
     repositories::guest_prefix::{
@@ -15,6 +15,11 @@ pub use consumer::{GuestPrefixConsumer, GuestPrefixWorkerOutcome};
 mod remote;
 #[cfg(feature = "s3-free")]
 pub use remote::prepare_verified_job;
+
+#[cfg(feature = "s3-free")]
+mod runtime;
+#[cfg(feature = "s3-free")]
+pub use runtime::start_verified;
 
 /// PostgreSQL-only runtime: never fetch a bodyless source without the
 /// configured private provider. The repository repeats the claim at commit.

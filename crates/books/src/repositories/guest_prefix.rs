@@ -6,9 +6,11 @@ use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 use tor_contracts::guest_prefix::{GuestPrefix, GuestPrefixError, GUEST_PREFIX_ALGORITHM};
 
+mod checkpoint;
 mod queue;
 mod scheduler;
 mod sweep;
+pub use checkpoint::GuestPrefixCheckpointOutcome;
 pub(crate) use queue::enqueue_published_guest_prefix;
 pub use queue::{
     GuestPrefixJob, GuestPrefixQueuedPage, GuestPrefixSource, GuestPrefixStoredSource,
