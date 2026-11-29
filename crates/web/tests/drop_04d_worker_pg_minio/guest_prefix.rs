@@ -11,9 +11,7 @@ use tor_ingest::repositories::outbox::PgOutbox;
 use tor_reading::repositories::free_s3_ref::PgFreeS3Ref;
 use tor_storage::{
     domain::provider::StorageError,
-    repositories::{
-        free_chapter_s3::S3FreeChapterStore, free_pack_range_s3::S3PackFrameStore,
-    },
+    repositories::{free_chapter_s3::S3FreeChapterStore, free_pack_range_s3::S3PackFrameStore},
     services::{free_pack_read::PackFrameStore, free_placement::ValidatedPackReference},
 };
 use tor_web::{

@@ -119,14 +119,8 @@ async fn selected_source(
     mode: FreePackReadMode,
     digest: Option<&[u8; 32]>,
 ) -> Result<(FreeS3Ref, &'static str), StatusCode> {
-    let active = resolve_active_pack(
-        &state.reference,
-        &state.placement,
-        chapter,
-        digest,
-        mode,
-    )
-    .await;
+    let active =
+        resolve_active_pack(&state.reference, &state.placement, chapter, digest, mode).await;
     let active = match active {
         Ok(record) => record,
         Err(StorageError::Conflict) => return Err(StatusCode::CONFLICT),

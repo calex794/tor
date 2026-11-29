@@ -263,7 +263,12 @@ mod tests {
         for (first, last) in [((1, 2), (2, 2)), ((1, 2), (1, 3))] {
             let mut identities = VecDeque::from([first, last]);
             let result = read_reauthorized_pack_with_identity(
-                || ready(Ok(Some((identities.pop_front().unwrap(), same_plan.clone())))),
+                || {
+                    ready(Ok(Some((
+                        identities.pop_front().unwrap(),
+                        same_plan.clone(),
+                    ))))
+                },
                 &store,
             )
             .await;
