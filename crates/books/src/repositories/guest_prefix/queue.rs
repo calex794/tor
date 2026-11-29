@@ -12,6 +12,7 @@ pub use source::{GuestPrefixSource, GuestPrefixStoredSource};
 
 pub const GUEST_PREFIX_EVENT: &str = "GuestPrefixPrepare";
 pub const GUEST_PREFIX_CONSUMER: &str = "guest_prefix_prepare_v1";
+const REPAIR_SUFFIX: &str = ":repair:1";
 
 #[derive(Debug, Eq, PartialEq)]
 pub struct GuestPrefixQueuedPage {
@@ -38,6 +39,7 @@ pub struct GuestPrefixJob {
     epoch: i64,
     target: GuestPrefixTarget,
     payload: Value,
+    key: String,
 }
 
 impl GuestPrefixJob {
@@ -72,6 +74,7 @@ impl PgGuestPrefix {
     /// One bounded advisory sweep page, followed by one bounded insert.
     /// This does not read a body, call S3, claim an event or activate a mode.
     /// Recheck live eligibility before enqueue; the worker checks again.
+    /// A valid terminal original may have one separate repair generation.
     pub async fn enqueue_missing_page(
         &self,
         book_id: i64,
@@ -100,13 +103,9 @@ impl PgGuestPrefix {
                    (event_type,schema_version,aggregate_kind,aggregate_id,
                     dedupe_key,payload,required_consumers)
                  SELECT $6,1,'chapter',c.id,
-                    'guest-prefix:' || b.id::text || ':' || c.id::text || ':' ||
-                    v.id::text || ':' || b.guest_policy_revision::text || ':' || $5::text,
-                    jsonb_build_object(
-                        'book_id',b.id,'chapter_id',c.id,'version_id',v.id,
-                        'policy_revision',b.guest_policy_revision,
-                        'algorithm_version',$5::text,
-                        'source_sha256',encode(v.content_sha256,'hex')),
+                    CASE WHEN original.id IS NULL THEN candidate.event_key
+                         ELSE candidate.event_key || $8::text END,
+                    candidate.payload,
                     ARRAY[$7::text]
                  FROM unnest($3::bigint[],$4::bigint[]) AS t(chapter_id,version_id)
                  JOIN chapters c ON c.id=t.chapter_id
@@ -115,6 +114,19 @@ impl PgGuestPrefix {
                  JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=p.version_id
                  LEFT JOIN chapter_version_guest_prefixes g
                    ON g.chapter_id=c.id AND g.version_id=v.id AND g.algorithm_version=$5
+                 CROSS JOIN LATERAL (
+                    SELECT 'guest-prefix:' || b.id::text || ':' || c.id::text || ':' ||
+                           v.id::text || ':' || b.guest_policy_revision::text || ':' ||
+                           $5::text AS event_key,
+                           jsonb_build_object(
+                               'book_id',b.id,'chapter_id',c.id,'version_id',v.id,
+                               'policy_revision',b.guest_policy_revision,
+                               'algorithm_version',$5::text,
+                               'source_sha256',encode(v.content_sha256,'hex')) AS payload
+                 ) candidate
+                 LEFT JOIN outbox_events original ON original.dedupe_key=candidate.event_key
+                 LEFT JOIN outbox_events repair
+                   ON repair.dedupe_key=candidate.event_key || $8::text
                  WHERE b.id=$1 AND b.guest_policy_revision=$2 AND b.guest_policy_revision>0
                    AND b.visibility='public' AND b.visibility_status='active'
                    AND b.access_level='basic' AND NOT b.admin_hold AND NOT b.is_deleted
@@ -124,7 +136,31 @@ impl PgGuestPrefix {
                    AND NOT c.admin_hold AND NOT c.is_deleted
                    AND (c.reader_released_at IS NULL
                         OR c.reader_released_at<=clock_timestamp())
-                   AND g.version_id IS NULL
+                   AND g.version_id IS NULL AND repair.id IS NULL
+                   AND (
+                       original.id IS NULL OR (
+                           original.event_type=$6 AND original.schema_version=1
+                           AND original.aggregate_kind='chapter' AND original.aggregate_id=c.id
+                           AND original.required_consumers=ARRAY[$7::text]
+                           AND original.lease_until IS NULL
+                           AND (original.payload-'source_sha256')=
+                               (candidate.payload-'source_sha256')
+                           AND (jsonb_typeof(original.payload->'source_sha256')='null'
+                                OR (jsonb_typeof(original.payload->'source_sha256')='string'
+                                    AND (original.payload->>'source_sha256') ~ '^[0-9a-f]{64}$'))
+                           AND (
+                               (original.delivered_at IS NULL AND original.attempts>=12
+                                AND original.dead_at<=clock_timestamp()-interval '1 hour'
+                                AND NOT EXISTS(SELECT 1 FROM event_deliveries d
+                                               WHERE d.event_id=original.id))
+                               OR
+                               (original.dead_at IS NULL
+                                AND original.delivered_at<=clock_timestamp()-interval '1 hour'
+                                AND EXISTS(SELECT 1 FROM event_deliveries d
+                                           WHERE d.event_id=original.id AND d.consumer=$7))
+                           )
+                       )
+                   )
                  ON CONFLICT(dedupe_key) DO NOTHING",
             )
             .bind(book_id)
@@ -134,6 +170,7 @@ impl PgGuestPrefix {
             .bind(GUEST_PREFIX_ALGORITHM)
             .bind(GUEST_PREFIX_EVENT)
             .bind(GUEST_PREFIX_CONSUMER)
+            .bind(REPAIR_SUFFIX)
             .execute(&self.pool)
             .await
             .map_err(|_| AuthorError::Unavailable)?
@@ -175,7 +212,7 @@ impl PgGuestPrefix {
         .bind(GUEST_PREFIX_CONSUMER)
         .bind(job.target.book_id)
         .bind(job.target.chapter_id)
-        .bind(dedupe_key(job.target))
+        .bind(&job.key)
         .bind(job.target.policy_revision)
         .fetch_one(&self.pool)
         .await
@@ -232,6 +269,8 @@ impl PgGuestPrefix {
                     .bytes()
                     .all(|ch| ch.is_ascii_hexdigit() && !ch.is_ascii_uppercase())
         });
+        let original_key = dedupe_key(target);
+        let valid_key = key == original_key || key == format!("{original_key}{REPAIR_SUFFIX}");
         if target.book_id <= 0
             || target.chapter_id <= 0
             || target.version_id <= 0
@@ -239,7 +278,7 @@ impl PgGuestPrefix {
             || target.chapter_id != aggregate_id
             || decoded.algorithm_version != GUEST_PREFIX_ALGORITHM
             || !valid_hash
-            || key != dedupe_key(target)
+            || !valid_key
         {
             return Err(AuthorError::Invalid);
         }
@@ -248,6 +287,7 @@ impl PgGuestPrefix {
             epoch,
             target,
             payload,
+            key,
         }))
     }
 }
@@ -278,7 +318,7 @@ pub(super) async fn lock_live_claim(
     .bind(GUEST_PREFIX_EVENT)
     .bind(GUEST_PREFIX_CONSUMER)
     .bind(job.target.chapter_id)
-    .bind(dedupe_key(job.target))
+    .bind(&job.key)
     .bind(source_hash.as_slice())
     .fetch_optional(&mut **tx)
     .await

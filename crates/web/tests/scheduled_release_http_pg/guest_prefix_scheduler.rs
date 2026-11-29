@@ -7,12 +7,13 @@ use tor_books::{
     repositories::{
         guest_prefix::{
             GuestPrefixSweepCursor::{Books, Chapters},
-            PgGuestPrefix, MAX_GUEST_PREFIX_BOOK_PAGE,
+            GuestPrefixPreparation, PgGuestPrefix, MAX_GUEST_PREFIX_BOOK_PAGE,
         },
         postgres::PgAuthoring,
     },
     services::authoring::AuthorError,
 };
+use tor_web::guest_prefix_worker::{GuestPrefixConsumer, GuestPrefixWorkerOutcome};
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
@@ -111,5 +112,147 @@ async fn auth_read_sweep_step_rechecks_revision_and_advances_empty_book_page() {
         Some(Books {
             after_book_id: last,
         })
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn auth_read_repair_preserves_terminal_events_and_limits_generations() {
+    let (url, catalog, owner, book) = fixture().await;
+    let pool = catalog.pool();
+    let author = PgAuthoring::new(pool.clone());
+    let prefix = PgGuestPrefix::new(pool.clone());
+    let worker = GuestPrefixConsumer::new(&catalog);
+    let source = "Visible beginning. The private tail belongs only to the full chapter.";
+
+    let delivered = publish(&author, owner, book, 7, 'a', source).await;
+    assert_eq!(
+        prefix
+            .enqueue_missing_page(book, 1, 0, 64)
+            .await
+            .unwrap()
+            .enqueued,
+        1
+    );
+    assert_eq!(
+        worker.run_one_legacy().await.unwrap(),
+        GuestPrefixWorkerOutcome::Prepared(GuestPrefixPreparation::Stored)
+    );
+    // Simulate loss of a rebuildable derivative, not loss of the source.
+    pg(
+        &url,
+        &format!(
+            "DELETE FROM chapter_version_guest_prefixes WHERE version_id={}",
+            delivered.version_id
+        ),
+    );
+    let dead = publish(&author, owner, book, 8, 'b', source).await;
+    let invalid = publish(&author, owner, book, 9, 'c', source).await;
+    assert_eq!(
+        prefix
+            .enqueue_missing_page(book, 1, 0, 64)
+            .await
+            .unwrap()
+            .enqueued,
+        2
+    );
+    // Inject exhausted and early permanent failures with no receipt.
+    pg(
+        &url,
+        &format!(
+            "UPDATE outbox_events SET attempts=12,dead_at=clock_timestamp()
+             WHERE event_type='GuestPrefixPrepare' AND aggregate_id={};
+             UPDATE outbox_events SET attempts=1,dead_at=clock_timestamp()-interval '2 hours'
+             WHERE event_type='GuestPrefixPrepare' AND aggregate_id={}",
+            dead.chapter_id, invalid.chapter_id
+        ),
+    );
+    assert_eq!(
+        prefix
+            .enqueue_missing_page(book, 1, 0, 64)
+            .await
+            .unwrap()
+            .enqueued,
+        0,
+        "cooldown and permanent-failure guard"
+    );
+    pg(
+        &url,
+        &format!(
+            "UPDATE outbox_events SET delivered_at=clock_timestamp()-interval '2 hours'
+             WHERE event_type='GuestPrefixPrepare' AND aggregate_id={};
+             UPDATE outbox_events SET dead_at=clock_timestamp()-interval '2 hours'
+             WHERE event_type='GuestPrefixPrepare' AND aggregate_id={}",
+            delivered.chapter_id, dead.chapter_id
+        ),
+    );
+
+    let (first, second) = tokio::join!(
+        prefix.enqueue_missing_page(book, 1, 0, 64),
+        prefix.enqueue_missing_page(book, 1, 0, 64)
+    );
+    assert_eq!(first.unwrap().enqueued + second.unwrap().enqueued, 2);
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM outbox_events
+                 WHERE event_type='GuestPrefixPrepare' AND payload->>'book_id'='{book}'
+                   AND dedupe_key LIKE '%:repair:1'"
+            ),
+        ),
+        "2"
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            worker.run_one_legacy().await.unwrap(),
+            GuestPrefixWorkerOutcome::Prepared(GuestPrefixPreparation::Stored)
+        );
+    }
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM outbox_events e
+                 JOIN event_deliveries d ON d.event_id=e.id
+                 WHERE e.event_type='GuestPrefixPrepare' AND e.payload->>'book_id'='{book}'
+                   AND d.consumer='guest_prefix_prepare_v1'"
+            ),
+        ),
+        "3",
+        "original and repair delivery receipts survive"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM outbox_events
+                 WHERE event_type='GuestPrefixPrepare' AND aggregate_id={}
+                   AND dead_at IS NOT NULL AND attempts=12
+                   AND dedupe_key NOT LIKE '%:repair:1'",
+                dead.chapter_id
+            ),
+        ),
+        "1",
+        "original exhausted event is not reset"
+    );
+    pg(
+        &url,
+        &format!(
+            "DELETE FROM chapter_version_guest_prefixes WHERE version_id={};
+             UPDATE outbox_events SET delivered_at=clock_timestamp()-interval '2 hours'
+             WHERE event_type='GuestPrefixPrepare' AND aggregate_id={}
+               AND delivered_at IS NOT NULL",
+            dead.version_id, dead.chapter_id
+        ),
+    );
+    assert_eq!(
+        prefix
+            .enqueue_missing_page(book, 1, 0, 64)
+            .await
+            .unwrap()
+            .enqueued,
+        0,
+        "no unlimited repair generations"
     );
 }

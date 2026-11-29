@@ -1,6 +1,6 @@
 //! B-owned exact source lookup for a live guest-prefix preparation claim.
 //! Internal metadata/body only: neither an owner credential nor a reader grant.
-use super::{dedupe_key, GuestPrefixJob, GUEST_PREFIX_CONSUMER, GUEST_PREFIX_EVENT};
+use super::{GuestPrefixJob, GUEST_PREFIX_CONSUMER, GUEST_PREFIX_EVENT};
 use crate::{
     repositories::{
         free_pack_attach::PgFreePackCatalog, free_pack_reader::VerifiedFreePackCandidate,
@@ -98,7 +98,7 @@ impl PgGuestPrefix {
         .bind(target.book_id)
         .bind(target.version_id)
         .bind(target.policy_revision)
-        .bind(dedupe_key(target))
+        .bind(&job.key)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)

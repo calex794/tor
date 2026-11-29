@@ -221,9 +221,21 @@ are examined before eligibility filtering, then a later step uses the existing
 metadata-only book/chapter cursor advances after empty pages and stale books;
 transient errors preserve the caller's prior cursor. Repeated passes discover
 later publications; duplicates use the existing exact dedupe key. No source
-body or S3 read, automatic startup, durable checkpoint, publication hook or
-repair of terminal outbox rows is added by this slice. These remain mandatory
-before mode activation.
+body or S3 read, automatic startup, durable checkpoint or publication hook
+is added by this slice.
+02c3b2 allows one separate repair generation per exact target and revision,
+using the original key plus :repair:1. The same bounded producer only creates
+it when the current eligible projection is absent, the original valid
+single-consumer event is exhausted (12 attempts, no receipt) or delivered
+(with receipt), no lease is active, and at least one hour has elapsed. The
+new payload uses current source metadata; exact key, epoch, payload and source
+checks still apply to every repair claim and write. Original events and
+receipts are never reset/deleted. Early permanent failures, malformed original
+payloads, existing projections and any already-created repair are excluded.
+The extra generation has the existing 12-attempt budget. A further failure
+requires explicit operator investigation/recovery; no unbounded retry loop.
+Automatic hooks, durable scheduling, operator repair and full route gates
+remain mandatory before activation.
 Unsupported literal markup is persisted as an immutable terminal
 projection_status=unsupported with empty text, zero count and the exact
 source hash; a valid empty/tiny projection is status=ready. Retries only
