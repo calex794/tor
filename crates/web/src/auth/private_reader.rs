@@ -112,9 +112,7 @@ pub(super) async fn page(
             options,
         )
     } else {
-        pages::private_reader_with_options(
-            id, &chapter, &csrf, saved, revision, completed, options,
-        )
+        pages::private_reader_with_options(id, &chapter, &csrf, saved, revision, completed, options)
     };
     let html = state
         .editorial

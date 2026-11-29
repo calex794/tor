@@ -243,7 +243,8 @@ mod progress_tests {
             next_chapter_is_paid: false,
             book_completed: false,
         };
-        let open = super::reader_with_public_discussions(&chapter, Some(11), None, None, None, None);
+        let open =
+            super::reader_with_public_discussions(&chapter, Some(11), None, None, None, None);
         let restricted = super::reader_with_public_transport(
             &chapter,
             Some(11),

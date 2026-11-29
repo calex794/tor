@@ -3,8 +3,7 @@
 use super::{map_storage, PgFreeAuthorPublisher};
 use crate::free_pack_gateway::{resolve_active_pack, FreePackReadMode};
 use tor_books::{
-    repositories::free_pack_attach::PgFreePackCatalog,
-    services::authoring::AuthorError,
+    repositories::free_pack_attach::PgFreePackCatalog, services::authoring::AuthorError,
 };
 use tor_storage::services::{
     free_chapter::{FreeChapterObject, FreeChapterStore},

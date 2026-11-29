@@ -205,7 +205,7 @@ pub(super) async fn reader_page(
                         return auth_cookies::private_response(
                             pages::reader_with_login_link(&chapter, Some(id)),
                             &[],
-                        )
+                        );
                     }
                 },
                 None => None,

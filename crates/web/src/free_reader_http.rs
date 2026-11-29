@@ -274,7 +274,12 @@ async fn issue_open_intent(
     if let Some(actor) = actor {
         state
             .opened
-            .issue_intent(actor, edition.chapter_id, edition.version_id, edition.sha256)
+            .issue_intent(
+                actor,
+                edition.chapter_id,
+                edition.version_id,
+                edition.sha256,
+            )
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
     } else if require_actor {
