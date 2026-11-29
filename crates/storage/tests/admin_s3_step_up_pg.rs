@@ -20,6 +20,12 @@ async fn auth_06_s3_connection_proof_consumed_atomically_and_only_once() {
     );
     let pool = sqlx::PgPool::connect(&url).await.unwrap();
     let profiles = PgAdminS3Profiles::new(pool.clone());
+    let active_admins_before: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM account_roles WHERE role='administrator' AND is_active",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
@@ -192,6 +198,37 @@ async fn auth_06_s3_connection_proof_consumed_atomically_and_only_once() {
     .await
     .unwrap();
     concurrent_generation_saves(&pool, &profiles, actor, nonce, initial).await;
+    assert_eq!(audit_count(&pool, actor).await, 3);
+    // This fixture shares tor_ci with subsequent A authority tests. Revoke
+    // only its synthetic administrator and sessions; preserve audit/history.
+    let mut cleanup = pool.begin().await.unwrap();
+    let role = sqlx::query(
+        "UPDATE account_roles SET is_active=FALSE
+         WHERE user_id=$1 AND role='administrator' AND is_active",
+    )
+    .bind(actor)
+    .execute(&mut *cleanup)
+    .await
+    .unwrap();
+    assert_eq!(role.rows_affected(), 1);
+    let sessions = sqlx::query(
+        "UPDATE sessions SET revoked_at=clock_timestamp()
+         WHERE user_id=$1 AND revoked_at IS NULL",
+    )
+    .bind(actor)
+    .execute(&mut *cleanup)
+    .await
+    .unwrap();
+    assert_eq!(sessions.rows_affected(), 3);
+    cleanup.commit().await.unwrap();
+    let active_admins_after: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM account_roles WHERE role='administrator' AND is_active",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(active_admins_after, active_admins_before);
+    assert_eq!(generation_count(&pool, actor).await, 3);
     assert_eq!(audit_count(&pool, actor).await, 3);
     println!("S3_ADMIN_IMMUTABLE_GENERATIONS_OK");
 }
