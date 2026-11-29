@@ -6,7 +6,9 @@ use tor_mail::{
     domain::postbox_profile::ProfileMasterKey,
     repositories::dispatch::DispatchStores,
     services::{
-        dispatch::{DispatchSource, DispatchWorker, Resolve, ResolvedSupport, SourceDecision, WorkerStep},
+        dispatch::{
+            DispatchSource, DispatchWorker, Resolve, ResolvedSupport, SourceDecision, WorkerStep,
+        },
         postbox::{
             test_loopback::{SupportFixture, SupportReply},
             ResetOrigin,
@@ -44,11 +46,7 @@ impl DispatchSource for FixtureSource {
     }
 }
 
-fn worker(
-    pool: &PgPool,
-    fence: Arc<LaunchFence>,
-    source: Arc<FixtureSource>,
-) -> DispatchWorker {
+fn worker(pool: &PgPool, fence: Arc<LaunchFence>, source: Arc<FixtureSource>) -> DispatchWorker {
     DispatchWorker::new(
         DispatchStores::new(pool.clone()),
         fence,
@@ -75,8 +73,16 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
     let fence = Arc::new(fence);
     let signer = QuotaKeySigner::from_hex(&"4f".repeat(32)).unwrap();
     for (reply, outcome, receipt) in [
-        (SupportReply::Accepted, MailOutcome::Accepted, Some("ci-support-worker")),
-        (SupportReply::LostAcknowledgement, MailOutcome::Uncertain, None),
+        (
+            SupportReply::Accepted,
+            MailOutcome::Accepted,
+            Some("ci-support-worker"),
+        ),
+        (
+            SupportReply::LostAcknowledgement,
+            MailOutcome::Uncertain,
+            None,
+        ),
     ] {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -90,8 +96,14 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
             recipient: UserId::new(user).unwrap(),
         };
         let digest: [u8; 32] = Sha256::digest(address.as_bytes()).into();
-        let keys = signer.keys_for_support_reply(intent, &address, 1, digest).unwrap();
-        let source = Arc::new(FixtureSource { intent, address: address.clone(), keys });
+        let keys = signer
+            .keys_for_support_reply(intent, &address, 1, digest)
+            .unwrap();
+        let source = Arc::new(FixtureSource {
+            intent,
+            address: address.clone(),
+            keys,
+        });
         assert!(queue.enqueue(intent).await.unwrap());
         assert!(!queue.enqueue(intent).await.unwrap());
         let before = attempts(pool).await;
@@ -100,11 +112,23 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
         let smtp = SupportFixture::start(address, reply).await;
         // Inline polling keeps both worker steps in the task-local TLS scope.
         // No real provider route is selected even if admission regresses.
-        let (first, second) = smtp.scope(async { tokio::join!(a.step(), b.step()) }).await;
+        let (first, second) = smtp
+            .scope(async { tokio::join!(a.step(), b.step()) })
+            .await;
         assert!(
             (first == WorkerStep::Terminal(outcome) && second == WorkerStep::Busy)
                 || (second == WorkerStep::Terminal(outcome) && first == WorkerStep::Busy)
         );
+        // All worker calls, including negative/restart paths, remain
+        // inside the loopback scope even if the worker logic regresses.
+        let restarted = worker(pool, Arc::new(LaunchFence::new()), source);
+        assert_eq!(smtp.scope(restarted.step()).await, WorkerStep::Stopped);
+        if outcome == MailOutcome::Uncertain {
+            assert_eq!(smtp.scope(a.step()).await, WorkerStep::Stopped);
+            assert_eq!(smtp.scope(b.step()).await, WorkerStep::Stopped);
+        } else {
+            assert_eq!(smtp.scope(a.step()).await, WorkerStep::Idle);
+        }
         let marker = smtp.finish().await;
         let row: (i64, i32, String, String, Option<String>, i64) = sqlx::query_as(
             "SELECT m.id,m.generation,m.status,f.marker,f.provider_message_id,
@@ -125,16 +149,13 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
         assert_eq!(row.5, 1);
         assert_eq!(attempts(pool).await, before + 1);
         assert!(!queue.enqueue(intent).await.unwrap());
-        // A fresh worker has no process-local approval even if DB is enabled.
-        // Stopped step must not open SMTP; queue inspection proves no replay.
-        let restarted = worker(pool, Arc::new(LaunchFence::new()), source);
-        assert_eq!(restarted.step().await, WorkerStep::Stopped);
-        assert!(queue.claim_next_for(&[MailPurpose::SupportReply]).await.unwrap().is_none());
+        // Queue inspection independently proves no terminal-event replay.
+        assert!(queue
+            .claim_next_for(&[MailPurpose::SupportReply])
+            .await
+            .unwrap()
+            .is_none());
         assert_eq!(attempts(pool).await, before + 1);
-        if outcome == MailOutcome::Uncertain {
-            assert_eq!(a.step().await, WorkerStep::Stopped);
-            assert_eq!(b.step().await, WorkerStep::Stopped);
-        }
         let count: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM mail_feedback_attempts WHERE outbox_id=$1",
         )
