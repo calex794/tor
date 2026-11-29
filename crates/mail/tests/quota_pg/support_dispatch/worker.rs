@@ -46,7 +46,11 @@ impl DispatchSource for FixtureSource {
     }
 }
 
-fn worker(pool: &PgPool, fence: Arc<LaunchFence>, source: Arc<FixtureSource>) -> DispatchWorker {
+fn worker(
+    pool: &PgPool,
+    fence: Arc<LaunchFence>,
+    source: Arc<dyn DispatchSource>,
+) -> DispatchWorker {
     DispatchWorker::new(
         DispatchStores::new(pool.clone()),
         fence,
@@ -71,6 +75,7 @@ async fn attempts(pool: &PgPool) -> i64 {
 pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, actor: i64) {
     let queue = PgMailQueue::new(pool.clone());
     let fence = Arc::new(fence);
+    recovery::mailbox_changed_after_auth(pool, fence.clone(), actor).await;
     let signer = QuotaKeySigner::from_hex(&"4f".repeat(32)).unwrap();
     for (reply, outcome, receipt) in [
         (
@@ -179,3 +184,5 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
     }
     clear(pool).await;
 }
+
+pub(in crate::quota_pg) mod recovery;

@@ -453,6 +453,19 @@ async fn exercise_launch_fence(
         .await;
         super::support_dispatch::worker::exercise(pool, worker_fence, actor).await;
         cost.admin_stop(digest).await.unwrap();
+        let crash_fence = dispatch_activation::activate_support_dispatch(
+            pool,
+            digest,
+            profile_digest,
+            actor,
+            &mut reconciliation,
+            &month,
+            [[24; 32], [25; 32]],
+        )
+        .await;
+        super::support_dispatch::worker::recovery::crash_after_data(pool, crash_fence, actor)
+            .await;
+        cost.admin_stop(digest).await.unwrap();
     }
     sqlx::query("DELETE FROM mail_cost_months")
         .execute(pool)
