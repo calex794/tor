@@ -192,21 +192,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut pending_social_notifications = None;
     let mut pending_support_cleanup = None;
     let mut pending_security_retention: Option<PgAccounts> = None;
-    // Explicit operator opt-in. A copied binary must never silently run
-    // scheduled releases before the additive S058 migration is applied.
-    let schedule_worker_enabled = match env::var("TOR_SCHEDULED_RELEASE_WORKER_ENABLED") {
-        Ok(value) if value == "1" => true,
-        Ok(value) if value == "0" => false,
-        Err(env::VarError::NotPresent) => false,
-        _ => return Err("TOR_SCHEDULED_RELEASE_WORKER_ENABLED must be 0 or 1".into()),
-    };
-    if schedule_worker_enabled
-        && (demo
-            || env::var_os("DATABASE_URL").is_none()
-            || env::var("TOR_AUTH_ENABLED").as_deref() != Ok("1"))
-    {
-        return Err("S058 worker requires authenticated PostgreSQL runtime".into());
-    }
+    let schedule_mode = book_schedule_worker::requested(demo)?;
     // Internal observation starts automatically when authenticated PG and its
     // ledger are ready. No notification delivery is activated by this default.
     let overdue_setting = match env::var("TOR_MOD_OVERDUE_OBSERVER_ENABLED") {
@@ -353,18 +339,6 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         tor_social::repositories::notifications::PgNotifications::new(pool.clone()),
                     );
                 }
-                if schedule_worker_enabled {
-                    let author = tor_books::repositories::postgres::PgAuthoring::new(pool.clone());
-                    author
-                        .probe_scheduled_releases()
-                        .await
-                        .map_err(|_| "S058 scheduled release migration is not applied")?;
-                    author
-                        .probe_book_schedule_worker()
-                        .await
-                        .map_err(|_| "S058 book-level slot migrations are not applied")?;
-                    pending_scheduled_release_worker = Some(author);
-                }
                 #[cfg(feature = "s3-free")]
                 let free_s3 = auth_startup::FreeS3Startup::from_environment().await?;
                 #[cfg(feature = "s3-free")]
@@ -439,6 +413,21 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     )?;
                 #[cfg(not(feature = "s3-paid"))]
                 let paid_storage: Option<Arc<dyn PrivateObjectDeliveryPort>> = None;
+                #[cfg(feature = "s3-paid")]
+                let scheduled_paid = paid_storage.is_some() && paid_author.is_some();
+                #[cfg(not(feature = "s3-paid"))]
+                let scheduled_paid = false;
+                #[cfg(feature = "s3-free")]
+                let scheduled_destination = free_author.is_some();
+                #[cfg(not(feature = "s3-free"))]
+                let scheduled_destination = true;
+                pending_scheduled_release_worker = book_schedule_worker::prepare(
+                    schedule_mode,
+                    tor_books::repositories::postgres::PgAuthoring::new(pool.clone()),
+                    scheduled_destination,
+                    scheduled_paid,
+                )
+                .await?;
                 auth_startup::AuthInputs {
                     catalog,
                     reader,

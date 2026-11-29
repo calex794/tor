@@ -63,7 +63,7 @@ start_ready() {
   echo 'TOR_PRODUCTION_SMOKE_REFUSED: full-feature release did not start' >&2
   exit 1
 }
-start_ready TOR_CHAPTER_IMPORT_WORKER_ENABLED=0
+start_ready TOR_CHAPTER_IMPORT_WORKER_ENABLED=0 TOR_SCHEDULED_RELEASE_WORKER_ENABLED=0
 # Explicit emergency stop must override the new automatic default.
 if grep -Fq 'TOR private cover worker enabled' "$log"; then
   echo 'TOR_PRODUCTION_SMOKE_REFUSED: cover worker ignored explicit stop' >&2
@@ -72,6 +72,10 @@ fi
 curl -fsS --max-time 10 "http://127.0.0.1:$port/catalog" >/dev/null
 login_html=$(curl -fsS --max-time 10 "http://127.0.0.1:$port/login")
 [[ "$login_html" == *'name="csrf_token"'* ]]
+if grep -Fq 'TOR S058 scheduled release worker enabled' "$log"; then
+  echo 'TOR_PRODUCTION_SMOKE_REFUSED: S058 worker ignored explicit stop' >&2
+  exit 1
+fi
 if grep -Fq 'TOR private chapter import worker enabled' "$log"; then
   echo 'TOR_PRODUCTION_SMOKE_REFUSED: chapter import worker ignored explicit stop' >&2
   exit 1
@@ -83,7 +87,13 @@ pid=""
 # An actual default-on process must never consume leftover fixtures.
 [[ $(psql "$expected_db" -XAt -v ON_ERROR_STOP=1 -c \
   "SELECT NOT EXISTS(SELECT 1 FROM chapter_import_jobs WHERE status IN ('queued','running'))") == t ]]
+# Refuse to consume retained due schedules during process acceptance.
+[[ $(psql "$expected_db" -XAt -v ON_ERROR_STOP=1 -c \
+  "SELECT NOT EXISTS(SELECT 1 FROM chapter_scheduled_releases WHERE status IN ('pending','claimed'))
+     AND NOT EXISTS(SELECT 1 FROM book_delayed_publication_settings WHERE enabled)") == t ]]
 start_ready
+grep -Fq 'TOR S058 scheduled release worker enabled' "$log"
+grep -Fq 'TOR S058 paid schedule release enabled=false' "$log"
 grep -Fq 'TOR private chapter import worker enabled' "$log"
 # The route now exists, but an unauthenticated caller is still refused.
 [[ $(curl -sS -o /dev/null -w '%{http_code}' "$queue_route") == 401 ]]
