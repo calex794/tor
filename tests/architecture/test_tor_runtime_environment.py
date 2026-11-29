@@ -14,6 +14,16 @@ TEMPLATE = (ROOT / "ops/tor-runtime.conf.example").read_bytes()
 MASTER = base64.b64encode(b"a" * 32).decode()
 V1 = base64.urlsafe_b64encode(b"b" * 32).decode().rstrip("=")
 V2 = base64.urlsafe_b64encode(b"c" * 32).decode().rstrip("=")
+MAIL_QUOTA = "4f" * 32
+MAIL_MASTER = base64.b64encode(b"m" * 32).decode()
+MAIL_RECIPIENT = "private-operator+ci@example.invalid"
+MAIL_KEYS = (f"TOR_MAIL_QUOTA_KEY={MAIL_QUOTA}\n"
+             f"TOR_POSTBOX_PROFILE_MASTER_KEY={MAIL_MASTER}\n"
+             "TOR_POSTBOX_PROFILE_KEY_VERSION=1\n"
+             f"TOR_MAIL_OPERATOR_TEST_RECIPIENT={MAIL_RECIPIENT}\n")
+MAIL_FLAGS = ("TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
+              "TOR_MAIL_DISPATCH_WORKER_ENABLED")
+MAIL_ON = "".join(name + "=1\n" for name in MAIL_FLAGS)
 DB_PASSWORD = "d" * 64
 DB_LINE = (f"DATABASE_URL=postgresql://tor_app:{DB_PASSWORD}"
            "@127.0.0.1:5432/tor?sslmode=disable")
@@ -47,6 +57,18 @@ stat() {
 }
 '''
         self.harness += GUARD
+        # Only the exact read-only systemd query is permitted in fixtures.
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.stop_reply = self.root / "stop-reply"
+        self.stop_reply.write_text("2min 30s\n")
+        stub = self.bin / "systemctl"
+        stub.write_text(
+            "#!/bin/sh\n"
+            'test "$*" = "show tor-web.service --property=TimeoutStopUSec --value" || exit 98\n'
+            'cat "$TOR_TEST_STOP_REPLY"\n'
+        )
+        stub.chmod(0o700)
 
     def install(self, text):
         self.runtime.write_text(text, encoding="utf-8")
@@ -64,12 +86,17 @@ stat() {
             ["bash", "-euo", "pipefail", "-c", harness, "guard",
              str(self.secret), str(self.dropins), DB_PASSWORD],
             capture_output=True, text=True, timeout=5,
+            env={**os.environ, "PATH": str(self.bin) + ":" + os.environ["PATH"],
+                 "TOR_TEST_STOP_REPLY": str(self.stop_reply)},
         )
         self.assertEqual(self.db.read_bytes(), before)
         self.assertNotIn(MASTER, result.stdout + result.stderr)
         self.assertNotIn(V1, result.stdout + result.stderr)
         self.assertNotIn(V2, result.stdout + result.stderr)
         self.assertNotIn(DB_PASSWORD, result.stdout + result.stderr)
+        self.assertNotIn(MAIL_QUOTA, result.stdout + result.stderr)
+        self.assertNotIn(MAIL_MASTER, result.stdout + result.stderr)
+        self.assertNotIn(MAIL_RECIPIENT, result.stdout + result.stderr)
         self.assertNotIn("synthetic-secret-0000", result.stdout + result.stderr)
         return result
 
@@ -344,6 +371,68 @@ stat() {
                                         capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode, expected)
                 self.assertEqual("GUARD_CALLED" in result.stdout, uid == 0)
+
+    def test_mail_staged_keys_and_disabled_flags_need_no_systemd_query(self):
+        self.stop_reply.unlink()
+        self.install(MAIL_KEYS + "".join(name + "=0\n" for name in MAIL_FLAGS))
+        original = self.runtime.read_bytes()
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.assertEqual(self.guard().returncode, 0)
+        self.assertEqual(self.runtime.read_bytes(), original)
+
+    def test_mail_complete_configuration_requires_effective_stop_budget(self):
+        self.install(MAIL_KEYS + MAIL_ON)
+        for reply in ("2min 10s\n", "2min 30s\n", "3min\n", "150s\n"):
+            with self.subTest(reply=reply):
+                self.stop_reply.write_text(reply)
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for reply in ("90s\n", "2min 9s\n", "3min 1s\n", "infinity\n",
+                      "2min 90s\n", "150s\nunexpected\n", ""):
+            with self.subTest(reply=reply):
+                self.stop_reply.write_text(reply)
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reason=invalid-effective-mail-stop-budget", result.stderr)
+        self.stop_reply.unlink()
+        self.assertNotEqual(self.guard().returncode, 0)
+
+    def test_mail_partial_enablement_and_missing_required_settings_refused(self):
+        for name in MAIL_FLAGS:
+            self.install(MAIL_KEYS + name + "=1\n")
+            self.assertNotEqual(self.guard().returncode, 0)
+        for row in MAIL_KEYS.splitlines():
+            self.install(MAIL_ON + MAIL_KEYS.replace(row + "\n", ""))
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("REFUSE_RUNTIME_ENV", result.stderr)
+
+    def test_mail_invalid_keys_versions_addresses_and_duplicates_refused(self):
+        zero = base64.b64encode(bytes(32)).decode()
+        reused = base64.b64encode(bytes.fromhex(MAIL_QUOTA)).decode()
+        cases = (
+            MAIL_KEYS.replace(MAIL_QUOTA, "0" * 64),
+            MAIL_KEYS.replace(MAIL_QUOTA, "a" * 63),
+            MAIL_KEYS.replace(MAIL_MASTER, zero),
+            MAIL_KEYS.replace(MAIL_MASTER, reused),
+            MAIL_KEYS.replace(MAIL_MASTER, "bad-secret"),
+            MAIL_KEYS.replace("VERSION=1", "VERSION=0"),
+            MAIL_KEYS.replace("VERSION=1", "VERSION=2147483648"),
+            MAIL_KEYS.replace(MAIL_RECIPIENT, "Bad@example.invalid"),
+            MAIL_KEYS.replace(MAIL_RECIPIENT, "bad..local@example.invalid"),
+            MAIL_KEYS.replace(MAIL_RECIPIENT, "bad@localhost"),
+            MAIL_KEYS.replace(MAIL_RECIPIENT, "bad@a.123"),
+            MAIL_KEYS.replace(MAIL_RECIPIENT, "bad@-a.example"),
+            MAIL_KEYS.replace(MAIL_RECIPIENT, "bad@example.invalid,other@example.invalid"),
+            MAIL_KEYS + "TOR_PASSWORD_RESET_ENABLED=2\n",
+            MAIL_KEYS + f"TOR_MAIL_QUOTA_KEY={MAIL_QUOTA}\n",
+        )
+        for index, content in enumerate(cases):
+            with self.subTest(index=index):
+                self.install(content)
+                self.assertNotEqual(self.guard(diagnostic=True).returncode, 0)
+        self.db.write_text(DB_LINE + f"\nTOR_MAIL_QUOTA_KEY={MAIL_QUOTA}\n")
+        self.install(MAIL_KEYS)
+        self.assertIn("reason=duplicate-across-files", self.guard(diagnostic=True).stderr)
 
     def test_guard_precedes_migration_and_restart(self):
         self.assertLess(SOURCE.index('validate_runtime_configuration "$secret_dir" /etc'),
