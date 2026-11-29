@@ -4,6 +4,8 @@
 mod guest_prefix_outbox;
 #[path = "scheduled_release_http_pg/guest_prefix_scheduler.rs"]
 mod guest_prefix_scheduler;
+#[path = "scheduled_release_http_pg/guest_prefix_publication.rs"]
+mod guest_prefix_publication;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},

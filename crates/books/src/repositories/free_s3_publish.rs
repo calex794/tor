@@ -384,6 +384,14 @@ impl PgFreeS3Publication {
             .execute(&mut *tx)
             .await
             .map_err(write_error)?;
+        sqlx::query(
+            "UPDATE chapters SET visibility='public'
+             WHERE id=$1 AND visibility='draft'",
+        )
+        .bind(chapter_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(write_error)?;
         if book_visibility == "public" {
             sqlx::query(
                 "INSERT INTO chapter_first_release_events
@@ -400,14 +408,6 @@ impl PgFreeS3Publication {
             )
             .await?;
         }
-        sqlx::query(
-            "UPDATE chapters SET visibility='public'
-             WHERE id=$1 AND visibility='draft'",
-        )
-        .bind(chapter_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(write_error)?;
         tx.commit().await.map_err(write_error)?;
         Ok(())
     }

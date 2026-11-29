@@ -33,6 +33,27 @@ pub(super) async fn prepare_book(pool: &PgPool, book: i64) {
     assert_eq!(changed.rows_affected(), 1);
 }
 
+
+async fn assert_and_retire_publication_event(pool: &PgPool, target: GuestPrefixTarget) {
+    // These direct preparation fixtures do not run the outbox consumer.
+    // Isolate their events from other tests without deleting history.
+    let changed = sqlx::query(
+        "UPDATE outbox_events SET dead_at=clock_timestamp()
+         WHERE event_type='GuestPrefixPrepare' AND aggregate_id=$1
+           AND payload->>'book_id'=$2::text AND payload->>'version_id'=$3::text
+           AND payload->>'policy_revision'=$4::text
+           AND delivered_at IS NULL AND dead_at IS NULL",
+    )
+    .bind(target.chapter_id)
+    .bind(target.book_id)
+    .bind(target.version_id)
+    .bind(target.policy_revision)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(changed.rows_affected(), 1);
+}
+
 async fn current_prefix(pool: &PgPool, chapter: i64) -> Option<String> {
     // Exact current-pointer join used to prove stale rows cannot be selected.
     // This is a test query, not an authorized reader path.
@@ -169,6 +190,7 @@ async fn auth_read_prefix_fences_old_editions_policy_and_wrong_source() {
     .execute(&pool)
     .await;
     assert!(bad_digest.is_err());
+    assert_and_retire_publication_event(&pool, second).await;
     assert_eq!(
         repo.prepare_current(second, &body).await,
         Ok(GuestPrefixPreparation::Stored)
@@ -257,6 +279,7 @@ async fn auth_read_prefix_handles_bodyless_edition_without_pg_full_text() {
         policy_revision: 1,
     };
     let repo = PgGuestPrefix::new(pool.clone());
+    assert_and_retire_publication_event(&pool, target).await;
     assert_eq!(
         repo.prepare_current(target, "tampered object").await,
         Err(AuthorError::Conflict)

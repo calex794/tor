@@ -9,6 +9,7 @@ use tor_contracts::guest_prefix::{GuestPrefix, GuestPrefixError, GUEST_PREFIX_AL
 mod queue;
 mod scheduler;
 mod sweep;
+pub(crate) use queue::enqueue_published_guest_prefix;
 pub use queue::{
     GuestPrefixJob, GuestPrefixQueuedPage, GuestPrefixSource, GuestPrefixStoredSource,
     GUEST_PREFIX_CONSUMER, GUEST_PREFIX_EVENT,

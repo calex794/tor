@@ -234,8 +234,19 @@ receipts are never reset/deleted. Early permanent failures, malformed original
 payloads, existing projections and any already-created repair are excluded.
 The extra generation has the existing 12-attempt budget. A further failure
 requires explicit operator investigation/recovery; no unbounded retry loop.
-Automatic hooks, durable scheduling, operator repair and full route gates
-remain mandatory before activation.
+02c3b3 shares the bounded SQL producer between reconciliation and exact
+first-release/revision transactions. A single publication supplies one
+chapter/version and the live policy revision, never a repair generation.
+It reuses the same eligibility, digest and dedupe rules, with no full body
+or S3 I/O. Both existing ChapterPublished and eligible GuestPrefixPrepare
+events commit with the publication pointer; replay cannot create duplicates.
+The verified S3 first-release path makes the chapter visible within its
+transaction before invoking the shared hook. Draft staging and unprepared,
+held, non-basic, not-yet-released and fully open prefix chapters are skipped.
+Draft batch imports and book-wide eligibility/policy changes are covered
+by bounded recurring catalog reconciliation, not an unbounded synchronous
+chapter scan inside a publication transaction. Durable runtime scheduling,
+operator repair and full route gates remain mandatory before activation.
 Unsupported literal markup is persisted as an immutable terminal
 projection_status=unsupported with empty text, zero count and the exact
 source hash; a valid empty/tiny projection is status=ready. Retries only

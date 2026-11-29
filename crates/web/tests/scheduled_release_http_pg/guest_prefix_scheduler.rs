@@ -24,7 +24,16 @@ async fn auth_read_sweep_step_rechecks_revision_and_advances_empty_book_page() {
     let author = PgAuthoring::new(pool.clone());
     let prefix = PgGuestPrefix::new(pool.clone());
     let source = "Visible beginning. The private tail belongs only to the full chapter.";
+    // Model an edition published before opt-in; the catalog must backfill it.
+    pg(
+        &url,
+        &format!("UPDATE books SET guest_policy_revision=0 WHERE id={book}"),
+    );
     publish(&author, owner, book, 7, 'a', source).await;
+    pg(
+        &url,
+        &format!("UPDATE books SET guest_policy_revision=1 WHERE id={book}"),
+    );
     let start = Books {
         after_book_id: book - 1,
     };
@@ -66,9 +75,9 @@ async fn auth_read_sweep_step_rechecks_revision_and_advances_empty_book_page() {
     assert_eq!(first.next, Some(after_book));
     assert_eq!(prefix.sweep_step(current).await.unwrap().enqueued, 0);
 
-    // A later publication is found when a new pass revisits the same book.
+    // A later publication has already queued its job; the sweep deduplicates.
     publish(&author, owner, book, 8, 'b', source).await;
-    assert_eq!(prefix.sweep_step(current).await.unwrap().enqueued, 1);
+    assert_eq!(prefix.sweep_step(current).await.unwrap().enqueued, 0);
     assert_eq!(
         pg(
             &url,
@@ -133,7 +142,7 @@ async fn auth_read_repair_preserves_terminal_events_and_limits_generations() {
             .await
             .unwrap()
             .enqueued,
-        1
+        0
     );
     assert_eq!(
         worker.run_one_legacy().await.unwrap(),
@@ -155,7 +164,7 @@ async fn auth_read_repair_preserves_terminal_events_and_limits_generations() {
             .await
             .unwrap()
             .enqueued,
-        2
+        0
     );
     // Inject exhausted and early permanent failures with no receipt.
     pg(

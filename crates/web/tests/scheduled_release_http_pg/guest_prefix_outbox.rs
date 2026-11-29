@@ -88,7 +88,7 @@ async fn auth_read_real_outbox_claim_replay_and_stale_epoch() {
     let source = "Visible beginning. The private tail belongs only to the full chapter.";
     let saved = publish(&author, owner, book, 7, 'a', source).await;
     let page = prefix.enqueue_missing_page(book, 1, 0, 64).await.unwrap();
-    assert_eq!(page.enqueued, 1);
+    assert_eq!(page.enqueued, 0, "publication already queued the exact edition");
     assert_eq!(page.next_after_chapter_no, None);
     assert_eq!(
         prefix
@@ -235,7 +235,7 @@ async fn auth_read_consumer_retries_holds_and_settles_only_proved_outcomes() {
             .await
             .unwrap()
             .enqueued,
-        1
+        0
     );
     pg(
         &url,
@@ -297,7 +297,7 @@ async fn auth_read_consumer_retries_holds_and_settles_only_proved_outcomes() {
             .await
             .unwrap()
             .enqueued,
-        1
+        0
     );
     pg(
         &url,
