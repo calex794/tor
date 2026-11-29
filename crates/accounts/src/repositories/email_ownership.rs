@@ -66,6 +66,39 @@ impl PgAccounts {
         session_sha256: &[u8; 32],
         challenge_sha256: &[u8; 32],
     ) -> Result<bool, sqlx::Error> {
+        self.consume_email_proof_inner(actor, Some(session_sha256), challenge_sha256)
+            .await
+    }
+
+    /// Explicit cross-device confirmation using only the mailbox proof.
+    /// No client-provided account ID or session creation.
+    pub async fn consume_email_ownership_by_token(
+        &self,
+        challenge_sha256: &[u8; 32],
+    ) -> Result<bool, sqlx::Error> {
+        let owner: Option<i64> = sqlx::query_scalar(
+            "SELECT user_id FROM account_email_ownership
+             WHERE challenge_sha256=$1 AND verified_at IS NULL
+               AND expires_at>clock_timestamp()",
+        )
+        .bind(challenge_sha256.as_slice())
+        .fetch_optional(self.pool())
+        .await?;
+        let Some(actor) = owner.and_then(|id| UserId::new(id).ok()) else {
+            return Ok(false);
+        };
+        // This lookup conveys no authority by itself. Lock account first,
+        // then recheck the exact proof and current mailbox before writing.
+        self.consume_email_proof_inner(actor, None, challenge_sha256)
+            .await
+    }
+
+    async fn consume_email_proof_inner(
+        &self,
+        actor: UserId,
+        session_sha256: Option<&[u8; 32]>,
+        challenge_sha256: &[u8; 32],
+    ) -> Result<bool, sqlx::Error> {
         let mut tx = self.pool().begin().await?;
         let current: Option<(String, i64)> = sqlx::query_as(
             "SELECT email_normalized,mail_ownership_revision
@@ -77,31 +110,34 @@ impl PgAccounts {
         let Some((current, revision)) = current else {
             return Ok(false);
         };
-        let live: Option<i64> = sqlx::query_scalar(
-            "SELECT user_id FROM sessions WHERE user_id=$1 AND token_hash=$2
-             AND revoked_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE",
-        )
-        .bind(actor.get())
-        .bind(session_sha256.as_slice())
-        .fetch_optional(&mut *tx)
-        .await?;
-        if live.is_none() {
-            return Ok(false);
+        if let Some(session) = session_sha256 {
+            let live: Option<i64> = sqlx::query_scalar(
+                "SELECT user_id FROM sessions WHERE user_id=$1 AND token_hash=$2
+                 AND revoked_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE",
+            )
+            .bind(actor.get())
+            .bind(session.as_slice())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if live.is_none() {
+                return Ok(false);
+            }
         }
         let consumed: Option<i64> = sqlx::query_scalar(
             "UPDATE account_email_ownership
              SET verified_at=statement_timestamp(),challenge_sha256=NULL,expires_at=NULL
              WHERE user_id=$1 AND address_sha256=$2 AND challenge_sha256=$3
                AND mailbox_revision=$4 AND verified_at IS NULL AND expires_at>clock_timestamp()
-               AND EXISTS (SELECT 1 FROM sessions s WHERE s.user_id=$1 AND s.token_hash=$5
-                   AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp())
+               AND ($5::bytea IS NULL OR EXISTS (
+                   SELECT 1 FROM sessions s WHERE s.user_id=$1 AND s.token_hash=$5
+                     AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()))
              RETURNING user_id",
         )
         .bind(actor.get())
         .bind(session_token_digest(&current).as_slice())
         .bind(challenge_sha256.as_slice())
         .bind(revision)
-        .bind(session_sha256.as_slice())
+        .bind(session_sha256.map(|digest| digest.as_slice()))
         .fetch_optional(&mut *tx)
         .await?;
         tx.commit().await?;

@@ -73,6 +73,36 @@ pub(super) async fn limit(
     Ok(identity_key)
 }
 
+/// Bearer-only confirmation has no trusted account before lookup. Bound
+/// total work and verified peer work, never allocate keys for raw proofs.
+pub(super) async fn limit_anonymous_email_confirmation(
+    state: &AuthState,
+    headers: &HeaderMap,
+    peer: ConnectInfo<SocketAddr>,
+) -> Result<(), StatusCode> {
+    if let Some(ip) = verified_client_ip(peer.0.ip(), headers) {
+        let key = session_token_digest(&format!("auth:email-confirm-manual:peer:{ip}"));
+        if !state
+            .accounts
+            .permit_auth_attempt(&key, 60, 600)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        {
+            return Err(StatusCode::TOO_MANY_REQUESTS);
+        }
+    }
+    let key = session_token_digest("auth:email-confirm-manual:global");
+    if !state
+        .accounts
+        .permit_auth_attempt(&key, 300, 600)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    {
+        return Err(StatusCode::TOO_MANY_REQUESTS);
+    }
+    Ok(())
+}
+
 /// AB-02 mode is explicit: no unreviewed spray lock in production.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum SprayMode {
