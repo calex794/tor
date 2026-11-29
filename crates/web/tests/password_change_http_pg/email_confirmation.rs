@@ -22,7 +22,7 @@ fn seed_proof(url: &str, id: i64, token: &str) {
 
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL 18 tor_ci; no mail sender"]
-async fn a_07_email_confirmation_http_requires_session_csrf_and_one_use_proof() {
+async fn a_07_email_confirmation_http_automatic_and_manual_one_use_proof() {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     assert!(url.starts_with("postgresql://tor_app:"));
     assert_eq!(
@@ -81,6 +81,7 @@ async fn a_07_email_confirmation_http_requires_session_csrf_and_one_use_proof() 
     let csp = page.headers()["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("script-src 'self'"));
     assert!(csp.contains("form-action 'self'"));
+    assert!(csp.contains("connect-src 'self'"));
     assert!(!csp.contains("unsafe-inline"));
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
     let markup = html(page).await;
@@ -88,7 +89,8 @@ async fn a_07_email_confirmation_http_requires_session_csrf_and_one_use_proof() 
     assert!(!markup.contains(&proof));
     assert_eq!(markup.matches("<script").count(), 1);
     assert!(markup.contains("/assets/account-email-confirm.js"));
-    let form = format!("token={proof}&csrf_token={}", csrf(&markup));
+    let form = format!("token={proof}&csrf_token={}&mode=automatic", csrf(&markup));
+    let manual = form.replace("mode=automatic", "mode=manual");
     let alice_cookies = format!("tor-dev-session={alice}; {csrf_cookie}");
     let bob_cookies = format!("tor-dev-session={bob}; {csrf_cookie}");
 
@@ -102,7 +104,10 @@ async fn a_07_email_confirmation_http_requires_session_csrf_and_one_use_proof() 
     let source = html(script).await;
     assert!(source.contains("history.replaceState"));
     assert!(source.contains("input.value = code"));
-    for forbidden in ["fetch(", "localStorage", "sessionStorage", ".submit("] {
+    assert!(source.contains("fetch('/confirm-email'"));
+    assert!(source.contains("mode: 'automatic'"));
+    assert!(source.contains("credentials: 'same-origin'"));
+    for forbidden in ["localStorage", "sessionStorage", ".submit("] {
         assert!(!source.contains(forbidden));
     }
 
@@ -135,7 +140,22 @@ async fn a_07_email_confirmation_http_requires_session_csrf_and_one_use_proof() 
         .unwrap()
         .is_none());
 
-    let invalid = format!("token=invalid&csrf_token={}", csrf(&markup));
+    // A live but different account cannot consume the proof in either mode.
+    let wrong_manual = send(
+        &app,
+        request("POST", "/confirm-email", &manual, &bob_cookies, ORIGIN),
+    )
+    .await;
+    assert_eq!(wrong_manual.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let no_mode = form.replace("&mode=automatic", "");
+    let missing_mode = send(
+        &app,
+        request("POST", "/confirm-email", &no_mode, &csrf_cookie, ORIGIN),
+    )
+    .await;
+    assert_eq!(missing_mode.status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    let invalid = format!("token=invalid&csrf_token={}&mode=manual", csrf(&markup));
     let rejected = send(
         &app,
         request("POST", "/confirm-email", &invalid, &alice_cookies, ORIGIN),
@@ -174,8 +194,9 @@ async fn a_07_email_confirmation_http_requires_session_csrf_and_one_use_proof() 
     );
     let mut statuses = [a.status().as_u16(), b.status().as_u16()];
     statuses.sort_unstable();
-    assert_eq!(statuses, [200, 422]);
+    assert_eq!(statuses, [204, 422]);
     for reply in [a, b] {
+        assert!(reply.headers().get(header::SET_COOKIE).is_none());
         assert!(!html(reply).await.contains(&proof));
     }
     assert_eq!(
@@ -199,6 +220,62 @@ async fn a_07_email_confirmation_http_requires_session_csrf_and_one_use_proof() 
             &format!("SELECT count(*) FROM sessions WHERE user_id={alice_id}"),
         ),
         "1"
+    );
+    // A different device, without any account cookie, can explicitly
+    // confirm the same kind of bearer proof but never automatically.
+    let other_proof = generate_session_token();
+    seed_proof(&url, bob_id, &other_proof);
+    let other_user = UserId::new(bob_id).unwrap();
+    let auto_other = format!(
+        "token={other_proof}&csrf_token={}&mode=automatic",
+        csrf(&markup)
+    );
+    let manual_other = auto_other.replace("mode=automatic", "mode=manual");
+    let refused = send(
+        &app,
+        request("POST", "/confirm-email", &auto_other, &csrf_cookie, ORIGIN),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert!(accounts
+        .verified_mail_delivery_address(other_user)
+        .await
+        .unwrap()
+        .is_none());
+    let refused = send(
+        &app,
+        request("POST", "/confirm-email", &manual_other, "", ORIGIN),
+    )
+    .await;
+    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+    let (a, b) = tokio::join!(
+        send(
+            &app,
+            request("POST", "/confirm-email", &manual_other, &csrf_cookie, ORIGIN),
+        ),
+        send(
+            &app,
+            request("POST", "/confirm-email", &manual_other, &csrf_cookie, ORIGIN),
+        )
+    );
+    let mut statuses = [a.status().as_u16(), b.status().as_u16()];
+    statuses.sort_unstable();
+    assert_eq!(statuses, [200, 422]);
+    for reply in [a, b] {
+        assert!(reply.headers().get(header::SET_COOKIE).is_none());
+        assert!(!html(reply).await.contains(&other_proof));
+    }
+    assert!(accounts
+        .verified_mail_delivery_address(other_user)
+        .await
+        .unwrap()
+        .is_some());
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM sessions WHERE user_id IN ({alice_id},{bob_id})"),
+        ),
+        "2"
     );
     pg(
         &url,

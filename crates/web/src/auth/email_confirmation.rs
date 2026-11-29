@@ -173,9 +173,7 @@ pub(super) async fn confirm(
         state.accounts.consume_email_ownership_by_token(&digest).await
     };
     match result {
-        Ok(true) if form.mode == ConfirmationMode::Automatic => {
-            response(StatusCode::NO_CONTENT, &[])
-        }
+        Ok(true) if form.mode == ConfirmationMode::Automatic => response(StatusCode::NO_CONTENT, &[]),
         Ok(true) => response(
             document("<p role=\"status\">Адрес электронной почты подтверждён.</p><p><a href=\"/me\">Личный кабинет</a> · <a href=\"/login\">Войти</a></p>"),
             &[],
