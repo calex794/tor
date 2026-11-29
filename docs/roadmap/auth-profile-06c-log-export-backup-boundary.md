@@ -46,3 +46,10 @@ Acceptance here: regression tests assert each example vhost disables access logs
 including default and redirect servers, and no existing routing contract changes.
 No runtime install, live audit, deployment, backup modification or claim of
 complete historical erasure.
+
+The additional disposable ingress workflow now also inherits a deliberately
+configured lab HTTP access log and checks that no example server writes to it,
+including a synthetic mailbox-bearing redirect. The lab log itself is not
+uploaded. A separate benchmark fix addresses observed upstream EADDRNOTAVAIL
+and records per-stage TIME_WAIT; see [ingress sizing](../infra/vps-ingress-sizing.md).
+No production sysctl, Nginx routing, or backup changes are introduced by it.
