@@ -201,6 +201,34 @@ async fn e_08_auth_profile_06a_historical_marker_audit_is_bounded_and_read_only(
     .await
     .unwrap();
     assert_eq!(stored, 2);
+
+    // A conflicting table lock must fail within the bounded audit transaction.
+    // A failed read is not an empty page or a cursor advancement.
+    let mut lock = pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE user_notifications IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    assert_eq!(
+        notifications.legacy_notification_audit_high_watermark().await,
+        Err(MailError::Unavailable)
+    );
+    assert_eq!(
+        notifications
+            .audit_legacy_notification_batch(ids[0] - 1, ids[1], 2)
+            .await,
+        Err(MailError::Unavailable)
+    );
+    lock.rollback().await.unwrap();
+    let retry = notifications
+        .audit_legacy_notification_batch(ids[0] - 1, ids[1], 2)
+        .await
+        .unwrap();
+    assert_eq!(retry.last_scanned_id, Some(ids[1]));
+    assert_eq!(
+        (retry.scanned, retry.marked, retry.actor_event_matched),
+        (2, 2, 1)
+    );
     cleanup(&pool, &users).await;
 }
 
