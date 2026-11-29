@@ -20,8 +20,15 @@ impl PgReadingSync {
         place: ReadingPlace,
         expected_revision: i64,
     ) -> Result<SyncReceipt, SyncError> {
-        self.save_free_for_session(actor, chapter_id, version_id, place, expected_revision, None)
-            .await
+        self.save_free_for_session(
+            actor,
+            chapter_id,
+            version_id,
+            place,
+            expected_revision,
+            None,
+        )
+        .await
     }
 
     /// The HTTP boundary passes the actual session. Trusted actor-only
@@ -104,9 +111,14 @@ impl PgReadingSync {
         {
             return Err(SyncError::Invalid);
         }
-        let shape = crate::repositories::content_shape::load(&mut tx, chapter_id, version_id, body.as_deref())
-            .await
-            .map_err(|_| SyncError::Unavailable)?;
+        let shape = crate::repositories::content_shape::load(
+            &mut tx,
+            chapter_id,
+            version_id,
+            body.as_deref(),
+        )
+        .await
+        .map_err(|_| SyncError::Unavailable)?;
         if !shape.valid_place(place.block_index, place.char_offset) {
             return Err(SyncError::Invalid);
         }

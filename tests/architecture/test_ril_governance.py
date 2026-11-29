@@ -677,10 +677,40 @@ class RilGovernanceTests(unittest.TestCase):
     def test_complete_chapter_never_loses_authenticated_actor(self):
         self.mutate(
             "crates/web/src/auth/complete_chapter.rs",
-            ".save_free(actor, chapter_id, version_id, place, form.expected_revision)",
-            ".save_free_unscoped(chapter_id, version_id, place, form.expected_revision)",
+            ".save_free_for_session(\n            actor,",
+            ".save_free_for_session(\n            0,",
         )
         self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_current_free_mutations_require_live_session(self):
+        for path, handler, route in (
+            ("crates/web/src/auth.rs", "async fn save_place(", "POST /read/{id}/place"),
+            ("crates/web/src/auth/complete_chapter.rs", "pub(super) async fn complete(", "POST /read/{id}/complete"),
+            ("crates/web/src/auth/sync_actions.rs", "pub(super) async fn put_free(", "PUT /api/v1/me/progress/free"),
+        ):
+            target = self.root / path
+            original = target.read_text(encoding="utf-8")
+            with self.subTest(route=route):
+                try:
+                    # Replacing every occurrence after the handler start also
+                    # removes the digest from the new mutation, not just its
+                    # earlier display/metadata lookup.
+                    begin = original.index(handler)
+                    target.write_text(
+                        original[:begin] + original[begin:].replace("Some(&digest)", "None"),
+                        encoding="utf-8",
+                    )
+                    self.assert_detected(route)
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_current_free_mutations_cannot_drop_session_row_lock(self):
+        self.mutate(
+            "crates/reading/src/repositories/free_session.rs",
+            "expires_at>clock_timestamp() FOR SHARE",
+            "expires_at>clock_timestamp()",
+        )
+        self.assert_detected("POST /read/{id}/complete")
 
     def test_csrf_rejection_removal_fails(self):
         self.mutate(

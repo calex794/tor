@@ -2339,6 +2339,37 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str) -> l
                 and "StatusCode::FORBIDDEN" in evidence
                 and "StatusCode::UNAUTHORIZED" in evidence
             )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) in {
+                  ("POST", "/read/{id}/place", "save_place"),
+                  ("POST", "/read/{id}/complete", "complete_chapter::complete"),
+                  ("PUT", "/api/v1/me/progress/free", "sync_actions::put_free"),
+              }):
+            # AUTH-READ: the three current FREE position mutations must bind
+            # the same live session as the authenticated actor. Neither the
+            # older actor-only ports nor an absent digest satisfy this guard.
+            operation = {
+                "save_place": r"save_position_for_session\s*\(\s*actor\s*,\s*chapter_id\s*,\s*version_id\s*,\s*place\s*,\s*Some\(&digest\)\s*,?\s*\)",
+                "complete_chapter::complete": r"save_free_for_session\s*\(\s*actor\s*,\s*chapter_id\s*,\s*version_id\s*,\s*place\s*,\s*form\.expected_revision\s*,\s*Some\(&digest\)\s*,?\s*\)",
+                "sync_actions::put_free": r"save_free_for_session\s*\(\s*actor\s*,\s*chapter_id\s*,\s*version_id\s*,\s*place\s*,\s*command\.expected_revision\s*,\s*Some\(&digest\)\s*,?\s*\)",
+            }[entry["handler"]]
+            repo_path = ("crates/reading/src/repositories/progress.rs"
+                         if entry["handler"] == "save_place"
+                         else "crates/reading/src/repositories/sync/current_free.rs")
+            repo = _production((ROOT / repo_path).read_text(encoding="utf-8"))
+            session = _production((ROOT / "crates/reading/src/repositories/free_session.rs")
+                                  .read_text(encoding="utf-8"))
+            scoped = bool(
+                re.search(r"\.\s*" + operation, body)
+                and "session_user(&state, &headers)" in body
+                and "session_token_digest(&token)" in body
+                and "lock_actor_session(&mut tx," in repo
+                and "auth_read_guest_extent(" in repo
+                and "auth_read_free_decision(" in repo
+                and "'full_restricted'" in repo
+                and "WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL" in session
+                and "expires_at>clock_timestamp() FOR SHARE" in session
+            )
         elif retired_policy:
             # No actor-bound mutation is permitted after retirement. The exact
             # route must instead prove guarded terminal 410 and no analytics IO.
