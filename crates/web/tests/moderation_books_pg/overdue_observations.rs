@@ -9,6 +9,7 @@ async fn overdue_observations_are_deduplicated_and_cancelled_after_review() {
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool();
     let accounts = PgAccounts::from_pool(pool.clone());
+    accounts.probe_moderation_overdue_observations().await.unwrap();
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()

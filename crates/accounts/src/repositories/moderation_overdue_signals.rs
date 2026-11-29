@@ -10,8 +10,8 @@ pub struct OverdueScanResult {
 }
 
 impl PgAccounts {
-    /// Called only when the operator opted in to background observation.
-    /// Fail startup rather than silently operating without the additive ledger.
+    /// Called before enabling automatic or explicit background observation.
+    /// The caller decides whether an unavailable ledger is fatal.
     /// The restricted tor_app role needs read access, not schema-owner DDL.
     pub async fn probe_moderation_overdue_observations(&self) -> Result<(), sqlx::Error> {
         sqlx::query("SELECT id,signal_state FROM moderation_overdue_signals LIMIT 0")

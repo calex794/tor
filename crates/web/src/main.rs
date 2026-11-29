@@ -206,8 +206,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     {
         return Err("S058 worker requires authenticated PostgreSQL runtime".into());
     }
-    // Disabled unless explicitly enabled by an operator. This only scans and
-    // stores overdue observations; no notification delivery is activated.
+    // Internal observation starts automatically when authenticated PG and its
+    // ledger are ready. No notification delivery is activated by this default.
     let overdue_setting = match env::var("TOR_MOD_OVERDUE_OBSERVER_ENABLED") {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
@@ -322,11 +322,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     );
                 }
                 if overdue_observer_enabled {
-                    accounts
-                        .probe_moderation_overdue_observations()
-                        .await
-                        .map_err(|_| "MOD overdue observation ledger migration is not applied")?;
-                    pending_overdue_observer = Some(accounts.clone());
+                    let available = accounts.probe_moderation_overdue_observations().await.is_ok();
+                    let required = overdue_setting.as_deref() == Some("1") || bell_delivery_enabled;
+                    if moderation_overdue_worker::schema_ready(available, required)? {
+                        pending_overdue_observer = Some(accounts.clone());
+                    } else {
+                        tracing::warn!("MOD overdue observation unavailable; restart after schema is ready");
+                    }
                 }
                 if bell_delivery_enabled {
                     // This path is allowed only after the live authenticated
