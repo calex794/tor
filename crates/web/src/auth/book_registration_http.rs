@@ -19,11 +19,13 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         Err(status) => return deny(status),
     };
     let pool = state.accounts.pool().clone();
-    let mut teams: Vec<(i64, String)> =
-        match PgTranslationTeams::new(pool.clone()).list_owned(actor).await {
-            Ok(owned) => owned.into_iter().map(|team| (team.id, team.name)).collect(),
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        };
+    let mut teams: Vec<(i64, String)> = match PgTranslationTeams::new(pool.clone())
+        .list_owned(actor)
+        .await
+    {
+        Ok(owned) => owned.into_iter().map(|team| (team.id, team.name)).collect(),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
     let joined = match PgTeamInvites::new(pool).joined(actor).await {
         Ok(joined) => joined,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
