@@ -97,7 +97,9 @@ async fn s349_perf_static_reservation_batch_and_checkpoint_retry() {
         ..edition
     };
     assert_eq!(
-        store.mark_import_verified(actor, &key, bucket, &wrong).await,
+        store
+            .mark_import_verified(actor, &key, bucket, &wrong)
+            .await,
         Err(AuthorError::Conflict)
     );
     let replay = store
