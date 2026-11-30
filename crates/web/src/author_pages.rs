@@ -228,17 +228,14 @@ mod tests {
     }
 
     #[test]
-    fn new_book_optional_fields_remain_in_the_native_form_without_script() {
+    fn new_book_all_metadata_is_visible_in_one_ordered_native_form() {
         let html = new_book("csrf", "command").0;
         let form = html.split("action=\"/me/books\"").nth(1).unwrap();
         let form = form.split("</form>").next().unwrap();
-        let (required, optional) = form.split_once("id=\"book-optional-fields\"").unwrap();
-        assert!(required.contains("name=\"title\""));
-        assert!(required.contains("name=\"target_language\""));
-        assert!(!required.contains("name=\"author_name\""));
-        assert_eq!(required.matches(" required ").count(), 2);
-        assert!(!optional.contains(" required "));
+        assert_eq!(form.matches(" required ").count(), 2);
         for name in [
+            "title",
+            "target_language",
             "author_name",
             "description",
             "original_title",
@@ -256,10 +253,27 @@ mod tests {
             "tags",
             "fandoms",
         ] {
-            assert_eq!(optional.matches(&format!("name=\"{name}\"")).count(), 1);
+            assert_eq!(form.matches(&format!("name=\"{name}\"")).count(), 1);
+        }
+        let mut previous = 0;
+        for name in [
+            "title",
+            "alt_title_1",
+            "original_title",
+            "description",
+            "genres",
+            "tags",
+            "fandoms",
+            "source_url",
+            "project_status",
+        ] {
+            let position = form.find(&format!("name=\"{name}\"")).unwrap();
+            assert!(position > previous);
+            previous = position;
         }
         assert!(!form.contains("<details"));
-        assert!(optional.contains("type=\"submit\">Создать книгу"));
+        assert!(!form.contains("book-optional-fields"));
+        assert_eq!(form.matches("type=\"submit\">Создать книгу").count(), 1);
     }
 
     #[test]

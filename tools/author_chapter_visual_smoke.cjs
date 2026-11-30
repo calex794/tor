@@ -342,31 +342,36 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         && document.activeElement === input), 'native required-title validation was lost');
       await page.getByLabel('Название книги').fill('Новая книга ' + viewport);
       await page.getByLabel('Язык', { exact: true }).fill('ru');
-      const optionalDetails = page.locator('.author-editor__optional');
-      const optionalSummary = optionalDetails.locator('summary');
-      await optionalSummary.waitFor({ state: 'visible' });
-      assert(!await optionalDetails.evaluate(node => node.open),
-        viewport + ': optional metadata should start collapsed');
-      assert(!await page.getByLabel('Ссылка на первоисточник').isVisible(),
-        viewport + ': optional source unexpectedly visible');
-      await optionalSummary.click();
+      const createForm = page.locator('form[action="/me/books"]');
+      assert(await createForm.locator('details').count() === 0,
+        viewport + ': metadata must not be hidden behind a disclosure');
+      const orderedFields = ['title', 'alt_title_1', 'original_title', 'description',
+        'genres', 'tags', 'fandoms', 'source_url', 'project_status'];
+      assert(await createForm.evaluate((form, names) => {
+        const controls = [...form.elements];
+        let last = -1;
+        return names.every(name => {
+          const index = controls.findIndex(control => control.name === name);
+          if (index <= last || controls[index].getClientRects().length === 0) return false;
+          last = index;
+          return true;
+        });
+      }, orderedFields), viewport + ': metadata order or visibility is incorrect');
+      await page.getByLabel('Название на английском').fill('English title ' + viewport);
+      await page.getByLabel('Оригинальное название').fill('原作 ' + viewport);
       const source = page.getByLabel('Ссылка на первоисточник');
       await source.fill('not-a-url');
-      await optionalSummary.click();
       await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
       assert(page.url() === base + '/me/books/new',
         viewport + ': invalid optional URL bypassed native validation');
-      assert(await optionalDetails.evaluate(node => node.open),
-        viewport + ': invalid optional field did not reveal its section');
       assert(await source.evaluate(node => node.validity.typeMismatch && document.activeElement === node),
         viewport + ': invalid optional URL must receive focus');
       await source.fill('');
       const initialDescription = 'Первичная аннотация ' + viewport;
       await page.getByLabel('Аннотация книги (до 4000 символов)').fill(initialDescription);
-      await optionalSummary.click();
-      assert(await optionalDetails.evaluate(node =>
-        new FormData(node.closest('form')).get('description')) === initialDescription,
-        viewport + ': collapsing metadata lost form values');
+      await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
+      await page.getByLabel('Теги через запятую (до 8)').fill('Магия');
+      await page.getByLabel('Фэндомы через запятую (до 8)').fill('Наруто');
       await inspectAuthorEditor(page, viewport, width, height, 'book');
       await page.getByRole('button', { name: 'Создать книгу' }).click();
       await page.waitForURL(/\/me\/books\/\d+$/);
@@ -403,7 +408,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('link', { name: 'Редактировать аннотацию', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/description');
       assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === initialDescription,
-        viewport + ': optional metadata submitted from the collapsed form was lost');
+        viewport + ': metadata submitted from the unified form was lost');
       await page.getByLabel('Аннотация (до 4000 символов)').fill(description);
       await inspect(page, viewport, 'description-editor');
       await page.getByRole('button', { name: 'Сохранить аннотацию', exact: true }).click();

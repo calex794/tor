@@ -45,10 +45,10 @@ fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
         <input type="hidden" name="expected_revision" value="{}">
         <label for="s020-title">Основное название</label>
         <input id="s020-title" name="title" maxlength="200" required value="{}">
-        <label for="s020-original">Оригинальное название</label>
-        <input id="s020-original" name="original_title" maxlength="200" value="{}">
         <label for="s020-alt1">Альтернативное название 1 (например, английское)</label>
         <input id="s020-alt1" name="alt_title_1" maxlength="200" value="{}">
+        <label for="s020-original">Оригинальное название</label>
+        <input id="s020-original" name="original_title" maxlength="200" value="{}">
         <label for="s020-alt2">Альтернативное название 2</label>
         <input id="s020-alt2" name="alt_title_2" maxlength="200" value="{}">
         <label for="s020-alt3">Альтернативное название 3</label>
@@ -61,8 +61,8 @@ fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
         pages::escape_html(csrf),
         book.revision,
         pages::escape_html(&book.title),
-        pages::escape_html(&book.original_title),
         pages::escape_html(alt(0)),
+        pages::escape_html(&book.original_title),
         pages::escape_html(alt(1)),
         pages::escape_html(alt(2)),
     );

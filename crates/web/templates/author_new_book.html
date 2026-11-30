@@ -9,38 +9,70 @@
       <form class="author-editor__form" method="post" action="/me/books" autocomplete="off">
         <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
         <input type="hidden" name="command_key" value="<!--COMMAND_KEY-->">
-        <fieldset class="author-editor__panel"><legend>Основное</legend>
-          <p class="author-editor__hint">Обязательны название и язык. Остальные сведения можно дополнить в настройках книги.</p>
+        <fieldset class="author-editor__panel" id="book-names-panel"><legend>Названия</legend>
+          <p class="author-editor__hint">Основное название и язык перевода обязательны. Остальные поля можно заполнить сразу.</p>
           <div class="author-editor__fields">
             <div class="author-editor__field is-wide">
-              <label for="book-title">Название книги</label>
+              <label for="book-title">Название книги на русском</label>
               <input class="ui-input" id="book-title" name="title" type="text" required maxlength="200" minlength="1">
+            </div>
+            <div class="author-editor__field is-wide">
+              <label for="book-alt-1">Название на английском (необязательно)</label>
+              <input class="ui-input" id="book-alt-1" name="alt_title_1" type="text" maxlength="200">
+            </div>
+            <div class="author-editor__field is-wide">
+              <label for="book-original-title">Оригинальное название</label>
+              <input class="ui-input" id="book-original-title" name="original_title" type="text" maxlength="200">
+            </div>
+            <div class="author-editor__field">
+              <label for="book-alt-2">Дополнительное название 1 (необязательно)</label>
+              <input class="ui-input" id="book-alt-2" name="alt_title_2" type="text" maxlength="200">
+            </div>
+            <div class="author-editor__field">
+              <label for="book-alt-3">Дополнительное название 2 (необязательно)</label>
+              <input class="ui-input" id="book-alt-3" name="alt_title_3" type="text" maxlength="200">
             </div>
             <div class="author-editor__field">
               <label for="book-language">Язык</label>
               <input class="ui-input" id="book-language" name="target_language" type="text" value="ru" required maxlength="32">
             </div>
-        </div></fieldset>
+          </div>
+        </fieldset>
         <section id="book-title-suggestions" role="status" aria-live="polite" aria-label="Похожие книги"></section>
-        <div id="book-optional-fields" class="author-editor__optional-fields">
-          <fieldset class="author-editor__panel"><legend>Автор и описание</legend>
-            <div class="author-editor__fields">
-            <div class="author-editor__field">
-              <label for="book-author">Автор произведения (необязательно)</label>
-              <input class="ui-input" id="book-author" name="author_name" type="text" maxlength="160">
-            </div>
+        <fieldset class="author-editor__panel" id="book-description-panel"><legend>Описание</legend>
+          <div class="author-editor__fields">
             <div class="author-editor__field is-wide">
               <label for="book-description">Аннотация книги (до 4000 символов)</label>
               <textarea class="ui-textarea" id="book-description" name="description" rows="6" maxlength="4000" placeholder="О чём эта книга?"></textarea>
             </div>
+            <div class="author-editor__field">
+              <label for="book-author">Автор произведения (необязательно)</label>
+              <input class="ui-input" id="book-author" name="author_name" type="text" maxlength="160">
             </div>
-          </fieldset>
-        <fieldset class="author-editor__panel"><legend>Оригинал и ссылки</legend>
+          </div>
+        </fieldset>
+        <fieldset class="author-editor__panel" id="book-catalog-panel"><legend>Жанры и каталог</legend>
           <div class="author-editor__fields">
-            <div class="author-editor__field is-wide">
-              <label for="book-original-title">Оригинальное название</label>
-              <input class="ui-input" id="book-original-title" name="original_title" type="text" maxlength="200">
+            <div class="author-editor__field">
+              <label for="book-genres">Жанры через запятую (до 8)</label>
+              <input class="ui-input" id="book-genres" name="genres" type="text" maxlength="400" placeholder="Фэнтези, Приключения">
             </div>
+            <div class="author-editor__field">
+              <label for="book-tags">Теги через запятую (до 8)</label>
+              <input class="ui-input" id="book-tags" name="tags" type="text" maxlength="400" placeholder="Магия, Академия">
+            </div>
+            <div class="author-editor__field is-wide">
+              <label for="book-fandoms">Фэндомы через запятую (до 8)</label>
+              <input class="ui-input" id="book-fandoms" name="fandoms" type="text" maxlength="400" placeholder="Наруто, Звёздные войны">
+            </div>
+            <div class="author-editor__field is-wide">
+              <label for="book-section">Раздел каталога</label>
+              <select class="ui-select" id="book-section" name="catalog_section"><option value="">Выбрать позже</option><option value="novels/chinese">Китайские новеллы</option><option value="novels/korean">Корейские новеллы</option><option value="novels/japanese">Японские новеллы</option><option value="novels/english">Английские новеллы</option><option value="novels/original">Авторские произведения</option><option value="fanfic/translated">Переводы фанфиков</option></select>
+            </div>
+          </div>
+        </fieldset>
+        <fieldset class="author-editor__panel" id="book-source-panel"><legend>Оригинал и ссылки</legend>
+          <div class="author-editor__fields">
             <div class="author-editor__field is-wide">
               <label for="book-source">Ссылка на первоисточник</label>
               <input class="ui-input" id="book-source" name="source_url" type="url" maxlength="512" placeholder="https://example.org/book/123">
@@ -63,37 +95,16 @@
               <label for="book-release-year">Год выпуска</label>
               <input class="ui-input" id="book-release-year" name="release_year" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4">
             </div>
+          </div>
+        </fieldset>
+        <fieldset class="author-editor__panel" id="book-project-panel"><legend>Состояние проекта</legend>
+          <div class="author-editor__fields">
             <div class="author-editor__field">
               <label for="book-project-status">Состояние произведения</label>
               <select class="ui-select" id="book-project-status" name="project_status"><option value="">Не указано</option><option value="ongoing">В процессе</option><option value="completed">Завершено</option><option value="paused">Приостановлено</option><option value="planned">Запланировано</option></select>
             </div>
-        </div></fieldset>
-        <fieldset class="author-editor__panel"><legend>Каталог и другие названия</legend>
-          <div class="author-editor__fields">
-            <div class="author-editor__field is-wide">
-              <label for="book-section">Раздел каталога</label>
-              <select class="ui-select" id="book-section" name="catalog_section"><option value="">Выбрать позже</option><option value="novels/chinese">Китайские новеллы</option><option value="novels/korean">Корейские новеллы</option><option value="novels/japanese">Японские новеллы</option><option value="novels/english">Английские новеллы</option><option value="novels/original">Авторские произведения</option><option value="fanfic/translated">Переводы фанфиков</option></select>
-            </div>
-            <div class="author-editor__field is-wide">
-              <label for="book-alt-1">Другие названия (до трёх)</label>
-              <input class="ui-input" id="book-alt-1" name="alt_title_1" type="text" maxlength="200">
-              <input class="ui-input" name="alt_title_2" type="text" maxlength="200" aria-label="Второе альтернативное название">
-              <input class="ui-input" name="alt_title_3" type="text" maxlength="200" aria-label="Третье альтернативное название">
-            </div>
-            <div class="author-editor__field">
-              <label for="book-genres">Жанры через запятую (до 8)</label>
-              <input class="ui-input" id="book-genres" name="genres" type="text" maxlength="400" placeholder="Фэнтези, Приключения">
-            </div>
-            <div class="author-editor__field">
-              <label for="book-tags">Теги через запятую (до 8)</label>
-              <input class="ui-input" id="book-tags" name="tags" type="text" maxlength="400" placeholder="Магия, Академия">
-            </div>
-            <div class="author-editor__field is-wide">
-              <label for="book-fandoms">Фэндомы через запятую (до 8)</label>
-              <input class="ui-input" id="book-fandoms" name="fandoms" type="text" maxlength="400" placeholder="Наруто, Звёздные войны">
-            </div>
-        </div></fieldset>
-        </div>
+          </div>
+        </fieldset>
         <div class="author-editor__actions">
           <button class="ui-button" type="submit">Создать книгу</button>
           <a class="ui-button ui-button--ghost" href="/me/books">Вернуться к моим книгам</a>
