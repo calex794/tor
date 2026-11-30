@@ -24,3 +24,29 @@ async sleep, and calls outside loops. Validate actual scan file/rule counts,
 JSON schema, exact controls, no duplicate ranges, and input membership.
 Incomplete scans fail the pilot, not production release acceptance. Never
 suppress broad method names globally or apply automatic fixes.
+
+## PERF-STATIC-11a — automatic advisory delta
+
+Same-repository PRs changing crate Rust source now run the existing
+independent pilot. Compare the exact PR base (verified first parent of the
+tested merge snapshot) and the merge snapshot with the same pinned
+ast-grep binary, candidate rules and context rules. Both immutable input
+manifests and full coverage are validated. Manual dispatch still produces
+a single-revision report; it does not pretend to have a PR baseline.
+
+For direct structural findings, compare multisets of
+(rule, path, context classification, exact matched-source SHA-256).
+Ignore absolute line offsets in identity; retain locations for review.
+Moving an unchanged call within a file does not create a new finding,
+but a path move, source formatting change, or context classification
+change may appear as removed plus introduced. Multiple identical hits
+are counted, not deduplicated. When indistinguishable hits remain, a
+representative location is not proof of which occurrence changed.
+
+Explicit test scopes and SQL iterator-once matches remain separate.
+Unknown production reachability, alias/macro limitations and ambiguous
+indirect name joins remain advisory. No automatic baseline suppression,
+raw Cargo-perf gating, or numeric performance claim. Findings do not
+fail the job; incomplete scan or invalid evidence does. The main release
+acceptance remains independent. A future blocking rule requires reviewed
+precision, regression fixtures and an explicit policy decision.

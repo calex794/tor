@@ -4,6 +4,7 @@ on:
     paths:
       - '.github/workflows/perf-static-pilot.yml'
       - 'tools/perf_static/**'
+      - 'crates/**/src/**/*.rs'
   workflow_dispatch:
 
 permissions:
@@ -20,6 +21,7 @@ jobs:
     timeout-minutes: 12
     env:
       SCAN_SHA: ${{ github.sha }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
       # Upstream v0.6.0 tag still declares crate/binary version 0.5.6.
       # Both identities are checked; the archive digest is unchanged.
       TOOL_RELEASE: 'v0.6.0'
@@ -29,6 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 2
       - name: Prepare immutable crate source snapshot
         shell: bash
         run: |
@@ -36,12 +39,13 @@ jobs:
           root="$RUNNER_TEMP/perf-static"
           mkdir -p "$root/src" "$root/bin" "$root/report" "$root/canary"
           test "$(git rev-parse HEAD)" = "$SCAN_SHA"
-          git archive "$SCAN_SHA" crates | tar -x -C "$root/src"
-          find "$root/src" -type l -delete
-          find "$root/src" -type f ! -path '*/src/*.rs' -delete
-          # Exclude non-Rust and non-crate-source paths, even when the
-          # temporary parent directory itself is named src.
-          python3 - "$root/src" <<'PY'
+          snapshot() {
+            local revision="$1" destination="$2" manifest="$3"
+            mkdir -p "$destination"
+            git archive "$revision" crates | tar -x -C "$destination"
+            find "$destination" -type l -delete
+            # The exact same source filter applies to both revisions.
+            python3 - "$destination" <<'PY'
           import sys
           from pathlib import Path
           root = Path(sys.argv[1])
@@ -54,8 +58,16 @@ jobs:
               elif path.stat().st_size > 10 * 1024 * 1024:
                   raise SystemExit(f"Input exceeds analyzer file limit: {path}")
           PY
-          (cd "$root/src"; find crates -type f -name '*.rs' -print0 | sort -z | xargs -0 -r sha256sum) > "$root/report/input.sha256"
-          test -s "$root/report/input.sha256"
+            (cd "$destination"; find crates -type f -name '*.rs' -print0 | sort -z | xargs -0 -r sha256sum) > "$manifest"
+            test -s "$manifest"
+          }
+          snapshot "$SCAN_SHA" "$root/src" "$root/report/input.sha256"
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            test "$(git rev-parse "$SCAN_SHA^1")" = "$BASE_SHA"
+            snapshot "$BASE_SHA" "$root/base-src" "$root/report/base-input.sha256"
+            printf 'base=%s\ncandidate=%s\n' "$BASE_SHA" "$SCAN_SHA" > "$root/report/delta-revisions.txt"
+          fi
           printf 'commit=%s\nfiles=%s\nrelease=%s\nversion=%s\n' "$SCAN_SHA" "$(wc -l < "$root/report/input.sha256")" "$TOOL_RELEASE" "$TOOL_VERSION" | tee "$root/report/input.txt"
           # Synthetic positive controls are analyzed separately from TOR.
           cat > "$root/canary/positive.rs" <<'RS'
@@ -242,11 +254,20 @@ jobs:
           (cd "$root/src"; sha256sum -c "$root/report/input.sha256" >/dev/null)
           ast_scan ast-context-control "$root/ast-context-control" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
           ast_scan ast-context "$root/src" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            ast_scan ast-base "$root/base-src" scan --rule /rules/rules.yml --json=compact --inspect summary --threads 2 /src
+            ast_scan ast-context-base "$root/base-src" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
+            (cd "$root/base-src"; sha256sum -c "$root/report/base-input.sha256" >/dev/null)
+          fi
+          (cd "$root/src"; sha256sum -c "$root/report/input.sha256" >/dev/null)
           sha256sum -c "$root/report/ast-input.sha256" >/dev/null
       - name: Validate structural controls and coverage
         run: python3 tools/perf_static/validate_ast.py "$RUNNER_TEMP/perf-static/report"
       - name: Validate context inventory and name joins
         run: python3 tools/perf_static/context_report.py "$RUNNER_TEMP/perf-static/report"
+      - name: Compare structural findings with exact PR base
+        if: github.event_name == 'pull_request'
+        run: python3 tools/perf_static/delta_report.py "$RUNNER_TEMP/perf-static"
       - name: Retain audit evidence
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
