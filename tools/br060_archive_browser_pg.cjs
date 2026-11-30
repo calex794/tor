@@ -226,8 +226,16 @@ async function createMultiBatchBook(owner, reviewer, reader) {
 
 async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   const url = base + '/me/books/' + book + '/settings/delete';
-  const request = await owner.goto(url);
+  const workspace = await owner.goto(base + '/me/books/' + book);
+  assert.equal(workspace.status(), 200);
+  const settings = owner.getByRole('region', { name: 'Публикация и доступ', exact: true });
+  assert(await settings.getByRole('link', { name: 'Жизненный цикл книги', exact: true }).isVisible());
+  const [request] = await Promise.all([
+    owner.waitForResponse(response => response.url() === url && response.request().method() === 'GET'),
+    settings.getByRole('link', { name: 'Удаление книги', exact: true }).click(),
+  ]);
   assert.equal(request.status(), 200);
+  assert(await owner.getByText(/Ранее сохранённые главы и действующие покупки не стираются/).isVisible());
   assert.equal(await owner.locator('[name=action]').inputValue(), 'start');
   await owner.locator('[name=account_password]').fill(password);
   const [submitted] = await Promise.all([
