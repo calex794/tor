@@ -247,8 +247,7 @@ async fn auth_read_initial_policy_is_atomic_session_bound_and_fenced() {
             .unwrap();
     assert_eq!(commands, 0);
 
-    draft.creation_settings.guest_reading =
-        GuestReadingPolicy::from_db("open", 10, 30).unwrap();
+    draft.creation_settings.guest_reading = GuestReadingPolicy::from_db("open", 10, 30).unwrap();
     let id = repo
         .create_owned_book_with_session(owner, &session, &draft)
         .await
@@ -268,7 +267,14 @@ async fn auth_read_initial_policy_is_atomic_session_bound_and_fenced() {
     .unwrap();
     assert_eq!(
         row,
-        ("draft".into(), "pending_moderation".into(), "open".into(), 10, 30, 1)
+        (
+            "draft".into(),
+            "pending_moderation".into(),
+            "open".into(),
+            10,
+            30,
+            1
+        )
     );
     let receipts: i64 =
         sqlx::query_scalar("SELECT count(*) FROM book_guest_read_policy_events WHERE book_id=$1")
@@ -277,8 +283,7 @@ async fn auth_read_initial_policy_is_atomic_session_bound_and_fenced() {
             .await
             .unwrap();
     assert_eq!(receipts, 1);
-    draft.creation_settings.guest_reading =
-        GuestReadingPolicy::from_db("open", 11, 30).unwrap();
+    draft.creation_settings.guest_reading = GuestReadingPolicy::from_db("open", 11, 30).unwrap();
     assert_eq!(
         repo.create_owned_book_with_session(owner, &session, &draft)
             .await,
