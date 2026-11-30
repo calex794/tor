@@ -200,6 +200,10 @@ jobs:
           git show "$SCAN_SHA:tools/perf_static/positive.rs" > "$root/ast-positive/positive.rs"
           git show "$SCAN_SHA:tools/perf_static/negative.rs" > "$root/ast-negative/negative.rs"
           sha256sum "$root/ast-rules/rules.yml" "$root/ast-positive/positive.rs" "$root/ast-negative/negative.rs" > "$root/report/ast-input.sha256"
+          mkdir -p "$root/ast-context-control"
+          git show "$SCAN_SHA:tools/perf_static/context.yml" > "$root/ast-rules/context.yml"
+          git show "$SCAN_SHA:tools/perf_static/context.rs" > "$root/ast-context-control/context.rs"
+          sha256sum "$root/ast-rules/context.yml" "$root/ast-context-control/context.rs" >> "$root/report/ast-input.sha256"
       - name: Run structural scans offline
         shell: bash
         run: |
@@ -236,9 +240,13 @@ jobs:
             ast_scan "$label" "$source" scan --rule /rules/rules.yml --json=compact --inspect summary --threads 2 /src
           done
           (cd "$root/src"; sha256sum -c "$root/report/input.sha256" >/dev/null)
+          ast_scan ast-context-control "$root/ast-context-control" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
+          ast_scan ast-context "$root/src" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
           sha256sum -c "$root/report/ast-input.sha256" >/dev/null
       - name: Validate structural controls and coverage
         run: python3 tools/perf_static/validate_ast.py "$RUNNER_TEMP/perf-static/report"
+      - name: Validate context inventory and name joins
+        run: python3 tools/perf_static/context_report.py "$RUNNER_TEMP/perf-static/report"
       - name: Retain audit evidence
         if: always() && !cancelled()
         uses: actions/upload-artifact@v4
