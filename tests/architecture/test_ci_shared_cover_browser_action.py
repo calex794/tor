@@ -65,12 +65,15 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
             "TOR_PUBLIC_ORIGIN: http://127.0.0.1:3098",
             "AWS_EC2_METADATA_DISABLED: 'true'",
             "TOR_RESET_MAIL_FROM: no-reply@example.invalid",
+            "unset TOR_COVER_WORKER_ENABLED",
+            "grep -Fq 'TOR private cover worker enabled'",
             "node tools/author_cover_pg_visual_smoke.cjs",
             "node tools/account_line_browser.cjs",
             'test "$code" = 403',
         ):
             with self.subTest(required=required):
                 self.assertIn(required, expanded)
+        self.assertNotIn("TOR_COVER_WORKER_ENABLED:", action)
         self.assertNotIn("secrets.", action)
         self.assertNotIn("continue-on-error:", action)
         self.assertEqual(expand_cover_browser(COVER_ACTION_CALL, action), expanded)

@@ -197,7 +197,7 @@ fn router_inner(
     let authoring = PgAuthoring::new(accounts.pool().clone());
     let checkout = tor_commerce::repositories::checkout::PgCheckout::new(accounts.pool().clone());
     let paid_checkout_enabled = std::env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref() == Ok("1");
-    let layer_pages_enabled = std::env::var("TOR_LAYER_PAGES_ENABLED").as_deref() == Ok("1");
+    let layer_pages_enabled = crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED");
     let layer_checkout_enabled =
         paid_checkout_enabled && layer_pages_enabled && layer_checkout_api::configured();
     let swap_browser_enabled = paid_checkout_enabled
@@ -239,7 +239,7 @@ fn router_inner(
         password_jobs: PasswordJobs::new(4),
         cover_preview_storage: storage.clone(),
         cover_upload_enabled,
-        age_editor_enabled: std::env::var("TOR_S020_ACCESS_EDITOR_ENABLED").as_deref() == Ok("1"),
+        age_editor_enabled: crate::product_defaults::enabled("TOR_S020_ACCESS_EDITOR_ENABLED"),
     };
     // Checkout-only installations must still expose an owned purchase receipt
     // after a lost HTTP acknowledgement. The S3-enabled router owns this path

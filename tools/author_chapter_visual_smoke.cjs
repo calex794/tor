@@ -7,6 +7,7 @@ const { performance } = require('node:perf_hooks');
 const { approvePendingBookForIsolatedCi } = require('./site_moderation_ci.cjs');
 
 const { inspectChapterRelease } = require('./author_release_visual.cjs');
+const { assertPinnedPublicCsp } = require('./flow_csp_fixture.cjs');
 
 const base = 'http://127.0.0.1:3098';
 const out = process.env.TOR_AUTHOR_SHOTS || 'author-chapter-shots';
@@ -87,16 +88,12 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
     .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
   const bookResponse = await page.context().request.get(base + '/books/' + bookId);
   assert(bookResponse.status() === 200, where + ': book GET probe failed');
-  const bookCsp = bookResponse.headers()['content-security-policy'] || '';
-  assert(bookCsp.includes("default-src 'none'") &&
-    bookCsp.includes("script-src 'none'") &&
-    !bookCsp.includes('unsafe-inline') && !bookCsp.includes('unsafe-eval'),
-    where + ': real personalized book lost its strict no-script CSP');
+  await assertPinnedPublicCsp(bookResponse, [], where);
   const picker = page.locator('[data-tor-appearance]');
   assert(await picker.isHidden(),
     where + ': script-free real book shows a nonfunctional picker');
   // UI-12: native details must reveal all three distinct public actions,
-  // work from keyboard with strict no-script CSP, and return to closed state.
+  // work from keyboard without a UI script, and return to closed state.
   const more = page.locator('.book-hero-more');
   assert(await more.count() === 1, where + ': missing compact secondary actions');
   const moreSummary = more.locator('summary');

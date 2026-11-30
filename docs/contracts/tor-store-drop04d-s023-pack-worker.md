@@ -6,6 +6,14 @@ live migrations, provider credentials or changes to paid delivery.
 
 ## Operation
 
+AVAIL-03c: the S023 queue is automatic when authenticated PostgreSQL, private
+import staging and the build's publication destination are configured and its
+schema probes pass. In the full S3 build a FREE publisher is required.
+`TOR_CHAPTER_IMPORT_WORKER_ENABLED=0` stops both the worker and queue routes;
+explicit `=1` and explicitly requested PACK-direct import require all
+dependencies and fail startup if the schema probe fails. Automatic mode with
+an unavailable schema skips the queue and logs a warning; restart after repair.
+
 `TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED=1` explicitly selects PACK-direct
 only for the existing leased `ChapterImportWorker`. Default remains SINGLE.
 Startup refuses this setting without `s3-free`, authenticated PostgreSQL,

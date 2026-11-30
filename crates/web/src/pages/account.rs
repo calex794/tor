@@ -477,6 +477,8 @@ mod tests {
         assert!(html.contains("Сейчас"));
         for route in [
             "/me/library",
+            "/collections",
+            "/me/settings",
             "/me/books",
             "/me/books/new",
             "/me/teams",
@@ -489,7 +491,6 @@ mod tests {
         assert!(!html.contains("<Читатель>"));
         assert!(!html.contains("Приватность"));
         assert!(!html.contains("персонального анализа"));
-        assert!(!html.contains("href=\"/me/settings\""));
         assert!(!html.contains("href=\"/me/purchases\""));
         assert!(html.contains("href=\"/me/finance\""));
     }

@@ -50,6 +50,7 @@ mod homepage_updates;
 mod layer_reader_assets;
 mod layer_reader_pages;
 pub mod package_cover_cleanup;
+mod product_defaults;
 mod recommendation_http;
 pub mod recommendation_worker;
 mod referral_book_http;
@@ -114,7 +115,10 @@ pub mod referral_consumer;
 mod ril;
 mod runtime_diagnostics;
 mod worker_health;
-pub use runtime_diagnostics::ril_cost_map_for_diagnostics;
+pub use runtime_diagnostics::{
+    ril_cost_map_for_diagnostics, ril_path_report_for_diagnostics, trace_snapshots_for_diagnostics,
+    worker_runtime,
+};
 #[derive(Clone)]
 struct AppState {
     books: Arc<dyn PublicBookRepository>,
@@ -367,13 +371,6 @@ async fn login() -> impl axum::response::IntoResponse {
 }
 async fn register() -> impl axum::response::IntoResponse {
     pages::inactive_account_page("Регистрация")
-}
-pub fn ril_path_report_for_diagnostics() -> Option<tor_traffic_behavior::PathReport> {
-    ril::path_report_for_diagnostics()
-}
-/// Process-local traces without user IDs or raw SQL (internal, not HTTP).
-pub fn trace_snapshots_for_diagnostics() -> Vec<tor_observability::services::trace::RequestTrace> {
-    observability::snapshot_traces()
 }
 /// Enable numeric-only SQLx metrics before PG; stays OFF if a subscriber exists.
 pub fn activate_ril_sqlx_observation() -> bool {

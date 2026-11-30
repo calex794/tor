@@ -1,5 +1,5 @@
 //! S020 P0: draft HTTP age settings accept only live scoped, monotonic Book tiers.
-//! Mutations are off by default; this fixture uses disposable PostgreSQL tor_ci.
+//! Default-on owner editing with explicit stop; disposable PostgreSQL tor_ci.
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -150,7 +150,7 @@ async fn submit(
 
 #[tokio::test]
 #[ignore = "requires isolated TEST_DATABASE_URL /tor_ci"]
-async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
+async fn s020_age_editor_defaults_on_and_respects_stop_and_monotonic_http() {
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PG");
     assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"));
     let marker = SystemTime::now()
@@ -257,7 +257,7 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
     let owner_cookie = format!("tor-dev-session={owner_token}; tor-dev-csrf={csrf}");
     let stranger_cookie = format!("tor-dev-session={outsider_token}; tor-dev-csrf={csrf}");
 
-    std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED");
+    std::env::set_var("TOR_S020_ACCESS_EDITOR_ENABLED", "0");
     let disabled = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
         PgReader::new(pool.clone()),
@@ -290,9 +290,8 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
         "basic",
     );
 
-    // Tests opt into the route in this disposable process only; no production
-    // deployment or persistent DB migration is performed.
-    std::env::set_var("TOR_S020_ACCESS_EDITOR_ENABLED", "1");
+    // Exercise the new default in this disposable process only.
+    std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED");
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         PgReader::new(pool.clone()),

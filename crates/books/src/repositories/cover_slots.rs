@@ -11,6 +11,35 @@ impl PgCoverSlots {
         Self { pool }
     }
 
+    /// Read-only startup probe for the private moderation-candidate path.
+    /// Require the database's independent approval fence before auto-start.
+    pub async fn probe_worker_schema(&self) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "SELECT s.book_id,s.revision,r.book_id,r.job_id,r.submitted_by_user_id,
+                    r.expected_slot_revision,r.state,r.superseded_at,
+                    d.request_id,d.outcome
+             FROM book_cover_slots s
+             CROSS JOIN book_cover_review_requests r
+             CROSS JOIN book_cover_review_decisions d LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await?;
+        let guarded: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_trigger
+               WHERE tgrelid=to_regclass('public.book_cover_slots')
+                 AND tgname='cover_slots_require_approval'
+                 AND tgenabled IN ('O','A') AND NOT tgisinternal)",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        if !guarded {
+            return Err(sqlx::Error::Protocol(
+                "cover moderation approval guard unavailable".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub async fn current_slot(&self, book_id: i64) -> Result<Option<(i64, i64)>, sqlx::Error> {
         let row = sqlx::query("SELECT job_id,revision FROM book_cover_slots WHERE book_id=$1")
             .bind(book_id)

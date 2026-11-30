@@ -520,7 +520,7 @@ async function inspect(page, name, where) {
       await page.waitForURL('**/me/library');
       await page.getByRole('link', { name: 'Сохранено' }).click();
       await page.waitForURL('**/me/library?view=saved');
-      assert(await page.getByRole('link', { name: 'Книга для браузерной приёмки' }).isVisible(),
+      assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
         name + ': personal bookmark missing');
       await inspect(page, name, 'bookmarked');
       // UI-04: authenticated, script-free library layouts use a native GET
@@ -541,7 +541,7 @@ async function inspect(page, name, where) {
           name + ': selected layout is missing');
         assert((await page.locator('.library-display-controls a[aria-current="true"]').count()) === 1,
           name + ': layout navigation must expose one selected option');
-        assert(await page.getByRole('link', { name: 'Книга для браузерной приёмки' }).isVisible(),
+        assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
           name + ': layout switch lost the saved book');
         assert((await page.locator('form[action="/me/library/1/remove"] input[name="csrf_token"]').count()) === 1,
           name + ': layout switch lost the protected remove form');

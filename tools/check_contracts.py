@@ -178,7 +178,9 @@ def check(root: Path = ROOT) -> list[str]:
         for name in MONEY_FLAGS:
             if name not in values or values[name].get("default_enabled") is not False:
                 errors.append(f"{name}: must default disabled until release proof")
-        for name in ("recommendations_enabled", "recommendation_attribution_enabled",
+        if values.get("recommendations_enabled", {}).get("default_enabled") is not True:
+            errors.append("safe REC/FLOW v2 product surface must default enabled")
+        for name in ("recommendation_attribution_enabled",
                      "organic_discovery_attribution_enabled"):
             if values.get(name, {}).get("default_enabled") is not False:
                 errors.append(f"{name}: must default disabled until exact-head proof")

@@ -42,7 +42,7 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         })
 }
 pub(crate) fn enabled() -> bool {
-    std::env::var("TOR_EDITORIAL_PROMOTION_ENABLED").as_deref() == Ok("1")
+    crate::product_defaults::enabled("TOR_EDITORIAL_PROMOTION_ENABLED")
 }
 async fn administrator(state: &Runtime, headers: &HeaderMap) -> Result<Administrator, StatusCode> {
     let token = state

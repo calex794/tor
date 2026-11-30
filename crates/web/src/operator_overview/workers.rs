@@ -1,0 +1,223 @@
+//! Read-only worker evidence behind the existing independent operator password.
+use crate::worker_runtime::{self, Observation, Status, Worker};
+use std::{
+    fmt::Write,
+    time::{Duration, Instant},
+};
+use tor_accounts::repositories::PgAccounts;
+use tor_books::repositories::{guest_prefix::PgGuestPrefix, postgres::PgAuthoring, PgCatalog};
+use tor_imports::repositories::postgres::PgImportJobs;
+
+#[derive(Default)]
+pub(super) struct Queues {
+    moderation: Option<i64>,
+    import: Option<i64>,
+    schedule: Option<(i64, i64)>,
+    guest: Option<i64>,
+}
+
+pub(super) struct Snapshot {
+    runtime: [Observation; 5],
+    pub queues: Queues,
+}
+
+impl Snapshot {
+    pub(super) fn capture() -> Self {
+        Self {
+            runtime: worker_runtime::snapshot(),
+            queues: Queues::default(),
+        }
+    }
+}
+
+impl Default for Snapshot {
+    fn default() -> Self {
+        Self::capture()
+    }
+}
+
+pub(super) async fn queues(catalog: &PgCatalog, timeout: Duration) -> Queues {
+    let pool = catalog.pool();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let imports = PgImportJobs::new(pool.clone());
+    let author = PgAuthoring::new(pool.clone());
+    let prefixes = PgGuestPrefix::new(pool);
+    let (moderation, import, schedule, guest) = tokio::join!(
+        tokio::time::timeout(timeout, accounts.diagnostic_overdue_count()),
+        tokio::time::timeout(timeout, imports.diagnostic_pending_count()),
+        tokio::time::timeout(timeout, author.diagnostic_schedule_counts()),
+        tokio::time::timeout(timeout, prefixes.diagnostic_pending_count()),
+    );
+    Queues {
+        moderation: moderation.ok().and_then(Result::ok),
+        import: import.ok().and_then(Result::ok),
+        schedule: schedule.ok().and_then(Result::ok),
+        guest: guest.ok().and_then(Result::ok),
+    }
+}
+
+fn capped(value: Option<i64>) -> String {
+    match value {
+        Some(1001..) => "1001+".to_owned(),
+        Some(n) if n >= 0 => n.to_string(),
+        _ => "Нет измерения".to_owned(),
+    }
+}
+
+fn age(now: Instant, timestamp: Option<Instant>) -> String {
+    timestamp
+        .map(|value| format!("{} с назад", now.saturating_duration_since(value).as_secs()))
+        .unwrap_or_else(|| "Нет измерения".to_owned())
+}
+
+fn stale(now: Instant, observation: &Observation, limit: u64) -> bool {
+    observation
+        .last_cycle
+        .or(observation.started)
+        .is_some_and(|time| now.saturating_duration_since(time).as_secs() >= limit)
+        || observation
+            .active
+            .is_some_and(|time| now.saturating_duration_since(time).as_secs() >= limit)
+}
+
+fn status_text(status: Status) -> &'static str {
+    match status {
+        Status::Unknown => "Нет локального свидетельства запуска",
+        Status::StoppedByConfig => "Отключён настройкой",
+        Status::DependenciesMissing => "Не выполнены условия запуска",
+        Status::ReadinessUnavailable => "Проверка схемы или хранилища не пройдена",
+        Status::Ready => "Готов к запуску; запуск не подтверждён",
+        Status::Started => "Запущен в текущем процессе; см. наблюдения циклов",
+    }
+}
+
+pub(super) fn render(snapshot: &Snapshot) -> String {
+    let now = Instant::now();
+    let mut html = String::from(
+        "<section class=\"card\" aria-labelledby=\"worker-readiness\">
+         <h2 id=\"worker-readiness\">Готовность фоновых обработчиков</h2>
+         <p>Локальные наблюдения запуска и циклов. Не проверяют другие процессы или доступность S3.</p>",
+    );
+    for worker in Worker::ALL {
+        let row = &snapshot.runtime[worker as usize];
+        let (key, name, dependencies, limit, queue) = match worker {
+            Worker::Moderation => (
+                "moderation",
+                "Наблюдатель модерации",
+                "Авторизация, PostgreSQL и журнал наблюдений",
+                180,
+                format!(
+                    "Открытые наблюдения: {}",
+                    capped(snapshot.queues.moderation)
+                ),
+            ),
+            Worker::Covers => (
+                "covers",
+                "Обработка обложек",
+                "PostgreSQL, приватный S3, схема модерации",
+                95,
+                "См. отдельные показатели обложек".to_owned(),
+            ),
+            Worker::Import => (
+                "import",
+                "Импорт глав",
+                "Авторизация, PostgreSQL, S3 исходников и публикации",
+                150,
+                format!("Активные задания: {}", capped(snapshot.queues.import)),
+            ),
+            Worker::Schedule => (
+                "schedule",
+                "Отложенная публикация",
+                "Авторизация, PostgreSQL, схема расписаний и хранилище",
+                180,
+                format!(
+                    "Ручные задания: {}; наступившие расписания: {} (включая блокировки)",
+                    capped(snapshot.queues.schedule.map(|pair| pair.0)),
+                    capped(snapshot.queues.schedule.map(|pair| pair.1)),
+                ),
+            ),
+            Worker::GuestPrefix => (
+                "guest-prefix",
+                "Подготовка гостевых фрагментов",
+                "Авторизация, PostgreSQL, FREE S3 и схема производных",
+                90,
+                format!("Незавершённые события: {}", capped(snapshot.queues.guest)),
+            ),
+        };
+        write!(
+            html,
+            "<div data-worker=\"{key}\"><h3>{name}</h3><p>{}</p><p class=\"muted\">{dependencies}</p><p>{queue}</p>",
+            status_text(row.status),
+        )
+        .expect("write String");
+        if row.status != Status::Started || worker == Worker::Covers {
+            html.push_str("</div>");
+            continue;
+        }
+        let warning = stale(now, row, limit) || row.consecutive_errors >= 3;
+        if warning {
+            html.push_str("<p role=\"alert\">Длительное отсутствие завершения цикла или повторные ошибки; требуется проверка.</p>");
+        }
+        write!(
+            html,
+            "<dl><dt>Завершено циклов</dt><dd>{}</dd>
+             <dt>Циклы с продвижением</dt><dd>{}</dd>
+             <dt>Повторы</dt><dd>{}</dd><dt>Ошибки</dt><dd>{}</dd>
+             <dt>Тайм-ауты</dt><dd>{}</dd>
+             <dt>Последнее завершение</dt><dd>{}</dd>
+             <dt>Последний цикл без технической ошибки</dt><dd>{}</dd>
+             <dt>Последний цикл с продвижением</dt><dd>{}</dd></dl></div>",
+            row.cycles,
+            row.progress,
+            row.retries,
+            row.failures,
+            row.timeouts,
+            age(now, row.last_cycle),
+            age(now, row.last_ok),
+            age(now, row.last_progress),
+        )
+        .expect("write String");
+    }
+    html.push_str("<p class=\"muted\">Счётчики ограничены текущим процессом. Цикл с продвижением не равен опубликованной главе. Очереди ограничены 1001 строкой (1001+ — нижняя граница), недоступные измерения не заменяются нулём.</p></section>");
+    html
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_queue_is_not_zero_and_cap_is_a_lower_bound() {
+        assert_eq!(capped(None), "Нет измерения");
+        assert_eq!(capped(Some(0)), "0");
+        assert_eq!(capped(Some(1001)), "1001+");
+        let text = render(&Snapshot {
+            runtime: [Observation::EMPTY; 5],
+            queues: Queues::default(),
+        });
+        assert!(text.contains("Готовность фоновых обработчиков"));
+        assert!(!text.contains("user_id"));
+        assert!(text.contains("Нет локального свидетельства запуска"));
+    }
+
+    #[test]
+    fn stopped_and_stale_worker_are_not_reported_as_healthy() {
+        let now = Instant::now();
+        let mut runtime = [Observation::EMPTY; 5];
+        runtime[Worker::Covers as usize].status = Status::StoppedByConfig;
+        runtime[Worker::Import as usize] = Observation {
+            status: Status::Started,
+            started: now.checked_sub(Duration::from_secs(160)),
+            ..Observation::EMPTY
+        };
+        let row = &runtime[Worker::Import as usize];
+        assert!(stale(now, row, 150));
+        let html = render(&Snapshot {
+            runtime,
+            queues: Queues::default(),
+        });
+        assert!(html.contains("Отключён настройкой"));
+        assert!(html.contains("role=\"alert\""));
+        assert!(html.contains("Последний цикл с продвижением</dt><dd>Нет измерения"));
+    }
+}

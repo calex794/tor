@@ -27,6 +27,15 @@ const { chromium } = require('playwright');
       const overview = await page.goto(`${origin}/ops/overview`);
       assert.equal(overview.status(), 200);
       assert.equal(overview.headers()['cache-control'], 'no-store');
+      const workers = page.locator('section[aria-labelledby="worker-readiness"]');
+      assert.ok(await workers.isVisible());
+      assert.equal(await workers.locator('[data-worker]').count(), 5);
+      const covers = await workers.locator('[data-worker="covers"]').innerText();
+      assert.ok(covers.includes('Отключён настройкой'));
+      const workerText = await workers.innerText();
+      assert.ok(workerText.includes('не заменяются нулём'));
+      for (const secret of [password, 'SELECT ', 'S059 dataset', 'PRIVATE-PAID-MARKER'])
+        assert.ok(!workerText.includes(secret), 'worker diagnostics leaked content');
       const flow = page.locator('section[aria-labelledby="flow"]');
       assert.ok(await flow.isVisible());
       const flowText = await flow.innerText();

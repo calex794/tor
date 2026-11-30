@@ -2,6 +2,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { assertPinnedPublicCsp } = require('./flow_csp_fixture.cjs');
 const base = 'http://127.0.0.1:3098';
 const password = 'Dialog-Test-Password-2026';
 const nonce = Date.now();
@@ -36,10 +37,8 @@ async function openDialog(page, mobile = false) {
     const bookResponse = await desktop.goto(destination);
     const integrity = await desktop.locator('script[src^="/assets/tor-auth-dialog.js"]').getAttribute('integrity');
     assert.match(integrity, /^sha256-[A-Za-z0-9+/]{43}=$/);
-    const bookCsp = bookResponse.headers()['content-security-policy'];
-    assert.ok(bookCsp.includes("script-src '" + integrity + "';"));
-    assert.ok(bookCsp.includes("connect-src 'self';"));
-    assert.ok(!bookCsp.includes("script-src 'self'"));
+    await assertPinnedPublicCsp(bookResponse, [integrity], 'guest book');
+    assert.ok(bookResponse.headers()['content-security-policy'].includes("connect-src 'self';"));
     // A standalone form in another tab must remain usable after opening
     // and switching modal forms in this tab.
     const native = await desktopContext.newPage();
@@ -116,7 +115,7 @@ async function openDialog(page, mobile = false) {
     assert.equal(desktop.url(), destination);
     assert.equal(await desktop.locator('#tor-auth-dialog').count(), 0);
     const signedBook = await desktop.reload();
-    assert.ok(signedBook.headers()['content-security-policy'].includes("script-src 'none'"));
+    await assertPinnedPublicCsp(signedBook, [], 'signed-in book');
     const profile = await (await desktop.request.get(base + '/api/v1/me')).json();
     assert.equal(profile.handle, null);
     const claimed = await desktop.request.patch(base + '/api/v1/me', {
