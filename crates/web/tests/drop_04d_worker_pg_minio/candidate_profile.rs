@@ -85,6 +85,46 @@ async fn wait_ready(server: &mut Server, client: &Client, origin: &str) {
     .expect("candidate TOR must be ready");
 }
 
+fn diagnostic_seconds(row: &str, marker: &str) -> Option<u64> {
+    row.split_once(marker)?.1.split_once(" с")?.0.parse().ok()
+}
+
+async fn assert_live_import_diagnostics(client: &Client, origin: &str, password: &str) {
+    let url = format!("{origin}/ops/overview");
+    let denied = client.get(&url).send().await.unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+
+    tokio::time::timeout(Duration::from_secs(12), async {
+        loop {
+            let response = client
+                .get(&url)
+                .basic_auth("operator", Some(password))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+            let body = response.text().await.unwrap();
+            let row = body
+                .split_once("<div data-worker=\"import\">")
+                .unwrap()
+                .1
+                .split_once("</div>")
+                .unwrap()
+                .0;
+            assert!(row.contains("Запущен в текущем процессе"));
+            let oldest = diagnostic_seconds(row, "Самое старое ожидающее задание: ");
+            let progress = diagnostic_seconds(row, "Последний цикл с продвижением</dt><dd>");
+            if oldest.is_some_and(|age| age >= 3600) && progress.is_some_and(|age| age < 15) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    })
+    .await
+    .expect("operator must see a fresh successful cycle and the old waiting import together");
+}
+
 async fn post(client: &Client, origin: &str, route: &str, cookie: &str, input: Value) -> Value {
     let response = client
         .post(format!("{origin}{route}"))
@@ -145,6 +185,24 @@ async fn fnd00_free_candidate_runtime_uses_bodyless_s023() {
         .send()
         .await
         .unwrap();
+    // Keep an old job waiting on a different book while the runner finishes
+    // the HTTP-enqueued job below. A future run_after models a queued retry.
+    let waiting = Fixture::with_client(
+        fixture.url.clone(),
+        "ENOT-05 waiting import",
+        STAGING,
+        fixture.client.clone(),
+    )
+    .await;
+    let (waiting_job, waiting_key) = waiting.enqueue(super::SOURCE).await;
+    pg(
+        &fixture.url,
+        &format!(
+            "UPDATE chapter_import_jobs SET created_at=now()-interval '1 hour',
+             run_after=now()+interval '10 minutes' WHERE id={waiting_job}"
+        ),
+    );
+    let operator_password = generate_session_token();
     let token = generate_session_token();
     let csrf = generate_session_token();
     PgAccounts::from_pool(pool.clone())
@@ -160,6 +218,7 @@ async fn fnd00_free_candidate_runtime_uses_bodyless_s023() {
     let mut server = Server(
         with_bucket
             .env("TOR_FREE_S3_BUCKET", CANONICAL)
+            .env("TOR_OBS_OPERATOR_PASSWORD", &operator_password)
             .spawn()
             .unwrap(),
     );
@@ -253,5 +312,30 @@ async fn fnd00_free_candidate_runtime_uses_bodyless_s023() {
         .unwrap()
         .into_bytes();
     assert_eq!(actual.as_ref(), BODY.as_bytes());
+
+    assert_live_import_diagnostics(&client, &origin, &operator_password).await;
+    assert_eq!(
+        pg(
+            &fixture.url,
+            &format!("SELECT status||':'||attempts FROM chapter_import_jobs WHERE id={waiting_job}")
+        ),
+        "queued:0"
+    );
+    let cancelled_key = waiting
+        .jobs()
+        .cancel_source_for_owner(waiting.actor, waiting.book, waiting_job)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cancelled_key, waiting_key);
+    waiting
+        .client
+        .delete_object()
+        .bucket(STAGING)
+        .key(cancelled_key)
+        .send()
+        .await
+        .unwrap();
+    println!("ENOT05_LIVE_IMPORT_QUEUE_EVIDENCE_OK");
     println!("FND00_FREE_CANDIDATE_RUNTIME_OK");
 }
