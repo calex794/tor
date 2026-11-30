@@ -142,7 +142,9 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     );
     pg(
         &url,
-        &format!("UPDATE account_roles SET is_active=false WHERE user_id={owner} AND role='moderator'"),
+        &format!(
+            "UPDATE account_roles SET is_active=false WHERE user_id={owner} AND role='moderator'"
+        ),
     );
     let queue = request(&app, "GET", queue_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(queue.status(), StatusCode::OK);
