@@ -7,17 +7,30 @@ use tor_books::{
     },
     services::authoring::AuthorError,
 };
+use tor_contracts::paid_delivery::SecretValue;
 use tor_ingest::repositories::outbox::PgOutbox;
-use tor_reading::repositories::free_s3_ref::PgFreeS3Ref;
+use tor_reading::repositories::{free_s3_ref::PgFreeS3Ref, PgReader};
+use tor_search::{
+    domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
+    PgSearch,
+};
 use tor_storage::{
     domain::provider::StorageError,
     repositories::{free_chapter_s3::S3FreeChapterStore, free_pack_range_s3::S3PackFrameStore},
-    services::{free_pack_read::PackFrameStore, free_placement::ValidatedPackReference},
+    services::{
+        free_chapter::{FreeChapterObject, FreeChapterStore},
+        free_pack_read::PackFrameStore,
+        free_placement::ValidatedPackReference,
+    },
 };
 use tor_web::{
     chapter_import_worker::ChapterImportWorkerResult,
     free_pack_gateway::{read_authorized_active, FreePackReadMode},
     guest_prefix_worker::{prepare_verified_job, GuestPrefixConsumer, GuestPrefixWorkerOutcome},
+    seo_http::{
+        chapter_delivery::{prepare_pg, prepare_with_store},
+        chapter_page::prepare_page,
+    },
 };
 
 struct PolicyChangeAfterRange {
@@ -38,6 +51,60 @@ impl PackFrameStore for PolicyChangeAfterRange {
             ),
         );
         Ok(bytes)
+    }
+}
+
+// The C reader still permits anonymous text when only F's SEO owner
+// changes. The final SEO proof must nevertheless reject the stale result.
+struct SeoOwnerChangeAfterSource {
+    store: S3FreeChapterStore,
+    url: String,
+    book: i64,
+}
+
+impl SeoOwnerChangeAfterSource {
+    fn withdraw_index_owner(&self) {
+        pg(
+            &self.url,
+            &format!(
+                "UPDATE books SET seo_index_owner='shadow',shadow_enabled=TRUE WHERE id={}",
+                self.book
+            ),
+        );
+    }
+}
+
+#[async_trait::async_trait]
+impl FreeChapterStore for SeoOwnerChangeAfterSource {
+    async fn put_immutable(
+        &self,
+        _object: &FreeChapterObject,
+        _bytes: &[u8],
+    ) -> Result<(), StorageError> {
+        Err(StorageError::Invalid)
+    }
+
+    async fn get_verified(&self, object: &FreeChapterObject) -> Result<Vec<u8>, StorageError> {
+        let bytes = self.store.get_verified(object).await?;
+        self.withdraw_index_owner();
+        Ok(bytes)
+    }
+
+    async fn get_verified_pack(
+        &self,
+        frame: &ValidatedPackReference,
+    ) -> Result<Vec<u8>, StorageError> {
+        let bytes = self.store.get_verified_pack(frame).await?;
+        self.withdraw_index_owner();
+        Ok(bytes)
+    }
+
+    async fn presign_verified(
+        &self,
+        _object: &FreeChapterObject,
+        _ttl: std::time::Duration,
+    ) -> Result<SecretValue, StorageError> {
+        Err(StorageError::Invalid)
     }
 }
 
@@ -190,6 +257,76 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         )
         .parse()
         .unwrap();
+        let search = PgSearch::new(f.catalog.pool().clone());
+        let reader = PgReader::new(f.catalog.pool().clone());
+        assert!(prepare_pg(&search, &reader, chapter as u64)
+            .await
+            .unwrap()
+            .is_none());
+        let proof = prepare_with_store(&search, &reader, chapter as u64, &f.author())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(proof.candidate().policy_revision, 1);
+        assert!(proof.chapter().body_markdown.contains("FIRST_PRIVATE_TAIL"));
+        assert!(!proof
+            .chapter()
+            .body_markdown
+            .contains("SECOND_PRIVATE_TAIL"));
+        let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
+        let path = format!("/reader/{chapter}");
+        let page = prepare_page(&proof, SeoMode::Public, &origin, &path).unwrap();
+        assert_eq!(page.identity(), proof.candidate());
+        let generation = chapter;
+        let bucket = u32::try_from((chapter - 1) / 10_000).unwrap();
+        assert!(page.persist_evidence(&search, generation).await.unwrap());
+        assert_eq!(
+            search
+                .seo_verified_chapters_in_bucket(generation, bucket)
+                .await
+                .unwrap(),
+            vec![proof.candidate()]
+        );
+        let response = page.into_response();
+        assert_eq!(response.headers()["x-robots-tag"], "index,follow");
+        let body = axum::body::to_bytes(response.into_body(), 2_000_000)
+            .await
+            .unwrap();
+        let html = std::str::from_utf8(&body).unwrap();
+        assert!(html.contains("FIRST_PRIVATE_TAIL"));
+        assert!(!html.contains("SECOND_PRIVATE_TAIL"));
+        assert!(!html.contains("data-free-s3-chapter="));
+
+        let changing = tor_web::free_author_publish::PgFreeAuthorPublisher::new(
+            tor_books::repositories::free_s3_publish::PgFreeS3Publication::new(
+                f.catalog.pool().clone(),
+            ),
+            SeoOwnerChangeAfterSource {
+                store,
+                url: f.url.clone(),
+                book: f.book,
+            },
+            BUCKET.to_owned(),
+        )
+        .unwrap();
+        assert!(
+            prepare_with_store(&search, &reader, chapter as u64, &changing)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert!(search
+            .seo_verified_chapters_in_bucket(generation, bucket)
+            .await
+            .unwrap()
+            .is_empty());
+        pg(
+            &f.url,
+            &format!(
+                "UPDATE books SET seo_index_owner='pandaolate',shadow_enabled=FALSE WHERE id={}",
+                f.book
+            ),
+        );
         if packed {
             let placement = tor_books::repositories::free_pack_attach::PgFreePackCatalog::new(
                 f.catalog.pool().clone(),
@@ -263,6 +400,15 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         }
         .unwrap();
         assert_eq!(updated.policy_revision, 2);
+        assert!(search
+            .seo_verified_chapters_in_bucket(generation, bucket)
+            .await
+            .unwrap()
+            .is_empty());
+        pg(
+            &f.url,
+            &format!("DELETE FROM seo_chapter_delivery_evidence WHERE chapter_id={chapter}"),
+        );
         pg(
             &f.url,
             &format!("UPDATE chapters SET admin_hold=TRUE WHERE id={chapter}"),
