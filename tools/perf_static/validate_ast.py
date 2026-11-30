@@ -12,6 +12,10 @@ EXPECTED = {
     "tor-tokio-spawn-in-loop": 1,
     "tor-unbounded-mpsc": 1,
     "tor-blocking-std-in-async": 2,
+    "tor-http-s3-client-in-async": 4,
+    "tor-sync-lock-like-in-async": 2,
+    "tor-spawn-blocking-in-loop": 2,
+    "tor-begin-awaited-in-loop": 1,
 }
 
 

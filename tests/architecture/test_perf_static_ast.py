@@ -31,6 +31,20 @@ class PerfStaticAstTests(unittest.TestCase):
         self.assertNotIn("\nfix:", rules)
         self.assertNotIn("severity: error", rules)
 
+    def test_async_cost_rule_contract(self):
+        for rule, count in (
+            ("tor-http-s3-client-in-async", 4),
+            ("tor-sync-lock-like-in-async", 2),
+            ("tor-spawn-blocking-in-loop", 2),
+            ("tor-begin-awaited-in-loop", 1),
+        ):
+            self.assertEqual(VALIDATOR.EXPECTED[rule], count)
+        self.assertEqual(sum(VALIDATOR.EXPECTED.values()), 17)
+        negative = (ROOT / "tools/perf_static/negative.rs").read_text()
+        self.assertIn("lock.lock().await", negative)
+        self.assertIn("let tx = pool.begin().await", negative)
+        self.assertIn("let _client = client.clone()", negative)
+
     def test_coverage_validation_fails_closed(self):
         with tempfile.TemporaryDirectory() as temp:
             report = Path(temp)
@@ -38,7 +52,8 @@ class PerfStaticAstTests(unittest.TestCase):
             stderr = report / "sample.stderr"
             stdout.write_text("[]")
             stderr.write_text("sg: summary|file: scannedFileCount=1,skippedFileCount=0\n"
-                              "sg: summary|rule: effectiveRuleCount=5,skippedRuleCount=0\n")
+                              f"sg: summary|rule: effectiveRuleCount={len(VALIDATOR.EXPECTED)},"
+                              "skippedRuleCount=0\n")
             self.assertFalse(VALIDATOR.load_scan(report, "sample", {"sample.rs"}))
             with self.assertRaises(ValueError):
                 VALIDATOR.load_scan(report, "sample", {"sample.rs", "absent.rs"})
