@@ -90,12 +90,18 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
     };
     assert!(search.seo_evidence_high_water().await.unwrap() >= id);
     assert_eq!(
-        search.seo_evidence_refresh_scan(window).await.unwrap().chapter_id,
+        search
+            .seo_evidence_refresh_scan(window)
+            .await
+            .unwrap()
+            .chapter_id,
         Some(id)
     );
-    assert!(refresh_pg(&search, &reader, SeoMode::Disabled, &origin, window)
-        .await
-        .is_err());
+    assert!(
+        refresh_pg(&search, &reader, SeoMode::Disabled, &origin, window)
+            .await
+            .is_err()
+    );
     let step = refresh_pg(&search, &reader, SeoMode::Public, &origin, window)
         .await
         .unwrap();
@@ -132,7 +138,11 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
         .unwrap()
         .is_empty());
     assert_eq!(
-        search.seo_evidence_refresh_scan(window).await.unwrap().chapter_id,
+        search
+            .seo_evidence_refresh_scan(window)
+            .await
+            .unwrap()
+            .chapter_id,
         Some(id)
     );
     let canonical = format!("https://pandaolate.ru{path}");

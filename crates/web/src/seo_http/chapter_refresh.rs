@@ -75,7 +75,8 @@ async fn refresh(
                     match chapter_page::prepare_page(&proof, mode, origin, &path) {
                         Some(page)
                             if matches!(
-                                page.persist_evidence(search, window.render_generation).await,
+                                page.persist_evidence(search, window.render_generation)
+                                    .await,
                                 Ok(true)
                             ) =>
                         {
