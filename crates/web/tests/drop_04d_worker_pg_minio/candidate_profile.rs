@@ -317,7 +317,9 @@ async fn fnd00_free_candidate_runtime_uses_bodyless_s023() {
     assert_eq!(
         pg(
             &fixture.url,
-            &format!("SELECT status||':'||attempts FROM chapter_import_jobs WHERE id={waiting_job}")
+            &format!(
+                "SELECT status||':'||attempts FROM chapter_import_jobs WHERE id={waiting_job}"
+            )
         ),
         "queued:0"
     );
