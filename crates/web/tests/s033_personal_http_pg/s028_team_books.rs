@@ -172,9 +172,15 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     let disable_form =
         format!("interval_days=1&publication_times=06%3A00&csrf_token={schedule_csrf}");
     assert_eq!(
-        send(&app, "POST", &schedule_path, &schedule_cookies, &disable_form)
-            .await
-            .status(),
+        send(
+            &app,
+            "POST",
+            &schedule_path,
+            &schedule_cookies,
+            &disable_form
+        )
+        .await
+        .status(),
         StatusCode::SEE_OTHER
     );
     let outsider_page = send(&app, "GET", "/me/books/new", &outsider, "").await;

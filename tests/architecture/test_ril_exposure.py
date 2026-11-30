@@ -59,7 +59,7 @@ class RilExposureTests(unittest.TestCase):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
         self.assertEqual(report["route_bindings"], 471)  # Add delayed publication GET/POST.
-        self.assertEqual(report["route_pairs"], 466)  # Mail activation and confirmation.
+        self.assertEqual(report["route_pairs"], 468)  # Add delayed publication GET/POST.
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)
         self.assertEqual(issues, [])
