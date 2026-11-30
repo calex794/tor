@@ -216,6 +216,10 @@ jobs:
           git show "$SCAN_SHA:tools/perf_static/context.yml" > "$root/ast-rules/context.yml"
           git show "$SCAN_SHA:tools/perf_static/context.rs" > "$root/ast-context-control/context.rs"
           sha256sum "$root/ast-rules/context.yml" "$root/ast-context-control/context.rs" >> "$root/report/ast-input.sha256"
+          mkdir -p "$root/ast-resource-control"
+          git show "$SCAN_SHA:tools/perf_static/resource.yml" > "$root/ast-rules/resource.yml"
+          git show "$SCAN_SHA:tools/perf_static/resource.rs" > "$root/ast-resource-control/resource.rs"
+          sha256sum "$root/ast-rules/resource.yml" "$root/ast-resource-control/resource.rs" >> "$root/report/ast-input.sha256"
       - name: Run structural scans offline
         shell: bash
         run: |
@@ -254,9 +258,12 @@ jobs:
           (cd "$root/src"; sha256sum -c "$root/report/input.sha256" >/dev/null)
           ast_scan ast-context-control "$root/ast-context-control" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
           ast_scan ast-context "$root/src" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
+          ast_scan ast-resource-control "$root/ast-resource-control" scan --rule /rules/resource.yml --json=compact --inspect summary --threads 2 /src
+          ast_scan ast-resource "$root/src" scan --rule /rules/resource.yml --json=compact --inspect summary --threads 2 /src
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             ast_scan ast-base "$root/base-src" scan --rule /rules/rules.yml --json=compact --inspect summary --threads 2 /src
             ast_scan ast-context-base "$root/base-src" scan --rule /rules/context.yml --json=compact --inspect summary --threads 2 /src
+            ast_scan ast-resource-base "$root/base-src" scan --rule /rules/resource.yml --json=compact --inspect summary --threads 2 /src
             (cd "$root/base-src"; sha256sum -c "$root/report/base-input.sha256" >/dev/null)
           fi
           (cd "$root/src"; sha256sum -c "$root/report/input.sha256" >/dev/null)
@@ -265,6 +272,8 @@ jobs:
         run: python3 tools/perf_static/validate_ast.py "$RUNNER_TEMP/perf-static/report"
       - name: Validate context inventory and name joins
         run: python3 tools/perf_static/context_report.py "$RUNNER_TEMP/perf-static/report"
+      - name: Validate lexical resource lifetime candidates
+        run: python3 tools/perf_static/resource_report.py "$RUNNER_TEMP/perf-static"
       - name: Compare structural findings with exact PR base
         if: github.event_name == 'pull_request'
         run: python3 tools/perf_static/delta_report.py "$RUNNER_TEMP/perf-static"
