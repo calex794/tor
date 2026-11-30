@@ -15,6 +15,8 @@ use std::sync::Arc;
 
 mod pack;
 pub use pack::{BoundFreePackFrameStore, BoundFreePackProofStore, BoundFreePackWriter};
+mod slot;
+pub use slot::{PreparedFreeS3Identity, PreparedFreeS3Slot};
 
 /// One immutable, fixed-bucket SDK configuration. A request holding an Arc
 /// keeps its own generation. No mutable environment, default credential
@@ -94,6 +96,30 @@ impl PgAdminS3Profiles {
             .await?;
         Ok(Arc::new(PreparedFreeS3Snapshot::new(
             expected_revision,
+            candidate,
+        )?))
+    }
+
+    /// Recover a fixed-bucket SDK snapshot from the exact latest durable
+    /// authorization, not a later stopped review. It remains prepared only:
+    /// the activation controller must recheck the full receipt before use.
+    pub async fn prepare_recorded_free_snapshot(
+        &self,
+        expected_activation_revision: i64,
+        expected_review_revision: i64,
+        expected_bucket: &str,
+        expected_generation: [u8; 12],
+    ) -> Result<Arc<PreparedFreeS3Snapshot>, SelectionError> {
+        let candidate = self
+            .prepare_recorded_free_generation(
+                expected_activation_revision,
+                expected_review_revision,
+                expected_bucket,
+                expected_generation,
+            )
+            .await?;
+        Ok(Arc::new(PreparedFreeS3Snapshot::new(
+            expected_review_revision,
             candidate,
         )?))
     }

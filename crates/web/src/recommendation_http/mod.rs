@@ -37,7 +37,7 @@ impl Runtime {
             publishing: PgRecommendationPolicy::new(accounts.pool().clone()),
             accounts,
             cookies,
-            enabled: std::env::var("TOR_RECOMMENDATIONS_ENABLED").as_deref() == Ok("1"),
+            enabled: crate::product_defaults::enabled("TOR_RECOMMENDATIONS_ENABLED"),
         }
     }
 }

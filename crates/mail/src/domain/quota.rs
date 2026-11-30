@@ -19,6 +19,16 @@ pub struct QuotaKeys {
     key_binding: [u8; 32],
     registration_intent: Option<tor_contracts::mail::MailIntent>,
     reset_intent: Option<tor_contracts::mail::MailIntent>,
+    support: Option<SupportBinding>,
+}
+
+/// Exact support source and verified mailbox observation, never serialized.
+#[derive(Clone, Copy)]
+pub(crate) struct SupportBinding {
+    pub(crate) intent: tor_contracts::mail::MailIntent,
+    pub(crate) mailbox_revision: i64,
+    pub(crate) address_sha256: [u8; 32],
+    pub(crate) recipient_key: [u8; 32],
 }
 
 impl QuotaKeys {
@@ -56,6 +66,17 @@ impl QuotaKeys {
 
     pub(crate) fn matches_password_reset(&self, intent: tor_contracts::mail::MailIntent) -> bool {
         self.reset_intent == Some(intent)
+    }
+
+    pub(crate) fn support_binding(
+        &self,
+        intent: tor_contracts::mail::MailIntent,
+    ) -> Option<SupportBinding> {
+        self.support.filter(|value| {
+            value.intent == intent
+                && value.recipient_key == self.recipient
+                && self.registration_ip.is_none()
+        })
     }
 }
 

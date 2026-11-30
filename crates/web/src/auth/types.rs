@@ -97,6 +97,11 @@ pub(super) struct NewBookForm {
     pub(super) genres: Option<String>,
     pub(super) tags: Option<String>,
     pub(super) fandoms: Option<String>,
+    pub(super) team_id: Option<String>,
+    pub(super) schedule_enabled: Option<String>,
+    pub(super) schedule_count: Option<String>,
+    pub(super) schedule_days: Option<String>,
+    pub(super) schedule_time: Option<String>,
     pub(super) command_key: String,
     pub(super) csrf_token: Option<String>,
 }

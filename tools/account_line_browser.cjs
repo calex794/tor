@@ -6,6 +6,7 @@ const path=require('node:path');
 const {createHash}=require('node:crypto');
 const base='http://127.0.0.1:3098';
 const honeypotBrowser=require('./a09_honeypot_browser.cjs');
+const emailConfirmationBrowser=require('./email_confirmation_browser.cjs');
 const password='OriginalSecurePassword2026';
 const replacement='ReplacementSecurePassword2026';
 const nonce=Date.now().toString();
@@ -58,6 +59,41 @@ async function inspectAccountNavigation(page,width) {
   await page.evaluate(()=>window.scrollTo(0,0));
 }
 
+async function inspectTeamWorkspace(page, outsider, width, teamName) {
+  await page.setViewportSize({width,height:width===390?844:1000});
+  await page.goto(base+'/me/teams');
+  const current=page.locator('.account-sidebar a[aria-current="page"]');
+  assert.equal(await current.getAttribute('href'),'/me/teams');
+  assert(await current.isVisible(),'active team navigation must be expanded');
+  const form=page.locator('form[action="/me/teams"]');
+  const name=form.locator('#team-name'), description=form.locator('#team-description');
+  assert(await name.evaluate(el=>el.getBoundingClientRect().height>=44));
+  assert(await description.evaluate(el=>el.getBoundingClientRect().top>
+    document.querySelector('#team-name').getBoundingClientRect().bottom),
+    'description must be below the name field');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
+    'team index overflows at '+width);
+  await page.screenshot({path:path.join(shots,'teams-index-'+width+'.png'),fullPage:true});
+  if(width===1440) {
+    await name.fill(teamName);
+    await description.fill('Browser acceptance: shared projects');
+    await Promise.all([
+      page.waitForURL(/\/me\/teams\/\d+$/),
+      form.getByRole('button',{name:'Создать команду',exact:true}).click()
+    ]);
+    const teamPath=new URL(page.url()).pathname;
+    assert.equal((await outsider.request.get(base+teamPath)).status(),404);
+    await page.goto(base+'/me/teams');
+  }
+  await page.getByRole('link',{name:teamName,exact:true}).click();
+  assert(await page.getByRole('heading',{name:teamName,exact:true}).isVisible());
+  assert.equal(await page.locator('.account-sidebar a[aria-current="location"]').getAttribute('href'),'/me/teams');
+  assert(await page.getByLabel('Электронная почта',{exact:true}).isVisible());
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
+    'team detail overflows at '+width);
+  await page.screenshot({path:path.join(shots,'teams-detail-'+width+'.png'),fullPage:true});
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true});
   try {
@@ -65,6 +101,7 @@ async function inspectAccountNavigation(page,width) {
     const alice=await register(browser,email);
     await honeypotBrowser.rejectedLogin(browser,base,email,password);
     const bob=await register(browser,`b-browser-${nonce}@example.invalid`);
+    await emailConfirmationBrowser(browser,base,alice,bob,email,`b-browser-${nonce}@example.invalid`);
     const bobName=await bob.page.locator('.me-role-card__value').innerText();
     assert.match(bobName,/^Читатель №[0-9a-f]{16}$/);
     assert.notEqual(await alice.page.locator('.me-role-card__value').innerText(),bobName);
@@ -153,6 +190,9 @@ async function inspectAccountNavigation(page,width) {
       assert.equal(await preferences.locator('.notifications-switch').first().evaluate(el=>getComputedStyle(el).display),'flex');
       assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'notifications overflow at '+width);
       await alice.page.screenshot({path:path.join(shots,'notifications-preferences-'+width+'.png'),fullPage:true});
+    }
+    for (const width of [1440,390]) {
+      await inspectTeamWorkspace(alice.page,bob.context,width,`Browser team ${nonce}`);
     }
     const guest=await browser.newContext();
     assert.equal((await guest.request.get(`${base}/api/v1/me`)).status(),401);

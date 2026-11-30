@@ -1,23 +1,55 @@
-//! R4b3: explicit private PACK worker startup, isolated from HTTP routes.
+//! R4b3/S023: private worker startup, isolated from HTTP routes.
 #[cfg(feature = "s3-free")]
 use super::auth_startup::FreeS3Startup;
 use std::env;
 #[cfg(feature = "s3-free")]
 use std::error::Error;
 
-pub fn chapter_import_enabled(demo: bool, storage: bool) -> Result<bool, &'static str> {
+/// Return the requested worker mode and whether the operator explicitly
+/// requested it. PACK-direct selection is still validated separately.
+pub fn chapter_import_enabled(demo: bool, storage: bool) -> Result<(bool, bool), &'static str> {
     let setting = match env::var("TOR_CHAPTER_IMPORT_WORKER_ENABLED") {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
         Err(_) => return Err("Invalid S023 worker setting"),
     };
-    tor_web::chapter_import_worker::worker_opt_in(
+    let enabled = tor_web::chapter_import_worker::worker_enabled(
         setting.as_deref(),
         demo,
         env::var_os("DATABASE_URL").is_some(),
         env::var("TOR_AUTH_ENABLED").as_deref() == Ok("1"),
         storage,
-    )
+        !cfg!(feature = "s3-free") || env::var_os("TOR_FREE_S3_BUCKET").is_some(),
+    )?;
+    Ok((enabled, setting.as_deref() == Some("1")))
+}
+
+/// Probe the private queue and the build's actual publication destination
+/// before mounting the owner queue endpoints or starting a consumer.
+pub async fn prepare_chapter_import(
+    requested: bool,
+    required: bool,
+    catalog: &tor_books::repositories::PgCatalog,
+    #[cfg(feature = "s3-free")] writer: Option<&tor_web::free_author_publish::S3FreeAuthor>,
+) -> Result<bool, &'static str> {
+    if !requested {
+        return Ok(false);
+    }
+    let probe = async {
+        tor_imports::repositories::postgres::PgImportJobs::new(catalog.pool())
+            .probe()
+            .await
+            .map_err(|_| "S023 chapter import migration is not applied")?;
+        #[cfg(feature = "s3-free")]
+        writer
+            .ok_or("S023 import requires FREE S3 publisher")?
+            .probe_queued_import_schema()
+            .await
+            .map_err(|_| "DROP queued import transport migration not applied")?;
+        Ok(())
+    }
+    .await;
+    tor_web::chapter_import_worker::schema_ready(probe, required)
 }
 
 /// DROP-04d: publishing PACK-only chapters requires its reader as well as
@@ -38,20 +70,11 @@ pub fn import_enabled(demo: bool, worker: bool) -> Result<bool, &'static str> {
 }
 
 #[cfg(feature = "s3-free")]
-pub async fn configure_import(
+pub fn configure_import(
     writer: Option<tor_web::free_author_publish::S3FreeAuthor>,
     snapshot: Option<&FreeS3Startup>,
     enabled: bool,
-    worker_enabled: bool,
 ) -> Result<Option<tor_web::free_author_publish::S3FreeAuthor>, Box<dyn Error>> {
-    if worker_enabled {
-        writer
-            .as_ref()
-            .ok_or("S023 import requires FREE S3 publisher")?
-            .probe_queued_import_schema()
-            .await
-            .map_err(|_| "DROP queued import transport migration not applied")?;
-    }
     if !enabled && env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() != Ok("1") {
         return Ok(writer);
     }

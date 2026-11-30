@@ -231,7 +231,7 @@ def _handler_file(root: Path, entry: dict[str, str]) -> Path:
         return source.parent / "auth/session_security.rs"
     if source == root / "crates/web/src/auth/settings_routes.rs":
         # This router explicitly imports sibling account handlers with super::.
-        allowed = {"profile_http", "notification_settings", "password_reset", "password_change", "session_security"}
+        allowed = {"profile_http", "notification_settings", "password_reset", "password_change", "session_security", "email_confirmation"}
         if module not in allowed:
             return root / "__unsupported_account_handler__"
         return source.parent / f"{module}.rs"
@@ -2139,6 +2139,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "book_rooms::leave": {"leave"},
         }
         proof = mail_calls.get(entry["handler"], proof)
+        if entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs":
+            proof = {
+                "page": {"get_book_delayed_schedule"},
+                "save": {"replace_book_delayed_schedule"},
+            }.get(entry["handler"], set())
         # E-12 is book-team triage, not owner-only chapter publishing.
         if policy == "scoped" and entry["handler"] == "text_issues::author_page":
             proof = {"author_page"}
@@ -2733,20 +2738,47 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             errors.append(
                 f"{label}: FLOW funnel must keep its secure report behind live authorization and one deadline"
             )
+    # Registration confirmation is an exact, limited bearer-proof exception.
+    # It must never fall back to bearer-only consumption in automatic mode.
+    if entry["template"] == "/confirm-email" and entry["method"] == "POST":
+        required = (
+            'if !state.cookies.same_origin(&headers)',
+            'state.cookies.valid_csrf(&headers, &form.csrf_token)',
+            'match session_user(&state, &headers).await',
+            'if form.mode == ConfirmationMode::Automatic && actor.is_none()',
+            'if form.mode != ConfirmationMode::Manual',
+            'login_limiter::limit_anonymous_email_confirmation(',
+            '.consume_email_ownership_proof(actor, &session_token_digest(&session), &digest)',
+            '.consume_email_ownership_by_token(&digest)',
+        )
+        if (policy != "recovery" or entry["handler"] != "email_confirmation::confirm"
+                or entry["source"] != "crates/web/src/auth/settings_routes.rs"
+                or not all(marker in body for marker in required)):
+            errors.append(f"{label}: email confirmation missing automatic-owner or manual-proof boundary")
+        anonymous_limit = _functions(limiter).get("limit_anonymous_email_confirmation", "")
+        if not all(marker in anonymous_limit for marker in (
+                "verified_client_ip(", '"auth:email-confirm-manual:global"',
+                ".permit_auth_attempt(&key, 60, 600)", ".permit_auth_attempt(&key, 300, 600)")):
+            errors.append(f"{label}: email confirmation missing bounded anonymous rate limit")
     if policy == "recovery":
         allowed = {("POST", "/forgot-password", "password_reset::request"),
-                   ("POST", "/reset-password", "password_reset::confirm")}
+                   ("POST", "/reset-password", "password_reset::confirm"),
+                   ("POST", "/confirm-email", "email_confirmation::confirm")}
         if (entry["method"], entry["template"], entry["handler"]) not in allowed:
             errors.append(f"{label}: recovery exception is not allowed here")
         if ("login_limiter::limit(" not in evidence
-                or len(re.findall(r"\bpermit_auth_attempt\s*\(", limiter)) < 2):
+                or ".permit_auth_attempt(&address_key, 60, 600)" not in _functions(limiter).get("limit", "")
+                or "limit_identity(state, action, email).await" not in _functions(limiter).get("limit", "")
+                or ".permit_auth_attempt(&identity_key, 8, 600)" not in _functions(limiter).get("limit_identity", "")):
             errors.append(f"{label}: missing distributed recovery rate limit")
     if policy == "entry":
         if entry["method"] != "POST" or entry["template"] not in {"/login", "/register"}:
             errors.append(f"{label}: entry exception only applies to login/register POST")
         # Identity AND peer-address throttles must remain independent.
         if ("login_limiter::limit(" not in evidence
-                or len(re.findall(r"\bpermit_auth_attempt\s*\(", limiter)) < 2):
+                or ".permit_auth_attempt(&address_key, 60, 600)" not in _functions(limiter).get("limit", "")
+                or "limit_identity(state, action, email).await" not in _functions(limiter).get("limit", "")
+                or ".permit_auth_attempt(&identity_key, 8, 600)" not in _functions(limiter).get("limit_identity", "")):
             errors.append(f"{label}: missing distributed authentication rate limit")
     if policy == "csrf_only" and (entry["method"], entry["template"]) != ("POST", "/logout"):
         errors.append(f"{label}: CSRF-only exception only allowed for logout")

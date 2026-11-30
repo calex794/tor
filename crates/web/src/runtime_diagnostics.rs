@@ -1,5 +1,6 @@
 //! Read-only numerical route diagnostics, independent from HTTP composition.
 use tor_books::repositories::PgCatalog;
+pub mod worker_runtime;
 
 pub async fn ril_cost_map_for_diagnostics(
     catalog: &PgCatalog,
@@ -40,4 +41,12 @@ pub async fn ril_cost_map_for_diagnostics(
         }
     }
     Some(ranked)
+}
+
+pub fn ril_path_report_for_diagnostics() -> Option<tor_traffic_behavior::PathReport> {
+    crate::ril::path_report_for_diagnostics()
+}
+/// Process-local traces without user IDs or raw SQL (internal, not HTTP).
+pub fn trace_snapshots_for_diagnostics() -> Vec<tor_observability::services::trace::RequestTrace> {
+    crate::observability::snapshot_traces()
 }

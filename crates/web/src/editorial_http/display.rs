@@ -92,8 +92,16 @@ impl DisplayRuntime {
         if !self.enabled {
             return Html(html.0.replace(marker, ""));
         }
+        if !html.0.contains(marker) {
+            return html;
+        }
         let started = tokio::time::Instant::now();
         let operation = async {
+            // Empty slots need neither session resolution nor a transaction.
+            // Positive hints still require the actual authorized selection.
+            if !self.store.has_live_candidates(slot, host).await.ok()? {
+                return None;
+            }
             let viewer = if let Some((accounts, cookies)) = &self.authority {
                 if let Some(token) = cookies.session_token(headers) {
                     let session_digest = session_token_digest(&token);

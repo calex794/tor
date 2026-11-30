@@ -428,11 +428,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
         ),
     )
     .await;
-    assert_eq!(released.status(), StatusCode::SEE_OTHER);
-    assert_eq!(
-        released.headers()[header::LOCATION],
-        format!("/books/{book_id}")
-    );
+    h_author_index_cases::publication_result(&app, &author_cookies, &book_path, released).await;
     b04_cases::approve_pending_book_ci(&app, book_id).await;
     let public_book = send(
         &app,

@@ -52,6 +52,8 @@ use tower::ServiceExt;
 
 #[path = "chapter_import_worker_contention_pg/contextual.rs"]
 mod contextual;
+#[path = "chapter_import_worker_contention_pg/single_reader_contention.rs"]
+mod single_reader_contention;
 
 const ORIGIN: &str = "http://127.0.0.1:3098";
 

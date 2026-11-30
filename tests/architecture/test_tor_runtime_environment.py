@@ -24,6 +24,16 @@ MAIL_KEYS = (f"TOR_MAIL_QUOTA_KEY={MAIL_QUOTA}\n"
 MAIL_FLAGS = ("TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
               "TOR_MAIL_DISPATCH_WORKER_ENABLED")
 MAIL_ON = "".join(name + "=1\n" for name in MAIL_FLAGS)
+PRODUCT_FLAGS = ("TOR_MAIL_CAPTURE_REGISTRATION",
+                 "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED",
+                 "TOR_MAIL_SUPPORT_DISPATCH_ENABLED")
+AVAIL_FLAGS = (
+    "TOR_RECOMMENDATIONS_ENABLED", "TOR_EDITORIAL_PROMOTION_ENABLED",
+    "TOR_LAYER_PAGES_ENABLED", "TOR_S020_ACCESS_EDITOR_ENABLED",
+    "TOR_MOD_OVERDUE_OBSERVER_ENABLED", "TOR_COVER_WORKER_ENABLED",
+    "TOR_CHAPTER_IMPORT_WORKER_ENABLED", "TOR_SCHEDULED_RELEASE_WORKER_ENABLED",
+    "TOR_GUEST_PREFIX_WORKER_ENABLED",
+)
 DB_PASSWORD = "d" * 64
 DB_LINE = (f"DATABASE_URL=postgresql://tor_app:{DB_PASSWORD}"
            "@127.0.0.1:5432/tor?sslmode=disable")
@@ -104,6 +114,35 @@ stat() {
         self.assertEqual(self.guard().returncode, 0)
         self.db.write_text(DB_LINE)
         self.assertEqual(self.guard().returncode, 0)
+
+    def test_avail_explicit_overrides_admitted_without_rewriting(self):
+        for value in ("0", "1"):
+            with self.subTest(value=value):
+                self.install("".join(name + "=" + value + "\n" for name in AVAIL_FLAGS))
+                original = self.runtime.read_bytes()
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.guard().returncode, 0)
+                self.assertEqual(self.runtime.read_bytes(), original)
+        # Omitted settings preserve the existing DB-only deployment profile.
+        self.runtime.unlink()
+        self.dropin.unlink()
+        self.assertEqual(self.guard().returncode, 0)
+
+    def test_avail_overrides_remain_strict_and_disjoint(self):
+        for name in AVAIL_FLAGS:
+            with self.subTest(name=name):
+                self.install(name + "=true\n")
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("parameter=" + name + " reason=expected-boolean-01",
+                              result.stderr)
+                self.db.write_text(DB_LINE + "\n" + name + "=1\n")
+                self.install(name + "=0\n")
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("parameter=" + name + " reason=duplicate-across-files",
+                              result.stderr)
+                self.db.write_text(DB_LINE + "\n")
 
     def test_previously_documented_combined_app_environment(self):
         # Reproduce the old whole-file regex refusal using the actual legacy
@@ -473,6 +512,75 @@ stat() {
         self.db.write_text(DB_LINE + f"\nTOR_MAIL_QUOTA_KEY={MAIL_QUOTA}\n")
         self.install(MAIL_KEYS)
         self.assertIn("reason=duplicate-across-files", self.guard(diagnostic=True).stderr)
+
+    def test_product_mail_exhaustive_boolean_selection(self):
+        # Exercise the actual release guard, not a second implementation.
+        # All 64 combinations of the existing managed and product flags.
+        from itertools import product
+
+        for bits in product((0, 1), repeat=6):
+            reset, queue, worker, capture, registration, support = bits
+            with self.subTest(bits=bits):
+                self.install(MAIL_KEYS + "".join(
+                    f"{name}={bit}\n"
+                    for name, bit in zip(MAIL_FLAGS + PRODUCT_FLAGS, bits)
+                ))
+                managed = reset == queue == worker == 1
+                expected = ((managed or not (reset or queue or worker
+                                              or registration or support))
+                            and (not registration or bool(capture)))
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode == 0, expected, result.stderr)
+                if expected:
+                    self.assertEqual(result.stdout, "TOR_RUNTIME_ENV_OK\n")
+
+    def test_capture_only_requires_quota_key_not_worker_or_stop_budget(self):
+        self.stop_reply.unlink()
+        self.install(PRODUCT_FLAGS[0] + "=1\n")
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reason=missing-TOR_MAIL_QUOTA_KEY", result.stderr)
+        self.install(f"TOR_MAIL_QUOTA_KEY={MAIL_QUOTA}\n" + PRODUCT_FLAGS[0] + "=1\n")
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.assertEqual(self.guard().returncode, 0)
+
+    def test_product_dispatch_requires_complete_runtime_and_effective_stop_budget(self):
+        for name in PRODUCT_FLAGS[1:]:
+            with self.subTest(name=name):
+                self.install(MAIL_KEYS + PRODUCT_FLAGS[0] + "=1\n" + name + "=1\n")
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                for required in MAIL_FLAGS:
+                    self.assertIn("reason=requires-" + required, result.stderr)
+                self.install(MAIL_KEYS + MAIL_ON + PRODUCT_FLAGS[0] + "=1\n" + name + "=1\n")
+                self.stop_reply.write_text("90s\n")
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reason=invalid-effective-mail-stop-budget", result.stderr)
+                self.stop_reply.write_text("150s\n")
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.guard().returncode, 0)
+
+    def test_product_mail_flags_disabled_invalid_duplicate_and_unknown(self):
+        self.stop_reply.unlink()
+        self.install("".join(name + "=0\n" for name in PRODUCT_FLAGS))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for name in PRODUCT_FLAGS:
+            with self.subTest(name=name):
+                self.install(name + "=true\n")
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reason=expected-boolean-01", result.stderr)
+                self.db.write_text(DB_LINE + "\n" + name + "=0\n")
+                self.install(name + "=0\n")
+                self.assertIn("reason=duplicate-across-files", self.guard(diagnostic=True).stderr)
+                self.db.write_text(DB_LINE + "\n")
+        # No implicit activation of future sources or optional cloud relay.
+        for name in ("TOR_MAIL_NEWS_DISPATCH_ENABLED", "TOR_MAIL_POSTBOX_RELAY_ENABLED"):
+            self.install(name + "=1\n")
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("parameter=unknown reason=unsupported-parameter", result.stderr)
 
     def test_guard_precedes_migration_and_restart(self):
         self.assertLess(SOURCE.index('validate_runtime_configuration "$secret_dir" /etc'),

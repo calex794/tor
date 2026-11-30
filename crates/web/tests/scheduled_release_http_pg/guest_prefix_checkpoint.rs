@@ -16,6 +16,7 @@ async fn auth_read_checkpoint_claim_resume_and_restart_pass() {
     let author = PgAuthoring::new(pool.clone());
     let prefix = PgGuestPrefix::new(pool.clone());
     prefix.probe_sweep_checkpoint().await.unwrap();
+    prefix.probe_preparation_schema().await.unwrap();
     pg(
         &url,
         &format!("UPDATE books SET guest_policy_revision=0 WHERE id={book}"),

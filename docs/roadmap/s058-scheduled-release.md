@@ -11,9 +11,16 @@ inside an already public book. Paid-author/S3 release is **not** included.
 * SQLx stores one schedule per chapter, guarded by a state check, plus a
   five-minute claim lease and monotonically increasing generation. A crashed
   worker can retry after lease expiry.
-* `TOR_SCHEDULED_RELEASE_WORKER_ENABLED=1` explicitly enables an opt-in
-  15-second polling loop in authenticated PostgreSQL runtime. Startup fails
-  when S058 migration is missing; no worker in demo or unauthenticated mode.
+* AVAIL-03d: the 15-second polling loop starts automatically in a ready
+  authenticated PostgreSQL runtime. In the full S3 build automatic startup
+  requires a configured FREE publisher. `TOR_SCHEDULED_RELEASE_WORKER_ENABLED=0`
+  stops processing; explicit `=1` retains strict startup validation. Missing
+  schedule schema in automatic mode logs a warning and skips startup; no worker
+  in demo or unauthenticated mode.
+* The same worker now also handles book-level cadence, including previously
+  prepared verified paid editions only when both paid grants and paid author
+  publication are configured. A disabled paid capability does not consume
+  or skip the first paid frontier; scope is rechecked under publication locks.
 * The worker calls the established B-06 transactional release path. Its
   `chapter_publications` pointer and unique first-release event make replay
   idempotent; follow-up notifications continue through existing C handlers.
