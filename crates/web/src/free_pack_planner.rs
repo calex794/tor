@@ -15,7 +15,7 @@ use tor_books::{
 use tor_storage::{
     domain::provider::StorageError,
     services::{
-        free_chapter::{FreeChapterObject, FreeChapterStore},
+        free_chapter::FreeChapterStore,
         free_pack_write::prepare_free_pack,
     },
 };
@@ -94,22 +94,13 @@ impl<S: FreeChapterStore> DropPackPlanner<S> {
             return Ok(None);
         };
         let key = deterministic_pack_key(&batch);
-        let mut bytes = Vec::with_capacity(batch.sources.len());
-        for src in &batch.sources {
-            let edition = FreeChapterObject::from_metadata(
-                src.chapter_id,
-                src.version_id,
-                src.content_sha256,
-                src.size_bytes,
-            )
-            .map_err(map_storage)?;
-            let source = self
-                .single
-                .get_verified(&edition)
-                .await
-                .map_err(map_storage)?;
-            bytes.push((edition, source));
-        }
+        let bytes = crate::free_pack_worker::source_read::read_verified_sources(
+            &self.single,
+            &self.private_bucket,
+            &batch.sources,
+        )
+        .await
+        .map_err(map_storage)?;
         let bucket = self.private_bucket.clone();
         // Timeout or cancellation must not bypass CPU backpressure. The slot
         // is kept inside the blocking task until compression really finishes.
