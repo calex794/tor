@@ -265,6 +265,9 @@ mod tests {
             "schedule_count",
             "schedule_days",
             "schedule_time",
+            "guest_read_mode",
+            "guest_open_through_chapter_no",
+            "guest_preview_percent",
         ] {
             assert_eq!(form.matches(&format!("name=\"{name}\"")).count(), 1);
         }
@@ -284,6 +287,9 @@ mod tests {
             "schedule_count",
             "schedule_days",
             "schedule_time",
+            "guest_read_mode",
+            "guest_open_through_chapter_no",
+            "guest_preview_percent",
         ] {
             let position = form.find(&format!("name=\"{name}\"")).unwrap();
             assert!(position > previous);
@@ -291,6 +297,9 @@ mod tests {
         }
         assert!(!form.contains("<details"));
         assert!(!form.contains("book-optional-fields"));
+        assert!(form.contains("value=\"login_preview\" disabled"));
+        assert!(!form.contains("name=\"seo_index_owner\""));
+        assert!(!form.contains("name=\"seo_enabled\""));
         assert_eq!(form.matches("type=\"submit\">Создать книгу").count(), 1);
     }
 

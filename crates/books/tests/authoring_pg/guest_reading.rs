@@ -239,11 +239,12 @@ async fn auth_read_initial_policy_is_atomic_session_bound_and_fenced() {
         .await
         .unwrap();
     assert_eq!(partial, 0);
-    let commands: i64 = sqlx::query_scalar("SELECT count(*) FROM book_create_commands WHERE user_id=$1")
-        .bind(owner)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let commands: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM book_create_commands WHERE user_id=$1")
+            .bind(owner)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(commands, 0);
 
     draft.creation_settings.guest_reading =

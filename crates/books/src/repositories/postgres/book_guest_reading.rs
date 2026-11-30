@@ -137,7 +137,8 @@ impl PgAuthoring {
         if current.revision != expected_revision {
             return Err(AuthorError::Conflict);
         }
-        let saved = write_policy_change(&mut tx, digest, actor, book_id, current, requested).await?;
+        let saved =
+            write_policy_change(&mut tx, digest, actor, book_id, current, requested).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(saved)
     }

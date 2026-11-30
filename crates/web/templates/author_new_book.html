@@ -129,6 +129,33 @@
             </div>
           </div>
         </fieldset>
+        <fieldset class="author-editor__panel" id="book-guest-reading-panel"><legend>Доступ к бесплатным главам</legend>
+          <p class="author-editor__hint">Платность и возрастные ограничения глав остаются отдельными. Можно подготовить параметры предпросмотра, но до завершения системной приёмки доступен только открытый режим.</p>
+          <div class="author-editor__fields">
+            <div class="author-editor__field is-wide">
+              <label for="book-guest-mode">Чтение без регистрации</label>
+              <select class="ui-select" id="book-guest-mode" name="guest_read_mode">
+                <option value="open" selected>Бесплатные главы доступны всем</option>
+                <option value="login_preview" disabled>Полный текст только зарегистрированным (пока недоступно)</option>
+              </select>
+            </div>
+            <div class="author-editor__field">
+              <label for="book-guest-cutoff">Открывать полностью главы до номера (включительно)</label>
+              <input class="ui-input" id="book-guest-cutoff" name="guest_open_through_chapter_no" type="number" min="0" max="2147483647" step="1" value="0">
+              <p>0 — без исключений. Этот параметр действует только в режиме предпросмотра.</p>
+            </div>
+            <div class="author-editor__field">
+              <label for="book-guest-percent">Размер гостевого предпросмотра</label>
+              <select class="ui-select" id="book-guest-percent" name="guest_preview_percent">
+                <option value="10">10%</option>
+                <option value="20" selected>20%</option>
+                <option value="30">30%</option>
+                <option value="50">50%</option>
+              </select>
+              <p>Пока режим открыт, этот параметр не ограничивает чтение.</p>
+            </div>
+          </div>
+        </fieldset>
         <div class="author-editor__actions">
           <button class="ui-button" type="submit">Создать книгу</button>
           <a class="ui-button ui-button--ghost" href="/me/books">Вернуться к моим книгам</a>
