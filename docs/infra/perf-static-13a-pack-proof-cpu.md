@@ -29,13 +29,16 @@ commits before the next checkout. No production fix is warranted there.
 ## Change
 
 Only full independent offline proof is moved to spawn_blocking. One
-process-wide non-queuing admission slot is shared by all proof adapters;
-admission precedes S3 reads, so a busy proof returns retryable Unavailable
-without another full GET. This is a conservative availability/CPU and
-memory tradeoff: concurrent full proofs no longer run together. No new
+process-wide budget is shared by all proof adapters: one active full GET
+and proof, plus one waiting caller (at most 30 seconds, without fetching
+objects). Further calls return retryable Unavailable immediately. The
+first CI run exposed a real regression: DROP-05a expects two concurrent
+activation attempts to resolve as Activated and AlreadyActive, not fail
+on admission. A bounded waiting place preserves that existing scenario
+without concurrent full-object buffers or unbounded waiters. No new
 production flag or dependency. Existing caller timeouts and lease fences
 remain. Before cloning authority, enforce the verifier's count and decoded
-budget (Corrupt on invalid authority). Transfer the permit and owned
+budget (Corrupt on invalid authority). Transfer both permits and owned
 immutable GET bytes/authority to the closure. A canceled waiter cannot
 free the slot until the worker really exits; the worker has no network,
 PG or publication side effects. Keep verify_full_pack, every independent
@@ -43,7 +46,8 @@ GET, full hashes, seek table and frame checks unchanged. Normal reader
 single-frame decode is not modified; measure before adding per-read
 blocking handoff.
 
-Unit tests exercise shared admission identity, actual worker-thread
+Unit tests exercise shared admission identity, bounded waiting, queue
+cancellation and timeout, actual worker-thread
 isolation, single-thread timer liveness, cancellation with permit
 retention, exact full proof receipt, corrupt readback and release on
 failure. Existing real PG/MinIO proof, worker, activation, rollback and

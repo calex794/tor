@@ -5,7 +5,10 @@
 //! any signed URL and must never be wired to the reader HTTP response.
 
 use aws_sdk_s3::Client;
-use std::sync::{Arc, OnceLock};
+use std::{
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::{
@@ -20,21 +23,44 @@ use crate::{
     },
 };
 
-// All instances share the same full-readback budget, including the writer's
-// temporary proof adapter and the operator/activation proof adapters. Admit
-// before fetching either object so queued work cannot retain full PACK bodies.
-static FULL_PROOF_SLOT: OnceLock<Arc<Semaphore>> = OnceLock::new();
+// All instances share one active full-readback slot and one waiting place.
+// Admit before fetching either object: a queued caller holds no GET bodies.
+static FULL_PROOF_SLOTS: OnceLock<ProofSlots> = OnceLock::new();
+const PROOF_QUEUE_WAIT: Duration = Duration::from_secs(30);
+type ProofPermit = (OwnedSemaphorePermit, OwnedSemaphorePermit);
 
-fn proof_slot() -> Arc<Semaphore> {
-    Arc::clone(FULL_PROOF_SLOT.get_or_init(|| Arc::new(Semaphore::new(1))))
+struct ProofSlots {
+    admitted: Arc<Semaphore>,
+    active: Arc<Semaphore>,
 }
 
-fn admit(slot: Arc<Semaphore>) -> Result<OwnedSemaphorePermit, StorageError> {
-    slot.try_acquire_owned()
-        .map_err(|_| StorageError::Unavailable)
+impl ProofSlots {
+    fn new() -> Self {
+        Self {
+            admitted: Arc::new(Semaphore::new(2)),
+            active: Arc::new(Semaphore::new(1)),
+        }
+    }
+
+    async fn admit(&self) -> Result<ProofPermit, StorageError> {
+        let admitted = self
+            .admitted
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| StorageError::Unavailable)?;
+        let active = tokio::time::timeout(PROOF_QUEUE_WAIT, self.active.clone().acquire_owned())
+            .await
+            .map_err(|_| StorageError::Unavailable)?
+            .map_err(|_| StorageError::Unavailable)?;
+        Ok((admitted, active))
+    }
 }
 
-async fn run_proof_cpu<T, F>(permit: OwnedSemaphorePermit, work: F) -> Result<T, StorageError>
+fn proof_slots() -> &'static ProofSlots {
+    FULL_PROOF_SLOTS.get_or_init(ProofSlots::new)
+}
+
+async fn run_proof_cpu<T, F>(permit: ProofPermit, work: F) -> Result<T, StorageError>
 where
     T: Send + 'static,
     F: FnOnce() -> Result<T, StorageError> + Send + 'static,
@@ -78,7 +104,7 @@ impl S3PackProofStore {
         {
             return Err(StorageError::Corrupt);
         }
-        let permit = admit(proof_slot())?;
+        let permit = proof_slots().admit().await?;
         let pack = self
             .get_exact(&target.bucket, &target.pack_key, target.pack_bytes)
             .await?;
@@ -124,18 +150,18 @@ impl S3PackProofStore {
 mod tests {
     use super::*;
     use crate::services::free_pack_write::prepare_free_pack;
-    use std::time::Duration;
 
     #[test]
     fn temporary_adapters_share_one_process_wide_proof_budget() {
-        assert!(Arc::ptr_eq(&proof_slot(), &proof_slot()));
-        assert_eq!(proof_slot().available_permits(), 1);
+        assert!(std::ptr::eq(proof_slots(), proof_slots()));
+        assert_eq!(proof_slots().active.available_permits(), 1);
+        assert_eq!(proof_slots().admitted.available_permits(), 2);
     }
 
     #[tokio::test(flavor = "current_thread")]
     async fn full_proof_runs_off_executor_and_cancelled_waiter_keeps_slot() {
-        let slot = Arc::new(Semaphore::new(1));
-        let permit = admit(slot.clone()).unwrap();
+        let slots = ProofSlots::new();
+        let permit = slots.admit().await.unwrap();
         let runtime_thread = std::thread::current().id();
         let (started_tx, started_rx) = tokio::sync::oneshot::channel();
         let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
@@ -160,17 +186,51 @@ mod tests {
         assert!(heartbeat);
         task.abort();
         assert!(task.await.unwrap_err().is_cancelled());
+        assert_eq!(slots.active.available_permits(), 0);
+        let waiting = slots.admit();
+        tokio::pin!(waiting);
+        tokio::select! {
+            biased;
+            _ = &mut waiting => panic!("second proof admitted while worker still runs"),
+            _ = tokio::task::yield_now() => (),
+        }
+        assert_eq!(slots.admitted.available_permits(), 0);
         assert!(matches!(
-            admit(slot.clone()),
+            slots.admit().await,
             Err(StorageError::Unavailable)
         ));
         release_tx.send(()).unwrap();
-        let permit = tokio::time::timeout(Duration::from_secs(5), slot.clone().acquire_owned())
+        let permit = tokio::time::timeout(Duration::from_secs(5), &mut waiting)
             .await
             .unwrap()
             .unwrap();
         drop(permit);
-        assert!(admit(slot).is_ok());
+        assert!(slots.admit().await.is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn queued_proof_cancellation_and_timeout_release_admission() {
+        let slots = ProofSlots::new();
+        let active = slots.admit().await.unwrap();
+        {
+            let waiting = slots.admit();
+            tokio::pin!(waiting);
+            tokio::select! {
+                biased;
+                _ = &mut waiting => panic!("second proof did not wait"),
+                _ = tokio::task::yield_now() => (),
+            }
+            assert_eq!(slots.admitted.available_permits(), 0);
+        }
+        assert_eq!(slots.admitted.available_permits(), 1);
+        assert!(matches!(
+            slots.admit().await,
+            Err(StorageError::Unavailable)
+        ));
+        assert_eq!(slots.admitted.available_permits(), 1);
+        assert_eq!(slots.active.available_permits(), 0);
+        drop(active);
+        assert!(slots.admit().await.is_ok());
     }
 
     #[tokio::test]
@@ -187,8 +247,8 @@ mod tests {
         let target = prepared.target().clone();
         let pack = prepared.pack_bytes().to_vec();
         let manifest = prepared.manifest_bytes().to_vec();
-        let slot = Arc::new(Semaphore::new(1));
-        let good = run_proof_cpu(admit(slot.clone()).unwrap(), move || {
+        let slots = ProofSlots::new();
+        let good = run_proof_cpu(slots.admit().await.unwrap(), move || {
             verify_full_pack(&target, &[edition], &pack, &manifest)
         })
         .await
@@ -200,11 +260,11 @@ mod tests {
         let mut pack = prepared.pack_bytes().to_vec();
         pack[0] ^= 0xff;
         let manifest = prepared.manifest_bytes().to_vec();
-        let bad = run_proof_cpu(admit(slot.clone()).unwrap(), move || {
+        let bad = run_proof_cpu(slots.admit().await.unwrap(), move || {
             verify_full_pack(&target, &editions, &pack, &manifest)
         })
         .await;
         assert!(matches!(bad, Err(StorageError::Corrupt)));
-        assert!(admit(slot).is_ok());
+        assert!(slots.admit().await.is_ok());
     }
 }
