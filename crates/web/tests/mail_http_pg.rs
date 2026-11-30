@@ -30,6 +30,8 @@ mod group_mail_http;
 mod group_transfer_http;
 #[path = "support/e08_mail_book_aliases.rs"]
 mod mail_book_aliases;
+#[path = "support/e08_mail_peer_batch.rs"]
+mod mail_peer_batch;
 #[path = "support/e08_notification_open.rs"]
 mod notification_open;
 #[path = "support/e08_notification_preferences.rs"]
