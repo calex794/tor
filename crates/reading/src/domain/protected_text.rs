@@ -64,6 +64,10 @@ impl FontProfile {
             .map(|index| self.mapping[index].1)
     }
 
+    pub(crate) fn expected_font_size(&self) -> usize {
+        FONT_SPECS[self.index].0
+    }
+
     /// Check the exact donor asset before any HTML using this mapping is served.
     /// No filesystem IO, font parsing or font generation in the request path.
     pub fn matches_font(&self, bytes: &[u8]) -> bool {

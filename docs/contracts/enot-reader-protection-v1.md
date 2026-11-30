@@ -15,4 +15,19 @@ Source: NEwBOO donor at `17125ef758a791e9630505c14d24f7fe65aed228`, `reader_font
 4. Bind any watermark to an opaque, auditable session, not a public email or username. No secret keys or font maps in browser JSON. Private no-store responses; recheck current rights and revision after asynchronous storage work. A cache or previous signed URL cannot be used to claim protection is effective.
 5. Preflight real chapter and metadata glyph coverage. Verify public and protected HTML, all raw-source paths, unauthorized/revoked/expired sessions, edition/Layer rights, accessibility, mobile/desktop/browser and performance. Maintain the existing SEO-eligible guest text and canonical/noindex policy.
 
-This PR contains the unmounted rendering foundation only. It adds no HTTP route, database migration, author switch, font delivery, watermark or production activation. No claim of complete protection.
+## Private asset admission and offline acceptance
+
+The same slice now provides `FontCatalog::load` in the Reading repository layer: an absolute private directory, all 30 fixed filenames, regular files only, exact lengths and SHA-256, bounded reads, immutable in-memory bytes. There is no request-time filesystem access, arbitrary filename lookup, partially loaded catalog, or unverified fallback. The paired `VerifiedFont` handle can render with the matching mapping; it is not an entitlement or session capability.
+
+Provisioning is a separate operator action: obtain the exact 30 WOFF2 assets from the pinned NEwBOO checkout and the original Noto Serif 2.015 SIL OFL 1.1 copyright/license notice. Install outside public asset/static roots in a service-readable, non-writable directory. The private donor binary data is not present in TOR; do not generate or substitute arbitrary WOFF2 files with similar names. Do not copy donor credentials to CI.
+
+Run actual admission and glyph acceptance (existing Cargo and Playwright toolchain):
+
+```sh
+cargo run --locked -p tor-reading --example protected_font_fixture -- /absolute/private/font/directory
+node tools/protected_fonts_browser.cjs /absolute/private/font/directory
+```
+
+The example verifies all assets and emits only synthetic encoded HTML/size/digest fixtures. Browser acceptance loads the verified bytes privately, checks actual nonblank/distinct glyphs, identical sampled rendering across 30 different encodings, and desktop/mobile layout. It fails if the real bundle is absent or invalid; it does not substitute fake fonts or count as a successful visual run merely because the source exists. Normal CI includes negative loader tests without private assets.
+
+This remains an unmounted foundation. No startup wiring, HTTP route, database migration, author switch, session font delivery, watermark or production activation is included. No claim of complete protection.
