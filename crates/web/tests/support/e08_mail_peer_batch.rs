@@ -28,8 +28,7 @@ impl<S: Subscriber> Layer<S> for CompletionCount {
         // Count real SQLx completion events only. Never store query text,
         // parameters, or other fields. Test-local, not production telemetry.
         let metadata = event.metadata();
-        if metadata.target() == "sqlx::query" && metadata.fields().field("elapsed_secs").is_some()
-        {
+        if metadata.target() == "sqlx::query" && metadata.fields().field("elapsed_secs").is_some() {
             self.0.fetch_add(1, Ordering::Relaxed);
         }
     }
@@ -59,7 +58,11 @@ async fn register(accounts: &PgAccounts, label: &str, hash: &str) -> (i64, Strin
         )
         .await
         .unwrap();
-    (id, format!("tor-dev-session={session}; tor-dev-csrf={csrf}"), csrf)
+    (
+        id,
+        format!("tor-dev-session={session}; tor-dev-csrf={csrf}"),
+        csrf,
+    )
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -133,8 +136,7 @@ async fn e_08_mail_peer_batch_preserves_html_and_bounds_query_completions() {
     assert!(!one.contains(&peers[&ids[1]]));
     assert!(one.contains(&format!("after_id={}&amp;limit=1", rows[0].id)));
 
-    let (full, full_count) =
-        measured(call(&app, "GET", "/mail?limit=100", &cookie, "", &[])).await;
+    let (full, full_count) = measured(call(&app, "GET", "/mail?limit=100", &cookie, "", &[])).await;
     assert_eq!(full.status(), StatusCode::OK);
     assert!(full.headers()[header::CACHE_CONTROL]
         .to_str()
@@ -163,7 +165,10 @@ async fn e_08_mail_peer_batch_preserves_html_and_bounds_query_completions() {
         assert!(groups.contains(&format!("<option value=\"{id}\">{}</option>", peers[id])));
     }
     assert!(!groups.contains(&outsider_name));
-    assert!(group_count > 0 && group_count < 40, "group list: {group_count}");
+    assert!(
+        group_count > 0 && group_count < 40,
+        "group list: {group_count}"
+    );
 
     let form = format!(
         "title=Perf%20batch&peer_one={}&peer_two={}&csrf_token={csrf}",
@@ -175,8 +180,7 @@ async fn e_08_mail_peer_batch_preserves_html_and_bounds_query_completions() {
         "{}/invite",
         created.headers()[header::LOCATION].to_str().unwrap()
     );
-    let (invite, invite_count) =
-        measured(call(&app, "GET", &invite_path, &cookie, "", &[])).await;
+    let (invite, invite_count) = measured(call(&app, "GET", &invite_path, &cookie, "", &[])).await;
     assert_eq!(invite.status(), StatusCode::OK);
     let invite = text(invite).await;
     for (index, id) in ids.iter().enumerate() {
@@ -184,7 +188,10 @@ async fn e_08_mail_peer_batch_preserves_html_and_bounds_query_completions() {
         assert_eq!(invite.contains(&option), index >= 2, "member filtering");
     }
     assert!(!invite.contains(&outsider_name));
-    assert!(invite_count > 0 && invite_count < 40, "invite page: {invite_count}");
+    assert!(
+        invite_count > 0 && invite_count < 40,
+        "invite page: {invite_count}"
+    );
 
     let denied = call(&app, "GET", &invite_path, &outsider_cookie, "", &[]).await;
     assert_eq!(denied.status(), StatusCode::NOT_FOUND);
@@ -194,7 +201,9 @@ async fn e_08_mail_peer_batch_preserves_html_and_bounds_query_completions() {
     assert!(empty.contains("Диалогов пока нет."));
     assert!(!empty.contains(&peers[&ids[0]]));
     assert_eq!(
-        call(&app, "GET", "/mail?limit=101", &cookie, "", &[]).await.status(),
+        call(&app, "GET", "/mail?limit=101", &cookie, "", &[])
+            .await
+            .status(),
         StatusCode::UNPROCESSABLE_ENTITY
     );
 
