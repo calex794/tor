@@ -316,6 +316,9 @@
 .author-editor__check { display:flex; align-items:flex-start; gap:10px; }
 .author-editor__check input { flex-shrink:0; width:20px; height:20px; margin:1px 0 0; accent-color:var(--primary-color); }
 .author-editor__notice { margin:18px 0 0; padding:14px 16px; border-left:3px solid var(--primary-color); border-radius:6px; background:var(--bg-secondary); color:var(--text-secondary); font-size:13px; line-height:1.6; }
+.author-editor__optional-fields { display:grid; gap:22px; min-width:0; }
+.author-editor__optional > summary { min-height:44px; padding:12px 16px; border:1px solid var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); color:var(--text-main); cursor:pointer; font-weight:650; overflow-wrap:anywhere; }
+.author-editor__optional[open] > summary { margin-bottom:18px; }
 .author-editor__actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
 .author-editor__actions .ui-button { min-height:44px; }
 .author-editor__related a, .author-editor #book-title-suggestions a { color:var(--primary-color); text-underline-offset:3px; }
@@ -464,7 +467,7 @@
 }
 .author-import-page__confirm h2 { margin-bottom:12px; }
 .author-import-page__confirm-actions { display:flex; gap:10px; flex-wrap:wrap; }
-.author-import-page #chapter-import-cancel[hidden] { display:none; }
+.author-import-page #chapter-import-cancel[hidden], .author-import-page #chapter-import-restart[hidden] { display:none; }
 @media (max-width:700px) {
   .author-import-page__steps { grid-template-columns:minmax(0,1fr); }
   .author-import-page__fields { grid-template-columns:minmax(0,1fr); }
