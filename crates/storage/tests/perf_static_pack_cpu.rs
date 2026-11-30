@@ -158,11 +158,7 @@ async fn proofs(epoch: Instant, pack: Arc<PreparedFreePack>, mode: Mode) -> Vec<
     durations
 }
 
-async fn trial(
-    pack: Arc<PreparedFreePack>,
-    frame: ValidatedPackReference,
-    mode: Mode,
-) -> Value {
+async fn trial(pack: Arc<PreparedFreePack>, frame: ValidatedPackReference, mode: Mode) -> Value {
     let epoch = Instant::now() + Duration::from_millis(100);
     let heartbeat = tokio::spawn(timer(epoch));
     let first = tokio::spawn(reader(epoch, Arc::clone(&pack), frame.clone()));
@@ -205,7 +201,7 @@ fn perf_static_pack_cpu() {
     assert!(!cfg!(debug_assertions), "use a Release build");
     let (pack, frame, decoded) = fixture();
     println!(
-        "PERF_PACK_FIXTURE {}",
+        "\nPERF_PACK_FIXTURE {}",
         json!({
             "chapters": CHAPTERS,
             "decoded_bytes": decoded,
