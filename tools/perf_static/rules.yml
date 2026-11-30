@@ -91,3 +91,86 @@ rule:
         - kind: function_item
         - kind: closure_expression
         - kind: async_block
+---
+# PERF-STATIC-11b: exact qualified constructors, not alias/type resolution.
+id: tor-http-s3-client-in-async
+language: Rust
+severity: warning
+message: Client construction or reqwest convenience GET in async scope; review lifetime and connection reuse.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '^(?:::)?(?:reqwest\s*::\s*(?:Client\s*::\s*(?:new|builder)|ClientBuilder\s*::\s*new|get)|aws_sdk_s3\s*::\s*Client\s*::\s*(?:new|from_conf))$'
+  inside:
+    any:
+      - kind: async_block
+      - kind: function_item
+        regex: '(?s)^(?:pub(?:\s*\([^)]*\))?\s+)?async\s+fn\b'
+    stopBy:
+      any:
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block
+---
+id: tor-sync-lock-like-in-async
+language: Rust
+severity: warning
+message: Result-returning lock-like acquisition in async scope; verify type, contention and guard lifetime.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(?s)\.\s*lock\s*\(\s*\)\s*\.\s*(?:unwrap|expect)\s*$'
+  inside:
+    any:
+      - kind: async_block
+      - kind: function_item
+        regex: '(?s)^(?:pub(?:\s*\([^)]*\))?\s+)?async\s+fn\b'
+    stopBy:
+      any:
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block
+---
+id: tor-spawn-blocking-in-loop
+language: Rust
+severity: warning
+message: Explicit spawn_blocking in a loop; verify admission, completion and cancellation.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '^(?:::)?tokio\s*::\s*task\s*::\s*spawn_blocking$'
+  inside:
+    any:
+      - kind: for_expression
+      - kind: while_expression
+      - kind: loop_expression
+    stopBy:
+      any:
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block
+---
+id: tor-begin-awaited-in-loop
+language: Rust
+severity: warning
+message: Awaited begin-like call in a loop; verify transaction cost and deliberate per-item durability.
+rule:
+  kind: await_expression
+  has:
+    kind: call_expression
+    has:
+      field: function
+      regex: '(?s)(?:\.\s*begin\s*$|^(?:::)?sqlx\s*::\s*(?:Acquire|Connection)\s*::\s*begin\s*$)'
+  inside:
+    any:
+      - kind: for_expression
+      - kind: while_expression
+      - kind: loop_expression
+    stopBy:
+      any:
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block

@@ -11,3 +11,23 @@ async fn examples(pool: &PgPool, store: &Store, client: &Client, ids: Vec<i64>) 
     std::thread::sleep(std::time::Duration::from_secs(1));
     async { std::fs::read("example.txt"); }.await;
 }
+
+async fn async_costs(pool: &PgPool, lock: &Mutex, ids: Vec<i64>, config: &Config) {
+    let _ = reqwest::Client::new();
+    let _ = reqwest::Client::builder().build();
+    let _ = reqwest::get("https://example.invalid").await;
+    let _ = aws_sdk_s3::Client::new(config);
+    let _guard = lock.lock().unwrap();
+    async {
+        let _guard = lock.lock().expect("lock");
+    }.await;
+    for id in ids {
+        let tx = pool.begin().await;
+        tokio::task::spawn_blocking(move || compute(id)).await;
+        consume(tx);
+    }
+    loop {
+        ::tokio::task::spawn_blocking(|| compute(1));
+        break;
+    }
+}
