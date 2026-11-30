@@ -25,7 +25,7 @@ fn decode(row: Stored) -> Result<ManagedGuestReading, AuthorError> {
     })
 }
 
-async fn lock_session(
+pub(super) async fn lock_session(
     tx: &mut Transaction<'_, Postgres>,
     digest: &[u8; 32],
 ) -> Result<i64, AuthorError> {
@@ -137,64 +137,79 @@ impl PgAuthoring {
         if current.revision != expected_revision {
             return Err(AuthorError::Conflict);
         }
-        if current.policy == requested {
-            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-            return Ok(current);
-        }
-        let revision = expected_revision
-            .checked_add(1)
-            .ok_or(AuthorError::Conflict)?;
-        let result = sqlx::query(
-            "UPDATE books SET guest_read_mode=$3,guest_open_through_chapter_no=$4,
-                    guest_preview_percent=$5,guest_policy_revision=$6
-             WHERE id=$1 AND guest_policy_revision=$2
-               AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=$7 AND user_id=$8
-                           AND revoked_at IS NULL AND expires_at>clock_timestamp())",
-        )
-        .bind(book_id)
-        .bind(expected_revision)
-        .bind(requested.mode())
-        .bind(requested.open_through())
-        .bind(requested.preview_percent())
-        .bind(revision)
-        .bind(digest.as_slice())
-        .bind(actor)
-        .execute(&mut *tx)
-        .await
-        .map_err(|error| {
-            if error.as_database_error().and_then(|db| db.constraint())
-                == Some("books_guest_read_rollout_closed")
-            {
-                AuthorError::Forbidden
-            } else {
-                AuthorError::Unavailable
-            }
-        })?;
-        if result.rows_affected() != 1 {
-            return Err(AuthorError::Conflict);
-        }
-        sqlx::query(
-            "INSERT INTO book_guest_read_policy_events
-                 (book_id,revision,actor_id,old_mode,new_mode,old_open_through,
-                  new_open_through,old_preview_percent,new_preview_percent)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-        )
-        .bind(book_id)
-        .bind(revision)
-        .bind(actor)
-        .bind(current.policy.mode())
-        .bind(requested.mode())
-        .bind(current.policy.open_through())
-        .bind(requested.open_through())
-        .bind(current.policy.preview_percent())
-        .bind(requested.preview_percent())
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+        let saved = write_policy_change(&mut tx, digest, actor, book_id, current, requested).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-        Ok(ManagedGuestReading {
-            policy: requested,
-            revision,
-        })
+        Ok(saved)
     }
+}
+
+/// Both owner CAS and initial registration use one audited policy write.
+/// Caller has already locked the live account/session and established ownership
+/// (or just inserted a new, private book belonging to that actor).
+pub(super) async fn write_policy_change(
+    tx: &mut Transaction<'_, Postgres>,
+    digest: &[u8; 32],
+    actor: i64,
+    book_id: i64,
+    current: ManagedGuestReading,
+    requested: GuestReadingPolicy,
+) -> Result<ManagedGuestReading, AuthorError> {
+    if current.policy == requested {
+        return Ok(current);
+    }
+    let expected_revision = current.revision;
+    let revision = expected_revision
+        .checked_add(1)
+        .ok_or(AuthorError::Conflict)?;
+    let result = sqlx::query(
+        "UPDATE books SET guest_read_mode=$3,guest_open_through_chapter_no=$4,
+                guest_preview_percent=$5,guest_policy_revision=$6
+         WHERE id=$1 AND guest_policy_revision=$2
+           AND EXISTS(SELECT 1 FROM sessions WHERE token_hash=$7 AND user_id=$8
+                       AND revoked_at IS NULL AND expires_at>clock_timestamp())",
+    )
+    .bind(book_id)
+    .bind(expected_revision)
+    .bind(requested.mode())
+    .bind(requested.open_through())
+    .bind(requested.preview_percent())
+    .bind(revision)
+    .bind(digest.as_slice())
+    .bind(actor)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| {
+        if error.as_database_error().and_then(|db| db.constraint())
+            == Some("books_guest_read_rollout_closed")
+        {
+            AuthorError::Forbidden
+        } else {
+            AuthorError::Unavailable
+        }
+    })?;
+    if result.rows_affected() != 1 {
+        return Err(AuthorError::Conflict);
+    }
+    sqlx::query(
+        "INSERT INTO book_guest_read_policy_events
+             (book_id,revision,actor_id,old_mode,new_mode,old_open_through,
+              new_open_through,old_preview_percent,new_preview_percent)
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+    )
+    .bind(book_id)
+    .bind(revision)
+    .bind(actor)
+    .bind(current.policy.mode())
+    .bind(requested.mode())
+    .bind(current.policy.open_through())
+    .bind(requested.open_through())
+    .bind(current.policy.preview_percent())
+    .bind(requested.preview_percent())
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    Ok(ManagedGuestReading {
+        policy: requested,
+        revision,
+    })
 }

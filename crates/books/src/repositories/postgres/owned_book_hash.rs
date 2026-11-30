@@ -79,6 +79,13 @@ pub(super) fn payload_hash(book: &NewBook) -> [u8; 32] {
             hasher.update([0]);
         }
     }
+    let guest = settings.guest_reading;
+    if guest != tor_contracts::guest_reading::GuestReadingPolicy::default() {
+        hasher.update(b"book-creation-guest-reading-v1");
+        hasher.update(guest.mode().as_bytes());
+        hasher.update(guest.open_through().to_be_bytes());
+        hasher.update(guest.preview_percent().to_be_bytes());
+    }
     let digest: [u8; 32] = hasher.finalize().into();
 
     digest
