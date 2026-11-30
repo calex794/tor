@@ -54,8 +54,6 @@ zeroize = "1"
 hex = "0.4"
 
 [dev-dependencies]
-# Direct SQL only in disposable PostgreSQL test fixtures, not HTTP handlers.
-sqlx.workspace = true
 zstd = "0.13"
 tower = { version = "0.5", features = ["util"] }
 

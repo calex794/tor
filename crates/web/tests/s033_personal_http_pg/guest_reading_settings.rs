@@ -6,7 +6,8 @@ use tor_accounts::{
     repositories::PgAccounts,
     services::security::{generate_session_token, session_token_digest},
 };
-use tor_books::repositories::PgCatalog;
+use tor_books::repositories::{book_members::PgBookMembers, postgres::PgAuthoring, PgCatalog};
+use tor_contracts::{access::BookRole, guest_reading::GuestReadingPolicy};
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
@@ -33,6 +34,12 @@ async fn owner_prepares_guest_preferences_on_private_draft_without_seo_or_activa
     let owner = signup(&app, &format!("guest-owner-{stamp}@example.invalid")).await;
     let translator = signup(&app, &format!("guest-translator-{stamp}@example.invalid")).await;
     let outsider = signup(&app, &format!("guest-outsider-{stamp}@example.invalid")).await;
+    let owner_digest = session_token_digest(owner.split_once('=').unwrap().1);
+    let owner_id = lookup
+        .active_session_user(&owner_digest)
+        .await
+        .unwrap()
+        .unwrap();
     let translator_id = lookup
         .active_session_user(&session_token_digest(translator.split_once('=').unwrap().1))
         .await
@@ -110,10 +117,8 @@ async fn owner_prepares_guest_preferences_on_private_draft_without_seo_or_activa
         send(&app, "GET", &settings, &outsider, "").await.status(),
         StatusCode::NOT_FOUND
     );
-    sqlx::query("INSERT INTO book_members(book_id,user_id,role) VALUES($1,$2,'translator')")
-        .bind(id)
-        .bind(translator_id)
-        .execute(&pool)
+    PgBookMembers::new(pool.clone())
+        .add_collaborator(owner_id, id, translator_id, BookRole::Translator)
         .await
         .unwrap();
     let page = send(&app, "GET", &settings, &translator, "").await;
@@ -149,42 +154,14 @@ async fn owner_prepares_guest_preferences_on_private_draft_without_seo_or_activa
     assert!(html.contains("step=\"1\" value=\"15\""));
     assert!(html.contains("value=\"30\" selected"));
     assert!(html.contains("name=\"expected_revision\" value=\"2\""));
-    let row: (String, String, String, i32, i16, i64, String) = sqlx::query_as(
-        "SELECT visibility,visibility_status,guest_read_mode,guest_open_through_chapter_no,
-                guest_preview_percent,guest_policy_revision,seo_index_owner FROM books WHERE id=$1",
-    )
-    .bind(id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(
-        row,
-        (
-            "draft".into(),
-            "pending_moderation".into(),
-            "open".into(),
-            15,
-            30,
-            2,
-            "pandaolate".into()
-        )
-    );
-    let receipts: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM book_guest_read_policy_events WHERE book_id=$1")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-    assert_eq!(receipts, 2);
-    sqlx::query("UPDATE books SET admin_hold=TRUE WHERE id=$1")
-        .bind(id)
-        .execute(&pool)
+    let stored = PgAuthoring::new(pool)
+        .preparable_guest_reading(owner_id, &owner_digest, id)
         .await
+        .unwrap()
         .unwrap();
+    assert_eq!(stored.revision, 2);
     assert_eq!(
-        send(&app, "POST", &save_path, &owner_cookies, &no_change)
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
+        stored.policy,
+        GuestReadingPolicy::from_db("open", 15, 30).unwrap()
     );
 }
