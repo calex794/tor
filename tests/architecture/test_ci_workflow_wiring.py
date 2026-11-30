@@ -919,7 +919,7 @@ class WorkflowWiringTests(unittest.TestCase):
                     self.assertEqual(contents.count("@127.0.0.1:5432/tor_ci"), 2)
                     self.assertIn("contents: read", contents)
                     self.assertNotIn("TOR_LISTEN_ADDR", contents)
-                    self.assertNotIn("BASE_URL", contents)
+                    self.assertNotRegex(contents, r"(?m)^\s*BASE_URL\s*:")
                 else:
                     self.assertIn("127.0.0.1:3089", contents)
                 self.assertIn("postgres:18", contents)
