@@ -115,6 +115,9 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
             days.parse::<i32>().map_err(|_| AuthorError::Invalid)?
         };
         let time = if time.is_empty() { "06:00" } else { time };
+        if time.len() != 5 {
+            return Err(AuthorError::Invalid);
+        }
         Some(CreationSchedule {
             enabled,
             interval_days,
