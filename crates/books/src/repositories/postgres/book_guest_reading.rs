@@ -74,8 +74,7 @@ impl PgAuthoring {
         digest: &[u8; 32],
         book_id: i64,
     ) -> Result<Option<ManagedGuestReading>, AuthorError> {
-        self.guest_reading_view(digest, book_id, Some(actor))
-            .await
+        self.guest_reading_view(digest, book_id, Some(actor)).await
     }
 
     async fn guest_reading_view(
@@ -139,14 +138,8 @@ impl PgAuthoring {
         if requested.mode() != "open" {
             return Err(AuthorError::Forbidden);
         }
-        self.replace_guest_reading_inner(
-            digest,
-            book_id,
-            expected_revision,
-            requested,
-            Some(actor),
-        )
-        .await
+        self.replace_guest_reading_inner(digest, book_id, expected_revision, requested, Some(actor))
+            .await
     }
 
     async fn replace_guest_reading_inner(

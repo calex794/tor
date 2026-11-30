@@ -276,7 +276,13 @@ pub(super) async fn index(
         guest_reading::render_form(id, policy, &csrf)
     });
     private_response(
-        render_index(id, &book.title, state.age_editor_enabled, &csrf, &guest_section),
+        render_index(
+            id,
+            &book.title,
+            state.age_editor_enabled,
+            &csrf,
+            &guest_section,
+        ),
         &cookies,
     )
 }

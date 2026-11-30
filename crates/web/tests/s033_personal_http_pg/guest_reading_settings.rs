@@ -86,17 +86,24 @@ async fn owner_prepares_guest_preferences_on_private_draft_without_seo_or_activa
         StatusCode::BAD_REQUEST
     );
     let mut cross_origin = request("POST", &save_path, &owner_cookies, &form);
-    cross_origin
-        .headers_mut()
-        .insert(header::ORIGIN, HeaderValue::from_static("https://foreign.invalid"));
+    cross_origin.headers_mut().insert(
+        header::ORIGIN,
+        HeaderValue::from_static("https://foreign.invalid"),
+    );
     assert_eq!(
         app.clone().oneshot(cross_origin).await.unwrap().status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(&app, "POST", &save_path, &owner_cookies, &form.replace(&csrf, "invalid"))
-            .await
-            .status(),
+        send(
+            &app,
+            "POST",
+            &save_path,
+            &owner_cookies,
+            &form.replace(&csrf, "invalid")
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(
