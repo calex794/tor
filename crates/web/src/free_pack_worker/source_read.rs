@@ -50,8 +50,7 @@ pub(crate) async fn read_verified_sources(
     let mut pending = editions.into_iter();
     while let Some(first) = pending.next() {
         if let Some(second) = pending.next() {
-            let (a, b) =
-                tokio::try_join!(store.get_verified(&first), store.get_verified(&second))?;
+            let (a, b) = tokio::try_join!(store.get_verified(&first), store.get_verified(&second))?;
             result.push((first, a));
             result.push((second, b));
         } else {

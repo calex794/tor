@@ -14,10 +14,7 @@ use tor_books::{
 };
 use tor_storage::{
     domain::provider::StorageError,
-    services::{
-        free_chapter::FreeChapterStore,
-        free_pack_write::prepare_free_pack,
-    },
+    services::{free_chapter::FreeChapterStore, free_pack_write::prepare_free_pack},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
