@@ -176,14 +176,20 @@ pub fn layers_index_for_owner(
     layout("Мои пакеты", "Ваши книжные пакеты и их состав.", &content)
 }
 
-pub fn new_book(csrf: &str, command_key: &str) -> Html<String> {
+pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<String> {
+    let options = teams
+        .iter()
+        .map(|(id, name)| format!("<option value=\"{id}\">{}</option>", escape_html(name)))
+        .collect::<Vec<_>>()
+        .join("");
     let content = include_str!("../templates/author_new_book.html")
         .replace(
             "<!--ACCOUNT_NAVIGATION-->",
             &crate::pages::account_navigation("/me/books/new", csrf),
         )
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
-        .replace("<!--COMMAND_KEY-->", &escape_html(command_key));
+        .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
+        .replace("<!--TEAM_OPTIONS-->", &options);
     layout("Создать книгу", "Новая книга в вашем кабинете.", &content)
 }
 
@@ -214,7 +220,7 @@ mod tests {
 
     #[test]
     fn new_book_selects_creation_and_reuses_escaped_csrf_for_both_forms() {
-        let html = new_book("<csrf>", "<command>").0;
+        let html = new_book("<csrf>", "<command>", &[(7, "<script>".to_owned())]).0;
         assert!(html.contains("href=\"/me/books/new\" aria-current=\"page\""));
         assert_eq!(html.matches("aria-current=\"page\"").count(), 1);
         assert!(!html.contains("aria-current=\"location\""));
@@ -225,11 +231,13 @@ mod tests {
         );
         assert!(html.contains("name=\"command_key\" value=\"&lt;command&gt;\""));
         assert!(!html.contains("<!--ACCOUNT_NAVIGATION-->"));
+        assert!(html.contains("<option value=\"7\">&lt;script&gt;</option>"));
+        assert!(!html.contains("<!--TEAM_OPTIONS-->"));
     }
 
     #[test]
     fn new_book_all_metadata_is_visible_in_one_ordered_native_form() {
-        let html = new_book("csrf", "command").0;
+        let html = new_book("csrf", "command", &[]).0;
         let form = html.split("action=\"/me/books\"").nth(1).unwrap();
         let form = form.split("</form>").next().unwrap();
         assert_eq!(form.matches(" required ").count(), 2);
@@ -252,6 +260,11 @@ mod tests {
             "genres",
             "tags",
             "fandoms",
+            "team_id",
+            "schedule_enabled",
+            "schedule_count",
+            "schedule_days",
+            "schedule_time",
         ] {
             assert_eq!(form.matches(&format!("name=\"{name}\"")).count(), 1);
         }
@@ -265,7 +278,12 @@ mod tests {
             "tags",
             "fandoms",
             "source_url",
+            "team_id",
             "project_status",
+            "schedule_enabled",
+            "schedule_count",
+            "schedule_days",
+            "schedule_time",
         ] {
             let position = form.find(&format!("name=\"{name}\"")).unwrap();
             assert!(position > previous);
