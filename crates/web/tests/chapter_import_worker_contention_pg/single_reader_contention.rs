@@ -293,10 +293,7 @@ async fn perf_static_single_import_and_reader_routes_share_three_connections() {
         .map(|n| ImportedChapter {
             number: n as i32,
             title: format!("Chapter {n}"),
-            body: format!(
-                "Chapter {n}\n\n{}",
-                "Synthetic text 中文😀\n\n".repeat(30)
-            ),
+            body: format!("Chapter {n}\n\n{}", "Synthetic text 中文😀\n\n".repeat(30)),
         })
         .collect();
     let app = tor_web::router_with_postgres_reading_auth(
