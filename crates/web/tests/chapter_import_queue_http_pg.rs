@@ -459,11 +459,15 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
         .unwrap();
     assert!(!new_job, "replay must not be a newly linked root");
     assert_eq!(replayed_job, causal_job);
-    sqlx::query("UPDATE chapter_import_jobs SET created_at=now()-interval '1 hour' WHERE id=$1")
-        .bind(causal_job)
-        .execute(&pool)
-        .await
+    let age_fixture = format!(
+        "UPDATE chapter_import_jobs SET created_at=now()-interval '1 hour' WHERE id={causal_job}"
+    );
+    let aged = std::process::Command::new("psql")
+        .arg(&url)
+        .args(["-X", "-q", "-v", "ON_ERROR_STOP=1", "-c", &age_fixture])
+        .status()
         .unwrap();
+    assert!(aged.success(), "failed to age the isolated job");
     let wait = jobs
         .diagnostic_oldest_queued_age_seconds()
         .await
