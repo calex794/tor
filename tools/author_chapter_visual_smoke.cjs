@@ -328,6 +328,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
       await setFixtureDisplayName(page, 'Автор ' + viewport);
+      await page.goto(base + '/me/teams');
+      const teamForm = page.locator('form[action="/me/teams"]');
+      await teamForm.locator('[name="name"]').fill('Команда ' + viewport);
+      await teamForm.locator('button[type="submit"]').click();
+      await page.waitForURL(/\/me\/teams\/\d+$/);
+      const teamId = page.url().split('/').pop();
+      await page.goto(base + '/me');
 
       await page.locator('#main').getByRole('link', { name: 'Мои книги' }).click();
       await page.waitForURL('**/me/books');
@@ -372,11 +379,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
       await page.getByLabel('Теги через запятую (до 8)').fill('Магия');
       await page.getByLabel('Фэндомы через запятую (до 8)').fill('Наруто');
+      await createForm.locator('[name="team_id"]').selectOption(teamId);
+      await createForm.locator('[name="schedule_count"]').fill('5');
+      await createForm.locator('[name="schedule_days"]').fill('1');
+      await createForm.locator('[name="schedule_time"]').fill('06:00');
       await inspectAuthorEditor(page, viewport, width, height, 'book');
       await page.getByRole('button', { name: 'Создать книгу' }).click();
       await page.waitForURL(/\/me\/books\/\d+$/);
 
       const bookId = page.url().split('/').pop();
+      await page.goto(base + '/me/teams/' + teamId + '/books');
+      assert(await page.getByText('Новая книга ' + viewport, { exact: false }).count() >= 1,
+        viewport + ': team association was not saved');
+      await page.goto(base + '/me/books/' + bookId + '/settings/delayed-publication');
+      assert(await page.locator('[name="publication_times"]').inputValue() === '06:00, 06:00, 06:00, 06:00, 06:00',
+        viewport + ': publication cadence was not saved');
+      assert(!(await page.locator('[name="enabled"]').isChecked()),
+        viewport + ': disabled schedule was enabled without consent');
+      await inspect(page, viewport, 'book-delayed-publication');
       await page.goto(base + '/me/books');
       assert(await page.locator('.author-workspace__book').count() === 1,
         'a newly created owned book must appear in the list');
