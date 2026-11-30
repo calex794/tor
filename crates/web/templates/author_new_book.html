@@ -97,11 +97,35 @@
             </div>
           </div>
         </fieldset>
-        <fieldset class="author-editor__panel" id="book-project-panel"><legend>Состояние проекта</legend>
+        <fieldset class="author-editor__panel" id="book-project-panel"><legend>Команда и состояние проекта</legend>
           <div class="author-editor__fields">
+            <div class="author-editor__field is-wide">
+              <label for="book-team">Переводческая команда</label>
+              <select class="ui-select" id="book-team" name="team_id"><option value="">Без команды</option><!--TEAM_OPTIONS--></select>
+              <p>Показаны только ваши команды. Привязка не передаёт права на книгу. <a href="/me/teams">Мои команды</a></p>
+            </div>
             <div class="author-editor__field">
               <label for="book-project-status">Состояние произведения</label>
               <select class="ui-select" id="book-project-status" name="project_status"><option value="">Не указано</option><option value="ongoing">В процессе</option><option value="completed">Завершено</option><option value="paused">Приостановлено</option><option value="planned">Запланировано</option></select>
+            </div>
+          </div>
+        </fieldset>
+        <fieldset class="author-editor__panel" id="book-schedule-panel"><legend>Отложенная публикация</legend>
+          <p class="author-editor__hint">По умолчанию выключена. Если включить, незаполненные поля означают одну главу ежедневно в 06:00 по Москве. Расписание не публикует саму книгу и не обходит модерацию.</p>
+          <div class="author-editor__fields">
+            <label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="schedule_enabled" value="on"> Включить отложенную публикацию глав</label>
+            <div class="author-editor__field">
+              <label for="book-schedule-count">Глав за один выпуск</label>
+              <input class="ui-input" id="book-schedule-count" type="number" name="schedule_count" min="1" max="100" step="1" placeholder="1">
+            </div>
+            <div class="author-editor__field">
+              <label for="book-schedule-days">Каждые (дней)</label>
+              <input class="ui-input" id="book-schedule-days" type="number" name="schedule_days" min="1" max="3650" step="1" placeholder="1">
+            </div>
+            <div class="author-editor__field is-wide">
+              <label for="book-schedule-time">Время по Москве</label>
+              <input class="ui-input" id="book-schedule-time" type="time" name="schedule_time" step="60">
+              <p>Время и количество можно изменить в настройках книги после сохранения.</p>
             </div>
           </div>
         </fieldset>
