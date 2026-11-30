@@ -167,7 +167,9 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 Status::DependenciesMissing | Status::ReadinessUnavailable
             )
         {
-            html.push_str("<p>После устранения причины перезапустите TOR, чтобы обработчик начал работу.</p>");
+            html.push_str(
+                "<p>После устранения причины перезапустите TOR, чтобы обработчик начал работу.</p>",
+            );
         }
         if row.status != Status::Started || worker == Worker::Covers {
             html.push_str("</div>");
