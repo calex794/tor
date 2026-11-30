@@ -928,3 +928,6 @@ async fn drop_05a_atomic_pack_cutover_adopts_implicit_single_and_fences_replay()
     println!("DROP05A_ATOMIC_PG_PASS: implicit SINGLE, all-member hold, epoch, replay, race, retained source, no pointer rewind");
     pool.close().await;
 }
+
+#[path = "free_s3_lifecycle_pg/perf_static_reservations.rs"]
+mod perf_static_reservations;
