@@ -302,14 +302,13 @@ pub(super) async fn index(
         Ok(rows) => rows,
         Err(error) => return deny(super::mail::status(error)),
     };
-    let mut contacts = Vec::with_capacity(conversations.len());
-    for conversation in conversations {
-        match state.accounts.user_display_name(conversation.peer_id).await {
-            Ok(Some(name)) => contacts.push((conversation.peer_id, name)),
-            Ok(None) => {}
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
-    }
+    let contacts: Vec<_> = match super::mail::named_conversations(&state, conversations).await {
+        Ok(rows) => rows
+            .into_iter()
+            .map(|(conversation, name)| (conversation.peer_id, name))
+            .collect(),
+        Err(status) => return deny(status),
+    };
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
     let mut response = private_response(render_index(&rows, &contacts, &csrf_token), &cookies);
     secure(&mut response, false);

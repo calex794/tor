@@ -7,11 +7,40 @@ use axum::{
     response::{IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
+use std::collections::HashMap;
 use tor_accounts::services::security::generate_session_token;
-use tor_social::{domain::MailError, repositories::mail::PgMail, services::MailService};
+use tor_social::{
+    domain::{Conversation, MailError},
+    repositories::mail::PgMail,
+    services::MailService,
+};
 
 pub(super) fn service(state: &AuthState) -> MailService<PgMail> {
     MailService::new(PgMail::new(state.accounts.pool().clone()))
+}
+
+/// Hydrate only conversations already authorized by the mailbox service.
+/// The service bounds each page to 100 peers. Preserve mailbox order, omit
+/// missing peers and propagate database errors just as the scalar lookup did.
+pub(super) async fn named_conversations(
+    state: &AuthState,
+    conversations: Vec<Conversation>,
+) -> Result<Vec<(Conversation, String)>, StatusCode> {
+    if conversations.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<_> = conversations.iter().map(|row| row.peer_id).collect();
+    let names: HashMap<_, _> = state
+        .accounts
+        .user_display_names(&ids)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .into_iter()
+        .collect();
+    Ok(conversations
+        .into_iter()
+        .filter_map(|row| names.get(&row.peer_id).cloned().map(|name| (row, name)))
+        .collect())
 }
 
 pub(super) fn status(error: MailError) -> StatusCode {
@@ -86,17 +115,10 @@ pub(super) async fn index(
         Ok(p) => p,
         Err(e) => return deny(status(e)),
     };
-    // Only hydrate peers from the actor-scoped mailbox. Never expose email or
-    // private account rows as a substitute for the source display name.
-    let mut named = Vec::with_capacity(conversations.len());
-    for conversation in conversations {
-        let name = match state.accounts.user_display_name(conversation.peer_id).await {
-            Ok(Some(name)) => name,
-            Ok(None) => continue,
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        };
-        named.push((conversation, name));
-    }
+    let named = match named_conversations(&state, conversations).await {
+        Ok(rows) => rows,
+        Err(status) => return deny(status),
+    };
     private_response(
         super::mail_pages::index(&named, limit, query.error.as_deref()),
         &[],

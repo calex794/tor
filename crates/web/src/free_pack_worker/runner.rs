@@ -14,10 +14,7 @@ use tor_books::{
 use tor_storage::{
     domain::provider::StorageError,
     repositories::free_pack_write_s3::S3FreePackWriter,
-    services::{
-        free_chapter::{FreeChapterObject, FreeChapterStore},
-        free_pack_write::prepare_free_pack,
-    },
+    services::{free_chapter::FreeChapterStore, free_pack_write::prepare_free_pack},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -141,25 +138,10 @@ impl<S: FreeChapterStore> DropPackWorker<S> {
             .approved_pack_sources(claim)
             .await
             .map_err(WorkerFault::from_author)?;
-        let mut source_bytes = Vec::with_capacity(inventory.len());
-        for src in inventory {
-            if src.bucket != self.bucket {
-                return Err(WorkerFault::Terminal);
-            }
-            let edition = FreeChapterObject::from_metadata(
-                src.chapter_id,
-                src.version_id,
-                src.content_sha256,
-                src.size_bytes,
-            )
-            .map_err(WorkerFault::from_storage)?;
-            let bytes = self
-                .single
-                .get_verified(&edition)
+        let source_bytes =
+            super::source_read::read_verified_sources(&self.single, &self.bucket, &inventory)
                 .await
                 .map_err(WorkerFault::from_storage)?;
-            source_bytes.push((edition, bytes));
-        }
         let bucket = self.bucket.clone();
         let key = claim.receipt.target.pack_key.clone();
         // Pack construction may consume the full 128 MiB decoded budget.
