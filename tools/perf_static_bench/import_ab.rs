@@ -46,7 +46,10 @@ async fn import_ab() {
         .map(|number| ImportedChapter {
             number: number as i32,
             title: format!("Chapter {number}"),
-            body: format!("Chapter {number}\n\n{}", "Synthetic text 中文😀\n\n".repeat(30)),
+            body: format!(
+                "Chapter {number}\n\n{}",
+                "Synthetic text 中文😀\n\n".repeat(30)
+            ),
         })
         .collect();
     let bytes: usize = sources.iter().map(|source| source.body.len()).sum();

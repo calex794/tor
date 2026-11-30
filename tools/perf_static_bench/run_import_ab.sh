@@ -2,6 +2,15 @@
 # Isolated same-runner, same-schema release binaries. No real S3 or VPS.
 set -euo pipefail
 export LC_ALL=C
+# Destructive fixture setup is confined to the known disposable service.
+test "$PGHOST" = 127.0.0.1
+test "$PGUSER" = postgres
+test "$PGDATABASE" = postgres
+test "$TEST_DATABASE_URL" = 'postgresql://tor_app:perf-ab-app@127.0.0.1:5432/tor_ci'
+test "$MIGRATOR_URL" = 'postgresql://tor_migrator:perf-ab-migrator@127.0.0.1:5432/tor_ci'
+[[ "$PG_CONTAINER" =~ ^[0-9a-f]{64}$ ]]
+test "$(docker inspect -f '{{.Config.Image}}' "$PG_CONTAINER")" = postgres:18
+test "$(docker port "$PG_CONTAINER" 5432/tcp | head -n 1 | awk -F: '{print $NF}')" = 5432
 root="$RUNNER_TEMP/perf-static-ab"
 mkdir -p "$root/report"
 cd "$GITHUB_WORKSPACE/baseline"
@@ -77,7 +86,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
   GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
 CREATE EXTENSION pg_stat_statements;
 SQL
-DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
+DATABASE_URL="$MIGRATOR_URL" cargo run --release --locked -p tor-migrations --bin tor-migrate
 psql -X -v ON_ERROR_STOP=1 -c "ALTER DATABASE tor_ci RENAME TO tor_ci_seed"
 
 sample_pg() {
@@ -95,9 +104,12 @@ trial_run() {
   psql -X -v ON_ERROR_STOP=1 -d tor_ci -c 'SELECT pg_stat_statements_reset()' >/dev/null
   mapfile -t before < <(sample_pg)
   test "${#before[@]}" -eq 2
+  local rc=0
   PERF_AB_CHAPTERS="$n" /usr/bin/time -f 'user_s=%U\nsystem_s=%S\nrss_kib=%M' \
     -o "$folder/process.txt" "$root/$variant" --ignored --exact import_ab \
-    --test-threads=1 --nocapture > "$folder/test.log" 2>&1
+    --test-threads=1 --nocapture > "$folder/test.log" 2>&1 || rc=$?
+  cat "$folder/test.log"
+  test "$rc" -eq 0
   mapfile -t after < <(sample_pg)
   test "${#after[@]}" -eq 2
   printf '%s %s %s\n' "$((after[0]-before[0]))" "${before[1]}" "${after[1]}" > "$folder/pg-resource.txt"
@@ -110,7 +122,6 @@ WHERE userid=(SELECT oid FROM pg_roles WHERE rolname='tor_app')
   AND dbid=(SELECT oid FROM pg_database WHERE datname=current_database())
   AND toplevel;
 SQL
-  cat "$folder/test.log"
 }
 
 # Four paired trials per size, alternating order AB/BA/AB/BA.

@@ -50,14 +50,14 @@ def parse_run(root, variant, n, trial):
             counts["proof"] += calls
         else:
             for name, prefix in (
-                ("chapter", "insert into chapters "),
+                ("chapter", "insert into chapters"),
                 ("version", "insert into chapter_versions"),
                 ("shape", "insert into chapter_version_content_shapes"),
                 ("object", "insert into free_chapter_storage_objects"),
                 ("publication", "insert into chapter_publications"),
                 ("visibility", "update chapters"),
             ):
-                if q.startswith(prefix):
+                if re.match(re.escape(prefix) + r"(?:\s|\()", q):
                     counts[name] += calls
                     break
     expected = {name: n for name in counts}
