@@ -115,17 +115,17 @@ async fn s349_perf_static_pack_admission_preserves_exact_membership() {
         .fetch_one(&pool)
         .await
         .unwrap();
-    assert_eq!(jobs, 0, "invalid last member must leave no job or membership");
+    assert_eq!(
+        jobs, 0,
+        "invalid last member must leave no job or membership"
+    );
 
     sqlx::query("UPDATE chapters SET admin_hold=false WHERE id=$1")
         .bind(receipt.frames[last].chapter_id)
         .execute(&pool)
         .await
         .unwrap();
-    let job = repo
-        .schedule_pack_job(actor, book, &receipt)
-        .await
-        .unwrap();
+    let job = repo.schedule_pack_job(actor, book, &receipt).await.unwrap();
     assert_eq!(
         repo.schedule_pack_job(actor, book, &receipt).await,
         Ok(job),
@@ -146,11 +146,12 @@ async fn s349_perf_static_pack_admission_preserves_exact_membership() {
         .collect();
     expected.sort_unstable();
     assert_eq!(members, expected);
-    let spec: String = sqlx::query_scalar("SELECT spec_text FROM free_pack_job_specs WHERE job_id=$1")
-        .bind(job)
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let spec: String =
+        sqlx::query_scalar("SELECT spec_text FROM free_pack_job_specs WHERE job_id=$1")
+            .bind(job)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(
         serde_json::from_str::<PackPlacementReceipt>(&spec).unwrap(),
         receipt
