@@ -3,8 +3,7 @@
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use tor_reading::{
-    domain::protected_text::PROFILE_COUNT,
-    repositories::protected_fonts::FontCatalog,
+    domain::protected_text::PROFILE_COUNT, repositories::protected_fonts::FontCatalog,
 };
 
 fn main() {

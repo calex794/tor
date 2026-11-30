@@ -31,7 +31,8 @@ impl FontCatalog {
     /// Keep it outside static roots, readable by the service and not writable
     /// by request handlers. Validate all 30 assets before publishing any handle.
     pub fn load(root: &Path) -> Result<Self, FontCatalogError> {
-        if !root.is_absolute() || !fs::symlink_metadata(root).is_ok_and(|metadata| metadata.is_dir())
+        if !root.is_absolute()
+            || !fs::symlink_metadata(root).is_ok_and(|metadata| metadata.is_dir())
         {
             return Err(FontCatalogError::RootNotDirectory);
         }
