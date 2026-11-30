@@ -189,6 +189,22 @@ async function createMultiBatchBook(owner, reviewer, reader) {
   }
   console.log('ENOT-01 multi-batch PASS chapters=84 batches=3 bytes=' +
     expectedRows.reduce((sum, row) => sum + row[2], 0) + ' elapsed_ms=' + (Date.now() - started));
+  await owner.goto(base + '/me/books/' + book);
+  for (let number = 85; number <= 90; number++) {
+    await owner.getByRole('link', { name: 'Добавить главу', exact: true }).click();
+    const title = 'Продолжение ' + number;
+    const body = 'Текст новой главы ' + number + ' после одобрения книги.';
+    await owner.getByLabel('Название главы').fill(title);
+    await owner.getByLabel('Текст главы').fill(body);
+    await owner.getByRole('button', { name: 'Сохранить главу' }).click();
+    await owner.waitForURL(base + '/me/books/' + book);
+    const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
+      ' AND chapter_no=' + number + " AND visibility='public'"));
+    assert.equal((await reader.goto(base + '/reader/' + chapter)).status(), 200);
+    assert((await reader.locator('#chapter-text').innerText()).includes(body));
+  }
+  assert.equal(pg('SELECT count(*) FROM chapters WHERE book_id=' + book), '90');
+
 }
 
 async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
