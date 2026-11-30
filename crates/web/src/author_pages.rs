@@ -3,6 +3,7 @@ use axum::response::Html;
 use std::fmt::Write;
 use tor_books::services::authoring::OwnedBook;
 use tor_commerce::domain::layers::OwnedLayerSummary;
+use tor_contracts::guest_reading::GuestReadingPolicy;
 
 use crate::pages::{escape_html, private_account_layout as layout};
 
@@ -189,8 +190,34 @@ pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<
         )
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
         .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
-        .replace("<!--TEAM_OPTIONS-->", &options);
+        .replace("<!--TEAM_OPTIONS-->", &options)
+        .replace(
+            "<!--GUEST_READING_FIELDS-->",
+            &guest_reading_fields(GuestReadingPolicy::default()),
+        );
     layout("Создать книгу", "Новая книга в вашем кабинете.", &content)
+}
+
+/// Shared open-only preparation fields for creation and the owner settings page.
+/// The caller must not pass a restricted book before the separate rollout.
+pub(crate) fn guest_reading_fields(policy: GuestReadingPolicy) -> String {
+    debug_assert_eq!(policy.mode(), "open");
+    let mut options = String::new();
+    for percent in [10, 20, 30, 50] {
+        let selected = if policy.preview_percent() == percent {
+            " selected"
+        } else {
+            ""
+        };
+        write!(
+            options,
+            "<option value=\"{percent}\"{selected}>{percent}%</option>"
+        )
+        .expect("String formatting");
+    }
+    include_str!("../templates/author_guest_reading_fields.html")
+        .replace("<!--GUEST_CUTOFF-->", &policy.open_through().to_string())
+        .replace("<!--GUEST_PERCENTS-->", &options)
 }
 
 /// Generic duplicate response. Do not reveal whether another user's draft exists.
