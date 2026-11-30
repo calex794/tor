@@ -196,8 +196,25 @@ async function createMultiBatchBook(owner, reviewer, reader) {
     const body = 'Текст новой главы ' + number + ' после одобрения книги.';
     await owner.getByLabel('Название главы').fill(title);
     await owner.getByLabel('Текст главы').fill(body);
-    await owner.getByRole('button', { name: 'Сохранить главу' }).click();
+    const saveUrl = base + '/me/books/' + book + '/chapters';
+    const [submission] = await Promise.all([
+      owner.waitForRequest(req => req.method() === 'POST' && req.url() === saveUrl),
+      owner.getByRole('button', { name: 'Сохранить главу' }).click(),
+    ]);
     await owner.waitForURL(base + '/me/books/' + book);
+    if (number === 85) {
+      // Resend the committed command as a client could after losing its response.
+      const payload = submission.postDataBuffer();
+      assert(payload && payload.length > 0);
+      const replay = await owner.request.post(saveUrl, {
+        data: payload,
+        headers: { origin: base, 'content-type': submission.headers()['content-type'] },
+        maxRedirects: 0,
+      });
+      assert.equal(replay.status(), 303, 'replaying the same save should succeed');
+      assert.equal(pg('SELECT count(*) FROM chapters WHERE book_id=' + book), '85');
+      await replay.dispose();
+    }
     const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
       ' AND chapter_no=' + number + " AND visibility='public'"));
     assert.equal((await reader.goto(base + '/reader/' + chapter)).status(), 200);
