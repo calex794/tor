@@ -459,7 +459,24 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
         .unwrap();
     assert!(!new_job, "replay must not be a newly linked root");
     assert_eq!(replayed_job, causal_job);
+    sqlx::query("UPDATE chapter_import_jobs SET created_at=now()-interval '1 hour' WHERE id=$1")
+        .bind(causal_job)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let wait = jobs
+        .diagnostic_oldest_queued_age_seconds()
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(wait >= 3600, "queued import age was {wait} s");
+
     let claimed = jobs.claim_next().await.unwrap().unwrap();
+    assert_eq!(
+        jobs.diagnostic_oldest_queued_age_seconds().await.unwrap(),
+        None,
+        "an executing import is outside the waiting queue",
+    );
     assert_eq!(claimed.job_id, causal_job);
     assert_eq!(claimed.parent_trace_id, Some(parent));
     assert_eq!(claimed.attempts, 1);
