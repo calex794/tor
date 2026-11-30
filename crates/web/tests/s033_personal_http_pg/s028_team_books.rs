@@ -124,6 +124,85 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
         .unwrap();
     invites.decide(member_id, &token, true).await.unwrap();
 
+    // The creation form must persist the team association and cadence together.
+    let draft_page = send(&app, "GET", "/me/books/new", &member, "").await;
+    assert_eq!(draft_page.status(), StatusCode::OK);
+    let draft_cookie = cookie(&draft_page, "tor-dev-csrf=");
+    let draft_html = body(draft_page).await;
+    assert!(draft_html.contains(&format!("value=\"{team_id}\"")));
+    assert!(draft_html.contains(&format!("TeamBooks{stamp}")));
+    let draft_command = generate_session_token();
+    let draft_csrf = csrf_from_page(&draft_html);
+    let draft_cookies = format!("{member}; {draft_cookie}");
+    let form = format!(
+        "title=TeamDraft{stamp}&target_language=ru&team_id={team_id}&schedule_enabled=on&schedule_count=5&schedule_days=1&schedule_time=06%3A00&command_key={draft_command}&csrf_token={draft_csrf}"
+    );
+    let created_draft = send(&app, "POST", "/me/books", &draft_cookies, &form).await;
+    assert_eq!(created_draft.status(), StatusCode::SEE_OTHER);
+    let draft_path = created_draft.headers()[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let replay = send(&app, "POST", "/me/books", &draft_cookies, &form).await;
+    assert_eq!(replay.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        replay.headers()[header::LOCATION].to_str().unwrap(),
+        draft_path
+    );
+    let changed = form.replace("schedule_count=5", "schedule_count=4");
+    assert_eq!(
+        send(&app, "POST", "/me/books", &draft_cookies, &changed)
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    let schedule_path = format!("{draft_path}/settings/delayed-publication");
+    let schedule = send(&app, "GET", &schedule_path, &member, "").await;
+    assert_eq!(schedule.status(), StatusCode::OK);
+    let schedule_cookie = cookie(&schedule, "tor-dev-csrf=");
+    let schedule_html = body(schedule).await;
+    assert!(schedule_html.contains("06:00, 06:00, 06:00, 06:00, 06:00"));
+    assert!(schedule_html.contains("name=\"enabled\" value=\"on\" checked"));
+    assert_eq!(
+        send(&app, "GET", &schedule_path, &owner, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let schedule_csrf = csrf_from_page(&schedule_html);
+    let schedule_cookies = format!("{member}; {schedule_cookie}");
+    let disable_form =
+        format!("interval_days=1&publication_times=06%3A00&csrf_token={schedule_csrf}");
+    assert_eq!(
+        send(
+            &app,
+            "POST",
+            &schedule_path,
+            &schedule_cookies,
+            &disable_form
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let outsider_page = send(&app, "GET", "/me/books/new", &outsider, "").await;
+    let outsider_cookie = cookie(&outsider_page, "tor-dev-csrf=");
+    let outsider_html = body(outsider_page).await;
+    assert!(!outsider_html.contains(&format!("TeamBooks{stamp}")));
+    let outsider_command = generate_session_token();
+    let outsider_csrf = csrf_from_page(&outsider_html);
+    let outsider_cookies = format!("{outsider}; {outsider_cookie}");
+    let forged = format!(
+        "title=ForgedTeamDraft{stamp}&target_language=ru&team_id={team_id}&command_key={outsider_command}&csrf_token={outsider_csrf}"
+    );
+    assert_eq!(
+        send(&app, "POST", "/me/books", &outsider_cookies, &forged)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert!(!body(send(&app, "GET", "/me/books", &outsider, "").await)
+        .await
+        .contains(&format!("ForgedTeamDraft{stamp}")));
+
     let book_path = format!("{team_path}/books");
     assert_eq!(
         send(&app, "GET", &book_path, &outsider, "").await.status(),
@@ -172,6 +251,7 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     let member_view = body(send(&app, "GET", &book_path, &member, "").await).await;
     assert!(member_view.contains(&format!("Owner Book {stamp}")));
     assert!(member_view.contains(&format!("Member Book {stamp}")));
+    assert!(member_view.contains(&format!("TeamDraft{stamp}")));
     let remove_book = format!("{book_path}/{member_book_id}/remove");
     assert_eq!(
         send(

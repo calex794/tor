@@ -1,5 +1,6 @@
 //! Validation and outputs for the first authenticated author journey.
 #![forbid(unsafe_code)]
+use super::book_registration::CreationSettings;
 use crate::domain::BookKey;
 use std::{error::Error, fmt};
 
@@ -44,6 +45,7 @@ pub struct NewBook {
     pub project_status: String,
     pub catalog_section: String,
     pub alt_titles: Vec<String>,
+    pub creation_settings: CreationSettings,
 }
 
 pub fn new_book(
@@ -81,6 +83,7 @@ pub fn new_book(
         project_status: String::new(),
         catalog_section: String::new(),
         alt_titles: Vec::new(),
+        creation_settings: CreationSettings::default(),
     })
 }
 
