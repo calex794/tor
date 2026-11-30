@@ -48,7 +48,7 @@ impl PgAuthoring {
     async fn create_owned_book_inner(
         &self,
         user_id: i64,
-        digest: Option<&[u8; 32]>,
+        session_digest: Option<&[u8; 32]>,
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
         if user_id <= 0 {
@@ -56,7 +56,7 @@ impl PgAuthoring {
         }
         book.creation_settings.validate()?;
         let guest = book.creation_settings.guest_reading;
-        if guest != GuestReadingPolicy::default() && digest.is_none() {
+        if guest != GuestReadingPolicy::default() && session_digest.is_none() {
             return Err(AuthorError::Forbidden);
         }
         let digest = owned_book_hash::payload_hash(book);
@@ -66,7 +66,7 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        if let Some(session) = digest {
+        if let Some(session) = session_digest {
             if book_guest_reading::lock_session(&mut tx, session).await? != user_id {
                 return Err(AuthorError::Forbidden);
             }
@@ -158,7 +158,7 @@ impl PgAuthoring {
             }
         }
         if guest != GuestReadingPolicy::default() {
-            let session = digest.ok_or(AuthorError::Forbidden)?;
+            let session = session_digest.ok_or(AuthorError::Forbidden)?;
             book_guest_reading::write_policy_change(
                 &mut tx,
                 session,
