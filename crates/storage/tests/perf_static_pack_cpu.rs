@@ -38,7 +38,10 @@ fn fixture() -> (Arc<PreparedFreePack>, ValidatedPackReference, u64) {
             (edition, body.into_bytes())
         })
         .collect();
-    let decoded = sources.iter().map(|(edition, _)| edition.size_bytes()).sum();
+    let decoded = sources
+        .iter()
+        .map(|(edition, _)| edition.size_bytes())
+        .sum();
     let pack = prepare_free_pack(
         "tor-private-perf-ci",
         "private/free-packs/ci/perf-static-13b.zst",
