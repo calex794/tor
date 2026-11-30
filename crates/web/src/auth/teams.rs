@@ -19,8 +19,7 @@ use tor_accounts::{
 };
 use tor_books::{
     repositories::{
-        translation_team_books::PgTeamBooks,
-        translation_team_invites::PgTeamInvites,
+        translation_team_books::PgTeamBooks, translation_team_invites::PgTeamInvites,
         translation_teams::PgTranslationTeams,
     },
     services::translation_teams::{TeamError, TeamService},
@@ -147,7 +146,11 @@ async fn index(State(s): State<TeamState>, headers: HeaderMap) -> Response {
         Ok(teams) => teams,
         Err(error) => return team_error(error),
     };
-    page("Мои команды", &views::index(&teams, &joined, &csrf), &cookies)
+    page(
+        "Мои команды",
+        &views::index(&teams, &joined, &csrf),
+        &cookies,
+    )
 }
 
 async fn create(

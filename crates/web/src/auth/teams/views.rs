@@ -119,7 +119,11 @@ fn team_links(team_id: i64) -> String {
     )
 }
 
-pub(super) fn owner_detail(team: &TranslationTeam, members: &[TeamMemberRow], csrf: &str) -> String {
+pub(super) fn owner_detail(
+    team: &TranslationTeam,
+    members: &[TeamMemberRow],
+    csrf: &str,
+) -> String {
     let team_id = team.id;
     let header = heading(
         &team.name,
