@@ -271,6 +271,37 @@ async fn drop_r4b1_real_readback_lease_and_atomic_candidate_attach() {
     let claim = catalog.claim_pack_job(120).await.unwrap().unwrap();
     assert_eq!(claim.job_id, job);
     assert_eq!(claim.epoch, 1);
+    let approved = catalog.approved_pack_sources(&claim).await.unwrap();
+    assert_eq!(approved.len(), sources.len());
+    for (row, (edition, _)) in approved.iter().zip(&sources) {
+        assert_eq!(row.chapter_id, edition.chapter_id());
+        assert_eq!(row.version_id, edition.version_id());
+        assert_eq!(&row.content_sha256, edition.sha256());
+        assert_eq!(row.size_bytes, edition.size_bytes());
+        assert_eq!(row.bucket, BUCKET);
+    }
+    pg(
+        &url,
+        &format!(
+            "UPDATE chapters SET admin_hold=true WHERE id={}",
+            editions[1].0
+        ),
+    );
+    assert!(matches!(
+        catalog.approved_pack_sources(&claim).await,
+        Err(AuthorError::Conflict)
+    ));
+    pg(
+        &url,
+        &format!(
+            "UPDATE chapters SET admin_hold=false WHERE id={}",
+            editions[1].0
+        ),
+    );
+    assert_eq!(
+        catalog.approved_pack_sources(&claim).await.unwrap(),
+        approved
+    );
     assert!(catalog.renew_pack_job(job, claim.epoch, 120).await.unwrap());
     let proof = S3PackProofStore::new(client.clone());
     let writer = S3FreePackWriter::new(client.clone());
