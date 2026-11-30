@@ -20,6 +20,11 @@
               <label for="book-language">Язык</label>
               <input class="ui-input" id="book-language" name="target_language" type="text" value="ru" required maxlength="32">
             </div>
+        </div></fieldset>
+        <section id="book-title-suggestions" role="status" aria-live="polite" aria-label="Похожие книги"></section>
+        <div id="book-optional-fields" class="author-editor__optional-fields">
+          <fieldset class="author-editor__panel"><legend>Автор и описание</legend>
+            <div class="author-editor__fields">
             <div class="author-editor__field">
               <label for="book-author">Автор произведения (необязательно)</label>
               <input class="ui-input" id="book-author" name="author_name" type="text" maxlength="160">
@@ -28,8 +33,8 @@
               <label for="book-description">Аннотация книги (до 4000 символов)</label>
               <textarea class="ui-textarea" id="book-description" name="description" rows="6" maxlength="4000" placeholder="О чём эта книга?"></textarea>
             </div>
-        </div></fieldset>
-        <section id="book-title-suggestions" role="status" aria-live="polite" aria-label="Похожие книги"></section>
+            </div>
+          </fieldset>
         <fieldset class="author-editor__panel"><legend>Оригинал и ссылки</legend>
           <div class="author-editor__fields">
             <div class="author-editor__field is-wide">
@@ -88,6 +93,7 @@
               <input class="ui-input" id="book-fandoms" name="fandoms" type="text" maxlength="400" placeholder="Наруто, Звёздные войны">
             </div>
         </div></fieldset>
+        </div>
         <div class="author-editor__actions">
           <button class="ui-button" type="submit">Создать книгу</button>
           <a class="ui-button ui-button--ghost" href="/me/books">Вернуться к моим книгам</a>

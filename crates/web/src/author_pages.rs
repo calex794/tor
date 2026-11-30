@@ -228,6 +228,41 @@ mod tests {
     }
 
     #[test]
+    fn new_book_optional_fields_remain_in_the_native_form_without_script() {
+        let html = new_book("csrf", "command").0;
+        let form = html.split("action=\"/me/books\"").nth(1).unwrap();
+        let form = form.split("</form>").next().unwrap();
+        let (required, optional) = form.split_once("id=\"book-optional-fields\"").unwrap();
+        assert!(required.contains("name=\"title\""));
+        assert!(required.contains("name=\"target_language\""));
+        assert!(!required.contains("name=\"author_name\""));
+        assert_eq!(required.matches(" required ").count(), 2);
+        assert!(!optional.contains(" required "));
+        for name in [
+            "author_name",
+            "description",
+            "original_title",
+            "source_url",
+            "extra_source_1",
+            "extra_source_2",
+            "original_language",
+            "release_year",
+            "project_status",
+            "catalog_section",
+            "alt_title_1",
+            "alt_title_2",
+            "alt_title_3",
+            "genres",
+            "tags",
+            "fandoms",
+        ] {
+            assert_eq!(optional.matches(&format!("name=\"{name}\"")).count(), 1);
+        }
+        assert!(!form.contains("<details"));
+        assert!(optional.contains("type=\"submit\">Создать книгу"));
+    }
+
+    #[test]
     fn author_index_preserves_hostile_titles_navigation_and_the_list_limit() {
         let empty = index(&[], "<csrf>").0;
         assert!(empty.contains("У вас пока нет книг"));

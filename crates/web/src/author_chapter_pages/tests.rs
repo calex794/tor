@@ -423,6 +423,9 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
     assert_eq!(html.matches(">Редактировать аннотацию</a>").count(), 1);
     assert!(html.contains(">Проверить описание</a>"));
     assert!(html.contains(">Создать главу</a>"));
+    let import = "href=\"/me/books/42/chapters/import\"";
+    assert_eq!(html.matches(import).count(), 1);
+    assert!(html.find(import).unwrap() < html.find("id=\"author-book-chapters\"").unwrap());
     assert!(!html.contains("action=\"/me/books/42/publish\""));
     assert!(!html.contains("src=\"/covers/42/main.webp\""));
     assert!(html.contains("author-book-workspace__cover-placeholder"));
@@ -522,6 +525,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
         "chapter-import-results",
         "chapter-import-confirm",
         "chapter-import-cancel",
+        "chapter-import-restart",
     ] {
         assert!(
             page.contains(&format!("id=\"{id}\"")),
@@ -537,6 +541,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     assert!(page.contains(
         "id=\"chapter-import-cancel\" class=\"ui-button ui-button--ghost\" type=\"button\" hidden"
     ));
+    assert!(page.contains("id=\"chapter-import-restart\" class=\"ui-button\" href=\"/me/books/42/chapters/import\" hidden"));
     assert!(page.contains("role=\"status\" aria-live=\"polite\""));
     assert!(page.contains("src=\"/assets/newboo-chapter-import.js\""));
     let file_step = page.find("id=\"author-import-file-heading\"").unwrap();
