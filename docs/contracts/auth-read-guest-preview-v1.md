@@ -717,3 +717,16 @@ A reviewed active renderer/runtime generation, bounded staged worker and
 cleanup/invalidation, publication barrier and load/egress acceptance
 remain required. Real PG and MinIO fixtures exercise stored evidence,
 revision/ownership withdrawal and exact source delivery with the fence closed.
+
+04c2b1 adds one internal SEO evidence refresh step. F captures a primary-key
+high-water mark and materializes at most 32 existing chapter IDs before
+applying live anonymous eligibility and current evidence facts. A matching
+receipt younger than three days requires no source delivery; a missing,
+stale or changed receipt selects at most one candidate. H reuses the
+verified anonymous FULL preparation and canonical renderer, then persists
+only through the existing guarded bridge. A failed candidate advances to
+the next ID and retries on a later sweep; a failed discovery returns an
+error without a new checkpoint. Non-public modes cannot start a step.
+No runtime or route is mounted, no new queue or dependency, and no content
+is persisted. Durable sweep ownership/checkpoint, bounded cleanup, actual
+scheduling and load/egress acceptance remain required.

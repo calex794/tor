@@ -51,6 +51,22 @@ pub struct SeoDeliveryEvidence {
     pub body_bytes: i32,
 }
 
+/// A bounded sweep uses a fixed high-water mark until it wraps.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SeoEvidenceWindow {
+    pub render_generation: i64,
+    pub after: u64,
+    pub through: u64,
+}
+
+/// A step advances only through the first due candidate, or through the
+/// scanned page if none is due. No source body or location is returned.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SeoEvidenceScan {
+    pub next_after: u64,
+    pub chapter_id: Option<u64>,
+}
+
 type IdentityRow = (i64, i64, i64, i64, Vec<u8>);
 
 fn decode(row: IdentityRow) -> Result<SeoDeliveryIdentity, SearchError> {
@@ -70,6 +86,69 @@ fn decode(row: IdentityRow) -> Result<SeoDeliveryIdentity, SearchError> {
 }
 
 impl PgSearch {
+    /// Capture an indexed primary-key high-water mark for one sweep.
+    pub async fn seo_evidence_high_water(&self) -> Result<u64, SearchError> {
+        if self.viewer_digest.is_some() {
+            return Err(SearchError::Invalid);
+        }
+        let max: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(id),0) FROM chapters")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        u64::try_from(max).map_err(|_| SearchError::Unavailable)
+    }
+
+    /// Examine at most 32 existing chapter IDs before applying live gates.
+    /// Fresh matching receipts need no full-text or provider work. A due
+    /// receipt is advisory; H must prove the current delivery again.
+    pub async fn seo_evidence_refresh_scan(
+        &self,
+        window: SeoEvidenceWindow,
+    ) -> Result<SeoEvidenceScan, SearchError> {
+        let after = i64::try_from(window.after).map_err(|_| SearchError::Invalid)?;
+        let through = i64::try_from(window.through).map_err(|_| SearchError::Invalid)?;
+        if self.viewer_digest.is_some() || window.render_generation <= 0 || after > through {
+            return Err(SearchError::Invalid);
+        }
+        let joins = format!(
+            "JOIN scanned ON scanned.id=c.id
+             {SOURCE_JOINS}
+             LEFT JOIN seo_chapter_delivery_evidence evidence
+               ON evidence.render_generation=$1 AND evidence.chapter_id=c.id"
+        );
+        let sql = format!(
+            "WITH scanned AS MATERIALIZED (
+                 SELECT id FROM chapters WHERE id>$2 AND id<=$3 ORDER BY id LIMIT 32
+             ), due AS MATERIALIZED (
+                 SELECT c.id {}
+                   AND (evidence.chapter_id IS NULL
+                     OR evidence.book_id<>b.id OR evidence.version_id<>v.id
+                     OR evidence.policy_revision<>b.guest_policy_revision
+                     OR evidence.fact_sha256 IS DISTINCT FROM {FACT_HASH}
+                     OR evidence.verified_at<now()-interval '3 days'
+                     OR evidence.verified_at>now())
+                 ORDER BY c.id LIMIT 1
+             )
+             SELECT (SELECT id FROM due),
+                    COALESCE((SELECT id FROM due),(SELECT MAX(id) FROM scanned),$3)",
+            live_guest_chapter_from(&joins)
+        );
+        let (due, next): (Option<i64>, i64) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(window.render_generation)
+            .bind(after)
+            .bind(through)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        Ok(SeoEvidenceScan {
+            next_after: u64::try_from(next).map_err(|_| SearchError::Unavailable)?,
+            chapter_id: due
+                .map(u64::try_from)
+                .transpose()
+                .map_err(|_| SearchError::Unavailable)?,
+        })
+    }
+
     /// Capture before actual source retrieval and compare after verification.
     pub async fn seo_delivery_identity(
         &self,

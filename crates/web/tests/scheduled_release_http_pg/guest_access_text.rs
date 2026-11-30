@@ -13,9 +13,14 @@ use tor_discussions::repositories::public_chapter_comments::{
 use tor_reading::repositories::PgReader;
 use tor_search::{
     domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
+    repositories::seo_chapter_evidence::SeoEvidenceWindow,
     PgSearch,
 };
-use tor_web::seo_http::{chapter_delivery::prepare_pg, chapter_page::prepare_page};
+use tor_web::seo_http::{
+    chapter_delivery::prepare_pg,
+    chapter_page::prepare_page,
+    chapter_refresh::{refresh_pg, RefreshOutcome},
+};
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
@@ -78,6 +83,29 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
         .await
         .unwrap()
         .is_empty());
+    let window = SeoEvidenceWindow {
+        render_generation: generation,
+        after: id - 1,
+        through: id,
+    };
+    assert!(search.seo_evidence_high_water().await.unwrap() >= id);
+    assert_eq!(
+        search.seo_evidence_refresh_scan(window).await.unwrap().chapter_id,
+        Some(id)
+    );
+    assert!(refresh_pg(&search, &reader, SeoMode::Disabled, &origin, window)
+        .await
+        .is_err());
+    let step = refresh_pg(&search, &reader, SeoMode::Public, &origin, window)
+        .await
+        .unwrap();
+    assert_eq!(step.scan.next_after, id);
+    assert_eq!(step.outcome, RefreshOutcome::Stored);
+    let step = refresh_pg(&search, &reader, SeoMode::Public, &origin, window)
+        .await
+        .unwrap();
+    assert_eq!(step.scan.next_after, id);
+    assert_eq!(step.outcome, RefreshOutcome::NoCandidate);
     assert!(page.persist_evidence(&search, generation).await.unwrap());
     assert_eq!(
         search
@@ -103,6 +131,10 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
         .await
         .unwrap()
         .is_empty());
+    assert_eq!(
+        search.seo_evidence_refresh_scan(window).await.unwrap().chapter_id,
+        Some(id)
+    );
     let canonical = format!("https://pandaolate.ru{path}");
     assert_eq!(page.canonical_url(), canonical.as_str());
     // Change the revision without changing the exact edition bytes.
@@ -117,6 +149,13 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
         .await
         .unwrap()
         .is_empty());
+    assert_eq!(
+        refresh_pg(&search, &reader, SeoMode::Public, &origin, window)
+            .await
+            .unwrap()
+            .outcome,
+        RefreshOutcome::Stored
+    );
     let fresh = prepare_pg(&search, &reader, id).await.unwrap().unwrap();
     let page = prepare_page(&fresh, SeoMode::Public, &origin, &path).unwrap();
     assert!(page.persist_evidence(&search, generation).await.unwrap());
@@ -156,6 +195,13 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
         .unwrap();
     assert_eq!(unlisted.body_markdown, source);
     assert!(prepare_pg(&search, &reader, id).await.unwrap().is_none());
+    assert_eq!(
+        refresh_pg(&search, &reader, SeoMode::Public, &origin, window)
+            .await
+            .unwrap()
+            .outcome,
+        RefreshOutcome::NoCandidate
+    );
     assert!(search
         .seo_verified_chapters_in_bucket(generation, bucket)
         .await
