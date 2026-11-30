@@ -1,0 +1,172 @@
+name: PERF-STATIC cargo-perf pilot (advisory)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/perf-static-pilot.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-static-pilot-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      SCAN_SHA: ${{ github.sha }}
+      TOOL_VERSION: '0.6.0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare immutable crate source snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/perf-static"
+          mkdir -p "$root/src" "$root/bin" "$root/report" "$root/canary"
+          test "$(git rev-parse HEAD)" = "$SCAN_SHA"
+          git archive "$SCAN_SHA" crates | tar -x -C "$root/src"
+          find "$root/src" -type l -delete
+          find "$root/src" -type f ! -path '*/src/*.rs' -delete
+          # Exclude non-Rust and non-crate-source paths, even when the
+          # temporary parent directory itself is named src.
+          python3 - "$root/src" <<'PY'
+          import sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          for path in root.rglob("*"):
+              if not path.is_file():
+                  continue
+              parts = path.relative_to(root).parts
+              if len(parts) < 4 or parts[0] != "crates" or parts[2] != "src" or path.suffix != ".rs":
+                  path.unlink()
+              elif path.stat().st_size > 10 * 1024 * 1024:
+                  raise SystemExit(f"Input exceeds analyzer file limit: {path}")
+          PY
+          (cd "$root/src"; find crates -type f -name '*.rs' -print0 | sort -z | xargs -0 -r sha256sum) > "$root/report/input.sha256"
+          test -s "$root/report/input.sha256"
+          printf 'commit=%s\nfiles=%s\nversion=%s\n' "$SCAN_SHA" "$(wc -l < "$root/report/input.sha256")" "$TOOL_VERSION" | tee "$root/report/input.txt"
+          # Synthetic positive controls are analyzed separately from TOR.
+          cat > "$root/canary/positive.rs" <<'RS'
+          async fn blocking() {
+              std::thread::sleep(std::time::Duration::from_secs(1));
+          }
+          async fn n_plus_one(pool: &PgPool, ids: Vec<i32>) {
+              for id in ids {
+                  let _ = sqlx::query("SELECT id FROM books WHERE id = $1")
+                      .bind(id).fetch_one(pool).await;
+              }
+          }
+          RS
+      - name: Verify and install pinned analyzer
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/perf-static"
+          url="https://github.com/cschuman/cargo-perf/releases/download/v0.6.0/cargo-perf-x86_64-unknown-linux-gnu.tar.gz"
+          sha=e3f28110990c60fa538c781e148852da073d1542908eb321c43ebf42ba1f1d0f
+          curl --fail --silent --show-error --location --retry 3 "$url" -o "$root/tool.tar.gz"
+          printf '%s  %s\n' "$sha" "$root/tool.tar.gz" | sha256sum -c -
+          printf 'archive_sha256=%s\n' "$sha" >> "$root/report/input.txt"
+          tar -xzf "$root/tool.tar.gz" -C "$root/bin" cargo-perf
+          chmod 0755 "$root/bin/cargo-perf"
+          docker pull ubuntu:24.04
+      - name: Run offline read-only scans
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/perf-static"
+          run_scan() {
+            local label="$1" source="$2"
+            shift 2
+            local name="tor-perf-static-$label"
+            local start=$SECONDS rc=0
+            timeout --kill-after=10s 180s docker run --name "$name" \
+              --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+              --pids-limit 128 --cpus 2 --memory 2g \
+              --user "$(id -u):$(id -g)" --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+              -e HOME=/tmp -e CARGO_PERF_VERBOSE=1 -e RAYON_NUM_THREADS=2 \
+              -v "$source:/src:ro" -v "$root/bin:/tools:ro" -w /src \
+              --entrypoint /tools/cargo-perf ubuntu:24.04 "$@" \
+              > "$root/report/$label.stdout" 2> "$root/report/$label.stderr" || rc=$?
+            docker inspect -f '{{.State.OOMKilled}}' "$name" > "$root/report/$label.oom" 2>/dev/null || true
+            docker rm -f "$name" >/dev/null 2>&1 || true
+            printf '%s exit=%s wall_seconds=%s\n' "$label" "$rc" "$((SECONDS-start))" | tee -a "$root/report/status.txt"
+            test "$rc" = 0
+          }
+          run_scan version "$root/src" --version
+          test "$(cat "$root/report/version.stdout")" = "cargo-perf $TOOL_VERSION"
+          run_scan rules "$root/src" rules
+          # Direct binary, not cargo subcommand; no strict filter, baseline or fixes.
+          run_scan canary "$root/canary" --path /src --format json
+          run_scan tor "$root/src" --path /src --format json
+          (cd "$root/src"; sha256sum -c "$root/report/input.sha256" >/dev/null)
+      - name: Validate report and publish counts
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import collections
+          import json
+          import os
+          from pathlib import Path
+          root = Path(os.environ["RUNNER_TEMP"]) / "perf-static" / "report"
+          def load(label):
+              stderr = (root / f"{label}.stderr").read_text()
+              if stderr.strip():
+                  print(stderr[:2000])
+                  raise SystemExit(f"{label}: analyzer emitted diagnostics on stderr; coverage unverified")
+              rows = json.loads((root / f"{label}.stdout").read_text())
+              if not isinstance(rows, list):
+                  raise SystemExit("Unexpected analyzer report")
+              for row in rows:
+                  if not isinstance(row, dict) or not isinstance(row.get("rule_id"), str):
+                      raise SystemExit("Malformed diagnostic")
+                  if row.get("severity") not in {"error", "warning", "info"}:
+                      raise SystemExit("Unknown severity")
+                  if not isinstance(row.get("line"), int) or row["line"] < 1:
+                      raise SystemExit("Invalid diagnostic line")
+              return rows
+          canary = load("canary")
+          required = {"async-block-in-async", "n-plus-one-query"}
+          if not required <= {row["rule_id"] for row in canary}:
+              raise SystemExit("Positive controls were not detected")
+          rows = load("tor")
+          inputs = {line.split("  ", 1)[1] for line in (root / "input.sha256").read_text().splitlines()}
+          for row in rows:
+              path = row.get("file_path")
+              if not isinstance(path, str) or path.removeprefix("/src/").removeprefix("./") not in inputs:
+                  raise SystemExit("Diagnostic outside snapshot")
+          summary = {
+              "commit": os.environ["SCAN_SHA"],
+              "version": os.environ["TOOL_VERSION"],
+              "input_files": len(inputs),
+              "diagnostics": len(rows),
+              "by_rule": dict(sorted(collections.Counter(row["rule_id"] for row in rows).items())),
+              "by_severity": dict(sorted(collections.Counter(row["severity"] for row in rows).items())),
+              "positive_controls": sorted(required),
+              "status": "ADVISORY_FINDINGS" if rows else "NO_FINDINGS",
+          }
+          result = json.dumps(summary, indent=2)
+          (root / "summary.json").write_text(result + "\n")
+          print(result)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+              out.write("### PERF-STATIC-01 — advisory, not a performance benchmark\n\n")
+              out.write(f"Input files: {len(inputs)}; raw findings: {len(rows)}\n\n")
+              out.write("| Rule | Findings |\n|---|---:|\n")
+              for rule, count in summary["by_rule"].items():
+                  out.write(f"| {rule} | {count} |\n")
+          PY
+      - name: Retain audit evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-static-cargo-perf
+          path: ${{ runner.temp }}/perf-static/report/
+          if-no-files-found: error
+          retention-days: 14
