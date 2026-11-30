@@ -38,7 +38,9 @@ impl PgImportJobs {
     }
 
     /// Time since the oldest job still waiting in the import queue was submitted.
-    pub async fn diagnostic_oldest_queued_age_seconds(&self) -> Result<Option<i64>, ImportJobsError> {
+    pub async fn diagnostic_oldest_queued_age_seconds(
+        &self,
+    ) -> Result<Option<i64>, ImportJobsError> {
         sqlx::query_scalar(
             "SELECT floor(extract(epoch FROM statement_timestamp() - min(created_at)))::bigint
              FROM chapter_import_jobs WHERE status = 'queued'",
