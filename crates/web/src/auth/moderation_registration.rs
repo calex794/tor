@@ -123,8 +123,18 @@ fn render(
             r#"<article class="me-now-card">
             <h2>{title}</h2>
             <p>Книга #{book} · Владелец #{owner} · Ревизия {rev}</p>
-            <p><a href="/moderation/books/{book}/history">Все решения модерации</a></p>
-            <details class="moderation-review-confirm" open>
+            <p><a href="/moderation/books/{book}/history">Все решения модерации</a></p>"#,
+            book = item.book_id,
+            rev = item.revision,
+        ));
+        if !item.can_review {
+            cards.push_str(
+                "<p>Это ваша книга. Заявку должен рассмотреть другой модератор.</p></article>",
+            );
+            continue;
+        }
+        cards.push_str(&format!(
+            r#"<details class="moderation-review-confirm" open>
             <summary>Проверить заявку на регистрацию книги #{book}</summary>
             <p>Проверьте название и ревизию. Одобрение не публикует авторский черновик.</p>
             <form method="post" action="/moderation/books/{book}/registration">
@@ -406,6 +416,7 @@ mod tests {
             title: "<script>private</script>".into(),
             owner_user_id: Some(37),
             revision: 1,
+            can_review: true,
         }];
         let body = render(
             &rows,
