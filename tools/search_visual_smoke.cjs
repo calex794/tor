@@ -277,6 +277,7 @@ async function draftBook(page, viewport) {
 
   await page.goto(base + '/me/books/new');
   await page.getByLabel('Название книги').fill(title);
+  await page.getByText('Дополнительные сведения (необязательно)', { exact: true }).click();
   await page.getByLabel('Автор произведения (необязательно)').fill('АвторПоиска');
   await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
   await page.getByLabel('Теги через запятую (до 8)').fill('f02tag-' + viewport);
@@ -325,7 +326,9 @@ async function draftBook(page, viewport) {
           viewport + ': private tag leaked to public options');
 
         await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/books/' + id);
+        await page.waitForURL(base + '/me/books/' + id + '/registration-status');
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+          viewport + ': publication did not return review status');
         const beforeApproval = await page.goto(base + '/books/' + id);
         assert(beforeApproval && beforeApproval.status() === 404,
           viewport + ': author release bypassed mandatory site review');
