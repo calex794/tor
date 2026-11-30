@@ -12,6 +12,7 @@ use tor_imports::repositories::postgres::PgImportJobs;
 pub(super) struct Queues {
     moderation: Option<i64>,
     import: Option<i64>,
+    import_wait_seconds: Option<Option<i64>>,
     schedule: Option<(i64, i64)>,
     guest: Option<i64>,
 }
@@ -42,15 +43,17 @@ pub(super) async fn queues(catalog: &PgCatalog, timeout: Duration) -> Queues {
     let imports = PgImportJobs::new(pool.clone());
     let author = PgAuthoring::new(pool.clone());
     let prefixes = PgGuestPrefix::new(pool);
-    let (moderation, import, schedule, guest) = tokio::join!(
+    let (moderation, import, import_wait, schedule, guest) = tokio::join!(
         tokio::time::timeout(timeout, accounts.diagnostic_overdue_count()),
         tokio::time::timeout(timeout, imports.diagnostic_pending_count()),
+        tokio::time::timeout(timeout, imports.diagnostic_oldest_queued_age_seconds()),
         tokio::time::timeout(timeout, author.diagnostic_schedule_counts()),
         tokio::time::timeout(timeout, prefixes.diagnostic_pending_count()),
     );
     Queues {
         moderation: moderation.ok().and_then(Result::ok),
         import: import.ok().and_then(Result::ok),
+        import_wait_seconds: import_wait.ok().and_then(Result::ok),
         schedule: schedule.ok().and_then(Result::ok),
         guest: guest.ok().and_then(Result::ok),
     }
@@ -123,7 +126,15 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 "Импорт глав",
                 "Авторизация, PostgreSQL, S3 исходников и публикации",
                 150,
-                format!("Активные задания: {}", capped(snapshot.queues.import)),
+                format!(
+                    "Активные задания: {}. Самое старое ожидающее задание: {}",
+                    capped(snapshot.queues.import),
+                    match snapshot.queues.import_wait_seconds {
+                        Some(Some(seconds)) => format!("{} с в очереди", seconds.max(0)),
+                        Some(None) => "очередь пуста".to_owned(),
+                        None => "Нет измерения".to_owned(),
+                    },
+                ),
             ),
             Worker::Schedule => (
                 "schedule",
@@ -150,6 +161,16 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
             status_text(row.status),
         )
         .expect("write String");
+        if worker == Worker::Import
+            && matches!(
+                row.status,
+                Status::DependenciesMissing | Status::ReadinessUnavailable
+            )
+        {
+            html.push_str(
+                "<p>После устранения причины перезапустите TOR, чтобы обработчик начал работу.</p>",
+            );
+        }
         if row.status != Status::Started || worker == Worker::Covers {
             html.push_str("</div>");
             continue;
@@ -198,6 +219,28 @@ mod tests {
         assert!(text.contains("Готовность фоновых обработчиков"));
         assert!(!text.contains("user_id"));
         assert!(text.contains("Нет локального свидетельства запуска"));
+    }
+
+    #[test]
+    fn recent_import_cycle_does_not_hide_an_old_waiting_job() {
+        let mut runtime = [Observation::EMPTY; 5];
+        runtime[Worker::Import as usize] = Observation {
+            status: Status::Started,
+            last_cycle: Some(Instant::now()),
+            cycles: 1,
+            ..Observation::EMPTY
+        };
+        let html = render(&Snapshot {
+            runtime,
+            queues: Queues {
+                import: Some(1),
+                import_wait_seconds: Some(Some(3600)),
+                ..Queues::default()
+            },
+        });
+        assert!(html.contains("Самое старое ожидающее задание: 3600 с в очереди"));
+        assert!(html.contains("Последнее завершение</dt><dd>"));
+        assert!(!html.contains("перезапустите TOR"));
     }
 
     #[test]

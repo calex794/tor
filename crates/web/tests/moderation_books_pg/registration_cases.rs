@@ -498,6 +498,12 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(owner_reason.contains("Incorrect book"));
     assert!(owner_reason.contains("Регистрация отклонена"));
     assert!(owner_reason.contains("Текущая видимость книги: скрыта"));
+    assert!(owner_reason.contains("href=\"/support\">напишите в поддержку"));
+    assert!(owner_reason.contains(&format!("номер книги {refused}")));
+    let support = request(&app, "GET", "/support", &owner_cookie, ORIGIN, "").await;
+    assert_eq!(support.status(), StatusCode::OK);
+    assert_eq!(support.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(html(support).await.contains("<h1>Поддержка</h1>"));
     assert!(!owner_reason.contains("Site Moderator"));
     assert!(!owner_reason.contains(&format!("(#{admin})")));
     let accepted_status = html(
