@@ -12,6 +12,9 @@ use tor_books::{
     },
 };
 
+#[path = "free_s3_lifecycle_pg/perf_static_pack_admission.rs"]
+mod perf_static_pack_admission;
+
 async fn fixture(name: &str, visibility: &str) -> (PgPool, i64, i64, PgFreeS3Publication) {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:"));
