@@ -588,3 +588,9 @@
   .author-workspace .account-nav-groups { gap:6px; }
   .author-workspace .account-nav-group { margin-top:0; padding-top:0; }
 }
+
+/* Team names/descriptions are user content; preserve the account grid on narrow screens. */
+.team-workspace .ui-page-header__text, .team-workspace .author-editor__hint { overflow-wrap:anywhere; }
+.team-workspace .team-description { white-space:pre-wrap; }
+.team-workspace .team-create-panel { scroll-margin-top:16px; }
+.team-workspace .me-block-grid { grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); }
