@@ -1,0 +1,93 @@
+# PERF-STATIC-02: narrow Rust AST candidates, never automatic fixes.
+# Syntax-only: no compiler type, call graph, or runtime cost information.
+id: tor-sqlx-query-in-loop
+language: Rust
+severity: warning
+message: Explicit SQLx query construction in a loop; verify execution and batching.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(?s)^sqlx\s*::\s*(?:query|query_as|query_scalar)(?:\s*::\s*<.*>)?$'
+  inside:
+    any:
+      - kind: for_expression
+      - kind: while_expression
+      - kind: loop_expression
+    stopBy:
+      any:
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block
+---
+id: tor-s3-awaited-in-loop
+language: Rust
+severity: warning
+message: Awaited storage call in a loop; check bounded concurrency and ordering.
+rule:
+  kind: await_expression
+  has:
+    kind: call_expression
+    has:
+      field: function
+      regex: '(?s)(?:\.\s*(?:get_verified(?:_pack)?|head_verified|head_matches|put_immutable|fetch_frame|delete_claimed|presign_verified|list_private_page|probe_registered_body|head_registered)\s*$|\.\s*(?:get_object|put_object|head_object|delete_object|list_objects_v2)\s*\(\s*\).*?\.\s*send\s*$)'
+  inside:
+    any:
+      - kind: for_expression
+      - kind: while_expression
+      - kind: loop_expression
+    stopBy:
+      any:
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block
+---
+id: tor-tokio-spawn-in-loop
+language: Rust
+severity: warning
+message: Tokio spawn in a loop; check existing admission and concurrency limits.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '^(?:::)?tokio\s*::\s*(?:task\s*::\s*)?spawn$'
+  inside:
+    any:
+      - kind: for_expression
+      - kind: while_expression
+      - kind: loop_expression
+    stopBy:
+      any:
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block
+---
+id: tor-unbounded-mpsc
+language: Rust
+severity: warning
+message: Explicit unbounded channel; verify queue ownership and backpressure.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(?s)^(?:(?:::)?tokio\s*::\s*sync\s*::\s*)?mpsc\s*::\s*unbounded_channel(?:\s*::\s*<.*>)?$'
+---
+id: tor-blocking-std-in-async
+language: Rust
+severity: warning
+message: Explicit synchronous std call in an async body; verify offload.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '^(?:::)?std\s*::\s*(?:thread\s*::\s*sleep|fs\s*::\s*(?:read|read_to_string|read_dir|write|metadata|create_dir|create_dir_all|remove_file|remove_dir|remove_dir_all|rename|copy|File\s*::\s*(?:open|create))|net\s*::\s*(?:TcpStream\s*::\s*connect|TcpListener\s*::\s*bind))$'
+  inside:
+    any:
+      - kind: async_block
+      - kind: function_item
+        regex: '(?s)^(?:pub(?:\s*\([^)]*\))?\s+)?async\s+fn\b'
+    stopBy:
+      any:
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block
