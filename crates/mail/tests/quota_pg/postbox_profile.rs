@@ -234,7 +234,7 @@ async fn exercise_launch_fence(
     .await
     .unwrap();
     let revision = cost.admin_view(digest).await.unwrap().revision;
-    let reconciliation = MonthReconciliation {
+    let mut reconciliation = MonthReconciliation {
         usage: MonthUsage {
             month_start: month.clone(),
             free_allowance: 0,
@@ -417,8 +417,55 @@ async fn exercise_launch_fence(
         Err(LaunchError::Stopped)
     ));
     cost.admin_stop(digest).await.unwrap();
-    exercise_dispatch_grant(pool, digest, profile_digest, actor, reconciliation, &month).await;
+    exercise_dispatch_grant(
+        pool,
+        digest,
+        profile_digest,
+        actor,
+        &mut reconciliation,
+        &month,
+    )
+    .await;
     cost.admin_stop(digest).await.unwrap();
+    let support_fence = dispatch_activation::activate_support_dispatch(
+        pool,
+        digest,
+        profile_digest,
+        actor,
+        &mut reconciliation,
+        &month,
+        [[21; 32], [20; 32]],
+    )
+    .await;
+    super::support_dispatch::exercise_support_dispatch(pool, &support_fence, actor).await;
+    cost.admin_stop(digest).await.unwrap();
+    #[cfg(feature = "test-mail-loopback")]
+    {
+        let worker_fence = dispatch_activation::activate_support_dispatch(
+            pool,
+            digest,
+            profile_digest,
+            actor,
+            &mut reconciliation,
+            &month,
+            [[22; 32], [23; 32]],
+        )
+        .await;
+        super::support_dispatch::worker::exercise(pool, worker_fence, actor).await;
+        cost.admin_stop(digest).await.unwrap();
+        let crash_fence = dispatch_activation::activate_support_dispatch(
+            pool,
+            digest,
+            profile_digest,
+            actor,
+            &mut reconciliation,
+            &month,
+            [[24; 32], [25; 32]],
+        )
+        .await;
+        super::support_dispatch::worker::recovery::crash_after_data(pool, crash_fence, actor).await;
+        cost.admin_stop(digest).await.unwrap();
+    }
     sqlx::query("DELETE FROM mail_cost_months")
         .execute(pool)
         .await
@@ -433,7 +480,7 @@ async fn exercise_dispatch_grant(
     session: &[u8; 32],
     profile_digest: &[u8; 32],
     actor: i64,
-    mut reconciliation: tor_mail::repositories::cost::admin::MonthReconciliation,
+    reconciliation: &mut tor_mail::repositories::cost::admin::MonthReconciliation,
     month: &str,
 ) {
     use tor_mail::{
@@ -460,7 +507,7 @@ async fn exercise_dispatch_grant(
     .await
     .unwrap();
     reconciliation.evidence_sha256 = [19; 32];
-    cost.admin_reconcile_month(session, revision, &reconciliation)
+    cost.admin_reconcile_month(session, revision, reconciliation)
         .await
         .unwrap();
     let stopped = launch.snapshot().await.unwrap().unwrap();
@@ -717,6 +764,7 @@ async fn exercise_dispatch_grant(
         .await
         .unwrap());
     assert!(queue.finish(other, MailOutcome::Cancelled).await.unwrap());
+    super::registration_dispatch::exercise_registration_dispatch(pool, &fence).await;
     let current = launch.snapshot().await.unwrap().unwrap();
     assert_eq!(
         fence.consume_start(&current, LaunchScope::Dispatch),
@@ -725,4 +773,5 @@ async fn exercise_dispatch_grant(
     clear(pool).await;
 }
 
+mod dispatch_activation;
 mod operator_test;

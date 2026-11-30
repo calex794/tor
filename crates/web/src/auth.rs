@@ -73,6 +73,7 @@ mod continuation_stats;
 mod creator_finance;
 mod creator_follows;
 mod direct_swap_browser;
+mod email_confirmation;
 mod flow_reading;
 mod follow_read_state;
 mod followed_purchase_links;

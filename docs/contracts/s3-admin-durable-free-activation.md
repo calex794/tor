@@ -95,3 +95,64 @@ No runtime publication is authorized by this combined change; controller
 reconciliation and external evidence admission remain separate. Full
 exact-head integration and Repository rules are required on the current
 main base before any merge.
+
+## S3-ADMIN-03b4a — stopped durable-to-local reconciliation
+
+A private local slot and its full durable receipt are serialized by a
+process-local async refresh mutex. The caller supplies the complete latest
+receipt or explicitly expects an empty ledger. A duplicate successful
+refresh reuses the same Arc. Preparation occurs outside the database fence.
+Then a read-committed transaction takes a shared lock on the same singleton
+row as activation writers, checks the exact committed receipt including
+approval ID, and performs the short local CAS before releasing the fence.
+Wrong bucket, old/nonmonotonic receipts, wrong approval, and disappeared
+ledger are refused. No arbitrary reviewed snapshot enters this private slot.
+The returned Arc is prepared only and is not a request or worker lease.
+Errors return no snapshot. An interrupted read transaction after local CAS
+may leave a prepared pair in memory; the next refresh must recheck the
+receipt before returning it. No distributed atomicity or remote credential
+revocation is claimed. No provider I/O or client construction under the
+PG lock, no running route or worker wiring, and no new migration/dependency.
+The existing real PG fixture checks empty startup, duplicate refresh, new
+review independence, concurrent refreshes, old Arc retention, cold restart,
+stale receipt, wrong bucket/approval and rollback. Require the exact
+S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK marker in existing acceptance
+and an isolated shell mock negative control. A fresh provider/DR gate,
+process restart/failure fencing and bounded request/job lifetime remain
+required before any live publication.
+
+## S3-ADMIN-03b4b — bounded refresh and cancellation
+
+Limit the entire stopped refresh (including refresh mutex and pool acquisition)
+to eight seconds; independently set transaction-local PostgreSQL lock timeout
+3s and statement timeout 5s. Timeout returns Unavailable, never a stale
+prepared result. Server-side limits prevent an indefinitely blocked SQL
+statement even when the caller drops the future. No production timeout or
+pool defaults change. The disposable S349 fixture holds the singleton row
+in another real PG session, observes the refresh blocked in pg_stat_activity,
+drops that future, and verifies a subsequent attempt returns Unavailable
+while the gate is still held. After releasing it, the existing concurrent
+refresh test must succeed and retain one Arc; earlier retained snapshot
+identity stays unchanged. These controls precede the mandatory existing
+reconciliation PG marker. This tests cancellation before publication, not
+process kill after publication, distributed freshness or remote revocation.
+
+## S3-ADMIN-03b4c — stopped recovery in fresh OS processes
+
+The existing isolated S349 integration fixture starts the same test binary
+as a separate, explicitly selected test helper with fresh PG connections,
+no inherited local slot, and only the disposable loopback database. The
+child reads the latest durable receipt and reconciles an empty stopped slot,
+then reports its non-secret full identity (no SDK credentials). The parent
+requires the expected identity, observes that the child is alive, forcibly
+terminates and reaps it. Repeat after a newer stopped review but unchanged
+authorization, after a committed rotation, and after an authorized rollback.
+Each child has a bounded readiness wait and watchdog; RAII kills it on
+failure. The parent emits S3_ADMIN_STOPPED_FREE_PROCESS_RESTART_PG_OK only
+after all three real subprocess checks. Shared CI explicitly requires that
+marker and tests failure if missing. The helper is excluded from the normal
+ignored parent run; without explicit child mode it performs no I/O.
+This proves process-loss recovery of a previously committed authorization
+and prepared local client; it does not simulate loss of a PG commit ACK,
+kill mid-transaction, live traffic, credential revocation or external DR.
+No production binary, migration or dependency changed.

@@ -1,6 +1,7 @@
 //! Read-only launch observation and process-local activation intent.
 use super::{
     cost::{CostLimits, CostSnapshot, MonthUsage},
+    quota::SupportBinding,
     MailClaim,
 };
 use sha2::{Digest, Sha256};
@@ -140,7 +141,32 @@ pub struct PreparedDispatch {
     pub(crate) grant: DispatchGrant,
     pub(crate) marker: String,
     pub(crate) reset_hash: Option<[u8; 32]>,
+    pub(crate) registration: Option<RegistrationProof>,
+    pub(crate) support: Option<SupportBinding>,
     pub(crate) started: Instant,
+}
+
+pub(crate) struct RegistrationProof {
+    pub(crate) digest: [u8; 32],
+    pub(crate) mailbox_revision: i64,
+}
+
+/// Exact terminal accounting reference, obtainable only from a successfully
+/// prepared registration attempt. No raw proof, address or send authority.
+pub struct RegistrationCompletion {
+    pub(crate) correlation: CorrelatedCompletion,
+    pub(crate) proof: RegistrationProof,
+}
+
+/// Terminal accounting only. No raw address, token or send authority.
+pub struct SupportCompletion {
+    pub(crate) correlation: CorrelatedCompletion,
+}
+
+pub(crate) struct CorrelatedCompletion {
+    pub(crate) claim: MailClaim,
+    pub(crate) marker: String,
+    pub(crate) activation_digest: [u8; 32],
 }
 
 impl PreparedDispatch {
@@ -157,8 +183,36 @@ impl PreparedDispatch {
             },
             marker,
             reset_hash,
+            registration: None,
+            support: None,
             started,
         }
+    }
+
+    pub(crate) fn with_registration(
+        grant: &DispatchGrant,
+        marker: String,
+        digest: [u8; 32],
+        mailbox_revision: i64,
+        started: Instant,
+    ) -> Self {
+        let mut prepared = Self::new(grant, marker, None, started);
+        prepared.registration = Some(RegistrationProof {
+            digest,
+            mailbox_revision,
+        });
+        prepared
+    }
+
+    pub(crate) fn with_support(
+        grant: &DispatchGrant,
+        marker: String,
+        support: SupportBinding,
+        started: Instant,
+    ) -> Self {
+        let mut prepared = Self::new(grant, marker, None, started);
+        prepared.support = Some(support);
+        prepared
     }
 
     pub fn claim(&self) -> MailClaim {
@@ -167,6 +221,35 @@ impl PreparedDispatch {
 
     pub fn marker(&self) -> &str {
         &self.marker
+    }
+
+    /// Take an accounting reference before the send-start witness consumes
+    /// preparation. Repeated references cannot change a terminal outcome.
+    pub fn registration_completion(&self) -> Option<RegistrationCompletion> {
+        let proof = self.registration.as_ref()?;
+        Some(RegistrationCompletion {
+            correlation: self.correlation()?,
+            proof: RegistrationProof {
+                digest: proof.digest,
+                mailbox_revision: proof.mailbox_revision,
+            },
+        })
+    }
+
+    /// The support reference cannot be created by generic preparation.
+    pub fn support_completion(&self) -> Option<SupportCompletion> {
+        self.support.as_ref()?;
+        Some(SupportCompletion {
+            correlation: self.correlation()?,
+        })
+    }
+
+    fn correlation(&self) -> Option<CorrelatedCompletion> {
+        Some(CorrelatedCompletion {
+            claim: self.grant.claim,
+            marker: self.marker.clone(),
+            activation_digest: *self.grant.digest()?,
+        })
     }
 
     pub(crate) fn fresh(&self) -> bool {

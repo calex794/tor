@@ -9,6 +9,9 @@ use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use tor_contracts::auth::S3_FREE_ACTIVATION_STEP_UP_SCOPE;
 
+#[cfg(feature = "s3")]
+pub mod reconcile;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FreeActivationReceipt {
     pub activation_revision: i64,
