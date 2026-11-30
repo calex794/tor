@@ -38,7 +38,6 @@ jobs:
       PGPASSWORD: perf-ab-superuser
       TEST_DATABASE_URL: postgresql://tor_app:perf-ab-app@127.0.0.1:5432/tor_ci
       MIGRATOR_URL: postgresql://tor_migrator:perf-ab-migrator@127.0.0.1:5432/tor_ci
-      PG_CONTAINER: ${{ job.services.postgres.id }}
       BASE_SHA: c3749cf51022653ec678d583ef28a0a15a29545d
       FINAL_SHA: 67e54aecf9d45666d8c32080c47d5a0cf128a1ad
       RESERVE_SHA: 59964a8702a424bf15cd788a8d9adf1cd9bb7312
@@ -67,6 +66,8 @@ jobs:
       - name: PostgreSQL client
         run: bash tools/ci_prepare_pg_client.sh
       - name: Execute isolated release comparison
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
         run: bash tools/perf_static_bench/run_import_ab.sh
       - name: Retain evidence even on failure
         if: always() && !cancelled()
