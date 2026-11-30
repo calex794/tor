@@ -283,7 +283,7 @@ async fn perf_static_single_import_and_reader_routes_share_three_connections() {
         let book = new_book(
             &format!("ci:perf-static-mixed:{nonce}:{phase}"),
             "ru",
-            "Private benchmark import",
+            &format!("Private benchmark import {nonce} {phase}"),
             &key,
         )
         .unwrap();
