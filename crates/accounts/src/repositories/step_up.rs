@@ -6,7 +6,7 @@ use crate::services::security::{generate_session_token, session_token_digest, Ve
 use sqlx::Row;
 use tor_contracts::auth::{
     MAIL_ACTIVATION_STEP_UP_SCOPE, POSTBOX_PROFILE_STEP_UP_SCOPE, S3_CONNECTION_STEP_UP_SCOPE,
-    S3_GENERATION_SELECTION_STEP_UP_SCOPE,
+    S3_FREE_ACTIVATION_STEP_UP_SCOPE, S3_GENERATION_SELECTION_STEP_UP_SCOPE,
 };
 
 const REFUND_SCOPE: &str = "finance.refund.approve.v1";
@@ -157,6 +157,29 @@ impl PgAccounts {
     ) -> Result<String, StepUpIssueError> {
         self.issue_administrator_step_up(
             S3_GENERATION_SELECTION_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: expected_revision,
+                digest: intent_digest,
+            },
+        )
+        .await
+    }
+
+    /// Bind a fresh password to the exact approved FREE activation intent.
+    pub async fn issue_administrator_s3_free_activation_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        expected_revision: i64,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            S3_FREE_ACTIVATION_STEP_UP_SCOPE,
             actor,
             session_digest,
             verified_password,
