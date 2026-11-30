@@ -1,6 +1,6 @@
 //! AUTH-READ-01b: owner-scoped policy persistence, not reader authorization.
-//! No HTTP route or rollout switch. The SQL activation fence refuses
-//! login_preview until every serving path can enforce the restriction.
+//! The activation command stays unmounted; a separate open-only preparation
+//! command cannot switch the mode, even after the SQL rollout fence is lifted.
 use super::PgAuthoring;
 use crate::services::authoring::AuthorError;
 use sqlx::{Postgres, Transaction};
@@ -63,6 +63,27 @@ impl PgAuthoring {
         digest: &[u8; 32],
         book_id: i64,
     ) -> Result<Option<ManagedGuestReading>, AuthorError> {
+        self.guest_reading_view(digest, book_id, None).await
+    }
+
+    /// Safe before rollout: the owner can prepare settings for an open book,
+    /// including a new private draft waiting for registration review.
+    pub async fn preparable_guest_reading(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        book_id: i64,
+    ) -> Result<Option<ManagedGuestReading>, AuthorError> {
+        self.guest_reading_view(digest, book_id, Some(actor))
+            .await
+    }
+
+    async fn guest_reading_view(
+        &self,
+        digest: &[u8; 32],
+        book_id: i64,
+        preparing_actor: Option<i64>,
+    ) -> Result<Option<ManagedGuestReading>, AuthorError> {
         if book_id <= 0 {
             return Ok(None);
         }
@@ -74,13 +95,17 @@ impl PgAuthoring {
              JOIN users u ON u.id=m.user_id
              JOIN sessions s ON s.user_id=u.id AND s.token_hash=$2
              WHERE b.id=$1 AND NOT b.admin_hold AND NOT b.is_deleted
-               AND b.visibility_status='active'
+               AND (b.visibility_status='active' OR
+                    ($3::bigint IS NOT NULL AND b.visibility='draft'
+                     AND b.visibility_status='pending_moderation'))
+               AND ($3::bigint IS NULL OR (u.id=$3 AND b.guest_read_mode='open'))
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND m.role='owner' AND m.is_active AND u.account_state='active'
                AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp()",
         )
         .bind(book_id)
         .bind(digest.as_slice())
+        .bind(preparing_actor)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
@@ -97,6 +122,41 @@ impl PgAuthoring {
         expected_revision: i64,
         requested: GuestReadingPolicy,
     ) -> Result<ManagedGuestReading, AuthorError> {
+        self.replace_guest_reading_inner(digest, book_id, expected_revision, requested, None)
+            .await
+    }
+
+    /// This deliberately cannot activate login_preview, even after the SQL
+    /// fence is lifted. Both current and requested modes must remain open.
+    pub async fn prepare_guest_reading(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        book_id: i64,
+        expected_revision: i64,
+        requested: GuestReadingPolicy,
+    ) -> Result<ManagedGuestReading, AuthorError> {
+        if requested.mode() != "open" {
+            return Err(AuthorError::Forbidden);
+        }
+        self.replace_guest_reading_inner(
+            digest,
+            book_id,
+            expected_revision,
+            requested,
+            Some(actor),
+        )
+        .await
+    }
+
+    async fn replace_guest_reading_inner(
+        &self,
+        digest: &[u8; 32],
+        book_id: i64,
+        expected_revision: i64,
+        requested: GuestReadingPolicy,
+        preparing_actor: Option<i64>,
+    ) -> Result<ManagedGuestReading, AuthorError> {
         if book_id <= 0 || expected_revision < 0 {
             return Err(AuthorError::Invalid);
         }
@@ -106,17 +166,25 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         let actor = lock_session(&mut tx, digest).await?;
+        if preparing_actor.is_some_and(|expected| expected != actor) {
+            return Err(AuthorError::Forbidden);
+        }
         // B: Book before membership, matching owner transfer and revocation.
         let row: Stored = sqlx::query_as(
             "SELECT guest_read_mode,guest_open_through_chapter_no,
                     guest_preview_percent,guest_policy_revision
              FROM books WHERE id=$1 AND owner_user_id=$2
-               AND NOT admin_hold AND NOT is_deleted AND visibility_status='active'
+               AND NOT admin_hold AND NOT is_deleted
+               AND (visibility_status='active' OR
+                    ($3::bigint IS NOT NULL AND visibility='draft'
+                     AND visibility_status='pending_moderation'))
+               AND ($3::bigint IS NULL OR guest_read_mode='open')
                AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
              FOR UPDATE",
         )
         .bind(book_id)
         .bind(actor)
+        .bind(preparing_actor)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?
