@@ -32,6 +32,10 @@ const { chromium } = require('playwright');
       assert.equal(await workers.locator('[data-worker]').count(), 5);
       const covers = await workers.locator('[data-worker="covers"]').innerText();
       assert.ok(covers.includes('Отключён настройкой'));
+      const imports = await workers.locator('[data-worker="import"]').innerText();
+      assert.ok(imports.includes('Не выполнены условия запуска'));
+      assert.ok(imports.includes('После устранения причины перезапустите TOR'));
+      assert.ok(imports.includes('Самое старое ожидающее задание: очередь пуста'));
       const workerText = await workers.innerText();
       assert.ok(workerText.includes('не заменяются нулём'));
       for (const secret of [password, 'SELECT ', 'S059 dataset', 'PRIVATE-PAID-MARKER'])
