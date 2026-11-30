@@ -19,7 +19,10 @@ jobs:
     timeout-minutes: 12
     env:
       SCAN_SHA: ${{ github.sha }}
-      TOOL_VERSION: '0.6.0'
+      # Upstream v0.6.0 tag still declares crate/binary version 0.5.6.
+      # Both identities are checked; the archive digest is unchanged.
+      TOOL_RELEASE: 'v0.6.0'
+      TOOL_VERSION: '0.5.6'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,7 +54,7 @@ jobs:
           PY
           (cd "$root/src"; find crates -type f -name '*.rs' -print0 | sort -z | xargs -0 -r sha256sum) > "$root/report/input.sha256"
           test -s "$root/report/input.sha256"
-          printf 'commit=%s\nfiles=%s\nversion=%s\n' "$SCAN_SHA" "$(wc -l < "$root/report/input.sha256")" "$TOOL_VERSION" | tee "$root/report/input.txt"
+          printf 'commit=%s\nfiles=%s\nrelease=%s\nversion=%s\n' "$SCAN_SHA" "$(wc -l < "$root/report/input.sha256")" "$TOOL_RELEASE" "$TOOL_VERSION" | tee "$root/report/input.txt"
           # Synthetic positive controls are analyzed separately from TOR.
           cat > "$root/canary/positive.rs" <<'RS'
           async fn blocking() {
@@ -69,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/perf-static"
-          url="https://github.com/cschuman/cargo-perf/releases/download/v0.6.0/cargo-perf-x86_64-unknown-linux-gnu.tar.gz"
+          url="https://github.com/cschuman/cargo-perf/releases/download/$TOOL_RELEASE/cargo-perf-x86_64-unknown-linux-gnu.tar.gz"
           sha=e3f28110990c60fa538c781e148852da073d1542908eb321c43ebf42ba1f1d0f
           curl --fail --silent --show-error --location --retry 3 "$url" -o "$root/tool.tar.gz"
           printf '%s  %s\n' "$sha" "$root/tool.tar.gz" | sha256sum -c -
@@ -101,6 +104,7 @@ jobs:
             test "$rc" = 0
           }
           run_scan version "$root/src" --version
+          cat "$root/report/version.stdout"
           test "$(cat "$root/report/version.stdout")" = "cargo-perf $TOOL_VERSION"
           run_scan rules "$root/src" rules
           # Direct binary, not cargo subcommand; no strict filter, baseline or fixes.
@@ -144,6 +148,7 @@ jobs:
                   raise SystemExit("Diagnostic outside snapshot")
           summary = {
               "commit": os.environ["SCAN_SHA"],
+              "release": os.environ["TOOL_RELEASE"],
               "version": os.environ["TOOL_VERSION"],
               "input_files": len(inputs),
               "diagnostics": len(rows),
