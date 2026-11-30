@@ -19,14 +19,14 @@ use tor_accounts::{
 };
 use tor_books::{
     repositories::{
-        translation_team_books::{PgTeamBooks, TeamMemberRow},
-        translation_team_invites::PgTeamInvites,
+        translation_team_books::PgTeamBooks, translation_team_invites::PgTeamInvites,
         translation_teams::PgTranslationTeams,
     },
-    services::translation_teams::{TeamError, TeamService, TranslationTeam},
+    services::translation_teams::{TeamError, TeamService},
 };
 
 mod analytics;
+mod views;
 
 #[derive(Clone)]
 struct TeamState {
@@ -128,78 +128,6 @@ fn page(title: &str, inner: &str, cookies: &[String]) -> Response {
     );
     response
 }
-fn list_html(teams: &[TranslationTeam], csrf: &str) -> String {
-    let mut html = String::from(
-        "<section class=\"section\"><div class=\"container\"><h1>Мои команды</h1>\
-         <p>Членство в команде не открывает чужие книги автоматически.</p><ul>",
-    );
-    for team in teams {
-        write!(
-            html,
-            "<li><a href=\"/me/teams/{}\">{}</a></li>",
-            team.id,
-            escape_html(&team.name)
-        )
-        .expect("String formatting");
-    }
-    write!(
-        html,
-        "</ul><h2>Создать переводческую команду</h2>\
-         <form method=\"post\" action=\"/me/teams\">\
-         <label>Название<input name=\"name\" maxlength=\"100\" required></label>\
-         <label>Описание<textarea name=\"description\" maxlength=\"2000\"></textarea></label>\
-         <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-         <button class=\"button\" type=\"submit\">Создать команду</button></form>\
-         <p><a href=\"/me\">Личный кабинет</a></p></div></section>",
-        escape_html(csrf)
-    )
-    .expect("String formatting");
-    html
-}
-fn detail_html(team: &TranslationTeam, csrf: &str) -> String {
-    format!(
-        "<section class=\"section\"><div class=\"container\"><h1>{}</h1>\
-         <p>{}</p><p>Вы владелец команды. Членство не даёт прав на книги.</p>\
-         <h2>Пригласить участника</h2>\
-         <form method=\"post\" action=\"/me/teams/{}/invites\">\
-         <label>Электронная почта<input name=\"recipient_email\" type=\"email\" required maxlength=\"320\"></label>\
-         <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-         <button class=\"button\" type=\"submit\">Создать приглашение</button></form>\
-         <p>Ссылка появляется один раз. Передайте её приглашённому самостоятельно.</p>\
-         <p><a href=\"/me/teams/{}/books\">Книги команды</a></p>\
-         <p><a href=\"/me/teams/{}/analytics\">Аналитика команды</a></p>\
-         <p><a href=\"/me/teams\">Все команды</a></p></div></section>",
-        escape_html(&team.name),
-        escape_html(&team.description),
-        team.id,
-        escape_html(csrf),
-        team.id,
-        team.id
-    )
-}
-
-fn roster_html(team_id: i64, csrf: &str, members: &[TeamMemberRow]) -> String {
-    let mut html = String::from("<h2>Участники команды</h2><ul>");
-    for member in members {
-        write!(
-            html,
-            "<li>{} (#{}) <form method=\"post\" action=\"/me/teams/{}/members/{}/remove\">\
-             <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-             <button type=\"submit\">Удалить из команды</button></form></li>",
-            escape_html(&member.display_name),
-            member.user_id,
-            team_id,
-            member.user_id,
-            escape_html(csrf)
-        )
-        .expect("HTML");
-    }
-    html.push_str(
-        "</ul><p>Удаление участника из команды не изменяет книжные роли и покупки читателей.</p>",
-    );
-    html
-}
-
 async fn index(State(s): State<TeamState>, headers: HeaderMap) -> Response {
     let actor = match actor(&s, &headers).await {
         Ok(id) => id,
@@ -218,22 +146,11 @@ async fn index(State(s): State<TeamState>, headers: HeaderMap) -> Response {
         Ok(teams) => teams,
         Err(error) => return team_error(error),
     };
-    let mut html = list_html(&teams, &csrf);
-    let mut fragment = String::from("<h2>Команды, в которых я участвую</h2><ul>");
-    for (id, name) in joined {
-        write!(
-            fragment,
-            "<li><a href=\"/me/teams/{}\">{}</a></li>",
-            id,
-            escape_html(&name)
-        )
-        .expect("HTML");
-    }
-    fragment.push_str("</ul>");
-    if let Some(index) = html.rfind("</div></section>") {
-        html.insert_str(index, &fragment);
-    }
-    page("Мои команды", &html, &cookies)
+    page(
+        "Мои команды",
+        &views::index(&teams, &joined, &csrf),
+        &cookies,
+    )
 }
 
 async fn create(
@@ -285,28 +202,21 @@ async fn detail(
                 Err(error) => return team_error(error),
             };
             let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
-            let mut html = detail_html(&team, &csrf);
-            let roster = roster_html(team_id, &csrf, &members);
-            if let Some(index) = html.rfind("</div></section>") {
-                html.insert_str(index, &roster);
-            }
-            page("Команда", &html, &cookies)
+            page(
+                "Команда",
+                &views::owner_detail(&team, &members, &csrf),
+                &cookies,
+            )
         }
         Err(TeamError::Missing) => match s.invites.member_team(actor, team_id).await {
-            Ok(name) => page(
-                "Команда",
-                &format!(
-                    "<section class=\"section\"><div class=\"container\"><h1>{}</h1>\
-                 <p>Вы участник команды. Права на книги назначаются отдельно.</p>\
-                 <a href=\"/me/teams/{}/books\">Книги команды</a>\
-                 <a href=\"/me/teams/{}/analytics\">Аналитика команды</a>\
-                 <a href=\"/me/teams\">Все команды</a></div></section>",
-                    escape_html(&name),
-                    team_id,
-                    team_id
-                ),
-                &[],
-            ),
+            Ok(name) => {
+                let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
+                page(
+                    "Команда",
+                    &views::member_detail(&name, team_id, &csrf),
+                    &cookies,
+                )
+            }
             Err(error) => team_error(error),
         },
         Err(error) => team_error(error),
