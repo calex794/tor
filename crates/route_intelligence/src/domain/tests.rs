@@ -20,13 +20,9 @@ fn registry_is_finite_and_classifies_each_declared_method() {
             ROUTE_KNOWN_DEFINITION_VERSION
         );
     }
-    // C-08 adds reviewed session-bound FREE open acknowledgement.
-    // S3-ADMIN adds a reviewed GET/POST connection profile.
-    // AUTH-04b adds two reviewed administrator session routes.
-    // AUTH-UI-01 adds the integrity-pinned dialog asset; MAIL-01 adds four routes.
-    // AUTH-PROFILE-04a plus two reviewed mail activation routes.
-    // MAIL-05 adds email confirmation GET/POST and its static script.
-    // MAIL-AUTH-04 adds the owner-only confirmation resend command.
+    // Reviewed additions: C-08 FREE open, S3-ADMIN connection, AUTH-04b sessions,
+    // AUTH-UI-01 dialog asset, AUTH-PROFILE-04a, MAIL-01 and mail activation,
+    // MAIL-05 confirmation GET/POST and script, MAIL-AUTH-04 owner-only resend.
     assert_eq!(unique.len(), 467);
 }
 #[path = "tests/route_guardrails.rs"]
