@@ -934,3 +934,6 @@ async fn drop_05a_atomic_pack_cutover_adopts_implicit_single_and_fences_replay()
 
 #[path = "free_s3_lifecycle_pg/perf_static_import_batch.rs"]
 mod perf_static_import_batch;
+
+#[path = "free_s3_lifecycle_pg/perf_static_reservations.rs"]
+mod perf_static_reservations;
