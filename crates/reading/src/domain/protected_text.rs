@@ -39,7 +39,10 @@ impl FontProfile {
         let chars = repertoire();
         let mut offsets: Vec<usize> = (0..chars.len()).collect();
         offsets.sort_by_cached_key(|offset| -> [u8; 32] {
-            Sha256::digest(format!("reader-font-profile-v1:profile_{index:02}:{offset}")).into()
+            Sha256::digest(format!(
+                "reader-font-profile-v1:profile_{index:02}:{offset}"
+            ))
+            .into()
         });
         let mapping = chars
             .into_iter()
@@ -101,9 +104,18 @@ mod tests {
         }
         // Generated independently using the pinned Python donor algorithm.
         for (index, expected) in [
-            (0, "24094fbe306c441af96cf69c3749be052588b0af3b5a0cd5d7c528122b586641"),
-            (1, "5aa365d42264a39e49f78c6ff5d73188f281e6f289430952c2130b4ce9b2b6a6"),
-            (29, "a64dafbbf90858a549671ebad5743981473a0060ef352fa655575e3015a58111"),
+            (
+                0,
+                "24094fbe306c441af96cf69c3749be052588b0af3b5a0cd5d7c528122b586641",
+            ),
+            (
+                1,
+                "5aa365d42264a39e49f78c6ff5d73188f281e6f289430952c2130b4ce9b2b6a6",
+            ),
+            (
+                29,
+                "a64dafbbf90858a549671ebad5743981473a0060ef352fa655575e3015a58111",
+            ),
         ] {
             let encoded: String = profile(index)
                 .unwrap()
@@ -120,7 +132,8 @@ mod tests {
     #[test]
     fn protected_markup_offsets_and_no_plaintext_link_leak() {
         let profile = profile(0).unwrap();
-        let source = "# Глава\n\n**Привет** [ссылка](https://example.org/secret) <script>x</script>";
+        let source =
+            "# Глава\n\n**Привет** [ссылка](https://example.org/secret) <script>x</script>";
         let html = profile.render(source).unwrap();
         assert!(html.contains("<h1><span data-md-start=\"2\">"));
         assert!(html.contains("<strong><span data-md-start=\""));
