@@ -56,7 +56,12 @@ async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
         "one missing receipt prevents the entire batch"
     );
     assert_eq!(
-        count(&pool, "SELECT count(*) FROM chapters WHERE book_id=$1", book).await,
+        count(
+            &pool,
+            "SELECT count(*) FROM chapters WHERE book_id=$1",
+            book
+        )
+        .await,
         0
     );
     store
@@ -76,7 +81,14 @@ async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
     mismatched.swap(0, last);
     assert_eq!(
         store
-            .finish_import(actor, book, &key, &sources, "wrong-private-bucket", &mismatched)
+            .finish_import(
+                actor,
+                book,
+                &key,
+                &sources,
+                "wrong-private-bucket",
+                &mismatched
+            )
             .await,
         Err(AuthorError::Conflict)
     );
@@ -90,7 +102,12 @@ async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
     );
     mismatched[last].sha256 = correct;
     assert_eq!(
-        count(&pool, "SELECT count(*) FROM chapters WHERE book_id=$1", book).await,
+        count(
+            &pool,
+            "SELECT count(*) FROM chapters WHERE book_id=$1",
+            book
+        )
+        .await,
         0
     );
     assert_eq!(
@@ -130,16 +147,20 @@ async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
     .unwrap();
     assert_eq!(exact, MAX_IMPORT_CHAPTERS as i64);
     assert_eq!(
-        count(&pool, "SELECT count(*) FROM chapters WHERE book_id=$1", book).await,
+        count(
+            &pool,
+            "SELECT count(*) FROM chapters WHERE book_id=$1",
+            book
+        )
+        .await,
         MAX_IMPORT_CHAPTERS as i64
     );
-    let status: (String, i32) = sqlx::query_as(
-        "SELECT status,saved_count FROM chapter_import_jobs WHERE id=$1",
-    )
-    .bind(job_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let status: (String, i32) =
+        sqlx::query_as("SELECT status,saved_count FROM chapter_import_jobs WHERE id=$1")
+            .bind(job_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(status, ("succeeded".to_owned(), MAX_IMPORT_CHAPTERS as i32));
     let visibility: String = sqlx::query_scalar("SELECT visibility FROM books WHERE id=$1")
         .bind(book)
