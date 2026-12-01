@@ -8,20 +8,110 @@ pub(super) fn invalid_message(body: &str, csrf: &str, base: &str) -> Html<String
         "<section class=\"me-page\"><div class=\"container\"><h1>Не удалось отправить сообщение</h1><p role=\"alert\">Введите от 1 до 4000 символов. Текст не отправлен; его можно исправить ниже.</p><form class=\"auth-form\" method=\"post\" action=\"{base}/messages\"><label for=\"support-body\">Ваше сообщение</label><textarea class=\"ui-textarea\" id=\"support-body\" name=\"body\" rows=\"8\">{}</textarea><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><button class=\"ui-button ui-button--primary\">Отправить сообщение</button></form><p><a href=\"{base}\">Вернуться к переписке</a></p></div></section>",escape_html(body),escape_html(csrf)))
 }
 
-pub(super) fn chat(data: &MessagePage, csrf: &str, admin: bool) -> Html<String> {
+fn support_row(list: &mut String, chat: &Chat, name: &str, active: bool) {
+    let current = if active {
+        r#" aria-current="page""#
+    } else {
+        ""
+    };
+    let id = chat.id;
+    let unread = if chat.unread {
+        "Не прочитано"
+    } else {
+        "Прочитано"
+    };
+    let lifecycle = if chat.is_closed {
+        "Закрыто"
+    } else {
+        "Открыто"
+    };
+    write!(
+        list,
+        r#"<a class="mail-conversation-row" href="/odmen/support/{id}"{current} aria-labelledby="support-name-{id}" aria-describedby="support-state-{id} support-preview-{id}"><strong id="support-name-{id}">{}</strong><p id="support-preview-{id}" class="mail-conversation-preview">{}</p><span id="support-state-{id}" class="mail-conversation-state">{unread} · {lifecycle}</span></a>"#,
+        escape_html(name),
+        escape_html(&chat.last_message_preview)
+    )
+    .expect("support row");
+}
+
+fn selected_name(data: &Chat, rows: &[(Chat, String)]) -> String {
+    if let Some((_, name)) = rows.iter().find(|(row, _)| row.id == data.id) {
+        return name.clone();
+    }
+    if data.requester_id.is_none() {
+        data.guest_alias.clone()
+    } else {
+        format!("Обращение №{}", data.id)
+    }
+}
+
+fn support_list(rows: Option<&[(Chat, String)]>, selected: Option<&Chat>) -> String {
+    let mut list = String::from(
+        r#"<aside class="mail-conversation-list" aria-label="Обращения в поддержку"><h2>Обращения</h2>"#,
+    );
+    let visible = rows.unwrap_or_default();
+    if let Some(chat) = selected {
+        if !visible.iter().any(|(row, _)| row.id == chat.id) {
+            support_row(&mut list, chat, &selected_name(chat, visible), true);
+        }
+    }
+    if rows.is_none() {
+        list.push_str("<p role=\"status\">Не удалось загрузить список обращений.</p>");
+    } else if visible.is_empty() && selected.is_none() {
+        list.push_str("<p>Обращений пока нет.</p>");
+    }
+    for (chat, name) in visible {
+        let active = selected.is_some_and(|row| row.id == chat.id);
+        support_row(
+            &mut list,
+            selected.filter(|row| row.id == chat.id).unwrap_or(chat),
+            name,
+            active,
+        );
+    }
+    if selected.is_some() {
+        list.push_str(r#"<a class="mail-list-more" href="/odmen/support">Список обращений</a>"#);
+    } else if visible.len() == 100 {
+        if let Some((last, _)) = visible.last() {
+            write!(
+                list,
+                r#"<a class="mail-list-more" href="/odmen/support?before={}">Следующие обращения</a>"#,
+                last.id
+            )
+            .expect("support next");
+        }
+    }
+    list.push_str("</aside>");
+    list
+}
+
+pub(super) fn chat(
+    data: &MessagePage,
+    csrf: &str,
+    admin: bool,
+    sidebar: Option<&[(Chat, String)]>,
+) -> Html<String> {
     let base = if admin {
         format!("/odmen/support/{}", data.chat.id)
     } else {
         "/support".into()
     };
-    let mut body =
-        String::from("<section class=\"me-page\"><div class=\"container\"><h1>Поддержка</h1>");
+    let mut body = String::from(r#"<section class="me-page mail-page"><div class="container">"#);
     if admin {
-        body.push_str("<p><a href=\"/odmen/support\">Все обращения</a></p>");
-    } else if data.chat.requester_id.is_none() {
-        write!(body,"<p>{}. Если войдёте, переписка сохранится. Без входа она удалится через 30 дней.</p><p><a href=\"/login\">Войти в учётную запись</a></p>",escape_html(&data.chat.guest_alias)).expect("support alias");
+        write!(
+            body,
+            r#"<div class="mail-workspace mail-workspace--thread support-workspace">{}<section class="mail-thread"><header class="mail-thread-header"><a class="mail-thread-back" href="/odmen/support">Все обращения</a><h1 class="ui-page-header__title">{}</h1>"#,
+            support_list(sidebar, Some(&data.chat)),
+            escape_html(&selected_name(&data.chat, sidebar.unwrap_or_default()))
+        )
+        .expect("support workspace");
     } else {
-        body.push_str("<p>Вы пишете из своей учётной записи.</p>");
+        body.push_str(r#"<section class="mail-thread support-user-thread"><header class="mail-thread-header"><h1 class="ui-page-header__title">Поддержка</h1>"#);
+        if data.chat.requester_id.is_none() {
+            write!(body,"<p>{}. Если войдёте, переписка сохранится. Без входа она удалится через 30 дней.</p><p><a href=\"/login\">Войти в учётную запись</a></p>",escape_html(&data.chat.guest_alias)).expect("support alias");
+        } else {
+            body.push_str("<p>Вы пишете из своей учётной записи.</p>");
+        }
     }
     if data.chat.is_closed {
         body.push_str("<p data-support-status>Статус: закрыто.</p>");
@@ -36,7 +126,7 @@ pub(super) fn chat(data: &MessagePage, csrf: &str, admin: bool) -> Html<String> 
         };
         write!(
             body,
-            "<form method=\"post\" action=\"{base}/{action}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><input type=\"hidden\" name=\"expected_revision\" value=\"{}\"><button type=\"submit\" class=\"ui-button\">{title}</button></form>",
+            r#"<form method="post" action="{base}/{action}"><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="expected_revision" value="{}"><button type="submit" class="ui-button">{title}</button></form>"#,
             escape_html(csrf), data.chat.status_revision
         ).expect("support lifecycle");
         if data.chat.is_closed {
@@ -45,49 +135,52 @@ pub(super) fn chat(data: &MessagePage, csrf: &str, admin: bool) -> Html<String> 
     } else if data.chat.is_closed {
         body.push_str("<p>Обращение закрыто. Новое сообщение автоматически откроет его снова.</p>");
     }
-    if admin {
-        write!(body,"<div id=\"support-messages\" data-admin-support-thread data-poll-url=\"{base}/messages\" aria-live=\"polite\">").expect("support admin thread");
-    } else {
-        body.push_str("<div id=\"support-messages\" aria-live=\"polite\">");
-    }
-
-    for m in &data.messages {
-        let sender = if m.sender_kind == "admin" {
-            "Поддержка"
-        } else {
-            "Обращение"
-        };
-        write!(body,"<article class=\"me-now-card\" data-support-message=\"{}\" data-message-id=\"{}\"><strong>{sender}</strong><p class=\"support-message-body\">{}</p><time>{}</time></article>",m.id,m.id,escape_html(&m.body),escape_html(&m.created_at)).expect("support message");
-    }
-    body.push_str("</div>");
-    if admin {
-        if let Some(last) = data.messages.last() {
-            write!(body,"<form method=\"post\" action=\"{base}/read\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><input type=\"hidden\" name=\"message_id\" value=\"{}\"><button>Отметить обращение прочитанным</button></form>",escape_html(csrf),last.id).expect("support read form");
-        }
-    }
-
+    body.push_str("</header>");
     if data.has_more {
         if let Some(m) = data.messages.first() {
             write!(
                 body,
-                "<p><a href=\"{base}?before_id={}\">Предыдущие сообщения</a></p>",
+                r#"<a class="mail-list-more" href="{base}?before_id={}">Предыдущие сообщения</a>"#,
                 m.id
             )
             .expect("support cursor");
         }
     }
-    if !admin || !data.chat.is_closed {
-        write!(body,"<form method=\"post\" action=\"{base}/messages\" class=\"auth-form\" data-admin-support-form><label for=\"support-body\">Ваше сообщение</label><textarea class=\"ui-textarea\" id=\"support-body\" name=\"body\" data-admin-support-input rows=\"4\" required></textarea><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><input type=\"hidden\" name=\"client_message_id\" data-admin-support-client-id value=\"{}\"><input type=\"hidden\" name=\"website\" value=\"\"><button class=\"ui-button ui-button--primary\" data-admin-support-submit>Отправить сообщение</button></form><p><a href=\"{base}\">Обновить переписку</a></p></div></section>",escape_html(csrf),tor_accounts::services::security::generate_session_token()).expect("support form");
+    if admin {
+        write!(body,r#"<div class="mail-thread-messages" id="support-messages" data-admin-support-thread data-poll-url="{base}/messages" aria-live="polite">"#).expect("support admin thread");
     } else {
-        write!(
-            body,
-            "<p><a href=\"{base}\">Обновить переписку</a></p></div></section>"
-        )
-        .expect("closed support admin page");
+        body.push_str(r#"<div class="mail-thread-messages" id="support-messages" aria-live="polite">"#);
+    }
+    body.push_str(r#"<p class="mail-thread-empty">Сообщений пока нет.</p>"#);
+    for m in &data.messages {
+        let support = m.sender_kind == "admin";
+        let own = support == admin;
+        let direction = if own { "outgoing" } else { "incoming" };
+        let sender = if support { "Поддержка" } else { "Обращение" };
+        write!(body,r#"<article class="mail-message mail-message--{direction}" data-support-message="{}" data-message-id="{}"><strong>{sender}</strong><p class="support-message-body">{}</p><time>{}</time></article>"#,m.id,m.id,escape_html(&m.body),escape_html(&m.created_at)).expect("support message");
+    }
+    body.push_str("</div>");
+    if !admin || !data.chat.is_closed {
+        write!(body,r#"<form method="post" action="{base}/messages" class="comments-form mail-composer" data-admin-support-form><label for="support-body">Ваше сообщение</label><textarea class="ui-textarea" id="support-body" name="body" data-admin-support-input rows="4" required></textarea><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="client_message_id" data-admin-support-client-id value="{}"><input type="hidden" name="website" value=""><button class="ui-button ui-button--primary" data-admin-support-submit>Отправить сообщение</button></form>"#,escape_html(csrf),tor_accounts::services::security::generate_session_token()).expect("support form");
     }
     if admin {
-        body.push_str("<p data-admin-support-error role=\"alert\" hidden></p><script src=\"/assets/newboo-odmen-support.js\" defer></script>");
+        body.push_str(r#"<p data-admin-support-error role="alert" hidden></p>"#);
     }
+    body.push_str(r#"<div class="mail-thread-actions">"#);
+    if admin {
+        if let Some(last) = data.messages.last() {
+            write!(body,r#"<form method="post" action="{base}/read"><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="message_id" value="{}"><button type="submit" class="ui-button ui-button--ghost">Отметить обращение прочитанным</button></form>"#,escape_html(csrf),last.id).expect("support read form");
+        }
+    }
+    write!(
+        body,
+        r#"<a class="mail-list-more" href="{base}">Обновить переписку</a></div></section>"#
+    )
+    .expect("support refresh");
+    if admin {
+        body.push_str(r#"</div><script src="/assets/newboo-odmen-support.js" defer></script>"#);
+    }
+    body.push_str("</div></section>");
     if admin {
         body = admin_shell::render("/odmen/support", &body);
     }
@@ -95,36 +188,10 @@ pub(super) fn chat(data: &MessagePage, csrf: &str, admin: bool) -> Html<String> 
 }
 
 pub(super) fn index(chats: &[(Chat, String)]) -> Html<String> {
-    let mut body = String::from(
-        "<section class=\"me-page\"><div class=\"container\"><h1>Обращения в поддержку</h1>",
+    let body = format!(
+        r#"<section class="me-page"><div class="container"><header class="ui-page-header"><h1 class="ui-page-header__title">Обращения в поддержку</h1></header><div class="mail-workspace support-workspace">{}<section class="mail-thread mail-index-hint"><h2>Выберите обращение</h2><p>Откройте переписку из списка, чтобы прочитать её и ответить.</p></section></div></div></section>"#,
+        support_list(Some(chats), None)
     );
-    if chats.is_empty() {
-        body.push_str("<p>Обращений пока нет.</p>");
-    }
-    for (chat, name) in chats {
-        let unread = if chat.unread {
-            "Не прочитано"
-        } else {
-            "Прочитано"
-        };
-        let lifecycle = if chat.is_closed {
-            "Закрыто"
-        } else {
-            "Открыто"
-        };
-        write!(body,"<article class=\"me-now-card\"><h2><a href=\"/odmen/support/{}\">{}</a></h2><p>{}</p><p>{unread}</p><p>{lifecycle}</p></article>",chat.id,escape_html(name),escape_html(&chat.last_message_preview)).expect("support list");
-    }
-    if chats.len() == 100 {
-        if let Some((last, _)) = chats.last() {
-            write!(
-                body,
-                "<a href=\"/odmen/support?before={}\">Следующие обращения</a>",
-                last.id
-            )
-            .expect("support next");
-        }
-    }
-    body.push_str("</div></section>");
     layout(
         "Поддержка",
         "Обращения пользователей.",
