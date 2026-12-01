@@ -230,6 +230,21 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
         );
     }
     assert_eq!(pg(&url, &base_audit).await, "4");
+    let expected_audit = if super::enot_visual_fixture::capture(
+        &app,
+        &cookies[0],
+        &[
+            ("/odmen/mail/groups/{id}", &group_path),
+            ("/odmen/mail/book-rooms/{id}", &room_path),
+        ],
+    )
+    .await
+    {
+        "6"
+    } else {
+        "4"
+    };
+    assert_eq!(pg(&url, &base_audit).await, expected_audit);
     pg(
         &url,
         &format!(
@@ -245,6 +260,6 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
             StatusCode::NOT_FOUND
         );
     }
-    assert_eq!(pg(&url, &base_audit).await, "4");
+    assert_eq!(pg(&url, &base_audit).await, expected_audit);
     // Never leave another active administrator for the A-04/A-05 PG tests.
 }

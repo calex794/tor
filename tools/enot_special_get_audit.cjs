@@ -1,0 +1,93 @@
+'use strict';
+// Visual evidence only, from real disposable PG HTTP fixtures.
+// Credentials remain in the child process; no URLs, cookie values, or HTML in logs.
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const path=require('node:path');
+const origin='http://127.0.0.1:3098';
+const allowed=new Set([
+  '/layers/{layer_id}', '/me/refunds/swap', '/odmen/finance/refunds/user/{id}',
+  '/odmen/mail/{id}', '/odmen/mail/book-rooms/{id}', '/odmen/mail/groups/{id}',
+  '/odmen/mail/users/{user_id}', '/reader/{chapter_id}/comments/{comment_id}/report',
+]);
+
+function enabled(){
+  if(process.env.GITHUB_ACTIONS!=='true'||!process.env.TOR_ENOT_AUDIT_SHOTS)return false;
+  const db=new URL(process.env.TEST_DATABASE_URL||'');
+  assert.equal(db.hostname,'127.0.0.1');
+  assert.equal(db.port,'5432');
+  assert.equal(db.pathname,'/tor_ci');
+  assert.equal(db.username,'tor_app');
+  assert.ok(['postgresql:','postgres:'].includes(db.protocol));
+  const temp=process.env.RUNNER_TEMP;
+  assert.ok(temp&&path.resolve(process.env.TOR_ENOT_AUDIT_SHOTS).startsWith(path.resolve(temp)+path.sep));
+  return true;
+}
+function validate(id,actual){
+  assert.ok(allowed.has(id));
+  assert.ok(actual.startsWith('/')&&!actual.startsWith('//'));
+  const url=new URL(origin+actual);
+  assert.equal(url.origin,origin);
+  assert.equal(url.hash,'');
+  if(id==='/reader/{chapter_id}/comments/{comment_id}/report')
+    assert.match(url.search,/^\?version_id=[1-9][0-9]*$/);
+  else assert.equal(url.search,'');
+  const template=id.split('/'), segments=url.pathname.split('/');
+  assert.equal(template.length,segments.length);
+  assert.ok(template.every((s,i)=>/^\{[^}]+\}$/.test(s)?/^[1-9][0-9]*$/.test(segments[i]):s===segments[i]));
+}
+async function capturePage(page,id,actual,width,height){
+  if(!enabled())return;
+  validate(id,actual);
+  assert.equal(page.url(),origin+actual);
+  assert.ok([1440,390].includes(width));
+  await page.setViewportSize({width,height});
+  await page.emulateMedia({colorScheme:'light'});
+  await page.evaluate(()=>window.scrollTo(0,0));
+  const out=process.env.TOR_ENOT_AUDIT_SHOTS;
+  await fs.mkdir(out,{recursive:true});
+  const slug=id.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  const filename='enot-special-'+(width===1440?'desktop':'mobile')+'-'+slug+'.png';
+  await page.screenshot({path:path.join(out,filename),fullPage:false,
+    mask:[page.locator('input[type=password]')],animations:'disabled',timeout:5000});
+  // stderr: the S037 test consumes stdout as the exact confirmation form.
+  console.error('ENOT_UI_SPECIAL '+JSON.stringify({screen_id:'GET '+id,width,height,filename,result:'captured'}));
+}
+module.exports=capturePage;
+
+async function main(){
+  if(!enabled())return;
+  const targets=JSON.parse(process.env.ENOT_UI_SPECIAL_TARGETS||'[]');
+  assert.ok(Array.isArray(targets)&&targets.length>0&&targets.length<=4);
+  for(const [id,actual] of targets)validate(id,actual);
+  const cookie=process.env.ENOT_UI_SPECIAL_COOKIE||'';
+  const cookies=cookie.split('; ').map(pair=>{
+    const i=pair.indexOf('='),name=pair.slice(0,i),value=pair.slice(i+1);
+    assert.ok(['tor-dev-session','tor-dev-csrf'].includes(name));
+    assert.match(value,/^[A-Za-z0-9_-]+$/);
+    return {name,value,url:origin};
+  });
+  assert.ok(cookies.some(c=>c.name==='tor-dev-session'));
+  const {chromium}=require('playwright');
+  const browser=await chromium.launch({headless:true});
+  try{
+    const context=await browser.newContext({viewport:{width:1440,height:900}});
+    await context.addCookies(cookies);
+    for(const [id,actual] of targets){
+      const page=await context.newPage();
+      try{
+        const response=await page.goto(origin+actual,{waitUntil:'load',timeout:10000});
+        assert.equal(response.status(),200);
+        assert.ok(response.headers()['content-type']?.includes('text/html'));
+        assert.equal(page.url(),origin+actual);
+        // One authenticated GET per route. Resize the same response, so
+        // immutable administrative access audits advance exactly once.
+        await capturePage(page,id,actual,1440,900);
+        await capturePage(page,id,actual,390,844);
+      }finally{await page.close();}
+    }
+  }finally{await browser.close();}
+}
+if(require.main===module)main().catch(error=>{
+  console.error('ENOT special capture failed: '+error.name);process.exitCode=1;
+});

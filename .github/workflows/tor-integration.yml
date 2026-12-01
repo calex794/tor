@@ -148,6 +148,7 @@ jobs:
           --health-retries 12
     env:
       CI_PG_SHARD: ${{ matrix.shard }}
+      TOR_ENOT_AUDIT_SHOTS: ${{ runner.temp }}/enot-ui-special
       # CI-only: full SQLx integration links many tor-web test binaries.
       # Avoid debug DWARF and incremental artifacts exhausting runner disk.
       CARGO_INCREMENTAL: '0'
@@ -432,6 +433,14 @@ jobs:
         run: |
           tail -n 100 "$RUNNER_TEMP/tor-d04-disabled.log" 2>/dev/null || true
           tail -n 100 "$RUNNER_TEMP/tor-d04-enabled.log" 2>/dev/null || true
+      - name: Preserve special ENOT screen evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: enot-special-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/enot-ui-special/*.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Final PostgreSQL runner disk usage
         if: ${{ always() }}
         run: |

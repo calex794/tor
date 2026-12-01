@@ -18,6 +18,7 @@ const { chromium } = require('playwright');
     assert.equal((await page.goto(`${origin}/me`)).status(), 200);
     await page.getByRole('link', { name: 'Обмен глав', exact: true }).click();
     await page.waitForURL(`${origin}/me/refunds/swap`);
+    await require('./enot_special_get_audit.cjs')(page,'/me/refunds/swap','/me/refunds/swap',width,900);
     await page.getByLabel('Вариант обмена').selectOption(process.env.SWAP_TEST_CHOICE);
     const preview = page.waitForResponse(r => r.url().endsWith('/me/refunds/swap') && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Проверить обмен и сумму' }).click();

@@ -25,6 +25,9 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
+#[path = "support/enot_visual_fixture.rs"]
+mod enot_visual_fixture;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, sql: &str) -> String {
@@ -322,6 +325,12 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     assert!(!markup.contains("<script>x</script>"));
     assert!(markup.contains(&format!("/odmen/support/{chat}")));
     assert!(markup.contains("action=\"/odmen/finance/refunds/prepare\""));
+    enot_visual_fixture::capture(
+        &site,
+        &admin_cookie,
+        &[("/odmen/finance/refunds/user/{id}", &detail_path)],
+    )
+    .await;
     let command_key = hidden(&markup, "command_key");
     let body = format!(
         "buyer_id={buyer}&purchase_id={purchase}&conversation_id={chat}&command_key={command_key}&csrf_token={csrf}&reason=Support+goodwill"
