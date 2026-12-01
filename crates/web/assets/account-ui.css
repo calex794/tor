@@ -1,5 +1,5 @@
 /* TOR private account navigation, achievements and notifications. */
-.account-layout { display:grid; grid-template-columns:238px minmax(0,1fr); gap:26px; align-items:start; }
+.account-layout { display:grid; grid-template-columns:238px minmax(0,1fr); gap:var(--tor-space-6); align-items:start; }
 .account-main { min-width:0; }
 .account-sidebar { position:sticky; top:20px; min-width:0; padding:18px 12px 14px; border:1px solid var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); }
 .account-sidebar__header { padding:0 12px 14px; }
@@ -21,7 +21,7 @@
 .account-nav-group__items { display:grid; gap:2px; padding:3px 0 4px 8px; }
 .account-sidebar__logout { margin:18px 8px 0; padding-top:14px; border-top:1px solid var(--border-color); }
 .account-sidebar__logout .ui-button { width:100%; font-size:13px; }
-.account-main .ui-page-header { margin-bottom:22px; }
+.account-main .ui-page-header { margin-bottom:var(--tor-space-5); }
 .account-main .ui-section-header__title { font-size:var(--tor-type-section); line-height:1.25; }
 .account-main .me-block-grid { grid-template-columns:repeat(auto-fit,minmax(230px,1fr)); }
 .author-workspace .ui-page-header .ui-button { flex-shrink:0; min-height:44px; }
@@ -150,11 +150,11 @@
 .notifications-switch__text small { color:var(--text-muted); font-size:12px; line-height:1.5; overflow-wrap:anywhere; }
 .notifications-settings-card__actions { display:flex; justify-content:flex-end; padding-top:18px; }
 @media (max-width:1100px) {
-  .account-layout { grid-template-columns:215px minmax(0,1fr); gap:18px; }
+  .account-layout { grid-template-columns:215px minmax(0,1fr); gap:var(--tor-space-4); }
   .notifications-preferences-grid { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:800px) {
-  .account-layout { grid-template-columns:minmax(0,1fr); gap:16px; }
+  .account-layout { grid-template-columns:minmax(0,1fr); gap:var(--tor-space-4); }
   .account-sidebar { position:relative; top:auto; padding:12px; }
   .account-sidebar__header { min-height:48px; padding:3px 88px 7px 8px; }
   .account-sidebar .dashboard-nav { grid-template-columns:minmax(0,1fr); gap:4px; }
@@ -302,14 +302,14 @@
 .author-editor .ui-page-header__title { font-size:var(--tor-type-page); overflow-wrap:anywhere; }
 .author-editor .ui-page-header__text { font-size:14px; line-height:1.6; }
 .author-editor .author-chapter-view-link { color:inherit; text-decoration-thickness:1px; text-underline-offset:4px; }
-.author-editor__form { display:grid; gap:22px; }
-.author-editor__panel { min-width:0; margin:0; padding:22px; border:1px solid var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); }
+.author-editor__form { display:grid; gap:var(--tor-space-5); }
+.author-editor__panel { min-width:0; margin:0; padding:var(--tor-panel-padding); border:1px solid var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); }
 .author-editor__panel legend { max-width:100%; padding:0 8px; color:var(--text-main); font-size:19px; font-weight:750; overflow-wrap:anywhere; }
-.author-editor__fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
-.author-editor__field { display:grid; min-width:0; align-content:start; gap:8px; }
+.author-editor__fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--tor-space-4); }
+.author-editor__field { display:grid; min-width:0; align-content:start; gap:var(--tor-space-2); }
 .author-editor__field.is-wide, .author-editor__fields > p { grid-column:1/-1; }
 .author-editor__field label { color:var(--text-main); font-size:var(--tor-type-label); font-weight:650; line-height:1.5; }
-.author-editor__field .ui-input, .author-editor__field .ui-select, .author-editor__field .ui-textarea { font-size:16px; }
+.author-editor__field .ui-input, .author-editor__field .ui-select, .author-editor__field .ui-textarea { font-size:var(--tor-type-body); }
 .author-editor__field p, .author-editor__field small, .author-editor__hint { margin:0; color:var(--text-muted); font-size:13px; line-height:1.6; }
 .author-editor__panel > .author-editor__hint { margin-bottom:18px; }
 .author-editor__body { min-height:360px; line-height:1.7; white-space:pre-wrap; }
@@ -327,7 +327,6 @@
 .author-editor #book-title-suggestions p { margin:0; line-height:1.6; }
 @media (max-width:620px) {
   .author-editor__fields { grid-template-columns:minmax(0,1fr); }
-  .author-editor__panel { padding:18px 16px; }
   .author-editor__body { min-height:44vh; }
   .author-editor__actions .ui-button { width:100%; }
 }
@@ -342,13 +341,6 @@
   color:var(--primary-color); text-decoration:none; font-weight:750;
 }
 .author-import-page__breadcrumbs a:hover { text-decoration:underline; }
-.author-import-page .author-import-page__header {
-  display:flex; flex-wrap:wrap; align-items:flex-start;
-  justify-content:space-between; gap:14px; margin-bottom:24px;
-}
-.author-import-page__header .ui-page-header__content {
-  min-width:0; flex:1 1 360px;
-}
 .author-import-page__header .ui-page-header__title { overflow-wrap:anywhere; }
 .author-import-page__header .ui-page-header__text {
   max-width:740px; line-height:1.6;
@@ -473,7 +465,6 @@
   .author-import-page__fields { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:620px) {
-  .author-import-page__header > .ui-button { width:100%; }
   .author-import-page__panel,
   .author-import-page__confirm { padding:18px 15px; }
   .author-import-page__confirm-actions .ui-button,
@@ -496,13 +487,6 @@
   padding:0; min-width:0;
 }
 .author-covers-page .book-settings-shell { width:100%; }
-.author-covers-page .book-settings-header {
-  display:flex; flex-wrap:wrap; align-items:flex-start;
-  justify-content:space-between; gap:14px; margin:0 0 20px;
-}
-.author-covers-page .book-settings-header .ui-page-header__content {
-  flex:1 1 360px; min-width:0;
-}
 .author-covers-page .book-settings-header .ui-page-header__title {
   overflow-wrap:anywhere;
 }
@@ -539,10 +523,6 @@
 }
 @media (max-width:640px) {
   .author-covers-page .book-settings-page { padding:0; }
-  .author-covers-page .book-settings-header .ui-page-header__actions {
-    width:100%;
-  }
-  .author-covers-page .book-settings-header .ui-button { width:100%; }
   .author-covers-page .book-settings-card { padding:18px 15px; }
   .author-covers-page .book-covers-grid--single {
     grid-template-columns:minmax(0,1fr); max-width:250px;

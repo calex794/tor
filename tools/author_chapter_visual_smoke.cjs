@@ -944,6 +944,17 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': E-12 guest gained access to private author issues');
         await inspect(page, viewport, 'text-issue-fixed');
         phaseStarted = reportPhase('chapter_correction_issues', viewport, phaseStarted);
+        // Existing real owner session, GET-only: no package, offer or grant is created.
+        for (const [route,next,name] of [
+          ['/me/layers','section[aria-labelledby="author-layers-list-heading"]','package-list-header'],
+          ['/me/layers/new','.author-layers-page__empty','package-new-header'],
+        ]) {
+          const response=await page.goto(base+route);
+          assert(response&&response.status()===200&&page.url()===base+route,
+            viewport+': owner package page unavailable');
+          await require('./enot_stackable_header.cjs').assertStackableHeader(page,next,viewport+'/'+name);
+          await inspect(page,viewport,name);
+        }
       } finally {
         await guestContext.close();
         await readerContext.close();
