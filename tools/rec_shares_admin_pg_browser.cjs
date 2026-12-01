@@ -57,6 +57,8 @@ async function submit(page, button) {
     const guest = await browser.newContext({javaScriptEnabled: false, viewport: {width: 390, height: 900}});
     const guestPage = await guest.newPage();
     await privateResponse(await guestPage.goto(base + PAGE), 401);
+    assert.equal((await guestPage.goto(base + '/odmen')).status(), 404);
+    assert.equal(await guestPage.locator('.admin-shell__nav').count(), 0);
 
     const ctx = await browser.newContext({javaScriptEnabled: false, viewport: {width: 390, height: 900}});
     const page = await ctx.newPage();
@@ -68,7 +70,39 @@ async function submit(page, button) {
     actor = Number(sql("SELECT id FROM users WHERE email_normalized='" + email + "'"));
     assert.ok(Number.isSafeInteger(actor) && actor > 0);
     await privateResponse(await page.goto(base + PAGE), 403);
+    assert.equal((await page.goto(base + '/odmen')).status(), 404);
+    assert.equal(await page.locator('.admin-shell__nav').count(), 0);
     sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'administrator')");
+    // Reuse the authorized session; GET-only, no session revocation or mail reads.
+    for (const [route, current, name] of [
+      ['/odmen', '/odmen', 'landing'],
+      ['/odmen/security/sessions', '/odmen/security/sessions', 'sessions'],
+      [PAGE, PAGE, 'recommendations'],
+    ]) {
+      await privateResponse(await page.goto(base + route));
+      const nav = page.locator('.admin-shell__nav');
+      assert.equal(await nav.count(), 1);
+      assert.equal(await nav.locator('[aria-current]').count(), 1);
+      assert.equal(await nav.locator('[aria-current]').getAttribute('href'), current);
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({width, height: 900});
+        for (const scheme of ['light', 'dark']) {
+          await page.emulateMedia({colorScheme: scheme});
+          const metrics = await nav.evaluate(node => ({
+            viewport: innerWidth,
+            doc: document.documentElement.scrollWidth,
+            navWidth: node.getBoundingClientRect().width,
+            linkHeights: [...node.querySelectorAll('a')].map(a => a.getBoundingClientRect().height),
+          }));
+          assert.ok(metrics.doc <= metrics.viewport + 1, name + ': overflow ' + JSON.stringify(metrics));
+          assert.ok(metrics.navWidth <= metrics.viewport + 1);
+          assert.ok(metrics.linkHeights.every(h => h >= 43.9), name + ': undersized navigation link');
+          await page.screenshot({path: path.join(shots, 'admin-shell-' + name + '-' + width + '-' + scheme + '.png'), animations: 'disabled', fullPage: true});
+        }
+      }
+    }
+    await page.emulateMedia({colorScheme: 'light'});
+    await page.setViewportSize({width: 390, height: 900});
     await privateResponse(await page.goto(base + PAGE));
     const initial = snapshot();
     const first = page.locator('[data-testid="rec-share-policy"]');
@@ -107,6 +141,8 @@ async function submit(page, button) {
 
     sql("DELETE FROM account_roles WHERE user_id=" + actor);
     await privateResponse(await page.goto(base + PAGE), 403);
+    assert.equal((await page.goto(base + '/odmen')).status(), 404);
+    assert.equal(await page.locator('.admin-shell__nav').count(), 0);
     console.log('REC_SHARES_ADMIN_BROWSER_PASS guest/reader denied; no-JS 390/1440; CAS save; audit rollback; ACL revoked; no FLOW proofs');
   } finally {
     if (browser) await browser.close();

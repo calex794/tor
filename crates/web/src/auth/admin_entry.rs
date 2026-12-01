@@ -3,26 +3,6 @@ mod sessions;
 use super::*;
 use axum::{http::HeaderValue, response::Html};
 
-const ADMIN_MENU: &str = r#"<section class="section"><div class="container">
-<h1>Администрирование TOR</h1>
-<p>Доступ разрешён только действующему администратору.</p>
-<nav aria-label="Разделы администрирования">
-<ul>
-<li><a href="/odmen/audience">Аудитория</a></li>
-<li><a href="/odmen/promotion/editorial">Редакционное продвижение</a></li>
-<li><a href="/odmen/recommendations">Рекомендации</a></li>
-<li><a href="/odmen/surprises">Сюрпризы</a></li>
-<li><a href="/odmen/mail">Личные сообщения</a></li>
-<li><a href="/odmen/system-mail">Системная почта</a></li>
-<li><a href="/odmen/support">Поддержка</a></li>
-<li><a href="/odmen/security/sessions">Сеансы пользователей</a></li>
-<li><a href="/odmen/finance/refunds">Возвраты</a></li>
-<!--S3_ADMIN_LINK-->
-</ul>
-</nav>
-<p><a href="/me">Личный кабинет</a></p>
-</div></section>"#;
-
 /// Keep the feature-specific storage registration out of the shared auth router.
 #[cfg(feature = "s3-free")]
 pub(super) fn storage_routes() -> Router<AuthState> {
@@ -39,16 +19,10 @@ pub(super) fn routes() -> Router<AuthState> {
 }
 
 fn body() -> Html<String> {
-    let storage_link = if cfg!(feature = "s3-free") {
-        r#"<li><a href="/odmen/storage/s3">Хранилище S3</a></li>"#
-    } else {
-        ""
-    };
-    let menu = ADMIN_MENU.replace("<!--S3_ADMIN_LINK-->", storage_link);
     pages::layout(
         "Администрирование",
         "Доступ к административным разделам TOR.",
-        &menu,
+        &pages::admin_shell::landing(),
     )
 }
 
@@ -85,6 +59,7 @@ mod tests {
     fn landing_contains_only_known_server_side_tools() {
         let html = body().0;
         assert!(html.contains("Администрирование TOR"));
+        assert!(html.contains(r#"class="admin-shell admin-shell--landing""#));
         assert!(html.contains(r#"href="/odmen/audience""#));
         assert!(html.contains(r#"href="/odmen/support""#));
         assert!(html.contains(r#"href="/me""#));
