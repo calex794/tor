@@ -336,7 +336,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           .inputValue() === englishAlias, 'S020: edited English alias must persist');
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Другая книга ' + viewport + scheme);
-        await page.getByText('Дополнительные сведения (необязательно)', { exact: true }).click();
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Оригинальное название').fill(chineseAlias);
         const [aliasConflict] = await Promise.all([
           page.waitForResponse(r => r.url() === base + '/me/books' &&
@@ -385,14 +385,14 @@ async function readyCover(page, bookId, viewport, scheme) {
           + (scheme === 'light' ? 1 : 2);
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Исходная книга ' + providerId);
-        await page.getByText('Дополнительные сведения (необязательно)', { exact: true }).click();
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Ссылка на первоисточник')
           .fill('http://www.example.org/work/' + providerId + '/');
         await page.getByRole('button', { name: 'Создать книгу' }).click();
         await page.waitForURL(/\/me\/books\/\d+$/);
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Совсем другое название ' + providerId);
-        await page.getByText('Дополнительные сведения (необязательно)', { exact: true }).click();
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Ссылка на первоисточник')
           .fill('https://example.org/work/' + providerId);
         const [providerDuplicate] = await Promise.all([
@@ -412,7 +412,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги')
           .fill('Перевод китайского оригинала ' + workNum);
-        await page.getByText('Дополнительные сведения (необязательно)', { exact: true }).click();
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Ссылка на первоисточник').fill(chineseOriginal);
         await page.getByLabel('Дополнительная ссылка на это произведение').fill(mirrorLink);
         await page.getByRole('button', { name: 'Создать книгу' }).click();
@@ -438,7 +438,7 @@ async function readyCover(page, bookId, viewport, scheme) {
 
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Другое название зеркала ' + workNum);
-        await page.getByText('Дополнительные сведения (необязательно)', { exact: true }).click();
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Ссылка на первоисточник').fill(editedMirror);
         const [mirrorDuplicate] = await Promise.all([
           page.waitForResponse(r => r.url() === base + '/me/books' &&

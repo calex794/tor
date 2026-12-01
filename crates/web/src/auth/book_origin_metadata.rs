@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+mod delayed_publication;
 use tor_books::{
     repositories::postgres::{ManagedOriginMetadata, OriginFields},
     services::authoring::{AuthorError, DiscoveryFields},
@@ -36,6 +37,7 @@ pub(super) fn router() -> Router<AuthState> {
         .route("/me/books/{id}/settings", get(index))
         .merge(super::book_lifecycle::router())
         .merge(super::book_access_level::router())
+        .merge(delayed_publication::router())
 }
 
 fn render(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> Html<String> {
@@ -218,6 +220,7 @@ fn render_index(id: i64, title: &str, age_editor_enabled: bool) -> Html<String> 
         <li><a href="/me/books/{id}/settings/sources">Ссылки на источники</a></li>
         <li><a href="/me/books/{id}/settings/origin">Оригинал, автор, жанры, теги и фэндомы</a></li>
         <li><a href="/me/books/{id}/settings/project-status">Состояние работы</a></li>
+        <li><a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a></li>
         <li><a href="/me/books/{id}/settings/related">Связанные книги</a></li>
         <li><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a></li>
         <li><a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a></li>
