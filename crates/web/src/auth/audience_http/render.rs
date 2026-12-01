@@ -9,6 +9,7 @@ pub(super) mod groups;
 mod hours;
 mod intent;
 mod observed;
+mod overview;
 mod quality;
 pub(super) mod reading_hours;
 mod retirement;
@@ -25,27 +26,20 @@ use tor_recommendations::services::audience::DiscoveryReport;
 use tor_traffic_behavior::services::{audience::FlowHourlyReport, PgPumpSnapshot};
 
 fn start(days: i32, zone: &str) -> String {
-    let navigation = crate::flow_navigation::links(days);
-    let mut body = format!(
-        "<section class=\"section\"><div class=\"container author-width\">\
-         <p class=\"eyebrow\">Администратору сайта</p><h1>Аудитория</h1>{navigation}\
-         <p>Просмотры страниц, источники переходов к книгам и подтверждённое чтение. \
-         Только общие числа, без истории отдельных читателей.</p>\
-         <p><a class=\"button button--quiet\" data-testid=\"audience-seo-link\" href=\"/odmen/audience/seo?days={days}\">SEO</a></p>\
-         <p><a class=\"button button--quiet\" data-testid=\"audience-visits-link\" href=\"/odmen/audience/visits?days={days}\">История наблюдавшихся визитов</a></p>\
-         <p><a class=\"button button--quiet\" data-testid=\"audience-funnel-link\" href=\"/odmen/audience/funnel?days={days}\">История наблюдавшегося пути к чтению</a></p>\
-         <p><a class=\"button button--quiet\" data-testid=\"audience-books-link\" href=\"/odmen/audience/books?days={days}\">Какие книги замечают и читают</a></p>\
-         <p><a class=\"button button--quiet\" href=\"/odmen/audience/continuations\">Продолжения — спрос читателей</a></p>\
-         <p><a class=\"button button--quiet\" data-testid=\"audience-groups-link\" href=\"/odmen/audience/groups?days={days}&amp;kind=genres\">Жанры и теги</a></p>\
-         <p><a class=\"button button--quiet\" data-testid=\"audience-returns-link\" href=\"/odmen/audience/returns?days={days}\">История наблюдавшихся возвращений</a></p>\
-         <p><a class=\"button button--quiet\" data-testid=\"audience-canonical-link\" href=\"/odmen/audience/reading?days={days}\">Подтверждённое чтение по книгам</a></p>",
+    let mut body = String::from(
+        r#"<section class="section"><div class="container audience-overview">
+        <header class="ui-page-header"><div class="ui-page-header__content">
+        <p class="ui-page-header__kicker">Администратору сайта</p>
+        <h1 class="ui-page-header__title">Аудитория</h1>
+        <p class="ui-page-header__text">Просмотры страниц и подтверждённое чтение. Только общие числа, без истории отдельных читателей.</p>
+        </div></header>"#,
     );
     period_form(&mut body, days, zone, false);
     body
 }
 
 pub(super) fn period_form(body: &mut String, days: i32, zone: &str, reading: bool) {
-    body.push_str("<form class=\"author-form\" method=\"get\" action=\"/odmen/audience\"><label for=\"audience-view\">Представление</label><select id=\"audience-view\" name=\"view\">");
+    body.push_str("<form class=\"author-form admin-report-filters\" method=\"get\" action=\"/odmen/audience\"><div class=\"admin-report-field\"><label for=\"audience-view\">Представление</label><select class=\"ui-select\" id=\"audience-view\" name=\"view\">");
     for (value, label, selected) in [
         ("overview", "Общая сводка и HTML по времени", !reading),
         ("reading_hours", "Чтение по времени", reading),
@@ -53,7 +47,7 @@ pub(super) fn period_form(body: &mut String, days: i32, zone: &str, reading: boo
         let selected = if selected { " selected" } else { "" };
         write!(body, "<option value=\"{value}\"{selected}>{label}</option>").expect("String");
     }
-    body.push_str("</select><label for=\"audience-days\">Длительность периода</label><select id=\"audience-days\" name=\"days\">");
+    body.push_str("</select></div><div class=\"admin-report-field\"><label for=\"audience-days\">Длительность периода</label><select class=\"ui-select\" id=\"audience-days\" name=\"days\">");
     for (value, label) in [
         (1, "1 день"),
         (7, "7 дней"),
@@ -63,7 +57,7 @@ pub(super) fn period_form(body: &mut String, days: i32, zone: &str, reading: boo
         let selected = if days == value { " selected" } else { "" };
         write!(body, "<option value=\"{value}\"{selected}>{label}</option>").expect("String");
     }
-    body.push_str("</select><label for=\"audience-zone\">Часовой пояс</label><select id=\"audience-zone\" name=\"time_zone\">");
+    body.push_str("</select></div><div class=\"admin-report-field\"><label for=\"audience-zone\">Часовой пояс</label><select class=\"ui-select\" id=\"audience-zone\" name=\"time_zone\">");
     for choice in tor_traffic_behavior::services::observed_audience::OBSERVED_ZONES {
         let selected = if choice == zone { " selected" } else { "" };
         write!(
@@ -73,7 +67,7 @@ pub(super) fn period_form(body: &mut String, days: i32, zone: &str, reading: boo
         .expect("String");
     }
     body.push_str(
-        "</select><p><button class=\"button\" type=\"submit\">Показать</button></p></form>",
+        "</select></div><button class=\"ui-button\" type=\"submit\">Показать</button></form>",
     );
 }
 
@@ -116,9 +110,11 @@ pub(super) fn page(
 ) -> Html<String> {
     let (reading, intents) = reading;
     let mut body = start(days, observed.0);
+    overview::summary(&mut body, reading, observed.1, observed.2);
+    overview::reports(&mut body, days);
+    body.push_str(r#"<div class="audience-overview__details"><h2>Подробная статистика</h2>"#);
     observed::section(&mut body, observed.1, observed.2);
     hours::section(&mut body, days, traffic);
-    quality::section(&mut body, days, traffic, capture, pump);
     intent::section(&mut body, intents);
     retirement::notice(
         &mut body,
@@ -128,6 +124,14 @@ pub(super) fn page(
         Some(report) => sources::section(&mut body, report),
         None => body.push_str("<section data-testid=\"audience-sources-unavailable\"><h2>Источники первого чтения книги</h2><p role=\"alert\">Сводка источников временно недоступна. Нулевые значения не подставляются.</p></section>"),
     }
+    reading_section(&mut body, reading);
+    body.push_str(r#"</div><div class="audience-overview__diagnostics"><h2>Диагностика сбора</h2>"#);
+    quality::section(&mut body, days, traffic, capture, pump);
+    body.push_str("</div>");
+    finish(body)
+}
+
+fn reading_section(body: &mut String, reading: Option<&AudienceReport>) {
     body.push_str(
         "<h2>Подтверждённое чтение глав</h2>\
          <p>Зарегистрированные учётные записи с первым подтверждённым началом или завершением главы за период. \
@@ -137,7 +141,7 @@ pub(super) fn page(
     );
     let Some(report) = reading else {
         body.push_str("<p role=\"alert\">Сводка чтения глав временно недоступна. Данные не получены; нулевые значения не подставляются.</p>");
-        return finish(body);
+        return;
     };
     write!(
         body,
@@ -145,8 +149,10 @@ pub(super) fn page(
         time(&report.measured_at_utc)
     )
     .expect("String");
-    period(&mut body, "current", "Текущий период", &report.current);
-    period(&mut body, "previous", "Предыдущий период", &report.previous);
+    body.push_str(r#"<div class="audience-source-grid">"#);
+    period(body, "current", "Текущий период", &report.current);
+    period(body, "previous", "Предыдущий период", &report.previous);
+    body.push_str("</div>");
     match (
         report.current.counts.as_ref().filter(|_| report.current.available),
         report.previous.counts.as_ref().filter(|_| report.previous.available),
@@ -165,7 +171,6 @@ pub(super) fn page(
         }
         _ => body.push_str("<p data-testid=\"audience-comparison-unavailable\">Изменение не рассчитано: для одного из периодов нет измерения.</p>"),
     }
-    finish(body)
 }
 
 fn time(value: &str) -> String {
@@ -270,6 +275,10 @@ mod tests {
         )
         .0;
         assert!(html.contains("data-metric=\"readers\">5</dd>"));
+        assert!(html.contains("data-overview-metric=\"readers\">5</dd>"));
+        assert!(html.contains("data-overview-metric=\"starts\">9</dd>"));
+        assert!(html.contains("data-overview-metric=\"completions\">12</dd>"));
+        assert!(html.contains("data-overview-metric=\"views\">Нет измерения</dd>"));
         assert!(html.contains("<dd>+1</dd>"));
         assert!(html.contains("datetime=\"2026-11-03T12:00:00Z\""));
         assert!(html.contains("конец не включён"));
@@ -298,6 +307,17 @@ mod tests {
         assert!(html.contains("audience-comparison-unavailable"));
         assert!(!html.contains("data-metric=\"readers\">0"));
         report.current.available = false;
+        let unavailable = page(
+            7,
+            (Some(&report), None),
+            None,
+            None,
+            None,
+            None,
+            ("UTC", None, None),
+        )
+        .0;
+        assert!(unavailable.contains("data-overview-metric=\"readers\">Нет данных</dd>"));
         assert!(!page(
             7,
             (Some(&report), None),
