@@ -36,7 +36,7 @@ fn read_filter<'a>(value: Option<&'a str>, allowed: &[&str]) -> Result<Option<&'
     }
 }
 
-pub(super) fn format_decision_time(timestamp: i64) -> String {
+pub(in crate::auth) fn format_decision_time(timestamp: i64) -> String {
     time::OffsetDateTime::from_unix_timestamp(timestamp)
         .ok()
         .and_then(|date| {

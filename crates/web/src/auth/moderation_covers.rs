@@ -516,7 +516,7 @@ pub(super) async fn history(
             row.job_id,
             row.reviewer_user_id,
             pages::escape_html(&row.outcome),
-            super::moderation_book_history::format_decision_time(row.decided_unix),
+            super::moderation_books::format_decision_time(row.decided_unix),
         ));
     }
     let html = pages::layout(

@@ -17,6 +17,7 @@ pub(super) use decision_errors::decision_error;
 mod deletion_queue_render;
 #[path = "moderation_book_history.rs"]
 mod history;
+pub(super) use history::format_decision_time;
 #[path = "moderation_overdue_inbox.rs"]
 mod overdue_inbox;
 use deletion_queue_render::{render_deletion_queue, DeletionQueueFilters};

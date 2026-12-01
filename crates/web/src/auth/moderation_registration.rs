@@ -377,7 +377,7 @@ pub(super) async fn history(
             "<p>Первоначально одобрил модератор: {} (#{}) · {}</p>",
             pages::escape_html(&item.reviewer_name),
             item.reviewer_user_id,
-            super::moderation_book_history::format_decision_time(item.approved_unix)
+            super::format_decision_time(item.approved_unix)
         ),
         None => "<p>Подтверждённое первоначальное одобрение отсутствует.</p>".to_owned(),
     };
