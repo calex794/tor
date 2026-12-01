@@ -36,6 +36,10 @@ async function inspect(page, viewport, name) {
     viewport + '/' + name + ': horizontal overflow ' + JSON.stringify(sizes)
   );
   assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  const role=name.startsWith('book-index-')||name.startsWith('author-form-')?'page':
+    name.startsWith('book-workspace-')?'book':null;
+  if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
+    page.locator('h1'),[role],viewport+'/'+name);
   await page.screenshot({
     path: path.join(out, 'author-' + viewport + '-' + name + '.png'),
     fullPage: true,
@@ -141,6 +145,8 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
       }));
       assert(view.root <= view.width + 1 && view.body <= view.width + 1,
         where + '/' + style + '/' + theme + ': horizontal overflow ' + JSON.stringify(view));
+      await require('./enot_typography_roles.cjs').assertHeadingRole(
+        page.locator('.book-hero-card__title'),['book','compact'],where+'/'+style+'/'+theme);
       const titleBox = await page.locator('.book-hero-card__title').boundingBox();
       const primaryBox = await primary.boundingBox();
       assert(titleBox && titleBox.y >= 0 && titleBox.y < view.height,

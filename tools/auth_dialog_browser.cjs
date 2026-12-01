@@ -20,6 +20,8 @@ async function openDialog(page, mobile = false) {
   const dialog = page.locator('#tor-auth-dialog');
   await dialog.locator('form[action="/login"]').waitFor();
   assert.equal(await dialog.isVisible(), true);
+  await require('./enot_typography_roles.cjs').assertHeadingRole(
+    dialog.locator('.tor-auth-dialog__header h2'),['card'],mobile?'mobile/auth-dialog':'desktop/auth-dialog');
   assert.equal(await page.locator('.site-header a[href="/register"]').count(), 0);
   return dialog;
 }
