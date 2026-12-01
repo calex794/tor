@@ -953,6 +953,12 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           assert(response&&response.status()===200&&page.url()===base+route,
             viewport+': owner package page unavailable');
           await require('./enot_stackable_header.cjs').assertStackableHeader(page,next,viewport+'/'+name);
+          if(name==='package-new-header'){
+            const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
+            await assertFormControl(page,'#layer-title','label[for="layer-title"]',viewport+'/package/title');
+            await assertFormControl(page,'.author-layer-card__form button[type="submit"]',null,viewport+'/package/create');
+            await assertFormPanel(page,'.author-layers-page__empty',viewport+'/package/panel');
+          }
           await inspect(page,viewport,name);
         }
       } finally {

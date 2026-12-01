@@ -175,7 +175,7 @@
 .book-settings-shell { width: min(1160px, 100%); margin: 0 auto; }
 .book-settings-header { margin-bottom: 18px; }
 .book-settings-card {
-  padding: 22px;
+  padding: var(--tor-panel-padding);
   border: 1px solid var(--border-color);
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
@@ -208,10 +208,8 @@
   color: var(--primary-color);
 }
 .book-covers-status { margin: 0 0 18px; color: var(--text-secondary); }
-.book-covers-form .book-covers-actions .ui-button { min-height: 42px; }
 @media (max-width: 640px) {
   .book-settings-page { padding: 20px 14px 42px; }
-  .book-settings-card { padding: 18px; }
   .book-settings-header { flex-direction: column; }
   .book-settings-tabs a { flex: 1; text-align: center; }
   .book-covers-form .book-covers-actions .ui-button { width: 100%; }
