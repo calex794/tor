@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Iterable
 
-from ci_test_map import SUITE_JOB_IDS
+from ci_test_map import PAID_E2E_LANES, SUITE_JOB_IDS
 
 
 class GateError(ValueError):
@@ -66,6 +66,12 @@ def foundation_receipt(job_id: str, sha: str) -> str:
     if job_id not in FOUNDATION_MARKERS or re.fullmatch(r"[a-f0-9]{40}", sha) is None:
         raise GateError("invalid foundation job or checkout SHA")
     return f"{sha}:{job_id}"
+
+
+def paid_lane_receipt(lane: str, sha: str) -> str:
+    if lane not in PAID_E2E_LANES or re.fullmatch(r"[a-f0-9]{40}", sha) is None:
+        raise GateError("invalid paid E2E lane or checkout SHA")
+    return f"{sha}:paid-private-e2e:{lane}"
 
 
 def verify_foundation_log(job_id: str, log: Iterable[str], sha: str) -> str:
@@ -145,6 +151,12 @@ def verify(event_name: str, needs: dict, sha: str) -> dict:
                 errors.append(f"{job_id}: missing or mismatched foundation evidence for checkout SHA")
             else:
                 foundation_jobs.append(job_id)
+        if state == "success" and job_id == "paid-private-e2e":
+            outputs = job.get("outputs")
+            for lane in PAID_E2E_LANES:
+                receipt = outputs.get(f"{lane}_evidence") if isinstance(outputs, dict) else None
+                if receipt != paid_lane_receipt(lane, sha):
+                    errors.append(f"{job_id}: missing or mismatched {lane} lane evidence")
     if errors:
         raise GateError("; ".join(errors))
     return {"event": event_name, "selected": sum(selected.values()),
@@ -155,6 +167,15 @@ def verify(event_name: str, needs: dict, sha: str) -> dict:
 def main() -> int:
     try:
         sha = os.environ["GITHUB_SHA"]
+        if len(sys.argv) == 3 and sys.argv[1] == "record-paid-lane":
+            lane = sys.argv[2]
+            if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != sha:
+                raise GateError("paid E2E lane checkout does not match workflow SHA")
+            receipt = paid_lane_receipt(lane, sha)
+            with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
+                output.write(f"{lane}_evidence={receipt}\n")
+            print(f"TOR_PAID_E2E_LANE_OK lane={lane} sha={sha}")
+            return 0
         if len(sys.argv) == 4 and sys.argv[1] == "record-foundation":
             _, _, job_id, path = sys.argv
             if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != sha:
@@ -166,7 +187,7 @@ def main() -> int:
             print(f"TOR_FND07_EVIDENCE_OK job={job_id} cases={len(FOUNDATION_MARKERS[job_id])}")
             return 0
         if len(sys.argv) != 1:
-            raise GateError("expected record-foundation JOB LOG or no arguments")
+            raise GateError("expected record-foundation JOB LOG, record-paid-lane LANE or no arguments")
         report = verify(os.environ["GITHUB_EVENT_NAME"], json.loads(os.environ["TOR_CI_NEEDS_JSON"]), sha)
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
         print(f"TOR_CI_REQUIRED_BLOCKED: {exc}", file=sys.stderr)
