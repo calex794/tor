@@ -63,15 +63,18 @@ struct Edition {
 async fn fnd07_ten_books_survive_worker_restart_and_reconcile_exact_s3_bytes() {
     let label = "FND-07 book 1";
     reader::check_cors_contract();
-    let (mut fixture, bucket, endpoint, reader_origin) = match provider::requested_fixture(label).await {
-        Some((fixture, bucket, origin)) => (fixture, bucket, provider::YANDEX_ENDPOINT, Some(origin)),
-        None => (
-            provider::loopback_fixture(label, LOOPBACK_BUCKET).await,
-            LOOPBACK_BUCKET.into(),
-            LOOPBACK_ENDPOINT,
-            None,
-        ),
-    };
+    let (mut fixture, bucket, endpoint, reader_origin) =
+        match provider::requested_fixture(label).await {
+            Some((fixture, bucket, origin)) => {
+                (fixture, bucket, provider::YANDEX_ENDPOINT, Some(origin))
+            }
+            None => (
+                provider::loopback_fixture(label, LOOPBACK_BUCKET).await,
+                LOOPBACK_BUCKET.into(),
+                LOOPBACK_ENDPOINT,
+                None,
+            ),
+        };
     let mut imports = Vec::new();
     for index in 1..=BOOKS {
         let book = if index == 1 {

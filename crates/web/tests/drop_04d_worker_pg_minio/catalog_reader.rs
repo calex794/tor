@@ -38,7 +38,9 @@ fn cors_mode(headers: &HeaderMap, origin: &str) -> Option<&'static str> {
 pub(super) fn check_cors_contract() {
     const SITE: &str = "https://reader.example.invalid";
     assert!(canonical_https_origin(SITE));
-    assert!(canonical_https_origin("https://reader.example.invalid:8443"));
+    assert!(canonical_https_origin(
+        "https://reader.example.invalid:8443"
+    ));
     for bad in [
         "",
         "null",
