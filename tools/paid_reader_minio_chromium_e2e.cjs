@@ -44,6 +44,7 @@ const orderedNewbooFiles = [
   "newboo-library.css",
   "tor-appearance.css",
   "tor-auth-dialog.css",
+  "admin-reports.css",
 ];
 // Extract the actual Rust handler's include_str! order, so future changes
 // cannot silently turn this Chromium smoke into a stale visual fixture.
