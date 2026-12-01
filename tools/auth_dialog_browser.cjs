@@ -19,7 +19,7 @@ async function assertMobileHeader(page, member, label) {
     const metrics = await header.evaluate(node => {
       const rect = el => {
         const r = el.getBoundingClientRect();
-        return {left:r.left,right:r.right,width:r.width,height:r.height};
+        return {left:r.left,right:r.right,top:r.top,bottom:r.bottom,width:r.width,height:r.height};
       };
       return {
         container: rect(node), logo: rect(node.querySelector('.site-logo')),
@@ -33,12 +33,14 @@ async function assertMobileHeader(page, member, label) {
     assert.ok(metrics.overflow <= 1, m + ' header overflows');
     assert.ok(metrics.logo.width >= 72 && metrics.menu.height >= 43.9, m + ' unusable logo/menu');
     assert.ok(metrics.logo.left - metrics.menu.right >= 11, m + ' menu and logo touch');
-    assert.ok(metrics.auth.every(r => r.left - metrics.logo.right >= 11 &&
-      r.right <= metrics.container.right + 1), m + ' logo and controls touch or overflow');
+    assert.ok(metrics.auth.every(r =>
+      (r.left - metrics.logo.right >= 11 || r.top - metrics.logo.bottom >= 11) &&
+      r.left >= metrics.container.left - 1 && r.right <= metrics.container.right + 1),
+      m + ' logo and controls touch or overflow');
     assert.ok(metrics.container.right <= metrics.viewport + 1, m + ' header outside viewport');
     assert.equal(await page.locator('.site-header__auth a[href="/me/books"]').isVisible(), member);
     if (member) {
-      assert.equal(await page.locator('.site-header__auth form[action="/logout"]').isVisible(), false);
+      assert.equal(await page.locator('.site-header__auth form[action="/logout"] button').isVisible(), true);
     }
     const trigger = page.locator('.site-mobile-menu__trigger');
     await trigger.click();
