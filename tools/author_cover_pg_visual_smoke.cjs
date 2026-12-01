@@ -43,6 +43,11 @@ async function shot(page, viewport, scheme, state) {
     'TOR may show only its one functional slot, never three fake cover slots');
   assert(await page.getByRole('heading', { name: 'Обложки книги' }).isVisible(),
     'Original NEwBOO covers heading missing');
+  await require('./enot_stackable_header.cjs').assertStackableHeader(
+    page,'.book-settings-tabs',viewport+'/cover/'+scheme+'/'+state);
+  const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
+  await assertFormPanel(page,'.book-covers-form',viewport+'/cover/'+scheme+'/panel');
+  await assertFormControl(page,'.book-covers-actions button[type="submit"]',null,viewport+'/cover/'+scheme+'/upload');
   await page.screenshot({
     path: path.join(output, ['cover-owner', viewport, scheme, state].join('-') + '.png'),
     fullPage: true,

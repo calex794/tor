@@ -170,6 +170,14 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
     ids.users.push(await register(admin,adminEmail));
     sql(`INSERT INTO account_roles(user_id,role,is_active) VALUES(${ids.users[0]},'administrator',true)`);
     assert.equal((await admin.goto(base+'/odmen/surprises')).status(),200);
+     assert.equal(await admin.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/surprises');
+     const adminSize=admin.viewportSize();
+     for(const width of [390,1440]){
+       await admin.setViewportSize({width,height:900});
+       assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+       await admin.screenshot({path:path.join(shots,'surprise-admin-'+width+'.png'),fullPage:true,animations:'disabled'});
+     }
+     if(adminSize)await admin.setViewportSize(adminSize);
     const create=admin.locator('form[action="/odmen/surprises/create"]');
     await create.locator('[name=kind]').selectOption('quote');
     await create.locator('[name=title]').fill(title);

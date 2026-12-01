@@ -1,5 +1,5 @@
 //! Separate chapter-event clock view; never combines C events with HTML traffic.
-use crate::pages::{escape_html, layout};
+use crate::pages::{admin_shell::audience_layout as layout, escape_html};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_reading::services::audience::time::{

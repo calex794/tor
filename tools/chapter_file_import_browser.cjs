@@ -48,6 +48,16 @@ async function inspectImportWorkspace(page, name, width, height) {
       }));
       assert(sizes.doc <= sizes.viewport + 1 && sizes.body <= sizes.viewport + 1,
         name + '/' + size + '/' + scheme + ': import page overflows: ' + JSON.stringify(sizes));
+      await require('./enot_stackable_header.cjs').assertStackableHeader(
+        page,'.author-import-page__steps',name+'/import/'+size+'/'+scheme);
+      const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
+      const formLabel=name+'/import/'+size+'/'+scheme;
+      await assertFormControl(page,'#chapter-import-file','label[for="chapter-import-file"]',formLabel+'/file');
+      await assertFormControl(page,'#chapter-import-encoding','label[for="chapter-import-encoding"]',formLabel+'/encoding');
+      await assertFormControl(page,'#chapter-import-preview',null,formLabel+'/preview');
+      await assertFormControl(page,'#chapter-import-confirm',null,formLabel+'/confirm');
+      await assertFormPanel(page,'section[aria-labelledby="author-import-file-heading"]',formLabel+'/file-panel');
+      await assertFormPanel(page,'.author-import-page__confirm',formLabel+'/confirm-panel');
       if (size === 1440 || size === 390) {
         await page.screenshot({
           path: path.join(out, 'chapter-import-' + name + '-' + size + '-' + scheme + '.png'),
