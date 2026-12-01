@@ -13,7 +13,7 @@
 }
 .tor-auth-dialog::backdrop { background: rgb(15 23 42 / 55%); }
 .tor-auth-dialog__header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.tor-auth-dialog__header h2 { font-size: 1.3rem; margin: 0; }
+.tor-auth-dialog__header h2 { font-size: var(--tor-type-card); line-height: var(--tor-type-heading-leading); margin: 0; overflow-wrap: anywhere; }
 .tor-auth-dialog__close {
   width: 44px; height: 44px; flex: 0 0 auto;
   border: 0; border-radius: 8px; background: transparent;

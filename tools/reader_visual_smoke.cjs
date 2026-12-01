@@ -396,6 +396,7 @@ async function inspect(page, name, where) {
       await page.close();
       reportPhase('theme_light', name, checkpoint);
     }
+    await require('./enot_typography_browser.cjs')(browser, base, out);
     // Exercise real PostgreSQL account forms on both target viewport sizes.
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       let checkpoint = performance.now();
