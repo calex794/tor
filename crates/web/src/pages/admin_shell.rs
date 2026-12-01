@@ -1,5 +1,5 @@
 //! Shared administrative presentation only. Call after the route's existing authorization.
-const NAV: &str = r#"<nav class="admin-shell__nav" aria-label="Разделы администрирования">
+const NAV: &str = r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria-label="Разделы администрирования">
 <div class="admin-shell__nav-group">
   <p class="admin-shell__nav-title">Обзор</p>
   <a href="/odmen">Администрирование</a>
@@ -61,9 +61,28 @@ pub(crate) fn landing() -> String {
 /// `content` is existing server-rendered, escaped page markup, not raw user text.
 pub(crate) fn render(active: &str, content: &str) -> String {
     let nav = navigation(active);
+    let title = match active {
+        "/odmen" => "Администрирование",
+        "/me" => "Личный кабинет",
+        "/odmen/audience" => "Аудитория",
+        "/odmen/promotion/editorial" => "Редакционное продвижение",
+        "/odmen/recommendations" => "Рекомендации",
+        "/odmen/surprises" => "Сюрпризы",
+        "/odmen/mail" => "Личные сообщения",
+        "/odmen/system-mail" => "Системная почта",
+        "/odmen/support" => "Поддержка",
+        "/odmen/security/sessions" => "Сеансы пользователей",
+        "/odmen/finance/refunds" => "Возвраты",
+        "/odmen/storage/s3" => "Хранилище S3",
+        _ => "Администрирование",
+    };
     format!(
         r#"<section class="admin-shell"><div class="container admin-shell__layout">
-        {nav}<div class="admin-shell__content">{content}</div>
+        <div class="admin-shell__navigation">
+        <input class="workspace-nav-toggle__input" type="checkbox" id="admin-workspace-nav-toggle" aria-label="Разделы администрирования" aria-controls="admin-workspace-nav">
+        <label class="workspace-nav-toggle__label" for="admin-workspace-nav-toggle">
+        <span class="workspace-nav-toggle__current">{title}</span><span class="workspace-nav-toggle__action">Разделы</span>
+        </label>{nav}</div><div class="admin-shell__content">{content}</div>
         </div></section>"#
     )
 }
@@ -88,6 +107,9 @@ mod tests {
         assert!(html.contains(r#"href="/odmen/mail" aria-current="location""#));
         assert!(html.contains(r#"href="/odmen""#));
         assert!(html.contains("<h1>Fixture</h1>"));
+        assert!(html.contains(r#"aria-controls="admin-workspace-nav""#));
+        assert!(html.contains(r#"class="workspace-nav-toggle__current">Личные сообщения"#));
+        assert!(!landing().contains("workspace-nav-toggle__input"));
         assert_eq!(
             html.contains(r#"href="/odmen/storage/s3""#),
             cfg!(feature = "s3-free")

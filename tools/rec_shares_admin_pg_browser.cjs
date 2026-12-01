@@ -89,6 +89,20 @@ async function submit(page, button) {
         await page.setViewportSize({width, height: 900});
         for (const scheme of ['light', 'dark']) {
           await page.emulateMedia({colorScheme: scheme});
+          const toggle = page.locator('#admin-workspace-nav-toggle');
+          const compact = width <= 800 && name !== 'landing';
+          if (compact) {
+            const label = page.locator('label[for="admin-workspace-nav-toggle"]');
+            assert.ok(await nav.isHidden(), 'mobile admin menu must start collapsed');
+            const title = await nav.locator('[aria-current]').textContent();
+            assert.equal((await label.locator('.workspace-nav-toggle__current').textContent()).trim(), title.trim());
+            assert.ok((await label.boundingBox()).height >= 43.9);
+            await toggle.focus();
+            await page.keyboard.press('Space');
+            assert.ok(await nav.isVisible(), 'keyboard cannot open admin navigation');
+          } else {
+            assert.ok(await nav.isVisible(), 'desktop/landing navigation hidden');
+          }
           const metrics = await nav.evaluate(node => {
             const box = node.getBoundingClientRect();
             const links = [...node.querySelectorAll('a')].map(a => a.getBoundingClientRect());
@@ -106,6 +120,12 @@ async function submit(page, button) {
           assert.ok(metrics.linkHeights.every(h => h >= 43.9), name + ': undersized navigation link');
           assert.ok(metrics.navOverflow <= 1 && metrics.allLinksInNav && metrics.activeInNav,
             name + '/' + width + ': hidden navigation destination ' + JSON.stringify(metrics));
+          if (compact) {
+            await toggle.focus();
+            await page.keyboard.press('Space');
+            assert.ok(await nav.isHidden(), 'keyboard cannot close admin navigation');
+            await page.evaluate(() => window.scrollTo(0,0));
+          }
           await page.screenshot({path: path.join(shots, 'admin-shell-' + name + '-' + width + '-' + scheme + '.png'), animations: 'disabled', fullPage: true});
         }
       }
