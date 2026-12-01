@@ -35,7 +35,11 @@ fn navigation(active: &str) -> String {
     let nav = NAV.replace("<!--S3_ADMIN_LINK-->", storage_link);
     // Compare complete anchors; do not infer access from the URL or role labels.
     let anchor = format!(r#"<a href="{active}">"#);
-    let current = if active == "/odmen" { "page" } else { "location" };
+    let current = if active == "/odmen" {
+        "page"
+    } else {
+        "location"
+    };
     nav.replace(
         &anchor,
         &format!(r#"<a href="{active}" aria-current="{current}">"#),
