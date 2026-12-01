@@ -221,7 +221,7 @@ pub(super) async fn author_page(
                 .to_owned()
         };
         cards.push_str(&format!(
-            r#"<section class="admin-record"><p>Глава №{chapter}, версия №{version}, фрагмент №{block}</p>
+            r#"<section class="admin-record" data-testid="author-text-issue"><p>Глава №{chapter}, версия №{version}, фрагмент №{block}</p>
             <p>Тип: {name}. Состояние: {status_name}</p>
             <blockquote>{quote}</blockquote><p>Предложение: {suggestion}</p>{resolution}
             {edit_action}

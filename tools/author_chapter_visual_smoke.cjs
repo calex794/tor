@@ -911,12 +911,14 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const authorQueue = await page.goto(issueQueue);
         assert(authorQueue && authorQueue.status() === 200,
           viewport + ': E-12 owner cannot open the issue queue');
-        assert(await page.locator('.auth-card blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
+        const issueCard = page.getByTestId('author-text-issue');
+        assert(await issueCard.locator('blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
           viewport + ': E-12 author cannot see the verified quote');
-        assert(await page.locator('.auth-card').count() === 1,
+        assert(await issueCard.count() === 1,
           viewport + ': E-12 duplicate submission created two author tasks');
+        assert(await issueCard.locator('select[name="status"]').inputValue() === 'new', 'E-12 wrong initial state');
         await inspect(page, viewport, 'text-issue-author-queue');
-        await page.locator('.auth-card select[name="status"]').selectOption('fixed');
+        await issueCard.locator('select[name="status"]').selectOption('fixed');
         await page.getByRole('button', { name: 'Сохранить состояние' }).click();
         await page.waitForURL(issueQueue + '?error=revision');
         assert(await page.getByRole('alert').getByText(/Сначала опубликуйте исправленную редакцию/).isVisible(),
@@ -938,15 +940,17 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': E-12 new published version not visible to reader');
 
         await page.goto(issueQueue);
-        await page.locator('.auth-card select[name="status"]').selectOption('fixed');
-        await page.locator('.auth-card textarea[name="resolution_note"]')
+        await issueCard.locator('select[name="status"]').selectOption('fixed');
+        await issueCard.locator('textarea[name="resolution_note"]')
           .fill('Исправлено в новой редакции');
         await page.getByRole('button', { name: 'Сохранить состояние' }).click();
         await page.waitForURL(issueQueue);
         await page.goto(issueQueue + '?status=fixed');
-        assert(await page.locator('.auth-card blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
+        assert(await issueCard.locator('blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
           viewport + ': E-12 old immutable quote lost after chapter update');
-        assert(await page.getByText(/Состояние: fixed/).isVisible(),
+        assert(await issueCard.getByText(/Состояние: Исправлена/).isVisible() &&
+          await issueCard.locator('select[name="status"]').inputValue() === 'fixed' &&
+          await issueCard.locator('textarea[name="resolution_note"]').inputValue() === 'Исправлено в новой редакции',
           viewport + ': E-12 fixed status and author decision not durable');
         assert(await page.getByText(/Исправлено в опубликованной редакции №/).isVisible(),
           viewport + ': E-12 fixed issue is not linked to a published revision');
