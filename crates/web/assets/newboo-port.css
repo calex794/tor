@@ -1376,3 +1376,29 @@ img.home-spotlight-card__cover {
   border-bottom:1px solid var(--border-color); font-size:var(--tor-type-label); line-height:1.5;
 }
 .admin-table-scroll th { color:var(--text-main); background:var(--bg-secondary); }
+
+/* MATCH-04: common administrative promotion forms and lifecycle cards. */
+.promotion-workspace,.promotion-records { display:grid; gap:var(--tor-space-4); min-width:0; }
+.promotion-workspace .book-section-card { min-width:0; margin:0; }
+.promotion-form { max-width:none; }
+.promotion-form :is(.ui-input,.ui-select,.ui-textarea) { width:100%; min-width:0; box-sizing:border-box; }
+.promotion-form .promotion-check { display:flex; align-items:center; gap:var(--tor-space-2); min-height:var(--tor-control-height); font-weight:500; }
+.promotion-check input { flex:none; width:20px; height:20px; accent-color:var(--primary-color); }
+.promotion-form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:var(--tor-space-3); min-width:0; }
+.promotion-hint { color:var(--text-muted); font-size:var(--tor-type-hint); margin:0; }
+.promotion-records .promotion-record:not(.book-section-card) { border-top:1px solid var(--border-color); padding-block:var(--tor-space-3); }
+.promotion-record { min-width:0; overflow-wrap:anywhere; }
+.promotion-record-header { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--tor-space-2); justify-content:space-between; }
+.promotion-record-header :is(h2,h3) { min-width:0; margin:0; }
+.promotion-state { display:inline-flex; align-items:center; padding:var(--tor-space-1) var(--tor-space-2); border:1px solid var(--border-color); border-radius:var(--radius-sm); font-size:var(--tor-type-label); }
+.promotion-actions { display:flex; gap:var(--tor-space-2); flex-wrap:wrap; margin-block:var(--tor-space-2); }
+.promotion-actions form { min-width:0; }
+.promotion-details summary { cursor:pointer; padding-block:var(--tor-space-2); min-height:var(--tor-control-height); }
+.promotion-meta { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:var(--tor-space-1) var(--tor-space-3); }
+.promotion-meta dt { color:var(--text-muted); }
+.promotion-meta dd { margin:0; font-variant-numeric:tabular-nums; min-width:0; }
+.promotion-workspace .ui-button { max-width:100%; white-space:normal; }
+@media (max-width:660px) {
+  .promotion-actions form,.promotion-actions .ui-button { width:100%; }
+  .promotion-meta { grid-template-columns:minmax(0,1fr); }
+}
