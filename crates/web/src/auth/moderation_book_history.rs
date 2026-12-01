@@ -85,7 +85,9 @@ fn render_reviewed(
         ));
     }
     if entries.is_empty() {
-        entries.push_str(r#"<li class="admin-report-empty">Рассмотренных заявок по фильтру нет.</li>"#);
+        entries.push_str(
+            r#"<li class="admin-report-empty">Рассмотренных заявок по фильтру нет.</li>"#,
+        );
     }
     let more = page.next_cursor.as_ref().map_or_else(String::new, |cursor| {
         format!(

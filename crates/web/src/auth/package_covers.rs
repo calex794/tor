@@ -215,7 +215,9 @@ async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         ));
     }
     if html.is_empty() {
-        html.push_str(r#"<p class="admin-report-empty">Ожидающих проверки обложек пакетов нет.</p>"#);
+        html.push_str(
+            r#"<p class="admin-report-empty">Ожидающих проверки обложек пакетов нет.</p>"#,
+        );
     }
     let contents = format!(
         r#"<section class="me-page moderation-workspace"><div class="container">

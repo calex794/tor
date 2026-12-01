@@ -62,7 +62,9 @@ fn render(rows: &[OverdueInboxItem]) -> String {
         ));
     }
     if rows.is_empty() {
-        items.push_str(r#"<li class="admin-report-empty">Нет действующих просроченных сигналов</li>"#);
+        items.push_str(
+            r#"<li class="admin-report-empty">Нет действующих просроченных сигналов</li>"#,
+        );
     }
     let next = rows
         .last()
