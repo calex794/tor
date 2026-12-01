@@ -1,0 +1,58 @@
+/* Shared administrative report roles. No global author/reader overrides. */
+.admin-report-filters {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
+  align-items:end; gap:var(--tor-space-3); padding:var(--tor-panel-padding);
+  border:1px solid var(--border-color); border-radius:var(--radius-lg);
+  background:var(--bg-surface); margin-block:0 var(--tor-space-5);
+}
+.admin-report-field { min-width:0; display:grid; gap:var(--tor-space-1); }
+.admin-report-field label { color:var(--text-main); font-size:var(--tor-type-label); font-weight:650; }
+.admin-report-filters .ui-button { width:100%; }
+.audience-overview { min-width:0; }
+.audience-overview__summary, .audience-overview__reports {
+  margin-block:var(--tor-space-5); min-width:0;
+}
+.audience-overview__summary > h2, .audience-overview__reports > h2 {
+  margin:0 0 var(--tor-space-3);
+}
+.audience-overview__metrics, .audience-overview__report-groups {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));
+  align-items:stretch; gap:var(--tor-space-3); margin:0;
+}
+.admin-report-metric, .audience-overview__report-groups > section {
+  min-width:0; padding:var(--tor-space-3); border:1px solid var(--border-color);
+  border-radius:var(--radius-md); background:var(--bg-surface);
+}
+.admin-report-metric dt {
+  color:var(--text-muted); font-size:var(--tor-type-label); line-height:1.45;
+}
+.admin-report-metric dd {
+  margin:var(--tor-space-2) 0 0; color:var(--text-main);
+  font-size:var(--tor-type-section); font-weight:750;
+  font-variant-numeric:tabular-nums; overflow-wrap:anywhere; line-height:1.3;
+}
+.audience-overview__note, .audience-overview__report-groups p {
+  margin:var(--tor-space-2) 0 0; color:var(--text-muted);
+  font-size:var(--tor-type-hint); line-height:1.5;
+}
+.audience-overview__report-groups h3 {
+  margin:0 0 var(--tor-space-2);
+}
+.audience-overview__report-groups a {
+  display:flex; align-items:center; min-height:var(--tor-control-height);
+  min-width:0; padding:var(--tor-space-2); color:var(--text-main);
+  border-radius:var(--radius-sm); text-decoration:none;
+  font-size:var(--tor-type-label); overflow-wrap:anywhere;
+}
+.audience-overview__report-groups a:hover { background:var(--bg-secondary); text-decoration:underline; }
+.audience-overview__report-groups a:focus-visible {
+  outline:3px solid var(--focus-ring-color); outline-offset:-2px;
+}
+.audience-overview__details, .audience-overview__diagnostics {
+  min-width:0; border-top:1px solid var(--border-color); padding-top:var(--tor-space-4);
+  margin-block:var(--tor-space-6);
+}
+@media (max-width:680px) {
+  .audience-overview__metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .admin-report-filters { grid-template-columns:minmax(0,1fr); }
+}
