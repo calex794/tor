@@ -1,6 +1,7 @@
 // S037: real SSR forms against the Rust test server and disposable PostgreSQL.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const { openAccountNavigation } = require('./workspace_navigation.cjs');
 
 (async () => {
   const origin = 'http://127.0.0.1:3098';
@@ -16,7 +17,8 @@ const { chromium } = require('playwright');
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
     assert.equal((await page.goto(`${origin}/me`)).status(), 200);
-    await page.getByRole('link', { name: 'Обмен глав', exact: true }).click();
+    const navigation = await openAccountNavigation(page);
+    await navigation.getByRole('link', { name: 'Обмен глав', exact: true }).click();
     await page.waitForURL(`${origin}/me/refunds/swap`);
     await page.getByLabel('Вариант обмена').selectOption(process.env.SWAP_TEST_CHOICE);
     const preview = page.waitForResponse(r => r.url().endsWith('/me/refunds/swap') && r.request().method() === 'POST');
