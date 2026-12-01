@@ -166,7 +166,7 @@ body {
   .site-logo { width: min(100%, 133px); min-width: 0; height: 30px; }
   .site-header .site-nav { display: none; }
   .site-header__auth { min-width: 0; gap: var(--tor-space-2); }
-  .site-header__auth .button, .site-header__auth .site-header__logout { display: none; }
+  .site-header__auth .button { display: none; }
   .site-header__auth .site-nav__link, .site-header__auth .site-appearance__trigger { min-height: var(--tor-control-height); }
   .site-mobile-menu { display: block; position: relative; }
   .site-mobile-menu__trigger { display: grid; place-items: center; width: var(--tor-control-height); height: var(--tor-control-height); padding: 0; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-secondary); color: var(--text-main); cursor: pointer; }
@@ -1305,6 +1305,16 @@ img.home-spotlight-card__cover {
   text-align: left;
   font-size: 14px;
   font-weight: 750;
+}
+
+/* Keep direct member actions when the three mobile columns cannot fit. */
+@media (max-width: 360px) {
+  .site-header__inner:has(.site-header__auth a[href="/me/books"]) {
+    grid-template-columns: 44px minmax(0,1fr);
+  }
+  .site-header__inner:has(.site-header__auth a[href="/me/books"]) .site-header__auth {
+    grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap;
+  }
 }
 
 /* ENOT-UI-ADMIN-01: explicit authorized SSR shell, not a route or ACL. */
