@@ -158,26 +158,29 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
   const prefix = '/covers/' + bookId + '/main.webp';
   assert((await owner.context().request.get(base + prefix)).status() === 404,
     'unapproved processed cover leaked through public URL');
+  // Bind to the exact decision route and book identity, not a visual CSS role.
+  const decisionSelector = 'form[action^="/moderation/covers/"][action$="/decision"]';
+  const candidates = reviewer.locator('article').filter({
+    has: reviewer.locator(decisionSelector),
+    hasText: 'Книга #' + bookId + ' ·',
+  });
   let form;
   for (let attempt = 0; attempt < 50; attempt++) {
     const queue = await reviewer.goto(base + '/moderation/covers');
     assert(queue && queue.status() === 200,
       viewport + '/' + scheme + ': independent site reviewer cannot view cover queue');
-    const candidates = reviewer.locator('article.me-now-card').filter({
-      hasText: 'Книга #' + bookId + ' ·',
-    });
-    if (await candidates.count() === 1) {
-      form = candidates.locator('form[action^="/moderation/covers/"][action$="/decision"]');
+    const count = await candidates.count();
+    assert(count <= 1, 'multiple pending cover decisions for one book');
+    if (count === 1) {
+      form = candidates.locator(decisionSelector);
       assert(await form.count() === 1, 'reviewer queue lacks exact candidate form');
       break;
     }
     await reviewer.waitForTimeout(1000);
   }
-  assert(form, viewport + '/' + scheme + ': cover worker never created review request');
+  assert(form, viewport + '/' + scheme + ': exact pending cover decision not visible in moderator queue');
   const preview = await reviewer.context().request.get(
-    base + (await reviewer.locator('article.me-now-card').filter({
-      hasText: 'Книга #' + bookId + ' ·',
-    }).locator('img[src^="/moderation/covers/"]').getAttribute('src'))
+    base + (await candidates.locator('img[src^="/moderation/covers/"]').getAttribute('src'))
   );
   assert(preview.status() === 200, 'site reviewer could not preview protected WebP');
   const previewBytes = await preview.body();
