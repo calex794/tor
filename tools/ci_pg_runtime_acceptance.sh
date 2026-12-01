@@ -86,8 +86,6 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   cargo test -p tor-accounts --lib a_b09_pg_user_tier -- --ignored --test-threads=1
   cargo test -p tor-books --lib b_09_pg_book_tier -- --ignored --test-threads=1
   cargo test -p tor-books --lib s020_pg_access_level_monotonic_live_grant_membership_and_cas -- --ignored --test-threads=1
-  cargo test -p tor-web --test s020_age_editor_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test s020_age_editor_browser_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test seo_description_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test free_immediate_publish_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test free_s3_lifecycle_pg -- --ignored --test-threads=1
@@ -161,6 +159,17 @@ if [[ "$CI_PG_SHARD" == "reading" ]]; then
   cargo test -p tor-discussions --test public_book_comments_pg e_02_ -- --ignored --test-threads=1
   cargo test -p tor-discussions --test paid_chapter_comments_pg s011_ -- --ignored --test-threads=1
   cargo test -p tor-discussions --test text_issues_pg e_12_ -- --ignored --test-threads=1
+  # The independent age editor, reader HTTP and support handoff fixtures
+  # use their own generated identities. Run them after the existing reading
+  # journeys so shared database state cannot affect the earlier assertions.
+  cargo test -p tor-web --test s020_age_editor_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test s020_age_editor_browser_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test book_stars_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test chapter_thanks_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test book_stats_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test book_likes_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test book_comments_http_pg e_02_ -- --ignored --test-threads=1
+  cargo test -p tor-web --lib mail_06_support_handoff_pg -- --ignored --test-threads=1
   ci_pg_phase_done "referrals_recommendations_social"
 fi
 if [[ "$CI_PG_SHARD" == "commerce" ]]; then
@@ -200,7 +209,6 @@ if [[ "$CI_PG_SHARD" == "commerce" ]]; then
   cargo test -p tor-support --test slices_pg -- --ignored --test-threads=1
   cargo test -p tor-mail --features test-mail-loopback --test slices_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test support_http_pg e_11_ -- --ignored --test-threads=1
-  cargo test -p tor-web --lib mail_06_support_handoff_pg -- --ignored --test-threads=1
   ci_pg_phase_done "commerce_support"
 fi
 if [[ "$CI_PG_SHARD" == "commerce" ]]; then
@@ -231,11 +239,6 @@ if [[ "$CI_PG_SHARD" == "commerce" ]]; then
   env -u TOR_S039_PAYOUT_POST_HTTP_ENABLED cargo test -p tor-web --test s039_payout_post_http_pg s039_payout_post_http_closed_by_default -- --ignored --test-threads=1
   TOR_S039_PAYOUT_POST_HTTP_ENABLED=1 cargo test -p tor-web --test s039_payout_post_http_pg s039_payout_post_http_role_password_csrf_exact_once_and_replay -- --ignored --test-threads=1
   cargo test -p tor-web --test free_save_browser_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test book_stars_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test chapter_thanks_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test book_stats_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test book_likes_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test book_comments_http_pg e_02_ -- --ignored --test-threads=1
   cargo test -p tor-web --test paid_grants_http_pg -- --ignored --nocapture --test-threads=1
   TOR_RIL_SINGLE_INSTANCE=1 TOR_FLOW_PUBLIC_OPT_IN_ENABLED=1 \
     TOR_RIL_HMAC_KEY="$(printf '4f%.0s' {1..32})" \
