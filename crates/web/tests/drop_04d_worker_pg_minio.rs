@@ -149,13 +149,15 @@ async fn drop_04d_100k_bounded_worker_import() {
             "batch {batches}"
         );
         worker_durations.push(batch_started.elapsed().as_secs_f64());
-        assert_eq!(
-            pg(
-                &f.url,
-                &format!("SELECT saved_count FROM chapter_import_jobs WHERE id={job}")
-            ),
-            count.to_string()
-        );
+        // Same independent SQL assertion for every batch; reuse the existing
+        // PG connection pool instead of starting 200 psql child processes.
+        let saved: i64 =
+            sqlx::query_scalar("SELECT saved_count::bigint FROM chapter_import_jobs WHERE id=$1")
+                .bind(job)
+                .fetch_one(f.catalog.pool())
+                .await
+                .unwrap();
+        assert_eq!(saved, count as i64, "batch {batches}");
         batches += 1;
         if batches % 20 == 0 {
             println!(

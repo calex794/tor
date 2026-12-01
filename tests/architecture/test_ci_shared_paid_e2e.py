@@ -29,6 +29,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 
 name = Path(sys.argv[0]).name
 args = sys.argv[1:]
@@ -49,6 +50,20 @@ if name == "node" and args[0] in (
     "tools/paid_reader_private_media_browser.cjs",
 ):
     assert Path(os.environ["TOR_PAID_GRANT_FIXTURE_PATH"]).is_file()
+if name == "node" and args == ["tools/paid_reader_minio_chromium_e2e.cjs"]:
+    if os.environ.get("MISSING_READY"):
+        sys.exit(0)
+    Path(os.environ["TOR_PAID_BROWSER_READY_PATH"]).write_text("ui-complete\n")
+    if os.environ.get("CHECK_OVERLAP"):
+        deadline = time.monotonic() + 5
+        while "paid_scheduled_author_pg" not in Path(os.environ["TRACE"]).read_text():
+            assert time.monotonic() < deadline, "author tests must overlap the expiry wait"
+            time.sleep(0.02)
+        time.sleep(0.1)
+        if os.environ.get("FAIL_AFTER_READY"):
+            sys.exit(19)
+        with Path(os.environ["TRACE"]).open("a") as out:
+            out.write(json.dumps(["mock-expiry-proof", [], None, None]) + "\n")
 # These are simulated results only, never actual provider/PG evidence.
 if name == "cargo" and "repositories::admin_s3_profiles::selection::free_snapshot" in args:
     assert "pg,s3" in args
@@ -82,6 +97,8 @@ if name == "python3" and args[:3] == [
     Path(os.environ["GITHUB_OUTPUT"]).write_text("MOCK_ONLY\n")
 if name == "python3" and args[:2] == ["tools/verify_ci_gate.py", "record-paid-lane"]:
     assert args[2] == os.environ["TOR_PAID_E2E_LANE"]
+    if os.environ.get("CHECK_OVERLAP"):
+        assert "mock-expiry-proof" in Path(os.environ["TRACE"]).read_text()
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
         out.write("MOCK_LANE_" + args[2] + "\n")
 '''
@@ -101,7 +118,11 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 self.assertIn("    strategy:\n      fail-fast: false\n"
                               "      matrix:\n        lane: [paid, free, import]\n", job)
                 self.assertIn("TOR_PAID_E2E_LANE: ${{ matrix.lane }}", job)
-                self.assertIn("key: paid-e2e-${{ matrix.lane }}", job)
+                self.assertIn("key: paid-e2e-no-debug-v1-${{ matrix.lane }}", job)
+                self.assertIn("CARGO_PROFILE_DEV_DEBUG: '0'", job)
+                self.assertIn("CARGO_PROFILE_TEST_DEBUG: '0'", job)
+                self.assertNotIn("CARGO_PROFILE_TEST_OPT_LEVEL", job)
+                self.assertNotIn("CARGO_PROFILE_TEST_DEBUG_ASSERTIONS", job)
                 for lane in ("paid", "free", "import"):
                     self.assertIn(f"{lane}_evidence: ", job)
                 self.assertIn("format('tor-paid-e2e-{0}-visual', matrix.lane)", job)
@@ -153,7 +174,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             receipt = output.read_text() if output.exists() else None
             leftovers = (list(root.glob("tor-fnd07.*"))
                          + list(root.glob("tor-s3-snapshot.*"))
-                         + list(root.glob("paid-grant-e2e.json")))
+                         + list(root.glob("paid-grant-e2e.json"))
+                         + list(root.glob("tor-paid-browser.*")))
             return result, calls, receipt, leftovers
 
     def test_mock_paid_sequence_keeps_short_url_checks_and_cleanup(self):
@@ -169,6 +191,36 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             ["node", ["tools/paid_reader_minio_chromium_e2e.cjs"]],
             ["node", ["tools/paid_reader_private_media_browser.cjs"]],
         ])
+
+    def test_expiry_wait_overlaps_author_tests_but_must_finish_before_receipt(self):
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], override={"CHECK_OVERLAP": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(receipt, "MOCK_LANE_paid\n")
+        self.assertEqual(leftovers, [])
+        self.assertEqual(calls[-2][0], "mock-expiry-proof")
+        self.assertEqual(calls[-1][1][-2:], ["record-paid-lane", "paid"])
+
+    def test_reader_failure_and_missing_phase_marker_never_pass(self):
+        for override, status in (
+            ({"CHECK_OVERLAP": "1", "FAIL_AFTER_READY": "1"}, 19),
+            ({"MISSING_READY": "1"}, 1),
+        ):
+            with self.subTest(override=override):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override=override)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
+                self.assertFalse(any("record-paid-lane" in c[1] for c in calls))
+
+    def test_author_failure_cancels_pending_expiry_proof(self):
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], fail="paid_author_pg", override={"CHECK_OVERLAP": "1"})
+        self.assertEqual(result.returncode, 17, result.stderr)
+        self.assertIsNone(receipt)
+        self.assertEqual(leftovers, [])
+        self.assertFalse(any("record-paid-lane" in c[1] for c in calls))
 
     def test_exact_partition_keeps_every_original_suite_and_import_receipt(self):
         expected = {
@@ -216,6 +268,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
         for lane, fail in (
             ("paid", "paid_grants_s3_pg"),
             ("paid", "node tools/paid_grant_webcrypto_e2e.mjs"),
+            ("paid", "node tools/paid_reader_minio_chromium_e2e.cjs"),
             ("paid", "record-paid-lane paid"),
             ("free", "repositories::admin_s3_profiles::selection::free_snapshot"),
             ("free", "free_author_s3_pg"),
