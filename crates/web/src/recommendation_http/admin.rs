@@ -1,8 +1,7 @@
 //! Retired analytics controls still require the original live administrator and CSRF gates.
 pub(super) mod contextual;
-pub(super) mod shelf;
 mod shares_panel;
-use shares_panel::share_markup;
+pub(super) mod shelf;
 use super::{api, pages, Runtime};
 use crate::{auth_cookies::deny, pages as html};
 use axum::{
@@ -12,6 +11,7 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
+use shares_panel::share_markup;
 use std::fmt::Write;
 use tor_accounts::services::security::session_token_digest;
 use tor_recommendations::{domain::feedback::FeedbackError, services::feedback::validate_revision};
