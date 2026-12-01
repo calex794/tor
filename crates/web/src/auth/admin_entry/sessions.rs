@@ -105,7 +105,7 @@ fn render_target(target: i64, overview: &AdminSessionOverview, csrf: &str) -> St
         pages::escape_html(&overview.account_state),
     );
     if overview.sessions.is_empty() {
-        body.push_str("<p>Действующих сеансов нет.</p>");
+        body.push_str(r#"<p class="admin-report-empty">Действующих сеансов нет.</p>"#);
         return body;
     }
     body.push_str("<p>Показано до 50 сеансов. Массовый отзыв охватывает все устройства. Новый вход остаётся возможен, если аккаунт не заблокирован.</p>");
@@ -118,8 +118,8 @@ fn render_target(target: i64, overview: &AdminSessionOverview, csrf: &str) -> St
     for session in &overview.sessions {
         let _ = write!(
             body,
-            "<article class=\"me-now-card\"><h3>Браузер: {}</h3>
-             <p>Вход (UTC): {} · Действует до (UTC): {}</p>{}</article>",
+            "<article class=\"admin-record\"><h3>Браузер: {}</h3>
+             <div class=\"admin-record__meta\"><p>Вход (UTC): {}</p><p>Действует до (UTC): {}</p></div>{}</article>",
             pages::escape_html(&session.browser_family),
             pages::escape_html(&session.opened_utc),
             pages::escape_html(&session.expires_utc),

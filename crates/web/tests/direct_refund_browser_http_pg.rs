@@ -312,7 +312,10 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     .await;
     assert_eq!(search.status(), StatusCode::OK);
     assert_eq!(search.headers()[header::CACHE_CONTROL], "no-store");
-    assert!(html(search).await.contains(&format!("user/{buyer}")));
+    let search_html = html(search).await;
+    assert!(search_html.contains(&format!("user/{buyer}")));
+    assert!(search_html.contains("admin-table--users"));
+    assert!(search_html.contains(r#"aria-label="Результаты поиска покупателей""#));
     let detail = request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(detail.status(), StatusCode::OK);
     assert_eq!(detail.headers()["x-robots-tag"], "noindex, nofollow");

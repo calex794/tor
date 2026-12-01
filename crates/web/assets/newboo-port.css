@@ -162,12 +162,14 @@ body {
 }
 @media (max-width: 640px) {
   .container { width: min(100% - 28px, 1200px); }
-  .site-header__inner { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 8px; align-items: center; }
-  .site-logo { width: 133px; height: 30px; }
+  .site-header__inner { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: var(--tor-space-3); align-items: center; }
+  .site-logo { width: min(100%, 133px); min-width: 0; height: 30px; }
   .site-header .site-nav { display: none; }
+  .site-header__auth { min-width: 0; gap: var(--tor-space-2); }
   .site-header__auth .button { display: none; }
+  .site-header__auth .site-nav__link, .site-header__auth .site-appearance__trigger { min-height: var(--tor-control-height); }
   .site-mobile-menu { display: block; position: relative; }
-  .site-mobile-menu__trigger { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-secondary); color: var(--text-main); cursor: pointer; }
+  .site-mobile-menu__trigger { display: grid; place-items: center; width: var(--tor-control-height); height: var(--tor-control-height); padding: 0; border: 1px solid var(--border-color); border-radius: 12px; background: var(--bg-secondary); color: var(--text-main); cursor: pointer; }
   .site-mobile-menu__panel { position: absolute; z-index: 1300; left: 0; top: calc(100% + 12px); width: min(300px, calc(100vw - 28px)); padding: 14px; border: 1px solid var(--border-color); border-radius: 16px; background: var(--bg-surface); box-shadow: 0 20px 45px rgba(15,23,42,.15); }
   .site-mobile-nav { display: grid; gap: 8px; }
   .site-mobile-nav__link { min-height: 44px; display: flex; align-items: center; padding: 10px; border-radius: 10px; text-decoration: none; font-size: 14px; font-weight: 750; }
@@ -1305,12 +1307,23 @@ img.home-spotlight-card__cover {
   font-weight: 750;
 }
 
+/* Keep direct member actions when the three mobile columns cannot fit. */
+@media (max-width: 360px) {
+  .site-header__inner:has(.site-header__auth a[href="/me/books"]) {
+    grid-template-columns: 44px minmax(0,1fr);
+  }
+  .site-header__inner:has(.site-header__auth a[href="/me/books"]) .site-header__auth {
+    grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap;
+  }
+}
+
 /* ENOT-UI-ADMIN-01: explicit authorized SSR shell, not a route or ACL. */
 .admin-shell { padding-block:var(--tor-space-6) var(--tor-space-8); }
 .admin-shell__layout {
   display:grid; grid-template-columns:minmax(0,14rem) minmax(0,1fr);
   align-items:start; gap:var(--tor-space-6);
 }
+.admin-shell__navigation { min-width:0; }
 .admin-shell__content { min-width:0; overflow-wrap:anywhere; }
 .admin-shell__content > :is(.section,.me-page) { padding:0; min-height:0; }
 .admin-shell__content > :is(.section,.me-page) > .container { width:100%; max-width:none; padding:0; margin:0; }
@@ -1355,24 +1368,14 @@ img.home-spotlight-card__cover {
 .admin-form .ui-button { justify-self:start; }
 @media (max-width:800px) {
   .admin-shell__layout { grid-template-columns:minmax(0,1fr); gap:var(--tor-space-4); }
-  .admin-shell__layout > .admin-shell__nav {
-    display:flex; flex-wrap:nowrap; align-items:center; gap:var(--tor-space-1);
-    overflow-x:auto; padding:var(--tor-space-2); max-width:100%;
+  .admin-shell__navigation > .admin-shell__nav {
+    grid-template-columns:minmax(0,1fr); gap:var(--tor-space-2);
+    padding:var(--tor-space-2); margin-top:var(--tor-space-2); max-width:100%;
   }
-  .admin-shell__layout .admin-shell__nav-group { display:contents; }
-  .admin-shell__layout .admin-shell__nav-title { display:none; }
-  .admin-shell__layout .admin-shell__nav a { flex:none; white-space:nowrap; }
+  .admin-shell__layout .admin-shell__nav-group { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .admin-shell__layout .admin-shell__nav-title { grid-column:1/-1; }
+  .admin-shell__layout .admin-shell__nav a { white-space:normal; padding-inline:var(--tor-space-2); }
 }
 @media (max-width:660px) {
   .admin-form .ui-button { width:100%; justify-self:stretch; }
 }
-
-/* Scroll the report table, never the full administrative workspace. */
-.admin-table-scroll { max-width:100%; min-width:0; overflow-x:auto; }
-.admin-table-scroll:focus-visible { outline:3px solid var(--focus-ring-color); outline-offset:-3px; }
-.admin-table-scroll table { width:100%; border-collapse:collapse; }
-.admin-table-scroll :is(th,td) {
-  padding:var(--tor-space-2) var(--tor-space-3); text-align:start;
-  border-bottom:1px solid var(--border-color); font-size:var(--tor-type-label); line-height:1.5;
-}
-.admin-table-scroll th { color:var(--text-main); background:var(--bg-secondary); }

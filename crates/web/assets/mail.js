@@ -22,7 +22,7 @@
         if (!valid(id) || ids.has(id)) continue;
         ids.add(id);
         const card = document.createElement('article');
-        card.className = 'me-now-card';
+        card.className = 'mail-message mail-message--' + (String(message.sender_id) === group.dataset.actorId ? 'outgoing' : 'incoming');
         card.dataset.messageId = id;
         const sender = document.createElement('strong');
         sender.textContent = String(message.sender_id) === group.dataset.actorId
@@ -118,7 +118,7 @@
   const ids = () => new Set(Array.from(list.querySelectorAll('[data-message-id]'), el => el.dataset.messageId));
   const card = (message) => {
     const article = document.createElement('article');
-    article.className = 'me-now-card';
+    article.className = 'mail-message mail-message--' + (String(message.sender_id) === list.dataset.actor ? 'outgoing' : 'incoming');
     article.dataset.messageId = String(message.id);
     const sender = document.createElement('strong');
     sender.textContent = String(message.sender_id) === list.dataset.actor ? 'Вы' : list.dataset.peerName;

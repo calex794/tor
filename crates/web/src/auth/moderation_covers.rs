@@ -110,7 +110,7 @@ fn queue_body(
         };
         let title = pages::escape_html(&item.title);
         cards.push_str(&format!(
-            r#"<article class="me-now-card"><h2>{title}</h2>
+            r#"<article class="admin-record"><h2>{title}</h2>
             <p>Книга #{book} · {label} · Кандидат #{review}
             · Загрузил пользователь #{actor}</p>
             <img src="/moderation/covers/{review}/preview"
@@ -120,14 +120,14 @@ fn queue_body(
             <summary>Проверить обложку #{review}</summary>
             <p>Проверьте приватный предпросмотр. Одобрение заменит
                публичную обложку; отказ оставит прежнюю версию.</p>
-            <form method="post" action="/moderation/covers/{review}/decision">
+            <form method="post" action="/moderation/covers/{review}/decision" class="admin-form">
               <input type="hidden" name="csrf_token" value="{csrf}">
               <input type="hidden" name="expected_slot_revision" value="{rev}">
               <label for="reason-{review}">Причина отказа (обязательна при отклонении)</label>
-              <textarea id="reason-{review}" name="reason" maxlength="2000" rows="2"></textarea>
-              <button type="submit" name="action" value="approve">Продолжить одобрение</button>
-              <button type="submit" name="action" value="reject">Продолжить отказ</button>
-            </form></details>
+              <textarea class="ui-textarea" id="reason-{review}" name="reason" maxlength="2000" rows="2"></textarea>
+              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve">Продолжить одобрение</button>
+              <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Продолжить отказ</button>
+            </div></form></details>
             <p><a href="/moderation/books/{book}/cover-history">
               История решений по обложке</a>
               · <a href="/moderation/books/{book}/history">Все решения по книге</a></p>
@@ -139,7 +139,7 @@ fn queue_body(
         ));
     }
     if items.is_empty() {
-        cards.push_str("<p>Нет обложек на проверке.</p>");
+        cards.push_str(r#"<p class="admin-report-empty">Нет обложек на проверке.</p>"#);
     }
     if items.len() == 40 {
         if let Some(last) = items.last() {
@@ -159,9 +159,9 @@ fn queue_body(
         "Модерация обложек",
         "Закрытая очередь первой обложки и замен.",
         &format!(
-            r#"<section class="me-page"><div class="container">
+            r#"<section class="me-page moderation-workspace"><div class="container">
               <h1>Модерация книг</h1>
-              <nav aria-label="Очереди модератора">
+              <nav class="moderation-queues" aria-label="Очереди модератора">
                 <a href="/moderation/books/registrations">Регистрация ({registration_count})</a>
                 <a href="/moderation/covers" aria-current="page">Обложки ({count})</a>
                 <a href="/moderation/books/deletions">Удаление ({deletion_count})</a>
@@ -169,32 +169,32 @@ fn queue_body(
               </nav>
               <p><a href="/moderation/books/reviews">Журнал рассмотренных заявок</a></p>
               <p><a href="/moderation/layers/covers">Обложки пакетов</a></p>
-              <form method="get" action="/moderation/covers">
-                <label for="cover-search">Поиск по названию или ID книги</label>
-                <input id="cover-search" name="q" maxlength="120" value="{search}">
-                <label for="cover-kind">Тип заявки</label>
-                <select id="cover-kind" name="kind">
+              <form method="get" action="/moderation/covers" class="admin-report-filters">
+                <div class="admin-report-field"><label for="cover-search">Поиск по названию или ID книги</label>
+                <input class="ui-input" id="cover-search" name="q" maxlength="120" value="{search}">
+                </div><div class="admin-report-field"><label for="cover-kind">Тип заявки</label>
+                <select class="ui-select" id="cover-kind" name="kind">
                   <option value=""{all_selected}>Все обложки</option>
                   <option value="first"{first_selected}>Первичная обложка</option>
                   <option value="replacement"{replacement_selected}>Замена обложки</option>
                 </select>
-                <label for="cover-level">Возрастная категория книги</label>
-                <select id="cover-level" name="level">
+                </div><div class="admin-report-field"><label for="cover-level">Возрастная категория книги</label>
+                <select class="ui-select" id="cover-level" name="level">
                   <option value=""{level_all}>Все уровни</option>
                   <option value="basic"{level_basic}>Без ограничений</option>
                   <option value="adult"{level_adult}>18+</option>
                   <option value="pro_adult"{level_pro}>21+</option>
                   <option value="legacy"{level_legacy}>Не указан</option>
                 </select>
-                <label for="cover-wait">Время ожидания заявки</label>
-                <select id="cover-wait" name="wait">
+                </div><div class="admin-report-field"><label for="cover-wait">Время ожидания заявки</label>
+                <select class="ui-select" id="cover-wait" name="wait">
                   <option value=""{wait_any}>Любое время</option>
                   <option value="lt24"{wait_recent}>До 24 часов</option>
                   <option value="gte24"{wait_day}>От 24 часов</option>
                   <option value="gte72"{wait_three}>От 72 часов</option>
                 </select>
-                <button type="submit">Найти</button>
-                <a href="/moderation/covers">Сбросить</a>
+                </div><button class="ui-button" type="submit">Найти</button>
+                <a class="ui-button ui-button--ghost" href="/moderation/covers">Сбросить</a>
               </form>
               <p>Обработанное изображение не становится публичным без отдельного решения.</p>
               {cards}</div></section>"#
@@ -494,15 +494,15 @@ pub(super) async fn history(
     let withdrawal_form = active_revision.map_or_else(
         || "<p>Действующая обложка отсутствует.</p>".to_owned(),
         |revision| format!(
-            r#"<section><h2>Снять действующую обложку</h2>
+            r#"<section class="admin-record"><h2>Снять действующую обложку</h2>
              <p>Книга останется опубликованной, на сайте появится заглушка.
              Старые публичные копии передаются отдельной системе очистки.</p>
-             <form method="post" action="/moderation/books/{book_id}/cover-withdraw">
+             <form method="post" action="/moderation/books/{book_id}/cover-withdraw" class="admin-form">
              <input type="hidden" name="csrf_token" value="{}">
              <input type="hidden" name="expected_slot_revision" value="{revision}">
              <label for="cover-withdraw-reason">Причина снятия (обязательна)</label>
-             <textarea id="cover-withdraw-reason" name="reason" maxlength="2000" required></textarea>
-             <button type="submit">Продолжить снятие обложки</button></form></section>"#,
+             <textarea class="ui-textarea" id="cover-withdraw-reason" name="reason" maxlength="2000" required></textarea>
+             <button class="ui-button ui-button--ghost" type="submit">Продолжить снятие обложки</button></form></section>"#,
             pages::escape_html(&csrf)
         ),
     );
@@ -511,21 +511,21 @@ pub(super) async fn history(
         let reason = pages::escape_html(row.reason.as_deref().unwrap_or("—"));
         let moderator_name = pages::escape_html(&row.reviewer_name);
         entries.push_str(&format!(
-            "<li>Заявка #{}, вариант #{}, одобрил/рассмотрел {moderator_name} (модератор #{}), решение {}, время Unix {}, причина: {reason}</li>",
+            "<li class=\"admin-record\"><strong>Заявка #{} · вариант #{}</strong><div class=\"admin-record__meta\"><p>Рассмотрел: {moderator_name} (модератор #{})</p><p>Решение: {} · {}</p><p>Причина: {reason}</p></div></li>",
             row.request_id,
             row.job_id,
             row.reviewer_user_id,
             pages::escape_html(&row.outcome),
-            row.decided_unix,
+            super::moderation_books::format_decision_time(row.decided_unix),
         ));
     }
     let html = pages::layout(
         "История обложек",
         "Доступно только модерации сайта.",
         &format!(
-            "<section class=\"me-page\"><div class=\"container\">
+            "<section class=\"me-page moderation-workspace\"><div class=\"container\">
             <h1>История обложек книги #{book_id}</h1>
-            {withdrawal_form}<ol>{entries}</ol><a href=\"/moderation/covers\">Очередь обложек</a>
+            {withdrawal_form}<ol class=\"admin-record-list\">{entries}</ol><a href=\"/moderation/covers\">Очередь обложек</a>
             </div></section>"
         ),
     );

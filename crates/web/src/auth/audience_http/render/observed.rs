@@ -18,6 +18,27 @@ fn number(value: Option<i64>) -> String {
     value.map_or_else(|| "Нет измерения".into(), |n| n.to_string())
 }
 
+fn current_complete(report: &ObservedAudienceReport, quality: Option<&HtmlHealthReport>) -> bool {
+    health::complete(
+        quality
+            .filter(|proof| proof.until_epoch == report.current.until_epoch)
+            .map(|proof| proof.current),
+        report.current.hours.len(),
+    )
+}
+
+pub(super) fn overview_total(
+    report: Option<&ObservedAudienceReport>,
+    quality: Option<&HtmlHealthReport>,
+) -> String {
+    number(report.and_then(|report| {
+        report
+            .current
+            .saved_total
+            .or(current_complete(report, quality).then_some(0))
+    }))
+}
+
 pub(super) fn section(
     body: &mut String,
     report: Option<&ObservedAudienceReport>,
@@ -36,11 +57,8 @@ pub(super) fn section(
     )
     .expect("String");
     body.push_str("<div class=\"audience-source-grid\">");
+    let current_complete = current_complete(report, quality);
     let quality = quality.filter(|proof| proof.until_epoch == report.current.until_epoch);
-    let current_complete = health::complete(
-        quality.map(|proof| proof.current),
-        report.current.hours.len(),
-    );
     let previous_complete = health::complete(
         quality.map(|proof| proof.previous),
         report.previous.hours.len(),
