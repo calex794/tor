@@ -1323,6 +1323,7 @@ img.home-spotlight-card__cover {
   display:grid; grid-template-columns:minmax(0,14rem) minmax(0,1fr);
   align-items:start; gap:var(--tor-space-6);
 }
+.admin-shell__navigation { min-width:0; }
 .admin-shell__content { min-width:0; overflow-wrap:anywhere; }
 .admin-shell__content > :is(.section,.me-page) { padding:0; min-height:0; }
 .admin-shell__content > :is(.section,.me-page) > .container { width:100%; max-width:none; padding:0; margin:0; }
@@ -1367,16 +1368,13 @@ img.home-spotlight-card__cover {
 .admin-form .ui-button { justify-self:start; }
 @media (max-width:800px) {
   .admin-shell__layout { grid-template-columns:minmax(0,1fr); gap:var(--tor-space-4); }
-  .admin-shell__layout > .admin-shell__nav {
-    grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--tor-space-1);
-    padding:var(--tor-space-2); max-width:100%;
+  .admin-shell__navigation > .admin-shell__nav {
+    grid-template-columns:minmax(0,1fr); gap:var(--tor-space-2);
+    padding:var(--tor-space-2); margin-top:var(--tor-space-2); max-width:100%;
   }
-  .admin-shell__layout .admin-shell__nav-group { display:contents; }
-  .admin-shell__layout .admin-shell__nav-title { display:none; }
+  .admin-shell__layout .admin-shell__nav-group { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .admin-shell__layout .admin-shell__nav-title { grid-column:1/-1; }
   .admin-shell__layout .admin-shell__nav a { white-space:normal; padding-inline:var(--tor-space-2); }
-}
-@media (min-width:560px) and (max-width:800px) {
-  .admin-shell__layout > .admin-shell__nav { grid-template-columns:repeat(3,minmax(0,1fr)); }
 }
 @media (max-width:660px) {
   .admin-form .ui-button { width:100%; justify-self:stretch; }
