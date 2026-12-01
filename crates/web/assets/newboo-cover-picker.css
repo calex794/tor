@@ -182,7 +182,7 @@
 }
 .book-settings-card--wide { max-width: 100%; }
 .book-settings-card__head { margin-bottom: 18px; }
-.book-settings-card__head h2 { margin: 0 0 6px; color: var(--text-main); font-size: 20px; }
+.book-settings-card__head h2 { margin: 0 0 6px; color: var(--text-main); font-size: var(--tor-type-section); }
 .book-settings-card__head p {
   margin: 0;
   color: var(--text-muted);
