@@ -298,6 +298,16 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const fresh=await login(browser,email,replacement);
     assert.equal((await (await fresh.context.request.get(`${base}/api/v1/me`)).json()).display_name,'Updated A reader');
     await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
+    // Blank auth forms only; no mail proof, password or reset fragment is captured.
+    for (const width of [1440,390]) {
+      await require('./enot_reader_audit.cjs')(guest, base, shots,
+        width === 1440 ? 'desktop' : 'mobile', width, width === 390 ? 844 : 900, [
+          ['/forgot-password','/forgot-password'],
+          ['/reset-password','/reset-password'],
+          ['/confirm-email','/confirm-email'],
+          ['/users/{display_name}','/users/'+encodeURIComponent('Updated A reader')],
+        ],'existing-guest');
+    }
     await guest.close();await alice.context.close();await bob.context.close();await second.context.close();await fresh.context.close();
     console.log('A: profile isolation, revisions, delivery preferences, one-time mail reset and revoked sessions PASS');
   } finally {await browser.close();}

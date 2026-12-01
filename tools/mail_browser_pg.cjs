@@ -537,6 +537,8 @@ module.exports = async (browser, base, out) => {
       await c.page.getByRole('button', { name: 'Почта', exact: true }).click();
       await c.page.waitForURL('**/mail/*');
       await c.page.goto(base + groupPath + '/invite');
+      await require('./enot_reader_audit.cjs')(c.context, base, out, name, width,
+        width === 390 ? 844 : 900, [['/mail/groups/{id}/invite',groupPath+'/invite']], 'existing-reader');
       await c.page.locator('#group-invite-user').selectOption(String(d.id));
       await c.page.getByRole('button', { name: 'Отправить приглашение' }).click();
       await c.page.waitForURL('**/mail/groups/*/invite');

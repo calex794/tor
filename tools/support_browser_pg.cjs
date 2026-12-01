@@ -81,6 +81,8 @@ module.exports = async (browser, base, out) => {
       const sizes = await page.evaluate(() => [document.documentElement.scrollWidth,innerWidth]);
       assert(sizes[0] <= sizes[1] + 1);
       await page.screenshot({path:path.join(out,`support-${name}.png`),fullPage:true});
+      await require('./enot_reader_audit.cjs')(admin, base, out, name, width,
+        width === 390 ? 844 : 900, [['/odmen/support/{id}',new URL(operator.url()).pathname]], 'existing-admin');
       console.log(`E-11/S050/S051 ${name}: guest -> login -> claim -> admin reply -> private history PASS`);
     } finally {await guest.close();await admin.close();await other.close();}
   }

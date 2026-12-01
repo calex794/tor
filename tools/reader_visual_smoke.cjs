@@ -823,6 +823,7 @@ async function inspect(page, name, where) {
         name + ': repeat completion action must be hidden');
 
       await require('./enot_reader_audit.cjs')(page.context(), base, out, name, width, height);
+      await require('./enot_private_fixture_audit.cjs')(page.context(), base, out, name, width, height);
       for (const denied of ['/read/102', '/read/103', '/read/104', '/read/105']) {
         const response = await timedGoto(page, base + denied);
         assert(response && response.status() === 404, name + ': private denied ' + denied);

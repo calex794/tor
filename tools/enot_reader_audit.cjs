@@ -100,7 +100,8 @@ module.exports = async function captureAudit(context, base, out, name, width, he
   if (process.env.GITHUB_ACTIONS !== 'true') return;
   assert.ok(['http://127.0.0.1:3098','http://127.0.0.1:3108','http://127.0.0.1:3097'].includes(base));
   if (base === 'http://127.0.0.1:3097') assert.equal(fixture, 'existing-admin');
-  assert.ok(['existing-reader','existing-author','existing-moderator','existing-admin'].includes(fixture));
+  assert.ok(['existing-reader','existing-author','existing-moderator','existing-admin',
+    'existing-guest','private-reader-fixture'].includes(fixture));
   assert.match(name, /^(desktop|mobile)$/);
   assert.ok([390,1440].includes(width));
   const inventory = (await fs.readFile(path.join(__dirname,
@@ -113,7 +114,11 @@ module.exports = async function captureAudit(context, base, out, name, width, he
     assert.ok(route.startsWith('/') && !route.startsWith('//') && !/[?#]/.test(route));
     const template = id.split('/'), actual = route.split('/');
     assert.equal(template.length, actual.length);
-    assert.ok(template.every((segment,i) => /^\{[^}]+\}$/.test(segment) ? /^[1-9][0-9]*$/.test(actual[i]) : segment === actual[i]), 'fixture path does not match screen: ' + id);
+    assert.ok(template.every((segment,i) => {
+      if (segment === '{display_name}' && id === '/users/{display_name}')
+        return actual[i] === encodeURIComponent('Updated A reader');
+      return /^\{[^}]+\}$/.test(segment) ? /^[1-9][0-9]*$/.test(actual[i]) : segment === actual[i];
+    }), 'fixture path does not match screen: ' + id);
   }
 
   const page = await context.newPage();
@@ -146,7 +151,7 @@ module.exports = async function captureAudit(context, base, out, name, width, he
           theme:document.documentElement.getAttribute('data-tor-theme')
         }));
         const slug = id.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-        const filename = 'enot-' + fixture.slice('existing-'.length) + '-audit-' + name + '-' + slug + '.png';
+        const filename = 'enot-' + fixture.replace(/^existing-/, '') + '-audit-' + name + '-' + slug + '.png';
         await page.screenshot({path:path.join(out,filename),fullPage:false,
           animations:'disabled',timeout:5000});
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:'captured',filename,...layout}));
