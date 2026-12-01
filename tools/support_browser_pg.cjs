@@ -55,6 +55,7 @@ module.exports = async (browser, base, out) => {
       const stranger = await other.newPage();
       await register(stranger,base,`support.${name}.other@example.test`,'Другой читатель ' + name);
       await stranger.goto(base + '/support');
+      assert.equal(await stranger.locator('.admin-shell__nav').count(),0);
       assert(!(await stranger.locator('main').innerText()).includes(marker));
       assert.equal((await other.request.get(base + '/odmen/support')).status(),403);
       const operator = await admin.newPage();
@@ -62,8 +63,13 @@ module.exports = async (browser, base, out) => {
       await register(operator,base,email,'Поддержка оператор ' + name);
       administrator(email);
       await operator.goto(base + '/odmen/support');
+      assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/support');
+      await operator.screenshot({path:path.join(out,`support-admin-index-${name}.png`),fullPage:true});
       await operator.getByRole('link',{name:'Поддержка читатель ' + name,exact:true}).click();
       assert((await operator.locator('#support-messages').innerText()).includes(marker));
+      assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/support');
+      assert(await operator.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await operator.screenshot({path:path.join(out,`support-admin-thread-${name}.png`),fullPage:true});
       await operator.getByRole('button',{name:'Закрыть обращение',exact:true}).click();
       await operator.waitForURL(/\/odmen\/support\/\d+$/);
       assert((await operator.locator('[data-support-status]').innerText()).includes('закрыто'));

@@ -167,6 +167,9 @@ async function periodBoundaries(page, days) {
     for (const width of [390,1440]) {
       await adminPage.setViewportSize({width,height:width === 390 ? 844 : 900});
       await privateResponse(await adminPage.goto(base+'/odmen/audience?days=7'), 200);
+      const nav = adminPage.locator('.admin-shell__nav');
+      assert.equal(await nav.count(), 1);
+      assert.equal(await nav.locator('[aria-current]').getAttribute('href'), '/odmen/audience');
       const after = await numbers(adminPage);
       for (const field of ['starts','completions','readers']) {
         assert.equal(after[field], before[field]+1, `C ${field} must count the real fact once`);
@@ -195,6 +198,7 @@ async function periodBoundaries(page, days) {
     await privateResponse(await adminPage.goto(base+'/odmen/audience'), 403);
     await privateResponse(await adminPage.goto(base+'/odmen/audience/reading'), 403);
     await privateResponse(await adminPage.goto(base+'/odmen/audience/seo'), 403);
+    assert.equal(await adminPage.locator('.admin-shell__nav').count(), 0);
     assert.equal(await adminPage.locator('[data-metric]').count(), 0,
       'revoked administrator must not receive audience data');
     assert.equal((await adminPage.goto(base+'/me')).status(), 200);

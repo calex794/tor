@@ -68,6 +68,15 @@ pub(crate) fn render(active: &str, content: &str) -> String {
     )
 }
 
+/// Shared layout for authorized audience and exposure reports.
+pub(crate) fn audience_layout(
+    title: &str,
+    description: &str,
+    content: &str,
+) -> axum::response::Html<String> {
+    super::layout(title, description, &render("/odmen/audience", content))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

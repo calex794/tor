@@ -174,7 +174,11 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     }
     body.push_str("</div></section>");
     private_response(
-        pages::layout("Случайные открытия", "Редакционная панель сюрпризов", &body),
+        pages::layout(
+            "Случайные открытия",
+            "Редакционная панель сюрпризов",
+            &pages::admin_shell::render("/odmen/surprises", &body),
+        ),
         &cookies,
     )
 }

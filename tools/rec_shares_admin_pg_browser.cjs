@@ -77,6 +77,7 @@ async function submit(page, button) {
     for (const [route, current, name] of [
       ['/odmen', '/odmen', 'landing'],
       ['/odmen/security/sessions', '/odmen/security/sessions', 'sessions'],
+      ['/odmen/finance/refunds', '/odmen/finance/refunds', 'refunds'],
       [PAGE, PAGE, 'recommendations'],
     ]) {
       await privateResponse(await page.goto(base + route));
@@ -141,6 +142,13 @@ async function submit(page, button) {
 
     sql("DELETE FROM account_roles WHERE user_id=" + actor);
     await privateResponse(await page.goto(base + PAGE), 403);
+    // Refund denial uses the common status-only private response (no HTML or robots tag).
+    // Keep the authorized refund-page noindex check above and verify denial separately.
+    const refundDenied = await page.goto(base + '/odmen/finance/refunds');
+    assert.equal(refundDenied.status(), 403);
+    assert.equal((await refundDenied.allHeaders())['cache-control'], 'no-store');
+    assert.equal(await refundDenied.text(), '');
+    assert.equal(await page.locator('.admin-shell__nav').count(), 0);
     assert.equal((await page.goto(base + '/odmen')).status(), 404);
     assert.equal(await page.locator('.admin-shell__nav').count(), 0);
     console.log('REC_SHARES_ADMIN_BROWSER_PASS guest/reader denied; no-JS 390/1440; CAS save; audit rollback; ACL revoked; no FLOW proofs');
