@@ -1379,3 +1379,74 @@ img.home-spotlight-card__cover {
 @media (max-width:660px) {
   .admin-form .ui-button { width:100%; justify-self:stretch; }
 }
+
+/* MATCH-05: bounded, real queue summary before the working directions. */
+.admin-dashboard-attention { margin-block:var(--tor-space-5); min-width:0; }
+.admin-dashboard-attention h2,.admin-dashboard-sections-title { font-size:var(--tor-type-section); margin:0 0 var(--tor-space-3); }
+.admin-dashboard-attention__grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:var(--tor-space-3); }
+.admin-dashboard-attention__grid .book-section-card { display:grid; gap:var(--tor-space-2); margin:0; min-width:0; align-content:start; }
+.admin-dashboard-attention__grid h3 { font-size:var(--tor-type-small-heading); margin:0; }
+.admin-dashboard-attention__grid p { margin:0; min-width:0; }
+.admin-dashboard-count { font-size:var(--tor-type-section); font-weight:750; font-variant-numeric:tabular-nums; }
+.admin-dashboard-count[data-attention-known="false"] { color:var(--text-muted); font-size:var(--tor-type-label); }
+.admin-dashboard-attention__grid .ui-button { max-width:100%; min-width:0; white-space:normal; }
+.admin-shell--landing .admin-dashboard-nav { gap:var(--tor-space-4); grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); }
+.admin-dashboard-nav .admin-shell__nav-group { min-width:0; align-content:start; padding:var(--tor-space-2); }
+.admin-dashboard-nav .admin-shell__nav-title { font-size:var(--tor-type-small-heading); font-weight:700; color:var(--text-main); }
+.admin-dashboard-nav .admin-shell__nav-group > a + p { font-size:var(--tor-type-hint); color:var(--text-muted); margin:0 var(--tor-space-3) var(--tor-space-2); }
+.admin-dashboard-navigation { grid-column:1/-1; border-top:1px solid var(--border-color); }
+
+/* MATCH-03: use existing controls and spacing, without changing the model. */
+.rec-admin { display:grid; gap:var(--tor-space-4); min-width:0; }
+.rec-admin > .book-section-card,.rec-admin-grid > .book-section-card { min-width:0; margin:0; }
+.rec-admin-grid { display:grid; gap:var(--tor-space-3); grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); }
+.rec-share-form,.rec-share-group { display:grid; gap:var(--tor-space-3); min-width:0; }
+.rec-share-form { margin-top:var(--tor-space-4); }
+.rec-share-group { border:1px solid var(--border-color); border-radius:var(--radius-md); padding:var(--tor-space-3); margin:0; }
+.rec-share-group legend { padding-inline:var(--tor-space-2); font-weight:700; }
+.rec-share-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:var(--tor-space-3); }
+.rec-share-field { min-width:0; display:grid; gap:var(--tor-space-2); font-size:var(--tor-type-label); font-weight:650; }
+.rec-share-field input { width:100%; min-width:0; box-sizing:border-box; min-height:var(--tor-control-height); font-variant-numeric:tabular-nums; }
+.rec-share-total { margin:0; font-size:var(--tor-type-label); }
+.rec-share-total output { font-weight:750; font-variant-numeric:tabular-nums; }
+.rec-share-group[data-share-invalid="true"] { border-color:currentColor; }
+.rec-share-group[data-share-invalid="true"] [data-share-warning] { font-weight:750; }
+.rec-share-actions { display:flex; flex-wrap:wrap; gap:var(--tor-space-2); }
+.rec-restore { border-top:1px solid var(--border-color); padding-top:var(--tor-space-2); }
+.rec-restore summary,.rec-share-history summary { cursor:pointer; padding-block:var(--tor-space-2); min-height:var(--tor-control-height); }
+.rec-share-history { list-style:none; padding:0; margin:0; display:grid; gap:var(--tor-space-2); }
+.rec-share-history li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--tor-space-3); align-items:center; border-top:1px solid var(--border-color); padding-block:var(--tor-space-3); min-width:0; }
+.rec-share-history h3,.rec-share-history p { margin:0 0 var(--tor-space-1); }
+.rec-share-history time { color:var(--text-muted); font-size:var(--tor-type-hint); }
+.rec-share-history form { min-width:0; }
+.rec-admin .ui-button { max-width:100%; white-space:normal; }
+@media (max-width:660px) {
+  .rec-share-history li { grid-template-columns:minmax(0,1fr); }
+  .rec-share-actions .ui-button,.rec-share-history .ui-button,.rec-restore .ui-button { width:100%; }
+}
+
+/* MATCH-04: common administrative promotion forms and lifecycle cards. */
+.promotion-workspace,.promotion-records { display:grid; gap:var(--tor-space-4); min-width:0; }
+.promotion-workspace .book-section-card { min-width:0; margin:0; }
+.promotion-form { max-width:none; }
+.promotion-form :is(.ui-input,.ui-select,.ui-textarea) { width:100%; min-width:0; box-sizing:border-box; }
+.promotion-form .promotion-check { display:flex; align-items:center; gap:var(--tor-space-2); min-height:var(--tor-control-height); font-weight:500; }
+.promotion-check input { flex:none; width:20px; height:20px; accent-color:var(--primary-color); }
+.promotion-form-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:var(--tor-space-3); min-width:0; }
+.promotion-hint { color:var(--text-muted); font-size:var(--tor-type-hint); margin:0; }
+.promotion-records .promotion-record:not(.book-section-card) { border-top:1px solid var(--border-color); padding-block:var(--tor-space-3); }
+.promotion-record { min-width:0; overflow-wrap:anywhere; }
+.promotion-record-header { display:flex; align-items:baseline; flex-wrap:wrap; gap:var(--tor-space-2); justify-content:space-between; }
+.promotion-record-header :is(h2,h3) { min-width:0; margin:0; }
+.promotion-state { display:inline-flex; align-items:center; padding:var(--tor-space-1) var(--tor-space-2); border:1px solid var(--border-color); border-radius:var(--radius-sm); font-size:var(--tor-type-label); }
+.promotion-actions { display:flex; gap:var(--tor-space-2); flex-wrap:wrap; margin-block:var(--tor-space-2); }
+.promotion-actions form { min-width:0; }
+.promotion-details summary { cursor:pointer; padding-block:var(--tor-space-2); min-height:var(--tor-control-height); }
+.promotion-meta { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,2fr); gap:var(--tor-space-1) var(--tor-space-3); }
+.promotion-meta dt { color:var(--text-muted); }
+.promotion-meta dd { margin:0; font-variant-numeric:tabular-nums; min-width:0; }
+.promotion-workspace .ui-button { max-width:100%; white-space:normal; }
+@media (max-width:660px) {
+  .promotion-actions form,.promotion-actions .ui-button { width:100%; }
+  .promotion-meta { grid-template-columns:minmax(0,1fr); }
+}

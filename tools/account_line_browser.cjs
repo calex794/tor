@@ -94,8 +94,19 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     assert.equal((await outsider.request.get(base+teamPath)).status(),404);
     await page.goto(base+'/me/teams');
   }
-  await page.getByRole('link',{name:teamName,exact:true}).click();
-  assert(await page.getByRole('heading',{name:teamName,exact:true}).isVisible());
+  const teamLink=page.getByRole('link',{name:teamName,exact:true});
+  const destination=await teamLink.getAttribute('href');
+  assert.match(destination,/^\/me\/teams\/\d+$/);
+  const target=base+destination;
+  const [detail]=await Promise.all([
+    page.waitForResponse(response=>response.url()===target&&response.request().isNavigationRequest()),
+    page.waitForURL(target,{waitUntil:'domcontentloaded'}),
+    teamLink.click(),
+  ]);
+  assert.equal(detail.status(),200,'team detail must be served successfully');
+  const heading=page.getByRole('heading',{name:teamName,exact:true});
+  await heading.waitFor({state:'visible'});
+  assert(await heading.isVisible());
   assert.equal(await page.locator('.account-sidebar a[aria-current="location"]').getAttribute('href'),'/me/teams');
   assert(await page.getByLabel('Электронная почта',{exact:true}).isVisible());
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),

@@ -178,6 +178,10 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
        await admin.screenshot({path:path.join(shots,'surprise-admin-'+width+'.png'),fullPage:true,animations:'disabled'});
      }
      if(adminSize)await admin.setViewportSize(adminSize);
+    const policyStatus=admin.getByTestId('surprise-policy-status');
+    assert.equal(await policyStatus.getAttribute('data-enabled'),'false');
+    assert.equal(await policyStatus.getAttribute('data-runtime-enabled'),'true');
+    assert.equal(await admin.getByTestId('surprise-experiment-summary').count(),1);
     const create=admin.locator('form[action="/odmen/surprises/create"]');
     await create.locator('[name=kind]').selectOption('quote');
     await create.locator('[name=title]').fill(title);
@@ -188,12 +192,18 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
     ids.item=scalar(`SELECT id FROM surprise_content WHERE title=${literal(title)} AND state='draft'`);
     const state=admin.locator(`form[action="/odmen/surprises/${ids.item}/state"]`)
       .filter({has:admin.locator('input[value="approved"]')});
-    await submit(admin,state,`/odmen/surprises/${ids.item}/state`,'approved');
+    const content=admin.locator(`[data-surprise-content-id="${ids.item}"]`);
+    assert.equal(await content.getAttribute('data-state'),'draft');
+    await submit(admin,state,`/odmen/surprises/${ids.item}/state`,'Одобрить');
+    assert.equal(await content.getAttribute('data-state'),'approved');
+    assert.equal(await content.getByRole('button',{name:'Приостановить',exact:true}).count(),1);
+    assert.equal(await content.getByRole('button',{name:'В архив',exact:true}).count(),1);
     const policy=admin.locator('form[action="/odmen/surprises/policy"]');
     await policy.locator('input[name=enabled]').check();
     await policy.locator('input[name=probability_per_mille]').fill('1000');
     await submit(admin,policy,'/odmen/surprises/policy','Сохранить настройки');
     assert.equal(sql('SELECT enabled::text FROM surprise_runtime_policy WHERE singleton'),'true');
+    assert.equal(await policyStatus.getAttribute('data-enabled'),'true');
     assert.equal(scalar(`SELECT count(*) FROM surprise_admin_events WHERE actor_user_id=${ids.users[0]}`),3);
 
     const guestContext=await browser.newContext({viewport:{width:390,height:844}});

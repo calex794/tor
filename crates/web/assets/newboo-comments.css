@@ -553,3 +553,12 @@
   .mail-composer .ui-button { justify-self:stretch; }
   .mail-thread-actions { display:grid; }
 }
+
+/* MATCH-02C: support uses the same workspace roles, within the admin shell. */
+.mail-message .support-message-body { margin:0; min-width:0; line-height:1.55; }
+.support-user-thread { max-width:52rem; margin-inline:auto; }
+.support-workspace .mail-thread-header form { margin-top:12px; }
+@media (max-width:1100px) {
+  .support-workspace { grid-template-columns:minmax(0,1fr); }
+  .support-workspace.mail-workspace--thread > .mail-conversation-list,.support-workspace .mail-index-hint { display:none; }
+}
