@@ -14,7 +14,7 @@ SHA = "a" * 40
 verify = partial(verify_gate, sha=SHA)
 
 
-def evidence(selected=None, selector_result="success"):
+def evidence(selected=None, selector_result="success", event_name="push"):
     if selected is None:
         selected = set(SUITE_JOB_IDS)
     flags = {suite: suite in selected for suite in SUITE_JOB_IDS}
@@ -28,7 +28,10 @@ def evidence(selected=None, selector_result="success"):
     }
     for job_id in FOUNDATION_MARKERS:
         if jobs[job_id]["result"] == "success":
-            jobs[job_id]["outputs"] = {"foundation_evidence": f"{SHA}:{job_id}"}
+            receipt = f"{SHA}:{job_id}"
+            if job_id == "paid-private-e2e" and event_name == "pull_request":
+                receipt += ":25000"
+            jobs[job_id]["outputs"] = {"foundation_evidence": receipt}
     if jobs["paid-private-e2e"]["result"] == "success":
         jobs["paid-private-e2e"]["outputs"].update({
             f"{lane}_evidence": f"{SHA}:paid-private-e2e:{lane}"
@@ -76,7 +79,7 @@ class CIRequiredGateTests(unittest.TestCase):
             verify("pull_request", data)
 
     def test_failed_selector_runs_full_fallback_pack(self):
-        full = evidence(selector_result="failure")
+        full = evidence(selector_result="failure", event_name="pull_request")
         self.assertTrue(verify("pull_request", full)["fallback_full"])
         full[SUITE_JOB_IDS["postgres"]]["result"] = "skipped"
         with self.assertRaises(GateError):
@@ -130,10 +133,20 @@ class CIRequiredGateTests(unittest.TestCase):
             for receipt in (None, "", f"{'b' * 40}:paid-private-e2e:{lane}",
                             f"{SHA}:paid-private-e2e:other"):
                 with self.subTest(lane=lane, receipt=receipt):
-                    data = evidence({"paid_e2e"})
+                    data = evidence({"paid_e2e"}, event_name="pull_request")
                     data["paid-private-e2e"]["outputs"][f"{lane}_evidence"] = receipt
                     with self.assertRaisesRegex(GateError, f"missing or mismatched {lane} lane"):
                         verify("pull_request", data)
+
+    def test_reduced_import_receipt_cannot_authorize_full_acceptance(self):
+        pr = evidence(event_name="pull_request")
+        self.assertEqual(verify("pull_request", pr)["verified"], len(SUITE_JOB_IDS))
+        for event in ("push", "workflow_dispatch", "schedule"):
+            with self.subTest(event=event):
+                with self.assertRaisesRegex(GateError, "paid-private-e2e: missing or mismatched"):
+                    verify(event, pr)
+        with self.assertRaisesRegex(GateError, "paid-private-e2e: missing or mismatched"):
+            verify("pull_request", evidence())
 
     def test_selected_pr_checks_only_foundation_jobs_that_ran(self):
         data = evidence({"backup_recovery"})
@@ -143,7 +156,7 @@ class CIRequiredGateTests(unittest.TestCase):
             verify("pull_request", data)
 
     def test_fallback_main_checks_foundation_outputs_even_on_green_jobs(self):
-        data = evidence(selector_result="failure")
+        data = evidence(selector_result="failure", event_name="pull_request")
         data["purchased-v1-recovery"]["outputs"] = {}
         with self.assertRaisesRegex(GateError, "purchased-v1-recovery: missing or mismatched"):
             verify("pull_request", data)
@@ -166,6 +179,30 @@ class FoundationLogTests(unittest.TestCase):
                 invalid = lines[:index] + [f"warning: {marker}"] + lines[index + 1:]
                 with self.assertRaisesRegex(GateError, "missing foundation evidence"):
                     verify_foundation_log(job, invalid, SHA)
+        # PR and release use the same five functional markers plus an exact,
+        # differently sized workload marker. A green log cannot cross modes.
+        pr_lines = list(lines)
+        pr_lines[3] = "DROP04D_LOAD_PASS chapters=25000 batches=50 seconds=52.123"
+        self.assertEqual(verify_foundation_log(job, pr_lines, SHA, "pull_request"),
+                         f"{SHA}:{job}:25000")
+        for event in ("push", "workflow_dispatch", "schedule"):
+            with self.subTest(event=event):
+                with self.assertRaisesRegex(GateError, "one hundred thousand chapters"):
+                    verify_foundation_log(job, pr_lines, SHA, event)
+                wrong_batches = list(lines)
+                wrong_batches[3] = wrong_batches[3].replace("batches=200", "batches=199")
+                with self.assertRaisesRegex(GateError, "one hundred thousand chapters"):
+                    verify_foundation_log(job, wrong_batches, SHA, event)
+        with self.assertRaisesRegex(GateError, "twenty-five thousand chapters"):
+            verify_foundation_log(job, lines, SHA, "pull_request")
+        for index, marker in enumerate(pr_lines):
+            with self.subTest(pr_marker=marker):
+                with self.assertRaisesRegex(GateError, "missing foundation evidence"):
+                    verify_foundation_log(job, pr_lines[:index] + pr_lines[index+1:],
+                                          SHA, "pull_request")
+        pr_lines[3] = pr_lines[3].replace("batches=50", "batches=49")
+        with self.assertRaisesRegex(GateError, "twenty-five thousand chapters"):
+            verify_foundation_log(job, pr_lines, SHA, "pull_request")
         lines[1] = lines[1].replace("missing=0", "missing=1")
         with self.assertRaisesRegex(GateError, "ten books with exact inventory"):
             verify_foundation_log(job, lines, SHA)
