@@ -4,6 +4,32 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
 
+async function assertMessageLayout(page, width, own, route) {
+  const thread = page.locator('#mail-messages,#group-messages');
+  const message = thread.locator('[data-message-id]').first();
+  assert.ok(await message.isVisible());
+  assert.equal(await message.evaluate(node => node.classList.contains('mail-message--outgoing')), own);
+  assert.equal(await message.evaluate(node => node.classList.contains('mail-message--incoming')), !own);
+  const geometry = await message.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const row = node.parentElement.getBoundingClientRect();
+    const style = getComputedStyle(node.parentElement);
+    return {
+      left:box.left-row.left-parseFloat(style.paddingLeft)-parseFloat(style.borderLeftWidth),
+      right:row.right-box.right-parseFloat(style.paddingRight)-parseFloat(style.borderRightWidth),
+      viewport:innerWidth,doc:document.documentElement.scrollWidth,
+    };
+  });
+  assert.ok(geometry.doc <= geometry.viewport + 1, 'thread overflows viewport');
+  assert.ok(own ? geometry.right <= 2 : geometry.left <= 2, 'message direction is not aligned');
+  if (route) {
+    const sidebar = page.locator('.mail-workspace--thread > .mail-conversation-list');
+    assert.equal(await sidebar.locator('[aria-current="page"]').getAttribute('href'), route);
+    assert.equal(await sidebar.isVisible(), width > 800);
+    assert.ok(await page.locator('.mail-thread-back').isVisible(), 'mobile return to list lost');
+  }
+}
+
 function reportMailPhase(viewport, phase, started) {
   const finished = performance.now();
   console.log(`CI_BROWSER_MAIL_PHASE_SECONDS scenario=tools/mail_browser_pg.cjs viewport=${viewport} phase=${phase} seconds=${((finished - started) / 1000).toFixed(3)}`);
@@ -114,6 +140,8 @@ module.exports = async (browser, base, out) => {
       assert.equal(replay.status(), 303);
       await b.page.locator('.mail-message-body').filter({ hasText: marker }).waitFor({ timeout: 15000 });
       assert.equal(await b.page.locator('[data-message-id]').count(), 1, 'polling and retry deliver one canonical message');
+      await assertMessageLayout(a.page, width, true, conversation);
+      await assertMessageLayout(b.page, width, false, conversation);
       checkpoint = reportMailPhase(name, 'mail_send_and_replay', checkpoint);
       // An actual browser recipient gets one in-app notification. This is
       // separate from the NEwBOO mail read state; retries create no duplicates.
@@ -420,6 +448,9 @@ module.exports = async (browser, base, out) => {
       assert.equal(await b.page.locator('.mail-message-body').count(), 1,
         'recipient receives group mail without a page reload');
       assert.equal(await c.page.locator('.mail-message-body').count(), 1);
+      await assertMessageLayout(a.page, width, true);
+      await assertMessageLayout(b.page, width, false);
+      await assertMessageLayout(c.page, width, false);
       assert.equal(await b.page.locator('.mail-message-body img').count(), 0,
         'HTML in group message never becomes an element');
       assert((await b.page.locator('.mail-message-body').innerText()).includes('<img src=x onerror=alert(1)>'));

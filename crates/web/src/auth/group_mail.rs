@@ -183,7 +183,7 @@ fn render_detail(
     let id = group.id;
     let last = messages.last().map_or(0, |message| message.id);
     let mut body = format!(
-        r#"<header class="ui-page-header"><h1 class="ui-page-header__title">{}</h1><p><a href="/mail/groups">Все группы</a> · <a href="/mail/group-transfers">Предложения управления</a></p></header><section class="me-section" id="group-messages" data-group-id="{id}" data-actor-id="{actor}" data-last-id="{last}" aria-label="Сообщения группы">"#,
+        r#"<header class="ui-page-header"><h1 class="ui-page-header__title">{}</h1><p><a href="/mail/groups">Все группы</a> · <a href="/mail/group-transfers">Предложения управления</a></p></header><section class="me-section mail-thread-messages" id="group-messages" data-group-id="{id}" data-actor-id="{actor}" data-last-id="{last}" aria-label="Сообщения группы">"#,
         escape_html(&group.title)
     );
     write!(
@@ -208,9 +208,14 @@ fn render_detail(
         } else {
             &message.sender_name
         };
+        let direction = if message.sender_id == actor {
+            "outgoing"
+        } else {
+            "incoming"
+        };
         write!(
             body,
-            r#"<article class="me-now-card" data-message-id="{}"><strong>{}</strong><p class="mail-message-body">{}</p></article>"#,
+            r#"<article class="mail-message mail-message--{direction}" data-message-id="{}"><strong>{}</strong><p class="mail-message-body">{}</p></article>"#,
             message.id,
             escape_html(sender),
             escape_html(&message.body)
@@ -231,7 +236,7 @@ fn render_detail(
     let csrf = escape_html(csrf);
     write!(
         body,
-        r#"</section><section class="me-section"><form class="comments-form" method="post" action="/mail/groups/{id}/messages"><label for="group-message-body">Сообщение</label><textarea id="group-message-body" name="body" class="ui-textarea" rows="3" required></textarea><input type="hidden" name="command_key" value="{}"><input type="hidden" name="csrf_token" value="{csrf}"><button class="ui-button ui-button--primary" type="submit">Отправить сообщение</button></form>"#,
+        r#"</section><section class="me-section"><form class="comments-form mail-composer" method="post" action="/mail/groups/{id}/messages"><label for="group-message-body">Сообщение</label><textarea id="group-message-body" name="body" class="ui-textarea" rows="3" required></textarea><input type="hidden" name="command_key" value="{}"><input type="hidden" name="csrf_token" value="{csrf}"><button class="ui-button ui-button--primary" type="submit">Отправить сообщение</button></form>"#,
         escape_html(command_key)
     )
     .expect("group send form");
