@@ -28,11 +28,11 @@ cleanup() {
     kill "$reader_pid" 2>/dev/null || true
     wait "$reader_pid" 2>/dev/null || true
   fi
+  rm -f "$TOR_PAID_GRANT_FIXTURE_PATH" "$foundation_log" "$snapshot_log"
   if [[ -n "$ready_dir" ]]; then
     rm -f "$ready_dir/ready"
     rmdir "$ready_dir"
   fi
-  rm -f "$TOR_PAID_GRANT_FIXTURE_PATH" "$foundation_log" "$snapshot_log"
 }
 trap cleanup EXIT
 python3 tools/check_feature_layout.py
@@ -65,6 +65,8 @@ if [[ "$lane" == paid ]]; then
   deadline=$((SECONDS + 180))
   while [[ ! -s "$ready_dir/ready" ]]; do
     if ! kill -0 "$reader_pid" 2>/dev/null; then
+      # The child can finish between the condition and kill -0.
+      [[ ! -s "$ready_dir/ready" ]] || break
       reader_status=0
       wait "$reader_pid" || reader_status=$?
       reader_pid=""
