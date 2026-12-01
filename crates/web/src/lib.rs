@@ -384,7 +384,7 @@ pub fn start_ril_pg_background(catalog: &PgCatalog) {
 /// Instrument late-bound S023 routes without adding another fallback or
 /// duplicating observations from the already-instrumented base router.
 pub fn instrument_additional_routes(router: Router) -> Router {
-    ril::instrument_additional(router)
+    pages::site_theme::instrument(ril::instrument_additional(router))
 }
 pub fn router(repo: Arc<dyn PublicBookRepository>) -> Router {
     ril::instrument(make_router(repo, None, None, false, None, None))
@@ -434,7 +434,7 @@ fn make_router(
     objects: Option<Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>>,
     follow_control: Option<book_follow_page::FollowBookControl>,
 ) -> Router {
-    make_router_with_paid_checkout(
+    pages::site_theme::instrument(make_router_with_paid_checkout(
         repo,
         postgres,
         reader,
@@ -445,7 +445,7 @@ fn make_router(
             paid_browser: false,
             admin_reader: false,
         },
-    )
+    ))
 }
 
 fn make_router_with_paid_checkout(
