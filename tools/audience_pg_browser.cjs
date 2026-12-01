@@ -191,6 +191,33 @@ async function periodBoundaries(page, days) {
       await periodBoundaries(adminPage, days);
       assert.equal(await adminPage.locator('select[name="days"]').inputValue(), String(days));
     }
+    for (const width of [1440,390]) {
+      await require('./enot_reader_audit.cjs')(adminContext, base, shots,
+        width === 1440 ? 'desktop' : 'mobile', width, width === 390 ? 844 : 900, [
+          ['/odmen', '/odmen'],
+          ['/odmen/audience/continuations', '/odmen/audience/continuations'],
+          ['/odmen/book-comment-appeals', '/odmen/book-comment-appeals'],
+          ['/odmen/book-reports', '/odmen/book-reports'],
+          ['/odmen/finance/payouts', '/odmen/finance/payouts'],
+          ['/odmen/finance/refunds', '/odmen/finance/refunds'],
+          ['/odmen/free-comment-appeals', '/odmen/free-comment-appeals'],
+          ['/odmen/free-comment-reports', '/odmen/free-comment-reports'],
+          ['/odmen/mail', '/odmen/mail'],
+          ['/odmen/mail/book-rooms', '/odmen/mail/book-rooms'],
+          ['/odmen/mail/groups', '/odmen/mail/groups'],
+          ['/odmen/paid-comment-appeals', '/odmen/paid-comment-appeals'],
+          ['/odmen/paid-comment-reports', '/odmen/paid-comment-reports'],
+          ['/odmen/recommendation-reports', '/odmen/recommendation-reports'],
+          ['/odmen/recommendations/manage', '/odmen/recommendations/manage'],
+          ['/odmen/recommendations/shelf-preview', '/odmen/recommendations/shelf-preview'],
+          ['/odmen/security/sessions', '/odmen/security/sessions'],
+          ['/odmen/storage/g09', '/odmen/storage/g09'],
+          ['/odmen/storage/s3', '/odmen/storage/s3'],
+          ['/odmen/support', '/odmen/support'],
+          ['/odmen/surprises', '/odmen/surprises'],
+          ['/odmen/system-mail', '/odmen/system-mail'],
+        ], 'existing-admin');
+    }
     sql(`UPDATE account_roles SET is_active=false WHERE user_id=${administrator} AND role='administrator'`);
     await privateResponse(await adminPage.goto(base+'/odmen/audience'), 403);
     await privateResponse(await adminPage.goto(base+'/odmen/audience/reading'), 403);

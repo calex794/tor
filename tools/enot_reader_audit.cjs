@@ -4,7 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const targets = [
+const readerTargets = [
   [
     "/collections",
     "/collections"
@@ -95,9 +95,12 @@ const targets = [
   ]
 ];
 
-module.exports = async function captureReaderAudit(context, base, out, name, width, height) {
+module.exports = async function captureAudit(context, base, out, name, width, height,
+    targets = readerTargets, fixture = 'existing-reader') {
   if (process.env.GITHUB_ACTIONS !== 'true') return;
-  assert.equal(base, 'http://127.0.0.1:3098');
+  assert.ok(['http://127.0.0.1:3098','http://127.0.0.1:3108'].includes(base));
+  assert.ok(['existing-reader','existing-author','existing-moderator','existing-admin'].includes(fixture));
+  assert.match(name, /^(desktop|mobile)$/);
   assert.ok([390,1440].includes(width));
   const inventory = (await fs.readFile(path.join(__dirname,
     '../docs/ui/inventory/screens.tsv'), 'utf8')).split('\n').slice(1);
@@ -107,6 +110,9 @@ module.exports = async function captureReaderAudit(context, base, out, name, wid
   for (const [id, route] of targets) {
     assert.ok(known.has('GET ' + id), 'unknown UI screen: ' + id);
     assert.ok(route.startsWith('/') && !route.startsWith('//') && !/[?#]/.test(route));
+    const template = id.split('/'), actual = route.split('/');
+    assert.equal(template.length, actual.length);
+    assert.ok(template.every((segment,i) => /^\{[^}]+\}$/.test(segment) ? /^[1-9][0-9]*$/.test(actual[i]) : segment === actual[i]), 'fixture path does not match screen: ' + id);
   }
 
   const page = await context.newPage();
@@ -116,7 +122,7 @@ module.exports = async function captureReaderAudit(context, base, out, name, wid
     await page.emulateMedia({colorScheme:'light'});
     for (const [id, route] of targets) {
       const record = {screen_id:'GET ' + id, width, height,
-        fixture:'existing-reader', preferred_theme:'light'};
+        fixture, preferred_theme:'light'};
       if (Date.now() > deadline) {
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,result:'budget_exhausted'}));
         continue;
@@ -139,7 +145,7 @@ module.exports = async function captureReaderAudit(context, base, out, name, wid
           theme:document.documentElement.getAttribute('data-tor-theme')
         }));
         const slug = id.replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
-        const filename = 'enot-reader-audit-' + name + '-' + slug + '.png';
+        const filename = 'enot-' + fixture.slice('existing-'.length) + '-audit-' + name + '-' + slug + '.png';
         await page.screenshot({path:path.join(out,filename),fullPage:false,
           animations:'disabled',timeout:5000});
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:'captured',filename,...layout}));

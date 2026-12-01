@@ -938,6 +938,25 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': E-12 guest gained access to private author issues');
         await inspect(page, viewport, 'text-issue-fixed');
         phaseStarted = reportPhase('chapter_correction_issues', viewport, phaseStarted);
+        await require('./enot_reader_audit.cjs')(context, base, out, viewport, width, height, [
+          ['/me/books/{id}/settings', '/me/books/' + bookId + '/settings'],
+          ['/me/books/{id}/settings/access-level', '/me/books/' + bookId + '/settings/access-level'],
+          ['/me/books/{id}/settings/delete', '/me/books/' + bookId + '/settings/delete'],
+          ['/me/books/{id}/settings/lifecycle', '/me/books/' + bookId + '/settings/lifecycle'],
+          ['/me/books/{id}/settings/origin', '/me/books/' + bookId + '/settings/origin'],
+          ['/me/books/{id}/settings/ownership', '/me/books/' + bookId + '/settings/ownership'],
+          ['/me/books/{id}/settings/project-status', '/me/books/' + bookId + '/settings/project-status'],
+          ['/me/books/{id}/settings/related', '/me/books/' + bookId + '/settings/related'],
+          ['/me/books/{id}/settings/sources', '/me/books/' + bookId + '/settings/sources'],
+          ['/me/books/{id}/settings/titles', '/me/books/' + bookId + '/settings/titles'],
+          ['/me/books/{id}/preview', '/me/books/' + bookId + '/preview'],
+          ['/me/books/{id}/registration-status', '/me/books/' + bookId + '/registration-status'],
+          ['/me/books/{id}/recommendations', '/me/books/' + bookId + '/recommendations'],
+          ['/me/books/{id}/chapters/illustrated', '/me/books/' + bookId + '/chapters/illustrated'],
+          ['/books/{id}/stats', '/books/' + bookId + '/stats'],
+          ['/me/teams/{id}/books', '/me/teams/' + teamId + '/books'],
+          ['/me/teams/{id}/analytics', '/me/teams/' + teamId + '/analytics'],
+        ], 'existing-author');
       } finally {
         await guestContext.close();
         await readerContext.close();

@@ -498,6 +498,18 @@ async function readyCover(page, bookId, viewport, scheme) {
         await approveReadyCover(moderator, page, bookId, viewport, scheme);
         await readyCover(page, bookId, viewport, scheme);
         await shot(page, viewport, scheme, 'ready');
+        if (scheme === 'light') {
+          await require('./enot_reader_audit.cjs')(moderatorContext, base, output, viewport, width, height, [
+            ['/moderation/books', '/moderation/books'],
+            ['/moderation/books/alerts', '/moderation/books/alerts'],
+            ['/moderation/books/control', '/moderation/books/control'],
+            ['/moderation/books/reviews', '/moderation/books/reviews'],
+            ['/moderation/layers/covers', '/moderation/layers/covers'],
+            ['/moderation/books/{id}/cover-history', '/moderation/books/' + bookId + '/cover-history'],
+            ['/moderation/books/{id}/history', '/moderation/books/' + bookId + '/history'],
+            ['/moderation/books/{id}/registration-history', '/moderation/books/' + bookId + '/registration-history'],
+          ], 'existing-moderator');
+        }
 
         // S019: published book appears as a hint before a duplicate is submitted.
         await page.goto(base + '/me/books/new');
