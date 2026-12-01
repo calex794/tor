@@ -7,3 +7,5 @@ H-01/H-03/H-11/H-12; follows #1477 (182b3f87). Previous visual review found a fi
 - Real Chromium/PG auth browser checks guest/member header at 320/390/640, geometry, native menu links and logout visibility; existing real login/registration/ACL/CSP assertions remain. Real no-JS admin fixture checks collapsed label, keyboard opening/closing, all link bounds when opened and active destination at 320/390/768/1440, light/dark. Author fixture verifies collapsed geometry and keyboard access to existing native groups; existing security and rollback checks remain.
 - No changes to routes, ACL, CSP, CSRF, persistence, financial or reader logic. No deployment.
 - Candidate: CI and manual screenshot review required. Do not raise visual-readiness scores before review.
+
+- MATCH-01 regression: account-line, mail and S037 exchange browsers now open the same actual responsive account menu before navigating. Preserve the existing registration, message, ownership, finance and replay assertions; test the current section both collapsed and revealed. Desktop uses the same links directly.
