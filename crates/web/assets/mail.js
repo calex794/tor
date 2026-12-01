@@ -107,6 +107,10 @@
   const status = document.getElementById('mail-status');
   const error = document.getElementById('mail-send-error');
   const older = document.getElementById('mail-load-older');
+  const latest = document.getElementById('mail-latest');
+  const scrollToLatest = () => { list.scrollTop = list.scrollHeight; };
+  const followsLatest = () => list.scrollHeight - list.scrollTop - list.clientHeight <= 48;
+  if (!location.hash) scrollToLatest();
   // PostgreSQL BIGINT IDs are decimal strings. Number silently rounds valid
   // values past 2^53 - 1, which can cause missed or duplicated poll results.
   const validId = id => /^[1-9]\d*$/.test(id);
@@ -157,6 +161,7 @@
     return article;
   };
   function add(messages, prepend = false) {
+    const following = followsLatest();
     const existing = ids();
     const fragment = document.createDocumentFragment();
     for (const message of messages) {
@@ -171,7 +176,8 @@
       list.prepend(fragment);
       list.scrollTop += list.scrollHeight - height;
     } else {
-      list.append(fragment);
+      list.insertBefore(fragment, latest);
+      if (following) scrollToLatest();
     }
   }
   function schedule(delay = 3000) { clearTimeout(timer); timer = setTimeout(poll, delay); }
@@ -229,6 +235,7 @@
       const result = await response.json();
       if (!result.ok) throw new Error('invalid');
       add([result.message]);
+      scrollToLatest();
       textarea.value = '';
       clientId.value = '';
       textarea.focus();

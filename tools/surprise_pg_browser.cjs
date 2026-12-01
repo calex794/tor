@@ -178,6 +178,11 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
        await admin.screenshot({path:path.join(shots,'surprise-admin-'+width+'.png'),fullPage:true,animations:'disabled'});
      }
      if(adminSize)await admin.setViewportSize(adminSize);
+    assert.equal(await admin.locator('head > link[href="/assets/surprise.css"]').count(),1);
+    assert.equal(await admin.locator('body script[src="/assets/surprise.js"]').count(),1);
+    assert.equal(await admin.evaluate(()=>Array.from(document.body.childNodes)
+      .some(node=>node.nodeType===3&&node.textContent.includes(String.fromCharCode(92,110)))),false,
+      'asset insertion must not render literal backslash-n text');
     const policyStatus=admin.getByTestId('surprise-policy-status');
     assert.equal(await policyStatus.getAttribute('data-enabled'),'false');
     assert.equal(await policyStatus.getAttribute('data-runtime-enabled'),'true');

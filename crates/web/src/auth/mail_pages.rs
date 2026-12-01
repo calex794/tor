@@ -114,7 +114,7 @@ pub(super) fn conversation(
     let peer_name = escape_html(sidebar.peer_name);
     let last = page.items.last().map_or(0, |m| m.id);
     let mut body = format!(
-        r#"<div class="mail-workspace mail-workspace--thread">{list}<section class="mail-thread"><header class="mail-thread-header"><a class="mail-thread-back" href="/mail">Все диалоги</a><h1 class="ui-page-header__title">{peer_name}</h1><p>Время сообщений — МСК</p></header><p id="mail-status" role="status"></p><div class="mail-thread-messages" id="mail-messages" data-conversation="{id}" data-last-id="{last}" data-actor="{actor}" data-peer-name="{peer_name}" aria-live="polite">"#
+        r#"<div class="mail-workspace mail-workspace--thread">{list}<section class="mail-thread"><header class="mail-thread-header"><a class="mail-thread-back" href="/mail">Все диалоги</a><h1 class="ui-page-header__title">{peer_name}</h1><p>Время сообщений — МСК · <a href="#mail-latest">К последним сообщениям</a></p></header><p id="mail-status" role="status"></p><div class="mail-thread-messages mail-thread-messages--scroll" id="mail-messages" role="region" aria-label="История личной переписки" tabindex="0" data-conversation="{id}" data-last-id="{last}" data-actor="{actor}" data-peer-name="{peer_name}" aria-live="polite">"#
     );
     for (index, m) in page.items.iter().enumerate() {
         let sender = if m.sender_id == actor {
@@ -165,7 +165,7 @@ pub(super) fn conversation(
         )
         .expect("mail message time");
     }
-    body.push_str(r#"<p class="mail-thread-empty">Сообщений пока нет.</p></div>"#);
+    body.push_str(r#"<p class="mail-thread-empty">Сообщений пока нет.</p><span id="mail-latest" tabindex="-1"></span></div>"#);
     if page.has_more {
         if let Some(first) = page.items.first() {
             write!(

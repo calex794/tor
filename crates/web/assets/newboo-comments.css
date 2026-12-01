@@ -562,3 +562,12 @@
   .support-workspace { grid-template-columns:minmax(0,1fr); }
   .support-workspace.mail-workspace--thread > .mail-conversation-list,.support-workspace .mail-index-hint { display:none; }
 }
+
+/* Long direct-message history stays inside the conversation, not the page. */
+.mail-thread-messages--scroll {
+  max-height:clamp(14rem,50vh,32rem); overflow-y:auto; overscroll-behavior-y:contain;
+  overflow-anchor:none; padding-inline:4px;
+}
+.mail-thread-messages--scroll > * { flex-shrink:0; }
+.mail-thread-messages--scroll:focus-visible { outline:2px solid var(--focus-ring-color,var(--primary-color)); outline-offset:2px; }
+#mail-latest { display:block; height:0; min-height:0; }

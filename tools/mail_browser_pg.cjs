@@ -16,8 +16,8 @@ async function assertMessageLayout(page, width, own, route) {
     const row = node.parentElement.getBoundingClientRect();
     const style = getComputedStyle(node.parentElement);
     return {
-      left:box.left-row.left-parseFloat(style.paddingLeft)-parseFloat(style.borderLeftWidth),
-      right:row.right-box.right-parseFloat(style.paddingRight)-parseFloat(style.borderRightWidth),
+      left:box.left-row.left-node.parentElement.clientLeft-parseFloat(style.paddingLeft),
+      right:row.left+node.parentElement.clientLeft+node.parentElement.clientWidth-box.right-parseFloat(style.paddingRight),
       viewport:innerWidth,doc:document.documentElement.scrollWidth,
     };
   });
@@ -280,12 +280,31 @@ module.exports = async (browser, base, out) => {
       await a.page.reload();
       assert.equal(await a.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).count(), 1, 'unblocked users can start a friendship');
       assert.equal(await a.page.locator('[data-message-id]').count(), 50);
+      const transcript = a.page.locator('#mail-messages');
+      await a.page.waitForFunction(() => {
+        const node=document.getElementById('mail-messages');
+        return node.scrollHeight>node.clientHeight &&
+          node.scrollHeight-node.clientHeight-node.scrollTop<=2;
+      });
+      const historyGeometry = await transcript.evaluate(node=>({
+        height:node.clientHeight,scrollHeight:node.scrollHeight,
+        firstId:node.querySelector('[data-message-id]').dataset.messageId,
+        firstTop:node.querySelector('[data-message-id]').getBoundingClientRect().top-node.getBoundingClientRect().top,
+        gap:node.closest('.mail-thread').querySelector('.mail-composer').getBoundingClientRect().top-node.getBoundingClientRect().bottom
+      }));
+      assert.ok(historyGeometry.height<=514 && historyGeometry.scrollHeight>historyGeometry.height,
+        'long history must be a bounded scrollable region');
+      assert.ok(historyGeometry.gap<110,'composer must remain immediately below the history');
       await a.page.getByRole('link', {name: 'Предыдущие сообщения', exact: true}).click();
       await a.page.waitForFunction(() => document.querySelectorAll('[data-message-id]').length === 55);
       assert.equal(await a.page.locator('[data-message-id]').count(), 55);
       assert.equal(await a.page.locator('.mail-message-body').filter({hasText: marker}).count(), 2);
       const messageIds = await a.page.locator('[data-message-id]').evaluateAll(els => els.map(e => e.dataset.messageId));
       assert.equal(new Set(messageIds).size, 55);
+      const retainedTop=await transcript.evaluate((node,id)=>
+        node.querySelector('[data-message-id="'+id+'"]').getBoundingClientRect().top-node.getBoundingClientRect().top,
+        historyGeometry.firstId);
+      assert.ok(Math.abs(retainedTop-historyGeometry.firstTop)<=3,'prepend must preserve the viewed history');
       checkpoint = reportMailPhase(name, 'history_pagination_53', checkpoint);
       // Public numeric links become cards via the same ACL in AJAX, polling and SSR.
       const publicBook = fixtureBook('public');
@@ -397,8 +416,15 @@ module.exports = async (browser, base, out) => {
       try {
         const plain = await noJs.newPage();
         await plain.goto(base + conversation);
+        const history=plain.getByRole('region',{name:'История личной переписки'});
+        assert.equal(await history.getAttribute('tabindex'),'0');
+        await plain.getByRole('link',{name:'К последним сообщениям',exact:true}).click();
+        await plain.waitForFunction(()=> {
+          const node=document.getElementById('mail-messages');
+          return node.scrollHeight-node.scrollTop-node.clientHeight<=2;
+        });
         await plain.getByLabel('Ваше сообщение', { exact: true }).fill('Без JavaScript ' + name);
-        // Native keyboard submit avoids smooth-scroll animation on a long transcript.
+        // Native keyboard submit retains no-script send behavior.
         await plain.getByRole('button', { name: 'Отправить сообщение', exact: true }).press('Enter');
         await plain.waitForURL(base + conversation);
         assert((await plain.locator('#mail-messages').innerText()).includes('Без JavaScript ' + name));
