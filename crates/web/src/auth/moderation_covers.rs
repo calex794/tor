@@ -494,15 +494,15 @@ pub(super) async fn history(
     let withdrawal_form = active_revision.map_or_else(
         || "<p>Действующая обложка отсутствует.</p>".to_owned(),
         |revision| format!(
-            r#"<section><h2>Снять действующую обложку</h2>
+            r#"<section class="admin-record"><h2>Снять действующую обложку</h2>
              <p>Книга останется опубликованной, на сайте появится заглушка.
              Старые публичные копии передаются отдельной системе очистки.</p>
-             <form method="post" action="/moderation/books/{book_id}/cover-withdraw">
+             <form method="post" action="/moderation/books/{book_id}/cover-withdraw" class="admin-form">
              <input type="hidden" name="csrf_token" value="{}">
              <input type="hidden" name="expected_slot_revision" value="{revision}">
              <label for="cover-withdraw-reason">Причина снятия (обязательна)</label>
-             <textarea id="cover-withdraw-reason" name="reason" maxlength="2000" required></textarea>
-             <button type="submit">Продолжить снятие обложки</button></form></section>"#,
+             <textarea class="ui-textarea" id="cover-withdraw-reason" name="reason" maxlength="2000" required></textarea>
+             <button class="ui-button ui-button--ghost" type="submit">Продолжить снятие обложки</button></form></section>"#,
             pages::escape_html(&csrf)
         ),
     );
@@ -511,21 +511,21 @@ pub(super) async fn history(
         let reason = pages::escape_html(row.reason.as_deref().unwrap_or("—"));
         let moderator_name = pages::escape_html(&row.reviewer_name);
         entries.push_str(&format!(
-            "<li>Заявка #{}, вариант #{}, одобрил/рассмотрел {moderator_name} (модератор #{}), решение {}, время Unix {}, причина: {reason}</li>",
+            "<li class=\"admin-record\"><strong>Заявка #{} · вариант #{}</strong><div class=\"admin-record__meta\"><p>Рассмотрел: {moderator_name} (модератор #{})</p><p>Решение: {} · {}</p><p>Причина: {reason}</p></div></li>",
             row.request_id,
             row.job_id,
             row.reviewer_user_id,
             pages::escape_html(&row.outcome),
-            row.decided_unix,
+            super::moderation_book_history::format_decision_time(row.decided_unix),
         ));
     }
     let html = pages::layout(
         "История обложек",
         "Доступно только модерации сайта.",
         &format!(
-            "<section class=\"me-page\"><div class=\"container\">
+            "<section class=\"me-page moderation-workspace\"><div class=\"container\">
             <h1>История обложек книги #{book_id}</h1>
-            {withdrawal_form}<ol>{entries}</ol><a href=\"/moderation/covers\">Очередь обложек</a>
+            {withdrawal_form}<ol class=\"admin-record-list\">{entries}</ol><a href=\"/moderation/covers\">Очередь обложек</a>
             </div></section>"
         ),
     );

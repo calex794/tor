@@ -145,6 +145,34 @@ async function submit(page, button) {
         }
       }
     }
+    // Read-only specialized views: same authenticated role and real data.
+    for (const [route,name] of [
+      ['/moderation/books/reviews?kind=cover&outcome=rejected','reviews'],
+      ['/moderation/books/alerts','alerts'],
+      ['/moderation/layers/covers','package-covers'],
+    ]) {
+      const response = await page.goto(base+route);
+      assert.equal(response.status(),200);
+      assert.equal((await response.allHeaders())['cache-control'],'no-store');
+      const workspace = page.locator('.moderation-workspace');
+      assert.equal(await workspace.count(),1);
+      const current = workspace.locator('.moderation-queues [aria-current="page"]');
+      assert.equal(await current.count(),1);
+      assert.equal(await current.getAttribute('href'),route.split('?')[0]);
+      if(name === 'reviews') {
+        assert.equal(await workspace.locator('select[name="kind"]').inputValue(),'cover');
+        assert.equal(await workspace.locator('select[name="outcome"]').inputValue(),'rejected');
+      }
+      for(const width of [390,1440]) {
+        await page.setViewportSize({width,height:900});
+        for(const scheme of ['light','dark']) {
+          await page.emulateMedia({colorScheme:scheme});
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow');
+          assert.ok(await workspace.locator('.moderation-queues a').evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().height>=43.9)));
+          await page.screenshot({path:path.join(shots,'moderation-'+name+'-'+width+'-'+scheme+'.png'),animations:'disabled'});
+        }
+      }
+    }
     sql("DELETE FROM account_roles WHERE user_id="+actor+" AND role='moderator'");
     await page.emulateMedia({colorScheme: 'light'});
     await page.setViewportSize({width: 390, height: 900});
@@ -189,6 +217,10 @@ async function submit(page, button) {
     const moderationDenied = await page.goto(base + '/moderation/books/registrations');
     assert.equal(moderationDenied.status(), 403);
     assert.equal(await page.locator('.moderation-workspace').count(),0);
+    for(const route of ['/moderation/books/reviews','/moderation/books/alerts','/moderation/layers/covers']) {
+      assert.equal((await page.goto(base+route)).status(),403);
+      assert.equal(await page.locator('.moderation-workspace').count(),0);
+    }
     // Refund denial uses the common status-only private response (no HTML or robots tag).
     // Keep the authorized refund-page noindex check above and verify denial separately.
     const refundDenied = await page.goto(base + '/odmen/finance/refunds');

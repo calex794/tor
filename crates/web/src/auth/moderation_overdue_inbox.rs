@@ -55,14 +55,14 @@ fn render(rows: &[OverdueInboxItem]) -> String {
         let hours = r.threshold_hours;
         let utc = pages::escape_html(&r.first_seen_utc);
         items.push_str(&format!(
-            r#"<li><strong>{label} #{id}</strong>
-                <span>ревизия {revision}, ожидание от {hours} ч</span>
-                <span>замечено {utc} UTC</span>
-                <a href="{href}">Открыть очередь</a></li>"#
+            r#"<li class="admin-record"><strong>{label} #{id}</strong>
+                <div class="admin-record__meta"><p>Ревизия {revision} · Ожидание от {hours} ч</p>
+                <p>Замечено: {utc} UTC</p></div>
+                <a class="ui-button ui-button--ghost" href="{href}">Открыть очередь</a></li>"#
         ));
     }
     if rows.is_empty() {
-        items.push_str("<li>Нет действующих просроченных сигналов</li>");
+        items.push_str(r#"<li class="admin-report-empty">Нет действующих просроченных сигналов</li>"#);
     }
     let next = rows
         .last()
@@ -78,8 +78,8 @@ fn render(rows: &[OverdueInboxItem]) -> String {
         "Служебные сигналы модерации",
         "Закрытая очередь наблюдений о просроченных заявках модерации",
         &format!(
-            r#"<main><h1>Служебные сигналы модерации</h1>
-              <nav aria-label="Очереди модерации">
+            r#"<section class="me-page moderation-workspace"><div class="container"><h1>Служебные сигналы модерации</h1>
+              <nav class="moderation-queues" aria-label="Очереди модерации">
                 <a href="/moderation/books/registrations">Регистрация</a>
                 <a href="/moderation/covers">Обложки</a>
                 <a href="/moderation/books/deletions">Удаление</a>
@@ -88,8 +88,8 @@ fn render(rows: &[OverdueInboxItem]) -> String {
               <p>Это приватные наблюдения, не отправленные уведомления.
                  Приоритеты 24/72 ч ещё не утверждены как SLA. История
                  разрешённых заявок не показывается.</p>
-              <ul>{items}</ul>{next}
-            </main>"#
+              <ul class="admin-record-list">{items}</ul>{next}
+            </div></section>"#
         ),
     )
     .0
