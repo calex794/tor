@@ -16,6 +16,18 @@
   --tor-type-book: clamp(1.5rem, 1.25rem + 1vw, 2rem);
   --tor-type-display: clamp(1.75rem, 1.25rem + 1.6vw, 2.5rem);
   --tor-type-heading-leading: 1.2;
+  /* ENOT-UI-SPACE-01: interface spacing; reader preferences stay independent. */
+  --tor-space-1: 4px;
+  --tor-space-2: 8px;
+  --tor-space-3: 12px;
+  --tor-space-4: 16px;
+  --tor-space-5: 20px;
+  --tor-space-6: 24px;
+  --tor-space-8: 32px;
+  --tor-control-height: 44px;
+  --tor-control-compact-height: 40px;
+  --tor-control-prominent-height: 48px;
+  --tor-panel-padding: clamp(16px, 2.4vw, 24px);
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
@@ -58,14 +70,14 @@ button:disabled, input:disabled { cursor: not-allowed; }
 .site-nav__link:hover, .text-link:hover { text-decoration: underline; }
 .button {
   display: inline-flex; align-items: center; justify-content: center;
-  gap: 12px; min-height: 48px; padding: 12px 22px;
+  gap: var(--tor-space-3); min-height: var(--tor-control-height); padding: var(--tor-space-2) var(--tor-space-4);
   border: 1px solid #27613f; border-radius: 11px;
   background: #27613f; color: #fff; font-weight: 700;
   font-size: var(--tor-type-label); text-decoration: none; text-align: center;
   cursor: pointer; transition: background .15s ease;
 }
 .button:hover:not(:disabled) { background: #18472d; }
-.button--small { min-height: 39px; padding: 9px 15px; }
+.button--small { min-height: var(--tor-control-compact-height); padding: var(--tor-space-2) var(--tor-space-3); }
 .button--quiet {
   color: #275e3e; background: #fff;
   border-color: #d5e1d6;
@@ -162,16 +174,16 @@ button:disabled, input:disabled { cursor: not-allowed; }
 .book-grid--catalog { margin-top: 35px; }
 .auth-section { min-height: 65vh; background: var(--bg-main, #f7f7f8); }
 .auth-card {
-  width: min(440px, 100%); margin: 0 auto; padding: 34px;
+  width: min(440px, 100%); margin: 0 auto; padding: var(--tor-space-8);
   border: 1px solid var(--border-color, #e5e7eb); border-radius: var(--radius-lg, 16px); background: var(--bg-surface, #fff);
   box-shadow: 0 18px 42px rgba(15, 23, 42, .06);
 }
-.auth-form { display: flex; flex-direction: column; gap: 10px; margin-top: 28px; }
+.auth-form { display: flex; flex-direction: column; gap: var(--tor-space-2); margin-top: var(--tor-space-6); }
 .auth-form label { font-size: var(--tor-type-label); font-weight: 700; }
 /* AB-03: decoy has a real text input for automated form fillers, but is neither visible nor focusable. */
 .auth-form__website-trap { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); pointer-events: none; }
 .auth-form input {
-  width: 100%; height: 45px; margin-bottom: 12px; padding: 10px 12px;
+  width: 100%; min-height: var(--tor-control-height); margin-bottom: var(--tor-space-2); padding: 10px var(--tor-space-3);
   border: 1px solid #d2dcd1; border-radius: 9px; background: #f4f6f3;
 }
 .auth-form .button { width: 100%; margin-top: 8px; }
@@ -200,7 +212,7 @@ button:disabled, input:disabled { cursor: not-allowed; }
 @media (max-width: 420px) {
   .brand { font-size: 18px; }
   .book-grid { grid-template-columns: 1fr; }
-  .auth-card { padding: 24px; }
+  .auth-card { padding: var(--tor-space-6); }
 }
 
 /* First read-only public chapter view: intentionally no client scripting. */
@@ -391,19 +403,19 @@ button:disabled, input:disabled { cursor: not-allowed; }
 /* A-02/A-03: usable registration and private account pages. */
 .auth-section { min-height: min(700px, 78vh); }
 .auth-card { margin-inline: auto; }
-.auth-form { display: grid; gap: 10px; }
+.auth-form { display: grid; gap: var(--tor-space-2); }
 /* The successful email confirmation form must stay hidden despite its grid layout. */
 #email-confirm-form[hidden] { display: none; }
 .auth-form label { font-size: var(--tor-type-label); font-weight: 700; color: var(--text-main, #111827); }
-.auth-form input { width: 100%; min-height: 44px; padding: 10px 12px; font-size: var(--tor-type-body); background: var(--bg-surface, #fff); color: var(--text-main, #111827); border-radius: var(--radius-sm, 8px); border: 1px solid var(--border-dark, #d1d5db); margin-bottom: 11px; }
+.auth-form input { width: 100%; min-height: var(--tor-control-height); padding: 10px var(--tor-space-3); font-size: var(--tor-type-body); background: var(--bg-surface, #fff); color: var(--text-main, #111827); border-radius: var(--radius-sm, 8px); border: 1px solid var(--border-dark, #d1d5db); margin-bottom: var(--tor-space-2); }
 .auth-form input:focus-visible, .auth-form select:focus-visible, .auth-form textarea:focus-visible, .author-form select:focus-visible, .author-form textarea:focus-visible { border-color: var(--primary-color, #4f46e5); outline: 3px solid var(--focus-ring-color, rgba(79,70,229,.28)); outline-offset: 2px; }
-.auth-form .button { width: 100%; min-height: 48px; justify-content: center; }
+.auth-form .button { width: 100%; min-height: var(--tor-control-prominent-height); justify-content: center; }
 .auth-card__footer { margin-top: 20px; color: var(--text-muted, #6b7280); }
 .auth-card__footer a { color: var(--primary-color, #4f46e5); text-underline-offset: 4px; }
 .account-profile__state { display: inline-flex; align-items: center; gap: 9px; padding: 7px 13px; border-radius: 18px; background: #eef5ed; color: #2b6540; font-size: 13px; font-weight: 600; }
 .account-profile__status { background: #4b9f67; width: 7px; height: 7px; border-radius: 50%; }
 .account-profile__hint { color: #68776b; font-size: 14px; line-height: 1.65; }
-@media (max-width: 680px) { .auth-section { min-height: 0; padding-block: 36px; } .auth-card { padding: 25px 20px; } }
+@media (max-width: 680px) { .auth-section { min-height: 0; padding-block: 36px; } .auth-card { padding: var(--tor-space-6) var(--tor-space-5); } }
 
 /* C-04: private book history, compact on desktop and touch-friendly on mobile. */
 .library-page { min-height: 65vh; }
