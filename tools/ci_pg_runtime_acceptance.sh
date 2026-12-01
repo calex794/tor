@@ -159,7 +159,7 @@ if [[ "$CI_PG_SHARD" == "reading" ]]; then
   cargo test -p tor-discussions --test public_book_comments_pg e_02_ -- --ignored --test-threads=1
   cargo test -p tor-discussions --test paid_chapter_comments_pg s011_ -- --ignored --test-threads=1
   cargo test -p tor-discussions --test text_issues_pg e_12_ -- --ignored --test-threads=1
-  # The independent age editor, reader HTTP and support handoff fixtures
+  # The independent age editor and reader HTTP fixtures
   # use their own generated identities. Run them after the existing reading
   # journeys so shared database state cannot affect the earlier assertions.
   cargo test -p tor-web --test s020_age_editor_http_pg -- --ignored --test-threads=1
@@ -169,7 +169,6 @@ if [[ "$CI_PG_SHARD" == "reading" ]]; then
   cargo test -p tor-web --test book_stats_http_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test book_likes_http_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test book_comments_http_pg e_02_ -- --ignored --test-threads=1
-  cargo test -p tor-web --lib mail_06_support_handoff_pg -- --ignored --test-threads=1
   ci_pg_phase_done "referrals_recommendations_social"
 fi
 if [[ "$CI_PG_SHARD" == "commerce" ]]; then
@@ -209,6 +208,7 @@ if [[ "$CI_PG_SHARD" == "commerce" ]]; then
   cargo test -p tor-support --test slices_pg -- --ignored --test-threads=1
   cargo test -p tor-mail --features test-mail-loopback --test slices_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test support_http_pg e_11_ -- --ignored --test-threads=1
+  cargo test -p tor-web --lib mail_06_support_handoff_pg -- --ignored --test-threads=1
   ci_pg_phase_done "commerce_support"
 fi
 if [[ "$CI_PG_SHARD" == "commerce" ]]; then
