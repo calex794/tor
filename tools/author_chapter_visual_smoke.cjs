@@ -36,6 +36,10 @@ async function inspect(page, viewport, name) {
     viewport + '/' + name + ': horizontal overflow ' + JSON.stringify(sizes)
   );
   assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  const role=name.startsWith('book-index-')||name.startsWith('author-form-')?'page':
+    name.startsWith('book-workspace-')?'book':null;
+  if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
+    page.locator('h1'),[role],viewport+'/'+name);
   await page.screenshot({
     path: path.join(out, 'author-' + viewport + '-' + name + '.png'),
     fullPage: true,
@@ -141,6 +145,8 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
       }));
       assert(view.root <= view.width + 1 && view.body <= view.width + 1,
         where + '/' + style + '/' + theme + ': horizontal overflow ' + JSON.stringify(view));
+      await require('./enot_typography_roles.cjs').assertHeadingRole(
+        page.locator('.book-hero-card__title'),['book','compact'],where+'/'+style+'/'+theme);
       const titleBox = await page.locator('.book-hero-card__title').boundingBox();
       const primaryBox = await primary.boundingBox();
       assert(titleBox && titleBox.y >= 0 && titleBox.y < view.height,
@@ -938,6 +944,23 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': E-12 guest gained access to private author issues');
         await inspect(page, viewport, 'text-issue-fixed');
         phaseStarted = reportPhase('chapter_correction_issues', viewport, phaseStarted);
+        // Existing real owner session, GET-only: no package, offer or grant is created.
+        for (const [route,next,name] of [
+          ['/me/layers','section[aria-labelledby="author-layers-list-heading"]','package-list-header'],
+          ['/me/layers/new','.author-layers-page__empty','package-new-header'],
+        ]) {
+          const response=await page.goto(base+route);
+          assert(response&&response.status()===200&&page.url()===base+route,
+            viewport+': owner package page unavailable');
+          await require('./enot_stackable_header.cjs').assertStackableHeader(page,next,viewport+'/'+name);
+          if(name==='package-new-header'){
+            const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
+            await assertFormControl(page,'#layer-title','label[for="layer-title"]',viewport+'/package/title');
+            await assertFormControl(page,'.author-layer-card__form button[type="submit"]',null,viewport+'/package/create');
+            await assertFormPanel(page,'.author-layers-page__empty',viewport+'/package/panel');
+          }
+          await inspect(page,viewport,name);
+        }
       } finally {
         await guestContext.close();
         await readerContext.close();

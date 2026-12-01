@@ -356,7 +356,10 @@ pub(super) async fn shares_page(State(state): State<Runtime>, headers: HeaderMap
             html::layout(
                 "Управление рекомендациями",
                 "Доли рекомендаций и редакционные назначения",
-                &share_markup(policy, &history, &csrf, state.enabled),
+                &html::admin_shell::render(
+                    "/odmen/recommendations",
+                    &share_markup(policy, &history, &csrf, state.enabled),
+                ),
             ),
             &cookies,
         ))

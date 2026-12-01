@@ -46,15 +46,18 @@ fn page_shell(content: &str, cookies: &[String]) -> Response {
         pages::layout(
             "Возвраты — администратор",
             "Административное рассмотрение конкретных покупок.",
-            &format!(
-                r#"<section class="me-page"><div class="container">
-                <header class="ui-page-header"><h1>Возвраты покупок</h1></header>
-                <p>Доступно только действующему администратору.
-                Выбирайте точный идентификатор покупки, а не произвольную сумму.
-                Внутренний возврат в кошелёк не является возвратом через банк
-                или платёжного провайдера.</p>
-                {content}<p><a href="/me">Кабинет</a></p>
-                </div></section>"#
+            &pages::admin_shell::render(
+                "/odmen/finance/refunds",
+                &format!(
+                    r#"<section class="me-page"><div class="container">
+                    <header class="ui-page-header"><h1>Возвраты покупок</h1></header>
+                    <p>Доступно только действующему администратору.
+                    Выбирайте точный идентификатор покупки, а не произвольную сумму.
+                    Внутренний возврат в кошелёк не является возвратом через банк
+                    или платёжного провайдера.</p>
+                    {content}<p><a href="/me">Кабинет</a></p>
+                    </div></section>"#
+                ),
             ),
         ),
         cookies,
@@ -98,10 +101,10 @@ pub(super) async fn page(
         Err(status) => return deny(status),
     };
     let mut body = String::from(
-        "<form method=\"get\" action=\"/odmen/finance/refunds\" class=\"auth-form\">
+        "<form method=\"get\" action=\"/odmen/finance/refunds\" class=\"admin-form ui-form-panel\">
          <label for=\"refund-user-search\">Пользователь: имя, @handle или ID</label>
-         <input id=\"refund-user-search\" name=\"q\" maxlength=\"80\" required>
-         <button type=\"submit\">Найти</button></form>
+         <input class=\"ui-input\" id=\"refund-user-search\" name=\"q\" maxlength=\"80\" required>
+         <button class=\"ui-button\" type=\"submit\">Найти</button></form>
          <p><a href=\"/odmen/support\">Обращения в поддержку</a></p>",
     );
     if let Some(term) = query.q.as_deref() {

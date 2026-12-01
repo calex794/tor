@@ -113,6 +113,7 @@ async function observedCard(page,card,campaign,before,response,events){
    const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});await watchSecurity(visual);const vp=await visual.newPage();const privateEvents=observationResponses(vp);
    await privateResponse(await vp.goto(base+PAGE));assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await vp.screenshot({path:path.join(shots,`editorial-admin-${width}.png`),fullPage:true,animations:'disabled'});
+    assert.equal(await vp.locator('.admin-shell__nav [aria-current]').getAttribute('href'),PAGE);
    const privateBefore=expectObservations?sums(campaigns[2])[2]:0;
    await vp.bringToFront();const privatePageResponse=await vp.goto(base+`/read/${chapter}`);assert.equal(privatePageResponse.status(),200);
    const privateCard=vp.locator(`[data-editorial-campaign="${campaigns[2]}"]`);assert.equal(await privateCard.count(),1);await privateCard.scrollIntoViewIfNeeded();

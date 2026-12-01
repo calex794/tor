@@ -1,4 +1,4 @@
-use crate::pages::{escape_html, layout};
+use crate::pages::{admin_shell, escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_support::domain::{Chat, MessagePage};
@@ -88,6 +88,9 @@ pub(super) fn chat(data: &MessagePage, csrf: &str, admin: bool) -> Html<String> 
     if admin {
         body.push_str("<p data-admin-support-error role=\"alert\" hidden></p><script src=\"/assets/newboo-odmen-support.js\" defer></script>");
     }
+    if admin {
+        body = admin_shell::render("/odmen/support", &body);
+    }
     layout("Поддержка", "Переписка со службой поддержки.", &body)
 }
 
@@ -122,5 +125,9 @@ pub(super) fn index(chats: &[(Chat, String)]) -> Html<String> {
         }
     }
     body.push_str("</div></section>");
-    layout("Поддержка", "Обращения пользователей.", &body)
+    layout(
+        "Поддержка",
+        "Обращения пользователей.",
+        &admin_shell::render("/odmen/support", &body),
+    )
 }

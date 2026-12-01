@@ -92,6 +92,18 @@ async function inspect(page, name, where) {
   assert(metrics.content <= metrics.viewport + 1 && metrics.body <= metrics.viewport + 1,
     name + ': ' + where + ' horizontal overflow ' + JSON.stringify(metrics));
   assert(await page.locator('h1').isVisible(), name + ': missing h1');
+  const headingRoles = {
+    catalog:['compact'], toc:['book','compact'], book:['book','compact'],
+    me:['page'], library:['page'], bookmarked:['page'], 'library-saved':['page'],
+  };
+  if (headingRoles[where]) {
+    const {assertHeadingRole}=require('./enot_typography_roles.cjs');
+    await assertHeadingRole(page.locator('h1'),headingRoles[where],name+'/'+where);
+    if(where==='me') {
+      await assertHeadingRole(page.locator('#me-reading-title'),['section'],name+'/dashboard-reading');
+      await assertHeadingRole(page.locator('#me-work-title'),['section'],name+'/dashboard-work');
+    }
+  }
   const screenshotStarted = performance.now();
   try {
     await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
@@ -397,6 +409,7 @@ async function inspect(page, name, where) {
       await page.close();
       reportPhase('theme_light', name, checkpoint);
     }
+    await require('./enot_typography_browser.cjs')(browser, base, out);
     // Exercise real PostgreSQL account forms on both target viewport sizes.
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       let checkpoint = performance.now();
