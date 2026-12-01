@@ -13,6 +13,11 @@ if [[ "${TOR_TEST_S3_ENDPOINT:-}" != http://127.0.0.1:9000 ]]; then
   exit 2
 fi
 set -euo pipefail
+lane="${TOR_PAID_E2E_LANE:-}"
+case "$lane" in
+  paid|free|import) ;;
+  *) echo 'Unknown or missing paid E2E lane' >&2; exit 2 ;;
+esac
 export TOR_PAID_GRANT_FIXTURE_PATH="$RUNNER_TEMP/paid-grant-e2e.json"
 foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
 snapshot_log="$(mktemp "$RUNNER_TEMP/tor-s3-snapshot.XXXXXXXX")"
@@ -29,53 +34,59 @@ node --check tools/d05_layer_toc_chromium.cjs
 node --check tools/d05_layer_free_live_chromium.cjs
 node --check tools/d05_four_live_layer_chromium.cjs
 node --check tools/d05_four_archived_layer_live_chromium.cjs
-node tools/drop_06b_pack_chromium.cjs
-# True Chromium validates 2 archived FREE + 2 Layer PAID TOC
-# without public /reader links, escaped titles, or full PACK URLs.
-node tools/d05_layer_toc_chromium.cjs
-cargo test -p tor-web --features s3-paid --test g09_operator_http_pg -- --ignored --test-threads=1
-TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg --features s3-free -- --ignored --test-threads=1
-node tools/layer_reader_minio_chromium_e2e.cjs
-# Keep the 30s S3 URL checks next to their fixture, never after slow Cargo tests.
-node tools/paid_grant_webcrypto_e2e.mjs
-node tools/paid_reader_minio_chromium_e2e.cjs
-node tools/paid_reader_private_media_browser.cjs
-cargo test -p tor-web --features s3-paid --test paid_author_pg -- --ignored --test-threads=1
-cargo test -p tor-web --features s3-paid --test paid_scheduled_author_pg -- --ignored --test-threads=1
-# Both features are required; neither the default nor S3-only suites
-# execute these prepared-client unit tests. Require every named result.
-cargo test -p tor-storage --features pg,s3 --lib repositories::admin_s3_profiles::selection::free_snapshot | tee "$snapshot_log"
-for name in old_request_keeps_exact_credentials_after_new_snapshot_is_prepared \
-  refuses_non_private_bucket_and_initial_review_revision \
-  every_pack_capability_rejects_another_valid_bucket_before_io \
-  all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped \
-  slot_rejects_wrong_bucket_stale_and_nonmonotonic_identity \
-  slot_concurrent_writers_only_one_cas_wins \
-  slot_rotation_rollback_preserves_old_request_and_rejects_aba \
-  slot_poison_fails_closed_without_recovery_or_fallback; do
-  if ! grep -Fq "::${name} ... ok" "$snapshot_log"; then
-    echo "Missing required prepared snapshot test: $name" >&2
-    exit 1
-  fi
-done
-# free_author_s3_pg includes the DROP-04b/06b PG18+MinIO cases;
-# do not rerun the same fixed-identity fixtures in this database.
-TOR_S3_ADMIN_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free --test free_author_s3_pg -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
-for marker in S3_ADMIN_FREE_SNAPSHOT_PG_OK S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK \
-  S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK S3_ADMIN_STOPPED_FREE_PROCESS_RESTART_PG_OK; do
-  if ! grep -Fxq "$marker" "$snapshot_log"; then
-    echo "Missing $marker" >&2
-    exit 1
-  fi
-done
-# D-05/#1022: a real old Layer buyer opens immutable FREE V1
-# from private SINGLE after owner deletion and moderator approval.
-TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free,s3-paid --test layer_free_private_s3_pg -- --ignored --test-threads=1 --show-output
-# DROP-07a: actual-byte evidence only, on this disposable PG/MinIO.
-# These checks cannot authorize orphan classification or S3 DELETE.
-cargo test -p tor-books --test free_expected_inventory_pg -- --ignored --test-threads=1 --show-output
-cargo test -p tor-books --test free_inventory_cycles_pg -- --ignored --test-threads=1 --show-output
-cargo test -p tor-web --features s3-free --test free_inventory_operator_pg_minio -- --ignored --test-threads=1 --show-output | tee "$foundation_log"
-cargo test -p tor-storage --features s3 --test free_expected_inventory_s3 -- --ignored --test-threads=1 --show-output
-bash tools/drop_04d_worker_ci.sh | tee -a "$foundation_log"
-python3 tools/verify_ci_gate.py record-foundation paid-private-e2e "$foundation_log"
+if [[ "$lane" == paid ]]; then
+  node tools/drop_06b_pack_chromium.cjs
+  # True Chromium validates 2 archived FREE + 2 Layer PAID TOC
+  # without public /reader links, escaped titles, or full PACK URLs.
+  node tools/d05_layer_toc_chromium.cjs
+  cargo test -p tor-web --features s3-paid --test g09_operator_http_pg -- --ignored --test-threads=1
+  TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg --features s3-free -- --ignored --test-threads=1
+  node tools/layer_reader_minio_chromium_e2e.cjs
+  # Keep the 30s S3 URL checks next to their fixture, never after slow Cargo tests.
+  node tools/paid_grant_webcrypto_e2e.mjs
+  node tools/paid_reader_minio_chromium_e2e.cjs
+  node tools/paid_reader_private_media_browser.cjs
+  cargo test -p tor-web --features s3-paid --test paid_author_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --features s3-paid --test paid_scheduled_author_pg -- --ignored --test-threads=1
+elif [[ "$lane" == free ]]; then
+  # Both features are required; neither the default nor S3-only suites
+  # execute these prepared-client unit tests. Require every named result.
+  cargo test -p tor-storage --features pg,s3 --lib repositories::admin_s3_profiles::selection::free_snapshot | tee "$snapshot_log"
+  for name in old_request_keeps_exact_credentials_after_new_snapshot_is_prepared \
+    refuses_non_private_bucket_and_initial_review_revision \
+    every_pack_capability_rejects_another_valid_bucket_before_io \
+    all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped \
+    slot_rejects_wrong_bucket_stale_and_nonmonotonic_identity \
+    slot_concurrent_writers_only_one_cas_wins \
+    slot_rotation_rollback_preserves_old_request_and_rejects_aba \
+    slot_poison_fails_closed_without_recovery_or_fallback; do
+    if ! grep -Fq "::${name} ... ok" "$snapshot_log"; then
+      echo "Missing required prepared snapshot test: $name" >&2
+      exit 1
+    fi
+  done
+  # free_author_s3_pg includes the DROP-04b/06b PG18+MinIO cases;
+  # do not rerun the same fixed-identity fixtures in this database.
+  TOR_S3_ADMIN_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free --test free_author_s3_pg -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
+  for marker in S3_ADMIN_FREE_SNAPSHOT_PG_OK S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK \
+    S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK S3_ADMIN_STOPPED_FREE_PROCESS_RESTART_PG_OK; do
+    if ! grep -Fxq "$marker" "$snapshot_log"; then
+      echo "Missing $marker" >&2
+      exit 1
+    fi
+  done
+  # D-05/#1022: a real old Layer buyer opens immutable FREE V1
+  # from private SINGLE after owner deletion and moderator approval.
+  TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free,s3-paid --test layer_free_private_s3_pg -- --ignored --test-threads=1 --show-output
+  # DROP-07a: actual-byte evidence only, on this disposable PG/MinIO.
+  # These checks cannot authorize orphan classification or S3 DELETE.
+  cargo test -p tor-books --test free_expected_inventory_pg -- --ignored --test-threads=1 --show-output
+  cargo test -p tor-books --test free_inventory_cycles_pg -- --ignored --test-threads=1 --show-output
+  cargo test -p tor-storage --features s3 --test free_expected_inventory_s3 -- --ignored --test-threads=1 --show-output
+else
+  # IMPORT owns all six original FND07 proof markers. Its operator fixture is independent.
+  cargo test -p tor-web --features s3-free --test free_inventory_operator_pg_minio -- --ignored --test-threads=1 --show-output | tee "$foundation_log"
+  bash tools/drop_04d_worker_ci.sh | tee -a "$foundation_log"
+  python3 tools/verify_ci_gate.py record-foundation paid-private-e2e "$foundation_log"
+fi
+python3 tools/verify_ci_gate.py record-paid-lane "$lane"
