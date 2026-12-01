@@ -1,6 +1,23 @@
 /* TOR private account navigation, achievements and notifications. */
 .account-layout { display:grid; grid-template-columns:238px minmax(0,1fr); gap:var(--tor-space-6); align-items:start; }
 .account-main { min-width:0; }
+.workspace-nav-toggle__input, .workspace-nav-toggle__label { display:none; }
+@media (max-width:800px) {
+  /* Native checkbox disclosure: one accessible menu, no duplicated links or JS. */
+  .workspace-nav-toggle__input { display:block; position:absolute; width:1px; height:1px; padding:0; margin:0; overflow:hidden; clip-path:inset(50%); }
+  .workspace-nav-toggle__label {
+    display:flex; align-items:center; justify-content:space-between; min-width:0; min-height:var(--tor-control-height);
+    gap:var(--tor-space-2); padding:var(--tor-space-2) var(--tor-space-3);
+    border:1px solid var(--border-color); border-radius:var(--radius-md);
+    background:var(--bg-surface); color:var(--text-main); font-size:var(--tor-type-label); cursor:pointer;
+  }
+  .workspace-nav-toggle__current { font-weight:750; min-width:0; overflow-wrap:anywhere; }
+  .workspace-nav-toggle__action { display:flex; align-items:center; gap:6px; flex-shrink:0; color:var(--text-muted); }
+  .workspace-nav-toggle__action::after { content:""; width:7px; height:7px; border-right:2px solid currentColor; border-bottom:2px solid currentColor; transform:rotate(45deg); }
+  .workspace-nav-toggle__input:checked + .workspace-nav-toggle__label .workspace-nav-toggle__action::after { transform:rotate(225deg); }
+  .workspace-nav-toggle__input:focus-visible + .workspace-nav-toggle__label { outline:3px solid var(--focus-ring-color); outline-offset:2px; }
+  .workspace-nav-toggle__input:not(:checked) ~ :is(.admin-shell__nav,.dashboard-nav) { display:none; }
+}
 .account-sidebar { position:sticky; top:20px; min-width:0; padding:18px 12px 14px; border:1px solid var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); }
 .account-sidebar__header { padding:0 12px 14px; }
 .account-sidebar__eyebrow { display:block; margin-bottom:4px; color:var(--text-muted); font-size:12px; font-weight:700; }
@@ -155,19 +172,20 @@
 }
 @media (max-width:800px) {
   .account-layout { grid-template-columns:minmax(0,1fr); gap:var(--tor-space-4); }
-  .account-sidebar { position:relative; top:auto; padding:12px; }
-  .account-sidebar__header { min-height:48px; padding:3px 88px 7px 8px; }
-  .account-sidebar .dashboard-nav { grid-template-columns:minmax(0,1fr); gap:4px; }
-  .account-sidebar .dashboard-nav__group-label { display:none; }
-  .account-nav-primary { display:flex; gap:4px; overflow-x:auto; padding:6px; scrollbar-width:thin; }
-  .account-sidebar .account-nav-primary .dashboard-nav__item { flex:0 0 auto; min-height:44px; white-space:nowrap; }
+  .account-sidebar { position:relative; top:auto; padding:8px; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:var(--tor-space-2); }
+  .account-sidebar__header { display:none; }
+  .account-sidebar .workspace-nav-toggle__label { grid-column:1; grid-row:1; border:0; padding-inline:var(--tor-space-2); }
+  .account-sidebar .dashboard-nav { grid-column:1/-1; grid-template-columns:minmax(0,1fr); gap:4px; }
+  .account-sidebar .dashboard-nav__group-label { padding:8px; }
+  .account-nav-primary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; padding:4px 0; overflow:visible; }
+  .account-sidebar .account-nav-primary .dashboard-nav__item { min-height:44px; white-space:normal; }
   .account-sidebar .dashboard-nav__item { min-height:44px; padding:9px; }
   .account-nav-groups { grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
   .account-nav-group { margin-top:4px; }
   .account-nav-group[open] { grid-column:1/-1; }
   .account-nav-group summary { min-height:44px; padding-inline:8px; }
   .account-nav-group__items { grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; }
-  .account-sidebar__logout { position:absolute; top:12px; right:12px; margin:0; padding:0; border:0; }
+  .account-sidebar__logout { grid-column:2; grid-row:1; margin:0; padding:0; border:0; }
   .account-sidebar__logout .ui-button { width:auto; min-height:44px; }
   .account-main .me-role-card { min-height:0; padding:12px 16px; }
   .account-main .me-role-card__content { gap:4px; }
@@ -537,6 +555,7 @@
   .author-workspace .account-sidebar { padding:8px 10px 9px; }
   .author-workspace .account-sidebar__header,
   .author-workspace .account-sidebar__logout { display:none; }
+  .author-workspace .account-sidebar .workspace-nav-toggle__label { grid-column:1/-1; }
   .author-workspace .account-sidebar .dashboard-nav { gap:3px; }
   .author-workspace .account-nav-primary { padding:2px 0 4px; }
   .author-workspace .account-nav-groups { gap:6px; }
