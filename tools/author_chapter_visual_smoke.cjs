@@ -122,7 +122,9 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
     // Same cookie name and exact enum emitted by the public first-party picker.
     const name = setting === 'style' ? 'tor-ui-style-v1' : 'tor-ui-theme-v1';
     await page.context().addCookies([{name, value, url: base, sameSite: 'Lax'}]);
-    const response = await page.reload({waitUntil: 'networkidle'});
+    const response = await page.reload({waitUntil: 'load'});
+    // Layout assertions require loaded styles and fonts, not a quiet network.
+    await page.evaluate(async () => { await document.fonts.ready; });
     assert(response && response.status() === 200,
       where + ': style cookie made protected book unavailable');
     assert(await page.locator('html').getAttribute('data-tor-' + setting) === value,
@@ -174,7 +176,7 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
     where + ': all three styles must have distinct real-book grid geometries');
   await setAppearance('theme', 'system');
   await setAppearance('style', 'showcase');
-  await page.reload({waitUntil: 'networkidle'});
+  await page.reload({waitUntil: 'load'});
   assert(await page.locator('.chapter-toc__item').count() === 2,
     where + ': reload after changing appearance lost published TOC');
   assert(await page.locator('.book-hero-actions a[href^="/reader/"]').count() === 1,
@@ -651,7 +653,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       try {
         const guest = await guestContext.newPage();
         const catalogResponse = await guest.goto(base + '/catalog?q=' +
-          encodeURIComponent('Новая книга ' + viewport), { waitUntil: 'networkidle' });
+          encodeURIComponent('Новая книга ' + viewport), { waitUntil: 'load' });
         assert(catalogResponse && catalogResponse.status() === 200,
           viewport + ': anonymous catalog failed');
         const bookCard = guest.locator('.book-mini-card__link[href="/books/' + bookId + '"]');
