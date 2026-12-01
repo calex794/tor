@@ -174,6 +174,24 @@ async function periodBoundaries(page, days) {
       for (const field of ['starts','completions','readers']) {
         assert.equal(after[field], before[field]+1, `C ${field} must count the real fact once`);
       }
+      const summary = adminPage.locator('.audience-overview__summary');
+      assert.equal(await summary.locator('[data-overview-metric]').count(), 4);
+      for (const field of ['starts','completions','readers']) {
+        assert.equal(Number(await summary.locator('[data-overview-metric="'+field+'"]').textContent()), after[field],
+          'overview must use the same confirmed reading facts');
+      }
+      const observed = adminPage.locator('[data-testid="audience-observed-current"] [data-metric="observed-total"]');
+      const saved = await observed.count() ? (await observed.textContent()).trim() : 'Нет измерения';
+      assert.equal((await summary.locator('[data-overview-metric="views"]').textContent()).trim(), saved);
+      const geometry = await adminPage.locator('.admin-report-filters').evaluate(form => ({
+        width: form.clientWidth, scroll: form.scrollWidth,
+        controls: [...form.querySelectorAll('select,button')].map(node => node.getBoundingClientRect().height),
+      }));
+      assert.ok(geometry.scroll <= geometry.width + 1 && geometry.controls.every(h => h >= 43.9),
+        'overview filter geometry '+JSON.stringify(geometry));
+      assert.ok(await adminPage.locator('.audience-overview__reports a').count() >= 12,
+        'report destinations lost');
+      await summary.screenshot({path:path.join(shots,`audience-overview-${width}.png`)});
       await periodBoundaries(adminPage, 7);
       intents.delta(intentBefore,await intents.snapshot(adminPage),1);
       await adminPage.getByTestId('audience-intents').screenshot({path:path.join(shots,`audience-intents-${width}.png`)});
