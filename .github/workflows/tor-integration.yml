@@ -608,6 +608,9 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      # CI-only: keep debug assertions and optimization unchanged; omit DWARF.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGUSER: postgres
       PGDATABASE: postgres
@@ -622,6 +625,8 @@ jobs:
         run: bash tools/ci_prepare_ubuntu_mirror.sh
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: compact-debug-v1
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -823,6 +828,9 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      # CI-only: keep debug assertions and optimization unchanged; omit DWARF.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGUSER: postgres
       PGDATABASE: postgres
@@ -840,6 +848,8 @@ jobs:
         run: bash tools/ci_prepare_ubuntu_mirror.sh
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: compact-debug-v1
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -1190,6 +1200,9 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      # CI-only: keep debug assertions and optimization unchanged; omit DWARF.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGUSER: postgres
       PGDATABASE: postgres
@@ -1207,6 +1220,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: compact-debug-v1
       - name: Validate repository boundaries and test-only helper syntax
         run: |
           python3 tools/check_feature_layout.py
