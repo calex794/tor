@@ -10,6 +10,49 @@ const email = 'auth-dialog.' + nonce + '@example.test';
 const handle = 'dialog_' + nonce;
 const shots = process.env.TOR_READER_SHOTS;
 
+// ENOT-UI-MOBILE-01: actual public header, with guest and real session markup.
+async function assertMobileHeader(page, member, label) {
+  const initial = page.viewportSize();
+  for (const width of [320, 390, 640]) {
+    await page.setViewportSize({width, height: 844});
+    const header = page.locator('.site-header__inner');
+    const metrics = await header.evaluate(node => {
+      const rect = el => {
+        const r = el.getBoundingClientRect();
+        return {left:r.left,right:r.right,width:r.width,height:r.height};
+      };
+      return {
+        container: rect(node), logo: rect(node.querySelector('.site-logo')),
+        menu: rect(node.querySelector('.site-mobile-menu__trigger')),
+        auth: [...node.querySelector('.site-header__auth').children].map(rect)
+          .filter(r => r.width > 0 && r.height > 0),
+        viewport: innerWidth, overflow: node.scrollWidth - node.clientWidth,
+      };
+    });
+    const m = label + '/' + width + ': ' + JSON.stringify(metrics);
+    assert.ok(metrics.overflow <= 1, m + ' header overflows');
+    assert.ok(metrics.logo.width >= 72 && metrics.menu.height >= 43.9, m + ' unusable logo/menu');
+    assert.ok(metrics.logo.left - metrics.menu.right >= 11, m + ' menu and logo touch');
+    assert.ok(metrics.auth.every(r => r.left - metrics.logo.right >= 11 &&
+      r.right <= metrics.container.right + 1), m + ' logo and controls touch or overflow');
+    assert.ok(metrics.container.right <= metrics.viewport + 1, m + ' header outside viewport');
+    assert.equal(await page.locator('.site-header__auth a[href="/me/books"]').isVisible(), member);
+    if (member) {
+      assert.equal(await page.locator('.site-header__auth form[action="/logout"]').isVisible(), false);
+    }
+    const trigger = page.locator('.site-mobile-menu__trigger');
+    await trigger.click();
+    assert.equal(await page.locator('.site-mobile-nav a[href="/me/books/new"]').isVisible(), member);
+    assert.equal(await page.locator('.site-mobile-nav form[action="/logout"] button').isVisible(), member);
+    assert.equal(await page.locator('.site-mobile-nav a[href="/login"]').isVisible(), !member);
+    await trigger.click();
+    assert.equal(await page.locator('.site-mobile-menu__panel').isVisible(), false);
+    console.log('TOR_UI_MOBILE_HEADER ' + m);
+    if (shots) await page.screenshot({path: path.join(shots, 'mobile-header-' + label + '-' + width + '.png')});
+  }
+  await page.setViewportSize(initial);
+}
+
 async function openDialog(page, mobile = false) {
   if (mobile) {
     await page.locator('.site-mobile-menu > summary').click();
@@ -150,6 +193,8 @@ async function openDialog(page, mobile = false) {
     await paywall.close();
 
     const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    await mobile.goto(base + '/');
+    await assertMobileHeader(mobile, false, 'guest');
     const reader = base + '/reader/101?dialog-test=1#main';
     await mobile.goto(reader);
     const login = await openDialog(mobile, true);
@@ -175,6 +220,8 @@ async function openDialog(page, mobile = false) {
     }).waitFor();
     assert.equal(mobile.url(), reader);
     assert.equal(await mobile.locator('#tor-auth-dialog').count(), 0);
+    await mobile.goto(base + '/');
+    await assertMobileHeader(mobile, true, 'member');
     await mobile.close();
 
     const noJs = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1440, height: 900 } });
