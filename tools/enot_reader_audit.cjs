@@ -98,7 +98,8 @@ const readerTargets = [
 module.exports = async function captureAudit(context, base, out, name, width, height,
     targets = readerTargets, fixture = 'existing-reader') {
   if (process.env.GITHUB_ACTIONS !== 'true') return;
-  assert.ok(['http://127.0.0.1:3098','http://127.0.0.1:3108'].includes(base));
+  assert.ok(['http://127.0.0.1:3098','http://127.0.0.1:3108','http://127.0.0.1:3097'].includes(base));
+  if (base === 'http://127.0.0.1:3097') assert.equal(fixture, 'existing-admin');
   assert.ok(['existing-reader','existing-author','existing-moderator','existing-admin'].includes(fixture));
   assert.match(name, /^(desktop|mobile)$/);
   assert.ok([390,1440].includes(width));

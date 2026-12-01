@@ -198,7 +198,6 @@ async function periodBoundaries(page, days) {
           ['/odmen/audience/continuations', '/odmen/audience/continuations'],
           ['/odmen/book-comment-appeals', '/odmen/book-comment-appeals'],
           ['/odmen/book-reports', '/odmen/book-reports'],
-          ['/odmen/finance/payouts', '/odmen/finance/payouts'],
           ['/odmen/finance/refunds', '/odmen/finance/refunds'],
           ['/odmen/free-comment-appeals', '/odmen/free-comment-appeals'],
           ['/odmen/free-comment-reports', '/odmen/free-comment-reports'],
