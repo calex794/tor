@@ -58,7 +58,11 @@ pub(super) async fn index(
         Ok(a) => a,
         Err(s) => return denied(s),
     };
-    let named = match named_chats(&state, actor, query.before, 100).await {
+    let chats = match service(&state).admin_chats(actor, query.before, 100).await {
+        Ok(rows) => rows,
+        Err(error) => return denied(status(error)),
+    };
+    let named = match named_chats(&state, chats).await {
         Ok(rows) => rows,
         Err(status) => return denied(status),
     };
@@ -67,14 +71,8 @@ pub(super) async fn index(
 
 async fn named_chats(
     state: &AuthState,
-    actor: SessionActor,
-    before: Option<i64>,
-    limit: u16,
+    chats: Vec<Chat>,
 ) -> Result<Vec<(Chat, String)>, StatusCode> {
-    let chats = service(state)
-        .admin_chats(actor, before, limit)
-        .await
-        .map_err(status)?;
     let ids: Vec<_> = chats.iter().filter_map(|chat| chat.requester_id).collect();
     let names: std::collections::HashMap<_, _> = state
         .accounts
@@ -112,11 +110,13 @@ pub(super) async fn page(
         Ok(d) => d,
         Err(e) => return denied(status(e)),
     };
-    let sidebar = match named_chats(&state, actor, None, 30).await {
-        Ok(rows) => Some(rows),
-        Err(StatusCode::UNAUTHORIZED) => return denied(StatusCode::UNAUTHORIZED),
-        Err(StatusCode::FORBIDDEN) => return denied(StatusCode::FORBIDDEN),
-        Err(_) => None,
+    let sidebar = match service(&state).admin_chats(actor, None, 30).await {
+        Ok(rows) => named_chats(&state, rows).await.ok(),
+        Err(error) => match status(error) {
+            StatusCode::UNAUTHORIZED => return denied(StatusCode::UNAUTHORIZED),
+            StatusCode::FORBIDDEN => return denied(StatusCode::FORBIDDEN),
+            _ => None,
+        },
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     super::support::html_response(

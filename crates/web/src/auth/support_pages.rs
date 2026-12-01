@@ -149,14 +149,20 @@ pub(super) fn chat(
     if admin {
         write!(body,r#"<div class="mail-thread-messages" id="support-messages" data-admin-support-thread data-poll-url="{base}/messages" aria-live="polite">"#).expect("support admin thread");
     } else {
-        body.push_str(r#"<div class="mail-thread-messages" id="support-messages" aria-live="polite">"#);
+        body.push_str(
+            r#"<div class="mail-thread-messages" id="support-messages" aria-live="polite">"#,
+        );
     }
     body.push_str(r#"<p class="mail-thread-empty">Сообщений пока нет.</p>"#);
     for m in &data.messages {
         let support = m.sender_kind == "admin";
         let own = support == admin;
         let direction = if own { "outgoing" } else { "incoming" };
-        let sender = if support { "Поддержка" } else { "Обращение" };
+        let sender = if support {
+            "Поддержка"
+        } else {
+            "Обращение"
+        };
         write!(body,r#"<article class="mail-message mail-message--{direction}" data-support-message="{}" data-message-id="{}"><strong>{sender}</strong><p class="support-message-body">{}</p><time>{}</time></article>"#,m.id,m.id,escape_html(&m.body),escape_html(&m.created_at)).expect("support message");
     }
     body.push_str("</div>");
