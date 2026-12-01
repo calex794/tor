@@ -1366,3 +1366,13 @@ img.home-spotlight-card__cover {
 @media (max-width:660px) {
   .admin-form .ui-button { width:100%; justify-self:stretch; }
 }
+
+/* Scroll the report table, never the full administrative workspace. */
+.admin-table-scroll { max-width:100%; min-width:0; overflow-x:auto; }
+.admin-table-scroll:focus-visible { outline:3px solid var(--focus-ring-color); outline-offset:-3px; }
+.admin-table-scroll table { width:100%; border-collapse:collapse; }
+.admin-table-scroll :is(th,td) {
+  padding:var(--tor-space-2) var(--tor-space-3); text-align:start;
+  border-bottom:1px solid var(--border-color); font-size:var(--tor-type-label); line-height:1.5;
+}
+.admin-table-scroll th { color:var(--text-main); background:var(--bg-secondary); }

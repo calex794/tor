@@ -1,5 +1,5 @@
 use super::{display::render_cards, PATH};
-use crate::pages::{escape_html, layout};
+use crate::pages::{admin_shell, escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_accounts::services::security::generate_session_token;
@@ -122,6 +122,6 @@ pub(super) fn page(
     layout(
         "Редакционное продвижение",
         "Управление редакционными размещениями книг.",
-        &content,
+        &admin_shell::render(PATH, &content),
     )
 }
