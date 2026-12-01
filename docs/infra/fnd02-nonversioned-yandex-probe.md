@@ -183,8 +183,13 @@ in [DROP-09](drop09-yandex-provider-acceptance.md) is superseded.
 
 Load `TOR_FND07_YANDEX_BUCKET`, `TOR_FND07_YANDEX_ACCESS_KEY`
 and `TOR_FND07_YANDEX_SECRET_KEY` from a secure, non-logging secret store.
-Set `TOR_FND07_YANDEX_PROBE=READ_WRITE` for this test only. The code
-requires exactly the disposable `tor_test` URL:
+Set `TOR_FND07_YANDEX_PROBE=READ_WRITE` for this test only. Supply
+`TOR_FND07_YANDEX_READER_ORIGIN` as the independently selected canonical
+HTTPS **site** origin (scheme, host and optional non-default port, no
+trailing slash, credentials, path or query). Validate it before any fixture
+writes. This origin is sent only in the signed and unsigned S3 request
+headers; the test does not contact the site or change its policy.
+The code requires exactly the disposable `tor_test` URL:
 
 ```sh
 TEST_DATABASE_URL=postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_test \
@@ -205,7 +210,17 @@ Success requires the `FND07_YANDEX_FREE_CATALOG_OK` marker with
 `versioning=never-enabled`, ten FREE books, thirty chapters/editions,
 thirty byte-verified private objects, a clean restart/resume of the
 import worker, zero missing/unexpected keys, an anonymous access denial,
-and a real signed reader GET of the correct chapter. Capture sanitized
+and a real signed reader GET of the correct chapter. The
+`FND07_YANDEX_SIGNED_CORS_OK` marker additionally requires the signed GET
+with the selected Origin header to return exactly one valid
+Access-Control-Allow-Origin (exact origin or wildcard, because the current
+browser fetch omits credentials), the exact chapter bytes, and unsigned
+GET denial both with and without that header. The marker reports only
+`exact_origin` or `wildcard`, not credentials, signed URLs or the origin.
+Missing, wrong, combined or duplicated CORS headers fail closed.
+Wildcard is not a proof of restrictive IAM: the operator must separately
+review the intended CORS policy. This is a real HTTP CORS header check,
+not browser/CSP acceptance against the deployed site. Capture sanitized
 evidence, exact SHA, elapsed time, request quantities and provider costs.
 
 **This is still not a DATA-READY sign-off.** Paid, PACK-direct bulk,
