@@ -303,14 +303,34 @@
 .author-editor .ui-page-header__text { font-size:14px; line-height:1.6; }
 .author-editor .author-chapter-view-link { color:inherit; text-decoration-thickness:1px; text-underline-offset:4px; }
 .author-editor__form { display:grid; gap:var(--tor-space-5); }
-.author-editor__panel { min-width:0; margin:0; padding:var(--tor-panel-padding); border:1px solid var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); }
-.author-editor__panel legend { max-width:100%; padding:0 8px; color:var(--text-main); font-size:19px; font-weight:750; overflow-wrap:anywhere; }
-.author-editor__fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--tor-space-4); }
-.author-editor__field { display:grid; min-width:0; align-content:start; gap:var(--tor-space-2); }
-.author-editor__field.is-wide, .author-editor__fields > p { grid-column:1/-1; }
-.author-editor__field label { color:var(--text-main); font-size:var(--tor-type-label); font-weight:650; line-height:1.5; }
-.author-editor__field .ui-input, .author-editor__field .ui-select, .author-editor__field .ui-textarea { font-size:var(--tor-type-body); }
-.author-editor__field p, .author-editor__field small, .author-editor__hint { margin:0; color:var(--text-muted); font-size:13px; line-height:1.6; }
+/* ENOT-UI-FORM-01: shared owner form roles; keep legacy SSR/JS class contracts. */
+:is(.ui-form-panel, .author-editor__panel, .author-import-page__panel, .author-import-page__confirm, .author-layer-card, .author-layers-page__empty) {
+  min-width:0; padding:var(--tor-panel-padding); border:1px solid var(--border-color);
+  border-radius:var(--radius-lg); background:var(--bg-surface);
+}
+.author-editor__panel { margin:0; }
+.author-editor__panel legend { max-width:100%; padding:0 var(--tor-space-2); color:var(--text-main); font-size:var(--tor-type-section); font-weight:750; overflow-wrap:anywhere; }
+:is(.ui-form-fields, .author-editor__fields, .author-import-page__fields, .author-layer-card__fields) {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--tor-space-4);
+}
+:is(.ui-form-field, .author-editor__field, .author-import-page__field, .author-layer-card__field) {
+  display:grid; min-width:0; align-content:start; gap:var(--tor-space-2);
+}
+.author-editor__field.is-wide, .author-editor__fields > p, .author-layer-card__field--full { grid-column:1/-1; }
+:is(.ui-form-field, .author-editor__field, .author-import-page__field, .author-layer-card__field, .author-import-page__editor) label {
+  color:var(--text-main); font-size:var(--tor-type-label); font-weight:650; line-height:1.5;
+}
+:is(.ui-form-actions, .author-editor__actions, .author-import-page__panel-actions, .author-import-page__confirm-actions, .author-layer-card__actions) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:var(--tor-space-3);
+}
+:is(.author-import-page__panel-actions, .author-layer-card__actions) { margin-top:var(--tor-space-4); }
+@media (max-width:700px) {
+  :is(.ui-form-fields, .author-editor__fields, .author-import-page__fields, .author-layer-card__fields) { grid-template-columns:minmax(0,1fr); }
+}
+@media (max-width:660px) {
+  :is(.ui-form-actions, .author-editor__actions, .author-import-page__panel-actions, .author-import-page__confirm-actions, .author-layer-card__actions) .ui-button { flex:1 1 100%; }
+}
+.author-editor__field p, .author-editor__field small, .author-editor__hint { margin:0; color:var(--text-muted); font-size:var(--tor-type-hint); line-height:1.6; }
 .author-editor__panel > .author-editor__hint { margin-bottom:18px; }
 .author-editor__body { min-height:360px; line-height:1.7; white-space:pre-wrap; }
 .author-editor__check { display:flex; align-items:flex-start; gap:10px; }
@@ -319,16 +339,12 @@
 .author-editor__optional-fields { display:grid; gap:22px; min-width:0; }
 .author-editor__optional > summary { min-height:44px; padding:12px 16px; border:1px solid var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); color:var(--text-main); cursor:pointer; font-weight:650; overflow-wrap:anywhere; }
 .author-editor__optional[open] > summary { margin-bottom:18px; }
-.author-editor__actions { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
-.author-editor__actions .ui-button { min-height:44px; }
 .author-editor__related a, .author-editor #book-title-suggestions a { color:var(--primary-color); text-underline-offset:3px; }
 .author-editor #book-title-suggestions:empty, .author-editor__related:empty { display:none; }
 .author-editor #book-title-suggestions { min-width:0; padding:18px 22px; border:1px solid var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); overflow-wrap:anywhere; }
 .author-editor #book-title-suggestions p { margin:0; line-height:1.6; }
 @media (max-width:620px) {
-  .author-editor__fields { grid-template-columns:minmax(0,1fr); }
   .author-editor__body { min-height:44vh; }
-  .author-editor__actions .ui-button { width:100%; }
 }
 
 
@@ -365,13 +381,8 @@
 .author-import-page__steps li > strong {
   min-width:0; color:var(--text-main); font-size:13px; line-height:1.4;
 }
-.author-import-page__workspace { display:grid; gap:18px; min-width:0; }
-.author-import-page__panel {
-  min-width:0; padding:clamp(18px,2.5vw,26px);
-  border:1px solid var(--border-color); border-radius:var(--radius-lg);
-  background:var(--bg-surface);
-}
-.author-import-page__panel-heading { margin-bottom:14px; }
+.author-import-page__workspace { display:grid; gap:var(--tor-space-4); min-width:0; }
+.author-import-page__panel-heading { margin-bottom:var(--tor-space-3); }
 .author-import-page__kicker {
   margin:0 0 6px; color:var(--text-muted); font-size:11px;
   letter-spacing:.08em; font-weight:800; text-transform:uppercase;
@@ -382,22 +393,8 @@
 }
 .author-import-page__help,
 .author-import-page__confirm > p:not(.author-import-page__kicker) {
-  max-width:760px; margin:0 0 19px; color:var(--text-secondary);
-  font-size:13px; line-height:1.7;
-}
-.author-import-page__fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; }
-.author-import-page__field { display:grid; align-content:start; gap:9px; min-width:0; }
-.author-import-page__field label,
-.author-import-page__editor label {
-  color:var(--text-main); font-size:13px; font-weight:750; line-height:1.5;
-}
-.author-import-page__field input,
-.author-import-page__field select,
-.author-import-page__editor textarea {
-  width:100%; min-width:0; min-height:44px; padding:10px 12px;
-  border:1px solid var(--border-dark); border-radius:var(--radius-sm);
-  background:var(--bg-surface); color:var(--text-main);
-  font:inherit; font-size:16px; line-height:1.5;
+  max-width:760px; margin:0 0 var(--tor-space-4); color:var(--text-secondary);
+  font-size:var(--tor-type-label); line-height:1.6;
 }
 .author-import-page__field input[type="file"] {
   max-width:100%; padding:8px; overflow-wrap:anywhere;
@@ -406,11 +403,6 @@
   min-height:34px; margin-right:10px; padding:5px 10px;
   border:1px solid var(--border-color); border-radius:var(--radius-sm);
   color:var(--text-main); background:var(--bg-secondary); cursor:pointer;
-}
-.author-import-page__field :is(input,select):focus-visible,
-.author-import-page__editor textarea:focus-visible {
-  outline:3px solid var(--focus-ring-color); outline-offset:2px;
-  border-color:var(--primary-color);
 }
 .author-import-page__editor {
   margin-top:18px; border:1px solid var(--border-color);
@@ -424,7 +416,7 @@
   outline:3px solid var(--focus-ring-color); outline-offset:-3px;
 }
 .author-import-page__editor-content {
-  display:grid; gap:9px; padding:0 17px 17px;
+  display:grid; gap:var(--tor-space-2); padding:0 var(--tor-space-4) var(--tor-space-4);
 }
 .author-import-page__editor textarea {
   min-height:280px; resize:vertical; white-space:pre-wrap;
@@ -432,8 +424,6 @@
 .author-import-page__editor-content p {
   margin:0; color:var(--text-muted); font-size:12px; line-height:1.6;
 }
-.author-import-page__panel-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
-.author-import-page .ui-button { min-height:44px; }
 .author-import-page .ui-button:disabled { opacity:.55; cursor:not-allowed; }
 .author-import-page__status {
   margin:0 0 13px; padding:13px 15px;
@@ -453,22 +443,13 @@
   margin:6px 0 0; color:var(--text-muted); font-size:12px;
   line-height:1.5; overflow-wrap:anywhere;
 }
-.author-import-page__confirm {
-  padding:clamp(18px,2.5vw,26px); border:1px solid var(--border-color);
-  border-radius:var(--radius-lg); background:var(--bg-secondary);
-}
-.author-import-page__confirm h2 { margin-bottom:12px; }
-.author-import-page__confirm-actions { display:flex; gap:10px; flex-wrap:wrap; }
+.author-import-page__confirm { background:var(--bg-secondary); }
+.author-import-page__confirm h2 { margin-bottom:var(--tor-space-3); }
 .author-import-page #chapter-import-cancel[hidden], .author-import-page #chapter-import-restart[hidden] { display:none; }
 @media (max-width:700px) {
   .author-import-page__steps { grid-template-columns:minmax(0,1fr); }
-  .author-import-page__fields { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:620px) {
-  .author-import-page__panel,
-  .author-import-page__confirm { padding:18px 15px; }
-  .author-import-page__confirm-actions .ui-button,
-  .author-import-page__panel-actions .ui-button { flex:1 1 100%; }
   .author-import-page__steps { gap:6px; }
   .author-import-page__steps li { padding:10px 12px; }
 }
@@ -493,9 +474,6 @@
 .author-covers-page .book-settings-header .ui-page-header__text {
   max-width:760px; overflow-wrap:anywhere;
 }
-.author-covers-page .book-settings-card {
-  padding:clamp(18px,2.6vw,28px);
-}
 .author-covers-page .book-settings-tabs { flex-wrap:wrap; }
 .author-covers-page .book-settings-tabs a { min-height:44px; }
 .author-covers-page .book-settings-card__head h2 {
@@ -518,12 +496,8 @@
 .author-covers-page .book-covers-form .book-covers-actions {
   display:flex; justify-content:flex-start; margin-top:22px;
 }
-.author-covers-page .book-covers-form .book-covers-actions .ui-button {
-  min-height:44px;
-}
 @media (max-width:640px) {
   .author-covers-page .book-settings-page { padding:0; }
-  .author-covers-page .book-settings-card { padding:18px 15px; }
   .author-covers-page .book-covers-grid--single {
     grid-template-columns:minmax(0,1fr); max-width:250px;
   }

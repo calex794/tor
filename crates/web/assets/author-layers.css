@@ -22,12 +22,6 @@
 .author-layers-page__list {
   display:grid; gap:17px; margin:0; padding:0; list-style:none;
 }
-.author-layer-card,
-.author-layers-page__empty {
-  min-width:0; padding:var(--tor-panel-padding);
-  border:1px solid var(--border-color); border-radius:var(--radius-lg);
-  background:var(--bg-surface);
-}
 .author-layer-card__header {
   display:flex; align-items:flex-start; justify-content:space-between;
   flex-wrap:wrap; gap:12px; margin:0 0 21px;
@@ -51,36 +45,7 @@
 .author-layer-card__status.is-active {
   border-color:var(--border-color); color:var(--primary-color);
 }
-.author-layer-card__fields {
-  display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
-  gap:16px 18px;
-}
-.author-layer-card__field {
-  display:flex; flex-direction:column; align-items:stretch;
-  min-width:0; gap:7px;
-}
-.author-layer-card__field--full { grid-column:1/-1; }
-.author-layer-card__field label {
-  color:var(--text-main); font-size:13px; font-weight:750; line-height:1.5;
-}
-.author-layer-card__field input,
-.author-layer-card__field select,
-.author-layer-card__field textarea {
-  display:block; width:100%; min-width:0; min-height:44px;
-  padding:10px 12px; border:1px solid var(--border-dark);
-  border-radius:var(--radius-sm); background:var(--bg-surface);
-  color:var(--text-main); font:inherit; font-size:14px; line-height:1.5;
-}
 .author-layer-card__field textarea { min-height:95px; resize:vertical; }
-.author-layer-card__field :is(input,select,textarea):focus-visible {
-  outline:3px solid var(--focus-ring-color);
-  outline-offset:2px; border-color:var(--primary-color);
-}
-.author-layer-card__actions {
-  display:flex; flex-wrap:wrap; align-items:center;
-  gap:10px; margin-top:18px;
-}
-.author-layer-card__actions .ui-button { min-height:44px; }
 .author-layer-card__disabled {
   margin:0; color:var(--text-secondary); font-size:13px; line-height:1.6;
 }
@@ -101,8 +66,8 @@
 }
 .author-layers-page__footer a:hover { text-decoration:underline; }
 .author-layers-page__empty + .author-layers-page__empty { margin-top:20px; }
-.author-layers-page__empty h2 { margin:0 0 10px; color:var(--text-main); font-size:20px; }
-.author-layers-page__empty > p { margin:0 0 16px; }
+.author-layers-page__empty h2 { margin:0 0 var(--tor-space-2); color:var(--text-main); font-size:var(--tor-type-section); }
+.author-layers-page__empty > p { margin:0 0 var(--tor-space-4); font-size:var(--tor-type-label); }
 .author-layers-page__books { display:grid; gap:10px; margin:14px 0; padding:0; list-style:none; }
 .author-layers-page__books li {
   display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center;
@@ -132,7 +97,7 @@
   outline:3px solid var(--focus-ring-color); outline-offset:2px;
 }
 /* One page per package. The grid and review work with private CSP script-src 'none'. */
-.author-layer-card--entry { padding:0; overflow:hidden; }
+.author-layer-card.author-layer-card--entry { padding:0; overflow:hidden; }
 .author-layer-card__open {
   display:flex; align-items:center; gap:16px; min-height:100px;
   padding:17px 22px; color:var(--text-main); text-decoration:none;
@@ -261,7 +226,6 @@
 }
 @media (max-width:660px) {
   .author-layers-page__fields { grid-template-columns:minmax(0,1fr); }
-  .author-layer-card__actions .ui-button { flex:1 1 100%; }
 }
 
 .package-cover-upload { display:grid; gap:10px; margin:12px 0; padding:12px 14px;

@@ -118,9 +118,11 @@ body {
 .catalog-filters__count { display: inline-block; margin-left: 5px; padding: 2px 7px; border-radius: 99px; background: var(--bg-secondary); color: var(--primary-color); font-size: 12px; }
 .catalog-filters__fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 8px 0 4px; }
 .catalog-filters__reset { justify-self: start; display: inline-flex; min-height: 32px; align-items: center; color: var(--primary-color); font-size: 14px; font-weight: 700; text-underline-offset: 3px; }
-.ui-input, .ui-select, .ui-textarea { min-width: 0; min-height: var(--tor-control-height); width: 100%; max-width: 100%; padding: 10px var(--tor-space-3); border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-main); font: inherit; font-size: var(--tor-type-body); }
+.ui-input, .ui-select, .ui-textarea,
+:is(.author-import-page__field, .author-layer-card__field) :is(input:not([type=hidden], [type=checkbox], [type=radio]), select, textarea), .author-import-page__editor textarea { min-width: 0; min-height: var(--tor-control-height); width: 100%; max-width: 100%; padding: 10px var(--tor-space-3); border: 1px solid var(--border-dark); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-main); font: inherit; font-size: var(--tor-type-body); }
 .ui-textarea { resize: vertical; line-height: 1.6; }
-.ui-input:focus-visible, .ui-select:focus-visible, .ui-textarea:focus-visible { border-color: var(--primary-color); outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
+.ui-input:focus-visible, .ui-select:focus-visible, .ui-textarea:focus-visible,
+:is(.author-import-page__field, .author-layer-card__field) :is(input:not([type=hidden], [type=checkbox], [type=radio]), select, textarea):focus-visible, .author-import-page__editor textarea:focus-visible { border-color: var(--primary-color); outline: 3px solid var(--focus-ring-color); outline-offset: 2px; }
 .ui-button { display: inline-flex; align-items: center; justify-content: center; min-width: 0; max-width: 100%; min-height: var(--tor-control-height); padding: var(--tor-space-2) var(--tor-space-4); text-align: center; overflow-wrap: anywhere; border: 1px solid var(--action-primary-bg); border-radius: var(--radius-sm); background: var(--action-primary-bg); color: var(--action-primary-text); font: inherit; font-size: var(--tor-type-label); font-weight: 750; text-decoration: none; cursor: pointer; }
 .ui-button--ghost { border-color: var(--border-color); background: var(--bg-surface); color: var(--text-main); }
 .ui-button:hover:not(:disabled) { background: var(--action-primary-bg-hover); }
