@@ -7,7 +7,7 @@ from functools import partial
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from ci_test_map import SUITE_JOB_IDS
+from ci_test_map import PAID_E2E_LANES, SUITE_JOB_IDS
 from verify_ci_gate import FOUNDATION_MARKERS, GateError, verify as verify_gate, verify_foundation_log
 
 SHA = "a" * 40
@@ -29,6 +29,11 @@ def evidence(selected=None, selector_result="success"):
     for job_id in FOUNDATION_MARKERS:
         if jobs[job_id]["result"] == "success":
             jobs[job_id]["outputs"] = {"foundation_evidence": f"{SHA}:{job_id}"}
+    if jobs["paid-private-e2e"]["result"] == "success":
+        jobs["paid-private-e2e"]["outputs"].update({
+            f"{lane}_evidence": f"{SHA}:paid-private-e2e:{lane}"
+            for lane in PAID_E2E_LANES
+        })
     return jobs
 
 
@@ -119,6 +124,16 @@ class CIRequiredGateTests(unittest.TestCase):
                     data[job]["outputs"] = {"foundation_evidence": receipt}
                     with self.assertRaisesRegex(GateError, f"{job}: missing or mismatched"):
                         verify("push", data)
+
+    def test_paid_matrix_needs_all_distinct_exact_sha_lane_receipts(self):
+        for lane in PAID_E2E_LANES:
+            for receipt in (None, "", f"{'b' * 40}:paid-private-e2e:{lane}",
+                            f"{SHA}:paid-private-e2e:other"):
+                with self.subTest(lane=lane, receipt=receipt):
+                    data = evidence({"paid_e2e"})
+                    data["paid-private-e2e"]["outputs"][f"{lane}_evidence"] = receipt
+                    with self.assertRaisesRegex(GateError, f"missing or mismatched {lane} lane"):
+                        verify("pull_request", data)
 
     def test_selected_pr_checks_only_foundation_jobs_that_ran(self):
         data = evidence({"backup_recovery"})
