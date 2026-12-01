@@ -1,0 +1,162 @@
+screen_id	title	section	status	estimate_percent	desktop	mobile	themes	keyboard	empty	populated	errors	assessment_source	evidence_sha	evidence_url	notes
+GET /	Главная	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /books/{id}	Карточка книги	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /books/{id}/comments	Комментарии к книге	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /books/{id}/like	Оценка нравится	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /books/{id}/report	Жалоба на книгу	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /books/{id}/room	Комната книги	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /books/{id}/share	Поделиться книгой	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /books/{id}/stats	Статистика книги	site	gap	40	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /catalog	Каталог	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /collections	Подборки	site	gap	25	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /collections/{id}	Просмотр и редактирование подборки	site	gap	35	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /confirm-email	Подтверждение электронной почты	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /forgot-password	Восстановление пароля	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /layers/{layer_id}	Карточка пакета	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /library/shared	Полученные рекомендации друзей	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /login	Вход	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /mail	Личная почта	mail	gap	45	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /mail/group-invitations	Входящие приглашения в группы	mail	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /mail/group-transfers	Передача управления группой	mail	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /mail/groups	Групповая почта	mail	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /mail/groups/{id}	Групповая переписка	mail	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /mail/groups/{id}/invite	Приглашение в почтовую группу	mail	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /mail/{id}	Личная переписка	mail	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me	Обзор кабинета	account	static_review	90	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/books	Мои книги	account	static_review	85	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/books/new	Создание книги	account	static_review	85	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/books/{id}	Рабочее пространство книги	account	static_review	85	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/books/{id}/buy-chapters	Покупка нескольких глав	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/chapters/illustrated	Иллюстрированная глава	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/chapters/import	Импорт глав	account	static_review	80	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/books/{id}/chapters/new	Создание главы	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/chapters/{chapter_id}/edit	Редактирование главы	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/chapters/{chapter_id}/release	Подтверждение выпуска главы	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/description	Описание книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/issues	Ошибки текста	account	gap	30	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/books/{id}/preview	Предпросмотр книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/rate	Оценка книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/recommendations	Рекомендации автора книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/registration-status	Результат регистрации книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings	Настройки книги	account	gap	55	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/books/{id}/settings/access-level	Доступ к книге	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/covers	Обложки книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/delayed-publication	Отложенная публикация	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/delete	Удаление книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/lifecycle	Жизненный цикл книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/origin	Сведения об оригинале	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/ownership	Владение книгой и доли	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/project-status	Состояние проекта	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/related	Связанные произведения	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/sources	Источники книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/books/{id}/settings/titles	Названия книги	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/chapters/{id}/buy	Покупка главы	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/comment-appeals	Апелляции по комментариям к книгам	account	gap	30	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/creators	Подписки на авторов	account	gap	50	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/finance	Финансы автора	account	gap	35	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/free-comment-appeals	Апелляции по бесплатным комментариям	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/inbox	Обсуждения	account	gap	25	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/layers	Мои пакеты	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/layers/new	Создание пакета	account	static_review	80	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/layers/{layer_id}/books	Состав пакета	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/layers/{layer_id}/sales	Продажи пакета	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/library	Библиотека	account	static_review	90	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/library/add/{id}	Добавление книги в библиотеку	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/library/layers	Купленные пакеты	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/library/saved/{id}	Чтение сохранённой главы	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/library/{id}/saved	Сохранённые главы	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/notification-settings	Настройки уведомлений	account	gap	60	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/paid-comment-appeals	Апелляции по платным комментариям	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/purchases	Покупки	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/rankings	Мой рейтинг	account	gap	50	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/recommendations	Рекомендации	account	gap	40	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/referrals	Приглашения	account	gap	45	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/refunds/swap	Обмен или возврат	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /me/security/sessions	Устройства и сеансы	account	gap	30	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/settings	Настройки профиля	account	gap	65	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/settings/password	Смена пароля	account	gap	60	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/stats/continuations	Статистика продолжений	account	static_review	80	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/teams	Мои команды	account	static_review	85	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/teams/invites/{token}	Принятие приглашения в команду	account	gap	25	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/teams/{id}	Карточка команды и участники	account	static_review	85	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /me/teams/{id}/analytics	Аналитика команды	account	gap	30	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /me/teams/{id}/books	Книги команды	account	gap	25	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /moderation/books	Кабинет модератора книг	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/books/alerts	Просроченные заявки	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/books/control	Управление видимостью и блокировками	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/books/deletions	Заявки на удаление	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/books/registrations	Заявки на регистрацию книг	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/books/reviews	История рассмотрений	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/books/{id}/cover-history	История обложек	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/books/{id}/history	История решений по книге	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/books/{id}/registration-history	История регистрации книги	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/covers	Модерация обложек	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /moderation/layers/covers	Модерация обложек пакетов	moderation	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /notifications	Уведомления	site	static_review	85	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительная оценка по аудиту кабинета; не браузерная сдача.
+GET /odmen	Административная панель	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience	Обзор аудитории	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/books	Аудитория книг	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/continuations	Продолжения по площадке	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/exposure	Показы	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/funnel	Воронка	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/groups	Группы аудитории	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/pages	Статистика публичных страниц	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/reading	Статистика чтения	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/returns	Возвращаемость аудитории	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/seo	Аналитика SEO	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/signals	Сигналы аудитории	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/audience/visits	Посещения	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/book-comment-appeals	Апелляции по комментариям к книгам	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/book-reports	Жалобы на книги	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/finance/payouts	Очередь выплат	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/finance/payouts/{id}/quote	Предварительная проверка выплаты	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/finance/refunds	Очередь возвратов	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/finance/refunds/user/{id}	Возвраты покупателя	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/free-comment-appeals	Апелляции по бесплатным комментариям	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/free-comment-reports	Жалобы на бесплатные комментарии	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/mail	Административная почта	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/mail/book-rooms	Комнаты книг	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/mail/book-rooms/{id}	Просмотр комнаты книги	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/mail/groups	Группы почты	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/mail/groups/{id}	Просмотр группы	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/mail/users/{user_id}	Почта пользователя	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/mail/{id}	Просмотр переписки администратором	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/paid-comment-appeals	Апелляции по платным комментариям	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/paid-comment-reports	Жалобы на платные комментарии	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/promotion/editorial	Редакционное продвижение	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/recommendation-reports	Жалобы на рекомендации друзей	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/recommendations	Рекомендации и жалобы	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/recommendations/contextual	Контекстная модель рекомендаций	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/recommendations/manage	Управление рекомендациями	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/recommendations/shelf-preview	Предпросмотр полок рекомендаций	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/security/sessions	Управление сессиями пользователей	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/storage/g09	Диагностика резервного хранения	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/storage/s3	Настройки S3	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/support	Очередь поддержки	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/support/{id}	Обращение в поддержку	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/surprises	Управление сюрпризами	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /odmen/system-mail	Системная почта	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /ops/overview	Состояние площадки	operator	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /ops/traces	Диагностика запросов	operator	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /personal-books	Личные книги	personal_books	gap	20	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /personal-books/new	Создание личной книги	personal_books	gap	20	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /personal-books/{id}	Карточка личной книги	personal_books	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /personal-books/{id}/chapters/new	Создание личной главы	personal_books	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /personal-books/{id}/chapters/{chapter_id}	Чтение личной главы	personal_books	gap	20	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /personal-books/{id}/chapters/{chapter_id}/edit	Редактирование личной главы	personal_books	gap	20	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /personal-books/{id}/edit	Редактирование личной книги	personal_books	gap	20	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	https://app.notion.com/p/42732a84beec81b58d0cf6dfc26591cc			Предварительный разрыв из аудита кабинета; нужна проверка состояний.
+GET /read/layer/free/{id}	Чтение сохранённой бесплатной главы пакета	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /read/layer/{chapter_id}	Чтение главы из пакета	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /read/odmen/{chapter_id}	Административное чтение	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /read/paid/{chapter_id}	Чтение платной главы	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /read/{id}	Чтение закрытой главы	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /reader/{chapter_id}/comments/{comment_id}/report	Жалоба на комментарий к главе	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /reader/{id}	Чтение главы	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /reader/{id}/thanks	Благодарность за главу	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /register	Регистрация	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /reset-password	Установка нового пароля	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /support	Поддержка	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+GET /users/{display_name}	Публичный профиль	site	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+POST /me/teams/{id}/invites	Результат создания приглашения в команду	account	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+POST /odmen/system-mail/activation/confirm	Результат тестовой отправки почты	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
+POST /odmen/system-mail/activation/review	Подтверждение активации системной почты	admin	not_reviewed		not_checked	not_checked	not_checked	not_checked	not_checked	not_checked	not_checked				
