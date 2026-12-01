@@ -142,7 +142,12 @@ async function submit(page, button) {
 
     sql("DELETE FROM account_roles WHERE user_id=" + actor);
     await privateResponse(await page.goto(base + PAGE), 403);
-    await privateResponse(await page.goto(base + '/odmen/finance/refunds'), 403);
+    // Refund denial uses the common status-only private response (no HTML or robots tag).
+    // Keep the authorized refund-page noindex check above and verify denial separately.
+    const refundDenied = await page.goto(base + '/odmen/finance/refunds');
+    assert.equal(refundDenied.status(), 403);
+    assert.equal((await refundDenied.allHeaders())['cache-control'], 'no-store');
+    assert.equal(await refundDenied.text(), '');
     assert.equal(await page.locator('.admin-shell__nav').count(), 0);
     assert.equal((await page.goto(base + '/odmen')).status(), 404);
     assert.equal(await page.locator('.admin-shell__nav').count(), 0);
