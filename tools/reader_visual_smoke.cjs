@@ -1,6 +1,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
 
 const { performance } = require('node:perf_hooks');
 const timingScenario = 'tools/reader_visual_smoke.cjs';
@@ -480,6 +481,8 @@ async function inspect(page, name, where) {
         name + ': obsolete privacy panel still rendered');
       await inspect(page, name, 'me');
       checkpoint = reportPhase('registration_success', name, checkpoint);
+      await verifySiteThemeNavigation(page, base, name);
+      checkpoint = reportPhase('site_theme_navigation', name, checkpoint);
       await page.locator('#main').getByRole('link', { name: 'Моя библиотека' }).click();
       await page.waitForURL('**/me/library');
       // UI-13: at 320 and 390px all four native GET tabs must fit without
@@ -826,9 +829,12 @@ async function inspect(page, name, where) {
         const response = await timedGoto(page, base + denied);
         assert(response && response.status() === 404, name + ': private denied ' + denied);
       }
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await chooseSiteTheme(page, base, 'light');
       await timedGoto(page, base + '/me');
       await page.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
       await page.waitForURL('**/login');
+      await assertSiteTheme(page, 'light', name + ': logout/login page');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
       await page.getByLabel('Пароль').fill('TestPassphrase2026');
       assert(await page.locator('.auth-card--newboo .auth-panda__svg').isVisible(),
@@ -838,6 +844,9 @@ async function inspect(page, name, where) {
       await page.waitForURL('**/me');
       assert(await page.locator('.me-role-card__value').innerText() === generatedName,
         name + ': login did not restore session identity');
+      await assertSiteTheme(page, 'light', name + ': signed in again');
+      await chooseSiteTheme(page, base, 'system');
+      await page.emulateMedia({ colorScheme: 'light' });
       // Same address as an existing account: a proper styled 409 page, never raw text.
       await timedGoto(page, base + '/register');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');

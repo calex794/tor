@@ -116,9 +116,6 @@ fn book_cookie_mode(headers: &axum::http::HeaderMap, name: &str) -> Option<&'sta
                 ("tor-ui-style-v1", "showcase") => Some("showcase"),
                 ("tor-ui-style-v1", "library") => Some("library"),
                 ("tor-ui-style-v1", "minimal") => Some("minimal"),
-                ("tor-ui-theme-v1", "system") => Some("system"),
-                ("tor-ui-theme-v1", "light") => Some("light"),
-                ("tor-ui-theme-v1", "dark") => Some("dark"),
                 _ => None,
             };
         }
@@ -140,18 +137,14 @@ fn book_appearance_from_cookie(
         attrs.push_str(style);
         attrs.push('"');
     }
-    if let Some(theme) = book_cookie_mode(headers, "tor-ui-theme-v1") {
-        attrs.push_str(" data-tor-theme=\"");
-        attrs.push_str(theme);
-        attrs.push('"');
-    }
     if !attrs.is_empty() {
         html.0 = html.0.replacen(
-            "<html lang=\"ru\">",
-            &format!("<html lang=\"ru\"{attrs}>"),
+            "<html lang=\"ru\"",
+            &format!("<html lang=\"ru\"{attrs}"),
             1,
         );
     }
+    pages::site_theme::apply_cookie(&mut html.0, headers);
     if script_free {
         // Do not request a script that the private book CSP intentionally blocks.
         html.0 = html

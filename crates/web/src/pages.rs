@@ -102,7 +102,7 @@ fn layout_with_seo(
                 "<script src=\"/assets/surprise.js\" defer></script>\\n</body>",
             );
     }
-    Html(crate::header_nav::render(html))
+    Html(site_theme::render(crate::header_nav::render(html)))
 }
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {
@@ -441,6 +441,7 @@ pub async fn stylesheet() -> impl IntoResponse {
 }
 
 mod appearance;
+pub(crate) mod site_theme;
 /// Reviewed public asset handlers stay in this module for RIL guard auditing.
 pub async fn newboo_stylesheet() -> impl IntoResponse {
     appearance::newboo_stylesheet().await
