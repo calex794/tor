@@ -85,19 +85,27 @@ async function submit(page, button) {
       assert.equal(await nav.count(), 1);
       assert.equal(await nav.locator('[aria-current]').count(), 1);
       assert.equal(await nav.locator('[aria-current]').getAttribute('href'), current);
-      for (const width of [390, 1440]) {
+      for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({width, height: 900});
         for (const scheme of ['light', 'dark']) {
           await page.emulateMedia({colorScheme: scheme});
-          const metrics = await nav.evaluate(node => ({
-            viewport: innerWidth,
-            doc: document.documentElement.scrollWidth,
-            navWidth: node.getBoundingClientRect().width,
-            linkHeights: [...node.querySelectorAll('a')].map(a => a.getBoundingClientRect().height),
-          }));
+          const metrics = await nav.evaluate(node => {
+            const box = node.getBoundingClientRect();
+            const links = [...node.querySelectorAll('a')].map(a => a.getBoundingClientRect());
+            const active = node.querySelector('[aria-current]').getBoundingClientRect();
+            return {
+              viewport: innerWidth, doc: document.documentElement.scrollWidth,
+              navWidth: box.width, navOverflow: node.scrollWidth - node.clientWidth,
+              allLinksInNav: links.every(r => r.left >= box.left - 1 && r.right <= box.right + 1),
+              activeInNav: active.left >= box.left - 1 && active.right <= box.right + 1,
+              linkHeights: links.map(r => r.height),
+            };
+          });
           assert.ok(metrics.doc <= metrics.viewport + 1, name + ': overflow ' + JSON.stringify(metrics));
           assert.ok(metrics.navWidth <= metrics.viewport + 1);
           assert.ok(metrics.linkHeights.every(h => h >= 43.9), name + ': undersized navigation link');
+          assert.ok(metrics.navOverflow <= 1 && metrics.allLinksInNav && metrics.activeInNav,
+            name + '/' + width + ': hidden navigation destination ' + JSON.stringify(metrics));
           await page.screenshot({path: path.join(shots, 'admin-shell-' + name + '-' + width + '-' + scheme + '.png'), animations: 'disabled', fullPage: true});
         }
       }
