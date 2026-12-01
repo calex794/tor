@@ -27,17 +27,47 @@ async function chooseSiteTheme(page, base, theme) {
 }
 
 async function verifySiteThemeNavigation(page, base, label) {
+  const routes = ["/catalog", "/books/1", "/me/settings", "/me/books",
+    "/me/library", "/me/settings/password", "/me", "/notifications"];
+  // Catalog and book detail have multiple preexisting CSP modes depending on
+  // the active runtime, public visibility and session. Capture each actual
+  // policy before changing the preference, then require exact preservation.
+  const baseline = new Map();
+  for (const route of routes) {
+    const response = await page.goto(base + route, { waitUntil: "load" });
+    assert.equal(response.status(), 200, label + ": baseline " + route);
+    assert.equal(new URL(page.url()).pathname, route, label + ": baseline redirect");
+    const headers = response.headers();
+    baseline.set(route, headers["content-security-policy"] || "");
+    if (route.startsWith("/me") || route === "/notifications") {
+      assert((headers["content-security-policy"] || "").includes("script-src 'none'"),
+        label + ": private page lacks strict CSP at " + route);
+      assert((headers["cache-control"] || "").includes("no-store"),
+        label + ": private page lacks no-store at " + route);
+    }
+  }
   for (const theme of ["dark", "light"]) {
     await page.emulateMedia({ colorScheme: theme === "dark" ? "light" : "dark" });
     await chooseSiteTheme(page, base, theme);
-    for (const route of ["/catalog", "/books/1", "/me/settings", "/me/books",
-      "/me/library", "/me/settings/password", "/me", "/notifications"]) {
+    for (const route of routes) {
       const response = await page.goto(base + route, { waitUntil: "load" });
       assert.equal(response.status(), 200, label + ": " + route);
-      const csp = response.headers()["content-security-policy"] || "";
-      if (route !== "/books/1" && route !== "/notifications") {
-        assert(csp.includes("script-src 'none'"), label + ": private CSP weakened at " + route);
+      assert.equal(new URL(page.url()).pathname, route, label + ": unexpected redirect");
+      const headers = response.headers();
+      assert.equal(headers["content-security-policy"] || "", baseline.get(route),
+        label + ": CSP changed with theme at " + route);
+      assert((headers.vary || "").toLowerCase().split(",").some(v => v.trim() === "cookie"),
+        label + ": missing cache separation at " + route);
+      if (route.startsWith("/me") || route === "/notifications") {
+        assert((headers["cache-control"] || "").includes("no-store"),
+          label + ": private cache weakened at " + route);
       }
+      // Check the original HTTP response as well as the computed DOM. A
+      // successful appearance script must not conceal a missing SSR theme.
+      const source = await response.text();
+      const root = source.match(/<html\b[^>]*>/i)?.[0] || "";
+      assert(root.includes('data-tor-theme="' + theme + '"'),
+        label + ": server-rendered theme missing at " + route);
       await assertSiteTheme(page, theme, label + " " + route);
     }
     await page.reload({ waitUntil: "load" });
@@ -46,6 +76,12 @@ async function verifySiteThemeNavigation(page, base, label) {
   await chooseSiteTheme(page, base, "system");
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto(base + "/me", { waitUntil: "load" });
+  const fallback = await page.locator("html").evaluate(node => ({
+    theme: node.dataset.torTheme,
+    background: getComputedStyle(node).getPropertyValue("--bg-main").trim()
+  }));
+  assert(!fallback.theme || fallback.theme === "system", label + ": manual theme did not reset");
+  assert.equal(fallback.background, "#f7f7f8", label + ": system fallback not restored");
 }
 
 module.exports = { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation };
