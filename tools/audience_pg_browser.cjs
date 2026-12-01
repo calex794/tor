@@ -212,6 +212,24 @@ async function periodBoundaries(page, days) {
       await periodBoundaries(adminPage, days);
       assert.equal(await adminPage.locator('select[name="days"]').inputValue(), String(days));
     }
+    // Read-only fixtures for the shared admin table and record components.
+    for (const width of [390,1440]) {
+      await adminPage.setViewportSize({width,height:900});
+      const continuation = await adminPage.goto(base+'/odmen/audience/continuations');
+      assert.equal(continuation.status(), 200);
+      const table = adminPage.locator('.admin-table--continuations');
+      assert.equal(await table.count(),1);
+      await require('./enot_admin_table.cjs').assertAdminTable(table,{numericLast:true});
+      await adminPage.screenshot({path:path.join(shots,`admin-continuations-${width}.png`),fullPage:true});
+      await privateResponse(await adminPage.goto(base+'/odmen/security/sessions?user_id='+reader),200);
+      const records = adminPage.locator('.admin-record');
+      assert.ok(await records.count() >= 1, 'reader session is missing');
+      const password = records.first().locator('input[name="current_password"]');
+      assert.ok(await password.isVisible());
+      assert.equal(await password.getAttribute('required'),'');
+      assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1));
+      await adminPage.screenshot({path:path.join(shots,`admin-session-records-${width}.png`),fullPage:true});
+    }
     sql(`UPDATE account_roles SET is_active=false WHERE user_id=${administrator} AND role='administrator'`);
     await privateResponse(await adminPage.goto(base+'/odmen/audience'), 403);
     await privateResponse(await adminPage.goto(base+'/odmen/audience/reading'), 403);
