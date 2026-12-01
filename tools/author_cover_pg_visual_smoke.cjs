@@ -500,7 +500,6 @@ async function readyCover(page, bookId, viewport, scheme) {
         await shot(page, viewport, scheme, 'ready');
         if (scheme === 'light') {
           await require('./enot_reader_audit.cjs')(moderatorContext, base, output, viewport, width, height, [
-            ['/moderation/books', '/moderation/books'],
             ['/moderation/books/alerts', '/moderation/books/alerts'],
             ['/moderation/books/control', '/moderation/books/control'],
             ['/moderation/books/reviews', '/moderation/books/reviews'],

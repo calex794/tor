@@ -166,7 +166,7 @@ GET	/me/teams/{id}/analytics	crates/web/src/auth/teams.rs	analytics::page	screen
 GET	/me/teams/{id}/analytics.csv	crates/web/src/auth/teams.rs	analytics::export	data	
 GET	/me/teams/{id}/books	crates/web/src/auth/teams.rs	books_page	screen	GET /me/teams/{id}/books
 GET	/metrics	crates/web/src/lib.rs	observability::metrics_endpoint	service	
-GET	/moderation/books	crates/web/src/auth/moderation_books.rs	home	screen	GET /moderation/books
+GET	/moderation/books	crates/web/src/auth/moderation_books.rs	home	redirect	
 GET	/moderation/books/alerts	crates/web/src/auth/moderation_overdue_inbox.rs	page	screen	GET /moderation/books/alerts
 GET	/moderation/books/control	crates/web/src/auth/moderation_books.rs	page	screen	GET /moderation/books/control
 GET	/moderation/books/deletions	crates/web/src/auth/moderation_books.rs	deletion_queue	screen	GET /moderation/books/deletions
