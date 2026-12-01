@@ -121,6 +121,7 @@ module.exports = async function captureAudit(context, base, out, name, width, he
     }), 'fixture path does not match screen: ' + id);
   }
 
+  await fs.mkdir(out,{recursive:true});
   const page = await context.newPage();
   const deadline = Date.now() + 75000;
   try {

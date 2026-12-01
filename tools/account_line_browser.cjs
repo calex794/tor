@@ -194,6 +194,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     for (const width of [1440,390]) {
       await inspectTeamWorkspace(alice.page,bob.context,width,`Browser team ${nonce}`);
     }
+    await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
     const guest=await browser.newContext();
     assert.equal((await guest.request.get(`${base}/api/v1/me`)).status(),401);
     await alice.page.goto(`${base}/me/settings`);

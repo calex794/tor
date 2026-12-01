@@ -957,6 +957,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           ['/me/teams/{id}/books', '/me/teams/' + teamId + '/books'],
           ['/me/teams/{id}/analytics', '/me/teams/' + teamId + '/analytics'],
         ], 'existing-author');
+        await require('./enot_package_fixture_audit.cjs')(context,base,out,viewport,width,height);
       } finally {
         await guestContext.close();
         await readerContext.close();
