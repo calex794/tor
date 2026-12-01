@@ -1379,3 +1379,19 @@ img.home-spotlight-card__cover {
 @media (max-width:660px) {
   .admin-form .ui-button { width:100%; justify-self:stretch; }
 }
+
+/* MATCH-05: bounded, real queue summary before the working directions. */
+.admin-dashboard-attention { margin-block:var(--tor-space-5); min-width:0; }
+.admin-dashboard-attention h2,.admin-dashboard-sections-title { font-size:var(--tor-type-section); margin:0 0 var(--tor-space-3); }
+.admin-dashboard-attention__grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:var(--tor-space-3); }
+.admin-dashboard-attention__grid .book-section-card { display:grid; gap:var(--tor-space-2); margin:0; min-width:0; align-content:start; }
+.admin-dashboard-attention__grid h3 { font-size:var(--tor-type-small-heading); margin:0; }
+.admin-dashboard-attention__grid p { margin:0; min-width:0; }
+.admin-dashboard-count { font-size:var(--tor-type-section); font-weight:750; font-variant-numeric:tabular-nums; }
+.admin-dashboard-count[data-attention-known="false"] { color:var(--text-muted); font-size:var(--tor-type-label); }
+.admin-dashboard-attention__grid .ui-button { max-width:100%; min-width:0; white-space:normal; }
+.admin-shell--landing .admin-dashboard-nav { gap:var(--tor-space-4); grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); }
+.admin-dashboard-nav .admin-shell__nav-group { min-width:0; align-content:start; padding:var(--tor-space-2); }
+.admin-dashboard-nav .admin-shell__nav-title { font-size:var(--tor-type-small-heading); font-weight:700; color:var(--text-main); }
+.admin-dashboard-nav .admin-shell__nav-group > a + p { font-size:var(--tor-type-hint); color:var(--text-muted); margin:0 var(--tor-space-3) var(--tor-space-2); }
+.admin-dashboard-navigation { grid-column:1/-1; border-top:1px solid var(--border-color); }

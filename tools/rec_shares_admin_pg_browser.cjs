@@ -85,6 +85,22 @@ async function submit(page, button) {
       assert.equal(await nav.count(), 1);
       assert.equal(await nav.locator('[aria-current]').count(), 1);
       assert.equal(await nav.locator('[aria-current]').getAttribute('href'), current);
+      if (name === 'landing') {
+        const attention = page.getByTestId('admin-attention-covers');
+        const count = attention.locator('[data-attention-known]');
+        const pending = sql("SELECT count(*) FROM book_cover_review_requests WHERE state='pending'");
+        assert.equal(await count.getAttribute('data-attention-known'), 'true');
+        assert.equal(await count.innerText(), pending, 'landing must show the real pending count');
+        for (const [label, href] of [
+          ['Открыть очередь обложек','/moderation/covers'],
+          ['Рассмотреть заявки','/moderation/books/registrations'],
+          ['Проверить заявки на удаление','/moderation/books/deletions'],
+          ['Перейти к обращениям','/odmen/support'],
+        ]) {
+          assert.equal(await page.getByRole('link',{name:label,exact:true}).getAttribute('href'),href);
+        }
+        assert.equal(await nav.getByRole('heading',{name:'Инфраструктура и безопасность'}).count(),1);
+      }
       for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({width, height: 900});
         for (const scheme of ['light', 'dark']) {
