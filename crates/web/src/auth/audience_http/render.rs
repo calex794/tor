@@ -125,7 +125,9 @@ pub(super) fn page(
         None => body.push_str("<section data-testid=\"audience-sources-unavailable\"><h2>Источники первого чтения книги</h2><p role=\"alert\">Сводка источников временно недоступна. Нулевые значения не подставляются.</p></section>"),
     }
     reading_section(&mut body, reading);
-    body.push_str(r#"</div><div class="audience-overview__diagnostics"><h2>Диагностика сбора</h2>"#);
+    body.push_str(
+        r#"</div><div class="audience-overview__diagnostics"><h2>Диагностика сбора</h2>"#,
+    );
     quality::section(&mut body, days, traffic, capture, pump);
     body.push_str("</div>");
     finish(body)
