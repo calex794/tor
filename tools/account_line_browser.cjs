@@ -7,6 +7,7 @@ const {createHash}=require('node:crypto');
 const base='http://127.0.0.1:3098';
 const honeypotBrowser=require('./a09_honeypot_browser.cjs');
 const emailConfirmationBrowser=require('./email_confirmation_browser.cjs');
+const {openAccountNavigation,closeAccountNavigation}=require('./workspace_navigation.cjs');
 const password='OriginalSecurePassword2026';
 const replacement='ReplacementSecurePassword2026';
 const nonce=Date.now().toString();
@@ -42,11 +43,14 @@ async function inspectAccountNavigation(page,width) {
   assert((await sidebar.boundingBox()).height<=230,'mobile navigation obscures the account');
   const resume=await page.locator('.me-now-item--reading').boundingBox();
   assert(resume.y+resume.height<=844,'continue reading is below the first mobile viewport');
+  assert(await sidebar.locator('.dashboard-nav').isHidden(),'mobile menu must initially be compact');
+  assert.equal((await sidebar.locator('.workspace-nav-toggle__current').innerText()).trim(),'Обзор');
+  await openAccountNavigation(page);
   const primary=page.locator('.account-nav-primary');
   const last=primary.locator('a').last();
   await last.focus();
   const row=await primary.boundingBox(), link=await last.boundingBox();
-  assert(link.x>=row.x-1&&link.x+link.width<=row.x+row.width+1,
+  assert(row&&link&&link.x>=row.x-1&&link.x+link.width<=row.x+row.width+1,
     'keyboard focus must reveal every primary navigation link');
   const author=sidebar.locator('.account-nav-group').first();
   await author.locator('summary').focus();
@@ -55,7 +59,7 @@ async function inspectAccountNavigation(page,width) {
     'author actions must remain accessible through the native menu');
   await page.keyboard.press('Enter');
   assert.equal(await author.getAttribute('open'),null);
-  await primary.evaluate(node=>{node.scrollLeft=0;});
+  await closeAccountNavigation(page);
   await page.evaluate(()=>window.scrollTo(0,0));
 }
 
@@ -64,7 +68,12 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
   await page.goto(base+'/me/teams');
   const current=page.locator('.account-sidebar a[aria-current="page"]');
   assert.equal(await current.getAttribute('href'),'/me/teams');
-  assert(await current.isVisible(),'active team navigation must be expanded');
+  if(width<=800) {
+    assert.equal((await page.locator('.account-sidebar .workspace-nav-toggle__current').innerText()).trim(),'Мои команды');
+    await openAccountNavigation(page);
+  }
+  assert(await current.isVisible(),'active team navigation must be expanded within the menu');
+  await closeAccountNavigation(page);
   const form=page.locator('form[action="/me/teams"]');
   const name=form.locator('#team-name'), description=form.locator('#team-description');
   assert(await name.evaluate(el=>el.getBoundingClientRect().height>=44));
