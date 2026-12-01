@@ -114,7 +114,7 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
             _ => "Первоначальное решение не установлено".to_owned(),
         };
         list.push_str(&format!(
-            r#"<article class="me-now-card">
+            r#"<article class="admin-record">
                <h2>{title}</h2><p>Книга #{id} · Владелец #{owner} ·
                Публикация: {visibility} · {current}</p>
                <p>{registration_reviewer}
@@ -122,12 +122,12 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
                  Системная история регистрации</a>
                  · <a href="/moderation/books/{id}/history">Все решения модерации</a>
                  · <a href="/moderation/books/{id}/cover-history">Снять обложку / история</a></p>
-               <form method="post" action="/moderation/books/{id}/hold">
+               <form method="post" action="/moderation/books/{id}/hold" class="admin-form">
                <input type="hidden" name="csrf_token" value="{csrf}">
                <input type="hidden" name="expected_hold" value="{held}">
                <input type="hidden" name="new_hold" value="{next}">
-               <button type="submit">{action}</button>
-               </form></article>"#,
+               <button class="ui-button ui-button--ghost" type="submit">{action}</button>
+               </form>"#,
             id = row.id,
             visibility = pages::escape_html(&row.visibility),
             held = row.admin_hold,
@@ -149,20 +149,20 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
             ));
         }
         list.push_str(&format!(
-            r#"<form method="post" action="/moderation/books/{id}/visibility">
+            r#"<form method="post" action="/moderation/books/{id}/visibility" class="admin-form">
                <input type="hidden" name="csrf_token" value="{csrf}">
                <input type="hidden" name="expected_status" value="{current}">
                <input type="hidden" name="expected_revision" value="{revision}">
                <label for="visibility-status-{id}">Видимость на сайте</label>
-               <select id="visibility-status-{id}" name="new_status">{choices}</select>
-               <button type="submit">Сохранить видимость</button></form>"#,
+               <select class="ui-select" id="visibility-status-{id}" name="new_status">{choices}</select>
+               <button class="ui-button" type="submit">Сохранить видимость</button></form></article>"#,
             id = row.id,
             current = pages::escape_html(&row.visibility_status),
             revision = row.visibility_status_revision,
         ));
     }
     if rows.is_empty() {
-        list.push_str("<p>Книги отсутствуют.</p>");
+        list.push_str(r#"<p class="admin-report-empty">Книги отсутствуют.</p>"#);
     }
     if rows.len() == 40 {
         if let Some(last) = rows.last() {
@@ -176,9 +176,9 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
         "Модерация книг",
         "Контроль видимости и удержаний без изменения публикации и покупок.",
         &format!(
-            r#"<section class="me-page"><div class="container">
+            r#"<section class="me-page moderation-workspace"><div class="container">
               <h1>Контроль книг модератором</h1>
-              <nav aria-label="Очереди модератора">
+              <nav class="moderation-queues" aria-label="Очереди модератора">
                 <a href="/moderation/books/registrations">Регистрация</a>
                 <a href="/moderation/covers">Обложки</a>
                 <a href="/moderation/books/deletions">Удаление</a>

@@ -67,7 +67,7 @@ fn render_age_summary(summary: &ModerationQueueAgeSummary) -> String {
     let deletions_24 = summary.deletions.at_least_24h;
     let deletions_72 = summary.deletions.at_least_72h;
     format!(
-        r#"<section aria-labelledby="moderation-wait-heading">
+        r#"<section class="book-section-card moderation-wait-summary" aria-labelledby="moderation-wait-heading">
         <h2 id="moderation-wait-heading">Контроль времени ожидания</h2>
         <p>Служебная сводка текущих заявок. Пороги 24 и 72 часа —
            ориентиры для ручной проверки, а не утверждённые SLA
@@ -120,28 +120,28 @@ fn render(
             .owner_user_id
             .map_or_else(|| "—".to_owned(), |id| id.to_string());
         cards.push_str(&format!(
-            r#"<article class="me-now-card">
+            r#"<article class="admin-record">
             <h2>{title}</h2>
             <p>Книга #{book} · Владелец #{owner} · Ревизия {rev}</p>
             <p><a href="/moderation/books/{book}/history">Все решения модерации</a></p>
             <details class="moderation-review-confirm" open>
             <summary>Проверить заявку на регистрацию книги #{book}</summary>
             <p>Проверьте название и ревизию. Одобрение не публикует авторский черновик.</p>
-            <form method="post" action="/moderation/books/{book}/registration">
+            <form method="post" action="/moderation/books/{book}/registration" class="admin-form">
               <input type="hidden" name="csrf_token" value="{token}">
               <input type="hidden" name="expected_revision" value="{rev}">
               <label for="registration-reason-{book}">Причина отказа (обязательна)</label>
-              <textarea id="registration-reason-{book}" name="reason"
+              <textarea class="ui-textarea" id="registration-reason-{book}" name="reason"
                         maxlength="2000" rows="2"></textarea>
-              <button type="submit" name="action" value="approve">Продолжить одобрение</button>
-              <button type="submit" name="action" value="reject">Продолжить отказ</button>
-            </form></details></article>"#,
+              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve">Продолжить одобрение</button>
+              <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Продолжить отказ</button>
+            </div></form></details></article>"#,
             book = item.book_id,
             rev = item.revision,
         ));
     }
     if cards.is_empty() {
-        cards.push_str("<p>Нет книг, ожидающих регистрацию.</p>");
+        cards.push_str(r#"<p class="admin-report-empty">Нет книг, ожидающих регистрацию.</p>"#);
     }
     if items.len() == 40 {
         if let Some(last) = items.last() {
@@ -160,9 +160,9 @@ fn render(
         "Модерация регистрации книг",
         "Закрытая очередь утверждения регистрации.",
         &format!(
-            r#"<section class="me-page"><div class="container">
+            r#"<section class="me-page moderation-workspace"><div class="container">
             <h1>Кабинет модератора</h1>
-            <nav aria-label="Очереди модератора">
+            <nav class="moderation-queues" aria-label="Очереди модератора">
               <a href="/moderation/books/registrations" aria-current="page">Регистрация ({count})</a>
               <a href="/moderation/covers">Обложки ({covers_count})</a>
               <a href="/moderation/books/deletions">Удаление ({deletions_count})</a>
@@ -171,26 +171,26 @@ fn render(
               <p><a href="/moderation/books/reviews">Журнал рассмотренных заявок</a>
                 · <a href="/moderation/books/alerts">Сигналы ожидания</a></p>
             {age_summary}
-            <form method="get" action="/moderation/books/registrations">
-              <label for="registration-search">Поиск по названию или ID книги</label>
-              <input id="registration-search" name="q" maxlength="120" value="{search}">
-              <label for="registration-level">Возрастная категория книги</label>
-              <select id="registration-level" name="level">
+            <form method="get" action="/moderation/books/registrations" class="admin-report-filters">
+              <div class="admin-report-field"><label for="registration-search">Поиск по названию или ID книги</label>
+              <input class="ui-input" id="registration-search" name="q" maxlength="120" value="{search}">
+              </div><div class="admin-report-field"><label for="registration-level">Возрастная категория книги</label>
+              <select class="ui-select" id="registration-level" name="level">
                 <option value=""{all_selected}>Все уровни</option>
                 <option value="basic"{basic_selected}>Без ограничений</option>
                 <option value="adult"{adult_selected}>18+</option>
                 <option value="pro_adult"{pro_selected}>21+</option>
                 <option value="legacy"{legacy_selected}>Не указан</option>
               </select>
-              <label for="registration-wait">Время ожидания регистрации</label>
-              <select id="registration-wait" name="wait">
+              </div><div class="admin-report-field"><label for="registration-wait">Время ожидания регистрации</label>
+              <select class="ui-select" id="registration-wait" name="wait">
                 <option value=""{wait_all}>Любое время</option>
                 <option value="lt24"{wait_recent}>До 24 часов</option>
                 <option value="gte24"{wait_day}>От 24 часов</option>
                 <option value="gte72"{wait_three}>От 72 часов</option>
               </select>
-              <button type="submit">Найти</button>
-              <a href="/moderation/books/registrations">Сбросить</a>
+              </div><button class="ui-button" type="submit">Найти</button>
+              <a class="ui-button ui-button--ghost" href="/moderation/books/registrations">Сбросить</a>
             </form>
             <p>Одобрение регистрации не публикует авторский черновик,
                а новые главы не проходят отдельную модерацию.</p>

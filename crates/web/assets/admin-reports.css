@@ -89,20 +89,67 @@
 .admin-shell .admin-table--users tbody a {
   display:inline-flex; align-items:center; min-height:var(--tor-control-height);
 }
-.admin-shell .admin-report-empty {
+:is(.admin-shell,.moderation-workspace) .admin-report-empty {
   padding:var(--tor-panel-padding); border:1px solid var(--border-color);
   border-radius:var(--radius-md); background:var(--bg-surface);
   color:var(--text-muted);
 }
-.admin-shell .admin-report-pagination { margin-block:var(--tor-space-4); }
-.admin-shell .admin-record {
+:is(.admin-shell,.moderation-workspace) .admin-report-pagination { margin-block:var(--tor-space-4); }
+:is(.admin-shell,.moderation-workspace) .admin-record {
   margin-block:var(--tor-space-3); padding:var(--tor-panel-padding);
   border:1px solid var(--border-color); border-radius:var(--radius-lg);
   background:var(--bg-surface); min-width:0;
 }
-.admin-shell .admin-record > :is(h2,h3) { margin-top:0; }
-.admin-shell .admin-record__meta {
+:is(.admin-shell,.moderation-workspace) .admin-record > :is(h2,h3) { margin-top:0; }
+:is(.admin-shell,.moderation-workspace) .admin-record__meta {
   display:grid; gap:var(--tor-space-2); margin:0 0 var(--tor-space-3);
 }
-.admin-shell .admin-record__meta p { margin:0; overflow-wrap:anywhere; }
-.admin-shell .admin-record .admin-form { margin-bottom:0; }
+:is(.admin-shell,.moderation-workspace) .admin-record__meta p { margin:0; overflow-wrap:anywhere; }
+:is(.admin-shell,.moderation-workspace) .admin-record .admin-form { margin-bottom:0; }
+
+/* Moderator workspace reuses report, record and form roles. No script or new ACL. */
+.moderation-workspace { min-width:0; }
+.moderation-workspace > .container { max-width:1100px; }
+.moderation-queues {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr));
+  gap:var(--tor-space-2); margin-block:var(--tor-space-3);
+}
+.moderation-queues a {
+  display:flex; align-items:center; justify-content:center;
+  min-height:var(--tor-control-height); padding:var(--tor-space-2);
+  border:1px solid var(--border-color); border-radius:var(--radius-sm);
+  color:var(--text-main); background:var(--bg-surface);
+  font-size:var(--tor-type-label); font-weight:650; text-align:center;
+  text-decoration:none; overflow-wrap:anywhere;
+}
+.moderation-queues a[aria-current="page"] {
+  border-color:var(--primary-color); background:var(--bg-secondary);
+  box-shadow:inset 0 -3px var(--primary-color);
+}
+.moderation-queues a:focus-visible, .moderation-workspace summary:focus-visible {
+  outline:3px solid var(--focus-ring-color); outline-offset:2px;
+}
+.moderation-workspace .admin-record img {
+  display:block; max-width:100%; height:auto; object-fit:contain; border-radius:var(--radius-sm);
+}
+.moderation-workspace .moderation-review-confirm {
+  margin-block:var(--tor-space-3); padding:var(--tor-space-3);
+  border:1px solid var(--border-color); border-radius:var(--radius-md);
+  background:var(--bg-secondary);
+}
+.moderation-workspace .moderation-review-confirm summary {
+  min-height:var(--tor-control-height); padding-block:var(--tor-space-2);
+  font-weight:650; cursor:pointer; overflow-wrap:anywhere;
+}
+.moderation-workspace .moderation-review-actions {
+  display:flex; flex-wrap:wrap; gap:var(--tor-space-2);
+}
+.moderation-workspace .moderation-review-actions > .ui-button { flex:1 1 12rem; }
+.moderation-workspace .ui-textarea { min-height:5rem; }
+.moderation-workspace .moderation-wait-summary { margin-block:var(--tor-space-3); }
+.moderation-workspace .moderation-wait-summary ul { padding-inline-start:var(--tor-space-5); }
+@media (max-width:680px) {
+  .moderation-queues { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .moderation-workspace .moderation-review-actions { flex-direction:column; }
+  .moderation-workspace .moderation-review-actions > .ui-button { flex:0 0 auto; width:100%; }
+}

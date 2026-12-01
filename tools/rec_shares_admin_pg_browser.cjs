@@ -110,6 +110,42 @@ async function submit(page, button) {
         }
       }
     }
+    // Real authenticated moderator GETs, preserving existing REC save/rollback isolation.
+    sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'moderator')");
+    for (const [route,name] of [
+      ['/moderation/books/registrations','registrations'],
+      ['/moderation/covers','covers'],
+      ['/moderation/books/deletions','deletions'],
+      ['/moderation/books/control','control'],
+    ]) {
+      const target = route + (name === 'control' ? '' : '?q=missing-review-' + stamp + '&level=basic&wait=lt24');
+      await privateResponse(await page.goto(base + target));
+      const nav = page.locator('.moderation-queues');
+      assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'), route);
+      for (const width of [390,1440]) {
+        await page.setViewportSize({width,height:900});
+        for (const scheme of ['light','dark']) {
+          await page.emulateMedia({colorScheme:scheme});
+          const geometry = await page.locator('.moderation-workspace').evaluate(node => ({
+            viewport:innerWidth, doc:document.documentElement.scrollWidth,
+            links:[...node.querySelectorAll('.moderation-queues a')].map(a=>a.getBoundingClientRect().height),
+            controls:[...node.querySelectorAll('.admin-report-filters select,.admin-report-filters input:not([type=hidden]),.admin-report-filters button')].map(a=>a.getBoundingClientRect().height),
+          }));
+          assert.ok(geometry.doc<=geometry.viewport+1 &&
+            geometry.links.length===4 && [...geometry.links,...geometry.controls].every(h=>h>=43.9),
+            name+'/'+width+'/'+scheme+': '+JSON.stringify(geometry));
+          if(name !== 'control') {
+            assert.equal(await page.locator('.admin-report-filters select[name="level"]').inputValue(),'basic');
+            assert.equal(await page.locator('.admin-report-filters select[name="wait"]').inputValue(),'lt24');
+            assert.ok(await page.locator('.admin-report-empty').isVisible());
+          } else {
+            assert.equal(await page.locator('form[action$="/visibility"]:not(.admin-record form)').count(),0);
+          }
+          await page.screenshot({path:path.join(shots,'moderation-'+name+'-'+width+'-'+scheme+'.png'),animations:'disabled'});
+        }
+      }
+    }
+    sql("DELETE FROM account_roles WHERE user_id="+actor+" AND role='moderator'");
     await page.emulateMedia({colorScheme: 'light'});
     await page.setViewportSize({width: 390, height: 900});
     await privateResponse(await page.goto(base + PAGE));
@@ -150,6 +186,9 @@ async function submit(page, button) {
 
     sql("DELETE FROM account_roles WHERE user_id=" + actor);
     await privateResponse(await page.goto(base + PAGE), 403);
+    const moderationDenied = await page.goto(base + '/moderation/books/registrations');
+    assert.equal(moderationDenied.status(), 403);
+    assert.equal(await page.locator('.moderation-workspace').count(),0);
     // Refund denial uses the common status-only private response (no HTML or robots tag).
     // Keep the authorized refund-page noindex check above and verify denial separately.
     const refundDenied = await page.goto(base + '/odmen/finance/refunds');

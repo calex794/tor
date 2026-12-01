@@ -110,7 +110,7 @@ fn queue_body(
         };
         let title = pages::escape_html(&item.title);
         cards.push_str(&format!(
-            r#"<article class="me-now-card"><h2>{title}</h2>
+            r#"<article class="admin-record"><h2>{title}</h2>
             <p>Книга #{book} · {label} · Кандидат #{review}
             · Загрузил пользователь #{actor}</p>
             <img src="/moderation/covers/{review}/preview"
@@ -120,14 +120,14 @@ fn queue_body(
             <summary>Проверить обложку #{review}</summary>
             <p>Проверьте приватный предпросмотр. Одобрение заменит
                публичную обложку; отказ оставит прежнюю версию.</p>
-            <form method="post" action="/moderation/covers/{review}/decision">
+            <form method="post" action="/moderation/covers/{review}/decision" class="admin-form">
               <input type="hidden" name="csrf_token" value="{csrf}">
               <input type="hidden" name="expected_slot_revision" value="{rev}">
               <label for="reason-{review}">Причина отказа (обязательна при отклонении)</label>
-              <textarea id="reason-{review}" name="reason" maxlength="2000" rows="2"></textarea>
-              <button type="submit" name="action" value="approve">Продолжить одобрение</button>
-              <button type="submit" name="action" value="reject">Продолжить отказ</button>
-            </form></details>
+              <textarea class="ui-textarea" id="reason-{review}" name="reason" maxlength="2000" rows="2"></textarea>
+              <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve">Продолжить одобрение</button>
+              <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Продолжить отказ</button>
+            </div></form></details>
             <p><a href="/moderation/books/{book}/cover-history">
               История решений по обложке</a>
               · <a href="/moderation/books/{book}/history">Все решения по книге</a></p>
@@ -139,7 +139,7 @@ fn queue_body(
         ));
     }
     if items.is_empty() {
-        cards.push_str("<p>Нет обложек на проверке.</p>");
+        cards.push_str(r#"<p class="admin-report-empty">Нет обложек на проверке.</p>"#);
     }
     if items.len() == 40 {
         if let Some(last) = items.last() {
@@ -159,9 +159,9 @@ fn queue_body(
         "Модерация обложек",
         "Закрытая очередь первой обложки и замен.",
         &format!(
-            r#"<section class="me-page"><div class="container">
+            r#"<section class="me-page moderation-workspace"><div class="container">
               <h1>Модерация книг</h1>
-              <nav aria-label="Очереди модератора">
+              <nav class="moderation-queues" aria-label="Очереди модератора">
                 <a href="/moderation/books/registrations">Регистрация ({registration_count})</a>
                 <a href="/moderation/covers" aria-current="page">Обложки ({count})</a>
                 <a href="/moderation/books/deletions">Удаление ({deletion_count})</a>
@@ -169,32 +169,32 @@ fn queue_body(
               </nav>
               <p><a href="/moderation/books/reviews">Журнал рассмотренных заявок</a></p>
               <p><a href="/moderation/layers/covers">Обложки пакетов</a></p>
-              <form method="get" action="/moderation/covers">
-                <label for="cover-search">Поиск по названию или ID книги</label>
-                <input id="cover-search" name="q" maxlength="120" value="{search}">
-                <label for="cover-kind">Тип заявки</label>
-                <select id="cover-kind" name="kind">
+              <form method="get" action="/moderation/covers" class="admin-report-filters">
+                <div class="admin-report-field"><label for="cover-search">Поиск по названию или ID книги</label>
+                <input class="ui-input" id="cover-search" name="q" maxlength="120" value="{search}">
+                </div><div class="admin-report-field"><label for="cover-kind">Тип заявки</label>
+                <select class="ui-select" id="cover-kind" name="kind">
                   <option value=""{all_selected}>Все обложки</option>
                   <option value="first"{first_selected}>Первичная обложка</option>
                   <option value="replacement"{replacement_selected}>Замена обложки</option>
                 </select>
-                <label for="cover-level">Возрастная категория книги</label>
-                <select id="cover-level" name="level">
+                </div><div class="admin-report-field"><label for="cover-level">Возрастная категория книги</label>
+                <select class="ui-select" id="cover-level" name="level">
                   <option value=""{level_all}>Все уровни</option>
                   <option value="basic"{level_basic}>Без ограничений</option>
                   <option value="adult"{level_adult}>18+</option>
                   <option value="pro_adult"{level_pro}>21+</option>
                   <option value="legacy"{level_legacy}>Не указан</option>
                 </select>
-                <label for="cover-wait">Время ожидания заявки</label>
-                <select id="cover-wait" name="wait">
+                </div><div class="admin-report-field"><label for="cover-wait">Время ожидания заявки</label>
+                <select class="ui-select" id="cover-wait" name="wait">
                   <option value=""{wait_any}>Любое время</option>
                   <option value="lt24"{wait_recent}>До 24 часов</option>
                   <option value="gte24"{wait_day}>От 24 часов</option>
                   <option value="gte72"{wait_three}>От 72 часов</option>
                 </select>
-                <button type="submit">Найти</button>
-                <a href="/moderation/covers">Сбросить</a>
+                </div><button class="ui-button" type="submit">Найти</button>
+                <a class="ui-button ui-button--ghost" href="/moderation/covers">Сбросить</a>
               </form>
               <p>Обработанное изображение не становится публичным без отдельного решения.</p>
               {cards}</div></section>"#
