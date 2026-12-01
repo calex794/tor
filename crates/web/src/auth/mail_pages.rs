@@ -53,7 +53,9 @@ fn conversation_list(
         )
         .expect("mail row");
         if c.blocked {
-            list.push_str(r#"<span class="mail-conversation-state">Новые сообщения заблокированы</span>"#);
+            list.push_str(
+                r#"<span class="mail-conversation-state">Новые сообщения заблокированы</span>"#,
+            );
         }
         list.push_str("</a>");
     }
