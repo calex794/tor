@@ -138,11 +138,9 @@ fn book_appearance_from_cookie(
         attrs.push('"');
     }
     if !attrs.is_empty() {
-        html.0 = html.0.replacen(
-            "<html lang=\"ru\"",
-            &format!("<html lang=\"ru\"{attrs}"),
-            1,
-        );
+        html.0 = html
+            .0
+            .replacen("<html lang=\"ru\"", &format!("<html lang=\"ru\"{attrs}"), 1);
     }
     pages::site_theme::apply_cookie(&mut html.0, headers);
     if script_free {
