@@ -433,10 +433,7 @@ fn benchmark_profile_keeps_all_policies_and_full_acceptance() {
         Some("workflow_call"),
         Some("unknown"),
     ] {
-        assert_eq!(
-            benchmark_orders(Some("true"), event),
-            &[forward, reverse]
-        );
+        assert_eq!(benchmark_orders(Some("true"), event), &[forward, reverse]);
     }
     for actions in [None, Some("false"), Some("TRUE")] {
         assert_eq!(
