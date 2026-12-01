@@ -31,10 +31,10 @@ struct NavigationState {
 }
 
 pub(crate) fn instrument(app: Router, accounts: PgAccounts, cookies: CookiePolicy) -> Router {
-    app.layer(axum::middleware::from_fn_with_state(
+    crate::pages::site_theme::instrument(app.layer(axum::middleware::from_fn_with_state(
         NavigationState { accounts, cookies },
         with_visitor,
-    ))
+    )))
 }
 
 fn html_route(method: &Method, path: &str) -> bool {
