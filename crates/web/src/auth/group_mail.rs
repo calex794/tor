@@ -1,20 +1,18 @@
 //! E-08/S057 group mail browser pages, separate from direct mail and support.
 pub(super) mod invitations;
 pub(super) mod transfers;
+mod workspace;
 use super::{deny, session_user, AuthState};
-use crate::{
-    auth_cookies::private_response,
-    pages::{escape_html, layout},
-};
+use crate::{auth_cookies::private_response, pages::layout};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, HeaderValue, StatusCode},
     response::{Html, Redirect, Response},
 };
 use serde::Deserialize;
-use std::fmt::Write;
 use tor_accounts::services::security::generate_session_token;
-use tor_social::repositories::group_mail::{GroupConversation, GroupMessage, PgGroupMail};
+use tor_social::repositories::group_mail::PgGroupMail;
+use workspace::{render_detail, render_index};
 
 fn group_store(state: &AuthState) -> PgGroupMail {
     PgGroupMail::new(state.accounts.pool().clone())
@@ -103,190 +101,6 @@ pub(super) struct TransferForm {
 pub(super) struct DisbandForm {
     confirmation: String,
     csrf_token: String,
-}
-
-fn render_index(
-    rows: &[GroupConversation],
-    contacts: &[(i64, String)],
-    csrf: &str,
-) -> Html<String> {
-    let mut body = String::from(
-        r#"<header class="ui-page-header"><h1 class="ui-page-header__title">Группы</h1><p><a href="/mail/group-invitations">Приглашения</a> · <a href="/mail/group-transfers">Передача управления</a></p></header><section class="me-section" aria-label="Групповые переписки">"#,
-    );
-    if rows.is_empty() {
-        body.push_str("<p>Групповых переписок пока нет.</p>");
-    }
-    for row in rows {
-        write!(
-            body,
-            r#"<article class="me-now-card"><a href="/mail/groups/{}">{}</a></article>"#,
-            row.id,
-            escape_html(&row.title)
-        )
-        .expect("group link");
-    }
-    if rows.len() == 50 {
-        if let Some(last) = rows.last() {
-            write!(
-                body,
-                r#"<a href="/mail/groups?before={}">Предыдущие группы</a>"#,
-                last.id
-            )
-            .expect("group cursor");
-        }
-    }
-    body.push_str("</section><section class=\"me-section\"><h2>Создать группу</h2>");
-    if contacts.is_empty() {
-        body.push_str(
-            "<p>Для создания группы нужен хотя бы один собеседник из личной почты. Начните переписку через профиль пользователя.</p>",
-        );
-    } else {
-        write!(
-            body,
-            r#"<form method="post" action="/mail/groups" class="comments-form"><label for="group-title">Название</label><input id="group-title" class="ui-input" name="title" maxlength="120" required><input type="hidden" name="csrf_token" value="{}">"#,
-            escape_html(csrf)
-        )
-        .expect("group create form");
-        for (field, caption, required) in [
-            ("peer_one", "Первый участник", "required"),
-            ("peer_two", "Второй участник (необязательно)", ""),
-        ] {
-            write!(
-                body,
-                r#"<label for="{field}">{caption}</label><select id="{field}" name="{field}" {required}><option value="">Выберите собеседника</option>"#
-            )
-            .expect("group peer selector");
-            for (id, name) in contacts {
-                write!(
-                    body,
-                    r#"<option value="{id}">{}</option>"#,
-                    escape_html(name)
-                )
-                .expect("group peer option");
-            }
-            body.push_str("</select>");
-        }
-        body.push_str(r#"<button class="ui-button ui-button--primary" type="submit">Создать группу</button></form>"#);
-    }
-    body.push_str("</section>");
-    shell(&body)
-}
-
-fn render_detail(
-    group: &GroupConversation,
-    messages: &[GroupMessage],
-    members: &[(i64, String)],
-    csrf: &str,
-    command_key: &str,
-    actor: i64,
-) -> Html<String> {
-    let id = group.id;
-    let last = messages.last().map_or(0, |message| message.id);
-    let mut body = format!(
-        r#"<header class="ui-page-header"><h1 class="ui-page-header__title">{}</h1><p><a href="/mail/groups">Все группы</a> · <a href="/mail/group-transfers">Предложения управления</a></p></header><section class="me-section mail-thread-messages" id="group-messages" data-group-id="{id}" data-actor-id="{actor}" data-last-id="{last}" aria-label="Сообщения группы">"#,
-        escape_html(&group.title)
-    );
-    write!(
-        body,
-        r#"<div class="group-participants"><h2>Участники ({})</h2><ul>"#,
-        members.len()
-    )
-    .expect("group member count");
-    for (member_id, name) in members {
-        let suffix = if *member_id == actor { " (вы)" } else { "" };
-        write!(
-            body,
-            r#"<li data-member-id="{member_id}">{}{suffix}</li>"#,
-            escape_html(name)
-        )
-        .expect("group member");
-    }
-    body.push_str("</ul></div>");
-    for message in messages {
-        let sender: &str = if message.sender_id == actor {
-            "Вы"
-        } else {
-            &message.sender_name
-        };
-        let direction = if message.sender_id == actor {
-            "outgoing"
-        } else {
-            "incoming"
-        };
-        write!(
-            body,
-            r#"<article class="mail-message mail-message--{direction}" data-message-id="{}"><strong>{}</strong><p class="mail-message-body">{}</p></article>"#,
-            message.id,
-            escape_html(sender),
-            escape_html(&message.body)
-        )
-        .expect("group message");
-    }
-    if messages.len() == 50 {
-        if let Some(first) = messages.first() {
-            write!(
-                body,
-                r#"<a id="group-load-older" data-before-id="{}" href="/mail/groups/{id}?before={}">Предыдущие сообщения</a>"#,
-                first.id,
-                first.id
-            )
-            .expect("group message cursor");
-        }
-    }
-    let csrf = escape_html(csrf);
-    write!(
-        body,
-        r#"</section><section class="me-section"><form class="comments-form mail-composer" method="post" action="/mail/groups/{id}/messages"><label for="group-message-body">Сообщение</label><textarea id="group-message-body" name="body" class="ui-textarea" rows="3" required></textarea><input type="hidden" name="command_key" value="{}"><input type="hidden" name="csrf_token" value="{csrf}"><button class="ui-button ui-button--primary" type="submit">Отправить сообщение</button></form>"#,
-        escape_html(command_key)
-    )
-    .expect("group send form");
-    if group.is_creator {
-        write!(
-            body,
-            r#"<p><a href="/mail/groups/{id}/invite">Пригласить участника</a></p>"#
-        )
-        .expect("invite link");
-        if members.len() > 1 {
-            write!(
-                body,
-                r#"<form method="post" action="/mail/groups/{id}/transfer"><label for="group-new-creator">Новый создатель группы</label><select id="group-new-creator" name="new_creator_id" required><option value="">Выберите участника</option>"#
-            )
-            .expect("creator transfer form");
-            for (member_id, name) in members {
-                if *member_id != actor {
-                    write!(
-                        body,
-                        r#"<option value="{member_id}">{}</option>"#,
-                        escape_html(name)
-                    )
-                    .expect("creator transfer option");
-                }
-            }
-            write!(
-                body,
-                r#"</select><input type="hidden" name="csrf_token" value="{csrf}"><button class="ui-button ui-button--ghost" type="submit">Предложить управление</button></form>"#
-            )
-            .expect("creator transfer action");
-            body.push_str("<p>Роль перейдёт участнику только после его явного согласия. До принятия управление остаётся у вас.</p>");
-        }
-        if members.len() == 1 {
-            write!(
-                body,
-                r#"<section aria-label="Удаление группы"><p>Вы остались единственным участником. Удаление группы безвозвратно удалит переписку и приглашения. Введите DELETE для подтверждения.</p><form method="post" action="/mail/groups/{id}/disband"><label for="group-disband-confirm">Подтверждение удаления</label><input id="group-disband-confirm" name="confirmation" type="text" required autocomplete="off"><input type="hidden" name="csrf_token" value="{csrf}"><button class="ui-button ui-button--ghost" type="submit">Удалить группу и историю</button></form></section>"#
-            )
-            .expect("group disband form");
-        } else {
-            body.push_str("<p>Создатель не может выйти. Предложите управление другому участнику и получите его согласие либо дождитесь выхода остальных для удаления группы.</p>");
-        }
-    } else {
-        write!(
-            body,
-            r#"<form method="post" action="/mail/groups/{id}/leave"><input type="hidden" name="csrf_token" value="{csrf}"><button class="ui-button ui-button--ghost" type="submit">Выйти из группы</button></form>"#
-        )
-        .expect("leave form");
-    }
-    body.push_str(r#"</section><p id="group-live-status" role="status"></p><script defer src="/assets/mail.js"></script>"#);
-    shell(&body)
 }
 
 pub(super) async fn index(
@@ -378,10 +192,14 @@ pub(super) async fn detail(
         Ok(members) => members,
         Err(error) => return deny(super::mail::status(error)),
     };
+    // An optional, bounded list for this actor only; failure does not hide
+    // the already authorized transcript or turn an unavailable list into empty.
+    let sidebar = store.list(actor, None, 30).await.ok();
     let (csrf_token, cookies) = state.cookies.csrf_for_page(&headers);
     let mut response = private_response(
         render_detail(
             &group,
+            sidebar.as_deref(),
             &messages,
             &members,
             &csrf_token,
@@ -523,37 +341,5 @@ pub(super) async fn leave(
     match group_store(&state).leave(actor, id).await {
         Ok(()) => private_response(Redirect::to("/mail/groups"), &[]),
         Err(error) => deny(super::mail::status(error)),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn e_08_group_pages_escape_untrusted_titles_and_messages() {
-        let group = GroupConversation {
-            id: 5,
-            title: "<script>unsafe</script>".to_owned(),
-            is_creator: false,
-        };
-        let messages = vec![GroupMessage {
-            id: 7,
-            sender_id: 2,
-            body: "<img src=x onerror=alert(1)>".to_owned(),
-            sender_name: "<iframe src=evil>".to_owned(),
-        }];
-        let members = vec![(1, "<svg onload=alert(1)>".to_owned())];
-        let html = render_detail(&group, &messages, &members, "<csrf>", &"x".repeat(43), 1).0;
-        assert!(html.contains("&lt;script&gt;unsafe&lt;/script&gt;"));
-        assert!(html.contains("Участники (1)"));
-        assert!(html.contains("&lt;svg onload=alert(1)&gt;"));
-        assert!(!html.contains("<svg onload=alert(1)>"));
-        assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
-        assert!(html.contains("&lt;iframe src=evil&gt;"));
-        assert!(!html.contains("<iframe src=evil>"));
-        assert!(!html.contains("<script>unsafe</script>"));
-        assert!(!html.contains("<img src=x onerror=alert(1)>"));
-        assert!(html.contains("name=\"csrf_token\" value=\"&lt;csrf&gt;\""));
     }
 }

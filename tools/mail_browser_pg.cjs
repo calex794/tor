@@ -419,6 +419,18 @@ module.exports = async (browser, base, out) => {
       assert.equal((await d.context.request.get(base + groupPath)).status(), 404,
         'uninvited account cannot view group title or transcript');
 
+      const groupSidebar = a.page.locator('.mail-workspace--thread > .mail-conversation-list');
+      assert.equal(await groupSidebar.locator('[aria-current="page"]').getAttribute('href'), groupPath);
+      assert.equal(await groupSidebar.isVisible(), width > 800);
+      await a.page.getByRole('link', {name:'Все группы',exact:true}).click();
+      await a.page.waitForURL(base + '/mail/groups');
+      const groupLink = a.page.locator('.mail-conversation-list a[href="' + groupPath + '"]');
+      assert.ok(await groupLink.isVisible(), 'group list must remain accessible on mobile');
+      await groupLink.click();
+      await a.page.waitForURL(base + groupPath);
+      assert.ok(!(await (await d.context.request.get(base + '/mail/groups')).text()).includes('href="' + groupPath + '"'),
+        'nonmember group does not appear in sidebar index');
+
       await b.page.goto(base + groupPath);
       assert.equal(await b.page.locator('#group-messages').getAttribute('data-last-id'), '0');
       const groupForm = a.page.locator('form[action="' + groupPath + '/messages"]');
@@ -448,9 +460,9 @@ module.exports = async (browser, base, out) => {
       assert.equal(await b.page.locator('.mail-message-body').count(), 1,
         'recipient receives group mail without a page reload');
       assert.equal(await c.page.locator('.mail-message-body').count(), 1);
-      await assertMessageLayout(a.page, width, true);
-      await assertMessageLayout(b.page, width, false);
-      await assertMessageLayout(c.page, width, false);
+      await assertMessageLayout(a.page, width, true, groupPath);
+      await assertMessageLayout(b.page, width, false, groupPath);
+      await assertMessageLayout(c.page, width, false, groupPath);
       assert.equal(await b.page.locator('.mail-message-body img').count(), 0,
         'HTML in group message never becomes an element');
       assert((await b.page.locator('.mail-message-body').innerText()).includes('<img src=x onerror=alert(1)>'));
