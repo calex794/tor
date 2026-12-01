@@ -937,6 +937,15 @@ async function run() {
     await new Promise((resolve) => server.close(resolve));
   }
 
+  // No UI work or server on port 3098 remains. Signal the CI harness that
+  // independent author tests can run while the real signed URLs expire.
+  const readyPath = process.env.TOR_PAID_BROWSER_READY_PATH;
+  if (readyPath) {
+    assert(path.resolve(readyPath).startsWith(path.resolve(process.env.RUNNER_TEMP) + path.sep),
+      "Browser phase marker must stay inside the temporary CI directory");
+    fs.writeFileSync(readyPath, "ui-complete\n", { flag: "wx", mode: 0o600 });
+  }
+
   // One deadline wait verifies BOTH real MinIO TTLs without an added 90s
   // interval. Never log the signed query, scoped key or response bytes.
   const expiry = Math.max(signatureExpiry(short, 30),

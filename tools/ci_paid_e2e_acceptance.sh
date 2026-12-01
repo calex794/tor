@@ -21,7 +21,20 @@ esac
 export TOR_PAID_GRANT_FIXTURE_PATH="$RUNNER_TEMP/paid-grant-e2e.json"
 foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
 snapshot_log="$(mktemp "$RUNNER_TEMP/tor-s3-snapshot.XXXXXXXX")"
-trap 'rm -f "$TOR_PAID_GRANT_FIXTURE_PATH" "$foundation_log" "$snapshot_log"' EXIT
+reader_pid=""
+ready_dir=""
+cleanup() {
+  if [[ -n "$reader_pid" ]]; then
+    kill "$reader_pid" 2>/dev/null || true
+    wait "$reader_pid" 2>/dev/null || true
+  fi
+  rm -f "$TOR_PAID_GRANT_FIXTURE_PATH" "$foundation_log" "$snapshot_log"
+  if [[ -n "$ready_dir" ]]; then
+    rm -f "$ready_dir/ready"
+    rmdir "$ready_dir"
+  fi
+}
+trap cleanup EXIT
 python3 tools/check_feature_layout.py
 cargo fmt -p tor-web -- --check
 node --check tools/paid_grant_webcrypto_e2e.mjs
@@ -44,10 +57,38 @@ if [[ "$lane" == paid ]]; then
   node tools/layer_reader_minio_chromium_e2e.cjs
   # Keep the 30s S3 URL checks next to their fixture, never after slow Cargo tests.
   node tools/paid_grant_webcrypto_e2e.mjs
-  node tools/paid_reader_minio_chromium_e2e.cjs
+  # The reader must finish all UI assertions and release port 3098 first.
+  # Only its real 30s/90s MinIO expiry checks may overlap independent author tests.
+  ready_dir="$(mktemp -d "$RUNNER_TEMP/tor-paid-browser.XXXXXXXX")"
+  TOR_PAID_BROWSER_READY_PATH="$ready_dir/ready" node tools/paid_reader_minio_chromium_e2e.cjs &
+  reader_pid=$!
+  deadline=$((SECONDS + 180))
+  while [[ ! -s "$ready_dir/ready" ]]; do
+    if ! kill -0 "$reader_pid" 2>/dev/null; then
+      # The child can finish between the condition and kill -0.
+      [[ ! -s "$ready_dir/ready" ]] || break
+      reader_status=0
+      wait "$reader_pid" || reader_status=$?
+      reader_pid=""
+      echo 'Paid reader did not complete its browser phase' >&2
+      exit "$((reader_status == 0 ? 1 : reader_status))"
+    fi
+    if (( SECONDS >= deadline )); then
+      echo 'Paid reader browser phase timed out' >&2
+      exit 1
+    fi
+    sleep 0.1
+  done
   node tools/paid_reader_private_media_browser.cjs
   cargo test -p tor-web --features s3-paid --test paid_author_pg -- --ignored --test-threads=1
   cargo test -p tor-web --features s3-paid --test paid_scheduled_author_pg -- --ignored --test-threads=1
+  # A late expiry assertion failure must block the SHA receipt too.
+  reader_status=0
+  wait "$reader_pid" || reader_status=$?
+  reader_pid=""
+  if (( reader_status != 0 )); then
+    exit "$reader_status"
+  fi
 elif [[ "$lane" == free ]]; then
   # Both features are required; neither the default nor S3-only suites
   # execute these prepared-client unit tests. Require every named result.

@@ -39,6 +39,8 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGUSER: postgres
       PGDATABASE: postgres
@@ -54,7 +56,7 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          key: paid-e2e-${{ matrix.lane }}
+          key: paid-e2e-no-debug-v1-${{ matrix.lane }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
