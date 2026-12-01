@@ -216,107 +216,131 @@ impl PgAuthoring {
         if interval_days < 1 {
             return Err(AuthorError::Invalid);
         }
-        let minutes = parse_publication_times(publication_times)?;
+        parse_publication_times(publication_times)?;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        require_manager(&mut tx, actor, book, true).await?;
-        let (current, prior_anchor) = load_schedule(&mut tx, book).await?;
-        if current.schedule_revision > 0
-            && current.enabled == enabled
-            && current.interval_days == interval_days
-            && current.publication_times == publication_times
-        {
-            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-            return Ok(current);
-        }
-
-        let mut anchor_day = None;
-        let mut next_time = None;
-        let mut next_index = None;
-        if enabled {
-            let today: i32 = sqlx::query_scalar(
-                "SELECT ((clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date
-                         - DATE '1970-01-01')::integer",
-            )
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-            let preserve = current.enabled && current.interval_days == interval_days;
-            let anchor = if preserve {
-                prior_anchor.ok_or(AuthorError::Unavailable)?
-            } else {
-                // NEwBOO anchors new cadence today if any slot remains;
-                // otherwise it starts tomorrow (not interval_days later).
-                let remaining: bool = sqlx::query_scalar(
-                    "SELECT EXISTS(
-                       SELECT 1 FROM unnest($1::integer[]) AS m(minute_of_day)
-                       WHERE (((clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date::timestamp
-                           + make_interval(mins => m.minute_of_day))
-                           AT TIME ZONE 'Europe/Moscow') >= clock_timestamp()
-                     )",
-                )
-                .bind(&minutes)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(|_| AuthorError::Unavailable)?;
-                if remaining {
-                    today
-                } else {
-                    today + 1
-                }
-            };
-            let first_day = on_cadence_day(anchor, today, interval_days)?;
-            let (target, index) = next_slot(&mut tx, first_day, interval_days, &minutes).await?;
-            anchor_day = Some(anchor);
-            next_time = Some(target);
-            next_index = Some(index);
-        }
-        let revision = current.schedule_revision + 1;
-        sqlx::query(
-            "INSERT INTO book_delayed_publication_settings
-                 (book_id,enabled,interval_days,anchor_date,schedule_revision,
-                  next_slot_at,next_slot_index,updated_at,updated_by)
-             VALUES ($1,$2,$3,DATE '1970-01-01' + $4::integer,$5,
-                     $6::text::timestamptz,$7,clock_timestamp(),$8)
-             ON CONFLICT(book_id) DO UPDATE SET
-                 enabled=EXCLUDED.enabled,interval_days=EXCLUDED.interval_days,
-                 anchor_date=EXCLUDED.anchor_date,schedule_revision=EXCLUDED.schedule_revision,
-                 next_slot_at=EXCLUDED.next_slot_at,next_slot_index=EXCLUDED.next_slot_index,
-                 updated_at=EXCLUDED.updated_at,updated_by=EXCLUDED.updated_by",
+        let saved = replace_in_transaction(
+            &mut tx,
+            actor,
+            book,
+            enabled,
+            interval_days,
+            publication_times,
         )
-        .bind(book)
-        .bind(enabled)
-        .bind(interval_days)
-        .bind(anchor_day)
-        .bind(revision)
-        .bind(&next_time)
-        .bind(next_index)
-        .bind(actor)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        sqlx::query("DELETE FROM book_delayed_publication_slots WHERE book_id=$1")
-            .bind(book)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        for (index, minute) in minutes.iter().enumerate() {
-            sqlx::query(
-                "INSERT INTO book_delayed_publication_slots(book_id,slot_index,minute_of_day)
-                 VALUES($1,$2,$3)",
-            )
-            .bind(book)
-            .bind(i32::try_from(index).map_err(|_| AuthorError::Invalid)?)
-            .bind(minute)
-            .execute(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        }
-        let (saved, _) = load_schedule(&mut tx, book).await?;
+        .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(saved)
     }
+}
+
+/// Reuse the same S058 lock, cursor and slot rules in the create transaction.
+pub(super) async fn replace_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    book: i64,
+    enabled: bool,
+    interval_days: i32,
+    publication_times: &[String],
+) -> Result<BookDelayedSchedule, AuthorError> {
+    if interval_days < 1 {
+        return Err(AuthorError::Invalid);
+    }
+    let minutes = parse_publication_times(publication_times)?;
+    require_manager(tx, actor, book, true).await?;
+    let (current, prior_anchor) = load_schedule(tx, book).await?;
+    if current.schedule_revision > 0
+        && current.enabled == enabled
+        && current.interval_days == interval_days
+        && current.publication_times == publication_times
+    {
+        return Ok(current);
+    }
+
+    let mut anchor_day = None;
+    let mut next_time = None;
+    let mut next_index = None;
+    if enabled {
+        let today: i32 = sqlx::query_scalar(
+            "SELECT ((clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date
+                     - DATE '1970-01-01')::integer",
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        let preserve = current.enabled && current.interval_days == interval_days;
+        let anchor = if preserve {
+            prior_anchor.ok_or(AuthorError::Unavailable)?
+        } else {
+            // NEwBOO anchors new cadence today if any slot remains;
+            // otherwise it starts tomorrow (not interval_days later).
+            let remaining: bool = sqlx::query_scalar(
+                "SELECT EXISTS(
+                   SELECT 1 FROM unnest($1::integer[]) AS m(minute_of_day)
+                   WHERE (((clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date::timestamp
+                       + make_interval(mins => m.minute_of_day))
+                       AT TIME ZONE 'Europe/Moscow') >= clock_timestamp()
+                 )",
+            )
+            .bind(&minutes)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if remaining {
+                today
+            } else {
+                today + 1
+            }
+        };
+        let first_day = on_cadence_day(anchor, today, interval_days)?;
+        let (target, index) = next_slot(tx, first_day, interval_days, &minutes).await?;
+        anchor_day = Some(anchor);
+        next_time = Some(target);
+        next_index = Some(index);
+    }
+    let revision = current.schedule_revision + 1;
+    sqlx::query(
+        "INSERT INTO book_delayed_publication_settings
+             (book_id,enabled,interval_days,anchor_date,schedule_revision,
+              next_slot_at,next_slot_index,updated_at,updated_by)
+         VALUES ($1,$2,$3,DATE '1970-01-01' + $4::integer,$5,
+                 $6::text::timestamptz,$7,clock_timestamp(),$8)
+         ON CONFLICT(book_id) DO UPDATE SET
+             enabled=EXCLUDED.enabled,interval_days=EXCLUDED.interval_days,
+             anchor_date=EXCLUDED.anchor_date,schedule_revision=EXCLUDED.schedule_revision,
+             next_slot_at=EXCLUDED.next_slot_at,next_slot_index=EXCLUDED.next_slot_index,
+             updated_at=EXCLUDED.updated_at,updated_by=EXCLUDED.updated_by",
+    )
+    .bind(book)
+    .bind(enabled)
+    .bind(interval_days)
+    .bind(anchor_day)
+    .bind(revision)
+    .bind(&next_time)
+    .bind(next_index)
+    .bind(actor)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    sqlx::query("DELETE FROM book_delayed_publication_slots WHERE book_id=$1")
+        .bind(book)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+    for (index, minute) in minutes.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO book_delayed_publication_slots(book_id,slot_index,minute_of_day)
+             VALUES($1,$2,$3)",
+        )
+        .bind(book)
+        .bind(i32::try_from(index).map_err(|_| AuthorError::Invalid)?)
+        .bind(minute)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+    }
+    let (saved, _) = load_schedule(tx, book).await?;
+    Ok(saved)
 }

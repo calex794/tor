@@ -152,7 +152,8 @@ def main():
         env = dict(os.environ, DATABASE_URL=database, TOR_DEMO_MODE="0",
                    TOR_LISTEN_ADDR="127.0.0.1:3094", TOR_PUBLIC_ORIGIN=BASE,
                    TOR_OBS_OPERATOR_PASSWORD=password, TOR_TRACE_STORE_SOCKET=str(socket),
-                   TOR_COVER_WORKER_ENABLED="0")
+                   TOR_COVER_WORKER_ENABLED="0", TOR_AUTH_ENABLED="0")
+        env.pop("TOR_CHAPTER_IMPORT_WORKER_ENABLED", None)
         server = launch(["./target/debug/tor-web"], env=env, label="web")
 
         def ready():

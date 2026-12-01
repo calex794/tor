@@ -210,6 +210,8 @@ pub fn account_navigation(active: &str, csrf: &str) -> String {
         }
         path if path.starts_with("/me/books/") => ("/me/books", "location"),
         "/me/layers" => ("/me/books", "location"),
+        "/me/teams" => ("/me/teams", "page"),
+        path if path.starts_with("/me/teams/") => ("/me/teams", "location"),
         _ => return navigation,
     };
     let needle = format!("class=\"dashboard-nav__item\" href=\"{target}\"");
@@ -217,6 +219,13 @@ pub fn account_navigation(active: &str, csrf: &str) -> String {
         "class=\"dashboard-nav__item is-active\" href=\"{target}\" aria-current=\"{current}\""
     );
     navigation = navigation.replacen(&needle, &selected, 1);
+    if target == "/me/teams" {
+        navigation = navigation.replacen(
+            "<details class=\"account-nav-group\">",
+            "<details class=\"account-nav-group\" open>",
+            1,
+        );
+    }
     navigation
 }
 

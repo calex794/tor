@@ -149,11 +149,11 @@ fn render_registration_result(
     let (label, explanation) = match outcome {
         "pending" => (
             "Ожидает модерации",
-            "Заявка на регистрацию ещё не рассмотрена.",
+            "Заявка ещё не рассмотрена. До одобрения книга недоступна читателям. Вы можете продолжать работу над книгой.",
         ),
         "approved" => (
             "Регистрация одобрена",
-            "Модерация регистрации завершена. Публикацию выполняет владелец.",
+            "Регистрация завершена. Доступ читателей зависит от публикации и действующих ограничений.",
         ),
         "rejected" => (
             "Регистрация отклонена",
@@ -200,7 +200,7 @@ fn render_registration_result(
             "<section class=\"section auth-section\"><div class=\"container\">\
              <h1>{label}</h1><p>{explanation}</p>\
              <p>{visibility_note}</p>{hold_note}{reason_html}\
-             <p><a href=\"/me/books/{book_id}\">Вернуться к книге</a></p>\
+             <p><a class=\"ui-button\" href=\"/me/books/{book_id}\">Вернуться к книге</a> <a class=\"text-link\" href=\"/me/books\">Мои книги</a></p>\
              </div></section>"
         ),
     )

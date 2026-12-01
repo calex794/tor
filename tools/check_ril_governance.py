@@ -2139,6 +2139,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "book_rooms::leave": {"leave"},
         }
         proof = mail_calls.get(entry["handler"], proof)
+        if entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs":
+            proof = {
+                "page": {"get_book_delayed_schedule"},
+                "save": {"replace_book_delayed_schedule"},
+            }.get(entry["handler"], set())
         # E-12 is book-team triage, not owner-only chapter publishing.
         if policy == "scoped" and entry["handler"] == "text_issues::author_page":
             proof = {"author_page"}

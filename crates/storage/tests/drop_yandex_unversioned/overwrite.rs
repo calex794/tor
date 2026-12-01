@@ -125,7 +125,10 @@ async fn check_multipart(
                 Err(error) => {
                     let status = error.raw_response().map(|r| r.status().as_u16());
                     assert_exact_bytes(client, bucket, key, expected).await;
-                    assert!(expected_denial(status, false), "UploadPartCopy not verified");
+                    assert!(
+                        expected_denial(status, false),
+                        "UploadPartCopy not verified"
+                    );
                     return BlockedAt::Part;
                 }
             }
@@ -216,14 +219,7 @@ pub(super) async fn check_alternative_writes(
 pub(super) fn check_denial_classification() {
     for conditional in [false, true] {
         assert!(expected_denial(Some(403), conditional));
-        for status in [
-            None,
-            Some(200),
-            Some(400),
-            Some(404),
-            Some(409),
-            Some(500),
-        ] {
+        for status in [None, Some(200), Some(400), Some(404), Some(409), Some(500)] {
             assert!(!expected_denial(status, conditional));
         }
     }

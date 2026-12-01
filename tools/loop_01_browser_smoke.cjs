@@ -75,7 +75,11 @@ async function screenshot(page, screen, step) {
         await owner.getByRole('button', { name: 'Сохранить главу' }).click();
         await owner.waitForURL(base + '/me/books/' + bookId);
         await owner.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await owner.waitForURL(base + '/books/' + bookId);
+        await owner.waitForURL(base + '/me/books/' + bookId + '/registration-status');
+        assert(await owner.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+          'Publication must return the owner to the current review status');
+        assert(await owner.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + bookId,
+          'Owner must be able to return to the book workspace');
         const awaitingSiteApproval = await owner.goto(base + '/books/' + bookId);
         assert(awaitingSiteApproval && awaitingSiteApproval.status() === 404,
           screen + ': author release bypassed mandatory site moderation');
