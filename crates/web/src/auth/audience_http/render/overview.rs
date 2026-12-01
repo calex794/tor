@@ -2,8 +2,7 @@
 use std::fmt::Write;
 use tor_reading::services::audience::AudienceReport;
 use tor_traffic_behavior::{
-    domain::html_health::HtmlHealthReport,
-    services::observed_audience::ObservedAudienceReport,
+    domain::html_health::HtmlHealthReport, services::observed_audience::ObservedAudienceReport,
 };
 
 pub(super) fn summary(
