@@ -54,7 +54,18 @@ async function capturePage(page,id,actual,width,height){
   // stderr: the S037 test consumes stdout as the exact confirmation form.
   console.error('ENOT_UI_SPECIAL '+JSON.stringify({screen_id:'GET '+id,width,height,filename,result:'captured'}));
 }
+async function assertSharedStyles(page){
+  const found=await page.evaluate(()=>{
+    const links=[...document.querySelectorAll('link[rel=stylesheet]')];
+    const loaded=links.filter(link=>link.sheet!==null).map(link=>new URL(link.href).pathname);
+    return links.length===loaded.length
+      && ['/assets/site.css','/assets/newboo.css'].every(path=>loaded.includes(path));
+  });
+  assert.equal(found,true,'audit requires the loaded shared stylesheets');
+}
 module.exports=capturePage;
+module.exports.enabled=enabled;
+module.exports.assertSharedStyles=assertSharedStyles;
 
 async function main(){
   if(!enabled())return;
@@ -93,8 +104,7 @@ async function main(){
           assert.equal(await page.locator('h1').count(),1);
           if(id.endsWith('/g09')) assert.match(await page.locator('h1').innerText(),/G-09/);
           else assert.equal(await page.locator('input[type=password][name=access_key_id]').count(),1);
-          assert.equal(await page.evaluate(()=>[...document.querySelectorAll('link[rel=stylesheet]')]
-            .every(link=>link.sheet!==null)),true,'storage screenshot requires loaded styles');
+          await assertSharedStyles(page);
         }
         // One authenticated GET per route. Resize the same response, so
         // immutable administrative access audits advance exactly once.
