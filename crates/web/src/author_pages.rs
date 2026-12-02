@@ -59,7 +59,7 @@ fn render_index(
                 &mut list,
                 r#"<li class="author-workspace__book">
 <div class="author-workspace__book-summary">{cover}<div>
-<h3>{title}</h3>
+<h3><a class="author-book-link" href="/me/books/{id}">{title}</a></h3>
 <span class="author-book-state {status_class}">{status}</span>
 <p>{chapter}</p></div></div>
 <a class="ui-button ui-button--primary" href="/me/books/{id}">Управлять книгой</a>

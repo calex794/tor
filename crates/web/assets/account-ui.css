@@ -53,6 +53,10 @@
   gap:var(--tor-space-3); align-items:start; flex:1;
 }
 .author-workspace__book-summary .book-mini-card__cover { width:100%; min-width:0; }
+.author-workspace__book-summary .author-book-link {
+  display:inline; padding:0; border:0; background:transparent; color:var(--text-main);
+}
+.author-workspace__book-summary .author-book-link:hover { background:transparent; color:var(--primary-color); }
 .author-workspace__book-summary .author-book-state { margin-top:var(--tor-space-2); }
 .author-workspace__book-summary p {
   margin:var(--tor-space-2) 0 0; color:var(--text-muted); font-size:var(--tor-type-hint);
