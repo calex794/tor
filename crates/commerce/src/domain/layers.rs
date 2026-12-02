@@ -57,6 +57,7 @@ pub struct OwnedLayerSummary {
     /// Owner-only state, not a paid entitlement: active, hidden, or blocked.
     pub status: String,
     pub metadata_revision: i64,
+    pub published_terms: Option<(i64, LayerTermKind)>,
 }
 
 /// A read-only Layer picker entry. UI eligibility is advisory:

@@ -48,8 +48,15 @@
 .author-workspace__books { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; margin:0; padding:0; list-style:none; }
 .author-workspace__book { display:flex; min-width:0; flex-direction:column; gap:14px; padding:22px; border:1px solid var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); }
 .author-workspace__book h3 { flex:1; margin:0; font-size:19px; line-height:1.4; overflow-wrap:anywhere; }
-.author-workspace__book .author-book-link { padding:0; border:0; border-radius:0; background:transparent; color:var(--text-main); text-decoration:none; }
-.author-workspace__book .author-book-link:hover { background:transparent; color:var(--primary-color); }
+.author-workspace__book-summary {
+  display:grid; grid-template-columns:4rem minmax(0,1fr);
+  gap:var(--tor-space-3); align-items:start; flex:1;
+}
+.author-workspace__book-summary .book-mini-card__cover { width:100%; min-width:0; }
+.author-workspace__book-summary .author-book-state { margin-top:var(--tor-space-2); }
+.author-workspace__book-summary p {
+  margin:var(--tor-space-2) 0 0; color:var(--text-muted); font-size:var(--tor-type-hint);
+}
 .author-workspace__book .ui-button { align-self:flex-start; min-height:44px; }
 .author-workspace__actions { display:flex; flex-wrap:wrap; gap:4px 18px; }
 .author-workspace__actions a { display:inline-flex; align-items:center; min-height:44px; font-size:13px; font-weight:650; }
@@ -57,7 +64,6 @@
 .author-workspace__more summary { display:flex; align-items:center; min-height:44px; color:var(--text-muted); cursor:pointer; font-size:13px; }
 .author-workspace__more summary::after { content:"⌄"; margin-left:auto; }
 .author-workspace__more[open] summary::after { transform:rotate(180deg); }
-.author-workspace__more > a { display:inline-flex; align-items:center; min-height:44px; color:var(--text-main); font-size:13px; }
 .author-workspace__empty { padding:36px 26px; border:1px dashed var(--border-color); border-radius:var(--radius-lg); background:var(--bg-surface); }
 .author-workspace__empty h3 { margin:0 0 10px; font-size:var(--tor-type-small-heading); }
 .author-workspace__empty p,.author-workspace__limit { margin:0; color:var(--text-muted); line-height:1.6; }
