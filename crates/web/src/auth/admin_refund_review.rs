@@ -114,20 +114,27 @@ pub(super) async fn page(
         {
             Ok(users) => {
                 if users.is_empty() {
-                    body.push_str("<p>Совпадений нет.</p>");
-                }
-                for user in users {
-                    let handle = user.handle.unwrap_or_default();
-                    write!(
-                        body,
-                        "<p><a href=\"/odmen/finance/refunds/user/{}\">{}
-                         (@{}) · ID {}</a></p>",
-                        user.id,
-                        pages::escape_html(&user.name),
-                        pages::escape_html(&handle),
-                        user.id
-                    )
-                    .expect("render user");
+                    body.push_str(r#"<p class="admin-report-empty">Совпадений нет.</p>"#);
+                } else {
+                    body.push_str(r#"<h2>Результаты поиска</h2><p>До 12 совпадений. Выберите точного пользователя по имени и ID.</p>
+                    <div class="admin-table-scroll" tabindex="0" role="region" aria-label="Результаты поиска покупателей">
+                    <table class="admin-table--users"><thead><tr><th scope="col">Пользователь</th><th scope="col">Логин</th><th scope="col">ID</th></tr></thead><tbody>"#);
+                    for user in users {
+                        let handle = user.handle.as_deref().map_or_else(
+                            || "Не задан".to_owned(),
+                            |value| format!("@{}", pages::escape_html(value)),
+                        );
+                        write!(
+                            body,
+                            r#"<tr><td><a href="/odmen/finance/refunds/user/{}">{}</a></td><td>{}</td><td>{}</td></tr>"#,
+                            user.id,
+                            pages::escape_html(&user.name),
+                            handle,
+                            user.id
+                        )
+                        .expect("render user");
+                    }
+                    body.push_str("</tbody></table></div>");
                 }
             }
             Err(error) => return response_error(error),
@@ -155,9 +162,9 @@ fn render_purchase(
     enabled: bool,
 ) -> String {
     let mut body = format!(
-        "<article class=\"me-now-card\"><h2>Покупка №{} — {} / {}</h2>
-         <p>Стоимость: {}.{:02} ₽ · {} UTC</p>
-         <p>Доступ к главе: {} · Возврат/отзыв: {}</p>",
+        "<article class=\"admin-record\"><h2>Покупка №{} — {} / {}</h2>
+         <div class=\"admin-record__meta\"><p>Стоимость: {}.{:02} ₽ · {} UTC</p>
+         <p>Доступ к главе: {} · Возврат/отзыв: {}</p></div>",
         p.id,
         pages::escape_html(&p.book),
         pages::escape_html(&p.chapter),
@@ -278,7 +285,7 @@ pub(super) async fn buyer(
         );
     }
     if detail.purchases.is_empty() {
-        body.push_str("<p>Покупок глав нет.</p>");
+        body.push_str(r#"<p class="admin-report-empty">Покупок глав нет.</p>"#);
     }
     let next = detail.purchases.last().map(|p| p.id);
     let count = detail.purchases.len();
@@ -295,7 +302,7 @@ pub(super) async fn buyer(
         if let Some(last) = next {
             write!(
                 body,
-                "<p><a href=\"/odmen/finance/refunds/user/{}?before={}\">Следующие покупки</a></p>",
+                "<p class=\"admin-report-pagination\"><a href=\"/odmen/finance/refunds/user/{}?before={}\">Следующие покупки</a></p>",
                 user_id, last
             )
             .expect("purchase cursor");

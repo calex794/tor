@@ -13,11 +13,17 @@
   const append = (message) => {
     if (!message?.message_id || thread.querySelector(`[data-message-id="${CSS.escape(message.message_id)}"]`)) return;
     const article = document.createElement("article");
-    article.className = `admin-support-message ${message.is_own ? "is-own" : ""}`;
+    article.className = "mail-message mail-message--" + (message.is_own ? "outgoing" : "incoming");
     article.dataset.messageId = message.message_id;
-    const body = document.createElement("div");
+    article.dataset.supportMessage = message.message_id;
+    const sender = document.createElement("strong");
+    sender.textContent = message.sender_kind === "admin" ? "Поддержка" : "Обращение";
+    const body = document.createElement("p");
+    body.className = "support-message-body";
     body.textContent = message.body || "";
-    article.appendChild(body);
+    const time = document.createElement("time");
+    time.textContent = message.created_at || "";
+    article.append(sender, body, time);
     thread.appendChild(article);
     newestId = message.message_id;
     thread.scrollTop = thread.scrollHeight;

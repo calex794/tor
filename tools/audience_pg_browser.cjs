@@ -174,6 +174,24 @@ async function periodBoundaries(page, days) {
       for (const field of ['starts','completions','readers']) {
         assert.equal(after[field], before[field]+1, `C ${field} must count the real fact once`);
       }
+      const summary = adminPage.locator('.audience-overview__summary');
+      assert.equal(await summary.locator('[data-overview-metric]').count(), 4);
+      for (const field of ['starts','completions','readers']) {
+        assert.equal(Number(await summary.locator('[data-overview-metric="'+field+'"]').textContent()), after[field],
+          'overview must use the same confirmed reading facts');
+      }
+      const observed = adminPage.locator('[data-testid="audience-observed-current"] [data-metric="observed-total"]');
+      const saved = await observed.count() ? (await observed.textContent()).trim() : 'Нет измерения';
+      assert.equal((await summary.locator('[data-overview-metric="views"]').textContent()).trim(), saved);
+      const geometry = await adminPage.locator('.admin-report-filters').evaluate(form => ({
+        width: form.clientWidth, scroll: form.scrollWidth,
+        controls: [...form.querySelectorAll('select,button')].map(node => node.getBoundingClientRect().height),
+      }));
+      assert.ok(geometry.scroll <= geometry.width + 1 && geometry.controls.every(h => h >= 43.9),
+        'overview filter geometry '+JSON.stringify(geometry));
+      assert.ok(await adminPage.locator('.audience-overview__reports a').count() >= 12,
+        'report destinations lost');
+      await summary.screenshot({path:path.join(shots,`audience-overview-${width}.png`)});
       await periodBoundaries(adminPage, 7);
       intents.delta(intentBefore,await intents.snapshot(adminPage),1);
       await adminPage.getByTestId('audience-intents').screenshot({path:path.join(shots,`audience-intents-${width}.png`)});
@@ -193,6 +211,24 @@ async function periodBoundaries(page, days) {
       await privateResponse(await adminPage.goto(base+`/odmen/audience?days=${days}`), 200);
       await periodBoundaries(adminPage, days);
       assert.equal(await adminPage.locator('select[name="days"]').inputValue(), String(days));
+    }
+    // Read-only fixtures for the shared admin table and record components.
+    for (const width of [390,1440]) {
+      await adminPage.setViewportSize({width,height:900});
+      const continuation = await adminPage.goto(base+'/odmen/audience/continuations');
+      assert.equal(continuation.status(), 200);
+      const table = adminPage.locator('.admin-table--continuations');
+      assert.equal(await table.count(),1);
+      await require('./enot_admin_table.cjs').assertAdminTable(table,{numericLast:true});
+      await adminPage.screenshot({path:path.join(shots,`admin-continuations-${width}.png`),fullPage:true});
+      await privateResponse(await adminPage.goto(base+'/odmen/security/sessions?user_id='+reader),200);
+      const records = adminPage.locator('.admin-record');
+      assert.ok(await records.count() >= 1, 'reader session is missing');
+      const password = records.first().locator('input[name="current_password"]');
+      assert.ok(await password.isVisible());
+      assert.equal(await password.getAttribute('required'),'');
+      assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1));
+      await adminPage.screenshot({path:path.join(shots,`admin-session-records-${width}.png`),fullPage:true});
     }
     sql(`UPDATE account_roles SET is_active=false WHERE user_id=${administrator} AND role='administrator'`);
     await privateResponse(await adminPage.goto(base+'/odmen/audience'), 403);

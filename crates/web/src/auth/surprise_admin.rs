@@ -15,7 +15,8 @@ use serde::Deserialize;
 use std::fmt::Write;
 use tor_accounts::services::security::session_token_digest;
 use tor_recommendations::repositories::surprises::{
-    admin::NewSurprise, PgSurprises, SurpriseError,
+    admin::{AdminSurprise, ExperimentSummary, NewSurprise},
+    PgSurprises, SurpriseError,
 };
 
 pub(super) fn router() -> Router<AuthState> {
@@ -95,84 +96,15 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         Err(error) => return problem(error),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let csrf = pages::escape_html(&csrf);
-    let mut body = format!(
-        "<section class=\"section\"><div class=\"container\"><h1>Случайные открытия</h1>\
-         <p>Бесплатные редакционные сюрпризы; оплаченные показы и бонусные деньги не поддерживаются.</p>\
-         <p>Система также требует отдельный серверный переключатель TOR_SURPRISE_HTTP_ENABLED.</p>\
-         <h2>Появления</h2><form method=\"post\" action=\"/odmen/surprises/policy\">\
-         <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
-         <label><input type=\"checkbox\" name=\"enabled\" value=\"on\" {}> Включить выбор сюрпризов</label>\
-         <label>Вероятность, промилле <input type=\"number\" min=\"0\" max=\"1000\" name=\"probability_per_mille\" value=\"{probability}\"></label>\
-         <label><input type=\"checkbox\" name=\"experiment_enabled\" value=\"on\" {}> Эксперимент 20% без подарков / 40% мягкий / 40% обычный (по умолчанию выключен)</label>\
-         <button type=\"submit\">Сохранить настройки</button></form>\
-         <h2>Новый сюрприз</h2><form method=\"post\" action=\"/odmen/surprises/create\">\
-         <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
-         <label>Тип <select name=\"kind\">\
-         <option value=\"joke\">Шутка</option><option value=\"fact\">Факт</option>\
-         <option value=\"quote\">Цитата</option><option value=\"book\">Книга</option></select></label>\
-         <label>Название <input name=\"title\" maxlength=\"120\" required></label>\
-         <label>Текст <textarea name=\"body\" maxlength=\"600\" required></textarea></label>\
-         <label>ID публичной книги (обязательно для цитаты и рекомендации) <input name=\"book_id\" type=\"number\" min=\"1\"></label>\
-         <label><input type=\"checkbox\" name=\"editorial\" value=\"on\"> Редакционное продвижение</label>\
-         <button type=\"submit\">Создать черновик</button></form><h2>Содержимое</h2><ul>",
-        if enabled { "checked" } else { "" },
-        if experiment_enabled { "checked" } else { "" },
+    let body = render_page(
+        enabled,
+        probability,
+        experiment_enabled,
+        &items,
+        &summary,
+        &csrf,
+        super::surprise_http::enabled(),
     );
-    for item in items {
-        let title = pages::escape_html(&item.title);
-        let state = pages::escape_html(&item.state);
-        let kind = pages::escape_html(&item.kind);
-        let book = item.book_id.map_or_else(|| "—".into(), |v| v.to_string());
-        let _ = write!(
-            body,
-            "<li><b>{title}</b> ({kind}, {state}) — ID {} — книга {book} {}",
-            item.id,
-            if item.editorial {
-                "· Редакция"
-            } else {
-                ""
-            }
-        );
-        let next = match item.state.as_str() {
-            "draft" => &["approved"][..],
-            "approved" => &["paused", "archived"][..],
-            "paused" => &["archived"][..],
-            _ => &[][..],
-        };
-        for target in next {
-            let _ = write!(
-                body,
-                "<form method=\"post\" action=\"/odmen/surprises/{}/state\" style=\"display:inline\">\
-                 <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
-                 <input type=\"hidden\" name=\"state\" value=\"{target}\">\
-                 <button type=\"submit\">{target}</button></form>",
-                item.id
-            );
-        }
-        body.push_str("</li>");
-    }
-    body.push_str("</ul><h2>Эксперимент — служебные итоги за 7 завершённых суток UTC</h2>");
-    body.push_str("<p>Это решения и занятые слоты, не подтверждённые показы и не прирост чтения. Меньше 20 разных аккаунтов в группе — значения скрыты. Оценка эффекта на чтение пока не готова.</p>");
-    if summary.is_empty() {
-        body.push_str("<p>Недостаточно данных для безопасного агрегированного отчёта.</p>");
-    } else {
-        body.push_str("<table><thead><tr><th>Группа</th><th>Аккаунты</th><th>Дневные решения</th><th>План</th><th>Занятые слоты</th><th>Открытия</th></tr></thead><tbody>");
-        for entry in summary {
-            let _ = write!(
-                body,
-                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                pages::escape_html(&entry.arm),
-                entry.unique_accounts,
-                entry.evaluated_days,
-                entry.planned,
-                entry.reserved_slots,
-                entry.opens,
-            );
-        }
-        body.push_str("</tbody></table>");
-    }
-    body.push_str("</div></section>");
     private_response(
         pages::layout(
             "Случайные открытия",
@@ -181,6 +113,124 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         ),
         &cookies,
     )
+}
+
+fn kind_label(kind: &str) -> &'static str {
+    match kind {
+        "joke" => "Шутка",
+        "fact" => "Факт",
+        "quote" => "Цитата",
+        "book" => "Книга",
+        _ => "Неизвестный тип",
+    }
+}
+
+fn state_label(state: &str) -> &'static str {
+    match state {
+        "draft" => "Черновик",
+        "approved" => "Допущен к выдаче",
+        "paused" => "Приостановлен",
+        "archived" => "В архиве",
+        _ => "Неизвестное состояние",
+    }
+}
+
+fn render_page(
+    enabled: bool,
+    probability: i16,
+    experiment_enabled: bool,
+    items: &[AdminSurprise],
+    summary: &[ExperimentSummary],
+    csrf: &str,
+    runtime_enabled: bool,
+) -> String {
+    let csrf = pages::escape_html(csrf);
+    let status = match (runtime_enabled, enabled) {
+        (false, _) => "Публичная функция недоступна на сервере.",
+        (true, false) => "Выбор сюрпризов выключен настройкой.",
+        (true, true) => "Выбор сюрпризов разрешён.",
+    };
+    let percent = if probability % 10 == 0 {
+        format!("{}%", probability / 10)
+    } else {
+        format!("{},{}%", probability / 10, probability % 10)
+    };
+    let mut body = format!(
+        r#"<section class="section"><div class="container promotion-workspace"><header class="ui-page-header"><div><h1 class="ui-page-header__title">Случайные открытия</h1><p>Бесплатные редакционные сюрпризы. Оплаченных показов и бонусных денег нет.</p></div></header><section class="book-section-card" data-testid="surprise-policy-status" data-enabled="{enabled}" data-runtime-enabled="{runtime_enabled}"><h2>Состояние функции</h2><p role="status"><strong>{status}</strong></p><p>Сохранённая базовая вероятность: <strong>{percent}</strong>. Эксперимент: {}.</p><details class="promotion-details"><summary>Служебные сведения</summary><p>Для публичной выдачи требуются серверный флаг TOR_SURPRISE_HTTP_ENABLED и настроенный ключ. Настройка ниже не меняет конфигурацию сервера. Выдача также зависит от допустимости читателя и содержимого.</p></details></section><section class="book-section-card"><h2>Настройки появления</h2><form method="post" class="admin-form promotion-form" action="/odmen/surprises/policy"><input type="hidden" name="csrf_token" value="{csrf}"><label class="promotion-check"><input type="checkbox" name="enabled" value="on" {}> Включить выбор сюрпризов</label><label>Вероятность появления, промилле<input class="ui-input" type="number" min="0" max="1000" name="probability_per_mille" value="{probability}" required></label><p class="promotion-hint">0 — никогда; 350 — 35%; 1000 — 100%. Это базовая вероятность, не число подтверждённых показов.</p><label class="promotion-check"><input type="checkbox" name="experiment_enabled" value="on" {}> Включить эксперимент</label><p class="promotion-hint">20% без подарков, 40% мягкий вариант, 40% обычный. По умолчанию выключен.</p><button class="ui-button ui-button--primary" type="submit">Сохранить настройки</button></form></section><section class="book-section-card"><h2>Новый сюрприз</h2><p>Черновик не участвует в выдаче до отдельного одобрения.</p><form method="post" class="admin-form promotion-form" action="/odmen/surprises/create"><input type="hidden" name="csrf_token" value="{csrf}"><label>Тип<select class="ui-select" name="kind"><option value="joke">Шутка</option><option value="fact">Факт</option><option value="quote">Цитата</option><option value="book">Книга</option></select></label><label>Название<input class="ui-input" name="title" maxlength="120" required></label><label>Текст<textarea class="ui-textarea" name="body" maxlength="600" rows="4" required></textarea></label><label>ID публичной книги<input class="ui-input" name="book_id" type="number" min="1"></label><p class="promotion-hint">Для цитаты и рекомендации книги поле обязательно. Номер указан в адресе карточки: /books/123.</p><label class="promotion-check"><input type="checkbox" name="editorial" value="on"> Редакционное продвижение</label><button class="ui-button ui-button--primary" type="submit">Создать черновик</button></form></section><section class="book-section-card"><h2>Содержимое</h2><p>До 100 последних записей. Одобрение разрешает участие в выдаче, но не гарантирует показ.</p>"#,
+        if experiment_enabled {
+            "включён"
+        } else {
+            "выключен"
+        },
+        if enabled { "checked" } else { "" },
+        if experiment_enabled { "checked" } else { "" },
+    );
+    if items.is_empty() {
+        body.push_str(r#"<p data-testid="surprise-empty">Сюрпризов пока нет.</p>"#);
+    }
+    body.push_str(r#"<div class="promotion-records">"#);
+    for item in items {
+        let title = pages::escape_html(&item.title);
+        let state = state_label(&item.state);
+        let kind = kind_label(&item.kind);
+        let book = item.book_id.map_or_else(|| "—".into(), |v| v.to_string());
+        let _ = write!(
+            body,
+            r#"<article class="promotion-record" data-surprise-content-id="{}" data-state="{}"><header class="promotion-record-header"><h3>{title}</h3><span class="promotion-state">{state}</span></header><p>{kind} {}</p><details class="promotion-details"><summary>Служебные сведения</summary><p>Номер записи: {}. Номер книги: {book}.</p></details><div class="promotion-actions">"#,
+            item.id,
+            pages::escape_html(&item.state),
+            if item.editorial {
+                "· Выбор редакции"
+            } else {
+                ""
+            },
+            item.id
+        );
+        let next = match item.state.as_str() {
+            "draft" => &[("approved", "Одобрить")][..],
+            "approved" => &[("paused", "Приостановить"), ("archived", "В архив")][..],
+            "paused" => &[("archived", "В архив")][..],
+            _ => &[][..],
+        };
+        for (target, label) in next {
+            let _ = write!(
+                body,
+                r#"<form method="post" action="/odmen/surprises/{}/state"><input type="hidden" name="csrf_token" value="{csrf}"><input type="hidden" name="state" value="{target}"><button class="ui-button ui-button--ghost" type="submit">{label}</button></form>"#,
+                item.id
+            );
+        }
+        body.push_str("</div>");
+        if item.state == "approved" {
+            body.push_str("<p class=\"promotion-hint\">После приостановки повторное одобрение этой записи не предусмотрено.</p>");
+        }
+        body.push_str("</article>");
+    }
+    body.push_str(r#"</div></section><section class="book-section-card" data-testid="surprise-experiment-summary"><h2>Результаты эксперимента</h2><p>Последние 7 завершённых суток, UTC. Это решения и занятые слоты, а не подтверждённые показы или прирост чтения. Группы менее 20 разных аккаунтов скрыты. Оценка эффекта на чтение пока не готова.</p>"#);
+    if summary.is_empty() {
+        body.push_str("<p>Недостаточно данных для безопасного агрегированного отчёта.</p>");
+    } else {
+        body.push_str(r#"<div class="admin-table-scroll" tabindex="0" role="region" aria-label="Итоги эксперимента"><table><thead><tr><th>Группа</th><th>Аккаунты</th><th>Дневные решения</th><th>План</th><th>Занятые слоты</th><th>Открытия</th></tr></thead><tbody>"#);
+        for entry in summary {
+            let arm = match entry.arm.as_str() {
+                "control" => "Без подарков",
+                "gentle" => "Мягкий вариант",
+                "standard" => "Обычный вариант",
+                _ => "Неизвестная группа",
+            };
+            let _ = write!(
+                body,
+                "<tr><td>{arm}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                entry.unique_accounts,
+                entry.evaluated_days,
+                entry.planned,
+                entry.reserved_slots,
+                entry.opens,
+            );
+        }
+        body.push_str("</tbody></table></div>");
+    }
+    body.push_str("</section></div></section>");
+    body
 }
 
 async fn policy(
