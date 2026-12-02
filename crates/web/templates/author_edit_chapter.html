@@ -5,6 +5,7 @@
       <header class="ui-page-header"><div class="ui-page-header__content">
           <h1 class="ui-page-header__title">Редактировать главу: <!--TITLE_HEADING--></h1>
           <p class="ui-page-header__text"><strong><!--EDIT_EYEBROW--></strong> · <span>Редакция №<!--REVISION-->.</span></p>
+          <p class="ui-page-header__text"><!--EDIT_DESCRIPTION--></p>
       </div></header>
       <form class="author-editor__form" method="post" action="/me/books/<!--BOOK_ID-->/chapters/<!--CHAPTER_ID-->/edit" autocomplete="off">
         <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
@@ -33,8 +34,7 @@
           <button class="ui-button ui-button--primary" type="submit">Сохранить изменения</button>
           <a class="ui-button ui-button--ghost" href="/me/books/<!--BOOK_ID-->">Вернуться к книге</a>
         </div>
-        <details class="author-workspace__more"><summary>Что произойдёт при сохранении</summary>
-          <p><!--EDIT_DESCRIPTION--></p>
+        <details class="author-workspace__more"><summary>Правки в нескольких вкладках</summary>
           <p>Если глава изменена в другой вкладке, сохранение будет отклонено. Откройте страницу заново, чтобы получить последнюю редакцию.</p>
         </details>
       </form>
