@@ -25,29 +25,18 @@ use tor_reading::services::audience::{AudienceCounts, AudiencePeriod, AudienceRe
 use tor_recommendations::services::audience::DiscoveryReport;
 use tor_traffic_behavior::services::{audience::FlowHourlyReport, PgPumpSnapshot};
 
-fn start(days: i32, zone: &str) -> String {
-    let mut body = String::from(
+fn start() -> String {
+    String::from(
         r#"<section class="section"><div class="container audience-overview">
         <header class="ui-page-header"><div class="ui-page-header__content">
-        <p class="ui-page-header__kicker">Администратору сайта</p>
         <h1 class="ui-page-header__title">Аудитория</h1>
         <p class="ui-page-header__text">Просмотры страниц и подтверждённое чтение. Только общие числа, без истории отдельных читателей.</p>
         </div></header>"#,
-    );
-    period_form(&mut body, days, zone, false);
-    body
+    )
 }
 
 pub(super) fn period_form(body: &mut String, days: i32, zone: &str, reading: bool) {
-    body.push_str("<form class=\"author-form admin-report-filters\" method=\"get\" action=\"/odmen/audience\"><div class=\"admin-report-field\"><label for=\"audience-view\">Представление</label><select class=\"ui-select\" id=\"audience-view\" name=\"view\">");
-    for (value, label, selected) in [
-        ("overview", "Общая сводка и HTML по времени", !reading),
-        ("reading_hours", "Чтение по времени", reading),
-    ] {
-        let selected = if selected { " selected" } else { "" };
-        write!(body, "<option value=\"{value}\"{selected}>{label}</option>").expect("String");
-    }
-    body.push_str("</select></div><div class=\"admin-report-field\"><label for=\"audience-days\">Длительность периода</label><select class=\"ui-select\" id=\"audience-days\" name=\"days\">");
+    body.push_str("<form class=\"author-form admin-report-filters admin-report-filters--audience\" method=\"get\" action=\"/odmen/audience\"><div class=\"admin-report-field\"><label for=\"audience-days\">Длительность периода</label><select class=\"ui-select\" id=\"audience-days\" name=\"days\">");
     for (value, label) in [
         (1, "1 день"),
         (7, "7 дней"),
@@ -66,6 +55,14 @@ pub(super) fn period_form(body: &mut String, days: i32, zone: &str, reading: boo
         )
         .expect("String");
     }
+    body.push_str("</select></div><div class=\"admin-report-field\"><label for=\"audience-view\">Представление</label><select class=\"ui-select\" id=\"audience-view\" name=\"view\">");
+    for (value, label, selected) in [
+        ("overview", "Общая сводка", !reading),
+        ("reading_hours", "Чтение по времени", reading),
+    ] {
+        let selected = if selected { " selected" } else { "" };
+        write!(body, "<option value=\"{value}\"{selected}>{label}</option>").expect("String");
+    }
     body.push_str(
         "</select></div><button class=\"ui-button\" type=\"submit\">Показать</button></form>",
     );
@@ -73,7 +70,7 @@ pub(super) fn period_form(body: &mut String, days: i32, zone: &str, reading: boo
 
 fn finish(mut body: String) -> Html<String> {
     body.push_str(
-        "<section class=\"book-section-card\"><h2>Как считается чтение глав</h2>\
+        "<details class=\"book-section-card admin-report-disclosure\"><summary>Как считается чтение глав</summary>\
          <p>Начало и завершение — подтверждённые системой события чтения главы. \
          Повторные открытия и повторная отправка прогресса не создают новое первое событие.</p>\
          <p>Это число учётных записей с такими событиями, а не все посетители сайта и не число людей. \
@@ -83,7 +80,7 @@ fn finish(mut body: String) -> Html<String> {
          Соотношение этих чисел не является долей дочитанных глав. \
          Уникальные читатели за период вычисляются целиком, без сложения дневных значений.</p>\
          <p>Показаны только общие числа, без имён читателей, названий книг и истории отдельных пользователей.</p>\
-         </section><p><a href=\"/me\">Вернуться в личный кабинет</a></p></div></section>",
+         </details></div></section>",
     );
     layout(
         "Аудитория",
@@ -109,9 +106,10 @@ pub(super) fn page(
     ),
 ) -> Html<String> {
     let (reading, intents) = reading;
-    let mut body = start(days, observed.0);
-    overview::summary(&mut body, reading, observed.1, observed.2);
-    overview::reports(&mut body, days);
+    let mut body = start();
+    overview::summary(&mut body, days, reading, observed);
+    period_form(&mut body, days, observed.0, false);
+    overview::reports(&mut body, days, observed.0);
     body.push_str(r#"<div class="audience-overview__details"><h2>Подробная статистика</h2>"#);
     observed::section(&mut body, observed.1, observed.2);
     hours::section(&mut body, days, traffic);

@@ -22,7 +22,11 @@
     body.className = "support-message-body";
     body.textContent = message.body || "";
     const time = document.createElement("time");
-    time.textContent = message.created_at || "";
+    const timestamp = message.created_at || "";
+    time.dateTime = timestamp;
+    time.textContent = timestamp.length >= 16
+      ? timestamp.slice(0, 16).replace("T", " ") + " UTC"
+      : timestamp;
     article.append(sender, body, time);
     thread.appendChild(article);
     newestId = message.message_id;

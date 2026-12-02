@@ -121,7 +121,7 @@ fn render_target(target: i64, overview: &AdminSessionOverview, csrf: &str) -> St
         let _ = write!(
             body,
             "<article class=\"admin-record\"><h3>Браузер: {}</h3>
-             <div class=\"admin-record__meta\"><p>Вход: {} UTC</p><p>Действует до: {} UTC</p>
+             <div class=\"admin-record__meta\"><p>Вход (UTC): {}</p><p>Действует до (UTC): {}</p>
              <p>ID сеанса: <code>{}</code></p></div>
              <details><summary>Действия с сеансом</summary>{}</details></article>",
             pages::escape_html(&session.browser_family),

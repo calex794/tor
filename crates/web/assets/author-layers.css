@@ -98,22 +98,16 @@
 }
 /* One page per package. The grid and review work with private CSP script-src 'none'. */
 .author-layer-card.author-layer-card--entry { padding:0; overflow:hidden; }
-.author-layer-card__open {
-  display:flex; align-items:center; gap:16px; min-height:100px;
-  padding:17px 22px; color:var(--text-main); text-decoration:none;
+.author-layer-card__listing {
+  display:flex; flex-wrap:wrap; align-items:center; gap:var(--tor-space-3);
+  padding:var(--tor-panel-padding);
 }
-.author-layer-card__open:hover { background:var(--bg-secondary); }
-.author-layer-card__open:focus-visible { outline:3px solid var(--focus-ring-color); outline-offset:-3px; }
-.author-layer-card__open .author-layer-card__identity { display:grid; gap:5px; flex:1; }
-.author-layer-card__open .author-layer-card__identity strong { font-size:18px; overflow-wrap:anywhere; }
-.author-layer-card__monogram {
-  display:grid; place-items:center; width:62px; aspect-ratio:2/3;
-  border-radius:6px; background:var(--bg-secondary);
-  border:1px solid var(--border-color); color:var(--primary-color);
-  font-size:26px; font-weight:800;
-}
-.author-layer-card__summary { color:var(--text-secondary); font-size:13px; overflow-wrap:anywhere; }
-.author-layer-card__arrow { color:var(--text-muted); font-size:28px; }
+.author-layer-card__listing .author-layer-card__identity { display:grid; gap:var(--tor-space-2); justify-items:start; }
+.author-layer-card__listing .ui-button { max-width:100%; }
+.author-layer-card__summary, .author-layer-card__terms { margin:0; font-size:var(--tor-type-label); overflow-wrap:anywhere; }
+.author-layer-card__summary { color:var(--text-secondary); }
+.author-layer-card__summary:empty { display:none; }
+.author-layer-card__terms { color:var(--text-main); font-variant-numeric:tabular-nums; }
 .package-hero {
   display:grid; grid-template-columns:minmax(140px,200px) minmax(0,1fr);
   gap:clamp(18px,3vw,32px); align-items:start;
@@ -220,9 +214,6 @@
   .package-hero { grid-template-columns:minmax(0,100px) minmax(0,1fr); }
   .package-hero__copy h1 { font-size:var(--tor-type-card); }
   .package-review__columns { grid-template-columns:1fr; }
-  .author-layer-card__open { gap:10px; padding:14px; }
-  .author-layer-card__monogram { width:45px; }
-  .author-layer-card__status { display:none; }
 }
 @media (max-width:660px) {
   .author-layers-page__fields { grid-template-columns:minmax(0,1fr); }
