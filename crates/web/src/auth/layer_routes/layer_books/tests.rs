@@ -189,6 +189,7 @@ fn grid_has_book_covers_and_does_not_trust_titles_or_share_ids() {
         description: "<b>Описание</b>".into(),
         status: "active".into(),
         metadata_revision: 2,
+        published_terms: None,
     };
     let tiles = LayerBookTilePage {
         books: vec![
@@ -285,6 +286,7 @@ fn package_grid_keeps_saved_draft_across_filter_navigation() {
         description: String::new(),
         status: "active".into(),
         metadata_revision: 1,
+        published_terms: None,
     };
     let draft = LayerCompositionDraft {
         version_id: 42,
@@ -351,6 +353,7 @@ fn package_cover_is_uploaded_only_with_owner_storage_and_previews_stay_private()
         description: String::new(),
         status: "active".into(),
         metadata_revision: 1,
+        published_terms: None,
     };
     let tiles = LayerBookTilePage {
         books: vec![],

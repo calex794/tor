@@ -248,6 +248,10 @@ async function inspectBookIndex(page, viewport, width, height, count) {
     'author list must have exactly one current navigation item');
   assert(await page.locator('.author-workspace__book').count() === count,
     'owner list leaked another account or lost an owned book');
+  assert(await page.locator('.author-workspace__book .author-book-state').count() === count,
+    'every listed book should expose its current status');
+  assert(await page.getByRole('link', {name:'Управлять книгой', exact:true}).count() === count,
+    'every listed book should have one primary management link');
   const widths = viewport === 'desktop' ? [1440, 1024, 768, 390] : [390];
   for (const size of widths) {
     await page.setViewportSize({ width: size, height: 844 });
