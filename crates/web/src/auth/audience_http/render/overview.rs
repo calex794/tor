@@ -57,7 +57,7 @@ fn metric(body: &mut String, key: &str, label: &str, value: &str) {
     write!(body, r#"<div class="admin-report-metric"><dt>{label}</dt><dd data-overview-metric="{key}">{value}</dd></div>"#).expect("String");
 }
 
-pub(super) fn reports(body: &mut String, days: i32) {
+pub(super) fn reports(body: &mut String, days: i32, zone: &str) {
     write!(
         body,
         r##"<nav class="audience-overview__reports" aria-labelledby="audience-reports-title">
