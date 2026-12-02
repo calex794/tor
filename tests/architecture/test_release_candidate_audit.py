@@ -18,12 +18,14 @@ SHA = "a" * 40
 OTHER = "b" * 40
 
 # Independent fixture: the actual Jobs API shape of successful main run
-# 45645215690, NOT generated from the production registry under test.
+# 45645215690 plus the three explicitly reviewed PAID lanes, NOT generated
+# from the production registry under test.
 INTEGRATION_JOBS = (
     "preflight", "select / select", "visual", "pg-reading-analytics",
     "pg-rec-browser (current)", "migrations", "postgres-runtime (reading)",
     "postgres-runtime (foundation)", "crypto", "demo (tests)", "reader-browser",
-    "sealed-remote-copy", "pg-rec-browser (historical)", "paid-private-e2e",
+    "sealed-remote-copy", "pg-rec-browser (historical)", "paid-private-e2e (paid)",
+    "paid-private-e2e (free)", "paid-private-e2e (import)",
     "purchased-v1-recovery", "author-cover", "demo (release)",
     "postgres-runtime (commerce)", "image", "s3-cover-build", "s3-provider",
     "f02-100k", "ci-required",
@@ -122,6 +124,8 @@ class ReleaseCandidateAuditTests(unittest.TestCase):
             "postgres": ("postgres-runtime (foundation)", "postgres-runtime (reading)",
                          "postgres-runtime (commerce)"),
             "rec_browser": ("pg-rec-browser (current)", "pg-rec-browser (historical)"),
+            "paid_e2e": ("paid-private-e2e (paid)", "paid-private-e2e (free)",
+                         "paid-private-e2e (import)"),
         }
         for suite, names in children.items():
             for name in names:
@@ -152,7 +156,7 @@ class ReleaseCandidateAuditTests(unittest.TestCase):
             "postgres-runtime (commerce)": "verified",
         })
         self.assertEqual(report["verified_suites"], 16)
-        self.assertEqual(len(jobs[2]), 23)
+        self.assertEqual(len(jobs[2]), 25)
 
     def test_missing_workflow_or_stale_sha_fails(self):
         expected, runs, jobs = fixtures()

@@ -80,6 +80,8 @@ async function noOverflow(page, description) {
           assert(display === (style === 'showcase' ? 'flex' : 'grid'),
             name + ': ' + style + ' lost its intended book layout');
           await noOverflow(page, name + ': ' + style + '/' + theme);
+          await require('./enot_typography_roles.cjs').assertHeadingRole(
+            firstShelf.locator('.ui-section-header__title'),['section'],name+'/home/'+style+'/'+theme);
           const box = await cards.first().boundingBox();
           assert(box && box.y < height - 80,
             name + ': ' + style + '/' + theme + ' pushes books below the fold');

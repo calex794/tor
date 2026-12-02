@@ -7,6 +7,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { chromium } = require("playwright");
 const verifyHomePaidResume = require("./s034_paid_home_resume.cjs");
+const verifyRevokedGrant = require("./s034_revoked_grant_retry.cjs");
 const SITE = "http://127.0.0.1:3098";
 const temp = process.env.RUNNER_TEMP || "";
 const file = process.env.TOR_S034_REAL_BROWSER_FIXTURE || "";
@@ -523,20 +524,7 @@ async function verify(browser, buyer, viewport) {
     // several times. Under the production 12-grants/60-second safety cap,
     // a later *negative* revocation probe may reach the limit before D.
     // A 429 is NOT evidence that the revoked purchase was denied by rights:
-    // wait for one bounded window and demand the exact 403 on recheck.
-    const verifyRevokedGrant = async (request, label) => {
-      let response = await request();
-      if (response.status() === 429) {
-        assert.equal(response.headers()["cache-control"], "no-store");
-        assert.equal((await response.body()).length, 0);
-        await new Promise(resolve => setTimeout(resolve, 61000));
-        response = await request();
-      }
-      assert.equal(response.status(), 403, label);
-      assert.equal(response.headers()["cache-control"], "no-store");
-      assert.equal((await response.body()).length, 0);
-      return response;
-    };
+    // poll within one bounded window and demand the exact 403 on recheck.
     await verifyRevokedGrant(
       () => context.request.post(
         SITE + "/api/v1/reader/chapters/" + chapter.id + "/delivery-grants",

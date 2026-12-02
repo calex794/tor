@@ -54,21 +54,9 @@ impl PgSearch {
         // FREE content condition. Do not query another chapter per candidate.
         // All interpolated SQL is fixed; numeric identities are bound.
         let sql = format!(
-            "SELECT c.id,b.id,p.version_id,b.guest_policy_revision
-             FROM chapters c
-             JOIN books b ON b.id=c.book_id
-             JOIN chapter_publications p ON p.chapter_id=c.id
-             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-             WHERE c.id >= $1 AND c.id <= $2
-               AND {SEO_PUBLIC_BOOK_GATE}
-               AND {SEO_PUBLIC_FREE_GATE}
-               AND b.lifecycle_status<>'ordinary_deleted'
-               AND auth_read_free_decision(
-                    b.guest_read_mode,b.guest_open_through_chapter_no,
-                    b.guest_preview_percent,b.guest_policy_revision,
-                    c.chapter_no,b.access_level,NULL::bytea
-               )='full_open'
-             ORDER BY c.id"
+            "SELECT c.id,b.id,p.version_id,b.guest_policy_revision {}
+             AND c.id >= $1 AND c.id <= $2 ORDER BY c.id",
+            live_guest_chapter_from("")
         );
         let rows: Vec<(i64, i64, i64, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(first)
@@ -90,4 +78,24 @@ impl PgSearch {
             })
             .collect()
     }
+}
+
+/// Reuse the existing F/C guest-full intersection. The optional joins are
+/// static, reviewed SQL fragments in F's repository, never request input.
+pub(super) fn live_guest_chapter_from(extra_joins: &str) -> String {
+    format!(
+        "FROM chapters c
+         JOIN books b ON b.id=c.book_id
+         JOIN chapter_publications p ON p.chapter_id=c.id
+         JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+         {extra_joins}
+         WHERE {SEO_PUBLIC_BOOK_GATE}
+           AND {SEO_PUBLIC_FREE_GATE}
+           AND b.lifecycle_status<>'ordinary_deleted'
+           AND auth_read_free_decision(
+                b.guest_read_mode,b.guest_open_through_chapter_no,
+                b.guest_preview_percent,b.guest_policy_revision,
+                c.chapter_no,b.access_level,NULL::bytea
+           )='full_open'"
+    )
 }

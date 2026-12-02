@@ -36,6 +36,10 @@ async function inspect(page, viewport, name) {
     viewport + '/' + name + ': horizontal overflow ' + JSON.stringify(sizes)
   );
   assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  const role=name.startsWith('book-index-')||name.startsWith('author-form-')?'page':
+    name.startsWith('book-workspace-')?'book':null;
+  if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
+    page.locator('h1'),[role],viewport+'/'+name);
   await page.screenshot({
     path: path.join(out, 'author-' + viewport + '-' + name + '.png'),
     fullPage: true,
@@ -56,6 +60,11 @@ async function inspectCompactAuthorNav(page, label) {
     label + ': redundant logout still consumes author nav space');
   assert(await page.locator('.site-header__auth').getByText('Выйти', { exact:true }).isVisible(),
     label + ': compact author navigation lost accessible logout');
+  const toggle = nav.locator('#account-workspace-nav-toggle');
+  assert(await nav.locator('.dashboard-nav').isHidden(), label + ': menu is not collapsed');
+  assert((await nav.locator('.workspace-nav-toggle__label').boundingBox()).height >= 44);
+  await toggle.focus();
+  await page.keyboard.press('Space');
   const groups = nav.locator('.account-nav-group summary');
   assert(await groups.count() === 2, label + ': native account menu groups missing');
   for (let i = 0; i < 2; i++) {
@@ -65,6 +74,9 @@ async function inspectCompactAuthorNav(page, label) {
   }
   assert(await nav.locator('.account-nav-primary a').count() >= 4,
     label + ': primary account links were removed');
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  assert(await nav.locator('.dashboard-nav').isHidden(), label + ': menu failed to close');
 }
 
 // UI-10A: the demo /books/1 card has no chapters. Verify all three
@@ -141,6 +153,8 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
       }));
       assert(view.root <= view.width + 1 && view.body <= view.width + 1,
         where + '/' + style + '/' + theme + ': horizontal overflow ' + JSON.stringify(view));
+      await require('./enot_typography_roles.cjs').assertHeadingRole(
+        page.locator('.book-hero-card__title'),['book','compact'],where+'/'+style+'/'+theme);
       const titleBox = await page.locator('.book-hero-card__title').boundingBox();
       const primaryBox = await primary.boundingBox();
       assert(titleBox && titleBox.y >= 0 && titleBox.y < view.height,
@@ -233,6 +247,10 @@ async function inspectBookIndex(page, viewport, width, height, count) {
     'author list must have exactly one current navigation item');
   assert(await page.locator('.author-workspace__book').count() === count,
     'owner list leaked another account or lost an owned book');
+  assert(await page.locator('.author-workspace__book .author-book-state').count() === count,
+    'every listed book should expose its current status');
+  assert(await page.getByRole('link', {name:'Управлять книгой', exact:true}).count() === count,
+    'every listed book should have one primary management link');
   const widths = viewport === 'desktop' ? [1440, 1024, 768, 390] : [390];
   for (const size of widths) {
     await page.setViewportSize({ width: size, height: 844 });
@@ -256,11 +274,14 @@ async function inspectBookIndex(page, viewport, width, height, count) {
   }
   await page.setViewportSize({ width, height });
   await page.emulateMedia({ colorScheme: 'light' });
+  const toggle = page.locator('#account-workspace-nav-toggle');
+  if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
   const authorMenu = page.locator('.account-nav-group').first();
   await authorMenu.locator('summary').focus();
   await page.keyboard.press('Enter');
   assert(await active.isVisible(), 'keyboard must reveal the current author page');
   await page.keyboard.press('Enter');
+  if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
   if (count) {
     const more = page.locator('.author-workspace__more').first();
     assert(!await more.getByRole('link', { name: 'Удаление книги' }).isVisible(),
@@ -328,6 +349,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
       await setFixtureDisplayName(page, 'Автор ' + viewport);
+      await page.goto(base + '/me/teams');
+      const teamForm = page.locator('form[action="/me/teams"]');
+      await teamForm.locator('[name="name"]').fill('Команда ' + viewport);
+      await teamForm.locator('button[type="submit"]').click();
+      await page.waitForURL(/\/me\/teams\/\d+$/);
+      const teamId = page.url().split('/').pop();
+      await page.goto(base + '/me');
 
       await page.locator('#main').getByRole('link', { name: 'Мои книги' }).click();
       await page.waitForURL('**/me/books');
@@ -342,36 +370,54 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         && document.activeElement === input), 'native required-title validation was lost');
       await page.getByLabel('Название книги').fill('Новая книга ' + viewport);
       await page.getByLabel('Язык', { exact: true }).fill('ru');
-      const optionalDetails = page.locator('.author-editor__optional');
-      const optionalSummary = optionalDetails.locator('summary');
-      await optionalSummary.waitFor({ state: 'visible' });
-      assert(!await optionalDetails.evaluate(node => node.open),
-        viewport + ': optional metadata should start collapsed');
-      assert(!await page.getByLabel('Ссылка на первоисточник').isVisible(),
-        viewport + ': optional source unexpectedly visible');
-      await optionalSummary.click();
+      const createForm = page.locator('form[action="/me/books"]');
+      assert(await createForm.locator('details').count() === 0,
+        viewport + ': metadata must not be hidden behind a disclosure');
+      const orderedFields = ['title', 'alt_title_1', 'original_title', 'description',
+        'genres', 'tags', 'fandoms', 'source_url', 'project_status'];
+      assert(await createForm.evaluate((form, names) => {
+        const controls = [...form.elements];
+        let last = -1;
+        return names.every(name => {
+          const index = controls.findIndex(control => control.name === name);
+          if (index <= last || controls[index].getClientRects().length === 0) return false;
+          last = index;
+          return true;
+        });
+      }, orderedFields), viewport + ': metadata order or visibility is incorrect');
+      await page.getByLabel('Название на английском').fill('English title ' + viewport);
+      await page.getByLabel('Оригинальное название').fill('原作 ' + viewport);
       const source = page.getByLabel('Ссылка на первоисточник');
       await source.fill('not-a-url');
-      await optionalSummary.click();
       await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
       assert(page.url() === base + '/me/books/new',
         viewport + ': invalid optional URL bypassed native validation');
-      assert(await optionalDetails.evaluate(node => node.open),
-        viewport + ': invalid optional field did not reveal its section');
       assert(await source.evaluate(node => node.validity.typeMismatch && document.activeElement === node),
         viewport + ': invalid optional URL must receive focus');
       await source.fill('');
       const initialDescription = 'Первичная аннотация ' + viewport;
       await page.getByLabel('Аннотация книги (до 4000 символов)').fill(initialDescription);
-      await optionalSummary.click();
-      assert(await optionalDetails.evaluate(node =>
-        new FormData(node.closest('form')).get('description')) === initialDescription,
-        viewport + ': collapsing metadata lost form values');
+      await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
+      await page.getByLabel('Теги через запятую (до 8)').fill('Магия');
+      await page.getByLabel('Фэндомы через запятую (до 8)').fill('Наруто');
+      await createForm.locator('[name="team_id"]').selectOption(teamId);
+      await createForm.locator('[name="schedule_count"]').fill('5');
+      await createForm.locator('[name="schedule_days"]').fill('1');
+      await createForm.locator('[name="schedule_time"]').fill('06:00');
       await inspectAuthorEditor(page, viewport, width, height, 'book');
       await page.getByRole('button', { name: 'Создать книгу' }).click();
       await page.waitForURL(/\/me\/books\/\d+$/);
 
       const bookId = page.url().split('/').pop();
+      await page.goto(base + '/me/teams/' + teamId + '/books');
+      assert(await page.getByText('Новая книга ' + viewport, { exact: false }).count() >= 1,
+        viewport + ': team association was not saved');
+      await page.goto(base + '/me/books/' + bookId + '/settings/delayed-publication');
+      assert(await page.locator('[name="publication_times"]').inputValue() === '06:00, 06:00, 06:00, 06:00, 06:00',
+        viewport + ': publication cadence was not saved');
+      assert(!(await page.locator('[name="enabled"]').isChecked()),
+        viewport + ': disabled schedule was enabled without consent');
+      await inspect(page, viewport, 'book-delayed-publication');
       await page.goto(base + '/me/books');
       assert(await page.locator('.author-workspace__book').count() === 1,
         'a newly created owned book must appear in the list');
@@ -403,7 +449,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('link', { name: 'Редактировать аннотацию', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/description');
       assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === initialDescription,
-        viewport + ': optional metadata submitted from the collapsed form was lost');
+        viewport + ': metadata submitted from the unified form was lost');
       await page.getByLabel('Аннотация (до 4000 символов)').fill(description);
       await inspect(page, viewport, 'description-editor');
       await page.getByRole('button', { name: 'Сохранить аннотацию', exact: true }).click();
@@ -869,12 +915,14 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const authorQueue = await page.goto(issueQueue);
         assert(authorQueue && authorQueue.status() === 200,
           viewport + ': E-12 owner cannot open the issue queue');
-        assert(await page.locator('.auth-card blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
+        const issueCard = page.getByTestId('author-text-issue');
+        assert(await issueCard.locator('blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
           viewport + ': E-12 author cannot see the verified quote');
-        assert(await page.locator('.auth-card').count() === 1,
+        assert(await issueCard.count() === 1,
           viewport + ': E-12 duplicate submission created two author tasks');
+        assert(await issueCard.locator('select[name="status"]').inputValue() === 'new', 'E-12 wrong initial state');
         await inspect(page, viewport, 'text-issue-author-queue');
-        await page.locator('.auth-card select[name="status"]').selectOption('fixed');
+        await issueCard.locator('select[name="status"]').selectOption('fixed');
         await page.getByRole('button', { name: 'Сохранить состояние' }).click();
         await page.waitForURL(issueQueue + '?error=revision');
         assert(await page.getByRole('alert').getByText(/Сначала опубликуйте исправленную редакцию/).isVisible(),
@@ -896,15 +944,17 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': E-12 new published version not visible to reader');
 
         await page.goto(issueQueue);
-        await page.locator('.auth-card select[name="status"]').selectOption('fixed');
-        await page.locator('.auth-card textarea[name="resolution_note"]')
+        await issueCard.locator('select[name="status"]').selectOption('fixed');
+        await issueCard.locator('textarea[name="resolution_note"]')
           .fill('Исправлено в новой редакции');
         await page.getByRole('button', { name: 'Сохранить состояние' }).click();
         await page.waitForURL(issueQueue);
         await page.goto(issueQueue + '?status=fixed');
-        assert(await page.locator('.auth-card blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
+        assert(await issueCard.locator('blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
           viewport + ': E-12 old immutable quote lost after chapter update');
-        assert(await page.getByText(/Состояние: fixed/).isVisible(),
+        assert(await issueCard.getByText(/Состояние: Исправлена/).isVisible() &&
+          await issueCard.locator('select[name="status"]').inputValue() === 'fixed' &&
+          await issueCard.locator('textarea[name="resolution_note"]').inputValue() === 'Исправлено в новой редакции',
           viewport + ': E-12 fixed status and author decision not durable');
         assert(await page.getByText(/Исправлено в опубликованной редакции №/).isVisible(),
           viewport + ': E-12 fixed issue is not linked to a published revision');
@@ -913,6 +963,23 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': E-12 guest gained access to private author issues');
         await inspect(page, viewport, 'text-issue-fixed');
         phaseStarted = reportPhase('chapter_correction_issues', viewport, phaseStarted);
+        // Existing real owner session, GET-only: no package, offer or grant is created.
+        for (const [route,next,name] of [
+          ['/me/layers','section[aria-labelledby="author-layers-list-heading"]','package-list-header'],
+          ['/me/layers/new','.author-layers-page__empty','package-new-header'],
+        ]) {
+          const response=await page.goto(base+route);
+          assert(response&&response.status()===200&&page.url()===base+route,
+            viewport+': owner package page unavailable');
+          await require('./enot_stackable_header.cjs').assertStackableHeader(page,next,viewport+'/'+name);
+          if(name==='package-new-header'){
+            const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
+            await assertFormControl(page,'#layer-title','label[for="layer-title"]',viewport+'/package/title');
+            await assertFormControl(page,'.author-layer-card__form button[type="submit"]',null,viewport+'/package/create');
+            await assertFormPanel(page,'.author-layers-page__empty',viewport+'/package/panel');
+          }
+          await inspect(page,viewport,name);
+        }
       } finally {
         await guestContext.close();
         await readerContext.close();

@@ -1,7 +1,7 @@
 //! C-owned retained facts; aggregate metadata only, never a reader history.
 mod ranking;
 use super::{evidence::encode, time};
-use crate::pages::{escape_html, layout};
+use crate::pages::{admin_shell::audience_layout as layout, escape_html};
 use axum::response::Html;
 pub(crate) use ranking::page as ranked_page;
 use std::fmt::Write;

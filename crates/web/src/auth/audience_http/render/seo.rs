@@ -1,5 +1,5 @@
 //! Provider-reported aggregates, with explicit calendars, coverage and non-attribution.
-use crate::pages::{escape_html, layout};
+use crate::pages::{admin_shell::audience_layout as layout, escape_html};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_search::domain::seo_analytics::*;

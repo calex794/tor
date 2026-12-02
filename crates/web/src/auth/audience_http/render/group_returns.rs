@@ -1,6 +1,6 @@
 //! Current catalogue groups reuse bounded same-book observations.
 use super::{book_returns, evidence, time};
-use crate::pages::{escape_html, layout};
+use crate::pages::{admin_shell::audience_layout as layout, escape_html};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_reading::services::group_book_returns::{
