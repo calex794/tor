@@ -8,7 +8,10 @@ use axum::{
     response::{Html, Response},
 };
 use sha2::{Digest, Sha256};
-use std::time::{Duration, Instant};
+use std::{
+    future::Future,
+    time::{Duration, Instant},
+};
 use tor_search::{
     domain::{
         seo::{
@@ -40,20 +43,24 @@ impl PreparedGuestChapterPage {
 
     /// Only a successfully prepared canonical full SSR page can reach this
     /// trusted persistence bridge. F rechecks live metadata and source SHA.
-    pub async fn persist_evidence(
+    pub fn persist_evidence<'a>(
         &self,
-        search: &PgSearch,
+        search: &'a PgSearch,
         render_generation: i64,
-    ) -> Result<bool, SearchError> {
-        let Some(remaining) = Duration::from_secs(30).checked_sub(self.started_at.elapsed()) else {
-            return Ok(false);
-        };
-        tokio::time::timeout(
-            remaining,
-            search.record_seo_delivery_evidence(render_generation, self.evidence),
-        )
-        .await
-        .map_err(|_| SearchError::Unavailable)?
+    ) -> impl Future<Output = Result<bool, SearchError>> + Send + use<'a> {
+        let started_at = self.started_at;
+        let evidence = self.evidence;
+        async move {
+            let Some(remaining) = Duration::from_secs(30).checked_sub(started_at.elapsed()) else {
+                return Ok(false);
+            };
+            tokio::time::timeout(
+                remaining,
+                search.record_seo_delivery_evidence(render_generation, evidence),
+            )
+            .await
+            .map_err(|_| SearchError::Unavailable)?
+        }
     }
 
     pub fn canonical_url(&self) -> &str {
