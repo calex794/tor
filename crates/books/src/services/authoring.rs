@@ -328,6 +328,15 @@ pub struct OwnedBook {
     pub title: String,
 }
 
+pub struct OwnedBookCard {
+    pub id: i64,
+    pub title: String,
+    pub visibility: String,
+    pub visibility_status: String,
+    pub awaiting_deletion: bool,
+    pub last_chapter_no: Option<i32>,
+}
+
 pub struct OwnedChapterSummary {
     pub id: i64,
     pub number: i32,

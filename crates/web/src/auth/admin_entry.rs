@@ -18,11 +18,11 @@ pub(super) fn routes() -> Router<AuthState> {
     storage_routes().merge(sessions::router())
 }
 
-fn body() -> Html<String> {
+fn body(pending_covers: Option<i64>) -> Html<String> {
     pages::layout(
         "Администрирование",
         "Доступ к административным разделам TOR.",
-        &pages::admin_shell::landing(),
+        &pages::admin_shell::landing(pending_covers),
     )
 }
 
@@ -41,7 +41,25 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
     if !verified.administrator {
         return deny(StatusCode::NOT_FOUND);
     }
-    let mut response = private_response(body(), &[]);
+    // The existing pending-cover count uses a partial queue index. Never
+    // count the catalog or wait indefinitely to render an overview.
+    let pool = state.accounts.pool().clone();
+    let covers = tor_books::repositories::cover_review::PgCoverReview::new(pool);
+    let pending_covers = tokio::time::timeout(
+        std::time::Duration::from_millis(250),
+        covers.pending_count(&digest),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok);
+    // Revalidate after the optional data read; a revoked role cannot receive
+    // either the navigation or a queue count.
+    match state.accounts.session_actor(&digest).await {
+        Ok(Some(actor)) if actor.administrator => {}
+        Ok(_) => return deny(StatusCode::NOT_FOUND),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
+    let mut response = private_response(body(pending_covers), &[]);
     response.headers_mut().insert(
         "x-robots-tag",
         HeaderValue::from_static("noindex, nofollow"),
@@ -57,7 +75,7 @@ mod tests {
 
     #[test]
     fn landing_contains_only_known_server_side_tools() {
-        let html = body().0;
+        let html = body(None).0;
         assert!(html.contains("Администрирование TOR"));
         assert!(html.contains(r#"class="admin-shell admin-shell--landing""#));
         assert!(html.contains(r#"href="/odmen/audience""#));
