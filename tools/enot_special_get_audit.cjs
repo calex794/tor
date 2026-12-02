@@ -6,6 +6,7 @@ const fs=require('node:fs/promises');
 const path=require('node:path');
 const origin='http://127.0.0.1:3098';
 const allowed=new Set([
+  '/odmen/storage/g09', '/odmen/storage/s3',
   '/layers/{layer_id}', '/me/refunds/swap', '/odmen/finance/refunds/user/{id}',
   '/odmen/mail/{id}', '/odmen/mail/book-rooms/{id}', '/odmen/mail/groups/{id}',
   '/odmen/mail/users/{user_id}', '/reader/{chapter_id}/comments/{comment_id}/report',
@@ -72,6 +73,13 @@ async function main(){
   const browser=await chromium.launch({headless:true});
   try{
     const context=await browser.newContext({viewport:{width:1440,height:900}});
+    if(targets.every(([id])=>id.startsWith('/odmen/storage/'))){
+      await context.route('**/*',route=>{
+        const request=route.request(), url=new URL(request.url());
+        return request.method()==='GET'&&url.origin===origin
+          ?route.continue():route.abort();
+      });
+    }
     await context.addCookies(cookies);
     for(const [id,actual] of targets){
       const page=await context.newPage();
@@ -80,6 +88,14 @@ async function main(){
         assert.equal(response.status(),200);
         assert.ok(response.headers()['content-type']?.includes('text/html'));
         assert.equal(page.url(),origin+actual);
+        if(id.startsWith('/odmen/storage/')){
+          assert.match(response.headers()['cache-control']||'',/\bno-store\b/);
+          assert.equal(await page.locator('h1').count(),1);
+          if(id.endsWith('/g09')) assert.match(await page.locator('h1').innerText(),/G-09/);
+          else assert.equal(await page.locator('input[type=password][name=access_key_id]').count(),1);
+          assert.equal(await page.evaluate(()=>[...document.querySelectorAll('link[rel=stylesheet]')]
+            .every(link=>link.sheet!==null)),true,'storage screenshot requires loaded styles');
+        }
         // One authenticated GET per route. Resize the same response, so
         // immutable administrative access audits advance exactly once.
         await capturePage(page,id,actual,1440,900);
