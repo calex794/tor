@@ -148,6 +148,10 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
     let msg = call(&app, "GET", &group_path, &cookies[0], "", &[]).await;
     assert_eq!(msg.status(), StatusCode::OK);
     let html = text(msg).await;
+    assert!(html.contains("Сообщения группы</h1>"));
+    assert!(html.contains(&format!("Группа №{group_id}")));
+    assert!(html.contains(r#"href="/odmen/mail/groups">К списку групп</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
     assert!(!html.contains("<img src=x onerror=alert(1)>"));
     assert!(!html.contains("name=\"csrf_token\""));
@@ -155,6 +159,10 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
     let msg = call(&app, "GET", &room_path, &cookies[0], "", &[]).await;
     assert_eq!(msg.status(), StatusCode::OK);
     let html = text(msg).await;
+    assert!(html.contains("Сообщения книжного чата</h1>"));
+    assert!(html.contains(&format!("Книга №{book_id}")));
+    assert!(html.contains(r#"href="/odmen/mail/book-rooms">К списку книжных чатов</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     assert!(html.contains("&lt;svg onload=alert(1)&gt;"));
     assert!(!html.contains("<svg onload=alert(1)>"));
     assert!(!html.contains("name=\"csrf_token\""));
