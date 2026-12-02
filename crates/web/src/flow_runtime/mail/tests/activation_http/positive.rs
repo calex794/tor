@@ -71,6 +71,8 @@ pub(super) async fn exercise(s: Scenario<'_>) {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("class=\"admin-form\""));
+    assert!(html.contains("href=\"/odmen/system-mail\" aria-current=\"location\""));
     let challenge = challenge(&html);
     let confirmation = format!(
         "csrf_token={}&challenge={challenge}&evidence_sha256={}&reviewed=yes&current_password={PASSWORD}&mode=operator_test",
@@ -90,6 +92,7 @@ pub(super) async fn exercise(s: Scenario<'_>) {
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("SMTP принял письмо"));
     assert!(html.contains("Это не доказательство доставки"));
+    assert!(html.contains("href=\"/odmen/system-mail\" aria-current=\"location\""));
     assert!(!html.contains(PASSWORD));
     assert!(!html.contains("ci-only"));
     assert_eq!(
