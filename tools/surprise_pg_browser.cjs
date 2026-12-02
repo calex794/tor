@@ -141,6 +141,16 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
   assert.ok((await card.innerText()).includes('Выбор редакции'));
   assert.ok((await card.innerText()).includes('Тестовая цитата'));
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'Закрыть');
+  const controlsVisible=await card.evaluate(node=>{
+    const clip=node.getBoundingClientRect();
+    const controls=[...node.querySelectorAll('.tor-surprise__controls button')];
+    return controls.length===2 && controls.every(button=>{
+      const rect=button.getBoundingClientRect();
+      return rect.top>=clip.top+node.clientTop &&
+        rect.bottom<=clip.top+node.clientTop+node.clientHeight;
+    });
+  });
+  assert.ok(controlsVisible,'both surprise controls must be fully visible on open');
   return card;
 }
 
@@ -178,6 +188,15 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
        await admin.screenshot({path:path.join(shots,'surprise-admin-'+width+'.png'),fullPage:true,animations:'disabled'});
      }
      if(adminSize)await admin.setViewportSize(adminSize);
+    assert.equal(await admin.locator('head > link[href="/assets/surprise.css"]').count(),1);
+    assert.equal(await admin.locator('body script[src="/assets/surprise.js"]').count(),1);
+    assert.equal(await admin.evaluate(()=>Array.from(document.body.childNodes)
+      .some(node=>node.nodeType===3&&node.textContent.includes(String.fromCharCode(92,110)))),false,
+      'asset insertion must not render literal backslash-n text');
+    const policyStatus=admin.getByTestId('surprise-policy-status');
+    assert.equal(await policyStatus.getAttribute('data-enabled'),'false');
+    assert.equal(await policyStatus.getAttribute('data-runtime-enabled'),'true');
+    assert.equal(await admin.getByTestId('surprise-experiment-summary').count(),1);
     const create=admin.locator('form[action="/odmen/surprises/create"]');
     await create.locator('[name=kind]').selectOption('quote');
     await create.locator('[name=title]').fill(title);
@@ -188,12 +207,18 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
     ids.item=scalar(`SELECT id FROM surprise_content WHERE title=${literal(title)} AND state='draft'`);
     const state=admin.locator(`form[action="/odmen/surprises/${ids.item}/state"]`)
       .filter({has:admin.locator('input[value="approved"]')});
-    await submit(admin,state,`/odmen/surprises/${ids.item}/state`,'approved');
+    const content=admin.locator(`[data-surprise-content-id="${ids.item}"]`);
+    assert.equal(await content.getAttribute('data-state'),'draft');
+    await submit(admin,state,`/odmen/surprises/${ids.item}/state`,'Одобрить');
+    assert.equal(await content.getAttribute('data-state'),'approved');
+    assert.equal(await content.getByRole('button',{name:'Приостановить',exact:true}).count(),1);
+    assert.equal(await content.getByRole('button',{name:'В архив',exact:true}).count(),1);
     const policy=admin.locator('form[action="/odmen/surprises/policy"]');
     await policy.locator('input[name=enabled]').check();
     await policy.locator('input[name=probability_per_mille]').fill('1000');
     await submit(admin,policy,'/odmen/surprises/policy','Сохранить настройки');
     assert.equal(sql('SELECT enabled::text FROM surprise_runtime_policy WHERE singleton'),'true');
+    assert.equal(await policyStatus.getAttribute('data-enabled'),'true');
     assert.equal(scalar(`SELECT count(*) FROM surprise_admin_events WHERE actor_user_id=${ids.users[0]}`),3);
 
     const guestContext=await browser.newContext({viewport:{width:390,height:844}});

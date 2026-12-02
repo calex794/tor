@@ -181,6 +181,12 @@ pub(super) async fn conversation(
         Err(e) => return deny(status(e)),
     };
     let enriched = super::mail_book_previews::enrich(&state, actor, &page.items).await;
+    // Already-authorized transcript; optional bounded actor-scoped mailbox.
+    // A list failure is visible without making the transcript unavailable.
+    let sidebar = match service(&state).mailbox(actor, None, 30).await {
+        Ok(rows) => named_conversations(&state, rows).await.ok(),
+        Err(_) => None,
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let mut response = private_response(
         super::mail_pages::conversation(
@@ -188,7 +194,10 @@ pub(super) async fn conversation(
             id,
             &page,
             &enriched,
-            &peer_name,
+            super::mail_pages::ThreadSidebar {
+                peer_name: &peer_name,
+                rows: sidebar.as_deref(),
+            },
             &csrf,
             friend_state,
         ),
