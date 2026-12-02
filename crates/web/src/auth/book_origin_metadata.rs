@@ -212,34 +212,39 @@ fn render_index(
     csrf: &str,
     guest_section: &str,
 ) -> Html<String> {
-    let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);
     let age_link = if age_editor_enabled {
         format!("<li><a href=\"/me/books/{id}/settings/access-level\">Возрастной уровень книги</a></li>")
     } else {
         String::new()
     };
     let content = format!(
-        r#"<section class="me-page author-workspace author-editor">
-        <div class="container account-layout">{navigation}
-        <div class="account-main"><header class="ui-page-header">
-        <div class="ui-page-header__content"><h1 class="ui-page-header__title">Настройки книги «{}»</h1>
+        r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">{navigation}
+        <div class="account-main"><header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Настройки книги</h1>
+        <p class="ui-page-header__text">{title}</p>
         <p class="ui-page-header__text">Редакторские настройки доступны участникам книги. Гостевым чтением управляет только владелец.</p></div>
         <a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a></header>
-        <fieldset class="author-editor__panel"><legend>Настройки и материалы</legend><ul>
+        <div class="me-block-grid">
+        <section class="book-section-card"><h2>Карточка книги</h2>
+        <ul>
         <li><a href="/me/books/{id}/settings/titles">Названия книги</a></li>
         <li><a href="/me/books/{id}/description">Аннотация книги</a></li>
         <li><a href="/me/books/{id}/settings/sources">Ссылки на источники</a></li>
         <li><a href="/me/books/{id}/settings/origin">Оригинал, автор, жанры, теги и фэндомы</a></li>
+        <li><a href="/me/books/{id}/settings/related">Связанные книги</a></li>
+        </ul></section>
+        <section class="book-section-card"><h2>Публикация и доступ</h2><ul>
         <li><a href="/me/books/{id}/settings/project-status">Состояние работы</a></li>
         <li><a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a></li>
-        <li><a href="/me/books/{id}/settings/related">Связанные книги</a></li>
         <li><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a></li>
-        <li><a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a></li>
         {age_link}
-        </ul></fieldset>
+        </ul></section>
+        <section class="book-section-card"><h2>Владение</h2><p><a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a></p></section>
+        </div>
         {guest_section}
         </div></div></section>"#,
-        pages::escape_html(title)
+        navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
+        title = pages::escape_html(title)
     );
     pages::private_account_layout("Настройки книги", "Редакторские настройки книги.", &content)
 }
