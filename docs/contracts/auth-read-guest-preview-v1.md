@@ -733,3 +733,13 @@ error without a new checkpoint. Non-public modes cannot start a step.
 No runtime or route is mounted, no new queue or dependency, and no content
 is persisted. Durable sweep ownership/checkpoint, bounded cleanup, actual
 scheduling and load/egress acceptance remain required.
+
+04c2b3 adds bounded expiry cleanup for rebuildable SEO delivery evidence.
+The ordered expiry index and one DELETE with a 128-row locked selection
+remove only receipts older than the existing seven-day map validity.
+SKIP LOCKED avoids waiting for an in-flight receipt refresh; the DELETE
+repeats the expiry predicate. Cleanup covers inactive renderer generations
+without changing content retention, reader rights, or sweep checkpoints.
+An isolated PG fixture seeds 130 expired metadata rows and verifies two
+bounded cleanup passes preserve fresh verified delivery. No scheduling,
+HTTP mounting or activation; retired checkpoint lifecycle is separate.
