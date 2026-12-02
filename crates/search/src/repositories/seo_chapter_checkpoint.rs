@@ -18,6 +18,21 @@ impl SeoSweepLease {
 }
 
 impl PgSearch {
+    /// Startup readiness only; never creates schema or claims a cursor.
+    pub async fn probe_seo_sweep_schema(&self) -> Result<bool, SearchError> {
+        if self.viewer_digest.is_some() {
+            return Err(SearchError::Invalid);
+        }
+        sqlx::query_scalar(
+            "SELECT to_regclass('seo_chapter_sweep_checkpoint') IS NOT NULL
+                 AND to_regclass('seo_chapter_delivery_evidence') IS NOT NULL
+                 AND to_regclass('seo_chapter_delivery_evidence_expiry_idx') IS NOT NULL",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| SearchError::Unavailable)
+    }
+
     /// One in-flight step per renderer generation. Capture the high-water
     /// mark at the beginning of each pass; never chase concurrent inserts.
     /// No transaction or connection is retained during source I/O.
@@ -90,7 +105,7 @@ impl PgSearch {
              SET after_chapter_id=$5,lease_until=NULL,
                  next_step_at=CASE WHEN $5=through_chapter_id
                      THEN clock_timestamp()+interval '60 seconds'
-                     ELSE clock_timestamp() END
+                     ELSE clock_timestamp()+interval '1 second' END
              WHERE render_generation=$1 AND lease_epoch=$2
                AND after_chapter_id=$3 AND through_chapter_id=$4
                AND lease_until>clock_timestamp()",

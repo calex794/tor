@@ -746,3 +746,32 @@ become active through checkpoint settlement. Real PG tests exercise two
 competing claims, expiry/restart, invalid settlement, actual verified
 refresh and wrap. The runtime still needs reviewed generation ownership,
 rate/egress limits, cleanup and HTTP integration. No worker starts yet.
+
+
+04c2b3 adds bounded expiry cleanup for rebuildable SEO delivery evidence.
+The ordered expiry index and one DELETE with a 128-row locked selection
+remove only receipts older than the existing seven-day map validity.
+SKIP LOCKED avoids waiting for an in-flight receipt refresh; the DELETE
+repeats the expiry predicate. Cleanup covers inactive renderer generations
+without changing content retention, reader rights, or sweep checkpoints.
+An isolated PG fixture seeds 130 expired metadata rows and verifies two
+bounded cleanup passes preserve fresh verified delivery. No scheduling,
+HTTP mounting or activation; retired checkpoint lifecycle is separate.
+
+04c2b4 integrates checkpoint, expiry cleanup and an explicitly requested
+managed worker. Startup requires authenticated PostgreSQL, configured
+FREE S3, public SEO policy, a trusted configured origin, a positive
+reviewed renderer generation and the preparation schema. Missing or zero
+TOR_CHAPTER_SEO_WORKER_ENABLED does not start it. The operator-provided
+TOR_CHAPTER_SEO_RENDER_GENERATION must match the reviewed renderer used
+by the later HTTP barrier; no request supplies this value. The worker
+starts after listener bind, uses the managed shutdown lifecycle, one
+leased step at a time, and waits at least one second between settlements.
+Every minute it prunes at most 128 expired receipts per process and emits
+aggregate numeric progress/error diagnostics, without chapter identities,
+source text or provider details. A 45-second outer refresh budget and
+four-second cleanup budget leave recovery to the persisted lease. No
+chapter route, sitemap or production setting is activated. Shared-pool,
+100k-catalog, multi-process egress and renderer-generation lifecycle
+acceptance remain required before deployment; ops overview integration
+is separate.

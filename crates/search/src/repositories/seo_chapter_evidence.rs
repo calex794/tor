@@ -233,6 +233,34 @@ impl PgSearch {
         Ok(result.rows_affected() == 1)
     }
 
+    /// Prune only already-expired, rebuildable evidence, including old
+    /// renderer generations. The expiry index bounds each ordered batch;
+    /// SKIP LOCKED does not wait behind a concurrent receipt refresh.
+    /// No source bytes, chapters, checkpoints or reading rights are deleted.
+    pub async fn prune_expired_seo_evidence(&self) -> Result<u64, SearchError> {
+        if self.viewer_digest.is_some() {
+            return Err(SearchError::Invalid);
+        }
+        let result = sqlx::query(
+            "WITH expired AS MATERIALIZED (
+                 SELECT render_generation,chapter_id
+                 FROM seo_chapter_delivery_evidence
+                 WHERE verified_at<now()-interval '7 days'
+                 ORDER BY verified_at,render_generation,chapter_id
+                 LIMIT 128 FOR UPDATE SKIP LOCKED
+             )
+             DELETE FROM seo_chapter_delivery_evidence evidence
+             USING expired
+             WHERE evidence.render_generation=expired.render_generation
+               AND evidence.chapter_id=expired.chapter_id
+               AND evidence.verified_at<now()-interval '7 days'",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| SearchError::Unavailable)?;
+        Ok(result.rows_affected())
+    }
+
     /// One metadata-only query per bounded shard. Even a previously verified
     /// generation cannot reintroduce a held/paid/restricted/stale edition.
     /// The caller must pass the reviewed active renderer generation, not a

@@ -5,6 +5,8 @@ pub mod chapter_checkpoint;
 pub mod chapter_delivery;
 pub mod chapter_page;
 pub mod chapter_refresh;
+#[cfg(feature = "s3-free")]
+pub mod chapter_runtime;
 
 use super::{pages, AppState};
 use axum::{
