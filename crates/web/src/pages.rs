@@ -96,11 +96,11 @@ fn layout_with_seo(
         html = html
             .replace(
                 "</head>",
-                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\\n</head>",
+                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\n</head>",
             )
             .replace(
                 "</body>",
-                "<script src=\"/assets/surprise.js\" defer></script>\\n</body>",
+                "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
             );
     }
     Html(site_theme::render(crate::header_nav::render(html)))

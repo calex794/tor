@@ -17,6 +17,15 @@ class GateError(ValueError):
     """Missing, malformed, failed, or skipped required CI evidence."""
 
 
+def import_load_chapters(event_name: str) -> int:
+    """Only PRs use the regression load; exact-main push remains release-grade."""
+    if event_name == "pull_request":
+        return 25_000
+    if event_name in {"push", "workflow_dispatch", "schedule"}:
+        return 100_000
+    raise GateError("unsupported workflow event")
+
+
 FOUNDATION_MARKERS = {
     "paid-private-e2e": {
         "four source formats": r"FND03_SUPPORTED_UPLOADS_OK formats=4",
@@ -25,7 +34,7 @@ FOUNDATION_MARKERS = {
             r"objects=30 missing=0 unexpected=0"
         ),
         "one hundred books": r"FND03_CONCURRENT_CATALOG_OK books=100 editions=100 objects=100 workers=2",
-        "one hundred thousand chapters": r"DROP04D_LOAD_PASS chapters=100000 batches=[1-9][0-9]* seconds=[0-9]+\.[0-9]+",
+        "one hundred thousand chapters": r"DROP04D_LOAD_PASS chapters=100000 batches=200 seconds=[0-9]+\.[0-9]+",
         "worker restart": r"DROP04D_WORKER_RETRY_PASS: reclaimed stage, exact PACK, no SINGLE, atomic job",
         "read-only reconciliation": (
             r"DROP07D_PG_MINIO_OPERATOR_PASS: bounded LIST\+PG classification across two pages, "
@@ -62,9 +71,13 @@ FOUNDATION_MARKERS = {
 }
 
 
-def foundation_receipt(job_id: str, sha: str) -> str:
+def foundation_receipt(job_id: str, sha: str, event_name: str = "push") -> str:
     if job_id not in FOUNDATION_MARKERS or re.fullmatch(r"[a-f0-9]{40}", sha) is None:
         raise GateError("invalid foundation job or checkout SHA")
+    chapters = import_load_chapters(event_name)
+    if job_id == "paid-private-e2e" and chapters == 25_000:
+        # Never let a reduced PR receipt stand in for the existing 100k proof.
+        return f"{sha}:{job_id}:25000"
     return f"{sha}:{job_id}"
 
 
@@ -74,9 +87,16 @@ def paid_lane_receipt(lane: str, sha: str) -> str:
     return f"{sha}:paid-private-e2e:{lane}"
 
 
-def verify_foundation_log(job_id: str, log: Iterable[str], sha: str) -> str:
-    receipt = foundation_receipt(job_id, sha)
-    pending = {case: re.compile(pattern) for case, pattern in FOUNDATION_MARKERS[job_id].items()}
+def verify_foundation_log(job_id: str, log: Iterable[str], sha: str,
+                          event_name: str = "push") -> str:
+    receipt = foundation_receipt(job_id, sha, event_name)
+    markers = dict(FOUNDATION_MARKERS[job_id])
+    if job_id == "paid-private-e2e" and import_load_chapters(event_name) == 25_000:
+        del markers["one hundred thousand chapters"]
+        markers["twenty-five thousand chapters"] = (
+            r"DROP04D_LOAD_PASS chapters=25000 batches=50 seconds=[0-9]+\.[0-9]+"
+        )
+    pending = {case: re.compile(pattern) for case, pattern in markers.items()}
     for line in log:
         line = line.rstrip("\r\n")
         for case, pattern in tuple(pending.items()):
@@ -88,8 +108,7 @@ def verify_foundation_log(job_id: str, log: Iterable[str], sha: str) -> str:
 
 
 def verify(event_name: str, needs: dict, sha: str) -> dict:
-    if event_name not in {"pull_request", "push", "workflow_dispatch", "schedule"}:
-        raise GateError("unsupported workflow event")
+    import_load_chapters(event_name)
     required_dependencies = {"select", "preflight", *SUITE_JOB_IDS.values()}
     if not isinstance(needs, dict) or set(needs) != required_dependencies:
         raise GateError("unexpected or missing dependency jobs")
@@ -147,7 +166,7 @@ def verify(event_name: str, needs: dict, sha: str) -> dict:
         if state == "success" and job_id in FOUNDATION_MARKERS:
             outputs = job.get("outputs")
             receipt = outputs.get("foundation_evidence") if isinstance(outputs, dict) else None
-            if receipt != foundation_receipt(job_id, sha):
+            if receipt != foundation_receipt(job_id, sha, event_name):
                 errors.append(f"{job_id}: missing or mismatched foundation evidence for checkout SHA")
             else:
                 foundation_jobs.append(job_id)
@@ -166,6 +185,9 @@ def verify(event_name: str, needs: dict, sha: str) -> dict:
 
 def main() -> int:
     try:
+        if sys.argv[1:] == ["import-load-chapters"]:
+            print(import_load_chapters(os.environ["GITHUB_EVENT_NAME"]))
+            return 0
         sha = os.environ["GITHUB_SHA"]
         if len(sys.argv) == 3 and sys.argv[1] == "record-paid-lane":
             lane = sys.argv[2]
@@ -181,13 +203,13 @@ def main() -> int:
             if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != sha:
                 raise GateError("foundation test checkout does not match workflow SHA")
             with Path(path).open(encoding="utf-8", errors="replace") as log:
-                receipt = verify_foundation_log(job_id, log, sha)
+                receipt = verify_foundation_log(job_id, log, sha, os.environ["GITHUB_EVENT_NAME"])
             with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
                 output.write(f"foundation_evidence={receipt}\n")
             print(f"TOR_FND07_EVIDENCE_OK job={job_id} cases={len(FOUNDATION_MARKERS[job_id])}")
             return 0
         if len(sys.argv) != 1:
-            raise GateError("expected record-foundation JOB LOG, record-paid-lane LANE or no arguments")
+            raise GateError("expected import-load-chapters, record-foundation JOB LOG, record-paid-lane LANE or no arguments")
         report = verify(os.environ["GITHUB_EVENT_NAME"], json.loads(os.environ["TOR_CI_NEEDS_JSON"]), sha)
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
         print(f"TOR_CI_REQUIRED_BLOCKED: {exc}", file=sys.stderr)

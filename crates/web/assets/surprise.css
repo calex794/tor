@@ -21,7 +21,7 @@
 .tor-surprise__card p { margin: 0 0 12px; }
 .tor-surprise__label { font-size: .8rem; opacity: .7; }
 .tor-surprise__controls { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 12px; }
-.tor-surprise__controls button { background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 6px; padding: 5px 8px; cursor: pointer; }
+.tor-surprise__controls button { background: transparent; color: inherit; border: 1px solid currentColor; border-radius: 6px; padding: 8px; font-size: .875rem; line-height: 1.4; cursor: pointer; }
 @media (max-width: 640px) {
  .tor-surprise--opened { position: static; max-width: 100%; }
  .tor-surprise--left,.tor-surprise--right { position: static; }

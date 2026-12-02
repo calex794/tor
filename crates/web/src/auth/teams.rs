@@ -367,18 +367,26 @@ async fn books_page(
         Err(error) => return team_error(error),
     };
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
-    let mut html = String::from(
-        "<section class=\"section\"><div class=\"container\"><h1>Книги команды</h1>\
-         <p>Это список проектов. Он не открывает главы и не меняет владельца книги.</p><ul>",
+    let mut html = format!(
+        r#"<header class="ui-page-header"><div class="ui-page-header__content">
+         <h1 class="ui-page-header__title">Книги команды</h1>
+         <p class="ui-page-header__text">Список проектов команды. Права на главы и владение книгами управляются отдельно.</p></div>
+         <a class="ui-button ui-button--ghost" href="/me/teams/{team_id}">Вернуться к команде</a></header>
+         <section class="book-section-card"><h2>Проекты команды</h2>"#,
     );
+    if view.linked.is_empty() {
+        html.push_str("<p>Книги пока не привязаны.</p>");
+    } else {
+        html.push_str("<ul>");
+    }
     for book in &view.linked {
-        write!(html, "<li>{} (#{})", escape_html(&book.title), book.id).expect("HTML");
+        write!(html, "<li>{}", escape_html(&book.title)).expect("HTML");
         if view.is_owner {
             write!(
                 html,
-                "<form method=\"post\" action=\"/me/teams/{}/books/{}/remove\">\
+                "<form class=\"author-editor__actions\" method=\"post\" action=\"/me/teams/{}/books/{}/remove\">\
                  <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-                 <button type=\"submit\">Убрать из команды</button></form>",
+                 <button class=\"ui-button ui-button--ghost\" type=\"submit\">Убрать из команды</button></form>",
                 team_id,
                 book.id,
                 escape_html(&csrf)
@@ -387,14 +395,19 @@ async fn books_page(
         }
         html.push_str("</li>");
     }
-    html.push_str("</ul><h2>Добавить собственную книгу</h2>");
+    if !view.linked.is_empty() {
+        html.push_str("</ul>");
+    }
+    html.push_str(
+        "</section><section class=\"book-section-card\"><h2>Добавить собственную книгу</h2>",
+    );
     if view.candidates.is_empty() {
         html.push_str("<p>Нет доступных книг с подтверждённой ролью владельца.</p>");
     } else {
         write!(
             html,
-            "<form method=\"post\" action=\"/me/teams/{team_id}/books\">\
-             <select name=\"book_id\" required>"
+            "<form class=\"auth-form\" method=\"post\" action=\"/me/teams/{team_id}/books\">\
+             <label for=\"team-book-id\">Выберите книгу</label><select class=\"ui-select\" id=\"team-book-id\" name=\"book_id\" required>"
         )
         .expect("HTML");
         for book in &view.candidates {
@@ -409,17 +422,14 @@ async fn books_page(
         write!(
             html,
             "</select><input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-             <button type=\"submit\">Привязать книгу</button></form>",
+             <button class=\"ui-button\" type=\"submit\">Привязать книгу</button></form>",
             escape_html(&csrf)
         )
         .expect("HTML");
     }
-    write!(
-        html,
-        "<p><a href=\"/me/teams/{team_id}\">Вернуться к команде</a></p></div></section>"
-    )
-    .expect("HTML");
-    page("Книги команды", &html, &cookies)
+    html.push_str("</section>");
+    let content = views::shell(&format!("/me/teams/{team_id}/books"), &csrf, &html);
+    page("Книги команды", &content, &cookies)
 }
 
 async fn add_book(
