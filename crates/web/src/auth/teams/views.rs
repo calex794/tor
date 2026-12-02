@@ -6,7 +6,7 @@ use tor_books::{
     services::translation_teams::TranslationTeam,
 };
 
-fn shell(active: &str, csrf: &str, content: &str) -> String {
+pub(super) fn shell(active: &str, csrf: &str, content: &str) -> String {
     format!(
         r#"<section class="me-page author-workspace author-editor team-workspace">
 <div class="container account-layout">{}
@@ -18,7 +18,6 @@ fn shell(active: &str, csrf: &str, content: &str) -> String {
 fn heading(title: &str, description: &str, action: &str) -> String {
     format!(
         r#"<header class="ui-page-header"><div class="ui-page-header__content">
-<p class="ui-page-header__kicker">Книги и авторство</p>
 <h1 class="ui-page-header__title">{}</h1>
 <p class="ui-page-header__text">{}</p></div>{action}</header>"#,
         escape_html(title),
@@ -29,9 +28,7 @@ fn heading(title: &str, description: &str, action: &str) -> String {
 fn team_card(id: i64, name: &str, role: &str) -> String {
     format!(
         r#"<article class="author-workspace__book"><p class="author-editor__hint">{role}</p>
-<h3><a class="author-book-link" href="/me/teams/{id}">{}</a></h3>
-<a class="ui-button ui-button--ghost" href="/me/teams/{id}" aria-label="Открыть команду {}">Открыть команду</a></article>"#,
-        escape_html(name),
+<h3><a class="author-book-link" href="/me/teams/{id}">{}</a></h3></article>"#,
         escape_html(name)
     )
 }
@@ -146,12 +143,11 @@ pub(super) fn owner_detail(
         write!(
             roster,
             r#"<article class="author-workspace__book"><h3>{}</h3>
-<p class="author-editor__hint">Участник · #{}</p>
+<details class="author-workspace__more"><summary>Управление участником</summary>
 <form class="author-editor__actions" method="post" action="/me/teams/{team_id}/members/{}/remove">
 <input type="hidden" name="csrf_token" value="{}">
-<button class="ui-button ui-button--ghost" type="submit">Удалить из команды</button></form></article>"#,
+<button class="ui-button ui-button--ghost" type="submit">Удалить из команды</button></form></details></article>"#,
             escape_html(&member.display_name),
-            member.user_id,
             member.user_id,
             escape_html(csrf)
         )
