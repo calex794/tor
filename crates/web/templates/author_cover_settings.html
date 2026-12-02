@@ -14,7 +14,6 @@
         <div class="book-settings-shell">
     <header class="ui-page-header ui-page-header--stackable book-settings-header">
       <div class="ui-page-header__content">
-        <p class="ui-page-header__kicker">Кабинет автора · оформление книги</p>
         <h1 class="ui-page-header__title">Обложки книги</h1>
         <p class="ui-page-header__text"><!--BOOK_TITLE--></p>
       </div>
@@ -24,6 +23,7 @@
     </header>
     <nav class="book-settings-tabs" aria-label="Настройки книги">
       <a href="/me/books/<!--BOOK_ID-->">Главы</a>
+      <a href="/me/books/<!--BOOK_ID-->/settings">Настройки книги</a>
       <a href="/me/books/<!--BOOK_ID-->/settings/covers" aria-current="page">Обложки</a>
     </nav>
     <form
@@ -35,9 +35,8 @@
     >
       <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
       <div class="book-settings-card__head">
-        <h2>Обложка произведения</h2>
-        <p>Выберите изображение и нажмите «Загрузить обложку».</p>
-        <p>Поддерживается одна основная обложка. Форматы: JPG, PNG и WebP, до 8 МиБ.</p>
+        <h2>Основная обложка</h2>
+        <p>JPG, PNG или WebP, до 8 МиБ.</p>
       </div>
       <p class="book-covers-status" role="status" aria-live="polite"><!--COVER_STATUS--></p>
       <p class="author-covers-page__note">После загрузки файл проходит обработку и модерацию. Новая обложка появится у читателей только после одобрения.</p>
@@ -64,7 +63,7 @@
             <span class="book-cover-picker__change"><!--CHANGE_LABEL--></span>
           </span>
           <span class="book-cover-picker__meta">
-            <strong>Обложка 1</strong>
+            <strong>Файл обложки</strong>
             <small data-cover-picker-filename><!--FILE_LABEL--></small>
           </span>
           <span class="book-cover-picker__error" role="alert" data-cover-picker-error></span>
