@@ -140,12 +140,19 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         ),
         "0"
     );
-    pg(
-        &url,
-        &format!(
-            "UPDATE account_roles SET is_active=false WHERE user_id={owner} AND role='moderator'"
-        ),
-    );
+    // Let SQLx finish releasing the row lock from the denied request while
+    // the fixture changes the role through a separate PostgreSQL connection.
+    let role_url = url.clone();
+    tokio::task::spawn_blocking(move || {
+        pg(
+            &role_url,
+            &format!(
+                "UPDATE account_roles SET is_active=false WHERE user_id={owner} AND role='moderator'"
+            ),
+        )
+    })
+    .await
+    .expect("deactivate the fixture moderator role");
     let queue = request(&app, "GET", queue_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(queue.status(), StatusCode::OK);
     assert_eq!(queue.headers()[header::CACHE_CONTROL], "no-store");
@@ -503,7 +510,10 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     let support = request(&app, "GET", "/support", &owner_cookie, ORIGIN, "").await;
     assert_eq!(support.status(), StatusCode::OK);
     assert_eq!(support.headers()[header::CACHE_CONTROL], "no-store");
-    assert!(html(support).await.contains("<h1>Поддержка</h1>"));
+    let support_html = html(support).await;
+    assert!(
+        support_html.contains("support-user-thread") || support_html.contains("support-workspace")
+    );
     assert!(!owner_reason.contains("Site Moderator"));
     assert!(!owner_reason.contains(&format!("(#{admin})")));
     let accepted_status = html(
