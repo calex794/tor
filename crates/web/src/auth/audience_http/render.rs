@@ -36,7 +36,7 @@ fn start() -> String {
 }
 
 pub(super) fn period_form(body: &mut String, days: i32, zone: &str, reading: bool) {
-    body.push_str("<form class=\"author-form admin-report-filters admin-report-filters--audience\" method=\"get\" action=\"/odmen/audience\"><div class=\"admin-report-field\"><label for=\"audience-days\">Период</label><select class=\"ui-select\" id=\"audience-days\" name=\"days\">");
+    body.push_str("<form class=\"author-form admin-report-filters admin-report-filters--audience\" method=\"get\" action=\"/odmen/audience\"><div class=\"admin-report-field\"><label for=\"audience-days\">Длительность периода</label><select class=\"ui-select\" id=\"audience-days\" name=\"days\">");
     for (value, label) in [
         (1, "1 день"),
         (7, "7 дней"),
