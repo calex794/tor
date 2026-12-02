@@ -7,6 +7,7 @@ pub mod chapter_page;
 pub mod chapter_refresh;
 #[cfg(feature = "s3-free")]
 pub mod chapter_runtime;
+pub mod chapter_sitemap;
 
 use super::{pages, AppState};
 use axum::{
@@ -50,14 +51,16 @@ fn sitemap_parts(max_id: u64) -> Option<u64> {
     (parts <= MAX_SITEMAP_PARTS).then_some(parts)
 }
 
-fn xml_for_index(base: &str, parts: u64) -> String {
+fn xml_for_index(base: &str, book_parts: u64, chapter_parts: u64) -> String {
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
-    for index in 0..parts {
-        xml.push_str(&format!(
-            "  <sitemap><loc>{base}/sitemaps/books/{index}</loc></sitemap>\n"
-        ));
+    for (kind, parts) in [("books", book_parts), ("chapters", chapter_parts)] {
+        for index in 0..parts {
+            xml.push_str(&format!(
+                "  <sitemap><loc>{base}/sitemaps/{kind}/{index}</loc></sitemap>\n"
+            ));
+        }
     }
     xml.push_str("</sitemapindex>\n");
     xml
@@ -95,7 +98,7 @@ pub(super) async fn robots_txt() -> Response {
 
 pub(super) async fn sitemap_xml(State(state): State<AppState>) -> Response {
     let Some(origin) = trusted_origin().filter(|_| indexing_active()) else {
-        return xml_response(xml_for_index("", 0));
+        return xml_response(xml_for_index("", 0, 0));
     };
     let Some(search) = state.search.as_ref() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -107,7 +110,7 @@ pub(super) async fn sitemap_xml(State(state): State<AppState>) -> Response {
         },
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    xml_response(xml_for_index(&base_url(&origin), parts))
+    xml_response(xml_for_index(&base_url(&origin), parts, 0))
 }
 
 pub(super) async fn sitemap_books(
@@ -226,7 +229,7 @@ mod tests {
         assert_eq!(sitemap_parts(100_000), Some(10));
         assert_eq!(sitemap_parts(100_001), Some(11));
         assert_eq!(sitemap_parts(100_000_001), None);
-        let xml = xml_for_index("https://pandaolate.ru", 10);
+        let xml = xml_for_index("https://pandaolate.ru", 10, 0);
         assert_eq!(xml.matches("<sitemap>").count(), 10);
         assert!(xml.contains("/sitemaps/books/9"));
     }

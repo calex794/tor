@@ -775,3 +775,20 @@ chapter route, sitemap or production setting is activated. Shared-pool,
 100k-catalog, multi-process egress and renderer-generation lifecycle
 acceptance remain required before deployment; ops overview integration
 is separate.
+
+04d1 prepares (but does not mount) the chapter sitemap projection. The
+existing index formatter accepts both book and chapter shard counts; book
+HTTP continues to pass zero chapter shards. A separate chapter gate
+requires Public policy, the existing HTTP barrier, explicit chapter
+readiness, trusted configured origin and a reviewed positive renderer
+generation. Index high-water discovery and 10,000-ID shard queries share
+the exact same live verified evidence predicate. Each query has a four-second
+budget; invalid shard, overflow or database failure does not fabricate
+eligibility. Empty numeric ranges return empty XML, never hidden URLs.
+A real PG fixture checks agreement with prepared SSR canonical URL,
+missing/expired/stale/foreign-generation evidence and authenticated-scope
+denial. No new routes, configuration changes or activation. The index
+lookup may examine stale metadata before finding a qualifying ID; measure
+its latency and shared-pool cost against the 100k and sparse catalog
+fixtures before mounting. Actual HTTP must couple the canonical guest SSR,
+chapter readiness barrier and sitemap, including noindex fallback.

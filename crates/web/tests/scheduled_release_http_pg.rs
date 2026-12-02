@@ -14,6 +14,8 @@ mod guest_prefix_publication;
 mod guest_prefix_scheduler;
 #[path = "scheduled_release_http_pg/seo_chapter_checkpoint.rs"]
 mod seo_chapter_checkpoint;
+#[path = "scheduled_release_http_pg/seo_chapter_sitemap.rs"]
+mod seo_chapter_sitemap;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
