@@ -20,6 +20,9 @@ jobs:
       postgres:
         image: postgres:18
         env:
+      # CI-only: keep debug assertions and optimization unchanged; omit DWARF.
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: tor-reader-ci-superuser
           POSTGRES_DB: postgres
@@ -44,6 +47,8 @@ jobs:
         run: bash tools/ci_prepare_ubuntu_mirror.sh
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: compact-debug-v1
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

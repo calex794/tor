@@ -60,7 +60,28 @@ async function quality(page,current,previous,days=1) {
 async function shot(page,name) {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
     'health report must not overflow the viewport');
-  const bytes=await page.getByTestId('audience-durable-quality').screenshot({path:path.join(shots,name)});
+  // Capture the same complete card in document coordinates, without the
+  // locator screenshot's scroll/actionability loop after viewport changes.
+  const report=page.getByTestId('audience-durable-quality');
+  await report.waitFor({state:'visible'});
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  const bounds=()=>report.evaluate(node=>{
+    const r=node.getBoundingClientRect();
+    const x=Math.floor(r.left+scrollX), y=Math.floor(r.top+scrollY);
+    return {clip:{x,y,width:Math.ceil(r.right+scrollX)-x,height:Math.ceil(r.bottom+scrollY)-y},
+      text:node.innerText};
+  });
+  const before=await bounds();
+  const {clip}=before;
+  assert.ok(clip.x>=0&&clip.y>=0&&clip.width>0&&clip.height>0,'empty or off-document report');
+  assert.ok(await page.evaluate(({x,y,width,height})=>
+    x+width<=document.documentElement.scrollWidth&&y+height<=document.documentElement.scrollHeight,clip),
+    'complete report must fit in the document');
+  const bytes=await page.screenshot({fullPage:true,clip,scale:'css'});
+  assert.equal(bytes.readUInt32BE(16),clip.width,'report screenshot width');
+  assert.equal(bytes.readUInt32BE(20),clip.height,'report screenshot height');
+  assert.deepEqual(await bounds(),before,'report changed during screenshot');
+  fs.writeFileSync(path.join(shots,name),bytes);
   if (process.env.TOR_FLOW_EMIT_SCREENSHOTS==='1') {
     console.log('FLOW_PNG_BEGIN '+JSON.stringify({name,sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length}));
     const encoded=bytes.toString('base64');

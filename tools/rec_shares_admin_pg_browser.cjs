@@ -85,23 +85,131 @@ async function submit(page, button) {
       assert.equal(await nav.count(), 1);
       assert.equal(await nav.locator('[aria-current]').count(), 1);
       assert.equal(await nav.locator('[aria-current]').getAttribute('href'), current);
-      for (const width of [390, 1440]) {
+      if (name === 'landing') {
+        const attention = page.getByTestId('admin-attention-covers');
+        const count = attention.locator('[data-attention-known]');
+        const pending = sql("SELECT count(*) FROM book_cover_review_requests WHERE state='pending'");
+        assert.equal(await count.getAttribute('data-attention-known'), 'true');
+        assert.equal(await count.innerText(), pending, 'landing must show the real pending count');
+        for (const [label, href] of [
+          ['Открыть очередь обложек','/moderation/covers'],
+          ['Рассмотреть заявки','/moderation/books/registrations'],
+          ['Проверить заявки на удаление','/moderation/books/deletions'],
+          ['Перейти к обращениям','/odmen/support'],
+        ]) {
+          assert.equal(await page.getByRole('link',{name:label,exact:true}).getAttribute('href'),href);
+        }
+        assert.equal(await nav.getByRole('heading',{name:'Инфраструктура и безопасность'}).count(),1);
+      }
+      for (const width of [320, 390, 768, 1440]) {
         await page.setViewportSize({width, height: 900});
         for (const scheme of ['light', 'dark']) {
           await page.emulateMedia({colorScheme: scheme});
-          const metrics = await nav.evaluate(node => ({
-            viewport: innerWidth,
-            doc: document.documentElement.scrollWidth,
-            navWidth: node.getBoundingClientRect().width,
-            linkHeights: [...node.querySelectorAll('a')].map(a => a.getBoundingClientRect().height),
-          }));
+          const toggle = page.locator('#admin-workspace-nav-toggle');
+          const compact = width <= 800 && name !== 'landing';
+          if (compact) {
+            const label = page.locator('label[for="admin-workspace-nav-toggle"]');
+            assert.ok(await nav.isHidden(), 'mobile admin menu must start collapsed');
+            const title = await nav.locator('[aria-current]').textContent();
+            assert.equal((await label.locator('.workspace-nav-toggle__current').textContent()).trim(), title.trim());
+            assert.ok((await label.boundingBox()).height >= 43.9);
+            await toggle.focus();
+            await page.keyboard.press('Space');
+            assert.ok(await nav.isVisible(), 'keyboard cannot open admin navigation');
+          } else {
+            assert.ok(await nav.isVisible(), 'desktop/landing navigation hidden');
+          }
+          const metrics = await nav.evaluate(node => {
+            const box = node.getBoundingClientRect();
+            const links = [...node.querySelectorAll('a')].map(a => a.getBoundingClientRect());
+            const active = node.querySelector('[aria-current]').getBoundingClientRect();
+            return {
+              viewport: innerWidth, doc: document.documentElement.scrollWidth,
+              navWidth: box.width, navOverflow: node.scrollWidth - node.clientWidth,
+              allLinksInNav: links.every(r => r.left >= box.left - 1 && r.right <= box.right + 1),
+              activeInNav: active.left >= box.left - 1 && active.right <= box.right + 1,
+              linkHeights: links.map(r => r.height),
+            };
+          });
           assert.ok(metrics.doc <= metrics.viewport + 1, name + ': overflow ' + JSON.stringify(metrics));
           assert.ok(metrics.navWidth <= metrics.viewport + 1);
           assert.ok(metrics.linkHeights.every(h => h >= 43.9), name + ': undersized navigation link');
+          assert.ok(metrics.navOverflow <= 1 && metrics.allLinksInNav && metrics.activeInNav,
+            name + '/' + width + ': hidden navigation destination ' + JSON.stringify(metrics));
+          if (compact) {
+            await toggle.focus();
+            await page.keyboard.press('Space');
+            assert.ok(await nav.isHidden(), 'keyboard cannot close admin navigation');
+            await page.evaluate(() => window.scrollTo(0,0));
+          }
           await page.screenshot({path: path.join(shots, 'admin-shell-' + name + '-' + width + '-' + scheme + '.png'), animations: 'disabled', fullPage: true});
         }
       }
     }
+    // Real authenticated moderator GETs, preserving existing REC save/rollback isolation.
+    sql("INSERT INTO account_roles(user_id,role) VALUES(" + actor + ",'moderator')");
+    for (const [route,name] of [
+      ['/moderation/books/registrations','registrations'],
+      ['/moderation/covers','covers'],
+      ['/moderation/books/deletions','deletions'],
+      ['/moderation/books/control','control'],
+    ]) {
+      const target = route + (name === 'control' ? '' : '?q=missing-review-' + stamp + '&level=basic&wait=lt24');
+      await privateResponse(await page.goto(base + target));
+      const nav = page.locator('.moderation-queues');
+      assert.equal(await nav.locator('[aria-current="page"]').getAttribute('href'), route);
+      for (const width of [390,1440]) {
+        await page.setViewportSize({width,height:900});
+        for (const scheme of ['light','dark']) {
+          await page.emulateMedia({colorScheme:scheme});
+          const geometry = await page.locator('.moderation-workspace').evaluate(node => ({
+            viewport:innerWidth, doc:document.documentElement.scrollWidth,
+            links:[...node.querySelectorAll('.moderation-queues a')].map(a=>a.getBoundingClientRect().height),
+            controls:[...node.querySelectorAll('.admin-report-filters select,.admin-report-filters input:not([type=hidden]),.admin-report-filters button')].map(a=>a.getBoundingClientRect().height),
+          }));
+          assert.ok(geometry.doc<=geometry.viewport+1 &&
+            geometry.links.length===4 && [...geometry.links,...geometry.controls].every(h=>h>=43.9),
+            name+'/'+width+'/'+scheme+': '+JSON.stringify(geometry));
+          if(name !== 'control') {
+            assert.equal(await page.locator('.admin-report-filters select[name="level"]').inputValue(),'basic');
+            assert.equal(await page.locator('.admin-report-filters select[name="wait"]').inputValue(),'lt24');
+            assert.ok(await page.locator('.admin-report-empty').isVisible());
+          } else {
+            assert.equal(await page.locator('form[action$="/visibility"]:not(.admin-record form)').count(),0);
+          }
+          await page.screenshot({path:path.join(shots,'moderation-'+name+'-'+width+'-'+scheme+'.png'),animations:'disabled'});
+        }
+      }
+    }
+    // Read-only specialized views: same authenticated role and real data.
+    for (const [route,name] of [
+      ['/moderation/books/reviews?kind=cover&outcome=rejected','reviews'],
+      ['/moderation/books/alerts','alerts'],
+      ['/moderation/layers/covers','package-covers'],
+    ]) {
+      const response = await page.goto(base+route);
+      assert.equal(response.status(),200);
+      assert.equal((await response.allHeaders())['cache-control'],'no-store');
+      const workspace = page.locator('.moderation-workspace');
+      assert.equal(await workspace.count(),1);
+      const current = workspace.locator('.moderation-queues [aria-current="page"]');
+      assert.equal(await current.count(),1);
+      assert.equal(await current.getAttribute('href'),route.split('?')[0]);
+      if(name === 'reviews') {
+        assert.equal(await workspace.locator('select[name="kind"]').inputValue(),'cover');
+        assert.equal(await workspace.locator('select[name="outcome"]').inputValue(),'rejected');
+      }
+      for(const width of [390,1440]) {
+        await page.setViewportSize({width,height:900});
+        for(const scheme of ['light','dark']) {
+          await page.emulateMedia({colorScheme:scheme});
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),name+' overflow');
+          assert.ok(await workspace.locator('.moderation-queues a').evaluateAll(nodes=>nodes.every(node=>node.getBoundingClientRect().height>=43.9)));
+          await page.screenshot({path:path.join(shots,'moderation-'+name+'-'+width+'-'+scheme+'.png'),animations:'disabled'});
+        }
+      }
+    }
+    sql("DELETE FROM account_roles WHERE user_id="+actor+" AND role='moderator'");
     await page.emulateMedia({colorScheme: 'light'});
     await page.setViewportSize({width: 390, height: 900});
     await privateResponse(await page.goto(base + PAGE));
@@ -116,11 +224,41 @@ async function submit(page, button) {
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
       await page.screenshot({path: path.join(shots, 'rec-share-admin-' + width + '.png'), animations: 'disabled', fullPage: true});
     }
-    const alt = initial.shares.join(',') === '40,30,30,60,40' ?
-      [50, 40, 10, 70, 30] : [40, 30, 30, 60, 40];
+    const enhanced = await browser.newContext({storageState:await ctx.storageState(),viewport:{width:390,height:900}});
+    try {
+      const editable = await enhanced.newPage();
+      await privateResponse(await editable.goto(base+PAGE));
+      const group = editable.locator('[data-share-group="with-team"]');
+      const field = group.locator('input[name="author_pct"]');
+      const saved = Number(await field.inputValue());
+      await field.fill(String(saved===100?99:saved+1));
+      await group.locator('[data-share-warning]').getByText(/Сумма должна равняться/).waitFor();
+      assert.equal(await group.getAttribute('data-share-invalid'),'true');
+      assert.notEqual(await group.locator('[data-share-sum]').innerText(),'100%');
+      await field.fill(String(saved));
+      assert.equal(await group.locator('[data-share-sum]').innerText(),'100%');
+      assert.equal(await group.getAttribute('data-share-invalid'),'false');
+      assert.deepEqual(snapshot(),initial,'local arithmetic must not persist changes');
+    } finally {await enhanced.close();}
+
+    const alt = initial.shares.join(',') === '0,70,30,100,0' ?
+      [50, 40, 10, 70, 30] : [0, 70, 30, 100, 0];
     const names = ['author_pct', 'teammate_pct', 'other_authors_pct',
       'no_team_author_pct', 'no_team_other_authors_pct'];
     const form = page.locator('[data-testid="rec-shares-form"]');
+    assert.equal(await form.locator('[data-share-sum]').count(),2);
+    for (const value of await form.locator('[data-share-sum]').allTextContents()) assert.equal(value,'100%');
+    const invalid = form.locator('input[name="author_pct"]');
+    const original = Number(await invalid.inputValue());
+    await invalid.fill(String(original===100?99:original+1));
+    const [rejected] = await Promise.all([
+      page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),
+      form.getByRole('button',{name:'Сохранить доли'}).click(),
+    ]);
+    await privateResponse(rejected,422);
+    await page.getByTestId('rec-share-invalid').waitFor();
+    assert.deepEqual(snapshot(),initial,'invalid total cannot persist');
+    await privateResponse(await page.goto(base+PAGE));
     for (let i = 0; i < names.length; i++) {
       await form.locator('input[name="' + names[i] + '"]').fill(String(alt[i]));
     }
@@ -131,17 +269,27 @@ async function submit(page, button) {
     assert.equal(await page.locator('[data-flow-proof]').count(), 0);
     assert.equal(Number(await page.locator('[data-testid="rec-share-policy"]').getAttribute('data-revision')), changed.revision);
 
+    await form.getByText('Восстановить исходные доли',{exact:true}).click();
+    await submit(page,form.getByRole('button',{name:'Восстановить 50/40/10 и 70/30'}));
+    assert.deepEqual(snapshot().shares,[50,40,10,70,30]);
     const rollback = page.getByRole('button', {name: 'Вернуть ревизию ' + initial.revision, exact: true});
     assert.equal(await rollback.count(), 1);
     await submit(page, rollback);
     const restored = snapshot();
-    assert.equal(restored.revision, initial.revision + 2);
+    assert.equal(restored.revision, initial.revision + 3);
     assert.deepEqual(restored.shares, initial.shares);
     assert.equal(sql('SELECT count(*) FROM rec_shelf_share_policy_audit WHERE revision IN (' +
-      (initial.revision + 1) + ',' + (initial.revision + 2) + ')'), '2');
+      (initial.revision + 1) + ',' + (initial.revision + 2) + ',' + (initial.revision + 3) + ')'), '3');
 
     sql("DELETE FROM account_roles WHERE user_id=" + actor);
     await privateResponse(await page.goto(base + PAGE), 403);
+    const moderationDenied = await page.goto(base + '/moderation/books/registrations');
+    assert.equal(moderationDenied.status(), 403);
+    assert.equal(await page.locator('.moderation-workspace').count(),0);
+    for(const route of ['/moderation/books/reviews','/moderation/books/alerts','/moderation/layers/covers']) {
+      assert.equal((await page.goto(base+route)).status(),403);
+      assert.equal(await page.locator('.moderation-workspace').count(),0);
+    }
     // Refund denial uses the common status-only private response (no HTML or robots tag).
     // Keep the authorized refund-page noindex check above and verify denial separately.
     const refundDenied = await page.goto(base + '/odmen/finance/refunds');
