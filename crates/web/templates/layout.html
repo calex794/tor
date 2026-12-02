@@ -9,6 +9,12 @@
   <title><!--PAGE_TITLE--> · Пандаолейт</title>
   <meta name="description" content="<!--PAGE_DESCRIPTION-->">
   <!--PAGE_SEO_HEAD-->
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="manifest" href="/site.webmanifest">
+  <script src="/assets/tor-appearance.js"></script>
   <link rel="stylesheet" href="/assets/site.css">
   <link rel="stylesheet" href="/assets/newboo.css">
 </head>
@@ -25,20 +31,67 @@
         <div class="site-mobile-menu__panel">
           <nav class="site-mobile-nav" aria-label="Мобильная навигация">
             <a class="site-mobile-nav__link" href="/catalog">Каталог</a>
-            <a class="site-mobile-nav__link" href="/me/library">Библиотека</a>
-            <a class="site-mobile-nav__link" href="/me">Личный кабинет</a>
-            <a class="site-mobile-nav__link" href="/register">Регистрация</a>
+            <!--HEADER_MOBILE_AUTH-->
           </nav>
         </div>
       </details>
       <a class="site-logo" href="/" aria-label="Пандаолейт — главная"></a>
       <nav class="site-nav" aria-label="Основная навигация">
         <a class="site-nav__link" href="/catalog">Каталог</a>
-        <a class="site-nav__link" href="/me/library">Библиотека</a>
+        <!--HEADER_DESKTOP_MEMBER_NAV-->
       </nav>
       <div class="site-header__auth">
-        <a class="site-nav__link" href="/login">Войти</a>
-        <a class="button button--small" href="/register">Регистрация</a>
+        <!--HEADER_DESKTOP_AUTH-->
+      <details class="site-appearance" data-tor-appearance hidden>
+        <summary class="site-appearance__trigger" aria-label="Настройки внешнего вида" title="Настройки внешнего вида">
+          <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"></circle><path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"></path></svg>
+          <span>Вид</span>
+        </summary>
+        <div class="site-appearance__panel">
+          <p class="site-appearance__title">Внешний вид TOR</p>
+          <fieldset class="site-appearance__group"><legend>Дизайн главной</legend>
+            <div class="site-appearance__choices">
+              <button type="button" data-tor-setting="style" data-tor-value="showcase" aria-pressed="false">Витрина</button>
+              <button type="button" data-tor-setting="style" data-tor-value="library" aria-pressed="false">Библиотека</button>
+              <button type="button" data-tor-setting="style" data-tor-value="minimal" aria-pressed="false">Минимализм</button>
+            </div>
+          </fieldset>
+          <fieldset class="site-appearance__group"><legend>Цветовая тема</legend>
+            <div class="site-appearance__choices">
+              <button type="button" data-tor-setting="theme" data-tor-value="system" aria-pressed="false">Системная</button>
+              <button type="button" data-tor-setting="theme" data-tor-value="light" aria-pressed="false">Светлая</button>
+              <button type="button" data-tor-setting="theme" data-tor-value="dark" aria-pressed="false">Тёмная</button>
+            </div>
+          </fieldset>
+          <fieldset class="site-appearance__group"><legend>Плотность карточек</legend>
+            <div class="site-appearance__choices">
+              <button type="button" data-tor-setting="density" data-tor-value="compact" aria-pressed="false">Плотно</button>
+              <button type="button" data-tor-setting="density" data-tor-value="normal" aria-pressed="false">Обычно</button>
+              <button type="button" data-tor-setting="density" data-tor-value="spacious" aria-pressed="false">Свободно</button>
+            </div>
+          </fieldset>
+          <fieldset class="site-appearance__group"><legend>Вид каталога</legend>
+            <div class="site-appearance__choices">
+              <button type="button" data-tor-setting="catalog" data-tor-value="grid" aria-pressed="false">Сетка</button>
+              <button type="button" data-tor-setting="catalog" data-tor-value="list" aria-pressed="false">Список</button>
+              <button type="button" data-tor-setting="catalog" data-tor-value="covers" aria-pressed="false">Крупные</button>
+            </div>
+          </fieldset>
+          <fieldset class="site-appearance__group" data-tor-home-order hidden>
+            <legend>Порядок блоков главной</legend>
+            <p class="site-appearance__hint">Перемещайте полки кнопками вверх и вниз. Поиск и промополоса остаются сверху.</p>
+            <ol class="site-appearance__order" data-tor-home-order-list>
+              <li class="site-appearance__order-row" data-tor-home-order-item="latest"><span>Основная полка</span><span class="site-appearance__order-buttons"><button type="button" data-tor-home-id="latest" data-tor-home-direction="up" aria-label="Переместить «Основная полка» выше">↑</button><button type="button" data-tor-home-id="latest" data-tor-home-direction="down" aria-label="Переместить «Основная полка» ниже">↓</button></span></li>
+              <li class="site-appearance__order-row" data-tor-home-order-item="releases"><span>Обновились</span><span class="site-appearance__order-buttons"><button type="button" data-tor-home-id="releases" data-tor-home-direction="up" aria-label="Переместить «Обновились» выше">↑</button><button type="button" data-tor-home-id="releases" data-tor-home-direction="down" aria-label="Переместить «Обновились» ниже">↓</button></span></li>
+              <li class="site-appearance__order-row" data-tor-home-order-item="editorial"><span>Выбор редакции</span><span class="site-appearance__order-buttons"><button type="button" data-tor-home-id="editorial" data-tor-home-direction="up" aria-label="Переместить «Выбор редакции» выше">↑</button><button type="button" data-tor-home-id="editorial" data-tor-home-direction="down" aria-label="Переместить «Выбор редакции» ниже">↓</button></span></li>
+              <li class="site-appearance__order-row" data-tor-home-order-item="rising"><span>Набирают читателей</span><span class="site-appearance__order-buttons"><button type="button" data-tor-home-id="rising" data-tor-home-direction="up" aria-label="Переместить «Набирают читателей» выше">↑</button><button type="button" data-tor-home-id="rising" data-tor-home-direction="down" aria-label="Переместить «Набирают читателей» ниже">↓</button></span></li>
+              <li class="site-appearance__order-row" data-tor-home-order-item="genres"><span>Новинки по жанрам</span><span class="site-appearance__order-buttons"><button type="button" data-tor-home-id="genres" data-tor-home-direction="up" aria-label="Переместить «Новинки по жанрам» выше">↑</button><button type="button" data-tor-home-id="genres" data-tor-home-direction="down" aria-label="Переместить «Новинки по жанрам» ниже">↓</button></span></li>
+            </ol>
+            <button class="site-appearance__order-reset" type="button" data-tor-home-reset>Исходный порядок</button>
+          </fieldset>
+          <p class="site-appearance__hint">Настройки сохраняются в этом браузере. Оформление читалки настраивается отдельно.</p>
+        </div>
+      </details>
       </div>
     </div>
   </header>
@@ -61,9 +114,29 @@
           <h2 class="site-footer__title">Читателю</h2>
           <a class="site-footer__link" href="/me/library">Моя библиотека</a>
           <a class="site-footer__link" href="/me">Личный кабинет</a>
+          <a class="site-footer__link" href="/support">Поддержка</a>
         </nav>
       </div>
     </div>
   </footer>
+  <section class="support-widget" data-support-widget hidden aria-label="Поддержка">
+    <button class="support-widget__trigger" type="button" data-support-open aria-label="Поддержка" aria-controls="support-widget-panel" aria-expanded="false">Поддержка</button>
+    <div class="support-widget__panel" id="support-widget-panel" data-support-panel role="dialog" aria-modal="false" aria-labelledby="support-widget-title" hidden>
+      <header class="support-widget__header">
+        <h2 class="support-widget__title" id="support-widget-title">Поддержка</h2>
+        <button class="support-widget__close" type="button" data-support-close aria-label="Закрыть">×</button>
+      </header>
+      <p class="support-widget__notice" data-support-notice>Здравствуйте! Опишите проблему.</p>
+      <div class="support-widget__messages" data-support-messages aria-live="polite"></div>
+      <form class="support-widget__form" data-support-form>
+        <label class="visually-hidden" for="support-widget-input">Введите сообщение</label>
+        <textarea class="support-widget__input" id="support-widget-input" data-support-input maxlength="4000" placeholder="Введите сообщение..." disabled required></textarea>
+        <label class="support-widget__honeypot" aria-hidden="true">Сайт<input name="website" tabindex="-1" autocomplete="off"></label>
+        <p class="support-widget__error" data-support-error role="alert" hidden></p>
+        <div class="support-widget__form-row"><button class="ui-button" type="submit" data-support-submit disabled>Отправить</button></div>
+      </form>
+    </div>
+  </section>
+  <!--HEADER_AUTH_DIALOG-->
 </body>
 </html>

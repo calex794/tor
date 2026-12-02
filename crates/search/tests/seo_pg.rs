@@ -1,5 +1,7 @@
 //! Real PostgreSQL evidence for the book-side facts consumed by SEO.
 //! The production read adapter and sitemap projection are separate SEO-02/06 tasks.
+#[path = "seo_pg/analytics.rs"]
+mod analytics;
 use sqlx::{PgPool, Postgres, Row, Transaction};
 use tor_search::domain::seo::{
     SeoBookFacts, SeoBookView, SeoMode, SeoPage, SeoReason, SeoSite, SeoVisibility,
@@ -67,8 +69,8 @@ async fn f_08_seo_01_pg_publication_and_withdrawal_fail_closed() {
     assert_eq!(name, "tor_ci", "never change production data");
     let mut tx = pool.begin().await.unwrap();
     let book_id: i64 = sqlx::query_scalar(
-        "INSERT INTO books(source_identity,target_language,title,visibility)
-         VALUES ('ci:f08:seo01:temporary','ru','SEO-01 fixture','draft')
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+         VALUES ('ci:f08:seo01:temporary','ru','SEO-01 fixture','draft','basic')
          RETURNING id",
     )
     .fetch_one(&mut *tx)
@@ -153,4 +155,288 @@ async fn f_08_seo_01_pg_publication_and_withdrawal_fail_closed() {
     );
 
     tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL with SEO-06 schema"]
+async fn seo_06_sitemap_publication_acl_is_live() {
+    use tor_search::repositories::{seo_chapter_candidates::SeoChapterCandidate, PgSearch};
+
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable test database URL");
+    let pool = PgPool::connect(&url).await.unwrap();
+    let db: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        db, "tor_ci",
+        "SEO-06 fixture must not run on a real database"
+    );
+
+    let book: i64 = sqlx::query_scalar(
+        "INSERT INTO books (source_identity,target_language,title,visibility,access_level)
+         VALUES ('ci:seo06:'||gen_random_uuid()::text,'ru','SEO06 public probe','public','basic')
+         RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let search = PgSearch::new(pool.clone());
+    assert!(
+        !search.seo_public_book_indexable(book as u64).await.unwrap(),
+        "a book without a released free chapter is never indexable"
+    );
+
+    let chapter: i64 = sqlx::query_scalar(
+        "INSERT INTO chapters (book_id,chapter_no,title,visibility,access_level,price_amount)
+         VALUES ($1,19876,'Free SEO chapter','public','free',0) RETURNING id",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let version: i64 = sqlx::query_scalar(
+        "INSERT INTO chapter_versions (chapter_id,version_no,body_markdown)
+         VALUES ($1,1,'SEO06 published free content') RETURNING id",
+    )
+    .bind(chapter)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(search
+        .seo_guest_full_chapter_candidate(chapter as u64)
+        .await
+        .unwrap()
+        .is_none());
+    sqlx::query("INSERT INTO chapter_publications (chapter_id,version_id) VALUES ($1,$2)")
+        .bind(chapter)
+        .bind(version)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let chapter_bucket = u32::try_from((chapter - 1) / 10_000).unwrap();
+    let candidate = SeoChapterCandidate {
+        chapter_id: chapter as u64,
+        book_id: book as u64,
+        version_id: version as u64,
+        policy_revision: 0,
+    };
+    assert_eq!(
+        search
+            .seo_guest_full_chapter_candidate(chapter as u64)
+            .await
+            .unwrap(),
+        Some(candidate)
+    );
+    assert!(search
+        .seo_guest_full_chapter_candidates_in_bucket(chapter_bucket)
+        .await
+        .unwrap()
+        .contains(&candidate));
+    sqlx::query("UPDATE books SET guest_policy_revision=1 WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let revised = SeoChapterCandidate {
+        policy_revision: 1,
+        ..candidate
+    };
+    assert_eq!(
+        search
+            .seo_guest_full_chapter_candidate(chapter as u64)
+            .await
+            .unwrap(),
+        Some(revised)
+    );
+    assert!(!search
+        .seo_guest_full_chapter_candidates_in_bucket(chapter_bucket)
+        .await
+        .unwrap()
+        .contains(&candidate));
+
+    let bucket = u32::try_from((book - 1) / 10_000).unwrap();
+    assert!(search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(search.seo_max_public_book_id().await.unwrap() >= book as u64);
+    assert!(
+        search
+            .seo_public_book_ids_in_bucket(bucket)
+            .await
+            .unwrap()
+            .contains(&(book as u64)),
+        "published free chapter must be represented in its bounded sitemap bucket"
+    );
+    let session_search = search.with_session_digest(Some([7_u8; 32]));
+    assert!(matches!(
+        session_search.seo_public_book_indexable(book as u64).await,
+        Err(tor_search::domain::SearchError::Invalid)
+    ));
+
+    assert!(matches!(
+        session_search
+            .seo_guest_full_chapter_candidate(chapter as u64)
+            .await,
+        Err(tor_search::domain::SearchError::Invalid)
+    ));
+    assert!(matches!(
+        session_search
+            .seo_guest_full_chapter_candidates_in_bucket(chapter_bucket)
+            .await,
+        Err(tor_search::domain::SearchError::Invalid)
+    ));
+
+    sqlx::query("UPDATE books SET visibility_status='hidden' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(search
+        .seo_guest_full_chapter_candidate(chapter as u64)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!search
+        .seo_guest_full_chapter_candidates_in_bucket(chapter_bucket)
+        .await
+        .unwrap()
+        .iter()
+        .any(|candidate| candidate.chapter_id == chapter as u64));
+    sqlx::query("UPDATE books SET visibility_status='active', access_level='adult' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(search
+        .seo_guest_full_chapter_candidate(chapter as u64)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!search
+        .seo_guest_full_chapter_candidates_in_bucket(chapter_bucket)
+        .await
+        .unwrap()
+        .iter()
+        .any(|candidate| candidate.chapter_id == chapter as u64));
+    sqlx::query("UPDATE books SET access_level='basic',admin_hold=TRUE WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(search
+        .seo_guest_full_chapter_candidate(chapter as u64)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!search
+        .seo_guest_full_chapter_candidates_in_bucket(chapter_bucket)
+        .await
+        .unwrap()
+        .iter()
+        .any(|candidate| candidate.chapter_id == chapter as u64));
+
+    sqlx::query("UPDATE books SET admin_hold=FALSE WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE chapters SET reader_released_at=now()+interval '1 day' WHERE id=$1")
+        .bind(chapter)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(search
+        .seo_guest_full_chapter_candidate(chapter as u64)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!search
+        .seo_guest_full_chapter_candidates_in_bucket(chapter_bucket)
+        .await
+        .unwrap()
+        .iter()
+        .any(|candidate| candidate.chapter_id == chapter as u64));
+
+    sqlx::query("UPDATE chapters SET reader_released_at=NULL WHERE id=$1")
+        .bind(chapter)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE books SET shadow_enabled=TRUE,seo_index_owner='shadow' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(search
+        .seo_guest_full_chapter_candidate(chapter as u64)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!search
+        .seo_guest_full_chapter_candidates_in_bucket(chapter_bucket)
+        .await
+        .unwrap()
+        .iter()
+        .any(|candidate| candidate.chapter_id == chapter as u64));
+
+    // The disposable database must not retain the fixture for later test targets.
+    sqlx::query("DELETE FROM chapter_publications WHERE chapter_id=$1")
+        .bind(chapter)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM chapter_versions WHERE id=$1")
+        .bind(version)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM chapters WHERE id=$1")
+        .bind(chapter)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM books WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL with AUTH-READ schema"]
+async fn auth_read_seo_anonymous_cutoff_policy_matrix() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable test database URL");
+    let pool = PgPool::connect(&url).await.unwrap();
+    let db: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(db, "tor_ci");
+
+    // Exercise the real SQL policy function over the hypothetical 300 FREE
+    // + 200 PAID fixture, without removing the restricted-mode rollout fence.
+    // Actual restricted-row and HTTP/sitemap acceptance remain separate.
+    let rows: Vec<(i32, i64, i64)> = sqlx::query_as(
+        "SELECT cutoffs.n,
+                count(*) FILTER (WHERE ch.number<=300 AND acl.decision='full_open'),
+                count(*) FILTER (WHERE ch.number<=300 AND acl.decision='guest_excerpt')
+         FROM (VALUES (0),(10),(30)) AS cutoffs(n)
+         CROSS JOIN generate_series(1,500) AS ch(number)
+         CROSS JOIN LATERAL (
+             SELECT auth_read_free_decision(
+                 'login_preview',cutoffs.n,20::smallint,1::bigint,
+                 ch.number,'basic',NULL::bytea
+             ) AS decision
+         ) acl
+         GROUP BY cutoffs.n ORDER BY cutoffs.n",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(rows, vec![(0, 0, 300), (10, 10, 290), (30, 30, 270)]);
 }

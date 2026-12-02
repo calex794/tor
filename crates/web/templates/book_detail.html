@@ -5,30 +5,44 @@
     <nav class="breadcrumbs" aria-label="Навигационная цепочка">
       <a href="/">Главная</a><span aria-hidden="true">/</span>
       <a href="/catalog">Каталог</a><span aria-hidden="true">/</span>
-      <span aria-current="page"><!--BOOK_TITLE--></span>
+      <span class="breadcrumbs__current" aria-current="page"><!--BOOK_TITLE--></span>
     </nav>
     <section class="book-hero-card" aria-labelledby="book-title">
-      <div class="book-hero-card__cover-col">
-        <!--BOOK_COVER-->
-        <div class="book-hero-actions" aria-label="Действия с книгой">
-          <!--PRIMARY_ACTION-->
-          <!--LIBRARY_ACTION-->
-          <!--BATCH_PURCHASE_ACTION-->
-          <!--BOOK_FOLLOW_ACTION-->
-        </div>
-      </div>
       <div class="book-hero-card__body">
-        <p class="book-hero-card__kicker">Книга · <!--BOOK_LANGUAGE--></p>
         <h1 class="book-hero-card__title" id="book-title"><!--BOOK_TITLE--></h1>
+        <!--BOOK_CREDITS-->
         <div class="book-hero-card__facts">
           <span>Язык перевода: <!--BOOK_LANGUAGE--></span>
         </div>
-        <!--BOOK_CREDITS-->
+      </div>
+      <div class="book-hero-card__cover-col">
+        <!--BOOK_COVER-->
+      </div>
+      <div class="book-hero-actions" role="group" aria-label="Чтение и библиотека">
+        <!--PRIMARY_ACTION-->
+        <!--LIBRARY_ACTION-->
+        <!--BATCH_PURCHASE_ACTION-->
+      </div>
+      <div class="book-hero-secondary-actions" role="group" aria-label="Другие действия с книгой">
+        <!--BOOK_FOLLOW_ACTION-->
+        <!--BOOK_OWNER_ACTIONS-->
+        <details class="book-hero-more">
+          <summary class="ui-button ui-button--ghost">Ещё действия</summary>
+          <nav class="book-hero-more__links" aria-label="Поделиться и сообщить о проблеме">
+            <!--BOOK_REFERRAL_ACTION-->
+            <!--BOOK_SHARE_ACTION-->
+          </nav>
+        </details>
+      </div>
+      <div class="book-hero-card__description-group">
         <p class="book-hero-card__description"><!--BOOK_DESCRIPTION--></p>
         <!--BOOK_RATINGS-->
+        <!--BOOK_LIKES-->
       </div>
     </section>
     <!--CHAPTERS-->
+    <!--BOOK_RELATED-->
+    <!--EDITORIAL_PROMOTION-->
     <!--BOOK_DISCUSSION-->
   </div>
 </section>

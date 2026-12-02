@@ -1,15 +1,46 @@
-//! Public catalog SQLx adapter, ported from bokarust@d11b27b.
+mod book_access_level;
+pub use book_access_level::ManagedBookAccessLevel;
+mod book_creation;
 mod book_description;
+pub use book_description::ManagedBookDescription;
+mod book_guest_reading;
+pub use book_guest_reading::ManagedGuestReading;
+mod book_lifecycle;
+pub use book_lifecycle::ManagedBookLifecycle;
+mod book_ordinary_deletion;
+pub use book_ordinary_deletion::OrdinaryDeletionView;
+mod book_related;
+pub use book_related::{ManagedRelatedBooks, RelatedBookCard};
+mod book_source_links;
+mod book_titles;
+pub use book_titles::OwnedBookTitles;
+pub use project_status::OwnedProjectStatus;
+mod project_status;
+pub use book_source_links::ManagedBookSourceLinks;
+pub mod book_delayed_schedule;
+pub(crate) mod chapter_batch_import;
 mod chapter_edit;
+pub(crate) mod chapter_outbox;
 mod chapter_publish_free;
 mod chapter_published_edit;
 mod chapter_release;
+mod chapter_schedule;
+pub use crate::schemas::ScheduledChapter;
+pub use chapter_schedule::DueReleaseOutcome;
+mod legacy_title_guard;
+mod mail_aliases;
+mod origin_metadata;
+pub use origin_metadata::{ManagedOriginMetadata, OriginFields};
 mod owned_book_hash;
+mod owned_chapter_pages;
+mod registration_links;
+mod source_alias_guard;
+mod title_suggestions;
 use crate::{
     domain::{Book, BookKey, Visibility},
     services::{
         authoring::{
-            valid_command_key, AuthorError, ChapterAccess, NewBook, OwnedBook, SaveChapter,
+            valid_command_key, AuthorError, ChapterAccess, OwnedBook, OwnedBookCard, SaveChapter,
             SavedChapter,
         },
         CatalogError, PublicBookRepository, MAX_PAGE_SIZE,
@@ -24,7 +55,6 @@ use sqlx::{
 use std::time::Duration;
 mod readiness;
 use readiness::{require_latest_migration, REQUIRED_MIGRATION};
-
 #[derive(Clone)]
 pub struct PgCatalog {
     pool: PgPool,
@@ -38,11 +68,19 @@ impl PgCatalog {
         self.pool.clone()
     }
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
-        let pool = PgPoolOptions::new()
+        let mut options = PgPoolOptions::new()
             .max_connections(3)
-            .acquire_timeout(Duration::from_secs(5))
-            .connect(url)
-            .await?;
+            .acquire_timeout(Duration::from_secs(5));
+        // PERF-02g: successful SQLx pool acquisitions emit *numeric* timings
+        // only on the disposable GitHub CI database. The normal runtime,
+        // maximum pool size, connection timeout and query semantics are intact.
+        if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_CI_PERF02_POOL_TIMING").as_deref() == Ok("1")
+            && url.ends_with("@127.0.0.1:5432/tor_ci")
+        {
+            options = options.acquire_time_level("trace".parse().expect("valid SQLx log level"));
+        }
+        let pool = options.connect(url).await?;
         let role: String = sqlx::query_scalar("SELECT current_user")
             .fetch_one(&pool)
             .await?;
@@ -55,7 +93,6 @@ impl PgCatalog {
         catalog.probe().await?;
         Ok(catalog)
     }
-    /// Explicit pool shutdown; used to verify loss-of-readiness behavior.
     pub async fn close_for_test(&self) {
         self.pool.close().await;
     }
@@ -70,14 +107,12 @@ impl PgCatalog {
         require_latest_migration(applied)?;
         sqlx::query(
             "SELECT id, source_identity, target_language, title, visibility \
-             FROM books WHERE visibility='public' AND NOT admin_hold \
+             FROM books WHERE visibility='public' AND visibility_status='active' AND NOT admin_hold \
              AND NOT is_deleted LIMIT 0",
         )
         .execute(&self.pool)
         .await?;
-        // A stale schema can still serve catalog pages while B-06 chapter
-        // writes fail. Do not report readiness until its working table is
-        // present and readable by the restricted application role.
+        // Readiness must cover working drafts, not just the public catalog schema.
         sqlx::query("SELECT chapter_id, version_id FROM chapter_working_drafts LIMIT 0")
             .execute(&self.pool)
             .await?;
@@ -114,7 +149,7 @@ impl PublicBookRepository for PgCatalog {
         let limit = i64::try_from(limit).map_err(|_| CatalogError::InvalidLimit)?;
         let rows = sqlx::query(
             "SELECT id,source_identity,target_language,title,visibility \
-             FROM books WHERE visibility='public' AND NOT admin_hold AND NOT is_deleted \
+             FROM books WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND NOT admin_hold AND NOT is_deleted \
              ORDER BY id ASC LIMIT $1",
         )
         .bind(limit)
@@ -130,7 +165,7 @@ impl PublicBookRepository for PgCatalog {
         };
         sqlx::query(
             "SELECT id,source_identity,target_language,title,visibility \
-             FROM books WHERE id=$1 AND visibility='public' AND NOT admin_hold AND NOT is_deleted",
+             FROM books WHERE id=$1 AND visibility='public' AND visibility_status='active' AND access_level='basic' AND NOT admin_hold AND NOT is_deleted",
         )
         .bind(id)
         .fetch_optional(&self.pool)
@@ -151,102 +186,26 @@ impl PgAuthoring {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-
-    /// A successful command creates exactly one private draft. Concurrent retries
-    /// with the same payload return the original ID; changed payloads conflict.
-    pub async fn create_owned_book(
-        &self,
-        user_id: i64,
-        book: &NewBook,
-    ) -> Result<i64, AuthorError> {
-        if user_id <= 0 {
-            return Err(AuthorError::Forbidden);
-        }
-        let digest = owned_book_hash::payload_hash(book);
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        let claimed = sqlx::query_scalar::<_, i64>(
-            "INSERT INTO book_create_commands (user_id, command_key, payload_hash)
-             VALUES ($1, $2, $3)
-             ON CONFLICT (user_id, command_key) DO NOTHING
-             RETURNING user_id",
-        )
-        .bind(user_id)
-        .bind(&book.command_key)
-        .bind(&digest[..])
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-
-        if claimed.is_none() {
-            let existing = sqlx::query(
-                "SELECT payload_hash, book_id FROM book_create_commands
-                 WHERE user_id=$1 AND command_key=$2 FOR UPDATE",
-            )
-            .bind(user_id)
-            .bind(&book.command_key)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?
-            .ok_or(AuthorError::Unavailable)?;
-            let previous_digest: Vec<u8> = existing
-                .try_get("payload_hash")
-                .map_err(|_| AuthorError::Unavailable)?;
-            if previous_digest.as_slice() != digest.as_slice() {
-                return Err(AuthorError::Conflict);
-            }
-            let previous_id: Option<i64> = existing
-                .try_get("book_id")
-                .map_err(|_| AuthorError::Unavailable)?;
-            return previous_id.ok_or(AuthorError::Unavailable);
-        }
-
-        let book_id = sqlx::query_scalar::<_, i64>(
-            "INSERT INTO books (source_identity, target_language, title, visibility, owner_user_id, author_name, genres, tags, fandoms, description, access_level)
-             VALUES ($1, $2, $3, 'draft', $4, $5, $6, $7, $8, $9, 'basic') RETURNING id",
-        )
-        .bind(&book.source_identity)
-        .bind(&book.target_language)
-        .bind(&book.title)
-        .bind(user_id)
-        .bind(&book.author_name)
-        .bind(&book.genres)
-        .bind(&book.tags)
-        .bind(&book.fandoms)
-        .bind(&book.description)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|error| match error {
-            sqlx::Error::Database(ref db) if db.code().as_deref() == Some("23505") => {
-                AuthorError::Conflict
-            }
-            _ => AuthorError::Unavailable,
-        })?;
-        sqlx::query(
-            "UPDATE book_create_commands SET book_id=$3 WHERE user_id=$1 AND command_key=$2",
-        )
-        .bind(user_id)
-        .bind(&book.command_key)
-        .bind(book_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-        Ok(book_id)
-    }
-
     /// Read only this author's books, with a bounded amount of HTML data.
-    pub async fn list_owned_books(&self, user_id: i64) -> Result<Vec<OwnedBook>, AuthorError> {
+    pub async fn list_owned_books(&self, user_id: i64) -> Result<Vec<OwnedBookCard>, AuthorError> {
         if user_id <= 0 {
             return Err(AuthorError::Forbidden);
         }
         let rows = sqlx::query(
-            "SELECT id, title FROM books
-             WHERE owner_user_id=$1 AND NOT is_deleted AND NOT admin_hold
-             ORDER BY id DESC LIMIT 100",
+            "SELECT b.id,b.title,b.visibility,b.visibility_status,
+                    b.lifecycle_status='pending_deletion' AS awaiting_deletion,
+                    c.chapter_no AS last_chapter_no
+             FROM (
+                 SELECT id,title,visibility,visibility_status,lifecycle_status FROM books
+                 WHERE owner_user_id=$1 AND NOT is_deleted AND NOT admin_hold
+                 ORDER BY id DESC LIMIT 100
+             ) b
+             LEFT JOIN LATERAL (
+                 SELECT chapter_no FROM chapters
+                 WHERE book_id=b.id AND NOT is_deleted AND NOT admin_hold
+                 ORDER BY chapter_no DESC LIMIT 1
+             ) c ON true
+             ORDER BY b.id DESC",
         )
         .bind(user_id)
         .fetch_all(&self.pool)
@@ -254,9 +213,21 @@ impl PgAuthoring {
         .map_err(|_| AuthorError::Unavailable)?;
         rows.into_iter()
             .map(|row| {
-                Ok(OwnedBook {
+                Ok(OwnedBookCard {
                     id: row.try_get("id").map_err(|_| AuthorError::Unavailable)?,
                     title: row.try_get("title").map_err(|_| AuthorError::Unavailable)?,
+                    visibility: row
+                        .try_get("visibility")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    visibility_status: row
+                        .try_get("visibility_status")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    awaiting_deletion: row
+                        .try_get("awaiting_deletion")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    last_chapter_no: row
+                        .try_get("last_chapter_no")
+                        .map_err(|_| AuthorError::Unavailable)?,
                 })
             })
             .collect()
@@ -288,58 +259,16 @@ impl PgAuthoring {
         }
     }
 
-    /// Show only chapters of the authenticated owner's book, bounded to 200 rows.
+    /// Legacy internal callers retain the historical 200-row bound.
     pub async fn list_owned_chapters(
         &self,
         user_id: i64,
         book_id: i64,
     ) -> Result<Vec<crate::services::authoring::OwnedChapterSummary>, AuthorError> {
-        use crate::services::authoring::OwnedChapterSummary;
-        if user_id <= 0 || book_id <= 0 {
-            return Err(AuthorError::Missing);
-        }
-        let rows = sqlx::query(
-            "SELECT c.id,c.chapter_no,c.title,c.access_level,c.visibility FROM chapters c
-             JOIN books b ON b.id=c.book_id
-             WHERE c.book_id=$1 AND b.owner_user_id=$2
-               AND NOT c.is_deleted AND NOT b.is_deleted
-               AND NOT c.admin_hold AND NOT b.admin_hold
-             ORDER BY c.chapter_no,c.id LIMIT 200",
-        )
-        .bind(book_id)
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        rows.into_iter()
-            .map(|row| {
-                let access: String = row
-                    .try_get("access_level")
-                    .map_err(|_| AuthorError::Unavailable)?;
-                let access = match access.as_str() {
-                    "free" => ChapterAccess::Free,
-                    "paid" => ChapterAccess::Paid,
-                    _ => return Err(AuthorError::Unavailable),
-                };
-                let visibility: String = row
-                    .try_get("visibility")
-                    .map_err(|_| AuthorError::Unavailable)?;
-                let published = match visibility.as_str() {
-                    "public" => true,
-                    "draft" => false,
-                    _ => return Err(AuthorError::Unavailable),
-                };
-                Ok(OwnedChapterSummary {
-                    id: row.try_get("id").map_err(|_| AuthorError::Unavailable)?,
-                    number: row
-                        .try_get("chapter_no")
-                        .map_err(|_| AuthorError::Unavailable)?,
-                    title: row.try_get("title").map_err(|_| AuthorError::Unavailable)?,
-                    access,
-                    published,
-                })
-            })
-            .collect()
+        let page = self
+            .list_owned_chapters_page_with_limit(user_id, book_id, None, 200)
+            .await?;
+        Ok(page.chapters)
     }
 
     /// Never reveal an unpublished book, including its existence, to a non-owner.
@@ -382,7 +311,7 @@ impl PgAuthoring {
             || request.book_id <= 0
             || request.chapter_id.is_some()
             || request.expected_revision != 0
-            || request.number <= 0
+            || request.number < 0
             || request.access != ChapterAccess::Free
             || request.price_amount != 0
             || !valid_command_key(&request.command_key)
@@ -393,7 +322,6 @@ impl PgAuthoring {
         {
             return Err(AuthorError::Invalid);
         }
-
         let mut hasher = Sha256::new();
         for value in [
             request.book_id.to_string(),
@@ -413,9 +341,7 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-
-        // Row lock serializes publication against deletion, owner changes and
-        // concurrent chapter creation. Unowned and missing books are identical.
+        // Book row lock serializes owner changes and competing chapter saves.
         let book_visibility: Option<String> = sqlx::query_scalar(
             "SELECT visibility FROM books
              WHERE id=$1 AND owner_user_id=$2 AND NOT admin_hold AND NOT is_deleted
@@ -427,8 +353,7 @@ impl PgAuthoring {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         let book_visibility = book_visibility.ok_or(AuthorError::Missing)?;
-        // Adding a chapter to a public book requires a separate chapter-release
-        // workflow. Saving text must not implicitly publish it.
+        // Public-book chapters use a separate release command.
         if book_visibility != "draft" {
             return Err(AuthorError::Conflict);
         }
@@ -444,7 +369,6 @@ impl PgAuthoring {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-
         if claimed.is_none() {
             let row = sqlx::query(
                 "SELECT payload_hash, chapter_id, version_id, saved_revision
@@ -477,12 +401,14 @@ impl PgAuthoring {
             });
         }
 
+        let number =
+            super::chapter_number::assign(&mut tx, request.book_id, request.number).await?;
         let chapter_id: i64 = sqlx::query_scalar(
             "INSERT INTO chapters (book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision)
              VALUES ($1,$2,$3,'public','free',0,1) RETURNING id",
         )
         .bind(request.book_id)
-        .bind(request.number)
+        .bind(number)
         .bind(&request.title)
         .fetch_one(&mut *tx)
         .await
@@ -572,19 +498,7 @@ impl PgAuthoring {
             .execute(&mut *tx)
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        sqlx::query(
-            "INSERT INTO chapter_first_release_events(chapter_id,version_id)
-             SELECT c.id,p.version_id FROM chapters c
-             JOIN chapter_publications p ON p.chapter_id=c.id
-             WHERE c.book_id=$1 AND c.visibility='public' AND c.access_level='free'
-               AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-             ON CONFLICT (chapter_id) DO NOTHING",
-        )
-        .bind(book_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+        chapter_outbox::enqueue_book_first_releases(&mut tx, book_id, actor).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)
     }
 }

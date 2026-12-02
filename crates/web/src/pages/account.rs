@@ -2,18 +2,48 @@
 use super::{escape_html, layout};
 use axum::response::Html;
 use tor_discussions::repositories::public_book_comments::ReceivedReply;
+use tor_recommendations::repositories::ReaderAchievements;
+mod account_resume;
+pub use account_resume::account_resume_cards;
 
+fn auth_next_markup(next: Option<&str>) -> (String, String) {
+    let Some(next) = next else {
+        return (String::new(), String::new());
+    };
+    let escaped = escape_html(next);
+    (
+        format!(r#"<input type="hidden" name="next" value="{escaped}">"#),
+        format!("?next={escaped}"),
+    )
+}
+
+#[allow(dead_code)] // Legacy no-return form remains part of the internal page API.
 pub fn registration_form(csrf: &str) -> Html<String> {
-    registration_form_with_error(csrf, "", "", None)
+    registration_form_with_next(csrf, None)
+}
+
+pub fn registration_form_with_next(csrf: &str, next: Option<&str>) -> Html<String> {
+    registration_form_with_error_and_next(csrf, "", "", None, next)
 }
 
 /// Use server-side validation instead of the browser's locale-dependent
-/// English popups. Keep the email/name, but never replay the password.
+/// English popups. Keep the email, but never replay the password or legacy name.
+#[allow(dead_code)] // Legacy no-return form remains part of the internal page API.
 pub fn registration_form_with_error(
     csrf: &str,
     display_name: &str,
     email: &str,
     error: Option<&str>,
+) -> Html<String> {
+    registration_form_with_error_and_next(csrf, display_name, email, error, None)
+}
+
+pub fn registration_form_with_error_and_next(
+    csrf: &str,
+    _display_name: &str,
+    email: &str,
+    error: Option<&str>,
+    next: Option<&str>,
 ) -> Html<String> {
     let banner = error
         .map(|message| {
@@ -23,11 +53,13 @@ pub fn registration_form_with_error(
             )
         })
         .unwrap_or_default();
+    let (return_field, login_next) = auth_next_markup(next);
     let content = include_str!("../../templates/register_active.html")
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
-        .replace("<!--DISPLAY_NAME-->", &escape_html(display_name))
         .replace("<!--EMAIL-->", &escape_html(email))
         .replace("<!--FORM_ERROR-->", &banner)
+        .replace("<!--AUTH_RETURN_FIELD-->", &return_field)
+        .replace("<!--AUTH_LOGIN_NEXT-->", &login_next)
         .replace(
             "<!--AUTH_PANDA-->",
             include_str!("../../templates/auth_panda.html"),
@@ -35,14 +67,42 @@ pub fn registration_form_with_error(
     layout("Регистрация", "Создать личный кабинет читателя.", &content)
 }
 
+#[allow(dead_code)] // Legacy no-return form remains part of the internal page API.
 pub fn login_form(csrf: &str) -> Html<String> {
+    login_form_with_next(csrf, None)
+}
+
+pub fn login_form_with_next(csrf: &str, next: Option<&str>) -> Html<String> {
+    let (return_field, register_next) = auth_next_markup(next);
     let content = include_str!("../../templates/login_active.html")
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
+        .replace("<!--AUTH_RETURN_FIELD-->", &return_field)
+        .replace("<!--AUTH_REGISTER_NEXT-->", &register_next)
         .replace(
             "<!--AUTH_PANDA-->",
             include_str!("../../templates/auth_panda.html"),
         );
     layout("Вход", "Войти в личный кабинет.", &content)
+}
+
+/// Private settings page: no password is returned in HTML or client-side scripts.
+pub fn password_change_form(csrf: &str, message: Option<&str>) -> Html<String> {
+    let banner = message
+        .map(|text| {
+            format!(
+                "<p class=\"auth-form__error\" role=\"alert\">{}</p>",
+                escape_html(text)
+            )
+        })
+        .unwrap_or_default();
+    let body = include_str!("../../templates/password_change.html")
+        .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
+        .replace("<!--FORM_ERROR-->", &banner);
+    private_account_layout(
+        "Смена пароля",
+        "Настройки безопасности учётной записи.",
+        &body,
+    )
 }
 
 /// Branded, standalone error page: only fixed site links, no account data or
@@ -67,24 +127,224 @@ pub fn account_error_page(title: &str, message: &str, retry_registration: bool) 
     )
 }
 
+#[allow(dead_code)] // Legacy renderer retained for existing callers and snapshot tests.
 pub fn my_account(name: &str, csrf: &str, replies: &[ReceivedReply]) -> Html<String> {
+    my_account_with_follow_updates(name, csrf, replies, 0)
+}
+
+/// Show a bounded private alert only for new, unacknowledged releases.
+pub fn my_account_with_follow_updates(
+    name: &str,
+    csrf: &str,
+    replies: &[ReceivedReply],
+    unread: u16,
+) -> Html<String> {
+    render_my_account(name, csrf, replies, unread, None)
+}
+
+#[allow(dead_code)] // Kept for legacy callers and inline tests.
+pub fn my_account_with_achievements(
+    name: &str,
+    csrf: &str,
+    replies: &[ReceivedReply],
+    unread: u16,
+    achievements: &ReaderAchievements,
+) -> Html<String> {
+    render_my_account(name, csrf, replies, unread, Some(achievements))
+}
+
+#[allow(dead_code)] // Retained for the established swap-only renderer and its snapshot tests.
+pub fn my_account_with_achievements_and_swap(
+    name: &str,
+    csrf: &str,
+    replies: &[ReceivedReply],
+    unread: u16,
+    achievements: &ReaderAchievements,
+    swap_enabled: bool,
+) -> Html<String> {
+    my_account_with_achievements_refunds_and_swap(
+        name,
+        csrf,
+        replies,
+        unread,
+        achievements,
+        swap_enabled,
+        false,
+    )
+}
+
+pub fn my_account_with_achievements_refunds_and_swap(
+    name: &str,
+    csrf: &str,
+    replies: &[ReceivedReply],
+    unread: u16,
+    achievements: &ReaderAchievements,
+    swap_enabled: bool,
+    refund_enabled: bool,
+) -> Html<String> {
+    let html = render_my_account(name, csrf, replies, unread, Some(achievements));
+    let swap_link = if swap_enabled {
+        "<a class=\"dashboard-nav__item\" href=\"/me/refunds/swap\">Обмен глав</a>"
+    } else {
+        ""
+    };
+    let refund_link = if refund_enabled {
+        "<a class=\"dashboard-nav__item\" href=\"/me/refunds\">Заявки на возврат</a>"
+    } else {
+        ""
+    };
+    Html(
+        html.0
+            .replace("<!--SWAP_NAV_LINK-->", swap_link)
+            .replace("<!--REFUND_NAV_LINK-->", refund_link),
+    )
+}
+
+/// Shared, accessible account navigation for the overview and notification pages.
+pub fn account_navigation(active: &str, csrf: &str) -> String {
+    let mut navigation = include_str!("../../templates/account_nav.html")
+        .replace("<!--CSRF_TOKEN-->", &escape_html(csrf));
+    let (target, current, title) = match active {
+        "/me" => (active, "page", "Обзор"),
+        "/me/library" => (active, "page", "Библиотека"),
+        "/collections" => (active, "page", "Подборки"),
+        "/notifications" => (active, "page", "Уведомления"),
+        "/mail" => (active, "page", "Личная почта"),
+        "/me/inbox" => (active, "page", "Обсуждения"),
+        "/me/books" => (active, "page", "Мои книги"),
+        "/me/books/new" => (active, "page", "Создать книгу"),
+        "/me/stats/continuations" => (active, "page", "Статистика"),
+        path if path.starts_with("/me/books/") => ("/me/books", "location", "Мои книги"),
+        "/me/layers" => ("/me/books", "location", "Мои книги"),
+        "/me/teams" => (active, "page", "Мои команды"),
+        path if path.starts_with("/me/teams/") => ("/me/teams", "location", "Мои команды"),
+        "/me/finance" => (active, "page", "Финансы автора"),
+        "/me/creators" => (active, "page", "Подписки на авторов"),
+        "/personal-books" => (active, "page", "Личные книги"),
+        "/me/rankings" => (active, "page", "Мой рейтинг"),
+        "/me/referrals" => (active, "page", "Приглашения"),
+        "/me/comment-appeals" => (active, "page", "Апелляции по комментариям"),
+        "/me/settings" => (active, "page", "Настройки профиля"),
+        "/me/notification-settings" => (active, "page", "Настройки уведомлений"),
+        "/me/settings/password" => (active, "page", "Сменить пароль"),
+        "/me/security/sessions" => (active, "page", "Устройства и сеансы"),
+        "/me/recommendations" => (active, "page", "Рекомендации"),
+        _ => return navigation.replace("<!--WORKSPACE_CURRENT-->", "Мои разделы"),
+    };
+    navigation = navigation.replace("<!--WORKSPACE_CURRENT-->", title);
+    let needle = format!("class=\"dashboard-nav__item\" href=\"{target}\"");
+    let selected = format!(
+        "class=\"dashboard-nav__item is-active\" href=\"{target}\" aria-current=\"{current}\""
+    );
+    navigation = navigation.replacen(&needle, &selected, 1);
+    if target == "/me/teams" {
+        navigation = navigation.replacen(
+            "<details class=\"account-nav-group\">",
+            "<details class=\"account-nav-group\" open>",
+            1,
+        );
+    }
+    navigation
+}
+
+fn render_my_account(
+    name: &str,
+    csrf: &str,
+    replies: &[ReceivedReply],
+    unread: u16,
+    achievements: Option<&ReaderAchievements>,
+) -> Html<String> {
+    let count = if unread >= 100 {
+        "99+".to_owned()
+    } else {
+        unread.to_string()
+    };
+    let alert = if unread == 0 {
+        String::new()
+    } else {
+        format!(
+            "<a class=\"me-now-item me-now-item--reading\" href=\"/me/library#new-chapters\" \
+             aria-label=\"Новые главы подписок: {count}\"><span class=\"me-now-item__copy\">\
+             <strong class=\"me-now-item__title\">Новые главы подписок: {count}</strong>\
+             <span class=\"me-now-item__text\">Бесплатные и платные продолжения ваших книг.</span>\
+             </span><span class=\"me-now-item__arrow\" aria-hidden=\"true\">→</span></a>"
+        )
+    };
     let content = include_str!("../../templates/me.html")
+        .replace(
+            "<!--ACCOUNT_NAVIGATION-->",
+            &account_navigation("/me", csrf),
+        )
         .replace("<!--DISPLAY_NAME-->", &escape_html(name))
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
-        .replace("<!--RECEIVED_REPLIES-->", &received_replies(replies, csrf));
-    // Only the authenticated private page changes its navigation.
-    let html = layout("Мой кабинет", "Учётная запись и личный кабинет.", &content);
+        .replace("<!--FOLLOWED_RELEASE_NOTICE-->", &alert)
+        .replace("<!--RECEIVED_REPLIES-->", &received_replies(replies, csrf))
+        .replace(
+            "<!--READER_ACHIEVEMENTS-->",
+            &reader_achievements(achievements),
+        );
+    private_account_layout("Мой кабинет", "Учётная запись и личный кабинет.", &content)
+}
+
+/// Switch public navigation to the authenticated account shell.
+pub fn private_account_layout(title: &str, description: &str, content: &str) -> Html<String> {
+    let html = layout(title, description, content);
     Html(
         html.0
             .replace(
-                "<a class=\"site-nav__link\" href=\"/login\">Войти</a>",
-                "<a class=\"site-nav__link\" href=\"/me\" aria-current=\"page\">Мой кабинет</a>",
+                "<a class=\"button button--small\" href=\"/login\">Войти</a>",
+                "<a class=\"site-nav__link\" href=\"/me\">Мой кабинет</a>",
             )
             .replace(
-                "<a class=\"button button--small\" href=\"/register\">Регистрация</a>",
-                "",
+                "<a class=\"site-mobile-nav__link\" href=\"/login\">Войти</a>",
+                "<a class=\"site-mobile-nav__link\" href=\"/me\">Кабинет</a>",
             ),
     )
+}
+
+fn reader_achievements(snapshot: Option<&ReaderAchievements>) -> String {
+    let Some(snapshot) = snapshot else {
+        return "<p class=\"ui-section-header__text\">Достижения появятся после подтверждённого чтения.</p>"
+            .to_owned();
+    };
+    let mut cards = String::from("<div class=\"me-block-grid achievement-grid\">");
+    for badge in &snapshot.badges {
+        let definition = badge.definition;
+        let done = badge.unlocked_on.is_some();
+        let status = if done {
+            "Получено"
+        } else {
+            "Пока не получено"
+        };
+        let progress = snapshot.completed_chapters.min(definition.threshold);
+        let unlocked = if done { " is-unlocked" } else { "" };
+        cards.push_str(&format!(
+            "<article class=\"achievement-card{unlocked}\">\
+             <div class=\"achievement-card__top\">\
+             <span class=\"achievement-card__icon\" aria-hidden=\"true\">★</span>\
+             <span class=\"achievement-card__status\">{status}</span></div>\
+             <h3 class=\"achievement-card__title\">{}</h3>\
+             <p class=\"achievement-card__description\">{}</p>\
+             <div class=\"achievement-card__progress\">\
+             <span class=\"achievement-card__progress-text\">{status}: {progress}/{} глав</span>\
+             <progress value=\"{progress}\" max=\"{}\" aria-label=\"Прогресс достижения «{}»\"></progress>\
+             </div>",
+            escape_html(definition.title),
+            escape_html(definition.description),
+            definition.threshold,
+            definition.threshold.max(1),
+            escape_html(definition.title),
+        ));
+        if let Some(unlocked_on) = &badge.unlocked_on {
+            cards.push_str(&format!(
+                "<p class=\"achievement-card__date\">Дата получения: {}</p>",
+                escape_html(unlocked_on),
+            ));
+        }
+        cards.push_str("</article>");
+    }
+    cards.push_str("</div>");
+    cards
 }
 
 fn received_replies(replies: &[ReceivedReply], csrf: &str) -> String {
@@ -144,7 +404,20 @@ mod tests {
     }
 
     #[test]
-    fn restored_ne_wboo_auth_panda_is_present_without_client_script() {
+    fn c_16_dashboard_links_to_unread_free_and_paid_release_updates() {
+        let html = my_account_with_follow_updates("Reader", "csrf", &[], 2).0;
+        assert!(html.contains("href=\"/me/library#new-chapters\""));
+        assert!(html.contains("Новые главы подписок: 2"));
+        assert!(html.contains("Бесплатные и платные"));
+        let big = my_account_with_follow_updates("Reader", "csrf", &[], 100).0;
+        assert!(big.contains("Новые главы подписок: 99+"));
+        assert!(!my_account_with_follow_updates("Reader", "csrf", &[], 0)
+            .0
+            .contains("href=\"/me/library#new-chapters\""));
+    }
+
+    #[test]
+    fn restored_ne_wboo_auth_panda_has_no_client_side_auth_logic() {
         for html in [
             registration_form("csrf-value").0,
             login_form("csrf-value").0,
@@ -153,8 +426,12 @@ mod tests {
             assert!(html.contains("auth-panda__svg"));
             assert!(html.contains("viewBox=\"0 0 260 190\""));
             assert!(html.contains("auth-panda__cover-arms"));
+            assert!(html.contains("name=\"website\""));
+            assert!(html.contains("auth-form__website-trap"));
             assert!(!html.contains("<!--AUTH_PANDA-->"));
-            assert!(!html.contains("<script"));
+            let trusted = r#"<script src="/assets/tor-appearance.js"></script>"#;
+            assert_eq!(html.matches(trusted).count(), 1);
+            assert!(!html.replacen(trusted, "", 1).contains("<script"));
         }
     }
 
@@ -170,10 +447,45 @@ mod tests {
         assert!(html.contains("novalidate"));
         assert!(html.contains("name=\"csrf_token\" value=\"csrf-value\""));
         assert!(html.contains("Пароль должен содержать от 12 до 128 символов"));
-        assert!(html.contains("Читатель &lt;b&gt;"));
+        assert!(!html.contains("Читатель &lt;b&gt;"));
         assert!(!html.contains("Читатель <b>"));
+        assert!(!html.contains("name=\"display_name\""));
+        assert!(html.contains("value=\"reader@example.test\""));
         assert!(html.contains("autocomplete=\"new-password\""));
         assert!(!html.contains("value=\"1234\""));
+    }
+
+    #[test]
+    fn f_12_dashboard_shows_only_verified_private_reader_badges() {
+        use tor_recommendations::repositories::ReaderBadge;
+        use tor_recommendations::services::achievements::READER_ACHIEVEMENTS_V1;
+        let achievements = ReaderAchievements {
+            completed_chapters: 1,
+            badges: vec![
+                ReaderBadge {
+                    definition: READER_ACHIEVEMENTS_V1[0],
+                    unlocked_on: Some("2026-10-31".to_owned()),
+                },
+                ReaderBadge {
+                    definition: READER_ACHIEVEMENTS_V1[1],
+                    unlocked_on: None,
+                },
+            ],
+        };
+        let page = my_account_with_achievements("Reader", "csrf", &[], 0, &achievements).0;
+        assert!(page.contains("Достижения"));
+        assert!(page.contains("class=\"me-block-grid achievement-grid\""));
+        assert!(page.contains("class=\"achievement-card is-unlocked\""));
+        assert!(page.contains("<progress value=\"1\" max=\"10\""));
+        assert!(page.contains("Первая глава"));
+        assert!(page.contains("Получено: 1/1 глав"));
+        assert!(page.contains("Пока не получено: 1/10 глав"));
+        assert!(page.contains("Дата получения: 2026-10-31"));
+        assert!(!page.contains("<!--READER_ACHIEVEMENTS-->"));
+        assert!(!page.contains("source_event_id"));
+        assert!(!my_account("Reader", "csrf", &[])
+            .0
+            .contains("Получено: 1/1 глав"));
     }
 
     #[test]
@@ -181,12 +493,24 @@ mod tests {
         let html = my_account("<Читатель>", "csrf-token", &[]).0;
         assert!(html.contains("class=\"me-page\""));
         assert!(html.contains("class=\"me-overview\""));
+        assert!(html.contains("class=\"account-main\""));
+        assert!(html.contains("class=\"account-sidebar\""));
+        assert!(html.contains("href=\"/me\" aria-current=\"page\""));
+        assert_eq!(html.matches("action=\"/logout\"").count(), 1);
         assert!(html.contains("class=\"me-block-grid\""));
         assert!(html.contains("class=\"dashboard-tile dashboard-tile--reader\""));
         assert!(html.contains("Работа с книгами"));
         assert!(html.contains("Чтение"));
         assert!(html.contains("Сейчас"));
-        for route in ["/me/library", "/me/books", "/me/books/new", "/catalog"] {
+        for route in [
+            "/me/library",
+            "/collections",
+            "/me/settings",
+            "/me/books",
+            "/me/books/new",
+            "/me/teams",
+            "/catalog",
+        ] {
             assert!(html.contains(&format!("href=\"{route}\"")));
         }
         assert!(html.contains("name=\"csrf_token\" value=\"csrf-token\""));
@@ -194,8 +518,53 @@ mod tests {
         assert!(!html.contains("<Читатель>"));
         assert!(!html.contains("Приватность"));
         assert!(!html.contains("персонального анализа"));
-        assert!(!html.contains("href=\"/me/settings\""));
         assert!(!html.contains("href=\"/me/purchases\""));
-        assert!(!html.contains("href=\"/me/finance\""));
+        assert!(html.contains("href=\"/me/finance\""));
+    }
+    #[test]
+    fn authenticated_pages_show_profile_instead_of_login_links() {
+        let html =
+            private_account_layout("Уведомления", "Ваши уведомления", "<p>Уведомления</p>").0;
+        assert!(html.contains("href=\"/me\">Мой кабинет</a>"));
+        assert!(!html.contains("href=\"/login\">Войти</a>"));
+        assert!(!html.contains("href=\"/register\">Регистрация</a>"));
+    }
+
+    #[test]
+    fn d_06_swap_link_requires_explicit_browser_opt_in() {
+        let achievements = ReaderAchievements {
+            completed_chapters: 0,
+            badges: Vec::new(),
+        };
+        let hidden =
+            my_account_with_achievements_and_swap("Reader", "csrf", &[], 0, &achievements, false).0;
+        assert!(!hidden.contains("href=\"/me/refunds/swap\""));
+        let enabled =
+            my_account_with_achievements_and_swap("Reader", "csrf", &[], 0, &achievements, true).0;
+        assert!(enabled.contains("href=\"/me/refunds/swap\""));
+        assert!(enabled
+            .split("<details class=\"account-nav-group\">")
+            .next()
+            .unwrap_or_default()
+            .contains("href=\"/me/refunds/swap\""));
+
+        let refund_only = my_account_with_achievements_refunds_and_swap(
+            "Reader",
+            "csrf",
+            &[],
+            0,
+            &achievements,
+            false,
+            true,
+        )
+        .0;
+        assert!(refund_only.contains("href=\"/me/refunds\""));
+        assert!(refund_only
+            .split("<details class=\"account-nav-group\">")
+            .next()
+            .unwrap_or_default()
+            .contains("href=\"/me/refunds\""));
+        assert!(!refund_only.contains("href=\"/me/refunds/swap\""));
+        assert!(!hidden.contains("href=\"/me/refunds\""));
     }
 }
