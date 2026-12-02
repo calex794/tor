@@ -221,9 +221,11 @@ pub(super) async fn author_page(
                 .to_owned()
         };
         cards.push_str(&format!(
-            r#"<section class="admin-record" data-testid="author-text-issue"><p>Глава №{chapter}, версия №{version}, фрагмент №{block}</p>
-            <p>Тип: {name}. Состояние: {status_name}</p>
-            <blockquote>{quote}</blockquote><p>Предложение: {suggestion}</p>{resolution}
+            r#"<article class="admin-record" data-testid="author-text-issue"><h2>{name}</h2>
+            <div class="admin-record__meta"><p>Состояние: {status_name}</p>
+            <p>Глава №{chapter}, версия №{version}, фрагмент №{block}</p></div>
+            <blockquote aria-label="Фрагмент главы">{quote}</blockquote>
+            <p><strong>Предложение:</strong> {suggestion}</p>{resolution}
             {edit_action}
             <form method="post" action="/me/books/{book_id}/issues/{id}/status" class="admin-form">
             <input type="hidden" name="csrf_token" value="{csrf}">
@@ -233,7 +235,7 @@ pub(super) async fn author_page(
             <label>Комментарий к решению
               <textarea class="ui-textarea" name="resolution_note" maxlength="1000">{old_note}</textarea>
             </label>
-            <button class="ui-button" type="submit">Сохранить состояние</button></form></section>"#,
+            <button class="ui-button" type="submit">Сохранить состояние</button></form></article>"#,
             chapter=issue.chapter_id,
             version=issue.version_id,
             block=issue.block_index,
@@ -283,8 +285,10 @@ pub(super) async fn author_page(
     };
     let body = format!(
         r#"<section class="section text-issues-workspace"><div class="container">
-        <h1>Ошибки текста — {title}</h1>{revision_warning}
-        <p>{book_link}</p>
+        <header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Ошибки текста</h1>
+        <p class="ui-page-header__text">{title}</p></div><p>{book_link}</p></header>
+        {revision_warning}
         <nav class="moderation-queues" aria-label="Состояние обращений">{filters}</nav>
         {cards}{navigation}</div></section>"#,
         title = pages::escape_html(&page.book_title)

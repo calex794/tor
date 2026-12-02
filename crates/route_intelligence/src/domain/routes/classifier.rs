@@ -480,7 +480,8 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/assets/account-email-confirm.js"), "GET") => Some(465),
         (Some("/me/books/{id}/settings/delayed-publication"), "GET") => Some(466),
         (Some("/me/books/{id}/settings/delayed-publication"), "POST") => Some(467),
-        (Some("/me/email-confirmation/resend"), "POST") => Some(468),
+        (Some("/me/books/{id}/settings/guest-reading"), "POST") => Some(468),
+        (Some("/me/email-confirmation/resend"), "POST") => Some(469),
         _ => None,
     };
     index

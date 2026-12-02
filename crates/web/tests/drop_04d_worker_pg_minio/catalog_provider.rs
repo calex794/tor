@@ -1,5 +1,8 @@
 //! Operator-only FND-07 scope and read-only checks before the first fixture write.
-use super::super::support::{pg, Fixture};
+use super::{
+    super::support::{pg, Fixture},
+    reader,
+};
 use aws_sdk_s3::{
     config::{retry::RetryConfig, timeout::TimeoutConfig, BehaviorVersion, Credentials, Region},
     Client,
@@ -28,7 +31,7 @@ fn in_ci_environment(github_actions: bool, generic_ci: bool) -> bool {
     github_actions || generic_ci
 }
 
-pub(super) async fn requested_fixture(label: &str) -> Option<(Fixture, String)> {
+pub(super) async fn requested_fixture(label: &str) -> Option<(Fixture, String, String)> {
     let mode = match env::var("TOR_FND07_YANDEX_PROBE") {
         Ok(mode) => mode,
         Err(env::VarError::NotPresent) => return None,
@@ -47,6 +50,12 @@ pub(super) async fn requested_fixture(label: &str) -> Option<(Fixture, String)> 
             &url,
         ),
         "FND-07 provider run requires READ_WRITE, a disposable local tor_test DB and a dedicated tor-fnd07-probe bucket outside CI"
+    );
+    let origin = env::var("TOR_FND07_YANDEX_READER_ORIGIN")
+        .expect("explicit HTTPS reader origin required for FND-07");
+    assert!(
+        reader::canonical_https_origin(&origin),
+        "FND-07 reader origin must be a canonical HTTPS origin without path, query or credentials"
     );
     assert_eq!(
         pg(
@@ -87,6 +96,7 @@ pub(super) async fn requested_fixture(label: &str) -> Option<(Fixture, String)> 
     Some((
         Fixture::with_client(url, label, &bucket, client).await,
         bucket,
+        origin,
     ))
 }
 
