@@ -140,6 +140,16 @@ async fn s009_collections_real_http_create_select_hide_publish_replay_and_delete
     let owner = signup(&app, &format!("s009-owner-{unique}@example.invalid")).await;
     let other = signup(&app, &format!("s009-other-{unique}@example.invalid")).await;
 
+    // A reader must be able to discover the existing sections without a URL.
+    let dashboard = send(&app, "GET", "/me", &owner, "").await;
+    assert_eq!(dashboard.status(), StatusCode::OK);
+    let dashboard = html(dashboard).await;
+    assert!(dashboard.contains("href=\"/collections\""));
+    assert!(dashboard.contains("href=\"/me/settings\""));
+    let profile = send(&app, "GET", "/me/settings", &owner, "").await;
+    assert_eq!(profile.status(), StatusCode::OK);
+    assert!(html(profile).await.contains("Настройки профиля"));
+
     let guest_index = send(&app, "GET", "/collections", "", "").await;
     assert_eq!(guest_index.status(), StatusCode::OK);
     assert!(!html(guest_index).await.contains("name=\"request_key\""));

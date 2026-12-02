@@ -142,21 +142,20 @@ async fn invite_page(
             choices += 1;
         }
     }
-    for conversation in conversations {
-        if !seen.insert(conversation.peer_id) {
-            continue;
-        }
-        if members
-            .iter()
-            .any(|(member_id, _)| *member_id == conversation.peer_id)
-        {
-            continue;
-        }
-        let name = match state.accounts.user_display_name(conversation.peer_id).await {
-            Ok(Some(name)) => name,
-            Ok(None) => continue,
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        };
+    let eligible = conversations
+        .into_iter()
+        .filter(|conversation| {
+            seen.insert(conversation.peer_id)
+                && !members
+                    .iter()
+                    .any(|(member_id, _)| *member_id == conversation.peer_id)
+        })
+        .collect();
+    let named = match super::super::mail::named_conversations(&state, eligible).await {
+        Ok(rows) => rows,
+        Err(status) => return deny(status),
+    };
+    for (conversation, name) in named {
         write!(
             body,
             r#"<option value="{}">{}</option>"#,

@@ -95,17 +95,48 @@ mod cases {
                 .map(str::trim)
                 .filter(|d| !d.is_empty())
                 .collect();
+            let script_policy = if policy.contains("script-src 'none'") {
+                format!("script-src '{}'", observation_integrity())
+            } else {
+                "script-src 'self'".to_owned()
+            };
             assert_eq!(
                 directives,
                 [
                     "default-src 'none'",
-                    "script-src 'self'",
+                    script_policy.as_str(),
                     "frame-ancestors 'none'",
                     "connect-src 'self'",
                 ],
                 "{policy}"
             );
+            let bytes = to_bytes(output.into_body(), 4096).await.unwrap();
+            let html = std::str::from_utf8(&bytes).unwrap();
+            if policy.contains("script-src 'none'") {
+                let flow = observation_integrity();
+                assert!(html.contains(&format!(
+                    "src=\"/assets/flow-observations.js?v={flow}\" integrity=\"{flow}\""
+                )));
+                assert!(!html.contains(SCRIPT));
+            } else {
+                assert!(html.contains(SCRIPT));
+            }
         }
+    }
+
+    #[tokio::test]
+    async fn strict_page_without_proof_keeps_no_script_policy_and_body() {
+        let html = "<html><body><h1>Book</h1></body></html>";
+        let policy = "default-src 'none'; script-src 'none'; frame-ancestors 'none';";
+        let mut input = response(Body::from(html));
+        input
+            .headers_mut()
+            .insert("content-security-policy", HeaderValue::from_static(policy));
+        let output = apply(input).await;
+        isolated(&output);
+        assert_eq!(output.headers()["content-security-policy"], policy);
+        let bytes = to_bytes(output.into_body(), 4096).await.unwrap();
+        assert_eq!(bytes.as_ref(), html.as_bytes());
     }
 
     #[tokio::test]

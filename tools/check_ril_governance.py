@@ -901,12 +901,17 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)",
             "if !verified.administrator",
             "return deny(StatusCode::NOT_FOUND)",
-            "let mut response = private_response(body(), &[])",
+            "let mut response = private_response(body(pending_covers), &[])",
+            "covers.pending_count(&digest)",
+            "Ok(Some(actor)) if actor.administrator => {}",
             '"x-robots-tag"',
             "noindex, nofollow",
         ))
         and body.index("session_actor(&digest)") < body.index("if !verified.administrator")
-        < body.index("private_response(body(), &[])")
+        < body.index("covers.pending_count(&digest)")
+        < body.rindex("session_actor(&digest)")
+        < body.index("Ok(Some(actor)) if actor.administrator => {}")
+        < body.index("private_response(body(pending_covers), &[])")
     )
     contextual = (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
                   and entry["handler"] in {"admin::contextual::page", "admin::contextual::status",
@@ -2139,6 +2144,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "book_rooms::leave": {"leave"},
         }
         proof = mail_calls.get(entry["handler"], proof)
+        if entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs":
+            proof = {
+                "page": {"get_book_delayed_schedule"},
+                "save": {"replace_book_delayed_schedule"},
+            }.get(entry["handler"], set())
         # E-12 is book-team triage, not owner-only chapter publishing.
         if policy == "scoped" and entry["handler"] == "text_issues::author_page":
             proof = {"author_page"}

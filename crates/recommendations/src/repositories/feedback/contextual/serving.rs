@@ -10,6 +10,19 @@ impl PgRecommendations {
         seed: i64,
         limit: usize,
     ) -> Result<Option<Feed>, FeedbackError> {
+        // No approved generation means no optional generation transaction.
+        // This negative hint never replaces the live generation and ACL checks.
+        // The caller's existing optional-model timeout covers this probe.
+        let candidate: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM rec_runtime_policy
+             WHERE singleton AND NOT hold AND rollout_percent=100
+               AND active_generation IS NOT NULL)",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        if !candidate {
+            return Ok(None);
+        }
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET TRANSACTION READ ONLY")
             .execute(&mut *tx)

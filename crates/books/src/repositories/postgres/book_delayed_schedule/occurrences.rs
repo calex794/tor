@@ -22,6 +22,17 @@ impl PgAuthoring {
         &self,
         token: &str,
     ) -> Result<Option<BookSlotClaim>, AuthorError> {
+        self.claim_due_book_slot_scoped(token, true).await
+    }
+
+    /// The runtime may process free cadence while paid delivery is stopped.
+    /// Filter the exact first invisible chapter, not an arbitrary later free
+    /// chapter. A paid frontier stays pending, with no terminal state change.
+    pub async fn claim_due_book_slot_scoped(
+        &self,
+        token: &str,
+        allow_paid: bool,
+    ) -> Result<Option<BookSlotClaim>, AuthorError> {
         if !valid_command_key(token) {
             return Err(AuthorError::Invalid);
         }
@@ -35,6 +46,16 @@ impl PgAuthoring {
              JOIN book_delayed_publication_settings s ON s.book_id=b.id
              WHERE s.enabled AND s.next_slot_at<=clock_timestamp()
                AND NOT b.admin_hold AND NOT b.is_deleted
+               AND ($1 OR COALESCE((
+                   SELECT c.access_level<>'paid' FROM chapters c
+                   LEFT JOIN chapter_publications p ON p.chapter_id=c.id
+                   WHERE c.book_id=b.id AND NOT c.is_deleted
+                     AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
+                       AND NOT c.admin_hold
+                       AND (c.reader_released_at IS NULL
+                            OR c.reader_released_at<=clock_timestamp()))
+                   ORDER BY c.chapter_no,c.id LIMIT 1
+               ),TRUE))
                AND NOT EXISTS (
                    SELECT 1 FROM book_delayed_publication_occurrences o
                    WHERE o.book_id=s.book_id
@@ -48,6 +69,7 @@ impl PgAuthoring {
              ORDER BY s.next_slot_at,b.id
              FOR UPDATE OF b SKIP LOCKED LIMIT 1",
         )
+        .bind(allow_paid)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

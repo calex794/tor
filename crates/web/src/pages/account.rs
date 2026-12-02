@@ -204,19 +204,46 @@ pub fn my_account_with_achievements_refunds_and_swap(
 pub fn account_navigation(active: &str, csrf: &str) -> String {
     let mut navigation = include_str!("../../templates/account_nav.html")
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf));
-    let (target, current) = match active {
-        "/me" | "/notifications" | "/me/books" | "/me/books/new" | "/me/stats/continuations" => {
-            (active, "page")
-        }
-        path if path.starts_with("/me/books/") => ("/me/books", "location"),
-        "/me/layers" => ("/me/books", "location"),
-        _ => return navigation,
+    let (target, current, title) = match active {
+        "/me" => (active, "page", "Обзор"),
+        "/me/library" => (active, "page", "Библиотека"),
+        "/collections" => (active, "page", "Подборки"),
+        "/notifications" => (active, "page", "Уведомления"),
+        "/mail" => (active, "page", "Личная почта"),
+        "/me/inbox" => (active, "page", "Обсуждения"),
+        "/me/books" => (active, "page", "Мои книги"),
+        "/me/books/new" => (active, "page", "Создать книгу"),
+        "/me/stats/continuations" => (active, "page", "Статистика"),
+        path if path.starts_with("/me/books/") => ("/me/books", "location", "Мои книги"),
+        "/me/layers" => ("/me/books", "location", "Мои книги"),
+        "/me/teams" => (active, "page", "Мои команды"),
+        path if path.starts_with("/me/teams/") => ("/me/teams", "location", "Мои команды"),
+        "/me/finance" => (active, "page", "Финансы автора"),
+        "/me/creators" => (active, "page", "Подписки на авторов"),
+        "/personal-books" => (active, "page", "Личные книги"),
+        "/me/rankings" => (active, "page", "Мой рейтинг"),
+        "/me/referrals" => (active, "page", "Приглашения"),
+        "/me/comment-appeals" => (active, "page", "Апелляции по комментариям"),
+        "/me/settings" => (active, "page", "Настройки профиля"),
+        "/me/notification-settings" => (active, "page", "Настройки уведомлений"),
+        "/me/settings/password" => (active, "page", "Сменить пароль"),
+        "/me/security/sessions" => (active, "page", "Устройства и сеансы"),
+        "/me/recommendations" => (active, "page", "Рекомендации"),
+        _ => return navigation.replace("<!--WORKSPACE_CURRENT-->", "Мои разделы"),
     };
+    navigation = navigation.replace("<!--WORKSPACE_CURRENT-->", title);
     let needle = format!("class=\"dashboard-nav__item\" href=\"{target}\"");
     let selected = format!(
         "class=\"dashboard-nav__item is-active\" href=\"{target}\" aria-current=\"{current}\""
     );
     navigation = navigation.replacen(&needle, &selected, 1);
+    if target == "/me/teams" {
+        navigation = navigation.replacen(
+            "<details class=\"account-nav-group\">",
+            "<details class=\"account-nav-group\" open>",
+            1,
+        );
+    }
     navigation
 }
 
@@ -477,6 +504,8 @@ mod tests {
         assert!(html.contains("Сейчас"));
         for route in [
             "/me/library",
+            "/collections",
+            "/me/settings",
             "/me/books",
             "/me/books/new",
             "/me/teams",
@@ -489,7 +518,6 @@ mod tests {
         assert!(!html.contains("<Читатель>"));
         assert!(!html.contains("Приватность"));
         assert!(!html.contains("персонального анализа"));
-        assert!(!html.contains("href=\"/me/settings\""));
         assert!(!html.contains("href=\"/me/purchases\""));
         assert!(html.contains("href=\"/me/finance\""));
     }

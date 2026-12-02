@@ -22,6 +22,26 @@ impl PgEditorial {
         tx.commit().await?;
         Ok(book)
     }
+    /// Negative hint for optional SSR. Never authorizes a campaign or viewer.
+    /// A concurrent activation can appear on the next request.
+    pub async fn has_live_candidates(
+        &self,
+        slot: PromotionSlot,
+        host: Option<i64>,
+    ) -> Result<bool, EditorialError> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM editorial_campaigns c
+             JOIN rec_materializable_books b ON b.id=c.book_id
+             WHERE c.slot=$1 AND c.status='active'
+               AND c.starts_at<=now() AND c.ends_at>now()
+               AND ($2::bigint IS NULL OR c.book_id<>$2))",
+        )
+        .bind(slot.as_str())
+        .bind(host)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     pub(super) async fn live_cards(
         &self,
         viewer: Option<&Viewer>,

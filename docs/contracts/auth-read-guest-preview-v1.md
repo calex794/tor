@@ -256,9 +256,12 @@ complete passes at one per minute. The verified runner processes at most one
 source job at a time per process, gives due events priority over discovery,
 uses a 30-second outer consumer budget and a 10-second sweep budget, and
 backs off on infrastructure errors. The process entry point starts it only
-with TOR_GUEST_PREFIX_WORKER_ENABLED=1, authenticated PostgreSQL, compiled
-s3-free, the existing configured private FREE provider and a live checkpoint
-probe. Default off, no credentials or provider duplicated. The task is
+in authenticated PostgreSQL with compiled s3-free, the existing configured
+private FREE provider and a live preparation-schema probe (AVAIL-03e).
+An absent TOR_GUEST_PREFIX_WORKER_ENABLED setting selects automatic preparation;
+explicit 0 stops and explicit 1 retains strict validation. Missing provider
+or schema skips automatic mode with a warning and requires restart after repair.
+No reader-mode activation, credentials or provider duplication. The task is
 registered in the existing HTTP shutdown background join list; abort/restart
 relies on durable leases, not a fabricated completion. No request-path I/O
 or reader activation. Operator recovery and full route gates remain required.
@@ -669,3 +672,64 @@ and frontier. No preview can create a completion or continuation event.
 Trusted actor-only continuation compatibility remains guest-open-only.
 Paid/Layer illustration and existing historical archive paths are unchanged.
 Full restricted-row and browser/asset acceptance is still required.
+
+04b prepares a typed verified guest-full chapter delivery in H before any
+chapter indexing is mounted. It checks F's exact anonymous candidate,
+uses C's actual anonymous full-text selection and, only for a bodyless
+edition, the existing verified SINGLE/PACK source port with no session.
+It rejects empty/oversize/invalid text and rechecks the exact F candidate
+after source retrieval (including SEO owner and policy revision). It
+never uses a guest projection, signed URL or reader ACK. A 20-second
+overall budget and four non-queued remote SSR slots bound this preparation
+path; integration into the runtime still requires load/egress acceptance.
+Real PG and PG/MinIO fixtures cover legacy text, bodyless source without
+a provider, exact SINGLE/PACK source and withdrawal of SEO ownership
+after actual provider GET. No HTTP, sitemap or indexing activation yet.
+
+04c1 binds a verified anonymous full-delivery proof to the existing F
+chapter SEO decision and one stable numeric ChapterUrl. The shared
+TrustedSeoOrigin produces the absolute canonical URL; no request Host,
+User-Agent, private reader alias or query variant participates. The
+prepared response uses the existing safe full reader renderer, exactly
+one matching robots meta/header and canonical/og:url in its server head.
+Disabled and unapproved pilot modes cannot produce an indexable response.
+PG and real SINGLE/PACK SSR fixtures check the full body and absence of
+a bodyless loader. The preparation API is not mounted: its ephemeral
+verified result is not durable sitemap authority. 04c2 must persist
+bounded generation evidence and intersect it with live facts on every
+sitemap read, without per-entry remote GETs. Runtime integration,
+load/egress acceptance and rollout remain fenced.
+
+04c2a adds rebuildable F-owned SEO delivery evidence, keyed by reviewed
+renderer generation and chapter, with exact edition and policy revision,
+source SHA/size and an opaque metadata fingerprint including active storage
+generation, SINGLE admission and PACK identity. H compares the fingerprint
+before/after verified source I/O. Only a successfully prepared full
+canonical SSR response calls the trusted evidence persistence bridge; F
+rechecks the live guest-full intersection and exact metadata and source
+digest in the write. The in-memory proof has a 30-second budget from the
+beginning of preparation, including persistence; it cannot renew old
+receipts indefinitely. The bounded 10,000-ID shard query uses the same live
+gate and current fingerprint, excludes stale generations/revisions/holds,
+and does not read body bytes, query S3 or sign URLs. Evidence is advisory,
+not a storage-availability guarantee or reading right; seven days is a
+provisional maximum evidence age subject to load acceptance, and the actual
+reader must always reverify current delivery. No FK to content editions or
+retention effect. No existing book sitemap/HTTP changes, no activation.
+A reviewed active renderer/runtime generation, bounded staged worker and
+cleanup/invalidation, publication barrier and load/egress acceptance
+remain required. Real PG and MinIO fixtures exercise stored evidence,
+revision/ownership withdrawal and exact source delivery with the fence closed.
+
+04c2b1 adds one internal SEO evidence refresh step. F captures a primary-key
+high-water mark and materializes at most 32 existing chapter IDs before
+applying live anonymous eligibility and current evidence facts. A matching
+receipt younger than three days requires no source delivery; a missing,
+stale or changed receipt selects at most one candidate. H reuses the
+verified anonymous FULL preparation and canonical renderer, then persists
+only through the existing guarded bridge. A failed candidate advances to
+the next ID and retries on a later sweep; a failed discovery returns an
+error without a new checkpoint. Non-public modes cannot start a step.
+No runtime or route is mounted, no new queue or dependency, and no content
+is persisted. Durable sweep ownership/checkpoint, bounded cleanup, actual
+scheduling and load/egress acceptance remain required.

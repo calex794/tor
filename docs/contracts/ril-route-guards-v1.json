@@ -3279,18 +3279,32 @@
       "policy": "recovery"
     },
     {
-      "method": "POST",
-      "template": "/me/email-confirmation/resend",
-      "source": "crates/web/src/auth/settings_routes.rs",
-      "handler": "email_confirmation::resend",
-      "policy": "session"
-    },
-    {
       "method": "GET",
       "template": "/assets/account-email-confirm.js",
       "source": "crates/web/src/auth/settings_routes.rs",
       "handler": "email_confirmation::script",
       "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/delayed-publication",
+      "source": "crates/web/src/auth/book_origin_metadata/delayed_publication.rs",
+      "handler": "page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/delayed-publication",
+      "source": "crates/web/src/auth/book_origin_metadata/delayed_publication.rs",
+      "handler": "save",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/email-confirmation/resend",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "email_confirmation::resend",
+      "policy": "session"
     }
   ]
 }

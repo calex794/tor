@@ -43,6 +43,11 @@ async function shot(page, viewport, scheme, state) {
     'TOR may show only its one functional slot, never three fake cover slots');
   assert(await page.getByRole('heading', { name: 'Обложки книги' }).isVisible(),
     'Original NEwBOO covers heading missing');
+  await require('./enot_stackable_header.cjs').assertStackableHeader(
+    page,'.book-settings-tabs',viewport+'/cover/'+scheme+'/'+state);
+  const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
+  await assertFormPanel(page,'.book-covers-form',viewport+'/cover/'+scheme+'/panel');
+  await assertFormControl(page,'.book-covers-actions button[type="submit"]',null,viewport+'/cover/'+scheme+'/upload');
   await page.screenshot({
     path: path.join(output, ['cover-owner', viewport, scheme, state].join('-') + '.png'),
     fullPage: true,
@@ -153,26 +158,29 @@ async function approveReadyCover(reviewer, owner, bookId, viewport, scheme) {
   const prefix = '/covers/' + bookId + '/main.webp';
   assert((await owner.context().request.get(base + prefix)).status() === 404,
     'unapproved processed cover leaked through public URL');
+  // Bind to the exact decision route and book identity, not a visual CSS role.
+  const decisionSelector = 'form[action^="/moderation/covers/"][action$="/decision"]';
+  const candidates = reviewer.locator('article').filter({
+    has: reviewer.locator(decisionSelector),
+    hasText: 'Книга #' + bookId + ' ·',
+  });
   let form;
   for (let attempt = 0; attempt < 50; attempt++) {
     const queue = await reviewer.goto(base + '/moderation/covers');
     assert(queue && queue.status() === 200,
       viewport + '/' + scheme + ': independent site reviewer cannot view cover queue');
-    const candidates = reviewer.locator('article.me-now-card').filter({
-      hasText: 'Книга #' + bookId + ' ·',
-    });
-    if (await candidates.count() === 1) {
-      form = candidates.locator('form[action^="/moderation/covers/"][action$="/decision"]');
+    const count = await candidates.count();
+    assert(count <= 1, 'multiple pending cover decisions for one book');
+    if (count === 1) {
+      form = candidates.locator(decisionSelector);
       assert(await form.count() === 1, 'reviewer queue lacks exact candidate form');
       break;
     }
     await reviewer.waitForTimeout(1000);
   }
-  assert(form, viewport + '/' + scheme + ': cover worker never created review request');
+  assert(form, viewport + '/' + scheme + ': exact pending cover decision not visible in moderator queue');
   const preview = await reviewer.context().request.get(
-    base + (await reviewer.locator('article.me-now-card').filter({
-      hasText: 'Книга #' + bookId + ' ·',
-    }).locator('img[src^="/moderation/covers/"]').getAttribute('src'))
+    base + (await candidates.locator('img[src^="/moderation/covers/"]').getAttribute('src'))
   );
   assert(preview.status() === 200, 'site reviewer could not preview protected WebP');
   const previewBytes = await preview.body();
@@ -336,6 +344,7 @@ async function readyCover(page, bookId, viewport, scheme) {
           .inputValue() === englishAlias, 'S020: edited English alias must persist');
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Другая книга ' + viewport + scheme);
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Оригинальное название').fill(chineseAlias);
         const [aliasConflict] = await Promise.all([
           page.waitForResponse(r => r.url() === base + '/me/books' &&
@@ -384,12 +393,14 @@ async function readyCover(page, bookId, viewport, scheme) {
           + (scheme === 'light' ? 1 : 2);
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Исходная книга ' + providerId);
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Ссылка на первоисточник')
           .fill('http://www.example.org/work/' + providerId + '/');
         await page.getByRole('button', { name: 'Создать книгу' }).click();
         await page.waitForURL(/\/me\/books\/\d+$/);
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Совсем другое название ' + providerId);
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Ссылка на первоисточник')
           .fill('https://example.org/work/' + providerId);
         const [providerDuplicate] = await Promise.all([
@@ -409,6 +420,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги')
           .fill('Перевод китайского оригинала ' + workNum);
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Ссылка на первоисточник').fill(chineseOriginal);
         await page.getByLabel('Дополнительная ссылка на это произведение').fill(mirrorLink);
         await page.getByRole('button', { name: 'Создать книгу' }).click();
@@ -434,6 +446,7 @@ async function readyCover(page, bookId, viewport, scheme) {
 
         await page.goto(base + '/me/books/new');
         await page.getByLabel('Название книги').fill('Другое название зеркала ' + workNum);
+        assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
         await page.getByLabel('Ссылка на первоисточник').fill(editedMirror);
         const [mirrorDuplicate] = await Promise.all([
           page.waitForResponse(r => r.url() === base + '/me/books' &&
@@ -454,7 +467,11 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.getByRole('button', { name: 'Сохранить главу' }).click();
         await page.waitForURL(base + '/me/books/' + bookId);
         await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/books/' + bookId);
+        await page.waitForURL(base + '/me/books/' + bookId + '/registration-status');
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+          'Publication must return the owner to the current review status');
+        assert(await page.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + bookId,
+          'Owner must be able to return to the book workspace');
         const awaitingApproval = await page.goto(base + '/books/' + bookId);
         assert(awaitingApproval && awaitingApproval.status() === 404,
           'Unapproved Book unexpectedly has a public cover page');

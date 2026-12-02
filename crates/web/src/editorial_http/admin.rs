@@ -70,11 +70,47 @@ pub(super) struct CommandForm {
     slot: Option<String>,
     starts_at: Option<String>,
     ends_at: Option<String>,
+    starts_at_utc: Option<String>,
+    ends_at_utc: Option<String>,
     priority: Option<i16>,
 }
+// HTML datetime-local has no offset. Only the explicitly UTC-named fields
+// may use it; the existing RFC3339 representation stays accepted unchanged.
+fn utc_input(value: &str) -> Result<String, StatusCode> {
+    if !matches!(value.len(), 16 | 19)
+        || !value.bytes().enumerate().all(|(index, byte)| match index {
+            4 | 7 => byte == b'-',
+            10 => byte == b'T',
+            13 | 16 => byte == b':',
+            _ => byte.is_ascii_digit(),
+        })
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    Ok(if value.len() == 16 {
+        format!("{value}:00Z")
+    } else {
+        format!("{value}Z")
+    })
+}
+
 impl CommandForm {
+    fn schedule(&self) -> Result<(String, String), StatusCode> {
+        match (
+            self.starts_at.as_ref(),
+            self.ends_at.as_ref(),
+            self.starts_at_utc.as_deref(),
+            self.ends_at_utc.as_deref(),
+        ) {
+            (Some(start), Some(end), None, None) => Ok((start.clone(), end.clone())),
+            (None, None, Some(start), Some(end)) => Ok((utc_input(start)?, utc_input(end)?)),
+            _ => Err(StatusCode::UNPROCESSABLE_ENTITY),
+        }
+    }
+
     fn command(&self) -> Result<Command, StatusCode> {
         let details = if matches!(self.action, Action::Create | Action::Update) {
+            let (starts_at, ends_at) = self.schedule()?;
             Some(CampaignSpec {
                 book_id: positive(
                     self.book_id
@@ -87,14 +123,8 @@ impl CommandForm {
                     .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?
                     .parse()
                     .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?,
-                starts_at: self
-                    .starts_at
-                    .clone()
-                    .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?,
-                ends_at: self
-                    .ends_at
-                    .clone()
-                    .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?,
+                starts_at,
+                ends_at,
                 priority: self.priority.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?,
             })
         } else {
@@ -102,6 +132,8 @@ impl CommandForm {
                 || self.slot.is_some()
                 || self.starts_at.is_some()
                 || self.ends_at.is_some()
+                || self.starts_at_utc.is_some()
+                || self.ends_at_utc.is_some()
                 || self.priority.is_some()
             {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
@@ -149,6 +181,27 @@ pub(super) async fn submit(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_utc_fields_preserve_second_precision_and_reject_offsets() {
+        assert_eq!(
+            utc_input("2026-11-11T12:34").unwrap(),
+            "2026-11-11T12:34:00Z"
+        );
+        assert_eq!(
+            utc_input("2026-11-11T12:34:56").unwrap(),
+            "2026-11-11T12:34:56Z"
+        );
+        for bad in [
+            "",
+            "2026-11-11T12:34Z",
+            "2026-11-11T12:34+03:00",
+            "2026-11-11 12:34",
+            "2026-11-11T12:34:56.1",
+        ] {
+            assert_eq!(utc_input(bad), Err(StatusCode::UNPROCESSABLE_ENTITY));
+        }
+    }
+
     #[test]
     fn administrative_ids_are_bounded_and_canonical() {
         for bad in ["", "0", "01", "-1", "1e3", "9223372036854775808"] {

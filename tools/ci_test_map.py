@@ -46,7 +46,9 @@ SUITE_JOB_IDS = {
 # Keep logical job IDs above for workflow needs/selection; release evidence
 # must independently verify EVERY child. Architecture tests bind these
 # reviewed axes to the actual integration workflow.
+PAID_E2E_LANES = ("paid", "free", "import")
 SUITE_JOB_MATRICES = {
+    "paid_e2e": ("lane", PAID_E2E_LANES),
     "rust": ("lane", ("tests", "release")),
     "postgres": ("shard", ("foundation", "reading", "commerce")),
     "rec_browser": ("lane", ("current", "historical")),
@@ -68,7 +70,7 @@ MANUAL_WORKFLOWS = {"tor-vps-staging.yml", "tor-one-click-release.yml", "chapter
 BUILD_ONLY_WORKFLOWS = {"tor-s3-candidate-build.yml"}
 # Safe local-only performance workflows run for changes to their harness, and
 # can also be started manually. They never contact live infrastructure.
-PERFORMANCE_WORKFLOWS = {"tor-http-load.yml", "tor-f04-sandbox.yml"}
+PERFORMANCE_WORKFLOWS = {"tor-http-load.yml", "tor-f04-sandbox.yml", "perf-static-import-ab.yml"}
 # Dedicated throwaway network-namespace ingress test: no PostgreSQL, no live hosts.
 ISOLATED_GATEWAY_WORKFLOWS = {"tor-vps-ingress.yml", "tor-fallback-edge.yml", "tor-deploy-vm.yml"}
 # Additional exact-head PG/HTTP/Chromium acceptance; never a deployment gate.

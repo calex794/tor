@@ -116,13 +116,7 @@ fn render(
         body.push_str("<div class=\"account-main\">");
     }
     body.push_str(if sitewide {
-        "<p class=\"eyebrow\">Администратор · статистика сайта</p>\
-         <h1>Статистика — Продолжения</h1>\
-         <nav aria-label=\"Вкладки статистики\">\
-         <a href=\"/odmen/audience\">Общая статистика</a> · \
-         <a href=\"/odmen/audience/books\">Книги</a> · \
-         <a href=\"/odmen/audience/continuations\" aria-current=\"page\">Продолжения</a>\
-         </nav>"
+        "<h1>Продолжения</h1><p class=\"admin-report-back\"><a href=\"/odmen/audience\">← К сводке аудитории</a></p>"
     } else {
         "<p class=\"eyebrow\">Кабинет владельца</p><h1>Статистика — Продолжения</h1>\
          <nav aria-label=\"Вкладки статистики\">\
@@ -132,27 +126,26 @@ fn render(
     });
     let _ = write!(
         body,
-        "<section aria-label=\"Сводка запросов\">\
-         <p>Ждут продолжения: <strong data-metric=\"waiting\">{}</strong> · \
-         Книг с запросами: <strong data-metric=\"waiting-books\">{}</strong> · \
-         Новых запросов за 7 дней: <strong data-metric=\"new-week\">{}</strong></p>\
-         <p>Всего зарегистрированных запросов за всё время: <strong data-metric=\"historical\">{}</strong>. \
-         Книг в области отчёта: {}.</p></section>",
+        "<section aria-label=\"Сводка запросов\"><dl class=\"admin-report-metrics\">\
+         <div class=\"admin-report-metric\"><dt>Ждут продолжения</dt><dd data-metric=\"waiting\">{}</dd></div>\
+         <div class=\"admin-report-metric\"><dt>Книг с запросами</dt><dd data-metric=\"waiting-books\">{}</dd></div>\
+         <div class=\"admin-report-metric\"><dt>Новых запросов за 7 дней</dt><dd data-metric=\"new-week\">{}</dd></div>\
+         <div class=\"admin-report-metric\"><dt>Запросов за всё время</dt><dd data-metric=\"historical\">{}</dd></div>\
+         </dl><p>Книг в области отчёта: {}.</p></section>",
         report.total_waiting, report.waiting_books, report.new_seven_days,
         report.historical, report.total_books,
     );
-    body.push_str(
-        "<p>«Ждут» — подтверждённые запросы после последней доступной главы. \
-         После выхода новой главы текущий счётчик начинается заново, история сохраняется. \
-         Повторное нажатие одного читателя на одной главе не увеличивает число.</p>\
-         <table><thead><tr><th>Книга</th>",
-    );
     if sitewide {
-        body.push_str("<th>Владелец</th>");
+        body.push_str(r#"<div class="admin-table-scroll" tabindex="0" role="region" aria-label="Статистика продолжений">"#);
+    }
+    if sitewide {
+        body.push_str(r#"<table class="admin-table--continuations"><thead><tr><th scope="col">Книга</th><th scope="col">Владелец</th>"#);
+    } else {
+        body.push_str(r#"<table><thead><tr><th scope="col">Книга</th>"#);
     }
     body.push_str(
-        "<th>Последняя глава</th><th>Ждут</th><th>Новые за 7 дней</th>\
-         <th>Все запросы</th></tr></thead><tbody>",
+        "<th scope=\"col\">Последняя глава</th><th scope=\"col\">Ждут</th><th scope=\"col\">Новые за 7 дней</th>\
+         <th scope=\"col\">Все запросы</th></tr></thead><tbody>",
     );
     for book in &report.books {
         let _ = write!(
@@ -175,23 +168,30 @@ fn render(
         );
     }
     body.push_str("</tbody></table>");
+    if sitewide {
+        body.push_str("</div>");
+    }
     if report.books.is_empty() {
-        body.push_str("<p>В выбранной области пока нет книг или запросов на этой странице.</p>");
+        body.push_str(r#"<p class="admin-report-empty">В выбранной области пока нет книг или запросов на этой странице.</p>"#);
     }
     if let Some((waiting, book)) = report.next_after {
         let _ = write!(
             body,
-            "<p><a href=\"{base}?after_waiting={waiting}&amp;after_book={book}\">Следующие книги</a></p>"
+            "<p class=\"admin-report-pagination\"><a href=\"{base}?after_waiting={waiting}&amp;after_book={book}\">Следующие книги</a></p>"
         );
     }
-    if sitewide {
-        body.push_str("<p><a href=\"/odmen/audience\">Вернуться к общей статистике</a></p>");
-    }
+    body.push_str("<details class=\"book-section-card admin-report-disclosure\"><summary>Как считаются запросы</summary>\
+         <p>«Ждут» — подтверждённые запросы после последней доступной главы. \
+         После выхода новой главы текущий счётчик начинается заново, история сохраняется. \
+         Повторное нажатие одного читателя на одной главе не увеличивает число.</p></details>");
     body.push_str(if sitewide {
         "</div></section>"
     } else {
         "</div></div></section>"
     });
+    if sitewide {
+        body = pages::admin_shell::render("/odmen/audience", &body);
+    }
     pages::private_account_layout(
         "Продолжения — статистика",
         "Подтверждённые запросы читателей.",
@@ -249,6 +249,10 @@ mod tests {
             next_after: None,
         };
         let html = render(&report, "csrf", true).0;
+        assert!(html.contains("admin-shell__nav"));
+        assert!(!render(&report, "csrf", false)
+            .0
+            .contains("admin-shell__nav"));
         assert!(html.contains("data-metric=\"waiting\">4"));
         assert!(html.contains("Продолжения"));
         assert!(html.contains("&lt;script&gt;bad()&lt;/script&gt;"));

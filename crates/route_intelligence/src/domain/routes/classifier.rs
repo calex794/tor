@@ -478,7 +478,9 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/confirm-email"), "GET") => Some(463),
         (Some("/confirm-email"), "POST") => Some(464),
         (Some("/assets/account-email-confirm.js"), "GET") => Some(465),
-        (Some("/me/email-confirmation/resend"), "POST") => Some(466),
+        (Some("/me/books/{id}/settings/delayed-publication"), "GET") => Some(466),
+        (Some("/me/books/{id}/settings/delayed-publication"), "POST") => Some(467),
+        (Some("/me/email-confirmation/resend"), "POST") => Some(468),
         _ => None,
     };
     index

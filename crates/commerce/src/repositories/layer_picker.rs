@@ -3,10 +3,30 @@
 //! rechecks every condition, including races with team membership changes.
 use super::layers::PgLayers;
 use crate::domain::layers::{
-    LayerBookCandidate, LayerBookCandidatePage, LayerCurrentBookPage, LayerError, OwnedLayerSummary,
+    LayerBookCandidate, LayerBookCandidatePage, LayerCurrentBookPage, LayerError, LayerTermKind,
+    OwnedLayerSummary,
 };
-use sqlx::Row;
+use sqlx::{postgres::PgRow, Row};
 use tor_contracts::paid_delivery::PositiveId;
+
+fn owner_summary(row: &PgRow) -> Result<OwnedLayerSummary, sqlx::Error> {
+    let price: Option<i64> = row.try_get("price_minor")?;
+    let term: Option<String> = row.try_get("term_kind")?;
+    let published_terms = match (price, term.as_deref()) {
+        (Some(price), Some("prepaid_30d")) => Some((price, LayerTermKind::Prepaid30Days)),
+        (Some(price), Some("lifetime")) => Some((price, LayerTermKind::Lifetime)),
+        (None, None) => None,
+        _ => return Err(sqlx::Error::Protocol("invalid owner offer terms".into())),
+    };
+    Ok(OwnedLayerSummary {
+        layer_id: row.try_get("id")?,
+        title: row.try_get("title")?,
+        description: row.try_get("description")?,
+        status: row.try_get("status")?,
+        metadata_revision: row.try_get("metadata_revision")?,
+        published_terms,
+    })
+}
 
 impl PgLayers {
     /// Private author navigation, not a public Layer catalogue.
@@ -20,29 +40,20 @@ impl PgLayers {
             return Err(LayerError::Invalid);
         }
         let rows = sqlx::query(
-            "SELECT id,title,description,status,metadata_revision FROM commerce_layers
-             WHERE owner_user_id=$1
-             ORDER BY id DESC LIMIT $2",
+            "SELECT l.id,l.title,l.description,l.status,l.metadata_revision,o.price_minor,o.term_kind
+             FROM commerce_layers l
+             LEFT JOIN commerce_layer_offers o ON o.id=l.current_offer_id AND o.layer_id=l.id
+                AND l.status IN ('active','hidden')
+             WHERE l.owner_user_id=$1
+             ORDER BY l.id DESC LIMIT $2",
         )
         .bind(actor.get())
         .bind(i64::from(limit))
         .fetch_all(&self.pool)
         .await
         .map_err(|_| LayerError::Unavailable)?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(OwnedLayerSummary {
-                    layer_id: row.try_get("id").map_err(|_| LayerError::Unavailable)?,
-                    title: row.try_get("title").map_err(|_| LayerError::Unavailable)?,
-                    description: row
-                        .try_get("description")
-                        .map_err(|_| LayerError::Unavailable)?,
-                    status: row.try_get("status").map_err(|_| LayerError::Unavailable)?,
-                    metadata_revision: row
-                        .try_get("metadata_revision")
-                        .map_err(|_| LayerError::Unavailable)?,
-                })
-            })
+        rows.iter()
+            .map(|row| owner_summary(row).map_err(|_| LayerError::Unavailable))
             .collect()
     }
 
@@ -53,8 +64,11 @@ impl PgLayers {
         layer: PositiveId,
     ) -> Result<OwnedLayerSummary, LayerError> {
         let row = sqlx::query(
-            "SELECT id,title,description,status,metadata_revision FROM commerce_layers
-             WHERE id=$1 AND owner_user_id=$2",
+            "SELECT l.id,l.title,l.description,l.status,l.metadata_revision,o.price_minor,o.term_kind
+             FROM commerce_layers l
+             LEFT JOIN commerce_layer_offers o ON o.id=l.current_offer_id AND o.layer_id=l.id
+                AND l.status IN ('active','hidden')
+             WHERE l.id=$1 AND l.owner_user_id=$2",
         )
         .bind(layer.get())
         .bind(actor.get())
@@ -62,17 +76,7 @@ impl PgLayers {
         .await
         .map_err(|_| LayerError::Unavailable)?
         .ok_or(LayerError::Inaccessible)?;
-        Ok(OwnedLayerSummary {
-            layer_id: row.try_get("id").map_err(|_| LayerError::Unavailable)?,
-            title: row.try_get("title").map_err(|_| LayerError::Unavailable)?,
-            description: row
-                .try_get("description")
-                .map_err(|_| LayerError::Unavailable)?,
-            status: row.try_get("status").map_err(|_| LayerError::Unavailable)?,
-            metadata_revision: row
-                .try_get("metadata_revision")
-                .map_err(|_| LayerError::Unavailable)?,
-        })
+        owner_summary(&row).map_err(|_| LayerError::Unavailable)
     }
 
     /// Owner-private state; hidden packages are viewable, not saleable.

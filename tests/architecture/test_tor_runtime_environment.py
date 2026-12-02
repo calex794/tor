@@ -27,6 +27,13 @@ MAIL_ON = "".join(name + "=1\n" for name in MAIL_FLAGS)
 PRODUCT_FLAGS = ("TOR_MAIL_CAPTURE_REGISTRATION",
                  "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED",
                  "TOR_MAIL_SUPPORT_DISPATCH_ENABLED")
+AVAIL_FLAGS = (
+    "TOR_RECOMMENDATIONS_ENABLED", "TOR_EDITORIAL_PROMOTION_ENABLED",
+    "TOR_LAYER_PAGES_ENABLED", "TOR_S020_ACCESS_EDITOR_ENABLED",
+    "TOR_MOD_OVERDUE_OBSERVER_ENABLED", "TOR_COVER_WORKER_ENABLED",
+    "TOR_CHAPTER_IMPORT_WORKER_ENABLED", "TOR_SCHEDULED_RELEASE_WORKER_ENABLED",
+    "TOR_GUEST_PREFIX_WORKER_ENABLED",
+)
 DB_PASSWORD = "d" * 64
 DB_LINE = (f"DATABASE_URL=postgresql://tor_app:{DB_PASSWORD}"
            "@127.0.0.1:5432/tor?sslmode=disable")
@@ -107,6 +114,35 @@ stat() {
         self.assertEqual(self.guard().returncode, 0)
         self.db.write_text(DB_LINE)
         self.assertEqual(self.guard().returncode, 0)
+
+    def test_avail_explicit_overrides_admitted_without_rewriting(self):
+        for value in ("0", "1"):
+            with self.subTest(value=value):
+                self.install("".join(name + "=" + value + "\n" for name in AVAIL_FLAGS))
+                original = self.runtime.read_bytes()
+                self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.guard().returncode, 0)
+                self.assertEqual(self.runtime.read_bytes(), original)
+        # Omitted settings preserve the existing DB-only deployment profile.
+        self.runtime.unlink()
+        self.dropin.unlink()
+        self.assertEqual(self.guard().returncode, 0)
+
+    def test_avail_overrides_remain_strict_and_disjoint(self):
+        for name in AVAIL_FLAGS:
+            with self.subTest(name=name):
+                self.install(name + "=true\n")
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("parameter=" + name + " reason=expected-boolean-01",
+                              result.stderr)
+                self.db.write_text(DB_LINE + "\n" + name + "=1\n")
+                self.install(name + "=0\n")
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("parameter=" + name + " reason=duplicate-across-files",
+                              result.stderr)
+                self.db.write_text(DB_LINE + "\n")
 
     def test_previously_documented_combined_app_environment(self):
         # Reproduce the old whole-file regex refusal using the actual legacy

@@ -25,6 +25,8 @@ async function inspectImportWorkspace(page, name, width, height) {
     name + ': preview or confirmation enabled before file selection');
   assert(await page.locator('#chapter-import-cancel').isHidden(),
     name + ': cancel button visible before creating a job');
+  assert(await page.locator('#chapter-import-restart').isHidden(),
+    name + ': restart link visible before a terminal job');
   const headings = ['author-import-file-heading',
     'author-import-preview-heading', 'author-import-confirm-heading'];
   const positions = [];
@@ -46,6 +48,16 @@ async function inspectImportWorkspace(page, name, width, height) {
       }));
       assert(sizes.doc <= sizes.viewport + 1 && sizes.body <= sizes.viewport + 1,
         name + '/' + size + '/' + scheme + ': import page overflows: ' + JSON.stringify(sizes));
+      await require('./enot_stackable_header.cjs').assertStackableHeader(
+        page,'.author-import-page__steps',name+'/import/'+size+'/'+scheme);
+      const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
+      const formLabel=name+'/import/'+size+'/'+scheme;
+      await assertFormControl(page,'#chapter-import-file','label[for="chapter-import-file"]',formLabel+'/file');
+      await assertFormControl(page,'#chapter-import-encoding','label[for="chapter-import-encoding"]',formLabel+'/encoding');
+      await assertFormControl(page,'#chapter-import-preview',null,formLabel+'/preview');
+      await assertFormControl(page,'#chapter-import-confirm',null,formLabel+'/confirm');
+      await assertFormPanel(page,'section[aria-labelledby="author-import-file-heading"]',formLabel+'/file-panel');
+      await assertFormPanel(page,'.author-import-page__confirm',formLabel+'/confirm-panel');
       if (size === 1440 || size === 390) {
         await page.screenshot({
           path: path.join(out, 'chapter-import-' + name + '-' + size + '-' + scheme + '.png'),
@@ -67,6 +79,48 @@ async function inspectImportWorkspace(page, name, width, height) {
   await page.keyboard.press('Enter');
   assert(!await details.evaluate(node => node.open),
     name + ': optional editor must be keyboard-collapsible');
+}
+
+// Exercise terminal UI states against the real owner page and real command
+// generation, using synthetic read-only status responses. The separate PG
+// queue tests still prove actual cancellation, ownership and atomic writes.
+async function inspectTerminalRecovery(page, bookId, name) {
+  const url = base + '/me/books/' + bookId + '/chapters/import';
+  const cases = [
+    { id: 910001, state: 'failed', code: 'import_conflict', hint: 'Проверьте номера уже сохранённых глав' },
+    { id: 910002, state: 'cancelled', code: null, hint: 'Импорт отменён' },
+    { id: 910003, state: 'failed', code: 'unknown_internal_code', hint: 'обратитесь в поддержку' },
+  ];
+  for (const fixture of cases) {
+    const statusUrl = base + '/me/books/' + bookId + '/chapters/import-jobs/' + fixture.id;
+    const reply = route => route.fulfill({ json: {
+      job_id: fixture.id, status: fixture.state, attempts: 1,
+      saved_count: 0, error_code: fixture.code, book_url: null,
+    } });
+    await page.route(statusUrl, reply);
+    try {
+      await page.goto(url + '?job=' + fixture.id);
+      const restart = page.getByRole('link', { name: 'Начать новый импорт', exact: true });
+      await restart.waitFor({ state: 'visible' });
+      const oldKey = await page.locator('#chapter-import-command').inputValue();
+      assert(await page.locator('#chapter-import-status').textContent().then(s =>
+        s.includes(fixture.hint) && (!fixture.code || !s.includes(fixture.code))),
+        name + ': terminal import must explain a safe next action without internal error codes');
+      assert(await page.locator('#chapter-import-confirm').isDisabled(),
+        name + ': terminal command must not be submitted again');
+      assert(await page.locator('#chapter-import-cancel').isHidden(),
+        name + ': terminal command still offers cancellation');
+      await restart.click();
+      await page.waitForURL(url);
+      assert(await page.locator('#chapter-import-command').inputValue() !== oldKey,
+        name + ': new import reused the terminal command key');
+      assert(await page.locator('#chapter-import-file').isEnabled() &&
+        await page.locator('#chapter-import-restart').isHidden(),
+        name + ': fresh importer not ready for file selection');
+    } finally {
+      await page.unroute(statusUrl, reply);
+    }
+  }
 }
 
 function crc32(input) {
@@ -150,9 +204,13 @@ function makeDocxXml(xml) {
         const id = page.url().split('/').pop();
         const importLink = page.getByRole('link', { name: 'Импорт глав из файла' });
         assert(await importLink.isVisible(), name + ': import action missing from draft');
+        assert(await page.locator('.author-book-workspace__toolbar').getByRole('link',
+          { name: 'Импорт глав из файла', exact: true }).count() === 1,
+          name + ': import must be discoverable next to adding a chapter');
         await importLink.click();
         await page.waitForURL(base + '/me/books/' + id + '/chapters/import');
         await inspectImportWorkspace(page, name, width, height);
+        await inspectTerminalRecovery(page, id, name);
         assert(await page.getByRole('button', { name: 'Подтвердить и создать главы' }).isDisabled(),
           name + ': save enabled without preview');
         const source =
@@ -312,7 +370,11 @@ function makeDocxXml(xml) {
         // site-moderator action, simulated only in disposable tor_ci.
         await page.goto(base + '/me/books/' + id);
         await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/books/' + id);
+        await page.waitForURL(base + '/me/books/' + id + '/registration-status');
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+          'Publication must return the owner to the current review status');
+        assert(await page.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + id,
+          'Owner must be able to return to the book workspace');
         const pending = await page.goto(base + '/books/' + id);
         assert(pending && pending.status() === 404,
           name + ': imported book bypassed site moderation');
