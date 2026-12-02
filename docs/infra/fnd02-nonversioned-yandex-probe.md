@@ -226,3 +226,32 @@ evidence, exact SHA, elapsed time, request quantities and provider costs.
 **This is still not a DATA-READY sign-off.** Paid, PACK-direct bulk,
 historical Saved FREE/Layer pins after independent recovery, off-site
 backups, WAL PITR and production rollout gates remain separate.
+
+## Automated alternative-write controls (FND-02 follow-up)
+
+The same ignored, operator-only test now executes negative CopyObject and
+multipart controls after the original private PACK/Range checks, before
+emitting its original terminal marker. For each of the two occupied
+synthetic targets (PACK and sidecar), attempt CopyObject from the other
+existing synthetic key, then independently attempt multipart initiation,
+UploadPart or UploadPartCopy, and completion with and without the
+If-None-Match: * condition. A blocked initiation or part upload must be an
+explicit HTTP 403. Completion must be 403, or 412 for the conditional
+request only. A 404, malformed request, transport failure, or 409 is not
+accepted as evidence here. The exact original bytes are re-read after each
+alternative-write attempt; unexpected success or altered bytes is NO-GO.
+The terminal FND02_YANDEX_ALTERNATIVE_WRITE_CONTROLS_PASS marker includes
+both targets, eight multipart attempts, the number blocked at each phase,
+and the number of initiated uploads. Each successful initiation may leave
+an incomplete upload. Before running, require the separately reviewed
+isolated bucket lifecycle and accounting for these uploads. The probe
+never aborts or deletes uploads, objects or versions, or modifies IAM or
+bucket policy. Do not retry on a populated bucket. Only synthetic keys
+under the existing fixed prefix are used; normal CI never sends these
+requests. Its existing scope test also checks denial classification.
+
+This marker does not establish effective policy equivalence to production,
+reader CORS, denied deletion, ACL administration, independent recovery or
+activation approval. The existing independent effective-IAM review and
+other external gates still apply. No new permission should be granted to
+make a negative control pass. References: [Yandex CompleteMultipartUpload](https://yandex.cloud/en/docs/storage/s3/api-ref/multipart/completeupload).
