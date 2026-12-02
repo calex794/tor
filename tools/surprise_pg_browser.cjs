@@ -141,6 +141,16 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
   assert.ok((await card.innerText()).includes('Выбор редакции'));
   assert.ok((await card.innerText()).includes('Тестовая цитата'));
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'Закрыть');
+  const controlsVisible=await card.evaluate(node=>{
+    const clip=node.getBoundingClientRect();
+    const controls=[...node.querySelectorAll('.tor-surprise__controls button')];
+    return controls.length===2 && controls.every(button=>{
+      const rect=button.getBoundingClientRect();
+      return rect.top>=clip.top+node.clientTop &&
+        rect.bottom<=clip.top+node.clientTop+node.clientHeight;
+    });
+  });
+  assert.ok(controlsVisible,'both surprise controls must be fully visible on open');
   return card;
 }
 
