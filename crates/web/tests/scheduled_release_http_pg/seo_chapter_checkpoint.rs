@@ -28,9 +28,11 @@ async fn auth_read_seo_sweep_recovers_and_fences_old_workers() {
     let generation = saved.chapter_id;
     let id = generation as u64;
     let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
-    assert!(advance_pg(&search, &reader, SeoMode::Disabled, &origin, generation)
-        .await
-        .is_err());
+    assert!(
+        advance_pg(&search, &reader, SeoMode::Disabled, &origin, generation)
+            .await
+            .is_err()
+    );
     pg(
         &url,
         &format!(
@@ -62,7 +64,11 @@ async fn auth_read_seo_sweep_recovers_and_fences_old_workers() {
              WHERE render_generation={generation}"
         ),
     );
-    let fresh = restarted.claim_seo_sweep(generation).await.unwrap().unwrap();
+    let fresh = restarted
+        .claim_seo_sweep(generation)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(fresh.window(), old.window());
     assert!(!search.settle_seo_sweep(old, scan).await.unwrap());
     assert!(restarted
@@ -94,7 +100,11 @@ async fn auth_read_seo_sweep_recovers_and_fences_old_workers() {
     assert_eq!(step.scan, scan);
     assert_eq!(step.outcome, RefreshOutcome::Stored);
     assert!(!restarted.settle_seo_sweep(fresh, scan).await.unwrap());
-    assert!(restarted.claim_seo_sweep(generation).await.unwrap().is_none());
+    assert!(restarted
+        .claim_seo_sweep(generation)
+        .await
+        .unwrap()
+        .is_none());
     let bucket = u32::try_from((id - 1) / 10_000).unwrap();
     assert!(search
         .seo_verified_chapters_in_bucket(generation, bucket)

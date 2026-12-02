@@ -58,8 +58,8 @@ async fn advance(
     let Some(lease) = lease else {
         return Ok(SweepOutcome::Idle);
     };
-    let step = chapter_refresh::refresh(search, reader, mode, origin, lease.window(), source)
-        .await?;
+    let step =
+        chapter_refresh::refresh(search, reader, mode, origin, lease.window(), source).await?;
     let settled = tokio::time::timeout(
         Duration::from_secs(4),
         search.settle_seo_sweep(lease, step.scan),
