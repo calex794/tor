@@ -4,6 +4,7 @@ use crate::services::book_delayed_schedule::parse_publication_times;
 use axum::http::Uri;
 use sha2::{Digest, Sha256};
 use std::net::IpAddr;
+use tor_contracts::guest_reading::GuestReadingPolicy;
 
 pub struct RegistrationFields<'a> {
     pub source_url: &'a str,
@@ -20,6 +21,7 @@ pub struct RegistrationFields<'a> {
 pub struct CreationSettings {
     pub team_id: Option<i64>,
     pub schedule: Option<CreationSchedule>,
+    pub guest_reading: GuestReadingPolicy,
 }
 
 #[derive(Debug)]
