@@ -27,8 +27,7 @@ impl ChapterSitemap {
         origin: TrustedSeoOrigin,
         render_generation: i64,
     ) -> Option<Self> {
-        if mode != SeoMode::Public || !http_ready || !chapter_http_ready || render_generation <= 0
-        {
+        if mode != SeoMode::Public || !http_ready || !chapter_http_ready || render_generation <= 0 {
             return None;
         }
         Some(Self {

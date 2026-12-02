@@ -26,8 +26,8 @@ async fn auth_read_chapter_sitemap_uses_live_generation_evidence() {
     let id = generation as u64;
     let bucket = u32::try_from((id - 1) / 10_000).unwrap();
     let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
-    let sitemap = ChapterSitemap::new(SeoMode::Public, true, true, origin.clone(), generation)
-        .unwrap();
+    let sitemap =
+        ChapterSitemap::new(SeoMode::Public, true, true, origin.clone(), generation).unwrap();
     let path = format!("/reader/{id}");
     let shard_url = format!("/sitemaps/chapters/{bucket}</loc>");
     let proof = prepare_pg(&search, &reader, id).await.unwrap().unwrap();
