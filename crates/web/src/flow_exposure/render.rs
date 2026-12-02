@@ -2,7 +2,7 @@ mod attention;
 mod reading;
 use super::report::ReportWindow;
 use super::QueueSnapshot;
-use crate::pages::{escape_html as e, layout};
+use crate::pages::{admin_shell::audience_layout as layout, escape_html as e};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_contracts::exposure::ExposureSurface;

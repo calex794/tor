@@ -144,15 +144,19 @@ fn render(
     body.push_str(
         "<p>«Ждут» — подтверждённые запросы после последней доступной главы. \
          После выхода новой главы текущий счётчик начинается заново, история сохраняется. \
-         Повторное нажатие одного читателя на одной главе не увеличивает число.</p>\
-         <table><thead><tr><th>Книга</th>",
+         Повторное нажатие одного читателя на одной главе не увеличивает число.</p>",
     );
     if sitewide {
-        body.push_str("<th>Владелец</th>");
+        body.push_str(r#"<div class="admin-table-scroll" tabindex="0" role="region" aria-label="Статистика продолжений">"#);
+    }
+    if sitewide {
+        body.push_str(r#"<table class="admin-table--continuations"><thead><tr><th scope="col">Книга</th><th scope="col">Владелец</th>"#);
+    } else {
+        body.push_str(r#"<table><thead><tr><th scope="col">Книга</th>"#);
     }
     body.push_str(
-        "<th>Последняя глава</th><th>Ждут</th><th>Новые за 7 дней</th>\
-         <th>Все запросы</th></tr></thead><tbody>",
+        "<th scope=\"col\">Последняя глава</th><th scope=\"col\">Ждут</th><th scope=\"col\">Новые за 7 дней</th>\
+         <th scope=\"col\">Все запросы</th></tr></thead><tbody>",
     );
     for book in &report.books {
         let _ = write!(
@@ -175,13 +179,16 @@ fn render(
         );
     }
     body.push_str("</tbody></table>");
+    if sitewide {
+        body.push_str("</div>");
+    }
     if report.books.is_empty() {
-        body.push_str("<p>В выбранной области пока нет книг или запросов на этой странице.</p>");
+        body.push_str(r#"<p class="admin-report-empty">В выбранной области пока нет книг или запросов на этой странице.</p>"#);
     }
     if let Some((waiting, book)) = report.next_after {
         let _ = write!(
             body,
-            "<p><a href=\"{base}?after_waiting={waiting}&amp;after_book={book}\">Следующие книги</a></p>"
+            "<p class=\"admin-report-pagination\"><a href=\"{base}?after_waiting={waiting}&amp;after_book={book}\">Следующие книги</a></p>"
         );
     }
     if sitewide {
@@ -192,6 +199,9 @@ fn render(
     } else {
         "</div></div></section>"
     });
+    if sitewide {
+        body = pages::admin_shell::render("/odmen/audience", &body);
+    }
     pages::private_account_layout(
         "Продолжения — статистика",
         "Подтверждённые запросы читателей.",
@@ -249,6 +259,10 @@ mod tests {
             next_after: None,
         };
         let html = render(&report, "csrf", true).0;
+        assert!(html.contains("admin-shell__nav"));
+        assert!(!render(&report, "csrf", false)
+            .0
+            .contains("admin-shell__nav"));
         assert!(html.contains("data-metric=\"waiting\">4"));
         assert!(html.contains("Продолжения"));
         assert!(html.contains("&lt;script&gt;bad()&lt;/script&gt;"));

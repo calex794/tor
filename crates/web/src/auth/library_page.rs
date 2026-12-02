@@ -154,34 +154,7 @@ pub(super) async fn my_library(
 /// sensitive authenticated page. Cookie bytes never enter HTML: only a static
 /// enum label is substituted after exact matching.
 fn apply_private_library_theme(html: &mut String, headers: &HeaderMap) {
-    for raw in headers.get_all(axum::http::header::COOKIE).iter() {
-        let Ok(raw) = raw.to_str() else {
-            continue;
-        };
-        for item in raw.split(';') {
-            let Some((name, raw_mode)) = item.trim().split_once('=') else {
-                continue;
-            };
-            if name != "tor-ui-theme-v1" {
-                continue;
-            }
-            let theme = match raw_mode {
-                "system" => "system",
-                "light" => "light",
-                "dark" => "dark",
-                _ => continue,
-            };
-            *html = html.replacen(
-                "<html lang=\"ru\">",
-                &format!("<html lang=\"ru\" data-tor-theme=\"{theme}\">"),
-                1,
-            );
-            break;
-        }
-        if html.contains(" data-tor-theme=") {
-            break;
-        }
-    }
+    pages::site_theme::apply_cookie(html, headers);
     // The canonical layout contains this asset for public pages, but the
     // private library must not even request it under script-src 'none'.
     *html = html.replacen("<script src=\"/assets/tor-appearance.js\"></script>", "", 1);
