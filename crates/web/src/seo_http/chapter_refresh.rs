@@ -73,16 +73,18 @@ pub(super) async fn refresh(
                 Ok(Some(proof)) => {
                     let path = format!("/reader/{id}");
                     match chapter_page::prepare_page(&proof, mode, origin, &path) {
-                        Some(page)
+                        Some(page) => {
                             if matches!(
                                 page.persist_evidence(search, window.render_generation)
                                     .await,
                                 Ok(true)
-                            ) =>
-                        {
-                            RefreshOutcome::Stored
+                            ) {
+                                RefreshOutcome::Stored
+                            } else {
+                                RefreshOutcome::RetryNextSweep
+                            }
                         }
-                        _ => RefreshOutcome::RetryNextSweep,
+                        None => RefreshOutcome::RetryNextSweep,
                     }
                 }
                 _ => RefreshOutcome::RetryNextSweep,
