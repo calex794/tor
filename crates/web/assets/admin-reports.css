@@ -15,7 +15,10 @@
 .audience-overview__summary > h2, .audience-overview__reports > h2 {
   margin:0 0 var(--tor-space-3);
 }
-.audience-overview__metrics, .audience-overview__report-groups {
+.audience-overview__period {
+  margin:0 0 var(--tor-space-3); color:var(--text-muted); font-size:var(--tor-type-label);
+}
+.audience-overview__metrics, .admin-report-metrics, .audience-overview__report-groups {
   display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));
   align-items:stretch; gap:var(--tor-space-3); margin:0;
 }
@@ -53,8 +56,19 @@
   margin-block:var(--tor-space-6);
 }
 @media (max-width:680px) {
-  .audience-overview__metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .audience-overview__metrics, .admin-report-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .admin-report-filters { grid-template-columns:minmax(0,1fr); }
+  .admin-report-filters--audience { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+.admin-report-filters--audience .ui-select { min-width:0; width:100%; text-overflow:ellipsis; }
+.admin-report-back { margin-block:0 var(--tor-space-3); }
+.admin-report-back a { display:inline-flex; align-items:center; min-height:var(--tor-control-height); }
+.admin-report-disclosure > summary {
+  min-height:var(--tor-control-height); padding-block:var(--tor-space-2);
+  font-weight:650; cursor:pointer;
+}
+.admin-report-disclosure > summary:focus-visible {
+  outline:3px solid var(--focus-ring-color); outline-offset:2px;
 }
 
 /* Semantic tables keep their native layout; only their region can scroll. */
