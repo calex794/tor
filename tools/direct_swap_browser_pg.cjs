@@ -20,7 +20,46 @@ const { openAccountNavigation } = require('./workspace_navigation.cjs');
     const navigation = await openAccountNavigation(page);
     await navigation.getByRole('link', { name: 'Обмен глав', exact: true }).click();
     await page.waitForURL(`${origin}/me/refunds/swap`);
-    await page.getByLabel('Вариант обмена').selectOption(process.env.SWAP_TEST_CHOICE);
+    const choice = page.getByLabel('Вариант обмена');
+    await choice.selectOption(process.env.SWAP_TEST_CHOICE);
+    assert.ok((await choice.locator('option:checked').innerText()).length >= 150,
+      'real PostgreSQL fixture must contain a long option label');
+    // Check the initial choice, not only the short confirmation page.
+    for (const scheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme: scheme });
+      for (const viewportWidth of [320, 390, 768, 1440]) {
+        await page.setViewportSize({ width: viewportWidth, height: 900 });
+        const metrics = await page.evaluate(() => {
+          const card = document.querySelector('.auth-card');
+          const form = card.querySelector('form');
+          const select = form.querySelector('#choice');
+          const button = form.querySelector('button[type=submit]');
+          const bounds = card.getBoundingClientRect();
+          const style = getComputedStyle(card);
+          const left = bounds.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
+          const right = bounds.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+          const fits = node => {
+            const rect = node.getBoundingClientRect();
+            return rect.width > 0 && rect.left >= left - 1 && rect.right <= right + 1
+              && rect.height >= 40;
+          };
+          return {
+            viewport: document.documentElement.clientWidth,
+            document: document.documentElement.scrollWidth,
+            formWidth: form.clientWidth, formScroll: form.scrollWidth,
+            selectFits: fits(select), buttonFits: fits(button),
+            selectFont: parseFloat(getComputedStyle(select).fontSize)
+          };
+        });
+        const context = scheme + ' ' + viewportWidth + ': ' + JSON.stringify(metrics);
+        assert.ok(metrics.document <= metrics.viewport + 1, 'document overflow ' + context);
+        assert.ok(metrics.formScroll <= metrics.formWidth + 1, 'form overflow ' + context);
+        assert.ok(metrics.selectFits && metrics.buttonFits, 'control outside card ' + context);
+        assert.equal(metrics.selectFont, 16, 'shared input typography ' + context);
+      }
+    }
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: 'light' });
     const preview = page.waitForResponse(r => r.url().endsWith('/me/refunds/swap') && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Проверить обмен и сумму' }).click();
     assert.equal((await preview).status(), 200);

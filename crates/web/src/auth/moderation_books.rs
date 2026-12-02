@@ -92,6 +92,11 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
     let mut list = String::new();
     for row in rows {
         let title = pages::escape_html(&row.title);
+        let visibility = match row.visibility.as_str() {
+            "public" => "Публикация включена",
+            "draft" => "Черновик",
+            _ => "Состояние публикации неизвестно",
+        };
         let current = if row.admin_hold {
             "Удерживается модерацией"
         } else {
@@ -116,8 +121,8 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
         };
         list.push_str(&format!(
             r#"<article class="admin-record">
-               <h2>{title}</h2><p>Книга #{id} · Владелец #{owner} ·
-               Публикация: {visibility} · {current}</p>
+               <h2>{title}</h2><div class="admin-record__meta">
+               <p>{visibility} · {current}</p><p>Книга #{id} · Владелец #{owner}</p></div>
                <p>{registration_reviewer}
                  · <a href="/moderation/books/{id}/registration-history">
                  Системная история регистрации</a>
@@ -130,7 +135,6 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
                <button class="ui-button ui-button--ghost" type="submit">{action}</button>
                </form>"#,
             id = row.id,
-            visibility = pages::escape_html(&row.visibility),
             held = row.admin_hold,
         ));
         let mut choices = String::new();
