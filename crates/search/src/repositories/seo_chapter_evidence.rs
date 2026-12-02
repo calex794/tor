@@ -1,0 +1,279 @@
+//! AUTH-READ-04c2a: store exact, disposable chapter SSR evidence.
+//! F does not authorize text or read S3. H must verify actual full delivery
+//! and rendering first. No table entry alone can authorize indexing.
+use super::{
+    seo_chapter_candidates::{live_guest_chapter_from, SeoChapterCandidate},
+    PgSearch, SearchError,
+};
+
+// Metadata only. The body presence bit distinguishes PG from migrated
+// bodyless editions without fetching or hashing text in a sitemap scan.
+// Placement fields are immutable generation facts; a pointer/seal change
+// makes an existing receipt stale even if the edition SHA is unchanged.
+const SOURCE_JOINS: &str = "
+    LEFT JOIN free_edition_active_storage a
+      ON a.chapter_id=c.id AND a.version_id=v.id
+    LEFT JOIN free_edition_storage_generations g
+      ON g.chapter_id=a.chapter_id AND g.version_id=a.version_id
+     AND g.generation=a.generation
+    LEFT JOIN free_storage_packs pack ON pack.id=g.pack_id
+    LEFT JOIN free_chapter_storage_objects s3
+      ON s3.chapter_id=c.id AND s3.version_id=v.id
+    LEFT JOIN d001_free_single_admission_gates admission
+      ON admission.chapter_id=c.id AND admission.version_id=v.id";
+
+const FACT_HASH: &str = "sha256(convert_to(jsonb_build_array(
+    b.id,c.id,v.id,c.chapter_no,b.guest_policy_revision,
+    b.guest_read_mode,b.guest_open_through_chapter_no,b.guest_preview_percent,
+    b.seo_index_owner,b.shadow_enabled,
+    v.body_markdown IS NOT NULL,encode(v.content_sha256,'hex'),
+    a.generation,g.placement_kind,g.pack_id,encode(g.content_sha256,'hex'),
+    g.size_bytes,g.frame_offset,g.frame_bytes,
+    pack.bucket,pack.object_key,encode(pack.pack_sha256,'hex'),
+    encode(pack.manifest_sha256,'hex'),
+    s3.bucket,encode(s3.sha256,'hex'),s3.size_bytes,
+    admission.chapter_id IS NOT NULL,admission.sealed_at IS NOT NULL
+)::text,'UTF8'))";
+
+/// An exact F candidate plus an opaque fingerprint of current source facts.
+/// Neither the source location nor text is exposed by this type.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SeoDeliveryIdentity {
+    pub candidate: SeoChapterCandidate,
+    pub fact_sha256: [u8; 32],
+}
+
+/// Trusted renderer input, never a request-deserialized payload.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SeoDeliveryEvidence {
+    pub identity: SeoDeliveryIdentity,
+    pub body_sha256: [u8; 32],
+    pub body_bytes: i32,
+}
+
+/// A bounded sweep uses a fixed high-water mark until it wraps.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SeoEvidenceWindow {
+    pub render_generation: i64,
+    pub after: u64,
+    pub through: u64,
+}
+
+/// A step advances only through the first due candidate, or through the
+/// scanned page if none is due. No source body or location is returned.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SeoEvidenceScan {
+    pub next_after: u64,
+    pub chapter_id: Option<u64>,
+}
+
+type IdentityRow = (i64, i64, i64, i64, Vec<u8>);
+
+fn decode(row: IdentityRow) -> Result<SeoDeliveryIdentity, SearchError> {
+    let (chapter, book, version, revision, facts) = row;
+    if chapter <= 0 || book <= 0 || version <= 0 || revision < 0 {
+        return Err(SearchError::Unavailable);
+    }
+    Ok(SeoDeliveryIdentity {
+        candidate: SeoChapterCandidate {
+            chapter_id: chapter as u64,
+            book_id: book as u64,
+            version_id: version as u64,
+            policy_revision: revision,
+        },
+        fact_sha256: facts.try_into().map_err(|_| SearchError::Unavailable)?,
+    })
+}
+
+impl PgSearch {
+    /// Capture an indexed primary-key high-water mark for one sweep.
+    pub async fn seo_evidence_high_water(&self) -> Result<u64, SearchError> {
+        if self.viewer_digest.is_some() {
+            return Err(SearchError::Invalid);
+        }
+        let max: i64 = sqlx::query_scalar("SELECT COALESCE(MAX(id),0) FROM chapters")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        u64::try_from(max).map_err(|_| SearchError::Unavailable)
+    }
+
+    /// Examine at most 32 existing chapter IDs before applying live gates.
+    /// Fresh matching receipts need no full-text or provider work. A due
+    /// receipt is advisory; H must prove the current delivery again.
+    pub async fn seo_evidence_refresh_scan(
+        &self,
+        window: SeoEvidenceWindow,
+    ) -> Result<SeoEvidenceScan, SearchError> {
+        let after = i64::try_from(window.after).map_err(|_| SearchError::Invalid)?;
+        let through = i64::try_from(window.through).map_err(|_| SearchError::Invalid)?;
+        if self.viewer_digest.is_some() || window.render_generation <= 0 || after > through {
+            return Err(SearchError::Invalid);
+        }
+        let joins = format!(
+            "JOIN scanned ON scanned.id=c.id
+             {SOURCE_JOINS}
+             LEFT JOIN seo_chapter_delivery_evidence evidence
+               ON evidence.render_generation=$1 AND evidence.chapter_id=c.id"
+        );
+        let sql = format!(
+            "WITH scanned AS MATERIALIZED (
+                 SELECT id FROM chapters WHERE id>$2 AND id<=$3 ORDER BY id LIMIT 32
+             ), due AS MATERIALIZED (
+                 SELECT c.id {}
+                   AND (evidence.chapter_id IS NULL
+                     OR evidence.book_id<>b.id OR evidence.version_id<>v.id
+                     OR evidence.policy_revision<>b.guest_policy_revision
+                     OR evidence.fact_sha256 IS DISTINCT FROM {FACT_HASH}
+                     OR evidence.verified_at<now()-interval '3 days'
+                     OR evidence.verified_at>now())
+                 ORDER BY c.id LIMIT 1
+             )
+             SELECT (SELECT id FROM due),
+                    COALESCE((SELECT id FROM due),(SELECT MAX(id) FROM scanned),$3)",
+            live_guest_chapter_from(&joins)
+        );
+        let (due, next): (Option<i64>, i64) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(window.render_generation)
+            .bind(after)
+            .bind(through)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        Ok(SeoEvidenceScan {
+            next_after: u64::try_from(next).map_err(|_| SearchError::Unavailable)?,
+            chapter_id: due
+                .map(u64::try_from)
+                .transpose()
+                .map_err(|_| SearchError::Unavailable)?,
+        })
+    }
+
+    /// Capture before actual source retrieval and compare after verification.
+    pub async fn seo_delivery_identity(
+        &self,
+        chapter_id: u64,
+    ) -> Result<Option<SeoDeliveryIdentity>, SearchError> {
+        let id = i64::try_from(chapter_id).map_err(|_| SearchError::Invalid)?;
+        if self.viewer_digest.is_some() || id <= 0 {
+            return Err(SearchError::Invalid);
+        }
+        let sql = format!(
+            "SELECT c.id,b.id,v.id,b.guest_policy_revision,{FACT_HASH}
+             {} AND c.id=$1",
+            live_guest_chapter_from(SOURCE_JOINS)
+        );
+        let row: Option<IdentityRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        row.map(decode).transpose()
+    }
+
+    /// Recheck live facts in the write statement. The trusted H caller must
+    /// already have rendered this exact full source. Legacy PG bytes are
+    /// hashed only on this individual evidence write, never in the map.
+    pub async fn record_seo_delivery_evidence(
+        &self,
+        render_generation: i64,
+        evidence: SeoDeliveryEvidence,
+    ) -> Result<bool, SearchError> {
+        let c = evidence.identity.candidate;
+        let chapter = i64::try_from(c.chapter_id).map_err(|_| SearchError::Invalid)?;
+        let book = i64::try_from(c.book_id).map_err(|_| SearchError::Invalid)?;
+        let version = i64::try_from(c.version_id).map_err(|_| SearchError::Invalid)?;
+        if self.viewer_digest.is_some()
+            || render_generation <= 0
+            || chapter <= 0
+            || book <= 0
+            || version <= 0
+            || c.policy_revision < 0
+            || !(1..=200_000).contains(&evidence.body_bytes)
+            || evidence.body_sha256 == [0; 32]
+        {
+            return Err(SearchError::Invalid);
+        }
+        let sql = format!(
+            "INSERT INTO seo_chapter_delivery_evidence(
+                 render_generation,chapter_id,book_id,version_id,policy_revision,
+                 fact_sha256,body_sha256,body_bytes)
+             SELECT $1,c.id,b.id,v.id,b.guest_policy_revision,$6,$7,$8
+             {}
+               AND c.id=$2 AND b.id=$3 AND v.id=$4 AND b.guest_policy_revision=$5
+               AND {FACT_HASH}=$6
+               AND CASE WHEN v.body_markdown IS NOT NULL THEN
+                    octet_length(v.body_markdown)=$8
+                    AND sha256(convert_to(v.body_markdown,'UTF8'))=$7
+                    AND (v.content_sha256 IS NULL OR v.content_sha256=$7)
+                 ELSE v.content_sha256=$7
+                    AND CASE WHEN g.placement_kind='pack' THEN g.size_bytes=$8
+                             ELSE s3.size_bytes=$8 END
+                 END
+             ON CONFLICT (render_generation,chapter_id) DO UPDATE SET
+                 book_id=EXCLUDED.book_id,version_id=EXCLUDED.version_id,
+                 policy_revision=EXCLUDED.policy_revision,fact_sha256=EXCLUDED.fact_sha256,
+                 body_sha256=EXCLUDED.body_sha256,body_bytes=EXCLUDED.body_bytes,
+                 verified_at=EXCLUDED.verified_at
+             WHERE seo_chapter_delivery_evidence.verified_at<=EXCLUDED.verified_at",
+            live_guest_chapter_from(SOURCE_JOINS)
+        );
+        let result = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(render_generation)
+            .bind(chapter)
+            .bind(book)
+            .bind(version)
+            .bind(c.policy_revision)
+            .bind(evidence.identity.fact_sha256.as_slice())
+            .bind(evidence.body_sha256.as_slice())
+            .bind(evidence.body_bytes)
+            .execute(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    /// One metadata-only query per bounded shard. Even a previously verified
+    /// generation cannot reintroduce a held/paid/restricted/stale edition.
+    /// The caller must pass the reviewed active renderer generation, not a
+    /// public query parameter. A receipt is not a perpetual S3 availability
+    /// guarantee: age it out and reverify on actual reader delivery.
+    pub async fn seo_verified_chapters_in_bucket(
+        &self,
+        render_generation: i64,
+        bucket: u32,
+    ) -> Result<Vec<SeoChapterCandidate>, SearchError> {
+        if self.viewer_digest.is_some() || render_generation <= 0 {
+            return Err(SearchError::Invalid);
+        }
+        let first = i64::from(bucket) * 10_000 + 1;
+        let last = first + 9_999;
+        let joins = format!(
+            "{SOURCE_JOINS}
+             JOIN seo_chapter_delivery_evidence evidence
+               ON evidence.chapter_id=c.id AND evidence.render_generation=$1
+              AND evidence.book_id=b.id AND evidence.version_id=v.id
+              AND evidence.policy_revision=b.guest_policy_revision"
+        );
+        let sql = format!(
+            "SELECT c.id,b.id,v.id,b.guest_policy_revision,evidence.fact_sha256
+             {}
+               AND c.id >= $2 AND c.id <= $3
+               AND evidence.fact_sha256={FACT_HASH}
+               AND evidence.verified_at>=now()-interval '7 days'
+               AND evidence.verified_at<=now()
+             ORDER BY c.id",
+            live_guest_chapter_from(&joins)
+        );
+        let rows: Vec<IdentityRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(render_generation)
+            .bind(first)
+            .bind(last)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        rows.into_iter()
+            .map(|row| decode(row).map(|identity| identity.candidate))
+            .collect()
+    }
+}

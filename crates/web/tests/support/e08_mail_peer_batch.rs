@@ -145,7 +145,10 @@ async fn e_08_mail_peer_batch_preserves_html_and_bounds_query_completions() {
     let full = text(full).await;
     let mut previous = 0;
     for row in &rows {
-        let link = format!("href=\"/mail/{}\">{}", row.id, peers[&row.peer_id]);
+        let link = format!(
+            "href=\"/mail/{}\"><strong>{}</strong>",
+            row.id, peers[&row.peer_id]
+        );
         let position = full.find(&link).expect("authorized peer link");
         assert!(position > previous, "mailbox order changed");
         previous = position;

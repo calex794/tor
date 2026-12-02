@@ -46,7 +46,9 @@ SUITE_JOB_IDS = {
 # Keep logical job IDs above for workflow needs/selection; release evidence
 # must independently verify EVERY child. Architecture tests bind these
 # reviewed axes to the actual integration workflow.
+PAID_E2E_LANES = ("paid", "free", "import")
 SUITE_JOB_MATRICES = {
+    "paid_e2e": ("lane", PAID_E2E_LANES),
     "rust": ("lane", ("tests", "release")),
     "postgres": ("shard", ("foundation", "reading", "commerce")),
     "rec_browser": ("lane", ("current", "historical")),

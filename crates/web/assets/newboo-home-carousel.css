@@ -75,7 +75,7 @@
   display: -webkit-box;
   overflow: hidden;
   margin: 0;
-  font-size: clamp(26px, 4vw, 46px);
+  font-size: var(--tor-type-display);
   line-height: 1.04;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -105,7 +105,7 @@
     padding: 20px;
   }
   .home-special-carousel .home-spotlight-card__cover { width: 88px; }
-  .home-special-carousel .home-spotlight-card__title { font-size: 24px; hyphens: auto; -webkit-line-clamp: 2; }
+  .home-special-carousel .home-spotlight-card__title { font-size: var(--tor-type-page); hyphens: auto; -webkit-line-clamp: 2; }
   .home-special-carousel .home-spotlight-card__text { margin-top: 12px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
