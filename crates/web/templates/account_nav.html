@@ -3,7 +3,11 @@
     <span class="account-sidebar__eyebrow">Личный кабинет</span>
     <strong class="account-sidebar__title">Мои разделы</strong>
   </div>
-  <nav class="dashboard-nav" aria-label="Разделы кабинета">
+  <input class="workspace-nav-toggle__input" type="checkbox" id="account-workspace-nav-toggle" aria-label="Разделы кабинета" aria-controls="account-workspace-nav">
+  <label class="workspace-nav-toggle__label" for="account-workspace-nav-toggle">
+    <span class="workspace-nav-toggle__current"><!--WORKSPACE_CURRENT--></span><span class="workspace-nav-toggle__action">Разделы</span>
+  </label>
+  <nav id="account-workspace-nav" class="dashboard-nav" aria-label="Разделы кабинета">
     <span class="dashboard-nav__group-label">Основное</span>
     <div class="account-nav-primary">
       <a class="dashboard-nav__item" href="/me">Обзор</a>

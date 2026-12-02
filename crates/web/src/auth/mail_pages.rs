@@ -8,22 +8,33 @@ fn shell(body: &str) -> Html<String> {
     layout("Личная почта","Личные диалоги и сообщения.",&format!("<section class=\"me-page mail-page\"><div class=\"container\"><nav class=\"dashboard-nav\" aria-label=\"Разделы кабинета\"><a class=\"dashboard-nav__item\" href=\"/me\">Обзор</a><a class=\"dashboard-nav__item is-active\" href=\"/mail\">Личная почта</a><a class=\"dashboard-nav__item\" href=\"/mail/groups\">Группы</a><a class=\"dashboard-nav__item\" href=\"/me/inbox\">Обсуждения</a><a class=\"dashboard-nav__item\" href=\"/notifications\">Уведомления</a></nav>{body}</div></section>"))
 }
 
-pub(super) fn index(
-    rows: &[(Conversation, String)],
+fn conversation_list(
+    rows: Option<&[(Conversation, String)]>,
     limit: u16,
-    error: Option<&str>,
-) -> Html<String> {
-    // Source index is a conversation selector, not a numeric-recipient composer.
-    let mut body = String::from("<header class=\"ui-page-header\"><div><h1 class=\"ui-page-header__title\">Почта</h1><p>Выберите переписку</p></div></header><section class=\"me-section\" aria-label=\"Переписки\">");
-    if error == Some("blocked") {
-        body.push_str("<p role=\"alert\">Переписка заблокирована.</p>");
+    current: Option<(i64, &str)>,
+) -> String {
+    let mut list = String::from(
+        r#"<aside class="mail-conversation-list" aria-label="Переписки"><h2>Диалоги</h2>"#,
+    );
+    let visible = rows.unwrap_or_default();
+    if let Some((id, name)) = current {
+        if !visible.iter().any(|(row, _)| row.id == id) {
+            write!(
+                list,
+                r#"<a class="mail-conversation-row" href="/mail/{id}" aria-current="page"><strong>{}</strong></a>"#,
+                escape_html(name)
+            )
+            .expect("current conversation");
+        }
     }
-    if rows.is_empty() {
-        body.push_str("<p>Диалогов пока нет.</p>");
+    if rows.is_none() {
+        list.push_str("<p>Не удалось загрузить список диалогов.</p>");
+    } else if visible.is_empty() && current.is_none() {
+        list.push_str("<p>Диалогов пока нет.</p>");
     }
-    for (c, name) in rows {
-        let blocked = if c.blocked {
-            " · Новые сообщения заблокированы"
+    for (c, name) in visible {
+        let active = if current.is_some_and(|(id, _)| id == c.id) {
+            r#" aria-current="page""#
         } else {
             ""
         };
@@ -33,27 +44,60 @@ pub(super) fn index(
             &c.last_message_preview
         };
         write!(
-            body,
-            "<article class=\"me-now-card\"><a href=\"/mail/{}\">{}</a><time>{}</time><p class=\"mail-message-body\">{}</p><p>{blocked}</p></article>",
+            list,
+            r#"<a class="mail-conversation-row" href="/mail/{}"{active}><strong>{}</strong><p class="mail-conversation-preview">{}</p><time title="Московское время (UTC+3)">{}</time>"#,
             c.id,
             escape_html(name),
-            escape_html(&c.last_message_at),
-            escape_html(preview)
+            escape_html(preview),
+            escape_html(&c.last_message_at)
         )
-        .expect("mail markup");
+        .expect("mail row");
+        if c.blocked {
+            list.push_str(
+                r#"<span class="mail-conversation-state">Новые сообщения заблокированы</span>"#,
+            );
+        }
+        list.push_str("</a>");
     }
-    if rows.len() == usize::from(limit) {
-        if let Some((last, _)) = rows.last() {
+    if current.is_some() {
+        list.push_str(r#"<a class="mail-list-more" href="/mail">Список диалогов</a>"#);
+    } else if visible.len() == usize::from(limit) {
+        if let Some((last, _)) = visible.last() {
             write!(
-                body,
-                "<a href=\"/mail?after_id={}&amp;limit={limit}\">Следующие диалоги</a>",
+                list,
+                r#"<a class="mail-list-more" href="/mail?after_id={}&amp;limit={limit}">Следующие диалоги</a>"#,
                 last.id
             )
             .expect("mail cursor");
         }
     }
-    body.push_str("</section>");
+    list.push_str("</aside>");
+    list
+}
+
+pub(super) fn index(
+    rows: &[(Conversation, String)],
+    limit: u16,
+    error: Option<&str>,
+) -> Html<String> {
+    let mut body = String::from(
+        r#"<header class="ui-page-header"><div><h1 class="ui-page-header__title">Почта</h1><p>Выберите переписку</p></div></header>"#,
+    );
+    if error == Some("blocked") {
+        body.push_str("<p role=\"alert\">Переписка заблокирована.</p>");
+    }
+    write!(
+        body,
+        r#"<div class="mail-workspace mail-workspace--index">{}<section class="mail-thread mail-index-hint"><h2>Выберите диалог</h2><p>Откройте переписку из списка. Новый диалог можно начать из профиля пользователя.</p></section></div>"#,
+        conversation_list(Some(rows), limit, None)
+    )
+    .expect("mail index");
     shell(&body)
+}
+
+pub(super) struct ThreadSidebar<'a> {
+    pub(super) peer_name: &'a str,
+    pub(super) rows: Option<&'a [(Conversation, String)]>,
 }
 
 pub(super) fn conversation(
@@ -61,25 +105,33 @@ pub(super) fn conversation(
     id: i64,
     page: &MessagePage,
     enriched: &[super::mail_book_previews::PreviewedText],
-    peer_name: &str,
+    sidebar: ThreadSidebar<'_>,
     csrf: &str,
     friend_state: FriendState,
 ) -> Html<String> {
     let csrf = escape_html(csrf);
-    let peer_name = escape_html(peer_name);
+    let list = conversation_list(sidebar.rows, 30, Some((id, sidebar.peer_name)));
+    let peer_name = escape_html(sidebar.peer_name);
     let last = page.items.last().map_or(0, |m| m.id);
-    let mut body=format!("<header class=\"ui-page-header\"><div><h1 class=\"ui-page-header__title\">{}</h1><p><a href=\"/mail\">Все диалоги</a></p></div></header><section class=\"me-section\"><p id=\"mail-status\" role=\"status\"></p><div id=\"mail-messages\" data-conversation=\"{id}\" data-last-id=\"{last}\" data-actor=\"{actor}\" data-peer-name=\"{peer_name}\" aria-live=\"polite\">",peer_name);
+    let mut body = format!(
+        r##"<div class="mail-workspace mail-workspace--thread">{list}<section class="mail-thread"><header class="mail-thread-header"><a class="mail-thread-back" href="/mail">Все диалоги</a><h1 class="ui-page-header__title">{peer_name}</h1><p>Время сообщений — МСК · <a href="#mail-latest">К последним сообщениям</a></p></header><p id="mail-status" role="status"></p><div class="mail-thread-messages mail-thread-messages--scroll" id="mail-messages" role="region" aria-label="История личной переписки" tabindex="0" data-conversation="{id}" data-last-id="{last}" data-actor="{actor}" data-peer-name="{peer_name}" aria-live="polite">"##
+    );
     for (index, m) in page.items.iter().enumerate() {
         let sender = if m.sender_id == actor {
             "Вы"
         } else {
             &peer_name
         };
+        let direction = if m.sender_id == actor {
+            "outgoing"
+        } else {
+            "incoming"
+        };
         let view = enriched.get(index);
         let body_text = view.map_or(m.body.as_str(), |p| p.body_without_book_links.as_str());
         write!(
             body,
-            "<article class=\"me-now-card\" data-message-id=\"{}\"><strong>{sender}</strong><p class=\"mail-message-body\">{}</p>",
+            "<article class=\"mail-message mail-message--{direction}\" data-message-id=\"{}\"><strong>{sender}</strong><p class=\"mail-message-body\">{}</p>",
             m.id,
             escape_html(body_text)
         )
@@ -107,12 +159,13 @@ pub(super) fn conversation(
         }
         write!(
             body,
-            "<time>{}</time></article>",
+            "<time datetime=\"{}\">{}</time></article>",
+            escape_html(&m.created_at),
             escape_html(&m.created_at_display)
         )
         .expect("mail message time");
     }
-    body.push_str("</div>");
+    body.push_str(r#"<p class="mail-thread-empty">Сообщений пока нет.</p><span id="mail-latest" tabindex="-1"></span></div>"#);
     if page.has_more {
         if let Some(first) = page.items.first() {
             write!(
@@ -126,8 +179,9 @@ pub(super) fn conversation(
     if page.blocked {
         body.push_str("<p>Новые сообщения заблокированы.</p>");
     } else {
-        write!(body,"<form class=\"comments-form\" action=\"/mail/{id}/messages\" method=\"post\" data-mail-compose><label for=\"mail-body\">Ваше сообщение</label><textarea class=\"ui-textarea comments-form__input\" id=\"mail-body\" name=\"body\" data-mail-compose-textarea rows=\"3\" required></textarea><input type=\"hidden\" name=\"client_message_id\" value=\"\" data-mail-client-message-id><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--primary\" type=\"submit\" data-mail-compose-submit>Отправить сообщение</button><p id=\"mail-send-error\" role=\"alert\" hidden></p></form>").expect("mail form");
+        write!(body,"<form class=\"comments-form mail-composer\" action=\"/mail/{id}/messages\" method=\"post\" data-mail-compose><label for=\"mail-body\">Ваше сообщение</label><textarea class=\"ui-textarea comments-form__input\" id=\"mail-body\" name=\"body\" data-mail-compose-textarea rows=\"3\" required></textarea><input type=\"hidden\" name=\"client_message_id\" value=\"\" data-mail-client-message-id><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--primary\" type=\"submit\" data-mail-compose-submit>Отправить сообщение</button><p id=\"mail-send-error\" role=\"alert\" hidden></p></form>").expect("mail form");
     }
+    body.push_str(r#"<div class="mail-thread-actions" aria-label="Действия с диалогом">"#);
     let peer = page.peer_id;
     let friend_action = match friend_state {
         FriendState::None => Some(("friend", "Добавить в друзья")),
@@ -150,7 +204,7 @@ pub(super) fn conversation(
     } else {
         ("true", "Заблокировать собеседника")
     };
-    write!(body,"<form action=\"/mail/{id}/block\" method=\"post\"><input type=\"hidden\" name=\"blocked\" value=\"{value}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form></section><script defer src=\"/assets/mail.js\"></script>").expect("mail block");
+    write!(body,"<form action=\"/mail/{id}/block\" method=\"post\"><input type=\"hidden\" name=\"blocked\" value=\"{value}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form></div></section></div><script defer src=\"/assets/mail.js\"></script>").expect("mail block");
     shell(&body)
 }
 
@@ -172,10 +226,25 @@ mod tests {
             blocked_by_me: false,
             has_more: false,
         };
-        let html = conversation(1, 1, &page, &[], "Peer <safe>", "csrf", FriendState::None).0;
+        let html = conversation(
+            1,
+            1,
+            &page,
+            &[],
+            ThreadSidebar {
+                peer_name: "Peer <safe>",
+                rows: None,
+            },
+            "csrf",
+            FriendState::None,
+        )
+        .0;
         assert!(html.contains("&lt;img onerror=alert(1)&gt;"));
         assert!(!html.contains("<img onerror"));
         assert!(!html.contains("name=\"command_key\""));
+        assert!(html.contains("mail-message--incoming"));
+        assert!(html.contains(r#"aria-current="page""#));
+        assert!(html.contains("Не удалось загрузить список диалогов."));
         assert!(!html.contains("href=\"/books/secret"));
     }
 
@@ -203,7 +272,19 @@ mod tests {
                 cover_url: String::new(),
             }],
         };
-        let html = conversation(1, 1, &page, &[view], "Peer", "csrf", FriendState::None).0;
+        let html = conversation(
+            1,
+            1,
+            &page,
+            &[view],
+            ThreadSidebar {
+                peer_name: "Peer",
+                rows: None,
+            },
+            "csrf",
+            FriendState::None,
+        )
+        .0;
         assert!(html.contains("&lt;img onerror=alert(1)&gt;"));
         assert!(html.contains("data-mail-book-preview=\"12\""));
         assert!(!html.contains("<img onerror="));

@@ -107,7 +107,10 @@ pub(super) async fn page(
     };
     let (csrf, issued) = state.cookies.csrf_for_page(&headers);
     cookies.extend(issued);
-    html_response(super::support_pages::chat(&data, &csrf, false), &cookies)
+    html_response(
+        super::support_pages::chat(&data, &csrf, false, None),
+        &cookies,
+    )
 }
 
 fn widget_view(data: MessagePage, csrf: String) -> Widget {
