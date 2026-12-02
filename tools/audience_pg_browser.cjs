@@ -239,10 +239,14 @@ async function periodBoundaries(page, days) {
       await require('./enot_admin_table.cjs').assertAdminTable(table,{numericLast:true});
       await adminPage.screenshot({path:path.join(shots,`admin-continuations-${width}.png`),fullPage:true});
       await privateResponse(await adminPage.goto(base+'/odmen/security/sessions?user_id='+reader),200);
-      const records = adminPage.locator('.admin-record');
+      const records = adminPage.locator('article.admin-record');
       assert.ok(await records.count() >= 1, 'reader session is missing');
-      const password = records.first().locator('input[name="current_password"]');
-      assert.ok(await password.isVisible());
+      const action = records.first().locator('details');
+      const password = action.locator('input[name="current_password"]');
+      assert.equal(await action.getAttribute('open'), null);
+      assert.equal(await password.isVisible(), false);
+      await action.locator('summary').press('Enter');
+      await password.waitFor({state:'visible'});
       assert.equal(await password.getAttribute('required'),'');
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1));
       await adminPage.screenshot({path:path.join(shots,`admin-session-records-${width}.png`),fullPage:true});

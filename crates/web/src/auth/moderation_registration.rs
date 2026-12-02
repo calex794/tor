@@ -67,8 +67,8 @@ fn render_age_summary(summary: &ModerationQueueAgeSummary) -> String {
     let deletions_24 = summary.deletions.at_least_24h;
     let deletions_72 = summary.deletions.at_least_72h;
     format!(
-        r#"<section class="book-section-card moderation-wait-summary" aria-labelledby="moderation-wait-heading">
-        <h2 id="moderation-wait-heading">Контроль времени ожидания</h2>
+        r#"<details class="book-section-card moderation-wait-summary">
+        <summary id="moderation-wait-heading">Контроль времени ожидания</summary>
         <p>Служебная сводка текущих заявок. Пороги 24 и 72 часа —
            ориентиры для ручной проверки, а не утверждённые SLA
            и не автоматические уведомления.</p>
@@ -84,7 +84,7 @@ fn render_age_summary(summary: &ModerationQueueAgeSummary) -> String {
             <a href="/moderation/books/deletions?wait=gte24">от 24 ч: {deletions_24}</a>,
             <a href="/moderation/books/deletions?wait=gte72">от 72 ч: {deletions_72}</a>
             (без заявок на собственные книги)</li>
-        </ul></section>"#
+        </ul></details>"#
     )
 }
 
@@ -122,7 +122,8 @@ fn render(
         cards.push_str(&format!(
             r#"<article class="admin-record">
             <h2>{title}</h2>
-            <p>Книга #{book} · Владелец #{owner} · Ревизия {rev}</p>
+            <div class="admin-record__meta"><p>Ожидает проверки регистрации</p>
+            <p>Книга #{book} · Владелец #{owner} · Ревизия {rev}</p></div>
             <p><a href="/moderation/books/{book}/history">Все решения модерации</a></p>"#,
             book = item.book_id,
             rev = item.revision,
