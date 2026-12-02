@@ -24,6 +24,7 @@ pub(super) struct AuthState {
     pub(super) referrals: tor_referrals::repositories::PgReferrals,
     pub(super) accounts: PgAccounts,
     pub(super) reset_delivery: Option<super::reset_delivery::ResetDelivery>,
+    pub(super) reset_queue: Option<super::reset_queue::ResetQueue>,
     pub(super) notification_proof_delivery:
         Option<super::notification_proof_delivery::ProofDelivery>,
     pub(super) notification_preferences: tor_reading::repositories::PgNotificationPreferences,
@@ -96,6 +97,11 @@ pub(super) struct NewBookForm {
     pub(super) genres: Option<String>,
     pub(super) tags: Option<String>,
     pub(super) fandoms: Option<String>,
+    pub(super) team_id: Option<String>,
+    pub(super) schedule_enabled: Option<String>,
+    pub(super) schedule_count: Option<String>,
+    pub(super) schedule_days: Option<String>,
+    pub(super) schedule_time: Option<String>,
     pub(super) command_key: String,
     pub(super) csrf_token: Option<String>,
 }

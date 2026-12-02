@@ -1,4 +1,5 @@
 'use strict';
+const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // BR-060: actual Chromium + Rust HTTP + disposable PostgreSQL, no route mocks.
 // Owner submits one password-confirmed deletion request; an independent site
 // moderator approves through real HTTP before the reader restores pinned V1.
@@ -7,7 +8,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { approvePendingBookForIsolatedCi } = require('./site_moderation_ci.cjs');
+const { createHash } = require('node:crypto');
 
 const base = 'http://127.0.0.1:3098';
 const password = 'Br060BrowserArchive2026Pass';
@@ -42,13 +43,13 @@ function id(value) {
 
 async function register(page, email, name) {
   await page.goto(base + '/register');
-  await page.getByLabel('Отображаемое имя').fill(name);
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByLabel('Пароль (12–128 символов)').fill(password);
   await Promise.all([
     page.waitForURL(base + '/me'),
     page.getByRole('button', { name: 'Создать учётную запись' }).click(),
   ]);
+  await setFixtureDisplayName(page, name);
 }
 
 async function login(page, email) {
@@ -61,7 +62,48 @@ async function login(page, email) {
   ]);
 }
 
-async function createPublishedBook(owner) {
+async function approveRegistration(owner, reviewer, book) {
+  const reviewPath = base + '/moderation/books/' + book + '/registration';
+  assert.equal((await owner.goto(base + '/moderation/books/registrations')).status(), 403,
+    'owner cannot access the site moderator queue');
+  assert.equal((await reviewer.goto(base + '/moderation/books/registrations')).status(), 200);
+  await reviewer.getByLabel('Поиск по названию или ID книги').fill(book);
+  await reviewer.getByRole('button', { name: 'Найти', exact: true }).click();
+  const form = reviewer.locator('form[action="/moderation/books/' + book + '/registration"]');
+  await form.waitFor({ state: 'visible' });
+  assert.equal(await form.count(), 1);
+  const [preview] = await Promise.all([
+    reviewer.waitForResponse(r => r.url() === reviewPath && r.request().method() === 'POST'),
+    form.getByRole('button', { name: 'Продолжить одобрение', exact: true }).click(),
+  ]);
+  assert.equal(preview.status(), 200, 'moderator must see confirmation first');
+  assert.equal(pg('SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=' + book), '0');
+  assert.equal((await owner.goto(base + '/books/' + book)).status(), 404,
+    'review preview must not approve or publish');
+  const [decision] = await Promise.all([
+    reviewer.waitForResponse(r => r.url() === reviewPath && r.request().method() === 'POST'),
+    reviewer.getByRole('button', { name: 'Одобрить регистрацию', exact: true }).click(),
+  ]);
+  assert.equal(decision.status(), 303, 'independent site review must succeed');
+  assert.equal(pg("SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=" + book +
+    " AND outcome='approved'"), '1');
+  const result = await owner.goto(base + '/me/books/' + book + '/registration-status');
+  assert.equal(result.status(), 200);
+  assert(await owner.getByRole('heading', { name: 'Регистрация одобрена', exact: true }).isVisible());
+  assert.equal((await owner.goto(base + '/books/' + book)).status(), 200);
+}
+
+async function submitPublication(owner, book) {
+  await owner.getByRole('button', { name: 'Опубликовать книгу', exact: true }).click();
+  await owner.waitForURL(base + '/me/books/' + book + '/registration-status');
+  assert(await owner.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());
+  assert.equal(await owner.getByRole('link', { name: 'Вернуться к книге', exact: true })
+    .getAttribute('href'), '/me/books/' + book);
+  assert.equal((await owner.goto(base + '/books/' + book)).status(), 404,
+    'publication cannot bypass pending moderation');
+}
+
+async function createPublishedBook(owner, reviewer) {
   await owner.goto(base + '/me/books');
   await owner.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
   await owner.waitForURL(base + '/me/books/new');
@@ -82,21 +124,118 @@ async function createPublishedBook(owner) {
   await owner.getByLabel('Текст главы').fill(chapterBody);
   await owner.getByRole('button', { name: 'Сохранить главу' }).click();
   await owner.waitForURL(base + '/me/books/' + book);
-  await owner.getByRole('button', { name: 'Опубликовать книгу' }).click();
-  await owner.waitForURL(base + '/books/' + book);
-  const invisible = await owner.goto(base + '/books/' + book);
-  assert.equal(invisible.status(), 404, 'Book moderation may not be bypassed');
-  approvePendingBookForIsolatedCi(book);
-  assert.equal((await owner.goto(base + '/books/' + book)).status(), 200);
+  await submitPublication(owner, book);
+  await approveRegistration(owner, reviewer, book);
   const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
     ' AND chapter_no=1 AND visibility=\'public\''));
   return { book, chapter };
 }
 
+// ENOT-01: realistic multi-batch author journey. All book/chapter writes and
+// approval use the actual UI. SQL is read-only evidence in the disposable DB.
+async function createMultiBatchBook(owner, reviewer, reader) {
+  const started = Date.now();
+  await owner.goto(base + '/me/books/new');
+  await owner.getByLabel('Название книги').fill('Енот: многоглавная книга ' + nonce);
+  await owner.getByRole('button', { name: 'Создать книгу', exact: true }).click();
+  await owner.waitForURL(/\/me\/books\/\d+$/);
+  const book = id(owner.url().split('/').pop());
+  const expected = Array.from({ length: 84 }, (_, i) => {
+    const number = i + 1;
+    const title = 'Глава ' + number + ': Проверка ' + number;
+    const body = Array.from({ length: 30 }, (_, j) =>
+      ('Параграф ' + (j + 1) + ', книга Енот, номер ' + number + '. ' +
+      'Проверяем сохранность текста и символов: ё, 漢字, & и 😀. '.repeat(5)).trim()).join('\n\n');
+    return { number, title, body };
+  });
+  const expectedRows = expected.map(c => [c.number, c.title, Buffer.byteLength(c.body),
+    createHash('md5').update(c.body).digest('hex')]);
+  for (let offset = 0; offset < expected.length; offset += 28) {
+    const batch = expected.slice(offset, offset + 28);
+    const text = batch.map(c => c.title + '\n' + c.body).join('\n\n');
+    assert(Buffer.byteLength(text) <= 700000 && batch.length <= 500);
+    const link = owner.locator('.author-book-workspace__toolbar')
+      .getByRole('link', { name: 'Импорт глав из файла', exact: true });
+    await link.click();
+    await owner.waitForURL(base + '/me/books/' + book + '/chapters/import');
+    await owner.locator('#chapter-import-file').setInputFiles({
+      name: 'enot-' + (offset + 1) + '.txt', mimeType: 'text/plain',
+      buffer: Buffer.from(text, 'utf8'),
+    });
+    await owner.getByRole('button', { name: 'Проверить главы' }).click();
+    await owner.getByText('Найдено глав: ' + batch.length + '.', { exact: false }).waitFor();
+    assert.deepEqual(await owner.locator('#chapter-import-results li strong').allTextContents(),
+      batch.map(c => c.title), 'preview changed chapter order or titles');
+    await owner.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
+    await owner.waitForURL(base + '/me/books/' + book);
+    assert.equal(pg('SELECT COUNT(*) FROM chapters WHERE book_id=' + book),
+      String(offset + batch.length), 'batch lost or duplicated chapters');
+    assert.equal((await reader.goto(base + '/books/' + book)).status(), 404);
+  }
+  const actual = JSON.parse(pg('SELECT json_agg(json_build_array(c.chapter_no,c.title,' +
+    'octet_length(v.body_markdown),md5(v.body_markdown)) ORDER BY c.chapter_no) ' +
+    'FROM chapters c JOIN chapter_versions v ON v.chapter_id=c.id ' +
+    'WHERE c.book_id=' + book));
+  assert.deepEqual(actual, expectedRows, 'chapter number/title/bytes/hash differ from input');
+  await submitPublication(owner, book);
+  assert.equal((await reader.goto(base + '/books/' + book)).status(), 404);
+  await approveRegistration(owner, reviewer, book);
+  assert.equal((await reader.goto(base + '/books/' + book)).status(), 200);
+  for (const number of [1, 42, 84]) {
+    const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
+      ' AND chapter_no=' + number));
+    assert.equal((await reader.goto(base + '/reader/' + chapter)).status(), 200);
+    assert((await reader.locator('#chapter-text').innerText()).includes('номер ' + number + '.'));
+  }
+  console.log('ENOT-01 multi-batch PASS chapters=84 batches=3 bytes=' +
+    expectedRows.reduce((sum, row) => sum + row[2], 0) + ' elapsed_ms=' + (Date.now() - started));
+  await owner.goto(base + '/me/books/' + book);
+  for (let number = 85; number <= 90; number++) {
+    await owner.getByRole('link', { name: 'Добавить главу', exact: true }).click();
+    const title = 'Продолжение ' + number;
+    const body = 'Текст новой главы ' + number + ' после одобрения книги.';
+    await owner.getByLabel('Название главы').fill(title);
+    await owner.getByLabel('Текст главы').fill(body);
+    const saveUrl = base + '/me/books/' + book + '/chapters';
+    const [submission] = await Promise.all([
+      owner.waitForRequest(req => req.method() === 'POST' && req.url() === saveUrl),
+      owner.getByRole('button', { name: 'Сохранить главу' }).click(),
+    ]);
+    await owner.waitForURL(base + '/me/books/' + book);
+    if (number === 85) {
+      // Resend the committed command as a client could after losing its response.
+      const payload = submission.postDataBuffer();
+      assert(payload && payload.length > 0);
+      const replay = await owner.request.post(saveUrl, {
+        data: payload,
+        headers: { origin: base, 'content-type': submission.headers()['content-type'] },
+        maxRedirects: 0,
+      });
+      assert.equal(replay.status(), 303, 'replaying the same save should succeed');
+      assert.equal(pg('SELECT count(*) FROM chapters WHERE book_id=' + book), '85');
+      await replay.dispose();
+    }
+    const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
+      ' AND chapter_no=' + number + " AND visibility='public'"));
+    assert.equal((await reader.goto(base + '/reader/' + chapter)).status(), 200);
+    assert((await reader.locator('#chapter-text').innerText()).includes(body));
+  }
+  assert.equal(pg('SELECT count(*) FROM chapters WHERE book_id=' + book), '90');
+
+}
+
 async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   const url = base + '/me/books/' + book + '/settings/delete';
-  const request = await owner.goto(url);
+  const workspace = await owner.goto(base + '/me/books/' + book);
+  assert.equal(workspace.status(), 200);
+  const settings = owner.getByRole('region', { name: 'Публикация и доступ', exact: true });
+  assert(await settings.getByRole('link', { name: 'Жизненный цикл книги', exact: true }).isVisible());
+  const [request] = await Promise.all([
+    owner.waitForResponse(response => response.url() === url && response.request().method() === 'GET'),
+    settings.getByRole('link', { name: 'Удаление книги', exact: true }).click(),
+  ]);
   assert.equal(request.status(), 200);
+  assert(await owner.getByText(/Ранее сохранённые главы и действующие покупки не стираются/).isVisible());
   assert.equal(await owner.locator('[name=action]').inputValue(), 'start');
   await owner.locator('[name=account_password]').fill(password);
   const [submitted] = await Promise.all([
@@ -214,7 +353,6 @@ async function checkViewport(page, screen) {
     const owner = await ownerContext.newPage();
     const reader = await readerContext.newPage();
     await register(owner, address('owner'), 'Владелец BR-060');
-    const { book, chapter } = await createPublishedBook(owner);
     await register(reader, readerMail, 'Читатель BR-060');
     const reviewer = await reviewerContext.newPage();
     const reviewerMail = address('reviewer');
@@ -222,7 +360,14 @@ async function checkViewport(page, screen) {
     const reviewerId = id(pg("SELECT id FROM users WHERE email_normalized='" + reviewerMail + "'"));
     pg("INSERT INTO account_roles(user_id,role,is_active) VALUES(" +
       reviewerId + ",'moderator',TRUE)");
+    await createMultiBatchBook(owner, reviewer, reader);
+    const { book, chapter } = await createPublishedBook(owner, reviewer);
 
+    // C-08: a Book bookmark cannot pin an unread FREE chapter.
+    // Open V1 through the actual authenticated reader before saving the Book.
+    const opened = await reader.goto(base + '/reader/' + chapter);
+    assert.equal(opened.status(), 200);
+    assert((await reader.locator('#chapter-text').innerText()).includes('Архив V1'));
     // Actual browser bookmark action pins the published free V1.
     await reader.goto(base + '/me/library/add/' + book);
     await Promise.all([

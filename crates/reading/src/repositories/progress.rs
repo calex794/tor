@@ -205,6 +205,19 @@ impl PgReadingProgress {
         version_id: i64,
         place: ReadingPlace,
     ) -> Result<(), ProgressError> {
+        self.save_position_for_session(user_id, chapter_id, version_id, place, None)
+            .await
+    }
+
+    /// Actor-only calls cannot progress beyond the guest-open cutoff.
+    pub async fn save_position_for_session(
+        &self,
+        user_id: i64,
+        chapter_id: i64,
+        version_id: i64,
+        place: ReadingPlace,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<(), ProgressError> {
         if user_id <= 0
             || chapter_id <= 0
             || version_id <= 0
@@ -218,6 +231,12 @@ impl PgReadingProgress {
             .begin()
             .await
             .map_err(|_| ProgressError::Unavailable)?;
+        if !super::free_session::lock_actor_session(&mut tx, user_id, session_digest)
+            .await
+            .map_err(|_| ProgressError::Unavailable)?
+        {
+            return Err(ProgressError::NotFound);
+        }
         crate::repositories::flow_capture::prepare_read(&mut tx, self.flow_collection)
             .await
             .map_err(|_| ProgressError::Unavailable)?;
@@ -237,12 +256,19 @@ impl PgReadingProgress {
                    SELECT 1 FROM user_level_grants g
                    WHERE g.user_id=viewer.id AND g.level='pro_adult' AND g.is_active)))
                AND c.visibility='public' AND c.access_level='free'
+               AND c.price_amount=0
+               AND (auth_read_guest_extent(b.guest_read_mode,b.guest_open_through_chapter_no,
+                    b.guest_preview_percent,b.guest_policy_revision,c.chapter_no)='full'
+                 OR ($3::bytea IS NOT NULL AND auth_read_free_decision(
+                    b.guest_read_mode,b.guest_open_through_chapter_no,b.guest_preview_percent,
+                    b.guest_policy_revision,c.chapter_no,b.access_level,$3::bytea)='full_restricted'))
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
              FOR SHARE OF c,b,viewer,published,v",
         )
         .bind(chapter_id)
         .bind(user_id)
+        .bind(session_digest.map(|digest| digest.as_slice()))
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| ProgressError::Unavailable)?
@@ -294,6 +320,12 @@ impl PgReadingProgress {
                    SELECT 1 FROM user_level_grants AS age_grant \
                    WHERE age_grant.user_id=viewer.id AND age_grant.level='pro_adult' AND age_grant.is_active))) \
                AND c.visibility = 'public' AND c.access_level = 'free' \
+               AND c.price_amount=0 \
+               AND (auth_read_guest_extent(b.guest_read_mode,b.guest_open_through_chapter_no, \
+                    b.guest_preview_percent,b.guest_policy_revision,c.chapter_no)='full' \
+                 OR ($6::bytea IS NOT NULL AND auth_read_free_decision( \
+                    b.guest_read_mode,b.guest_open_through_chapter_no,b.guest_preview_percent, \
+                    b.guest_policy_revision,c.chapter_no,b.access_level,$6::bytea)='full_restricted')) \
                AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
              ON CONFLICT (user_id, book_id) DO UPDATE SET \
@@ -318,6 +350,7 @@ impl PgReadingProgress {
         .bind(version_id)
         .bind(place.block_index)
         .bind(place.char_offset)
+        .bind(session_digest.map(|digest| digest.as_slice()))
         .execute(&mut *tx)
         .await
         .map_err(|_| ProgressError::Unavailable)?;

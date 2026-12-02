@@ -48,8 +48,9 @@ The example:
   responses; normal unknown paths, legal archives and crawlers are not banned.
 - Defines a generic 6 requests/second per direct peer with burst 80 and a
   separate 1 POST/second, burst 8 for login and registration.
-  Both rate limits are initially in **dry-run**: would-be rejects are logged
-  as REJECTED_DRY_RUN; actual requests are not limited by Nginx yet.
+  Both rate limits are initially in **dry-run**: actual requests are not limited
+  by Nginx yet. The optional security log records REJECTED_DRY_RUN; the
+  default example keeps access logs off.
 - Reuses a bounded pool of 16 upstream keepalive connections across WireGuard
   to avoid local TCP source-port exhaustion from repeated short requests.
   Availability trade-off: after tunnel loss a pooled connection can wait
@@ -57,10 +58,15 @@ The example:
   client timeout with HTTP code 000 does not prove fail-closed behavior.
 - Uses ONLY the public-edge $binary_remote_addr as key. Never trust headers
   supplied by the browser. If adding a CDN, re-review the real-IP chain first.
-- Writes a restricted security log with timestamp, direct IP, method, status,
-  bounded route family, limit decision and latency. No URL, query, User-Agent,
-  referrer, cookies, book IDs or tokens. IP still counts as personal data.
-  Install the included logrotate example (seven days, 0640) before enabling it.
+- Offers an explicitly opt-in restricted security log with timestamp, direct IP,
+  bounded method and route family, status, limit decision and latency. No URL,
+  query, User-Agent, referrer, cookies, book IDs or tokens. IP remains personal
+  data. Default: access_log off on every example host. Only after separate
+  operator approval, verify private directory and file permissions (0640),
+  install and verify seven-day rotation, then replace the exact access_log off
+  in the named HTTPS vhost with the adjacent AB-EDGE opt-in directive. Keep
+  all other hosts off. Nginx error logs are separate and may contain raw URIs;
+  review their access and retention before enabling any observation.
 - Provides tools/security_log_report.py for a bounded read-only 15-minute
   summary. Default source labels are **coarsened**, not anonymous: /24 for
   IPv4 or /64 for IPv6. These networks may still identify people; exact IP

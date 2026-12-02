@@ -120,5 +120,23 @@ test("http and https only carry presentation enums and honor Secure", () => {
   assert(https.writes.every(write => write.includes("; Secure")));
   const stale = firstPaint(null, "https:",
     "tor-ui-theme-v1=dark; tor-ui-style-v1=minimal");
-  assert.deepEqual(stale.cookie, {}, "stale explicit preferences are cleared");
+  assert.deepEqual(stale.cookie, { "tor-ui-theme-v1": "dark" },
+    "a saved theme must survive missing localStorage; stale layout still clears");
+  assert.equal(stale.attrs.torTheme, "dark");
+});
+
+test("cookie-only theme persists, while an explicit stored choice overrides it", () => {
+  for (const theme of ["light", "dark"]) {
+    const restored = firstPaint(null, "https:", "tor-ui-theme-v1=" + theme);
+    assert.equal(restored.attrs.torTheme, theme);
+    assert.equal(restored.cookie["tor-ui-theme-v1"], theme);
+    const invalid = firstPaint({ theme: "bad" }, "https:", "tor-ui-theme-v1=" + theme);
+    assert.equal(invalid.attrs.torTheme, theme);
+  }
+  const system = firstPaint({ theme: "system" }, "https:", "tor-ui-theme-v1=dark");
+  assert.equal(system.attrs.torTheme, "system");
+  assert.deepEqual(system.cookie, {});
+  const hostile = firstPaint(null, "https:", "tor-ui-theme-v1=dark%22");
+  assert.equal(hostile.attrs.torTheme, "system");
+  assert.deepEqual(hostile.cookie, {});
 });

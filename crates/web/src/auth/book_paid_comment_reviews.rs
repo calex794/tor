@@ -1,6 +1,6 @@
 //! S049: administrator-only queue for paid-edition comment complaints.
 //! Displays the reported E comment, never the private chapter itself.
-use super::{deny, page, status, ShareState};
+use super::{deny, page, session_user, status, ShareState};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, StatusCode},
@@ -8,7 +8,6 @@ use axum::{
 };
 use serde::Deserialize;
 use std::fmt::Write;
-use tor_accounts::services::security::session_token_digest;
 use tor_social::repositories::paid_comment_reviews::PgPaidCommentReviews;
 
 #[derive(Default, Deserialize)]
@@ -23,20 +22,6 @@ pub(super) struct DecisionForm {
     csrf_token: String,
     decision: String,
     note: String,
-}
-
-async fn session_user(s: &ShareState, headers: &HeaderMap) -> Result<[u8; 32], StatusCode> {
-    let token = s
-        .cookies
-        .session_token(headers)
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let digest = session_token_digest(&token);
-    s.accounts
-        .active_session_user(&digest)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    Ok(digest)
 }
 
 fn store(s: &ShareState) -> PgPaidCommentReviews {
@@ -67,7 +52,7 @@ pub(super) async fn queue(
         <p>Доступно только администратору. Признание жалобы обоснованной не скрывает комментарий.
         Отдельное действие «Скрыть комментарий» относится только к указанной редакции.
         Покупка и текст главы не меняются.</p>
-        <p><a href="/admin/paid-comment-appeals">Апелляции на ручное скрытие платных комментариев</a></p>"#,
+        <p><a href="/odmen/paid-comment-appeals">Апелляции на ручное скрытие платных комментариев</a></p>"#,
     );
     if pending.is_empty() {
         body.push_str("<p>Ожидающих жалоб нет.</p>");
@@ -80,7 +65,7 @@ pub(super) async fn queue(
             <p>Глава #{} · редакция #{} · комментарий #{} · заявитель #{}</p>
             <p>Причина: {}</p><p>Описание: {}</p>
             <blockquote>{}</blockquote>
-            <form method="post" action="/admin/paid-comment-reports/{}/decision">
+            <form method="post" action="/odmen/paid-comment-reports/{}/decision">
             <input type="hidden" name="csrf_token" value="{}">
             <label>Мотивировка решения
             <input name="note" maxlength="500" required></label>
@@ -126,7 +111,7 @@ pub(super) async fn queue(
     if let Some(before) = history.next_cursor {
         write!(
             body,
-            r#"<p><a href="/admin/paid-comment-reports?history_before={before}">
+            r#"<p><a href="/odmen/paid-comment-reports?history_before={before}">
             Более ранние решения</a></p>"#,
         )
         .expect("bounded S049 paid comment cursor");
@@ -152,7 +137,7 @@ pub(super) async fn decide(
         .decide(&digest, report_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => super::private_response(Redirect::to("/admin/paid-comment-reports"), &[]),
+        Ok(()) => super::private_response(Redirect::to("/odmen/paid-comment-reports"), &[]),
         Err(error) => deny(status(error)),
     }
 }

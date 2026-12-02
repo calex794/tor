@@ -2,7 +2,6 @@
 // Historical book report fixtures, with real ordinary navigation and C progress.
 // Current activity must not populate the retired consent-based measurements.
 const {chromium} = require('playwright');
-const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -21,70 +20,14 @@ if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
 fs.mkdirSync(shots, {recursive:true});
 const metrics = ['issued', 'impressions', 'clicks', 'book-opens', 'starts'];
 
-function sql(statement) {
-  return execFileSync('psql', ['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
-    '--dbname',db,'--command',statement], {
-    encoding:'utf8', env:{...process.env, PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'},
-  }).trim();
-}
-function scalar(statement) {
-  const raw = sql(statement);
-  assert.match(raw, /^\d+$/, 'expected numeric database evidence');
-  return Number(raw);
-}
+const {sql,scalar,csrf,privateResponse,chapter,read} = require('./audience_report_pg_helpers.cjs')({db,base});
 async function register(page, email) {
   await page.goto(base+'/register');
-  await page.getByLabel('Отображаемое имя').fill('Проверка книг');
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByLabel('Пароль (12–128 символов)').fill('AudienceBooksPassword2026');
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
-}
-async function csrf(page) {
-  const value = (await page.context().cookies()).find(cookie => cookie.name === 'tor-dev-csrf')?.value;
-  assert.ok(value, 'account forms must issue the normal CSRF cookie');
-  return value;
-}
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
-}
-function chapter(book, number) {
-  const id = scalar(`INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
-    VALUES(${book},${number},'Source chapter ${number}','public','free',0) RETURNING id`);
-  const version = scalar(`INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
-    VALUES(${id},1,'Readable text') RETURNING id`);
-  sql(`INSERT INTO chapter_publications(chapter_id,version_id) VALUES(${id},${version})`);
-  return {chapter:id, version};
-}
-async function read(page, fixture) {
-  assert.equal((await page.goto(base+`/read/${fixture.chapter}`)).status(), 200);
-  assert.equal((await page.goto(base+`/reader/${fixture.chapter}`)).status(), 200);
-  await page.waitForFunction(() => document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressReady === '1');
-  await page.evaluate(async ({chapter,version,csrf}) => {
-    const state = await fetch('/api/v1/me/progress/free?chapter_id='+chapter, {
-      credentials:'same-origin',
-    });
-    if (!state.ok) throw new Error('C position lookup rejected: '+state.status);
-    const initialRevision = (await state.json()).revision;
-    async function save(offset, revision, expected=200) {
-      const response = await fetch('/api/v1/me/progress/free', {
-        method:'PUT', credentials:'same-origin',
-        headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
-        body:JSON.stringify({chapter_id:String(chapter),version_id:String(version),
-          block_id:1,char_offset:offset,expected_revision:revision}),
-      });
-      if (response.status !== expected) throw new Error(`C progress ${response.status}, expected ${expected}`);
-      return expected === 200 ? (await response.json()).revision : null;
-    }
-    const started = await save(3, initialRevision);
-    const finished = await save(13, started);
-    await save(13, finished, 409);
-  }, {...fixture, csrf:await csrf(page)});
 }
 const retired = require('./audience_retired_pg_helpers.cjs')({sql,scalar,base});
 const navigate = retired.navigate;
@@ -108,7 +51,7 @@ async function filter(page, days, genre, tag='') {
   await page.locator('#books-genre').fill(genre);
   await page.locator('#books-tag').fill(tag);
   await page.locator('#audience-books-filters').getByRole('button',{name:'Показать',exact:true}).click();
-  await page.waitForURL(url => url.pathname === '/admin/audience/books'
+  await page.waitForURL(url => url.pathname === '/odmen/audience/books'
     && url.searchParams.get('days') === String(days)
     && url.searchParams.get('genre') === genre && url.searchParams.get('tag') === tag);
 }
@@ -158,7 +101,7 @@ async function periods(page, days) {
     }
     const [adminPage,readerPage] = pages;
     sql(`INSERT INTO account_roles(user_id,role) VALUES(${users[0]},'administrator')`);
-    await privateResponse(await readerPage.goto(base+'/admin/audience/books?days=invalid'),403);
+    await privateResponse(await readerPage.goto(base+'/odmen/audience/books?days=invalid'),403);
     assert.equal(await readerPage.getByTestId('audience-book-row').count(),0);
     retired.oldScopes(users.slice(1));
     const scope = retired.scopeSnapshot(users);
@@ -186,10 +129,10 @@ async function periods(page, days) {
     const zero = create('zero','Новая книга без наблюдений '+run);
     sql(`UPDATE books SET admin_hold=true WHERE id=${fixture('hidden').book}`);
     await adminPage.goto(base+'/me');
-    await adminPage.locator('a[href="/admin/audience"]').click();
-    await adminPage.waitForURL('**/admin/audience');
-    await adminPage.locator('a[href^="/admin/audience/books"]').click();
-    await adminPage.waitForURL(url => url.pathname === '/admin/audience/books');
+    await adminPage.locator('a[href="/odmen/audience"]').click();
+    await adminPage.waitForURL('**/odmen/audience');
+    await adminPage.locator('a[href^="/odmen/audience/books"]').click();
+    await adminPage.waitForURL(url => url.pathname === '/odmen/audience/books');
     await filter(adminPage,7,genre,tag);
     await periods(adminPage,7);
     await retired.marked(adminPage,['audience-books-current','audience-books-previous']);
@@ -244,7 +187,7 @@ async function periods(page, days) {
     assert.equal(await adminPage.getByTestId('audience-book-row').count(),0);
     assert.equal(await adminPage.getByTestId('audience-books-empty').count(),1);
     await adminPage.getByRole('link',{name:'Сбросить фильтры',exact:true}).click();
-    await adminPage.waitForURL(base+'/admin/audience/books?days=7');
+    await adminPage.waitForURL(base+'/odmen/audience/books?days=7');
     assert.equal(await adminPage.locator('#books-genre').inputValue(),'');
     assert.equal(await adminPage.locator('#books-tag').inputValue(),'');
     await filter(adminPage,7,genre,tag);

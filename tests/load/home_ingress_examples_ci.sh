@@ -45,6 +45,11 @@ import sys
 tmp = Path(sys.argv[1])
 source = Path("ops/home-ingress")
 edge = (source / "vps-site.nginx.conf.example").read_text(encoding="utf-8")
+# Enable the sanitized log only in this private, disposable lab.
+opt_in = "    access_log off;\n    # AB-EDGE opt-in: access_log "
+if edge.count(opt_in) != 1:
+    raise SystemExit("missing unique optional security log")
+edge = edge.replace(opt_in, "    access_log ", 1)
 for old, new in [
     ("listen 80 default_server;", "listen 10.77.0.1:18080 default_server;"),
     ("listen 80;", "listen 10.77.0.1:18080;"),
@@ -67,7 +72,7 @@ for role in ("edge", "home"):
         f"pid {tmp}/{role}.pid;\n"
         f"error_log {tmp}/{role}.error.log info;\n"
         "events { worker_connections 128; }\n"
-        f"http {{ include {tmp}/{role}-site.conf; }}\n"
+        f"http {{ access_log {tmp}/{role}.access.log; include {tmp}/{role}-site.conf; }}\n"
     )
     (tmp / f"{role}.nginx.conf").write_text(config, encoding="utf-8")
 PY
@@ -231,6 +236,13 @@ ip netns exec "$CLIENT" curl --noproxy '*' -sS --max-time 3 \
   "http://10.77.0.1:18080/catalog?q=test"
 grep -q 'HTTP/1.1 308' "$REPORT/redirect.txt"
 grep -q 'Location: https://pandaolate.ru/catalog?q=test' "$REPORT/redirect.txt"
+# Synthetic legacy address must redirect unchanged without becoming an
+# inherited access-log entry. The root-owned lab logs stay outside artifacts.
+ip netns exec "$CLIENT" curl --noproxy '*' -sS --max-time 3 \
+  -H 'Host: pandaolate.ru' -o /dev/null -w '%{http_code}' \
+  'http://10.77.0.1:18080/users/legacy%40example.invalid' \
+  > "$REPORT/legacy-redirect-status.txt"
+[[ "$(cat "$REPORT/legacy-redirect-status.txt")" == 308 ]]
 if ip netns exec "$CLIENT" curl --noproxy '*' -sS --max-time 3 \
   -H 'Host: evil.example' "http://10.77.0.1:18080/4k" \
   -o /dev/null > /dev/null 2>&1; then
@@ -269,8 +281,16 @@ ip -n "$HOME" link set wg-home up
 ip netns exec "$HOME" ping -n -c 2 -W 3 10.88.0.1 > "$REPORT/reconnected.txt"
 probe 4k
 
+for role in edge home; do
+  if [[ -s "$TMP/$role.access.log" ]]; then
+    echo "UNSAFE: $role inherited access log received requests" >&2
+    exit 1
+  fi
+done
+
 {
   echo 'Both future Nginx examples passed nginx -t.'
+  echo 'All example hosts suppressed inherited HTTP access logging.'
   echo 'Two-hop HTTPS and real client IP survived; spoofed headers were rejected.'
   echo 'Auth dry-run, scanner denial and security log privacy passed.'
   echo 'Public diagnostics and unknown hosts/SNI were rejected.'

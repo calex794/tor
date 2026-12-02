@@ -2,7 +2,6 @@
 // FLOW retirement: real reading does not extend enabled legacy group observations.
 // Historical fixtures separately verify grouping, public metadata and exact drill-down.
 const {chromium} = require('playwright');
-const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -18,24 +17,13 @@ if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
   throw new Error('Group-return acceptance requires disposable loopback legacy analytics baseline 191');
 }
 fs.mkdirSync(shots, {recursive:true});
+const {sql,scalar,csrf,privateResponse,chapter,progress,metric} =
+  require('./audience_returns_pg_helpers.cjs')({db,base,boundedSql:true,requireReaderUrl:true});
 const legacy = require('./audience_retirement_fixtures.cjs')({sql,scalar,base});
 const preview = require('./ci_browser_preview.cjs');
 
-function sql(statement) {
-  return execFileSync('psql', ['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
-    '--dbname',db,'--command',statement], {
-    encoding:'utf8', timeout:15000, env:{...process.env, PGCONNECT_TIMEOUT:'5',
-      PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'},
-  }).trim();
-}
-function scalar(statement) {
-  const raw = sql(statement);
-  assert.match(raw, /^\d+$/, 'numeric database evidence');
-  return Number(raw);
-}
 async function register(page, email) {
   await page.goto(base+'/register');
-  await page.getByLabel('Отображаемое имя').fill('Проверка возвращений группы');
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByLabel('Пароль (12–128 символов)').fill('AudienceGroupReturnsPassword2026');
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
@@ -45,61 +33,15 @@ async function register(page, email) {
 async function retiredConsent(page, enabled) {
   await legacy.retiredConsent(page,enabled);
 }
-async function csrf(page) {
-  const value = (await page.context().cookies()).find(cookie => cookie.name === 'tor-dev-csrf')?.value;
-  assert.ok(value,'normal authenticated forms issue the CSRF cookie');
-  return value;
-}
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(),status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'],'no-store');
-  assert.match(headers['x-robots-tag'],/noindex/);
-  assert.match(headers['x-robots-tag'],/nofollow/);
-}
-function chapter(book, number) {
-  const chapter = scalar(`INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
-    VALUES(${book},${number},'Return chapter ${number}','public','free',0) RETURNING id`);
-  const version = scalar(`INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
-    VALUES(${chapter},1,E'Readable first paragraph.\\n\\nSecond paragraph.') RETURNING id`);
-  sql(`INSERT INTO chapter_publications(chapter_id,version_id) VALUES(${chapter},${version})`);
-  return {book,chapter,version};
-}
-async function progress(page, fixture, offset, expected=200) {
-  assert.equal((await page.goto(base+`/read/${fixture.chapter}`)).status(),200);
-  assert.equal((await page.goto(base+`/reader/${fixture.chapter}`)).status(),200);
-  await page.waitForFunction(() => document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressReady==='1');
-  assert.equal(page.url(),base+`/reader/${fixture.chapter}`,'progress runs from the actual AJAX reader with its live session');
-  return page.evaluate(async ({chapter,version,offset,expected,csrf}) => {
-    const state = await fetch('/api/v1/me/progress/free?chapter_id='+chapter, {
-      credentials:'same-origin',cache:'no-store',
-    });
-    if (!state.ok) throw new Error('C position lookup rejected: '+state.status);
-    const revision = (await state.json()).revision;
-    const response = await fetch('/api/v1/me/progress/free', {
-      method:'PUT',credentials:'same-origin',
-      headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
-      body:JSON.stringify({chapter_id:String(chapter),version_id:String(version),
-        block_id:1,char_offset:offset,expected_revision:revision}),
-    });
-    if (response.status !== expected) {
-      throw new Error(`C progress ${response.status}, expected ${expected}`);
-    }
-    return response.status;
-  },{...fixture,offset,expected,csrf:await csrf(page)});
-}
 function observationsFor(user,book) {
   return scalar(`SELECT count(*) FROM reader_book_return_subjects
     WHERE subject_id=(SELECT subject_id FROM rec_subjects WHERE user_id=${user})
     ${book === undefined ? '' : 'AND book_id='+book}`);
 }
-async function metric(locator,key) {
-  return (await locator.locator(`[data-metric='${key}']`).innerText()).trim();
-}
 function reportPath(kind,label,days=90) {
   const params=new URLSearchParams({kind,days:String(days)});
   params.set(label===null?'without_label':'label',label===null?'true':label);
-  return '/admin/audience/returns?'+params;
+  return '/odmen/audience/returns?'+params;
 }
 async function snapshot(page,kind,label) {
   await legacy.labelled(page,'audience-group-returns');
@@ -155,7 +97,7 @@ async function select(page,kind,label,days) {
   const form=page.locator('#audience-group-returns-filters');
   await form.locator('select[name="days"]').selectOption(String(days));
   await form.getByRole('button',{name:'Показать',exact:true}).click();
-  await page.waitForURL(url=>url.pathname==='/admin/audience/returns'
+  await page.waitForURL(url=>url.pathname==='/odmen/audience/returns'
     && url.searchParams.get('kind')===kind && url.searchParams.get('days')===String(days)
     && (label===null ? url.searchParams.get('without_label')==='true' : url.searchParams.get('label')===label));
 }
@@ -182,7 +124,7 @@ async function nextListPage(page,surface,visited) {
   const filters=url=>[...url.searchParams].filter(([key])=>key!==cursor)
     .sort(([left],[right])=>left.localeCompare(right));
   assert.equal(next.origin,current.origin);
-  assert.equal(next.pathname,'/admin/audience/'+surface);
+  assert.equal(next.pathname,'/odmen/audience/'+surface);
   assert.equal(next.pathname,current.pathname);
   assert.deepEqual(filters(next),filters(current),'pagination preserves every filter and the selected period');
   assert.ok(next.searchParams.get(cursor),'the next link has an explicit cursor');
@@ -220,12 +162,12 @@ async function findBook(page,book) {
   return findRow(page,'books',page.locator(`[data-testid='audience-book-row'][data-book-id='${book}']`),'selected book');
 }
 async function enterGroup(page,kind,label,days) {
-  await privateResponse(await page.goto(base+`/admin/audience/groups?kind=${kind}&days=${days}`));
+  await privateResponse(await page.goto(base+`/odmen/audience/groups?kind=${kind}&days=${days}`));
   const row=await findRow(page,'groups',group(page,label),'selected group');
   const link=row.getByTestId('audience-group-returns-link');
   assert.equal(await link.count(),1);
   const href=new URL(await link.getAttribute('href'),base);
-  assert.equal(href.pathname,'/admin/audience/returns');
+  assert.equal(href.pathname,'/odmen/audience/returns');
   assert.equal(href.searchParams.get('kind'),kind);
   assert.equal(href.searchParams.get('days'),String(days));
   assert.equal(href.searchParams.get(label===null?'without_label':'label'),label===null?'true':label);
@@ -237,7 +179,7 @@ async function exactBooks(page,kind,label,days,bookIds) {
   const link=page.getByTestId('audience-group-returns-books');
   const href=new URL(await link.getAttribute('href'),base);
   const field=kind==='genres'?'genre':'tag';
-  assert.equal(href.pathname,'/admin/audience/books');
+  assert.equal(href.pathname,'/odmen/audience/books');
   assert.equal(href.searchParams.get('days'),String(days));
   assert.equal(href.searchParams.get(label===null?'without_'+field:field),label===null?'true':label);
   await link.click();
@@ -294,20 +236,20 @@ async function exactBooks(page,kind,label,days,bookIds) {
     const [adminPage,readerPage,manualPage]=pages;
     sql(`INSERT INTO account_roles(user_id,role) VALUES(${users[0]},'administrator')`);
     coverage=legacy.coverage('book');
-    await privateResponse(await readerPage.goto(base+'/admin/audience/returns?kind=bad&label=&days=bad'),403);
+    await privateResponse(await readerPage.goto(base+'/odmen/audience/returns?kind=bad&label=&days=bad'),403);
     assert.equal(await readerPage.getByTestId('audience-group-returns-current').count(),0);
     await adminPage.goto(base+'/me');
-    await adminPage.locator('a[href="/admin/audience"]').click();
-    await adminPage.waitForURL('**/admin/audience');
+    await adminPage.locator('a[href="/odmen/audience"]').click();
+    await adminPage.waitForURL('**/odmen/audience');
     await adminPage.getByTestId('audience-groups-link').click();
-    await adminPage.waitForURL(url=>url.pathname==='/admin/audience/groups');
+    await adminPage.waitForURL(url=>url.pathname==='/odmen/audience/groups');
     await adminPage.locator('#groups-days').selectOption('7');
     await adminPage.locator('#audience-groups-filters').getByRole('button',{name:'Показать',exact:true}).click();
     await adminPage.waitForURL(url=>url.searchParams.get('days')==='7');
     const selectedGroup=await findRow(adminPage,'groups',group(adminPage,genre),'selected group');
     const entry=selectedGroup.getByTestId('audience-group-returns-link');
     await entry.click();
-    await adminPage.waitForURL(url=>url.pathname==='/admin/audience/returns'
+    await adminPage.waitForURL(url=>url.pathname==='/odmen/audience/returns'
       && url.searchParams.get('kind')==='genres' && url.searchParams.get('label')===genre && url.searchParams.get('days')==='7');
     const entered=await snapshot(adminPage,'genres',genre);
     assert.equal(entered.books,2);
@@ -418,7 +360,7 @@ async function exactBooks(page,kind,label,days,bookIds) {
     await exactBooks(adminPage,'genres',genre,90,[first.book,second.book]);
     const selectedBook=await findBook(adminPage,first.book);
     await selectedBook.getByTestId('audience-book-returns-link').click();
-    await adminPage.waitForURL(url=>url.pathname==='/admin/audience/returns'
+    await adminPage.waitForURL(url=>url.pathname==='/odmen/audience/returns'
       && url.searchParams.get('book_id')===String(first.book) && url.searchParams.get('days')==='90');
     assert.equal(await metric(adminPage.getByTestId('audience-book-returns-current'),'cohort'),'2');
     assert.equal(await metric(adminPage.getByTestId('audience-book-returns-current').locator('[data-return-day="7"]'),'returned'),'—');
@@ -452,7 +394,7 @@ async function exactBooks(page,kind,label,days,bookIds) {
     const hidden=await report(adminPage,'genres',genre);
     assert.equal(hidden.books,1); assert.equal(hidden.current.cohort,1);
     await exactBooks(adminPage,'genres',genre,90,[second.book]);
-    await privateResponse(await adminPage.goto(base+`/admin/audience/returns?book_id=${first.book}`),404);
+    await privateResponse(await adminPage.goto(base+`/odmen/audience/returns?book_id=${first.book}`),404);
     assert.equal(await adminPage.getByTestId('audience-book-returns-current').count(),0);
     sql(`UPDATE books SET admin_hold=false WHERE id=${first.book}`);
     assert.deepEqual(await report(adminPage,'genres',genre),enrolled);

@@ -1,6 +1,8 @@
 //! B/G-06: write first-release facts and their durable notification envelope
 //! in the same owning PostgreSQL transaction. No external delivery here.
-use crate::services::authoring::AuthorError;
+use crate::{
+    repositories::guest_prefix::enqueue_published_guest_prefix, services::authoring::AuthorError,
+};
 use sqlx::{Postgres, Transaction};
 
 /// The immutable edition already has a first-release fact in the transaction.
@@ -29,7 +31,7 @@ pub(crate) async fn enqueue_chapter_first_release(
     .execute(&mut **tx)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
-    Ok(())
+    enqueue_published_guest_prefix(tx, book_id, chapter_id, version_id).await
 }
 
 /// A new immutable version of an already public FREE chapter is not a first
@@ -60,7 +62,7 @@ pub(crate) async fn enqueue_chapter_revision(
     .execute(&mut **tx)
     .await
     .map_err(|_| AuthorError::Unavailable)?;
-    Ok(())
+    enqueue_published_guest_prefix(tx, book_id, chapter_id, version_id).await
 }
 
 /// First release of a draft book: insert each first-release fact, with its

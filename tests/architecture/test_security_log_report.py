@@ -37,6 +37,10 @@ class SecurityLogTests(unittest.TestCase):
         self.assertNotIn("2001:db8::123", str(report))
         self.assertEqual(report["outside_window_or_invalid_lines"], 3)
 
+    def test_unrecognized_methods_use_only_the_fixed_other_label(self):
+        self.assertEqual(parse_line(event(method="other"))["method"], "other")
+        self.assertIsNone(parse_line(event(method="UNREVIEWED")))
+
     def test_exact_ip_requires_explicit_switch(self):
         report = summarize([event()], now=NOW, show_full_ip=True)
         self.assertEqual(report["candidate_sources"][0]["source"], "198.51.100.41")
@@ -44,6 +48,7 @@ class SecurityLogTests(unittest.TestCase):
     def test_bad_log_lines_are_not_reflected(self):
         for row in [
             event().replace("route=other", "route=/private/book"),
+            event(method="PRIVATE_TOKEN"),
             event().replace("status=404", "status=999"),
             event().replace("ts=2026-11-24T11:59:58+00:00", "ts=invalid"),
             event().replace("rt=0.005", "rt=nan"),
@@ -70,7 +75,13 @@ class SecurityLogTests(unittest.TestCase):
         self.assertIn("keepalive 16;", config)
         self.assertIn("proxy_pass http://tor_home_backend;", config)
         active_log = config.split("log_format tor_security", 1)[1].split(";", 1)[0]
-        for banned in ("request_uri", "$args", "$http_", "cookie", "$uri", "$request "):
+        self.assertIn("method=$tor_security_method", active_log)
+        self.assertIn("map $request_method $tor_security_method", config)
+        self.assertIn("default other;", config)
+        self.assertIn("# AB-EDGE opt-in: access_log /var/log/nginx/tor-security.log", config)
+        self.assertFalse(any(line.strip().startswith("access_log /")
+                             for line in config.splitlines()))
+        for banned in ("request_uri", "$args", "$http_", "cookie", "$uri", "$request ", "$request_method"):
             with self.subTest(banned=banned):
                 self.assertNotIn(banned, active_log)
 

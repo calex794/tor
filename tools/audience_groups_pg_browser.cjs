@@ -2,7 +2,6 @@
 // Retained genre/tag aggregates and drill-downs are explicitly historical.
 // Real ordinary navigation and C progress must not create new optional observations.
 const {chromium} = require('playwright');
-const {execFileSync} = require('node:child_process');
 const {randomBytes} = require('node:crypto');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -21,70 +20,14 @@ if (parsed.protocol !== 'postgresql:' || parsed.hostname !== '127.0.0.1'
 fs.mkdirSync(shots, {recursive:true});
 const metrics = ['issued', 'impressions', 'clicks', 'book-opens', 'starts'];
 
-function sql(statement) {
-  return execFileSync('psql', ['-X','-A','-t','-q','-v','ON_ERROR_STOP=1',
-    '--dbname',db,'--command',statement], {
-    encoding:'utf8', env:{...process.env, PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'},
-  }).trim();
-}
-function scalar(statement) {
-  const raw = sql(statement);
-  assert.match(raw, /^\d+$/, 'expected numeric database evidence');
-  return Number(raw);
-}
+const {sql,scalar,csrf,privateResponse,chapter,read} = require('./audience_report_pg_helpers.cjs')({db,base});
 async function register(page, email) {
   await page.goto(base+'/register');
-  await page.getByLabel('Отображаемое имя').fill('Проверка направлений');
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByLabel('Пароль (12–128 символов)').fill('AudienceGroupsPassword2026');
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   return scalar(`SELECT id FROM users WHERE email_normalized='${email}'`);
-}
-async function csrf(page) {
-  const value = (await page.context().cookies()).find(cookie => cookie.name === 'tor-dev-csrf')?.value;
-  assert.ok(value, 'account forms must issue the normal CSRF cookie');
-  return value;
-}
-async function privateResponse(response, status=200) {
-  assert.equal(response.status(), status);
-  const headers = await response.allHeaders();
-  assert.equal(headers['cache-control'], 'no-store');
-  assert.match(headers['x-robots-tag'], /noindex/);
-  assert.match(headers['x-robots-tag'], /nofollow/);
-}
-function chapter(book, number) {
-  const id = scalar(`INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
-    VALUES(${book},${number},'Source chapter ${number}','public','free',0) RETURNING id`);
-  const version = scalar(`INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
-    VALUES(${id},1,'Readable text') RETURNING id`);
-  sql(`INSERT INTO chapter_publications(chapter_id,version_id) VALUES(${id},${version})`);
-  return {chapter:id, version};
-}
-async function read(page, fixture) {
-  assert.equal((await page.goto(base+`/read/${fixture.chapter}`)).status(), 200);
-  assert.equal((await page.goto(base+`/reader/${fixture.chapter}`)).status(), 200);
-  await page.waitForFunction(() => document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressReady === '1');
-  await page.evaluate(async ({chapter,version,csrf}) => {
-    const state = await fetch('/api/v1/me/progress/free?chapter_id='+chapter, {
-      credentials:'same-origin',
-    });
-    if (!state.ok) throw new Error('C position lookup rejected: '+state.status);
-    const initialRevision = (await state.json()).revision;
-    async function save(offset, revision, expected=200) {
-      const response = await fetch('/api/v1/me/progress/free', {
-        method:'PUT', credentials:'same-origin',
-        headers:{'Content-Type':'application/json','X-CSRF-Token':csrf},
-        body:JSON.stringify({chapter_id:String(chapter),version_id:String(version),
-          block_id:1,char_offset:offset,expected_revision:revision}),
-      });
-      if (response.status !== expected) throw new Error(`C progress ${response.status}, expected ${expected}`);
-      return expected === 200 ? (await response.json()).revision : null;
-    }
-    const started = await save(3, initialRevision);
-    const finished = await save(13, started);
-    await save(13, finished, 409);
-  }, {...fixture, csrf:await csrf(page)});
 }
 const retired = require('./audience_retired_pg_helpers.cjs')({sql,scalar,base});
 const navigate = retired.navigate;
@@ -107,7 +50,7 @@ async function select(page, kind, days) {
   await page.locator('#groups-kind').selectOption(kind);
   await page.locator('#groups-days').selectOption(String(days));
   await page.locator('#audience-groups-filters').getByRole('button',{name:'Показать',exact:true}).click();
-  await page.waitForURL(url => url.pathname === '/admin/audience/groups'
+  await page.waitForURL(url => url.pathname === '/odmen/audience/groups'
     && url.searchParams.get('kind') === kind && url.searchParams.get('days') === String(days));
 }
 async function periods(page, days) {
@@ -132,7 +75,7 @@ async function detail(page, kind, label, days) {
     states[p]=await row.locator(`[data-period='${p}'] [data-state]`).allTextContents();
   }
   await row.getByTestId('audience-group-books').click();
-  await page.waitForURL(url => url.pathname === '/admin/audience/books');
+  await page.waitForURL(url => url.pathname === '/odmen/audience/books');
   const url = new URL(page.url());
   assert.equal(url.searchParams.get('days'),String(days));
   const name = kind === 'genres' ? 'genre' : 'tag';
@@ -179,7 +122,7 @@ async function detail(page, kind, label, days) {
     }
     const [adminPage,readerPage]=pages;
     sql(`INSERT INTO account_roles(user_id,role) VALUES(${users[0]},'administrator')`);
-    await privateResponse(await readerPage.goto(base+'/admin/audience/groups?kind=bad'),403);
+    await privateResponse(await readerPage.goto(base+'/odmen/audience/groups?kind=bad'),403);
     assert.equal(await readerPage.getByTestId('audience-group-row').count(),0);
     retired.oldScopes(users.slice(1));
     const scope = retired.scopeSnapshot(users);
@@ -201,10 +144,10 @@ async function detail(page, kind, label, days) {
     retired.noCapture(users,fixtures.map(item=>item.book));
     const zero = create('zero','Книга без наблюдений '+run,[genreA],[tagA]);
     await adminPage.goto(base+'/me');
-    await adminPage.locator('a[href="/admin/audience"]').click();
-    await adminPage.waitForURL('**/admin/audience');
+    await adminPage.locator('a[href="/odmen/audience"]').click();
+    await adminPage.waitForURL('**/odmen/audience');
     await adminPage.getByTestId('audience-groups-link').click();
-    await adminPage.waitForURL(url => url.pathname === '/admin/audience/groups');
+    await adminPage.waitForURL(url => url.pathname === '/odmen/audience/groups');
     await select(adminPage,'genres',7); await periods(adminPage,7);
     await retired.marked(adminPage,['audience-groups-current','audience-groups-previous']);
     const baseline = {};
@@ -229,7 +172,7 @@ async function detail(page, kind, label, days) {
     for (const width of [390,1440]) {
       await adminPage.setViewportSize({width,height:width===390 ? 844 : 900});
       for (const [kind,labels] of [['genres',[genreA,genreB,'']],['tags',[tagA,tagB,'']]]) {
-        await privateResponse(await adminPage.goto(base+`/admin/audience/groups?kind=${kind}&days=7`));
+        await privateResponse(await adminPage.goto(base+`/odmen/audience/groups?kind=${kind}&days=7`));
         const html=await adminPage.content();
         for (const forbidden of [secret,'HIDDEN-GROUP-SENTINEL','Readable text',...emails,...legacyTokens]) assert.ok(!html.includes(forbidden),'no private metadata or identity');
         assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth+1),'groups fit viewport');
@@ -248,27 +191,27 @@ async function detail(page, kind, label, days) {
     for (const days of [1,30,90]) {
       await select(adminPage,'genres',days); await periods(adminPage,days);
       assert.equal((await detail(adminPage,'genres',genreA,days)).current.starts,2);
-      await adminPage.goto(base+'/admin/audience/groups?kind=genres&days='+days);
+      await adminPage.goto(base+'/odmen/audience/groups?kind=genres&days='+days);
     }
     // Moving the current tag moves existing anonymous facts; hiding removes them.
     sql(`UPDATE books SET tags=ARRAY['${tagB}'] WHERE id=${recommended.book}`);
-    await privateResponse(await adminPage.goto(base+'/admin/audience/groups?kind=tags&days=7'));
+    await privateResponse(await adminPage.goto(base+'/odmen/audience/groups?kind=tags&days=7'));
     assert.equal((await values(group(adminPage,tagA).locator('[data-period="current"]'))).starts,1);
     assert.equal((await values(group(adminPage,tagB).locator('[data-period="current"]'))).starts,3);
     await detail(adminPage,'tags',tagB,7);
     sql(`UPDATE books SET admin_hold=true WHERE id=${recommended.book}`);
-    await privateResponse(await adminPage.goto(base+'/admin/audience/groups?kind=tags&days=7'));
+    await privateResponse(await adminPage.goto(base+'/odmen/audience/groups?kind=tags&days=7'));
     assert.equal((await values(group(adminPage,tagB).locator('[data-period="current"]'))).starts,2);
     // Untouched book remains visible without any invented measured zero.
-    await adminPage.goto(base+'/admin/audience/books?genre='+encodeURIComponent(genreA)+'&days=7');
+    await adminPage.goto(base+'/odmen/audience/books?genre='+encodeURIComponent(genreA)+'&days=7');
     assert.ok(Object.values(await values(adminPage.locator(`[data-book-id='${zero.book}'] [data-period='current']`))).every(value=>value===null));
     retired.legacyBoundary();
     retired.noCapture(users,fixtures.map(item=>item.book));
     assert.equal(retired.scopeSnapshot(users),scope,'ordinary activity does not mutate old scopes');
     sql(`UPDATE account_roles SET is_active=false WHERE user_id=${users[0]} AND role='administrator'`);
-    await privateResponse(await adminPage.goto(base+'/admin/audience/groups?kind=genres&days=7'),403);
+    await privateResponse(await adminPage.goto(base+'/odmen/audience/groups?kind=genres&days=7'),403);
     assert.equal(await adminPage.getByTestId('audience-group-row').count(),0);
-    await privateResponse(await adminPage.goto(base+'/admin/audience/books?without_genre=true&days=7'),403);
+    await privateResponse(await adminPage.goto(base+'/odmen/audience/books?without_genre=true&days=7'),403);
     assert.deepEqual(errors,[]);
     console.log('FLOW groups browser PASS: labelled historical fixtures, real ordinary C reads without capture, overlapping and missing labels, exact details, periods, current visibility, live admin, 390/1440');
   } finally {

@@ -7,6 +7,7 @@ use axum::{
     response::{Redirect, Response},
 };
 use tor_reading::domain::renderer::valid_reader_length;
+use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
 
 #[derive(serde::Deserialize)]
 pub(super) struct IssueFeedbackQuery {
@@ -22,6 +23,9 @@ pub(super) async fn page(
     method: Method,
     observation: crate::editorial_http::display::Issuer,
 ) -> Response {
+    if crate::public_reader_http::is_speculative_navigation(&headers) {
+        return deny(StatusCode::FORBIDDEN);
+    }
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => {
@@ -35,12 +39,14 @@ pub(super) async fn page(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = tor_accounts::services::security::session_token_digest(&token);
-    let chapter = match state
+    let (chapter, requires_same_origin) = match state
         .reader
-        .public_chapter_for_session(id, Some(&digest))
+        .public_chapter_with_transport_for_session(id, Some(&digest))
         .await
     {
-        Ok(Some(chapter)) if valid_reader_length(&chapter.body_markdown) => chapter,
+        Ok(Some((chapter, restricted))) if valid_reader_length(&chapter.body_markdown) => {
+            (chapter, restricted)
+        }
         Ok(Some(_)) => return deny(StatusCode::PAYLOAD_TOO_LARGE),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -91,18 +97,23 @@ pub(super) async fn page(
         }
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let html = pages::private_reader_with_options(
-        id,
-        &chapter,
-        &csrf,
-        saved,
-        revision,
-        completed,
-        pages::PrivateReaderOptions {
-            demand,
-            issue: query.issue.as_deref(),
-        },
-    );
+    let options = pages::PrivateReaderOptions {
+        demand,
+        issue: query.issue.as_deref(),
+    };
+    let html = if requires_same_origin {
+        pages::private_reader_with_transport(
+            id,
+            (&chapter, true),
+            &csrf,
+            saved,
+            revision,
+            completed,
+            options,
+        )
+    } else {
+        pages::private_reader_with_options(id, &chapter, &csrf, saved, revision, completed, options)
+    };
     let html = state
         .editorial
         .attach(
@@ -116,7 +127,7 @@ pub(super) async fn page(
     let mut response = private_response(html, &cookies);
     // E-12: the only new script is self-hosted and cannot run inline JS.
     let csp = match crate::public_reader_http::free_reader_csp(
-        cfg!(feature = "s3-free") && chapter.body_markdown.is_empty(),
+        cfg!(feature = "s3-free") && chapter.body_markdown.is_empty() && !requires_same_origin,
     ) {
         Ok(value) => value,
         Err(error) => return deny(error),
@@ -124,5 +135,16 @@ pub(super) async fn page(
     response
         .headers_mut()
         .insert("content-security-policy", csp);
+    // C-08: the authenticated private reader also opens the exact displayed
+    // FREE edition. A bodyless S3 shell is NOT a verified open and must wait
+    // for the browser SHA-checked confirmation endpoint.
+    if method == Method::GET && !chapter.body_markdown.is_empty() {
+        if let Err(error) = PgFreeOpenCapture::new(state.accounts.pool().clone())
+            .record_for_session(actor, chapter_id, version_id, Some(&digest))
+            .await
+        {
+            tracing::warn!(?error, "private exact FREE open not recorded");
+        }
+    }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
 }

@@ -13,7 +13,7 @@ import sys
 
 FIELDS = {"ts", "ip", "method", "status", "route", "limiter", "rt"}
 ROUTES = {"other", "auth", "trap", "admin", "account", "reading", "discovery", "static"}
-METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"}
+METHODS = {"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "other"}
 MAX_LINES = 100_000
 
 

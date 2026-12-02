@@ -1,15 +1,16 @@
 [workspace]
-members = ["crates/ads", "crates/support", "crates/social", "crates/discussions", "crates/contracts", "crates/storage", "crates/books", "crates/web", "crates/migrations", "crates/reading", "crates/accounts", "crates/ingest", "crates/imports", "crates/route_intelligence", "crates/traffic_behavior", "crates/search", "crates/observability", "crates/recommendations", "crates/commerce", "crates/referrals"]
+members = ["crates/ads", "crates/support", "crates/social", "crates/discussions", "crates/contracts", "crates/storage", "crates/books", "crates/web", "crates/migrations", "crates/mail", "crates/reading", "crates/accounts", "crates/ingest", "crates/imports", "crates/route_intelligence", "crates/traffic_behavior", "crates/search", "crates/observability", "crates/recommendations", "crates/commerce", "crates/referrals"]
 resolver = "2"
 
 [workspace.package]
 edition = "2021"
 version = "0.1.0"
-license = "MIT"
+publish = false
+license-file = "LICENSE"
 
 [workspace.dependencies]
 axum = "0.8"
 async-trait = "0.1"
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["macros","rt-multi-thread","net","sync"] }
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "migrate", "macros"] }

@@ -113,7 +113,7 @@ async fn request(
 ) -> (StatusCode, String) {
     let mut builder = Request::builder()
         .method("POST")
-        .uri(format!("/api/v1/admin/jobs/{id}/retry"))
+        .uri(format!("/api/v1/odmen/jobs/{id}/retry"))
         .header(header::ORIGIN, origin);
     if let Some(token) = session {
         builder = builder.header(
@@ -527,3 +527,6 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
     );
     pool.close().await;
 }
+
+#[path = "admin_jobs_http_pg/system_mail.rs"]
+mod system_mail;

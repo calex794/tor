@@ -1,5 +1,6 @@
 //! D-05: Layer creation has an owner-scoped, database-enforced replay key.
 use super::*;
+use tor_commerce::domain::layers::LayerTermKind;
 
 fn create_key(letter: char) -> IdempotencyKey {
     IdempotencyKey::parse(&format!("{}8", letter.to_string().repeat(42))).unwrap()
@@ -188,6 +189,10 @@ async fn d_05_pg_owner_metadata_hides_restores_without_mutating_paid_versions() 
         .unwrap();
     assert_eq!(original.status, "active");
     assert_eq!(original.metadata_revision, 1);
+    assert_eq!(
+        original.published_terms,
+        Some((250, LayerTermKind::Prepaid30Days))
+    );
     assert!(repo.owned_layers(id(buyer), 100).await.unwrap().is_empty());
 
     repo.update_metadata_if_current(
@@ -211,6 +216,7 @@ async fn d_05_pg_owner_metadata_hides_restores_without_mutating_paid_versions() 
     assert_eq!(hidden.description, "<описание>");
     assert_eq!(hidden.status, "hidden");
     assert_eq!(hidden.metadata_revision, 2);
+    assert_eq!(hidden.published_terms, original.published_terms);
     assert!(repo.can_read_book(id(buyer), id(book)).await.unwrap());
     assert_eq!(
         repo.buy(&cmd(buyer, layer, offer_id, version, 250, 'K'))

@@ -27,9 +27,21 @@ map "$request_method:$uri" $tor_auth_client_key {
 limit_req_zone $binary_remote_addr zone=tor_public_per_ip:10m rate=6r/s;
 limit_req_zone $tor_auth_client_key zone=tor_auth_per_ip:5m rate=1r/s;
 
+# Keep arbitrary client method tokens out of the optional security log.
+map $request_method $tor_security_method {
+    default other;
+    GET GET;
+    HEAD HEAD;
+    POST POST;
+    PUT PUT;
+    PATCH PATCH;
+    DELETE DELETE;
+    OPTIONS OPTIONS;
+}
+
 # Security log: no request URI, query, UA, referrer, session, cookie or user ID.
 # IP is sensitive data: strict OS permissions and 7-day retention are required.
-log_format tor_security 'ts=$time_iso8601 ip=$remote_addr method=$request_method '
+log_format tor_security 'ts=$time_iso8601 ip=$remote_addr method=$tor_security_method '
                         'status=$status route=$tor_security_route '
                         'limiter=$limit_req_status rt=$request_time';
 
@@ -46,12 +58,15 @@ upstream tor_home_backend {
 server {
     listen 80 default_server;
     server_name _;
+    access_log off;
     return 444;
 }
 
 server {
     listen 80;
     server_name pandaolate.ru;
+    # A legacy profile path can contain a mailbox even before TLS redirection.
+    access_log off;
 
     # Certificate issuance is a separate manual prerequisite.
     location ^~ /.well-known/acme-challenge/ {
@@ -66,6 +81,7 @@ server {
 # Reject TLS with an unknown SNI instead of proxying an unrecognized host.
 server {
     listen 443 ssl default_server;
+    access_log off;
     ssl_reject_handshake on;
 }
 
@@ -81,7 +97,8 @@ server {
     ssl_session_timeout 10m;
 
     server_tokens off;
-    access_log /var/log/nginx/tor-security.log tor_security buffer=16k flush=1s;
+    access_log off;
+    # AB-EDGE opt-in: access_log /var/log/nginx/tor-security.log tor_security buffer=16k flush=1s;
     limit_req_status 429;
     # Observe first. Enforce only after false-positive, crawler and NAT tests.
     limit_req_dry_run on;
