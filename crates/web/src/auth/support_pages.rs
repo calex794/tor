@@ -163,7 +163,12 @@ pub(super) fn chat(
         } else {
             "Обращение"
         };
-        write!(body,r#"<article class="mail-message mail-message--{direction}" data-support-message="{}" data-message-id="{}"><strong>{sender}</strong><p class="support-message-body">{}</p><time>{}</time></article>"#,m.id,m.id,escape_html(&m.body),escape_html(&m.created_at)).expect("support message");
+        let timestamp = escape_html(&m.created_at);
+        let displayed_at = m.created_at.get(..16).map_or_else(
+            || timestamp.clone(),
+            |stamp| format!("{} UTC", escape_html(&stamp.replace('T', " "))),
+        );
+        write!(body,r#"<article class="mail-message mail-message--{direction}" data-support-message="{}" data-message-id="{}"><strong>{sender}</strong><p class="support-message-body">{}</p><time datetime="{timestamp}">{displayed_at}</time></article>"#,m.id,m.id,escape_html(&m.body)).expect("support message");
     }
     body.push_str("</div>");
     if !admin || !data.chat.is_closed {
