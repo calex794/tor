@@ -34,7 +34,7 @@ function scalar(statement) {
 async function register(page, email) {
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('AudienceBrowserPassword2026');
+  await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
 }
@@ -228,6 +228,32 @@ async function periodBoundaries(page, days) {
       await privateResponse(await adminPage.goto(base+`/odmen/audience?days=${days}`), 200);
       await periodBoundaries(adminPage, days);
       assert.equal(await adminPage.locator('select[name="days"]').inputValue(), String(days));
+    }
+    for (const width of [1440,390]) {
+      await require('./enot_reader_audit.cjs')(adminContext, base, shots,
+        width === 1440 ? 'desktop' : 'mobile', width, width === 390 ? 844 : 900, [
+          ['/odmen', '/odmen'],
+          ['/odmen/audience/continuations', '/odmen/audience/continuations'],
+          ['/odmen/book-comment-appeals', '/odmen/book-comment-appeals'],
+          ['/odmen/book-reports', '/odmen/book-reports'],
+          ['/odmen/finance/refunds', '/odmen/finance/refunds'],
+          ['/odmen/free-comment-appeals', '/odmen/free-comment-appeals'],
+          ['/odmen/free-comment-reports', '/odmen/free-comment-reports'],
+          ['/odmen/mail', '/odmen/mail'],
+          ['/odmen/mail/book-rooms', '/odmen/mail/book-rooms'],
+          ['/odmen/mail/groups', '/odmen/mail/groups'],
+          ['/odmen/paid-comment-appeals', '/odmen/paid-comment-appeals'],
+          ['/odmen/paid-comment-reports', '/odmen/paid-comment-reports'],
+          ['/odmen/recommendation-reports', '/odmen/recommendation-reports'],
+          ['/odmen/recommendations/manage', '/odmen/recommendations/manage'],
+          ['/odmen/recommendations/shelf-preview', '/odmen/recommendations/shelf-preview'],
+          ['/odmen/security/sessions', '/odmen/security/sessions'],
+          ['/odmen/storage/g09', '/odmen/storage/g09'],
+          ['/odmen/storage/s3', '/odmen/storage/s3'],
+          ['/odmen/support', '/odmen/support'],
+          ['/odmen/surprises', '/odmen/surprises'],
+          ['/odmen/system-mail', '/odmen/system-mail'],
+        ], 'existing-admin');
     }
     // Read-only fixtures for the shared admin table and record components.
     for (const width of [390,1440]) {

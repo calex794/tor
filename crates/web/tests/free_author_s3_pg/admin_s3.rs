@@ -95,6 +95,7 @@ pub(super) async fn check_connection_form(
         .and_then(|tail| tail.split('"').next())
         .expect("admin CSRF hidden input");
     let cookies = format!("{admin}; {csrf_cookie}");
+    super::enot_visual_capture::capture_existing(&cookies, &[(ROUTE, ROUTE)]).await;
     let payload = format!("{VALID_SHAPE}&csrf_token={csrf}");
     // Every POST below is rejected before the network call.
     assert_eq!(

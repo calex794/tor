@@ -52,7 +52,7 @@ if [[ "$lane" == paid ]]; then
   # True Chromium validates 2 archived FREE + 2 Layer PAID TOC
   # without public /reader links, escaped titles, or full PACK URLs.
   node tools/d05_layer_toc_chromium.cjs
-  cargo test -p tor-web --features s3-paid --test g09_operator_http_pg -- --ignored --test-threads=1
+  TOR_ENOT_AUDIT_SHOTS="${TOR_PAID_READER_SHOTS:-}" cargo test -p tor-web --features s3-paid --test g09_operator_http_pg -- --ignored --test-threads=1
   TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg --features s3-free -- --ignored --test-threads=1
   node tools/layer_reader_minio_chromium_e2e.cjs
   # Keep the 30s S3 URL checks next to their fixture, never after slow Cargo tests.
@@ -108,7 +108,7 @@ elif [[ "$lane" == free ]]; then
   done
   # free_author_s3_pg includes the DROP-04b/06b PG18+MinIO cases;
   # do not rerun the same fixed-identity fixtures in this database.
-  TOR_S3_ADMIN_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free --test free_author_s3_pg -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
+  TOR_ENOT_AUDIT_SHOTS="${TOR_PAID_READER_SHOTS:-}" TOR_S3_ADMIN_MASTER_KEY=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA= TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free --test free_author_s3_pg -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
   for marker in S3_ADMIN_FREE_SNAPSHOT_PG_OK S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK \
     S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK S3_ADMIN_STOPPED_FREE_PROCESS_RESTART_PG_OK; do
     if ! grep -Fxq "$marker" "$snapshot_log"; then
