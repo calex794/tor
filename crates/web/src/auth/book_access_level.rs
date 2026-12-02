@@ -1,5 +1,5 @@
-//! S020/P0: age-tier settings are mounted only behind an explicit
-//! disabled-by-default acceptance flag. B enforces monotonic transitions.
+//! S020/P0: age-tier settings are available by default to authorized owners.
+//! An explicit emergency stop remains; B enforces monotonic transitions.
 use super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{

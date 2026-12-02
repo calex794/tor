@@ -13,7 +13,7 @@ pub(super) async fn attach(
     html: Html<String>,
 ) -> Result<Html<String>, StatusCode> {
     if !state.paid_batch_browser_enabled
-        || std::env::var("TOR_LAYER_PAGES_ENABLED").as_deref() != Ok("1")
+        || !crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED")
         || std::env::var("TOR_LAYER_CHECKOUT_ENABLED").as_deref() != Ok("1")
     {
         return Ok(html);

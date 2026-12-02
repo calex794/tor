@@ -46,7 +46,7 @@ pub fn detail_with_covers_with_demand_page(
     let import = if published {
         String::new()
     } else {
-        format!("<p class=\"author-book-workspace__import\"><a class=\"text-link\" href=\"/me/books/{}/chapters/import\">Импорт глав из файла</a></p>", book.id)
+        format!("<a class=\"ui-button ui-button--ghost\" href=\"/me/books/{}/chapters/import\">Импорт глав из файла</a>", book.id)
     };
     let age_link = if age_editor_enabled {
         format!(

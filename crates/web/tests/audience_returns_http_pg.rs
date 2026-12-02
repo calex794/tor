@@ -1,19 +1,21 @@
 //! FLOW: exact temporal fixtures exercise the real private HTTP/PG report.
 //! Historical fixtures stay labelled; Chromium proves real C progress adds no collection.
 #![forbid(unsafe_code)]
+#[path = "support/audience_http_fixture.rs"]
+mod audience_http_fixture;
 #[path = "support/legacy_analytics.rs"]
 mod legacy_analytics;
 
+use audience_http_fixture::{body, call, client};
 use axum::{
-    body::{to_bytes, Body},
-    http::{header, Request, StatusCode},
+    http::{header, StatusCode},
     response::Response,
     Router,
 };
 use std::{
     io::{BufRead, BufReader, Write},
     num::NonZeroU32,
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{Child, ChildStdin, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tor_accounts::{
@@ -22,22 +24,9 @@ use tor_accounts::{
 };
 use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
-use tower::ServiceExt;
 
 const TODAY: &str = "(now() AT TIME ZONE 'UTC')::date";
 const AGES: &str = "45,89,90,179,180";
-
-fn client(url: &str) -> Command {
-    assert!(url.ends_with("/tor_ci_legacy_analytics") && url.contains("127.0.0.1:5432"));
-    let mut command = Command::new("psql");
-    command
-        .env(
-            "PGOPTIONS",
-            "-c statement_timeout=5000 -c lock_timeout=2000 -c idle_in_transaction_session_timeout=10000",
-        )
-        .args(["-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "--dbname", url]);
-    command
-}
 
 fn pg(url: &str, sql: &str) -> String {
     let output = client(url).args(["--command", sql]).output().unwrap();
@@ -143,29 +132,6 @@ impl Drop for LockedReport {
     }
 }
 
-async fn call(app: &Router, path: &str, cookie: &str) -> Response {
-    app.clone()
-        .oneshot(
-            Request::builder()
-                .uri(path)
-                .header(header::COOKIE, cookie)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap()
-}
-
-async fn body(response: Response) -> String {
-    String::from_utf8(
-        to_bytes(response.into_body(), 256 * 1024)
-            .await
-            .unwrap()
-            .to_vec(),
-    )
-    .unwrap()
-}
-
 fn private(response: &Response, status: StatusCode) {
     assert_eq!(response.status(), status);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
@@ -269,7 +235,7 @@ fn delta(before: Counts, after: Counts, expected: Counts) {
 }
 
 async fn report(app: &Router, cookie: &str, days: i32) -> String {
-    let response = call(app, &format!("/admin/audience/returns?days={days}"), cookie).await;
+    let response = call(app, &format!("/odmen/audience/returns?days={days}"), cookie).await;
     private(&response, StatusCode::OK);
     let html = body(response).await;
     assert!(html.contains("data-testid=\"collection-retired\""));
@@ -331,7 +297,7 @@ async fn returns_http_exact_maturity_unknown_zero_history_and_live_admin() {
     ] {
         let denied = call(
             &app,
-            "/admin/audience/returns?days=bad&subject_id=forged",
+            "/odmen/audience/returns?days=bad&subject_id=forged",
             cookie,
         )
         .await;
@@ -350,7 +316,7 @@ async fn returns_http_exact_maturity_unknown_zero_history_and_live_admin() {
     ] {
         let invalid = call(
             &app,
-            &format!("/admin/audience/returns?{query}"),
+            &format!("/odmen/audience/returns?{query}"),
             &cookies[0],
         )
         .await;
@@ -544,19 +510,19 @@ async fn returns_http_exact_maturity_unknown_zero_history_and_live_admin() {
         assert_eq!(counts(&repeat, "current"), counts(&html, "current"));
         assert_eq!(counts(&repeat, "previous"), counts(&html, "previous"));
     }
-    let default = call(&app, "/admin/audience/returns", &cookies[0]).await;
+    let default = call(&app, "/odmen/audience/returns", &cookies[0]).await;
     private(&default, StatusCode::OK);
     let default = body(default).await;
     let ninety = report(&app, &cookies[0], 90).await;
     assert_eq!(counts(&default, "current"), counts(&ninety, "current"));
     assert_eq!(counts(&default, "previous"), counts(&ninety, "previous"));
-    let overview = body(call(&app, "/admin/audience?days=30", &cookies[0]).await).await;
+    let overview = body(call(&app, "/odmen/audience?days=30", &cookies[0]).await).await;
     assert!(overview.contains("data-testid=\"audience-returns-link\""));
-    assert!(overview.contains("href=\"/admin/audience/returns?days=30\""));
+    assert!(overview.contains("href=\"/odmen/audience/returns?days=30\""));
 
     let lock = LockedReport::acquire(&url);
     let started = Instant::now();
-    let unavailable = call(&app, "/admin/audience/returns?days=90", &cookies[0]).await;
+    let unavailable = call(&app, "/odmen/audience/returns?days=90", &cookies[0]).await;
     private(&unavailable, StatusCode::SERVICE_UNAVAILABLE);
     assert!(
         started.elapsed() < Duration::from_secs(2),
@@ -575,7 +541,7 @@ async fn returns_http_exact_maturity_unknown_zero_history_and_live_admin() {
     );
 
     pg(&url, &format!("UPDATE account_roles SET is_active=false WHERE user_id={admin} AND role='administrator'"));
-    let revoked = call(&app, "/admin/audience/returns?days=90", &cookies[0]).await;
+    let revoked = call(&app, "/odmen/audience/returns?days=90", &cookies[0]).await;
     private(&revoked, StatusCode::FORBIDDEN);
     assert!(!body(revoked).await.contains("data-metric="));
 }

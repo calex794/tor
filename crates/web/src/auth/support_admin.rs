@@ -12,15 +12,16 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use tor_accounts::services::security::session_token_digest;
 use tor_contracts::auth::SessionActor;
+use tor_support::domain::Chat;
 
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
-        .route("/admin/support", get(index))
-        .route("/admin/support/{id}", get(page))
-        .route("/admin/support/{id}/read", axum::routing::post(mark_read))
-        .route("/admin/support/{id}/close", axum::routing::post(close))
-        .route("/admin/support/{id}/reopen", axum::routing::post(reopen))
-        .route("/admin/support/{id}/messages", get(messages).post(submit))
+        .route("/odmen/support", get(index))
+        .route("/odmen/support/{id}", get(page))
+        .route("/odmen/support/{id}/read", axum::routing::post(mark_read))
+        .route("/odmen/support/{id}/close", axum::routing::post(close))
+        .route("/odmen/support/{id}/reopen", axum::routing::post(reopen))
+        .route("/odmen/support/{id}/messages", get(messages).post(submit))
 }
 
 pub(super) async fn administrator(
@@ -58,16 +59,29 @@ pub(super) async fn index(
         Err(s) => return denied(s),
     };
     let chats = match service(&state).admin_chats(actor, query.before, 100).await {
-        Ok(c) => c,
-        Err(e) => return denied(status(e)),
+        Ok(rows) => rows,
+        Err(error) => return denied(status(error)),
     };
+    let named = match named_chats(&state, chats).await {
+        Ok(rows) => rows,
+        Err(status) => return denied(status),
+    };
+    super::support::html_response(super::support_pages::index(&named), &[])
+}
+
+async fn named_chats(
+    state: &AuthState,
+    chats: Vec<Chat>,
+) -> Result<Vec<(Chat, String)>, StatusCode> {
     let ids: Vec<_> = chats.iter().filter_map(|chat| chat.requester_id).collect();
-    let names: std::collections::HashMap<_, _> = match state.accounts.user_display_names(&ids).await
-    {
-        Ok(rows) => rows.into_iter().collect(),
-        Err(_) => return denied(StatusCode::SERVICE_UNAVAILABLE),
-    };
-    let named: Vec<_> = chats
+    let names: std::collections::HashMap<_, _> = state
+        .accounts
+        .user_display_names(&ids)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .into_iter()
+        .collect();
+    Ok(chats
         .into_iter()
         .map(|chat| {
             let name = chat
@@ -76,8 +90,7 @@ pub(super) async fn index(
                 .unwrap_or_else(|| chat.guest_alias.clone());
             (chat, name)
         })
-        .collect();
-    super::support::html_response(super::support_pages::index(&named), &[])
+        .collect())
 }
 
 pub(super) async fn page(
@@ -97,8 +110,19 @@ pub(super) async fn page(
         Ok(d) => d,
         Err(e) => return denied(status(e)),
     };
+    let sidebar = match service(&state).admin_chats(actor, None, 30).await {
+        Ok(rows) => named_chats(&state, rows).await.ok(),
+        Err(error) => match status(error) {
+            StatusCode::UNAUTHORIZED => return denied(StatusCode::UNAUTHORIZED),
+            StatusCode::FORBIDDEN => return denied(StatusCode::FORBIDDEN),
+            _ => None,
+        },
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    super::support::html_response(super::support_pages::chat(&data, &csrf, true), &cookies)
+    super::support::html_response(
+        super::support_pages::chat(&data, &csrf, true, sidebar.as_deref()),
+        &cookies,
+    )
 }
 
 pub(super) async fn messages(
@@ -187,7 +211,7 @@ pub(super) async fn submit(
                 &[],
             )
         }
-        Ok(_) => private_response(Redirect::to(&format!("/admin/support/{id}")), &[]),
+        Ok(_) => private_response(Redirect::to(&format!("/odmen/support/{id}")), &[]),
         Err(tor_support::domain::SupportError::Invalid)
             if !headers
                 .get("accept")
@@ -200,7 +224,7 @@ pub(super) async fn submit(
                     super::support_pages::invalid_message(
                         &form.body,
                         &form.csrf_token,
-                        &format!("/admin/support/{id}"),
+                        &format!("/odmen/support/{id}"),
                     ),
                 ),
                 &[],
@@ -239,7 +263,7 @@ pub(super) async fn mark_read(
         )
         .await
     {
-        Ok(()) => private_response(Redirect::to(&format!("/admin/support/{id}")), &[]),
+        Ok(()) => private_response(Redirect::to(&format!("/odmen/support/{id}")), &[]),
         Err(e) => denied(status(e)),
     }
 }
@@ -275,7 +299,7 @@ pub(super) async fn close(
         )
         .await
     {
-        Ok(()) => private_response(Redirect::to(&format!("/admin/support/{id}")), &[]),
+        Ok(()) => private_response(Redirect::to(&format!("/odmen/support/{id}")), &[]),
         Err(e) => denied(status(e)),
     }
 }
@@ -304,7 +328,7 @@ pub(super) async fn reopen(
         )
         .await
     {
-        Ok(()) => private_response(Redirect::to(&format!("/admin/support/{id}")), &[]),
+        Ok(()) => private_response(Redirect::to(&format!("/odmen/support/{id}")), &[]),
         Err(e) => denied(status(e)),
     }
 }

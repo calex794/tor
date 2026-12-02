@@ -190,7 +190,25 @@ async fn s058_prepared_paid_is_private_then_one_exact_slot_release() {
     .await
     .unwrap();
     let token = "u".repeat(43);
-    let claim = author.claim_due_book_slot(&token).await.unwrap().unwrap();
+    assert_eq!(
+        author
+            .claim_due_book_slot_scoped(&token, false)
+            .await
+            .unwrap(),
+        None,
+        "disabled paid delivery must not claim a prepared paid frontier"
+    );
+    let claim = author
+        .claim_due_book_slot_scoped(&token, true)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        author
+            .bind_book_slot_frontier_scoped(&claim, &token, false)
+            .await,
+        Err(AuthorError::Conflict)
+    );
     assert_eq!(
         author.bind_book_slot_frontier(&claim, &token).await,
         Ok(BookSlotFrontier::Ready(chapter))
@@ -206,7 +224,26 @@ async fn s058_prepared_paid_is_private_then_one_exact_slot_release() {
         0,
     );
     assert_eq!(
-        author.release_bound_book_slot(&claim, &token).await,
+        author
+            .release_bound_book_slot_scoped(&claim, &token, false)
+            .await,
+        Err(AuthorError::Conflict),
+        "a prior claim or binding does not authorize paid publication"
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM chapter_publications WHERE chapter_id=$1"
+        )
+        .bind(chapter)
+        .fetch_one(&pool)
+        .await
+        .unwrap(),
+        0,
+    );
+    assert_eq!(
+        author
+            .release_bound_book_slot_scoped(&claim, &token, true)
+            .await,
         Ok(BookSlotReleaseOutcome::Released {
             chapter_id: chapter,
             version_id: version

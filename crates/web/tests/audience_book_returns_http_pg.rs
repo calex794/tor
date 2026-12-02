@@ -1,13 +1,16 @@
 //! FLOW: exact selected-book dates, private HTTP and current public metadata.
 //! Temporal analytics are explicit legacy fixtures; Chromium proves C progress adds no capture.
 #![forbid(unsafe_code)]
+#[path = "support/audience_http_fixture.rs"]
+mod audience_http_fixture;
 #[path = "support/legacy_analytics.rs"]
 mod legacy_analytics;
 #[path = "support/audience_return_dates.rs"]
 mod return_dates;
 
+use audience_http_fixture::{body, call, client};
 use axum::{
-    body::{to_bytes, Body},
+    body::Body,
     http::{header, Request, StatusCode},
     response::Response,
     Router,
@@ -15,7 +18,7 @@ use axum::{
 use std::{
     io::{BufRead, BufReader, Write},
     num::NonZeroU32,
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{Child, ChildStdin, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tor_accounts::{
@@ -27,18 +30,6 @@ use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
 const TODAY: &str = "(now() AT TIME ZONE 'UTC')::date";
-
-fn client(url: &str) -> Command {
-    assert!(url.ends_with("/tor_ci_legacy_analytics") && url.contains("127.0.0.1:5432"));
-    let mut command = Command::new("psql");
-    command
-        .env(
-            "PGOPTIONS",
-            "-c statement_timeout=5000 -c lock_timeout=2000 -c idle_in_transaction_session_timeout=10000",
-        )
-        .args(["-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "--dbname", url]);
-    command
-}
 
 fn pg(url: &str, sql: &str) -> String {
     let output = client(url).args(["--command", sql]).output().unwrap();
@@ -134,29 +125,6 @@ impl Drop for LockedReport {
     }
 }
 
-async fn call(app: &Router, path: &str, cookie: &str) -> Response {
-    app.clone()
-        .oneshot(
-            Request::builder()
-                .uri(path)
-                .header(header::COOKIE, cookie)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap()
-}
-
-async fn body(response: Response) -> String {
-    String::from_utf8(
-        to_bytes(response.into_body(), 256 * 1024)
-            .await
-            .unwrap()
-            .to_vec(),
-    )
-    .unwrap()
-}
-
 fn private(response: &Response, status: StatusCode) {
     assert_eq!(response.status(), status);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
@@ -245,7 +213,7 @@ fn counts(html: &str, key: &str) -> Counts {
 }
 
 async fn report(app: &Router, cookie: &str, book: i64, days: i32) -> String {
-    let path = format!("/admin/audience/returns?book_id={book}&days={days}");
+    let path = format!("/odmen/audience/returns?book_id={book}&days={days}");
     let response = call(app, &path, cookie).await;
     private(&response, StatusCode::OK);
     let html = body(response).await;
@@ -360,7 +328,7 @@ async fn book_returns_http_exact_days_isolation_visibility_and_live_admin() {
         )).parse().unwrap());
     }
     let (book, other) = (fixtures.books[0], fixtures.books[1]);
-    let path = format!("/admin/audience/returns?book_id={book}&days=90");
+    let path = format!("/odmen/audience/returns?book_id={book}&days=90");
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         PgReader::new(pool.clone()),
@@ -375,7 +343,7 @@ async fn book_returns_http_exact_days_isolation_visibility_and_live_admin() {
     ] {
         let denied = call(
             &app,
-            "/admin/audience/returns?book_id=bad&days=bad&subject_id=forged",
+            "/odmen/audience/returns?book_id=bad&days=bad&subject_id=forged",
             cookie,
         )
         .await;
@@ -402,7 +370,7 @@ async fn book_returns_http_exact_days_isolation_visibility_and_live_admin() {
     ] {
         let invalid = call(
             &app,
-            &format!("/admin/audience/returns?{query}"),
+            &format!("/odmen/audience/returns?{query}"),
             &cookies[0],
         )
         .await;
@@ -411,7 +379,7 @@ async fn book_returns_http_exact_days_isolation_visibility_and_live_admin() {
     }
     let missing = call(
         &app,
-        "/admin/audience/returns?book_id=9223372036854775807",
+        "/odmen/audience/returns?book_id=9223372036854775807",
         &cookies[0],
     )
     .await;
@@ -602,7 +570,7 @@ async fn book_returns_http_exact_days_isolation_visibility_and_live_admin() {
     assert!(!independent.contains("alert(1)"));
     let default = call(
         &app,
-        &format!("/admin/audience/returns?book_id={book}"),
+        &format!("/odmen/audience/returns?book_id={book}"),
         &cookies[0],
     )
     .await;
@@ -613,7 +581,7 @@ async fn book_returns_http_exact_days_isolation_visibility_and_live_admin() {
         assert_eq!(counts(&default, key), counts(&ninety, key));
     }
     assert!(default.contains(&format!("name=\"book_id\" value=\"{book}\"")));
-    let global = body(call(&app, "/admin/audience/returns?days=90", &cookies[0]).await).await;
+    let global = body(call(&app, "/odmen/audience/returns?days=90", &cookies[0]).await).await;
     assert!(global.contains("data-testid=\"audience-returns\""));
     assert!(!global.contains("audience-book-returns-title"));
     assert!(!global.contains("alert(1)"));
@@ -621,7 +589,7 @@ async fn book_returns_http_exact_days_isolation_visibility_and_live_admin() {
     // The public list is the real entry point; it preserves the selected period.
     let list = call(
         &app,
-        &format!("/admin/audience/books?days=30&genre={genre}"),
+        &format!("/odmen/audience/books?days=30&genre={genre}"),
         &cookies[0],
     )
     .await;
@@ -731,7 +699,7 @@ async fn book_returns_http_exact_days_isolation_visibility_and_live_admin() {
     assert!(!body(post).await.contains("data-metric="));
     let export = call(
         &app,
-        &format!("/admin/audience/returns/export?book_id={book}"),
+        &format!("/odmen/audience/returns/export?book_id={book}"),
         &cookies[0],
     )
     .await;

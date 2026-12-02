@@ -16,7 +16,7 @@ pub(super) fn section(
     counts: Option<&ObservedAudienceReport>,
     quality: Option<&HtmlHealthReport>,
 ) {
-    body.push_str("<section class=\"book-section-card\" data-testid=\"audience-durable-quality\"><h2>Подтверждение записи HTML</h2><p>Качество двух соседних периодов завершённых UTC-часов. Проверяется, что все зарегистрированные процессы сбора передали очередь и подтвердили запись. Часы с записями и локальные счётчики сами по себе этого не доказывают.</p>");
+    body.push_str("<section id=\"audience-html-quality\" class=\"book-section-card\" data-testid=\"audience-durable-quality\"><h2>Подтверждение записи HTML</h2><p>Качество двух соседних периодов завершённых UTC-часов. Проверяется, что все зарегистрированные процессы сбора передали очередь и подтвердили запись. Часы с записями и локальные счётчики сами по себе этого не доказывают.</p>");
     let Some(counts) = counts else {
         unavailable(body);
         return;

@@ -178,82 +178,19 @@ async fn finish_transaction(
     if used {
         return Err(AuthorError::Conflict);
     }
-    for (source, edition) in chapters.iter().zip(editions) {
-        let owned: bool = sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM free_chapter_import_reservations r
-                JOIN free_chapter_import_uploads u ON u.version_id=r.version_id
-                WHERE r.user_id=$1 AND r.book_id=$2 AND r.command_key=$3
-                  AND r.chapter_id=$4 AND r.version_id=$5 AND r.chapter_no=$6 AND r.title=$7
-                  AND r.content_sha256=$8 AND r.batch_sha256=$9
-                  AND r.size_bytes=$10 AND u.bucket=$11
-                  AND u.content_sha256=r.content_sha256 AND u.size_bytes=r.size_bytes)",
-        )
-        .bind(actor)
-        .bind(book)
-        .bind(key)
-        .bind(edition.chapter_id)
-        .bind(edition.version_id)
-        .bind(source.number)
-        .bind(&source.title)
-        .bind(edition.sha256.as_slice())
-        .bind(digest.as_slice())
-        .bind(edition.size_bytes as i64)
-        .bind(bucket)
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(write_error)?;
-        if !owned {
-            return Err(AuthorError::Conflict);
-        }
-        sqlx::query(
-            "INSERT INTO chapters
-                (id,book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision)
-                VALUES($1,$2,$3,$4,'public','free',0,1)",
-        )
-        .bind(edition.chapter_id)
-        .bind(book)
-        .bind(source.number)
-        .bind(&source.title)
-        .execute(&mut *connection)
-        .await
-        .map_err(write_error)?;
-        sqlx::query(
-            "INSERT INTO chapter_versions(id,chapter_id,version_no,content_sha256)
-                VALUES($1,$2,1,$3)",
-        )
-        .bind(edition.version_id)
-        .bind(edition.chapter_id)
-        .bind(edition.sha256.as_slice())
-        .execute(&mut *connection)
-        .await
-        .map_err(write_error)?;
-        sqlx::query("INSERT INTO chapter_version_content_shapes
-                (chapter_id,version_id,content_sha256,block_utf16_lengths,last_readable_block_index,last_readable_char_offset)
-                SELECT chapter_id,version_id,content_sha256,block_utf16_lengths,last_readable_block_index,last_readable_char_offset
-                FROM free_chapter_import_reservations WHERE version_id=$1")
-                .bind(edition.version_id).execute(&mut *connection).await.map_err(write_error)?;
-        let object_key = format!(
-            "private/free-chapters/{}/{}.md",
-            edition.chapter_id, edition.version_id
-        );
-        sqlx::query("INSERT INTO free_chapter_storage_objects
-                (chapter_id,version_id,bucket,object_key,sha256,size_bytes) VALUES($1,$2,$3,$4,$5,$6)")
-                .bind(edition.chapter_id).bind(edition.version_id).bind(bucket).bind(object_key)
-                .bind(edition.sha256.as_slice()).bind(edition.size_bytes as i64)
-                .execute(&mut *connection).await.map_err(write_error)?;
-        sqlx::query("INSERT INTO chapter_publications(chapter_id,version_id) VALUES($1,$2)")
-            .bind(edition.chapter_id)
-            .bind(edition.version_id)
-            .execute(&mut *connection)
-            .await
-            .map_err(write_error)?;
-        sqlx::query("UPDATE chapters SET visibility='public' WHERE id=$1")
-            .bind(edition.chapter_id)
-            .execute(&mut *connection)
-            .await
-            .map_err(write_error)?;
-    }
+    verify_and_materialize(
+        connection,
+        ImportBatch {
+            actor,
+            book,
+            key,
+            chapters,
+            bucket,
+            editions,
+        },
+        &digest,
+    )
+    .await?;
     sqlx::query(
         "INSERT INTO chapter_import_batches
             (user_id,command_key,book_id,content_sha256,chapter_count) VALUES($1,$2,$3,$4,$5)",
@@ -267,4 +204,159 @@ async fn finish_transaction(
     .await
     .map_err(write_error)?;
     Ok(chapters.len())
+}
+
+fn require_batch_count(
+    result: sqlx::postgres::PgQueryResult,
+    expected: usize,
+) -> Result<(), AuthorError> {
+    if result.rows_affected() != expected as u64 {
+        return Err(AuthorError::Conflict);
+    }
+    Ok(())
+}
+
+/// All reservation and upload rows are immutable. Verify every exact receipt
+/// before materialization; keep the book lock and optional job fence owned
+/// by the caller. Separate statements preserve table dependency order and
+/// all existing row-level guards.
+async fn verify_and_materialize(
+    connection: &mut PgConnection,
+    batch: ImportBatch<'_>,
+    digest: &[u8; 32],
+) -> Result<(), AuthorError> {
+    let ImportBatch {
+        actor,
+        book,
+        key,
+        chapters,
+        bucket,
+        editions,
+    } = batch;
+    let mut expected: Vec<_> = chapters.iter().zip(editions).collect();
+    expected.sort_unstable_by_key(|(_, edition)| edition.version_id);
+    let versions: Vec<_> = expected
+        .iter()
+        .map(|(_, edition)| edition.version_id)
+        .collect();
+    if versions.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err(AuthorError::Conflict);
+    }
+    let rows = sqlx::query_as::<_, (i64, i64, i32, String, Vec<u8>, i64)>(
+        "SELECT r.chapter_id,r.version_id,r.chapter_no,r.title,r.content_sha256,r.size_bytes
+         FROM free_chapter_import_reservations r
+         JOIN free_chapter_import_uploads u ON u.version_id=r.version_id
+         WHERE r.user_id=$1 AND r.book_id=$2 AND r.command_key=$3
+           AND r.batch_sha256=$4 AND u.bucket=$5
+           AND r.version_id=ANY($6::bigint[])
+           AND u.content_sha256=r.content_sha256 AND u.size_bytes=r.size_bytes
+         ORDER BY r.version_id",
+    )
+    .bind(actor)
+    .bind(book)
+    .bind(key)
+    .bind(digest.as_slice())
+    .bind(bucket)
+    .bind(&versions)
+    .fetch_all(&mut *connection)
+    .await
+    .map_err(write_error)?;
+    if rows.len() != expected.len() {
+        return Err(AuthorError::Conflict);
+    }
+    for ((chapter, version, number, title, sha, size), (source, edition)) in
+        rows.iter().zip(expected)
+    {
+        if *chapter != edition.chapter_id
+            || *version != edition.version_id
+            || *number != source.number
+            || title != &source.title
+            || sha.as_slice() != edition.sha256.as_slice()
+            || u64::try_from(*size).ok() != Some(edition.size_bytes)
+        {
+            return Err(AuthorError::Conflict);
+        }
+    }
+
+    // Only the validated immutable reservation IDs are used below. No new
+    // storage authority, schema, body data, or cross-book lookup is added.
+    let count = versions.len();
+    let inserted = sqlx::query(
+        "INSERT INTO chapters
+         (id,book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision)
+         SELECT chapter_id,book_id,chapter_no,title,'public','free',0,1
+         FROM free_chapter_import_reservations WHERE version_id=ANY($1::bigint[])
+         ORDER BY chapter_index",
+    )
+    .bind(&versions)
+    .execute(&mut *connection)
+    .await
+    .map_err(write_error)?;
+    require_batch_count(inserted, count)?;
+
+    let inserted = sqlx::query(
+        "INSERT INTO chapter_versions(id,chapter_id,version_no,content_sha256)
+         SELECT version_id,chapter_id,1,content_sha256
+         FROM free_chapter_import_reservations WHERE version_id=ANY($1::bigint[])
+         ORDER BY chapter_index",
+    )
+    .bind(&versions)
+    .execute(&mut *connection)
+    .await
+    .map_err(write_error)?;
+    require_batch_count(inserted, count)?;
+
+    let inserted = sqlx::query(
+        "INSERT INTO chapter_version_content_shapes
+         (chapter_id,version_id,content_sha256,block_utf16_lengths,last_readable_block_index,last_readable_char_offset)
+         SELECT chapter_id,version_id,content_sha256,block_utf16_lengths,last_readable_block_index,last_readable_char_offset
+         FROM free_chapter_import_reservations WHERE version_id=ANY($1::bigint[])
+         ORDER BY chapter_index",
+    )
+    .bind(&versions)
+    .execute(&mut *connection)
+    .await
+    .map_err(write_error)?;
+    require_batch_count(inserted, count)?;
+
+    let inserted = sqlx::query(
+        "INSERT INTO free_chapter_storage_objects
+         (chapter_id,version_id,bucket,object_key,sha256,size_bytes)
+         SELECT chapter_id,version_id,$2,
+                'private/free-chapters/'||chapter_id::text||'/'||version_id::text||'.md',
+                content_sha256,size_bytes
+         FROM free_chapter_import_reservations WHERE version_id=ANY($1::bigint[])
+         ORDER BY chapter_index",
+    )
+    .bind(&versions)
+    .bind(bucket)
+    .execute(&mut *connection)
+    .await
+    .map_err(write_error)?;
+    require_batch_count(inserted, count)?;
+
+    let inserted = sqlx::query(
+        "INSERT INTO chapter_publications(chapter_id,version_id)
+         SELECT chapter_id,version_id
+         FROM free_chapter_import_reservations WHERE version_id=ANY($1::bigint[])
+         ORDER BY chapter_index",
+    )
+    .bind(&versions)
+    .execute(&mut *connection)
+    .await
+    .map_err(write_error)?;
+    require_batch_count(inserted, count)?;
+
+    // Preserve the original final visibility update, rather than assuming
+    // the initial value alone is enough for database observers.
+    let updated = sqlx::query(
+        "UPDATE chapters c SET visibility='public'
+         FROM free_chapter_import_reservations r
+         WHERE r.version_id=ANY($1::bigint[]) AND c.id=r.chapter_id",
+    )
+    .bind(&versions)
+    .execute(&mut *connection)
+    .await
+    .map_err(write_error)?;
+    require_batch_count(updated, count)
 }

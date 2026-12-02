@@ -1,13 +1,16 @@
 //! FLOW: complete current genre/tag book observations through the private HTTP path.
 //! Temporal analytics are explicit legacy fixtures; Chromium proves C progress adds no capture.
 #![forbid(unsafe_code)]
+#[path = "support/audience_http_fixture.rs"]
+mod audience_http_fixture;
 #[path = "support/legacy_analytics.rs"]
 mod legacy_analytics;
 #[path = "support/audience_return_dates.rs"]
 mod return_dates;
 
+use audience_http_fixture::{body, call, client};
 use axum::{
-    body::{to_bytes, Body},
+    body::Body,
     http::{header, Request, StatusCode},
     response::Response,
     Router,
@@ -15,7 +18,7 @@ use axum::{
 use std::{
     io::{BufRead, BufReader, Write},
     num::NonZeroU32,
-    process::{Child, ChildStdin, Command, Stdio},
+    process::{Child, ChildStdin, Stdio},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tor_accounts::{
@@ -27,18 +30,6 @@ use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
 const TODAY: &str = "(now() AT TIME ZONE 'UTC')::date";
-
-fn client(url: &str) -> Command {
-    assert!(url.ends_with("/tor_ci_legacy_analytics") && url.contains("127.0.0.1:5432"));
-    let mut command = Command::new("psql");
-    command
-        .env(
-            "PGOPTIONS",
-            "-c statement_timeout=5000 -c lock_timeout=2000 -c idle_in_transaction_session_timeout=10000",
-        )
-        .args(["-X", "-A", "-t", "-q", "-v", "ON_ERROR_STOP=1", "--dbname", url]);
-    command
-}
 
 fn pg(url: &str, sql: &str) -> String {
     let mut child = client(url)
@@ -139,29 +130,6 @@ impl Drop for LockedReport {
         let _ = self.input.flush();
         let _ = self.child.wait();
     }
-}
-
-async fn call(app: &Router, path: &str, cookie: &str) -> Response {
-    app.clone()
-        .oneshot(
-            Request::builder()
-                .uri(path)
-                .header(header::COOKIE, cookie)
-                .body(Body::empty())
-                .unwrap(),
-        )
-        .await
-        .unwrap()
-}
-
-async fn body(response: Response) -> String {
-    String::from_utf8(
-        to_bytes(response.into_body(), 256 * 1024)
-            .await
-            .unwrap()
-            .to_vec(),
-    )
-    .unwrap()
 }
 
 fn private(response: &Response, status: StatusCode) {
@@ -294,7 +262,7 @@ fn group_path(kind: &str, label: Option<&str>, days: i32) -> String {
         || "without_label=true".into(),
         |label| format!("label={}", encoded(label)),
     );
-    format!("/admin/audience/returns?kind={kind}&{filter}&days={days}")
+    format!("/odmen/audience/returns?kind={kind}&{filter}&days={days}")
 }
 
 async fn report(app: &Router, cookie: &str, kind: &str, label: Option<&str>, days: i32) -> String {
@@ -470,7 +438,7 @@ async fn group_returns_http_exact_periods_complete_sums_current_metadata_and_pri
     ] {
         let denied = call(
             &app,
-            "/admin/audience/returns?kind=bad&label=&days=bad&subject_id=forged",
+            "/odmen/audience/returns?kind=bad&label=&days=bad&subject_id=forged",
             cookie,
         )
         .await;
@@ -517,7 +485,7 @@ async fn group_returns_http_exact_periods_complete_sums_current_metadata_and_pri
     for query in invalid {
         let response = call(
             &app,
-            &format!("/admin/audience/returns?{query}"),
+            &format!("/odmen/audience/returns?{query}"),
             &cookies[0],
         )
         .await;
@@ -736,7 +704,7 @@ async fn group_returns_http_exact_periods_complete_sums_current_metadata_and_pri
     let groups = get(
         &app,
         &format!(
-            "/admin/audience/groups?kind=genres&days=30&after={}",
+            "/odmen/audience/groups?kind=genres&days=30&after={}",
             encoded(&prefix)
         ),
         &cookies[0],
@@ -884,13 +852,13 @@ async fn group_returns_http_exact_periods_complete_sums_current_metadata_and_pri
     // Existing global and book selections are unchanged by the new branch.
     let book = get(
         &app,
-        &format!("/admin/audience/returns?book_id={first}&days=90"),
+        &format!("/odmen/audience/returns?book_id={first}&days=90"),
         &cookies[0],
     )
     .await;
     let adapted = book.replace("audience-book-returns-", "audience-group-returns-");
     exact(&adapted, &facts, &[first], 90);
-    let global = get(&app, "/admin/audience/returns?days=90", &cookies[0]).await;
+    let global = get(&app, "/odmen/audience/returns?days=90", &cookies[0]).await;
     assert!(global.contains("data-testid=\"audience-returns\""));
     assert!(!global.contains("audience-group-returns-title"));
     let post = app
@@ -912,7 +880,7 @@ async fn group_returns_http_exact_periods_complete_sums_current_metadata_and_pri
     assert!(!body(post).await.contains("data-metric="));
     let export = call(
         &app,
-        "/admin/audience/returns/export?kind=genres&label=x",
+        "/odmen/audience/returns/export?kind=genres&label=x",
         &cookies[0],
     )
     .await;

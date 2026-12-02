@@ -10,7 +10,7 @@
         <span>Импорт глав</span>
       </nav>
 
-      <header class="ui-page-header author-import-page__header">
+      <header class="ui-page-header ui-page-header--stackable author-import-page__header">
         <div class="ui-page-header__content">
           <p class="ui-page-header__kicker">Кабинет автора · книга №<!--BOOK_ID--></p>
           <h1 class="ui-page-header__title">Импорт глав из файла</h1>
@@ -82,6 +82,7 @@
           <div class="author-import-page__confirm-actions">
             <button id="chapter-import-confirm" class="ui-button" type="button" disabled>Подтвердить и создать главы</button>
             <button id="chapter-import-cancel" class="ui-button ui-button--ghost" type="button" hidden>Отменить импорт</button>
+            <a id="chapter-import-restart" class="ui-button" href="/me/books/<!--BOOK_ID-->/chapters/import" hidden>Начать новый импорт</a>
           </div>
         </section>
       </div>

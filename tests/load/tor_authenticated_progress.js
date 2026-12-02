@@ -150,6 +150,24 @@ export function setup() {
   }
   return { users, buyers };
 }
+// Every journey owns exactly one browser cookie jar. A successful progress
+// write may renew the session cookie; subsequent GETs must consume the
+// server's Set-Cookie without appending a duplicate manual Cookie header.
+function actorJar(actor) {
+  const jar = new http.CookieJar();
+  for (const [name, pair] of [
+    ['tor-dev-session', actor.session],
+    ['tor-dev-csrf', actor.csrfCookie],
+  ]) {
+    const prefix = name + '=';
+    if (!pair.startsWith(prefix)) throw new Error('invalid fixture cookie name');
+    jar.set(base, name, pair.slice(prefix.length), { path: '/' });
+  }
+  return jar;
+}
+
+let reportedVerifyFailure = false;
+
 export function paidReader(data) {
   // Unique across every VU, even when the scheduler reuses VUs under load.
   const iteration = exec.scenario.iterationInTest;
@@ -158,8 +176,8 @@ export function paidReader(data) {
   const actor = data.buyers[(ordinal - 1) % data.buyers.length];
   const chapter = (2000000 + ordinal).toString();
   const version = (3000000 + ordinal).toString();
+  const jar = actorJar(actor);
   const headers = {
-    Cookie: actor.session + '; ' + actor.csrfCookie,
     Origin: base,
     'x-csrf-token': actor.csrfValue,
     'Content-Type': 'application/json',
@@ -169,7 +187,7 @@ export function paidReader(data) {
     chapter_id: chapter, expected_version_id: version, expected_price_minor: 100,
   });
   const first = http.post(base + '/api/v1/purchases', body, {
-    headers, tags: { name: 'paid_checkout' }, timeout: '10s',
+    jar, headers, tags: { name: 'paid_checkout' }, timeout: '10s',
   });
   purchaseLatency.add(first.timings.duration);
   if (!check(first, { 'paid checkout succeeds once': r => r.status === 200 })) {
@@ -182,7 +200,7 @@ export function paidReader(data) {
   }
   if (ordinal % 10 === 0) {
     const replay = http.post(base + '/api/v1/purchases', body, {
-      headers, tags: { name: 'paid_idempotent_replay' }, timeout: '10s',
+      jar, headers, tags: { name: 'paid_idempotent_replay' }, timeout: '10s',
     });
     if (!check(replay, { 'retry does not charge again': r =>
       r.status === 200 && r.json().replayed === true &&
@@ -192,7 +210,7 @@ export function paidReader(data) {
   const uri = base + '/api/v1/me/progress/purchased?purchase_id=' +
     receipt.purchase_id + '&chapter_id=' + chapter + '&version_id=' + version;
   const access = http.get(uri, {
-    headers, tags: { name: 'paid_pinned_read' }, timeout: '10s',
+    jar, headers, tags: { name: 'paid_pinned_read' }, timeout: '10s',
   });
   if (!check(access, { 'pinned paid edition is accessible': r =>
     r.status === 200 && r.json().version_id === version,
@@ -201,24 +219,36 @@ export function paidReader(data) {
 }
 export function authenticatedWriter(data) {
   const user = data.users[(__VU - 1) % data.users.length];
-  const headers = {
-    Cookie: user.session + '; ' + user.csrfCookie,
-    Origin: base,
-  };
-  const lookup = http.get(base + '/api/v1/me/progress/free?chapter_id=401', { headers, tags: { name: 'progress_read' } });
+  const jar = actorJar(user);
+  const headers = { Origin: base };
+  const lookup = http.get(base + '/api/v1/me/progress/free?chapter_id=401', { jar, headers, tags: { name: 'progress_read' } });
   if (!check(lookup, { 'progress read': r => r.status === 200 })) { failures.add(1); return; }
   const prior = lookup.json();
   const position = Number(prior.revision) + 1;
   const saved = http.put(base + '/api/v1/me/progress/free', JSON.stringify({
     chapter_id: '401', version_id: '501', block_id: 1,
     char_offset: position, expected_revision: prior.revision,
-  }), { headers: Object.assign({}, headers, { 'x-csrf-token': user.csrfValue, 'Content-Type': 'application/json' }), tags: { name: 'progress_write' } });
+  }), { jar, headers: Object.assign({}, headers, { 'x-csrf-token': user.csrfValue, 'Content-Type': 'application/json' }), tags: { name: 'progress_write' } });
   progressLatency.add(saved.timings.duration);
   if (!check(saved, { 'progress saved': r => r.status === 200 })) { failures.add(1); return; }
   const receipt = saved.json();
   if (receipt.revision !== position) { failures.add(1); return; }
-  const verify = http.get(base + '/api/v1/me/progress/free?chapter_id=401', { headers, tags: { name: 'progress_verify' } });
+  // The actual server renewal must leave exactly one cookie of each name,
+  // not two values for the same name or another actor's credentials.
+  const stored = jar.cookiesForURL(base + '/api/v1/me/progress/free');
+  const sessionCount = (stored['tor-dev-session'] || []).length;
+  const csrfCount = (stored['tor-dev-csrf'] || []).length;
+  if (!check(stored, { 'single session and csrf cookie after save': () =>
+    sessionCount === 1 && csrfCount === 1,
+  })) { failures.add(1); return; }
+  const verify = http.get(base + '/api/v1/me/progress/free?chapter_id=401', { jar, headers, tags: { name: 'progress_verify' } });
   if (!check(verify, { 'progress persisted': r => r.status === 200 })) {
+    if (!reportedVerifyFailure) {
+      // One bounded diagnostic per VU. Never emit response bodies or tokens.
+      console.warn('progress verify status=' + verify.status +
+        ' session_cookie_count=' + sessionCount + ' csrf_cookie_count=' + csrfCount);
+      reportedVerifyFailure = true;
+    }
     failures.add(1);
     return;
   }
@@ -230,6 +260,7 @@ export function authenticatedWriter(data) {
   // Isolated test book: every fifth journey reads and publishes a comment.
   if ((__ITER + __VU) % 5 === 0) {
     const discussion = http.get(base + '/books/1/comments', {
+      jar,
       headers,
       tags: { name: 'reader_discussion_list' },
     });
@@ -250,6 +281,7 @@ export function authenticatedWriter(data) {
       command_key: issuedKey[1],
       csrf_token: user.csrfValue,
     }, {
+      jar,
       headers,
       redirects: 0,
       tags: { name: 'reader_comment_create' },
@@ -259,6 +291,7 @@ export function authenticatedWriter(data) {
       return;
     }
     const reloaded = http.get(base + '/books/1/comments', {
+      jar,
       headers,
       tags: { name: 'reader_comment_verify' },
     });

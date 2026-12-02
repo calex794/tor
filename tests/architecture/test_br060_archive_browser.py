@@ -25,7 +25,11 @@ class Br060ArchiveBrowserTests(unittest.TestCase):
             "dbUrl.pathname !== '/tor_ci'",
             "dbUrl.username !== 'tor_app'",
             "execFileSync('psql'",
-            "approvePendingBookForIsolatedCi(book)",
+            "await approveRegistration(owner, reviewer, book)",
+            "owner.goto(base + '/moderation/books/registrations')).status(), 403",
+            "reviewer.goto(base + '/moderation/books/registrations')).status(), 200",
+            "assert.equal(preview.status(), 200",
+            "assert.equal(decision.status(), 303",
             "page.waitForURL(base + '/me')",
             "owner.locator('[name=action]').inputValue(), 'start'",
             "moderation/books/deletions",
@@ -42,6 +46,8 @@ class Br060ArchiveBrowserTests(unittest.TestCase):
         ):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, code)
+        self.assertNotIn("approvePendingBookForIsolatedCi", code)
+        self.assertNotIn("INSERT INTO book_registration_decisions", code)
         self.assertNotIn(".route(", code, "network mocks are not an acceptance test")
         self.assertNotIn("route.fulfill(", code)
         self.assertNotIn("TEST_DATABASE_URL ||", code)

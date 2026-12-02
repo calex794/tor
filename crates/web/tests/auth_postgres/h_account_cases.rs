@@ -28,7 +28,7 @@ pub(super) async fn registration_after_library(app: &Router) -> Response {
         assert!(html.contains(&format!("name=\"next\" value=\"{target}\"")));
         assert!(html.contains(&format!("href=\"/register?next={target}\"")));
     }
-    for target in ["https://evil.test", "//evil.test", "/admin", "/reader/0"] {
+    for target in ["https://evil.test", "//evil.test", "/odmen", "/reader/0"] {
         let login = send(
             app,
             request("GET", &format!("/login?next={target}"), "", "", ORIGIN),
@@ -57,10 +57,22 @@ pub(super) async fn login_returns_to_public_reader(app: &Router, logged: &Respon
     assert!(!html.contains("PRIVATE-PAID-MARKER"));
 }
 
+pub(super) async fn assert_neutral_registered_account(lookup: &PgAccounts) -> String {
+    let account = lookup
+        .find_user("tor_ci_account@example.com")
+        .await
+        .expect("account lookup")
+        .expect("persisted account");
+    assert!(account.display_name.starts_with("Читатель №"));
+    assert!(!account.display_name.contains("tor_ci_account"));
+    assert!(account.password_hash.starts_with("$argon2id$"));
+    assert!(!account.password_hash.contains("LongSecurePassword2026"));
+    account.display_name
+}
+
 pub(super) async fn invalid_registration(app: &Router, csrf: &str, csrf_cookie: &str) {
-    let weak_password = format!(
-        "email=tor_ci_account%40example.com&display_name=CIReader&password=1234&csrf_token={csrf}"
-    );
+    let weak_password =
+        format!("email=tor_ci_account%40example.com&password=1234&csrf_token={csrf}");
     let invalid = send(
         app,
         request("POST", "/register", &weak_password, csrf_cookie, ORIGIN),
@@ -74,9 +86,9 @@ pub(super) async fn invalid_registration(app: &Router, csrf: &str, csrf_cookie: 
     assert!(invalid_html.contains("Пароль должен содержать от 12 до 128 символов"));
     assert!(invalid_html.contains("value=\"tor_ci_account@example.com\""));
     assert!(!invalid_html.contains("value=\"1234\""));
-    // Untrusted input is escaped even when the server rejects a weak password.
+    // Retain and escape only the email field; never echo a legacy public name.
     let unsafe_name =
-        format!("email=x%40example.com&display_name=%3Cscript%3E&password=1234&csrf_token={csrf}");
+        format!("email=x%3Cscript%3E%40example.com&display_name=PRIVATE_LEGACY_NAME&password=1234&csrf_token={csrf}");
     let bad_name = send(
         app,
         request("POST", "/register", &unsafe_name, csrf_cookie, ORIGIN),
@@ -85,7 +97,9 @@ pub(super) async fn invalid_registration(app: &Router, csrf: &str, csrf_cookie: 
     assert_eq!(bad_name.status(), StatusCode::BAD_REQUEST);
     let escaped_html = body_of(bad_name).await;
     assert!(escaped_html.contains("&lt;script&gt;"));
-    assert!(!escaped_html.contains("value=\"<script>\""));
+    assert!(!escaped_html.contains("x<script>"));
+    assert!(!escaped_html.contains("PRIVATE_LEGACY_NAME"));
+    assert!(!escaped_html.contains("name=\"display_name\""));
     // AB-03/04: traps are private, do not create a session, and never write an account.
     let decoy = send(
         app,
@@ -238,7 +252,7 @@ pub(super) async fn rejected_login(app: &Router, bad_login: &str, login_csrf_coo
     assert_eq!(bad.headers()[header::CACHE_CONTROL], "no-store");
     let login_error = body_of(bad).await;
     assert!(login_error.contains("account-error__card"));
-    assert!(login_error.contains("Неверный адрес почты или пароль"));
+    assert!(login_error.contains("Неверный логин, адрес почты или пароль"));
     assert!(login_error.contains("href=\"/login\""));
     // A real password with a filled decoy must never issue a session.
     let csrf = bad_login.split("csrf_token=").nth(1).expect("login csrf");
@@ -796,6 +810,13 @@ pub(super) async fn assert_session_navigation(app: &Router, session: &str) {
         assert!(header.contains("action=\"/logout\""), "{path}");
         assert!(!header.contains("href=\"/login\""), "{path}");
         assert!(!header.contains("href=\"/register\""), "{path}");
+        for target in ["/me/books/new", "/me/library", "/me", "/me/books"] {
+            assert_eq!(
+                header.matches(&format!("href=\"{target}\"")).count(),
+                2,
+                "{path}: {target} must occur in desktop and mobile navigation"
+            );
+        }
     }
     let forged = format!("tor-dev-session={}", "A".repeat(43));
     for cookies in ["", forged.as_str()] {
@@ -810,7 +831,13 @@ pub(super) async fn assert_session_navigation(app: &Router, session: &str) {
             .next()
             .unwrap();
         assert!(header.contains("href=\"/login\""));
-        assert!(header.contains("href=\"/register\""));
+        assert!(!header.contains("href=\"/register\""));
+        assert_eq!(header.matches("href=\"/login\"").count(), 2);
+        assert!(html.contains("id=\"tor-auth-dialog\""));
         assert!(!header.contains("action=\"/logout\""));
+        for target in ["/me/books/new", "/me/library", "/me", "/me/books"] {
+            assert!(!header.contains(&format!("href=\"{target}\"")));
+        }
+        assert_eq!(header.matches("href=\"/catalog\"").count(), 2);
     }
 }

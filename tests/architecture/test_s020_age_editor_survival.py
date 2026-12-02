@@ -1,9 +1,10 @@
 """S020 P0: protect accepted gated age editor against stale-branch merges.
 
-A cross-workstream merge must never silently drop a merged, disabled-by-default
+A cross-workstream merge must never silently drop the accepted, default-on
 security surface and its disposable PG/HTTP acceptance job.
 """
 from pathlib import Path
+from ci_workflow_sources import expand_pg_runtime
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,7 +32,7 @@ class S020GatedEditorSurvival(unittest.TestCase):
         self.assertIn("verified_upgrade_book_access_level(", handler)
         self.assertIn("manageable_access_level(", handler)
         self.assertIn("mod book_access_level;", source)
-        self.assertIn('std::env::var("TOR_S020_ACCESS_EDITOR_ENABLED").as_deref() == Ok("1")', source)
+        self.assertIn('crate::product_defaults::enabled("TOR_S020_ACCESS_EDITOR_ENABLED")', source)
         self.assertIn("age_editor_enabled: bool", state)
         self.assertIn("super::book_access_level::router()", settings)
         self.assertIn(ROUTE, settings)
@@ -53,12 +54,12 @@ class S020GatedEditorSurvival(unittest.TestCase):
 
     def test_pg_acceptance_and_registry_remain_mandatory(self):
         self.assertIn(
-            "s020_age_editor_is_off_by_default_and_monotonic_under_live_http",
+            "s020_age_editor_defaults_on_and_respects_stop_and_monotonic_http",
             self.read("crates/web/tests/s020_age_editor_http_pg.rs"),
         )
         for path in (".github/workflows/tor-integration.yml",
                      ".github/workflows/tor-pg-runtime.yml"):
-            self.assertEqual(self.read(path).count(PG_TEST), 1, path)
+            self.assertEqual(expand_pg_runtime(self.read(path)).count(PG_TEST), 1, path)
         self.assertIn(
             "s020_owner_age_editor_real_chromium_mobile_and_desktop",
             self.read("crates/web/tests/s020_age_editor_browser_pg.rs"),
@@ -68,7 +69,7 @@ class S020GatedEditorSurvival(unittest.TestCase):
         self.assertIn("S020 owner age editor Chromium PASS: desktop, mobile, grant, revoke", browser)
         for path in (".github/workflows/tor-integration.yml",
                      ".github/workflows/tor-pg-runtime.yml"):
-            self.assertEqual(self.read(path).count(BROWSER_PG_TEST), 1, path)
+            self.assertEqual(expand_pg_runtime(self.read(path)).count(BROWSER_PG_TEST), 1, path)
         registry = self.read("crates/route_intelligence/src/domain/routes.rs")
         self.assertIn(f'RouteRegistration::new("{ROUTE}", "GET"', registry)
         self.assertIn(f'RouteRegistration::new("{ROUTE}", "POST"', registry)

@@ -183,8 +183,6 @@ mod tests {
 
     #[test]
     fn scanner_counter_has_fixed_cardinality() {
-        let before = rejected_total();
-        assert!(before <= u64::MAX);
         // No label includes IP, path, email, cookie, user-agent or session.
         assert_eq!(
             std::mem::size_of_val(&REJECTED),

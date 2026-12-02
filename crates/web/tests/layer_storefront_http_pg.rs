@@ -129,11 +129,8 @@ fn input(html: &str, field: &str) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable tor_ci and explicitly enabled Layer storefront"]
 async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
-    for name in [
-        "TOR_LAYER_PAGES_ENABLED",
-        "TOR_LAYER_CHECKOUT_ENABLED",
-        "TOR_PAID_CHECKOUT_ENABLED",
-    ] {
+    std::env::remove_var("TOR_LAYER_PAGES_ENABLED");
+    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
         assert_eq!(
             std::env::var(name).as_deref(),
             Ok("1"),
@@ -220,6 +217,75 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         )
         .await
         .unwrap();
+    let path = format!("/layers/{layer}");
+    // Public offers and owned terms do not require financial activation.
+    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
+        std::env::set_var(name, "0");
+    }
+    let read_only = tor_web::router_with_postgres_reading_auth(
+        catalog.clone(),
+        PgReader::new(pool.clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let response = get(&read_only, &path, None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let read_only_offer = html(response).await;
+    assert!(read_only_offer.contains("Покупка временно отключена"));
+    assert!(!read_only_offer.contains("layer-purchase-form"));
+    assert!(!read_only_offer.contains("SECRET-DRAFT-LAYER"));
+    let library = get(&read_only, "/me/library", Some(&buyer_token)).await;
+    assert_eq!(library.status(), StatusCode::OK);
+    assert!(html(library).await.contains("href=\"/me/library/layers\""));
+    let csrf = generate_session_token();
+    let command_key = generate_session_token();
+    let fields = format!(
+        "csrf_token={csrf}&idempotency_key={command_key}&expected_offer_id={offer}&expected_version_id={current}&expected_price_minor=125&confirm=1"
+    );
+    assert_eq!(
+        form(
+            &read_only,
+            &format!("{path}/purchase"),
+            &fields,
+            &buyer_token,
+            &csrf,
+            Some(ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+        ),
+        450
+    );
+
+    std::env::set_var("TOR_LAYER_PAGES_ENABLED", "0");
+    let stopped = tor_web::router_with_postgres_reading_auth(
+        catalog.clone(),
+        PgReader::new(pool.clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    assert_eq!(
+        get(&stopped, &path, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&stopped, "/me/library/layers", Some(&buyer_token))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    std::env::remove_var("TOR_LAYER_PAGES_ENABLED");
+    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
+        std::env::set_var(name, "1");
+    }
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         reader,
@@ -227,7 +293,6 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         false,
         ORIGIN.to_owned(),
     );
-    let path = format!("/layers/{layer}");
     let public = get(&app, &path, None).await;
     assert_eq!(public.status(), StatusCode::OK);
     assert_eq!(public.headers()[header::CACHE_CONTROL], "no-store");
@@ -379,6 +444,12 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     let terms = html(terms).await;
     assert!(terms.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
     assert!(terms.contains("Доступен"));
+    let historical = get(&read_only, "/me/library/layers", Some(&buyer_token)).await;
+    assert_eq!(historical.status(), StatusCode::OK);
+    let historical = html(historical).await;
+    assert!(historical.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
+    assert!(historical.contains("Доступен"));
+    assert!(!historical.contains(&format!("/read/layer/{chapter}")));
     assert!(
         !terms.contains(&format!("/read/layer/{chapter}")),
         "no link to unmounted S3 reader"
