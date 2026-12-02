@@ -40,7 +40,8 @@ use crate::{
     domain::{Book, BookKey, Visibility},
     services::{
         authoring::{
-            valid_command_key, AuthorError, ChapterAccess, OwnedBook, SaveChapter, SavedChapter,
+            valid_command_key, AuthorError, ChapterAccess, OwnedBook, OwnedBookCard, SaveChapter,
+            SavedChapter,
         },
         CatalogError, PublicBookRepository, MAX_PAGE_SIZE,
     },
@@ -186,14 +187,25 @@ impl PgAuthoring {
         Self { pool }
     }
     /// Read only this author's books, with a bounded amount of HTML data.
-    pub async fn list_owned_books(&self, user_id: i64) -> Result<Vec<OwnedBook>, AuthorError> {
+    pub async fn list_owned_books(&self, user_id: i64) -> Result<Vec<OwnedBookCard>, AuthorError> {
         if user_id <= 0 {
             return Err(AuthorError::Forbidden);
         }
         let rows = sqlx::query(
-            "SELECT id, title FROM books
-             WHERE owner_user_id=$1 AND NOT is_deleted AND NOT admin_hold
-             ORDER BY id DESC LIMIT 100",
+            "SELECT b.id,b.title,b.visibility,b.visibility_status,
+                    b.lifecycle_status='pending_deletion' AS awaiting_deletion,
+                    c.chapter_no AS last_chapter_no
+             FROM (
+                 SELECT id,title,visibility,visibility_status,lifecycle_status FROM books
+                 WHERE owner_user_id=$1 AND NOT is_deleted AND NOT admin_hold
+                 ORDER BY id DESC LIMIT 100
+             ) b
+             LEFT JOIN LATERAL (
+                 SELECT chapter_no FROM chapters
+                 WHERE book_id=b.id AND NOT is_deleted AND NOT admin_hold
+                 ORDER BY chapter_no DESC LIMIT 1
+             ) c ON true
+             ORDER BY b.id DESC",
         )
         .bind(user_id)
         .fetch_all(&self.pool)
@@ -201,9 +213,21 @@ impl PgAuthoring {
         .map_err(|_| AuthorError::Unavailable)?;
         rows.into_iter()
             .map(|row| {
-                Ok(OwnedBook {
+                Ok(OwnedBookCard {
                     id: row.try_get("id").map_err(|_| AuthorError::Unavailable)?,
                     title: row.try_get("title").map_err(|_| AuthorError::Unavailable)?,
+                    visibility: row
+                        .try_get("visibility")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    visibility_status: row
+                        .try_get("visibility_status")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    awaiting_deletion: row
+                        .try_get("awaiting_deletion")
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    last_chapter_no: row
+                        .try_get("last_chapter_no")
+                        .map_err(|_| AuthorError::Unavailable)?,
                 })
             })
             .collect()
