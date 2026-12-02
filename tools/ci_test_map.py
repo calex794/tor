@@ -46,7 +46,9 @@ SUITE_JOB_IDS = {
 # Keep logical job IDs above for workflow needs/selection; release evidence
 # must independently verify EVERY child. Architecture tests bind these
 # reviewed axes to the actual integration workflow.
+PAID_E2E_LANES = ("paid", "free", "import")
 SUITE_JOB_MATRICES = {
+    "paid_e2e": ("lane", PAID_E2E_LANES),
     "rust": ("lane", ("tests", "release")),
     "postgres": ("shard", ("foundation", "reading", "commerce")),
     "rec_browser": ("lane", ("current", "historical")),
@@ -68,7 +70,7 @@ MANUAL_WORKFLOWS = {"tor-vps-staging.yml", "tor-one-click-release.yml", "chapter
 BUILD_ONLY_WORKFLOWS = {"tor-s3-candidate-build.yml"}
 # Safe local-only performance workflows run for changes to their harness, and
 # can also be started manually. They never contact live infrastructure.
-PERFORMANCE_WORKFLOWS = {"tor-http-load.yml", "tor-f04-sandbox.yml"}
+PERFORMANCE_WORKFLOWS = {"tor-http-load.yml", "tor-f04-sandbox.yml", "perf-static-import-ab.yml"}
 # Dedicated throwaway network-namespace ingress test: no PostgreSQL, no live hosts.
 ISOLATED_GATEWAY_WORKFLOWS = {"tor-vps-ingress.yml", "tor-fallback-edge.yml", "tor-deploy-vm.yml"}
 # Additional exact-head PG/HTTP/Chromium acceptance; never a deployment gate.
@@ -85,7 +87,7 @@ CRITICAL_PACKAGES = {
     "tor-ads",  # Editorial availability and fresh administrator authority.
     "tor-contracts", "tor-accounts", "tor-books", "tor-reading", "tor-commerce",
     "tor-storage", "tor-ingest", "tor-imports", "tor-migrations", "tor-traffic_behavior",
-    "tor-route_intelligence", "tor-support", "tor-referrals", "tor-social",
+    "tor-route_intelligence", "tor-support", "tor-referrals", "tor-social", "tor-mail",
 }
 KNOWN_PACKAGES = CRITICAL_PACKAGES | {
     "tor-web", "tor-search", "tor-recommendations", "tor-observability",
@@ -128,6 +130,7 @@ TEST_SUITES = {
     "crates/referrals/tests/slices_pg.rs": {"rust", "postgres"},
     "crates/social/tests/slices_pg.rs": {"rust", "postgres"},
     "crates/support/tests/slices_pg.rs": {"rust", "postgres"},
+    "crates/mail/tests/slices_pg.rs": {"rust", "postgres"},
     "crates/web/tests/support_http_pg.rs": {"rust", "postgres"},
     "crates/accounts/tests/referral_signup_decision_pg.rs": {"rust", "postgres"},
     "crates/recommendations/tests/slices_pg.rs": {"rust", "postgres"},
@@ -340,6 +343,7 @@ READING_ANALYTICS_TEST_FILES = frozenset({
 })
 TEST_SUITES.update({path: {"rust", "reading_analytics"} for path in READING_ANALYTICS_TEST_FILES})
 TEST_SUITES["crates/web/tests/support/audience_return_dates.rs"] = {"rust", "reading_analytics"}
+TEST_SUITES["crates/web/tests/support/audience_http_fixture.rs"] = {"rust", "reading_analytics"}
 # REUSE-07A: both FLOW entry points consume these exact shared test sources.
 for path in (
     "crates/web/tests/support/flow_http_fixture.rs",

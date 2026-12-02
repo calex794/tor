@@ -49,6 +49,181 @@ class RilGovernanceTests(unittest.TestCase):
     def test_current_registration_and_guards_are_consistent(self):
         self.assertEqual([], check(self.root))
 
+    def test_system_mail_admin_role_and_csrf_are_required(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            "if !actor.administrator",
+            "if false",
+        )
+        self.assert_detected("system mail missing live role")
+
+    def test_system_mail_post_cannot_skip_csrf(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            "if !valid_csrf(&state, &headers, &form.csrf_token)",
+            "if false",
+            start="async fn save(",
+        )
+        self.assert_detected("POST /odmen/system-mail [save]")
+
+    def test_system_mail_reconciliation_cannot_skip_csrf(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            "if !valid_csrf(&state, &headers, &form.csrf_token)",
+            "if false",
+            start="async fn reconcile(",
+        )
+        self.assert_detected("POST /odmen/system-mail/reconcile [reconcile]")
+
+    def test_system_mail_reconciliation_requires_stopped_budget(self):
+        self.mutate(
+            "crates/mail/src/repositories/cost/admin/reconciliation.rs",
+            "snapshot.limits.enabled || snapshot.boundary_pause",
+            "false",
+        )
+        self.assert_detected("POST /odmen/system-mail/reconcile [reconcile]")
+
+    def test_postbox_profile_requires_password_step_up(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            ".issue_administrator_postbox_step_up(",
+            ".skip_administrator_postbox_step_up(",
+        )
+        self.assert_detected("POST /odmen/system-mail/profile [save_profile]")
+
+    def test_mail_activation_rejects_missing_confirmation_guards(self):
+        path = "crates/web/src/auth/admin_mail_cost/activation.rs"
+        target = self.root / path
+        original = target.read_text(encoding="utf-8")
+        for before, after in (
+            ("!valid_csrf(&state, &headers, &form.csrf_token)", "false"),
+            (".precheck_review(", ".skip_precheck("),
+            ("scope_for(&launch, &control, &digest, form.mode)", "unchecked_scope(&launch, &control, &digest, form.mode)"),
+            ("control.run_operator_test(&active, actor, &digest)", "unchecked_send(&active, actor, &digest)"),
+            ("verify_password_for_step_up(&password, &hash)", "unchecked_password(&password, &hash)"),
+            ("profile::probe_candidate(&master, &candidate)", "profile::skip_probe(&master, &candidate)"),
+            (".issue_administrator_mail_activation_step_up(", ".unchecked_step_up("),
+            (".admin_check_dispatch_delivery(", ".unchecked_delivery("),
+            (".admin_activate_with_delivery(", ".unchecked_activate("),
+            (".complete_activation(intent, &active)", ".unchecked_activation(intent, &active)"),
+        ):
+            with self.subTest(before=before):
+                try:
+                    self.mutate(path, before, after, start="pub(super) async fn confirm(")
+                    self.assert_detected("POST /odmen/system-mail/activation/confirm")
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_mail_dispatch_requires_transactional_delivery_gate(self):
+        for path, before, after in (
+            (
+                "crates/mail/src/repositories/launch/activation.rs",
+                "!super::delivery::verified(&mut tx, actor, &current, code).await?",
+                "false",
+            ),
+            (
+                "crates/mail/src/repositories/launch/delivery.rs",
+                "a.profile_digest=$3",
+                "true",
+            ),
+            (
+                "crates/mail/src/repositories/launch/delivery.rs",
+                "m.status='accepted'",
+                "true",
+            ),
+            (
+                "crates/mail/src/repositories/launch/delivery.rs",
+                "c.evidence_sha256<>a.evidence_sha256",
+                "true",
+            ),
+            (
+                "crates/mail/src/domain/quota/identity/mod.rs",
+                "mac.verify_slice(&bytes[..]).is_ok()",
+                "true",
+            ),
+        ):
+            target = self.root / path
+            original = target.read_text(encoding="utf-8")
+            with self.subTest(path=path, before=before):
+                try:
+                    self.mutate(path, before, after)
+                    self.assert_detected("POST /odmen/system-mail/activation/confirm")
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_operator_mail_test_requires_exact_configured_recipient(self):
+        self.mutate(
+            "crates/mail/src/repositories/launch/operator_test.rs",
+            "|| recipient != allowlisted_recipient",
+            "|| false",
+        )
+        self.assert_detected("POST /odmen/system-mail/activation/review")
+        self.assert_detected("POST /odmen/system-mail/activation/confirm")
+
+    def test_operator_mail_test_cannot_skip_process_authorization(self):
+        self.mutate(
+            "crates/web/src/flow_runtime/mail.rs",
+            ".authorize_operator_test(snapshot, actor, session)",
+            ".unchecked_test(snapshot, actor, session)",
+        )
+        self.assert_detected("POST /odmen/system-mail/activation/confirm")
+
+    def test_shared_postbox_probe_cannot_skip_authentication(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/profile.rs",
+            ".probe(&credentials)", ".unchecked_probe(&credentials)",
+        )
+        self.assert_detected("POST /odmen/system-mail/probe [probe_profile]")
+        self.assert_detected("POST /odmen/system-mail/activation/confirm")
+
+    def test_postbox_probe_requires_exact_candidate_after_network(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            "admin_confirm_probe(&digest, &candidate)",
+            "skip_confirm_probe(&digest, &candidate)",
+        )
+        self.assert_detected("POST /odmen/system-mail/probe [probe_profile]")
+
+    def test_postbox_relay_must_verify_actual_mac(self):
+        self.mutate(
+            "crates/mail/src/domain/postbox/relay.rs",
+            "mac.verify_slice(&provided)",
+            "mac.skip_verification(&provided)",
+        )
+        self.assert_detected("Postbox relay missing signature")
+
+    def test_system_mail_repository_requires_live_role_lock(self):
+        self.mutate(
+            "crates/mail/src/repositories/cost/admin.rs",
+            "FOR SHARE OF s,u,r",
+            "FOR SHARE OF s",
+        )
+        self.assert_detected("system mail missing live role")
+
+    def test_registration_automatic_mode_cannot_skip_owner_session(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            "if form.mode == ConfirmationMode::Automatic && actor.is_none()",
+            "if false",
+        )
+        self.assert_detected("email confirmation missing automatic-owner")
+
+    def test_registration_manual_mode_cannot_skip_explicit_mode(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            "if form.mode != ConfirmationMode::Manual",
+            "if false",
+        )
+        self.assert_detected("email confirmation missing automatic-owner")
+
+    def test_registration_manual_mode_cannot_skip_rate_limit(self):
+        self.mutate(
+            "crates/web/src/auth/login_limiter.rs",
+            ".permit_auth_attempt(&key, 300, 600)",
+            ".permit_auth_attempt(&key, 30000, 600)",
+        )
+        self.assert_detected("email confirmation missing bounded anonymous rate limit")
+
     def test_s018_email_proof_routes_require_actor_scope_and_csrf(self):
         self.mutate(
             "crates/web/src/auth/notification_settings.rs",
@@ -556,8 +731,8 @@ class RilGovernanceTests(unittest.TestCase):
     def test_continuation_demand_cannot_ignore_actor_scope(self):
         self.mutate(
             "crates/web/src/auth/continuation_demand.rs",
-            "record_verified_continuation(actor, book, chapter_id)",
-            "record_verified_continuation(book, chapter_id)",
+            "record_verified_continuation_for_session(actor, book, chapter_id, Some(&digest))",
+            "record_verified_continuation_for_session(book, chapter_id, Some(&digest))",
             start="pub(super) async fn submit(",
         )
         self.assert_detected("missing actor-bound scoped repository call")
@@ -565,10 +740,40 @@ class RilGovernanceTests(unittest.TestCase):
     def test_complete_chapter_never_loses_authenticated_actor(self):
         self.mutate(
             "crates/web/src/auth/complete_chapter.rs",
-            ".save_free(actor, chapter_id, version_id, place, form.expected_revision)",
-            ".save_free_unscoped(chapter_id, version_id, place, form.expected_revision)",
+            ".save_free_for_session(\n            actor,",
+            ".save_free_for_session(\n            0,",
         )
         self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_current_free_mutations_require_live_session(self):
+        for path, handler, route in (
+            ("crates/web/src/auth.rs", "async fn save_place(", "POST /read/{id}/place"),
+            ("crates/web/src/auth/complete_chapter.rs", "pub(super) async fn complete(", "POST /read/{id}/complete"),
+            ("crates/web/src/auth/sync_actions.rs", "pub(super) async fn put_free(", "PUT /api/v1/me/progress/free"),
+        ):
+            target = self.root / path
+            original = target.read_text(encoding="utf-8")
+            with self.subTest(route=route):
+                try:
+                    # Replacing every occurrence after the handler start also
+                    # removes the digest from the new mutation, not just its
+                    # earlier display/metadata lookup.
+                    begin = original.index(handler)
+                    target.write_text(
+                        original[:begin] + original[begin:].replace("Some(&digest)", "None"),
+                        encoding="utf-8",
+                    )
+                    self.assert_detected(route)
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_current_free_mutations_cannot_drop_session_row_lock(self):
+        self.mutate(
+            "crates/reading/src/repositories/free_session.rs",
+            "expires_at>clock_timestamp() FOR SHARE",
+            "expires_at>clock_timestamp()",
+        )
+        self.assert_detected("POST /read/{id}/complete")
 
     def test_csrf_rejection_removal_fails(self):
         self.mutate(
@@ -611,6 +816,22 @@ class RilGovernanceTests(unittest.TestCase):
             "crates/web/src/auth/login_limiter.rs",
             "permit_auth_attempt(",
             "unlimited_auth_attempt(",
+        )
+        self.assert_detected("missing distributed authentication rate limit")
+
+    def test_distributed_identity_rate_limiter_removal_fails(self):
+        self.mutate(
+            "crates/web/src/auth/login_limiter.rs",
+            ".permit_auth_attempt(&identity_key, 8, 600)",
+            ".unlimited_auth_attempt(&identity_key, 8, 600)",
+        )
+        self.assert_detected("missing distributed authentication rate limit")
+
+    def test_distributed_identity_delegation_removal_fails(self):
+        self.mutate(
+            "crates/web/src/auth/login_limiter.rs",
+            "limit_identity(state, action, email).await",
+            "unlimited_identity(state, action, email).await",
         )
         self.assert_detected("missing distributed authentication rate limit")
 
@@ -949,8 +1170,30 @@ class RilGovernanceTests(unittest.TestCase):
 
     def test_s3_connection_requires_one_use_consumption(self):
         self.mutate(
-            "crates/storage/src/repositories/admin_s3_profiles.rs",
+            "crates/storage/src/repositories/admin_s3_profiles/step_up.rs",
             "step_up_used_at IS NULL", "TRUE",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_must_call_reviewed_proof_consumer(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles.rs",
+            "let actor = step_up::consume(", "let actor = unchecked_consume(",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_consumer_requires_live_role(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles/step_up.rs",
+            "r.role='administrator' AND r.is_active", "TRUE",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_must_bind_exact_save_scope(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles.rs",
+            "S3_CONNECTION_STEP_UP_SCOPE,\n            1,", "\"wrong.scope\",\n            1,",
+            start="pub async fn save_verified(",
         )
         self.assert_detected("S3 connection missing live role")
 

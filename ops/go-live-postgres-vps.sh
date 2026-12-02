@@ -51,6 +51,7 @@ validate_runtime_configuration() {
 import base64
 import binascii
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -59,8 +60,29 @@ flags = {
     "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "TOR_FREE_PACK_READER_ENABLED",
     "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED", "TOR_DROP_PACK_WORKER_ENABLED",
     "TOR_DROP_PACK_PLANNER_ENABLED", "TOR_DROP_PACK_CUTOVER_ENABLED",
-    "TOR_COVER_WORKER_ENABLED",
+    # AVAIL: compatible 0/1 overrides for default-on product capabilities.
+    # This list does not admit financial, external delivery or storage cutover gates.
+    "TOR_RECOMMENDATIONS_ENABLED", "TOR_EDITORIAL_PROMOTION_ENABLED",
+    "TOR_LAYER_PAGES_ENABLED", "TOR_S020_ACCESS_EDITOR_ENABLED",
+    "TOR_MOD_OVERDUE_OBSERVER_ENABLED", "TOR_COVER_WORKER_ENABLED",
+    "TOR_CHAPTER_IMPORT_WORKER_ENABLED", "TOR_SCHEDULED_RELEASE_WORKER_ENABLED",
+    "TOR_GUEST_PREFIX_WORKER_ENABLED",
+    "TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
+    "TOR_MAIL_DISPATCH_WORKER_ENABLED",
+    "TOR_MAIL_CAPTURE_REGISTRATION", "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED",
+    "TOR_MAIL_SUPPORT_DISPATCH_ENABLED",
 }
+mail_capture = "TOR_MAIL_CAPTURE_REGISTRATION"
+mail_registration = "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED"
+mail_support = "TOR_MAIL_SUPPORT_DISPATCH_ENABLED"
+mail_flags = (
+    "TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
+    "TOR_MAIL_DISPATCH_WORKER_ENABLED",
+)
+mail_key = "TOR_MAIL_QUOTA_KEY"
+mail_master = "TOR_POSTBOX_PROFILE_MASTER_KEY"
+mail_version = "TOR_POSTBOX_PROFILE_KEY_VERSION"
+mail_recipient = "TOR_MAIL_OPERATOR_TEST_RECIPIENT"
 buckets = {
     "TOR_FREE_S3_BUCKET", "TOR_CHAPTER_IMPORT_S3_BUCKET",
     "TOR_COVER_S3_BUCKET", "TOR_PAID_S3_BUCKET",
@@ -71,6 +93,7 @@ allowed = flags | buckets | origins | keyring | {
     "AWS_REGION", "AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY", "TOR_S3_ADMIN_MASTER_KEY",
     "TOR_CONTENT_ACTIVE_KEK_ID",
+    mail_key, mail_master, mail_version, mail_recipient,
 }
 
 # Report only fixed filenames, line numbers, reviewed variable names and
@@ -135,13 +158,51 @@ def read_env(path, *, app):
         else:
             if not check(name in allowed, "unsupported-parameter", file, number, name):
                 continue
-            if not check(re.fullmatch(r"[A-Za-z0-9+/=_:.-]{1,2048}", value),
+            # Only the explicitly allowlisted operator mailbox admits '@'.
+            syntax = (r"[a-z0-9._+@-]{1,254}" if name == mail_recipient
+                      else r"[A-Za-z0-9+/=_:.-]{1,2048}")
+            if not check(re.fullmatch(syntax, value),
                          "invalid-value-syntax", file, number, name):
                 continue
         values[name] = value
         locations[name] = (file, number)
     check(bool(values), "no-valid-assignments", file)
     return values, locations
+
+
+def valid_mail_recipient(value):
+    # Conservative subset of the application's canonical ASCII transport
+    # address policy. Syntax does NOT establish ownership or deliverability.
+    local, sep, domain = value.partition("@")
+    if (not sep or not re.fullmatch(r"[a-z0-9._+-]{1,64}", local)
+            or local.startswith(".") or local.endswith(".") or ".." in local
+            or "." not in domain or domain.rsplit(".", 1)[-1].isdigit()):
+        return False
+    return all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+               for label in domain.split("."))
+
+
+def mail_stop_budget_ok():
+    # Read effective service configuration, never the environment/credentials.
+    # systemctl formats integral seconds as e.g. "2min 30s".
+    try:
+        result = subprocess.run(
+            ["systemctl", "show", "tor-web.service", "--property=TimeoutStopUSec", "--value"],
+            capture_output=True, text=True, timeout=5, check=True,
+        )
+        match = re.fullmatch(r"(?:(\d{1,3})min(?: (\d{1,2})s)?|(\d{1,3})s)\n?",
+                             result.stdout)
+        if not match:
+            return False
+        minutes, seconds, total = match.groups()
+        if seconds and int(seconds) >= 60:
+            return False
+        duration = int(total) if total else int(minutes) * 60 + int(seconds or "0")
+        # A bounded 130–180s stop budget leaves room for the 95s mail
+        # drain and other collectors, without an unbounded release stop.
+        return 130 <= duration <= 180
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
 
 
 def validate(values, locations):
@@ -166,21 +227,61 @@ def validate(values, locations):
             setting(8 <= len(value) <= 128, name, "invalid-access-key-length")
         elif name == "AWS_SECRET_ACCESS_KEY":
             setting(16 <= len(value) <= 256, name, "invalid-secret-key-length")
-        elif name == "TOR_S3_ADMIN_MASTER_KEY" or name in keyring:
+        elif name == mail_key:
+            setting(re.fullmatch(r"[0-9a-f]{64}", value) and value != "0" * 64,
+                    name, "invalid-mail-quota-key")
+        elif name == mail_version:
+            setting(re.fullmatch(r"[1-9][0-9]{0,9}", value)
+                    and int(value) <= 2147483647, name, "invalid-mail-key-version")
+        elif name == mail_recipient:
+            setting(valid_mail_recipient(value), name, "invalid-operator-mailbox")
+        elif name in {"TOR_S3_ADMIN_MASTER_KEY", mail_master} or name in keyring:
             try:
-                if name == "TOR_S3_ADMIN_MASTER_KEY":
+                if name in {"TOR_S3_ADMIN_MASTER_KEY", mail_master}:
                     key = base64.b64decode(value, validate=True)
                     canonical = base64.b64encode(key).decode()
                 else:
                     key = base64.b64decode(value + "=", altchars=b"-_", validate=True)
                     canonical = base64.urlsafe_b64encode(key).decode().rstrip("=")
-                valid = len(key) == 32 and canonical == value
+                valid = (len(key) == 32 and canonical == value
+                         and (name != mail_master or any(key)))
             except (ValueError, binascii.Error):
                 valid = False
             setting(valid, name, "invalid-key-encoding")
         elif name == "TOR_CONTENT_ACTIVE_KEK_ID":
             setting(value in {"content-kek-v1", "content-kek-v2"},
                     name, "invalid-active-kek-id")
+    if (mail_master in values) != (mail_version in values):
+        name = mail_master if mail_master in values else mail_version
+        setting(False, name, "incomplete-mail-master-key-pair")
+    # These are independent long-lived keys. Never reuse quota material as
+    # profile encryption material (or vice versa).
+    if mail_key in values and mail_master in values:
+        try:
+            different = bytes.fromhex(values[mail_key]) != base64.b64decode(
+                values[mail_master], validate=True)
+        except (ValueError, binascii.Error):
+            different = False
+        setting(different, mail_master, "reused-or-invalid-mail-key-material")
+    # Capture alone only records keyed signup evidence. It does not enqueue
+    # or authorize delivery. Product dispatch requires the complete managed
+    # runtime and, for registration, explicit capture.
+    if values.get(mail_capture) == "1":
+        setting(mail_key in values, mail_capture, "missing-" + mail_key)
+    if values.get(mail_registration) == "1":
+        setting(values.get(mail_capture) == "1", mail_registration,
+                "requires-" + mail_capture)
+    selected = [name for name in (*mail_flags, mail_registration, mail_support)
+                if values.get(name) == "1"]
+    if selected:
+        # Production release accepts only the complete managed queue path,
+        # not legacy local MTA or a public reset queue with no sender runtime.
+        for required in mail_flags:
+            setting(values.get(required) == "1", selected[0], "requires-" + required)
+        for required in (mail_key, mail_master, mail_version, mail_recipient):
+            setting(required in values, selected[0], "missing-" + required)
+        if not problems:
+            setting(mail_stop_budget_ok(), selected[0], "invalid-effective-mail-stop-budget")
     if ("AWS_ACCESS_KEY_ID" in values) != ("AWS_SECRET_ACCESS_KEY" in values):
         name = "AWS_ACCESS_KEY_ID" if "AWS_ACCESS_KEY_ID" in values else "AWS_SECRET_ACCESS_KEY"
         setting(False, name, "incomplete-aws-credential-pair")

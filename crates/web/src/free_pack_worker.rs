@@ -7,6 +7,7 @@ pub mod inventory_dry_run;
 pub mod inventory_operator;
 pub mod quarantine_operator;
 pub mod runner;
+pub(crate) mod source_read;
 use std::time::Duration;
 use tokio::time::{timeout_at, Instant};
 use tor_books::repositories::{free_pack_attach::PgFreePackCatalog, free_pack_jobs::PackJobClaim};

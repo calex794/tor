@@ -918,6 +918,9 @@ async fn e_02_free_chapter_comments_edition_acl_and_replay() {
     );
 }
 
+#[path = "public_book_comments_pg/perf_static_mentions.rs"]
+mod perf_static_mentions;
+
 #[path = "public_book_comments_pg/s020_age_inbox.rs"]
 mod s020_age_inbox;
 

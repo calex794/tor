@@ -4,7 +4,10 @@
 use super::postgres::PgAccounts;
 use crate::services::security::{generate_session_token, session_token_digest, VerifiedPassword};
 use sqlx::Row;
-use tor_contracts::auth::S3_CONNECTION_STEP_UP_SCOPE;
+use tor_contracts::auth::{
+    MAIL_ACTIVATION_STEP_UP_SCOPE, POSTBOX_PROFILE_STEP_UP_SCOPE, S3_CONNECTION_STEP_UP_SCOPE,
+    S3_FREE_ACTIVATION_STEP_UP_SCOPE, S3_GENERATION_SELECTION_STEP_UP_SCOPE,
+};
 
 const REFUND_SCOPE: &str = "finance.refund.approve.v1";
 const PAYOUT_SCOPE: &str = "finance.payout.post.v1";
@@ -91,6 +94,98 @@ impl PgAccounts {
             StepUpBinding {
                 request_id: 1,
                 revision: 1,
+                digest: intent_digest,
+            },
+        )
+        .await
+    }
+
+    /// Bind the proof to the exact sealed candidate and observed revision.
+    pub async fn issue_administrator_postbox_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        expected_revision: i64,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            POSTBOX_PROFILE_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: expected_revision,
+                digest: intent_digest,
+            },
+        )
+        .await
+    }
+
+    /// Separate scope for exact stopped launch review.
+    pub async fn issue_administrator_mail_activation_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        expected_revision: i64,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            MAIL_ACTIVATION_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: expected_revision,
+                digest: intent_digest,
+            },
+        )
+        .await
+    }
+
+    /// Separate one-use proof for a stopped exact-generation selection.
+    pub async fn issue_administrator_s3_selection_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        expected_revision: i64,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            S3_GENERATION_SELECTION_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: expected_revision,
+                digest: intent_digest,
+            },
+        )
+        .await
+    }
+
+    /// Bind a fresh password to the exact approved FREE activation intent.
+    pub async fn issue_administrator_s3_free_activation_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        expected_revision: i64,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            S3_FREE_ACTIVATION_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: expected_revision,
                 digest: intent_digest,
             },
         )

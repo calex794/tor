@@ -1,7 +1,7 @@
 //! Standalone account forms and error responses; browser-only, no SQL in HTTP.
 use super::{access_audit, auth_observation, honeypot, login_limiter, AuthState};
 use crate::{
-    auth_cookies::{private_response, SESSION_AGE},
+    auth_cookies::{private_response, CookiePolicy, SESSION_AGE},
     observability, pages,
 };
 use axum::{
@@ -18,10 +18,11 @@ use tor_accounts::{
     services::security::{
         generate_session_token, hash_password, session_token_digest, verify_password,
     },
-    services::validation as rules,
+    services::{login_identity::login_identity, validation as rules},
 };
 use tor_observability::services::auth::LoginOutcome;
 
+mod login_admission;
 mod return_target;
 use return_target::auth_return_target;
 
@@ -35,7 +36,7 @@ pub(super) fn router() -> Router<AuthState> {
 #[derive(Deserialize)]
 pub(super) struct RegisterForm {
     email: String,
-    display_name: String,
+    display_name: Option<String>,
     password: String,
     website: Option<String>,
     csrf_token: Option<String>,
@@ -58,37 +59,53 @@ pub(super) struct AuthReturnQuery {
     next: Option<String>,
 }
 
+fn dialog_requested(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-tor-auth-dialog")
+        .is_some_and(|value| value == "1")
+}
+
+// Switching modal forms must not invalidate a valid CSRF token in another
+// tab. Standalone navigation retains its existing fresh-token behavior.
+fn form_csrf(policy: &CookiePolicy, headers: &HeaderMap) -> (String, Vec<String>) {
+    if dialog_requested(headers) {
+        policy.csrf_for_page(headers)
+    } else {
+        let (token, cookie) = policy.csrf_token_cookie();
+        (token, vec![cookie])
+    }
+}
+
 pub(super) async fn show_registration(
     State(state): State<AuthState>,
     Query(query): Query<AuthReturnQuery>,
+    headers: HeaderMap,
 ) -> Response {
-    let (token, cookie) = state.cookies.csrf_token_cookie();
+    let (token, cookies) = form_csrf(&state.cookies, &headers);
     let next = auth_return_target(query.next.as_deref());
     private_response(
         pages::registration_form_with_next(&token, next.as_deref()),
-        &[cookie],
+        &cookies,
     )
 }
 
 pub(super) async fn show_login(
     State(state): State<AuthState>,
     Query(query): Query<AuthReturnQuery>,
+    headers: HeaderMap,
 ) -> Response {
-    let (token, cookie) = state.cookies.csrf_token_cookie();
+    let (token, cookies) = form_csrf(&state.cookies, &headers);
     let next = auth_return_target(query.next.as_deref());
     private_response(
         pages::login_form_with_next(&token, next.as_deref()),
-        &[cookie],
+        &cookies,
     )
 }
 
 /// The dialog uses the exact same POST endpoints and security checks as the
 /// standalone forms. Only the successful response representation differs.
 fn auth_success(headers: &HeaderMap, next: Option<&str>, cookies: &[String]) -> Response {
-    if headers
-        .get("x-tor-auth-dialog")
-        .is_some_and(|value| value == "1")
-    {
+    if dialog_requested(headers) {
         let mut response = private_response(StatusCode::NO_CONTENT, cookies);
         response
             .headers_mut()
@@ -131,7 +148,7 @@ fn invalid_invite(form: &RegisterForm, reason: &str) -> Response {
             StatusCode::BAD_REQUEST,
             pages::registration_form_with_error_and_next(
                 form.csrf_token.as_deref().unwrap_or(""),
-                &form.display_name,
+                form.display_name.as_deref().unwrap_or(""),
                 &form.email,
                 Some(reason),
                 next.as_deref(),
@@ -211,7 +228,7 @@ fn invalid_credentials() -> Response {
     auth_problem(
         StatusCode::UNAUTHORIZED,
         "Не удалось войти",
-        "Неверный адрес почты или пароль. Проверьте данные и попробуйте ещё раз.",
+        "Неверный логин, адрес почты или пароль. Проверьте данные и попробуйте ещё раз.",
         false,
     )
 }
@@ -245,7 +262,11 @@ pub(super) async fn register(
             true,
         );
     }
-    let account = match rules::registration(&form.email, &form.display_name, &form.password) {
+    let account = match rules::registration_with_optional_name(
+        &form.email,
+        form.display_name.as_deref(),
+        &form.password,
+    ) {
         Ok(account) => account,
         Err(message) => {
             return private_response(
@@ -253,7 +274,7 @@ pub(super) async fn register(
                     StatusCode::BAD_REQUEST,
                     pages::registration_form_with_error_and_next(
                         form.csrf_token.as_deref().unwrap_or(""),
-                        &form.display_name,
+                        form.display_name.as_deref().unwrap_or(""),
                         &form.email,
                         Some(message),
                         next.as_deref(),
@@ -331,9 +352,10 @@ pub(super) async fn register(
     let token = generate_session_token();
     let digest = session_token_digest(&token);
     let ttl = NonZeroU32::new(SESSION_AGE).expect("nonzero session lifetime");
+    let mail_source = super::registration_mail::capture(&account.email, audit.verified_ip);
     match state
         .accounts
-        .register_with_audited_session_referral(
+        .register_with_audited_session_referral_mail(
             &account.email,
             &account.display_name,
             &hashed,
@@ -346,6 +368,7 @@ pub(super) async fn register(
                 },
                 audit,
             },
+            mail_source,
         )
         .await
     {
@@ -419,56 +442,42 @@ pub(super) async fn login(
         observed.report(auth_observation::Outcome::InvalidForm, None);
         return invalid_credentials();
     }
-    let email = match rules::login(&form.email, &form.password) {
-        Ok(email) => email,
+    let identity = match login_identity(&form.email, &form.password) {
+        Ok(identity) => identity,
         Err(_) => {
             observed.report(auth_observation::Outcome::InvalidForm, None);
             return invalid_credentials();
         }
     };
     let audit = source;
-    let identity_key = match login_limiter::limit(&state, "login", &email, &headers, peer).await {
-        Ok(key) => key,
-        Err(status) => {
-            observed.report(
-                if status == StatusCode::TOO_MANY_REQUESTS {
-                    auth_observation::Outcome::RateLimited
-                } else {
-                    auth_observation::Outcome::Unavailable
-                },
-                None,
-            );
-            return auth_limit_error(status, false);
-        }
+    observed.set_identity(identity.as_str());
+    // Charge the verified IP and submitted identifier before any account lookup.
+    if let Err(status) =
+        login_limiter::limit(&state, "login", identity.as_str(), &headers, peer).await
+    {
+        return login_admission::rate_error(status, &mut observed);
+    }
+    let admission = match login_admission::admit(&state, &identity, audit, &mut observed).await {
+        Ok(admission) => admission,
+        Err(response) => return *response,
     };
-    let spray = match login_limiter::spray_start(&state, &email, audit.verified_ip).await {
-        Ok(guard) => guard,
-        Err(login_limiter::SprayError::Locked(seconds)) => {
-            observed.report(auth_observation::Outcome::RateLimited, None);
-            observability::record_login_outcome(LoginOutcome::RateLimited);
-            return spray_rate_error(seconds);
-        }
-        Err(login_limiter::SprayError::Unavailable) => {
-            eprintln!("TOR_AUTH_UNAVAILABLE stage=spray_preflight");
-            observed.report(auth_observation::Outcome::Unavailable, None);
-            return auth_limit_error(StatusCode::SERVICE_UNAVAILABLE, false);
-        }
+    let login_admission::Admission {
+        stored,
+        spray,
+        account_allowed,
+    } = admission;
+    let known_hash = if account_allowed {
+        stored.as_ref().map(|u| u.password_hash.clone())
+    } else {
+        None
     };
-    let stored = match state.accounts.find_user(&email).await {
-        Ok(stored) => stored,
-        Err(_) => {
-            observed.report(auth_observation::Outcome::Unavailable, None);
-            return login_storage_error(LoginOutcome::LookupUnavailable);
-        }
-    };
-    let known_hash = stored.as_ref().map(|u| u.password_hash.clone());
     let password = form.password;
     let verified = match state
         .password_jobs
         .run(move || match known_hash {
             Some(hash) => verify_password(&password, &hash),
             None => {
-                // Unknown accounts still perform costly work to limit timing leaks.
+                // Unknown and privately throttled accounts use the same dummy work.
                 let _ = hash_password(&password);
                 false
             }
@@ -503,7 +512,9 @@ pub(super) async fn login(
     };
     if !verified {
         observed.report(
-            if stored.is_some() {
+            if !account_allowed {
+                auth_observation::Outcome::RateLimited
+            } else if stored.is_some() {
                 auth_observation::Outcome::BadPassword
             } else {
                 auth_observation::Outcome::UnknownAccount
@@ -524,21 +535,20 @@ pub(super) async fn login(
         observed.report(auth_observation::Outcome::UnknownAccount, None);
         return invalid_credentials();
     };
-    if state
-        .accounts
-        .clear_auth_attempt(&identity_key)
-        .await
-        .is_err()
-    {
-        observed.report(auth_observation::Outcome::Unavailable, Some(user.id));
-        return login_storage_error(LoginOutcome::AttemptResetUnavailable);
-    }
+    // Issuance rechecks the alias/hash and resets both proven budgets atomically.
     let token = generate_session_token();
     let digest = session_token_digest(&token);
     let ttl = NonZeroU32::new(SESSION_AGE).expect("nonzero session lifetime");
     match state
         .accounts
-        .insert_verified_session(user.id, &user.password_hash, &digest, ttl, audit)
+        .insert_verified_session_for_login(
+            user.id,
+            &user.password_hash,
+            &digest,
+            ttl,
+            audit,
+            &identity,
+        )
         .await
     {
         Ok(true) => {}

@@ -2,9 +2,12 @@ mod auth_startup;
 mod book_schedule_worker;
 mod drop_pack_bootstrap;
 mod g09_bootstrap;
+mod guest_prefix_bootstrap;
 mod moderation_overdue_bell_worker;
 mod moderation_overdue_worker;
 mod paid_author_bootstrap;
+#[cfg(any(feature = "s3-covers", feature = "s3-chapter-import"))]
+mod s3_auxiliary_bootstrap;
 mod social_notification_consumer;
 mod support_cleanup;
 use std::{env, error::Error, net::SocketAddr, sync::Arc};
@@ -13,8 +16,10 @@ use tor_books::{
     repositories::{InMemoryCatalog, PgCatalog},
     services::PublicBookRepository,
 };
+#[cfg(not(feature = "s3-paid"))]
 use tor_contracts::paid_delivery::PrivateObjectDeliveryPort;
 use tor_reading::repositories::PgReader;
+use tor_web::worker_runtime::{self, Worker};
 /// No schema changes happen during HTTP startup.
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
@@ -43,13 +48,11 @@ async fn main() -> Result<(), Box<dyn Error>> {
     // S3-only paid author writes require explicit independent operator consent.
     // This does not modify any deployed flag or production storage.
     let paid_flags = paid_author_bootstrap::from_environment(demo)?;
-    let paid_grants_enabled = paid_flags.grants;
-    let paid_author_enabled = paid_flags.author;
-    #[cfg(feature = "s3-paid")]
-    let paid_author_s3_only_enabled = paid_flags.s3_only;
     #[cfg(not(feature = "s3-paid"))]
-    let _ = (paid_grants_enabled, paid_author_enabled, paid_flags.s3_only);
+    let _ = paid_flags;
     let g09_operator_enabled = g09_bootstrap::enabled(demo)?;
+    let guest_prefix_mode = guest_prefix_bootstrap::requested(demo)?;
+    let mut pending_guest_prefix = None;
     // Optional numeric-only SQLx telemetry. Never enables raw SQL logs.
     if !demo && env::var("DATABASE_URL").is_ok() && !tor_web::activate_ril_sqlx_observation() {
         eprintln!("RIL SQLx completion telemetry disabled (subscriber unavailable)");
@@ -68,17 +71,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "s3-covers")]
     let cover_store: Option<Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>> =
         match env::var("TOR_COVER_S3_BUCKET") {
-            Ok(bucket) => {
-                let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-                let client = aws_sdk_s3::Client::new(&config);
-                let store = tor_ingest::repositories::s3::S3CoverStore::new(client, bucket)?;
-                let store = if let Some(cdn) = cdn_config.as_ref() {
-                    store.with_public_cdn(cdn.bucket.clone(), cdn.origin.clone())?
-                } else {
-                    store
-                };
-                Some(Arc::new(store))
-            }
+            Ok(bucket) => Some(s3_auxiliary_bootstrap::covers(bucket, cdn_config.as_ref()).await?),
             Err(env::VarError::NotPresent) => None,
             Err(error) => return Err(error.into()),
         };
@@ -94,14 +87,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(feature = "s3-chapter-import")]
     let chapter_import_store: Option<Arc<dyn tor_imports::services::ChapterImportObjectStore>> =
         match env::var("TOR_CHAPTER_IMPORT_S3_BUCKET") {
-            Ok(bucket) => {
-                let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-                let client = aws_sdk_s3::Client::new(&config);
-                let store =
-                    tor_imports::repositories::s3::S3ChapterImportStore::new(client, bucket)
-                        .map_err(|_| "Invalid TOR_CHAPTER_IMPORT_S3_BUCKET")?;
-                Some(Arc::new(store))
-            }
+            Ok(bucket) => Some(s3_auxiliary_bootstrap::chapter_import(bucket).await?),
             Err(env::VarError::NotPresent) => None,
             Err(error) => return Err(error.into()),
         };
@@ -115,18 +101,19 @@ async fn main() -> Result<(), Box<dyn Error>> {
         }
         None
     };
-    // Explicit opt-in only. Never start image jobs in demo, without PostgreSQL,
-    // without a compiled private S3 adapter, or on malformed configuration.
+    // Automatic private image processing in authenticated PostgreSQL with S3.
+    // Preserve the explicit stop and validate all explicit operator settings.
     let worker_setting = match env::var("TOR_COVER_WORKER_ENABLED") {
         Ok(setting) => Some(setting),
         Err(env::VarError::NotPresent) => None,
         Err(error) => return Err(error.into()),
     };
-    let cover_worker_enabled = match tor_web::cover_worker::worker_opt_in(
+    let cover_worker_enabled = match tor_web::cover_worker::worker_enabled(
         worker_setting.as_deref(),
         demo,
         env::var_os("DATABASE_URL").is_some(),
         cover_store.is_some(),
+        env::var("TOR_AUTH_ENABLED").as_deref() == Ok("1"),
     ) {
         Ok(enabled) => enabled,
         Err(reason) => return Err(reason.into()),
@@ -158,10 +145,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     } else {
         None
     };
-    let chapter_import_worker_enabled =
+    let (chapter_import_requested, chapter_import_required) =
         drop_pack_bootstrap::chapter_import_enabled(demo, chapter_import_store.is_some())?;
     let pack_direct_import_enabled =
-        drop_pack_bootstrap::import_enabled(demo, chapter_import_worker_enabled)?;
+        drop_pack_bootstrap::import_enabled(demo, chapter_import_requested)?;
     // Do not start jobs until the HTTP application and listener have passed
     // their own readiness checks. No second database pool is opened.
     let mut pending_cover_worker: Option<(
@@ -206,23 +193,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut pending_social_notifications = None;
     let mut pending_support_cleanup = None;
     let mut pending_security_retention: Option<PgAccounts> = None;
-    // Explicit operator opt-in. A copied binary must never silently run
-    // scheduled releases before the additive S058 migration is applied.
-    let schedule_worker_enabled = match env::var("TOR_SCHEDULED_RELEASE_WORKER_ENABLED") {
-        Ok(value) if value == "1" => true,
-        Ok(value) if value == "0" => false,
-        Err(env::VarError::NotPresent) => false,
-        _ => return Err("TOR_SCHEDULED_RELEASE_WORKER_ENABLED must be 0 or 1".into()),
-    };
-    if schedule_worker_enabled
-        && (demo
-            || env::var_os("DATABASE_URL").is_none()
-            || env::var("TOR_AUTH_ENABLED").as_deref() != Ok("1"))
-    {
-        return Err("S058 worker requires authenticated PostgreSQL runtime".into());
-    }
-    // Disabled unless explicitly enabled by an operator. This only scans and
-    // stores overdue observations; no notification delivery is activated.
+    let schedule_mode = book_schedule_worker::requested(demo)?;
+    // Internal observation starts automatically when authenticated PG and its
+    // ledger are ready. No notification delivery is activated by this default.
     let overdue_setting = match env::var("TOR_MOD_OVERDUE_OBSERVER_ENABLED") {
         Ok(value) => Some(value),
         Err(env::VarError::NotPresent) => None,
@@ -286,6 +259,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
             html_collector = Some(tor_web::flow_runtime::HtmlCollector::start(&catalog));
             let reader = PgReader::new(pool.clone());
             reader.probe().await?;
+            // Share the resolved readiness with HTTP so it cannot enqueue
+            // author jobs into a worker deliberately skipped at startup.
+            let cover_worker_enabled = if cover_worker_enabled {
+                tor_web::cover_worker::schema_ready(
+                    tor_web::cover_worker::probe_worker_schema(&catalog).await,
+                    worker_setting.as_deref() == Some("1"),
+                )?
+            } else {
+                false
+            };
             if cover_worker_enabled {
                 pending_cover_worker = cover_store
                     .as_ref()
@@ -319,17 +302,36 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 }
                 let accounts = PgAccounts::from_pool(pool.clone());
                 accounts.probe().await?;
+                #[cfg(feature = "s3-paid")]
+                let paid_s3 = paid_author_bootstrap::runtime::PaidS3Startup::from_environment(
+                    paid_flags.grants || g09_operator_enabled,
+                )
+                .await?;
                 if g09_operator_enabled {
                     pending_g09_routes = Some(
-                        g09_bootstrap::routes(accounts.clone(), secure, origin.clone()).await?,
+                        g09_bootstrap::routes(
+                            accounts.clone(),
+                            secure,
+                            origin.clone(),
+                            #[cfg(feature = "s3-paid")]
+                            paid_s3.as_ref().ok_or("Missing G-09 S3 configuration")?,
+                        )
+                        .await?,
                     );
                 }
                 if overdue_observer_enabled {
-                    accounts
+                    let available = accounts
                         .probe_moderation_overdue_observations()
                         .await
-                        .map_err(|_| "MOD overdue observation ledger migration is not applied")?;
-                    pending_overdue_observer = Some(accounts.clone());
+                        .is_ok();
+                    let required = overdue_setting.as_deref() == Some("1") || bell_delivery_enabled;
+                    if moderation_overdue_worker::schema_ready(available, required)? {
+                        pending_overdue_observer = Some(accounts.clone());
+                    } else {
+                        tracing::warn!(
+                            "MOD overdue observation unavailable; restart after schema is ready"
+                        );
+                    }
                 }
                 if bell_delivery_enabled {
                     // This path is allowed only after the live authenticated
@@ -338,23 +340,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
                         tor_social::repositories::notifications::PgNotifications::new(pool.clone()),
                     );
                 }
-                if schedule_worker_enabled {
-                    let author = tor_books::repositories::postgres::PgAuthoring::new(pool.clone());
-                    author
-                        .probe_scheduled_releases()
-                        .await
-                        .map_err(|_| "S058 scheduled release migration is not applied")?;
-                    author
-                        .probe_book_schedule_worker()
-                        .await
-                        .map_err(|_| "S058 book-level slot migrations are not applied")?;
-                    pending_scheduled_release_worker = Some(author);
-                }
+                #[cfg(feature = "s3-free")]
+                let free_s3 = auth_startup::FreeS3Startup::from_environment().await?;
+                #[cfg(feature = "s3-free")]
+                let free_author =
+                    auth_startup::configured_free_publisher(&catalog, free_s3.as_ref())?;
+                let chapter_import_worker_enabled = drop_pack_bootstrap::prepare_chapter_import(
+                    chapter_import_requested,
+                    chapter_import_required || pack_direct_import_enabled,
+                    &catalog,
+                    #[cfg(feature = "s3-free")]
+                    free_author.as_ref(),
+                )
+                .await?;
                 if chapter_import_worker_enabled {
-                    tor_imports::repositories::postgres::PgImportJobs::new(pool.clone())
-                        .probe()
-                        .await
-                        .map_err(|_| "S023 chapter import migration is not applied")?;
                     let storage = chapter_import_store
                         .as_ref()
                         .expect("validated chapter import S3 configuration")
@@ -368,8 +367,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             storage,
                         ));
                 }
-                #[cfg(feature = "s3-free")]
-                let free_author = auth_startup::configured_free_publisher(&catalog).await?;
+                pending_guest_prefix = guest_prefix_bootstrap::prepare(
+                    guest_prefix_mode,
+                    &catalog,
+                    #[cfg(feature = "s3-free")]
+                    free_author.as_ref(),
+                )
+                .await?;
                 #[cfg(feature = "s3-free")]
                 if drop_pack_worker_enabled
                     || drop_pack_planner_enabled
@@ -378,6 +382,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     pending_drop_pack_services = Some(
                         drop_pack_bootstrap::configure_services(
                             &catalog,
+                            free_s3
+                                .as_ref()
+                                .ok_or("DROP requires FREE S3 configuration")?,
                             drop_pack_worker_enabled,
                             drop_pack_planner_enabled,
                             drop_pack_cutover_enabled,
@@ -386,18 +393,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     );
                 }
                 #[cfg(feature = "s3-free")]
-                {
-                    if chapter_import_worker_enabled && free_author.is_none() {
-                        return Err(
-                            "S3-free import worker requires configured TOR_FREE_S3_BUCKET".into(),
-                        );
-                    }
+                if chapter_import_worker_enabled {
                     pending_free_import_author = drop_pack_bootstrap::configure_import(
                         free_author.clone(),
+                        free_s3.as_ref(),
                         pack_direct_import_enabled,
-                        chapter_import_worker_enabled,
-                    )
-                    .await?;
+                    )?;
                 }
 
                 #[cfg(not(feature = "s3-free"))]
@@ -405,56 +406,29 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     return Err("TOR_FREE_S3_BUCKET requires --features s3-free".into());
                 }
                 #[cfg(feature = "s3-paid")]
-                let (paid_storage, paid_author): (
-                    Option<Arc<dyn PrivateObjectDeliveryPort>>,
-                    Option<
-                        tor_web::PgPaidAuthorPublisher<
-                            tor_storage::repositories::s3::S3PrivateStore,
-                        >,
-                    >,
-                ) = if paid_grants_enabled {
-                    let bucket = env::var("TOR_PAID_S3_BUCKET")
-                        .map_err(|_| "Missing or invalid TOR_PAID_S3_BUCKET")?;
-                    let keyring = Arc::new(
-                        tor_storage::services::crypto::ContentKeyring::from_environment()
-                            .map_err(|_| "Invalid private content KEK V1/V2 configuration")?,
-                    );
-                    let config =
-                        aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-                    let client = aws_sdk_s3::Client::new(&config);
-                    let store =
-                        tor_storage::repositories::s3::S3PrivateStore::new(client, bucket.clone())
-                            .map_err(|_| "Invalid TOR_PAID_S3_BUCKET")?;
-                    let author = if paid_author_enabled {
-                        let publisher = tor_web::PgPaidAuthorPublisher::new(
-                            catalog.clone(),
-                            store.clone(),
-                            keyring.clone(),
-                            bucket.clone(),
-                        )
-                        .map_err(|_| "Invalid paid author publisher configuration")?;
-                        Some(if paid_author_s3_only_enabled {
-                            publisher.with_bodyless_http()
-                        } else {
-                            publisher
-                        })
-                    } else {
-                        None
-                    };
-                    let signer =
-                        tor_storage::repositories::paid_delivery::PgPrivateDelivery::with_keyring(
-                            pool.clone(),
-                            store,
-                            keyring,
-                            bucket,
-                        )
-                        .map_err(|_| "Invalid G paid delivery configuration")?;
-                    (Some(Arc::new(signer)), author)
-                } else {
-                    (None, None)
-                };
+                let (paid_storage, paid_author) =
+                    paid_author_bootstrap::runtime::configure_delivery(
+                        &catalog,
+                        paid_flags,
+                        paid_s3.as_ref(),
+                    )?;
                 #[cfg(not(feature = "s3-paid"))]
                 let paid_storage: Option<Arc<dyn PrivateObjectDeliveryPort>> = None;
+                #[cfg(feature = "s3-paid")]
+                let scheduled_paid = paid_storage.is_some() && paid_author.is_some();
+                #[cfg(not(feature = "s3-paid"))]
+                let scheduled_paid = false;
+                #[cfg(feature = "s3-free")]
+                let scheduled_destination = free_author.is_some();
+                #[cfg(not(feature = "s3-free"))]
+                let scheduled_destination = true;
+                pending_scheduled_release_worker = book_schedule_worker::prepare(
+                    schedule_mode,
+                    tor_books::repositories::postgres::PgAuthoring::new(pool.clone()),
+                    scheduled_destination,
+                    scheduled_paid,
+                )
+                .await?;
                 auth_startup::AuthInputs {
                     catalog,
                     reader,
@@ -468,9 +442,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     paid_author,
                     #[cfg(feature = "s3-free")]
                     free_author,
+                    #[cfg(feature = "s3-free")]
+                    free_s3,
                 }
-                .router()
-                .await?
+                .router()?
             } else {
                 if let Some(store) = cover_store {
                     tor_web::router_with_postgres_reading_covers(catalog, reader, store)
@@ -498,11 +473,42 @@ async fn main() -> Result<(), Box<dyn Error>> {
             // late-bound route group with the same process recorder before merge.
             app.merge(tor_web::instrument_additional_routes(routes))
         });
+    worker_runtime::record_startup(
+        Worker::Moderation,
+        overdue_setting.as_deref() == Some("0"),
+        overdue_observer_enabled,
+        pending_overdue_observer.is_some(),
+    );
+    worker_runtime::record_startup(
+        Worker::Covers,
+        worker_setting.as_deref() == Some("0"),
+        cover_worker_enabled,
+        pending_cover_worker.is_some(),
+    );
+    worker_runtime::record_startup(
+        Worker::Import,
+        env::var("TOR_CHAPTER_IMPORT_WORKER_ENABLED").as_deref() == Ok("0"),
+        chapter_import_requested,
+        pending_chapter_import_worker.is_some(),
+    );
+    worker_runtime::record_startup(
+        Worker::Schedule,
+        env::var("TOR_SCHEDULED_RELEASE_WORKER_ENABLED").as_deref() == Ok("0"),
+        schedule_mode.0,
+        pending_scheduled_release_worker.is_some(),
+    );
+    worker_runtime::record_startup(
+        Worker::GuestPrefix,
+        env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("0"),
+        guest_prefix_mode.0,
+        pending_guest_prefix.is_some(),
+    );
     let listener = tokio::net::TcpListener::bind(address).await?;
     // Bounded background task, fenced by PostgreSQL SKIP LOCKED and lease_epoch.
     let _cover_worker = if let Some((catalog, storage)) = pending_cover_worker {
         let started = tor_web::cover_worker::start_cover_worker_background(catalog, storage)
             .map_err(|reason| -> Box<dyn Error> { reason.into() })?;
+        worker_runtime::started(Worker::Covers);
         println!("TOR private cover worker enabled");
         Some(started)
     } else {
@@ -525,32 +531,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         println!("TOR moderation overdue in-app admin bell enabled (no external delivery)");
         moderation_overdue_bell_worker::start(notifications)
     });
-    let _scheduled_release_worker = pending_scheduled_release_worker.map(|author| {
-        println!("TOR S058 scheduled release worker enabled");
-        tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(15));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                interval.tick().await;
-                for _ in 0..16 {
-                    match author.process_one_due_scheduled_release().await {
-                        Ok(Some((_chapter, _outcome))) => (),
-                        Ok(None) => break,
-                        Err(error) => {
-                            tracing::warn!(?error, "S058 worker failed; lease retry pending");
-                            break;
-                        }
-                    }
-                }
-                if let Err(error) = book_schedule_worker::drain_due_book_slots(&author).await {
-                    tracing::warn!(?error, "S058 book-slot worker failed; lease retry pending");
-                }
-            }
-        })
-    });
+    let _scheduled_release_worker =
+        pending_scheduled_release_worker.map(book_schedule_worker::start);
     #[cfg(feature = "s3-free")]
     let _drop_pack_services = pending_drop_pack_services.map(drop_pack_bootstrap::start_services);
     let _chapter_import_worker = pending_chapter_import_worker.map(|(catalog, storage)| {
+        println!("TOR private chapter import worker enabled");
         #[cfg(feature = "s3-free")]
         {
             drop_pack_bootstrap::start_import(catalog, storage, pending_free_import_author)
@@ -577,7 +563,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let contextual_builder =
         tor_web::recommendation_worker::start_contextual(pending_security_retention.clone());
     let seo_import = tor_web::seo_analytics_worker::start(pending_security_retention.clone());
-    let mut backgrounds = tor_web::flow_signal_worker::start(pending_security_retention.clone());
+    let mut backgrounds =
+        tor_web::flow_runtime::Backgrounds::start(pending_security_retention.clone())?;
+    backgrounds.extend(pending_guest_prefix.map(guest_prefix_bootstrap::start));
     let (app, observations) =
         tor_web::flow_exposure::start_managed(app, pending_security_retention.clone()).await;
     let account_retention =

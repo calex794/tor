@@ -25,6 +25,24 @@ impl PgCoverJobs {
         Self { pool }
     }
 
+    /// Read-only startup probe; no job is claimed and no storage is touched.
+    pub async fn probe_worker_schema(&self) -> Result<(), CoverError> {
+        sqlx::query(
+            "SELECT j.id,j.source_object_id,j.book_id,j.actor_user_id,j.recipe_version,
+                    j.expected_slot_revision,j.status,j.lease_epoch,j.locked_until,
+                    j.attempts,j.run_after,j.last_error_code,j.updated_at,
+                    s.id,s.storage_key,s.content_type,s.size_bytes,s.content_sha256,s.status,
+                    v.job_id,v.variant_name,v.storage_key,v.content_sha256,v.size_bytes
+             FROM cover_variant_jobs j
+             CROSS JOIN cover_upload_objects s
+             CROSS JOIN cover_variants v LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| CoverError::Unavailable)?;
+        Ok(())
+    }
+
     /// Bounded output for operators. A 'running' row is NOT proof of a live worker.
     pub async fn queue_counts(&self) -> Result<CoverQueueCounts, CoverError> {
         let (pending, running, ready, dead, overdue_pending, expired_lease, repeated_attempts): (

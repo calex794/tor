@@ -1,0 +1,158 @@
+//! B-owned S019/S028/S058 atomic creation, including optional initial settings.
+use super::{
+    book_delayed_schedule, legacy_title_guard, owned_book_hash, registration_links, PgAuthoring,
+};
+use crate::{
+    repositories::{translation_team_books::PgTeamBooks, translation_teams::TeamError},
+    services::{
+        authoring::{AuthorError, NewBook},
+        book_registration::registration_titles,
+    },
+};
+use sqlx::Row;
+
+fn team_error(error: TeamError) -> AuthorError {
+    match error {
+        TeamError::Invalid => AuthorError::Invalid,
+        TeamError::Missing => AuthorError::Missing,
+        TeamError::Conflict => AuthorError::Conflict,
+        TeamError::Unavailable => AuthorError::Unavailable,
+    }
+}
+
+impl PgAuthoring {
+    /// Creates one private draft requiring site approval. Concurrent retries
+    /// with the same payload return the original ID; changed payloads conflict.
+    pub async fn create_owned_book(
+        &self,
+        user_id: i64,
+        book: &NewBook,
+    ) -> Result<i64, AuthorError> {
+        if user_id <= 0 {
+            return Err(AuthorError::Forbidden);
+        }
+        book.creation_settings.validate()?;
+        let digest = owned_book_hash::payload_hash(book);
+        let title_claims = registration_titles(book)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        let claimed = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO book_create_commands (user_id, command_key, payload_hash)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (user_id, command_key) DO NOTHING
+             RETURNING user_id",
+        )
+        .bind(user_id)
+        .bind(&book.command_key)
+        .bind(&digest[..])
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if claimed.is_none() {
+            let existing = sqlx::query(
+                "SELECT payload_hash, book_id FROM book_create_commands
+                 WHERE user_id=$1 AND command_key=$2 FOR UPDATE",
+            )
+            .bind(user_id)
+            .bind(&book.command_key)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?
+            .ok_or(AuthorError::Unavailable)?;
+            let previous_digest: Vec<u8> = existing
+                .try_get("payload_hash")
+                .map_err(|_| AuthorError::Unavailable)?;
+            if previous_digest.as_slice() != digest.as_slice() {
+                return Err(AuthorError::Conflict);
+            }
+            let previous_id: Option<i64> = existing
+                .try_get("book_id")
+                .map_err(|_| AuthorError::Unavailable)?;
+            return previous_id.ok_or(AuthorError::Unavailable);
+        }
+        let source_claims = registration_links::check(&mut tx, book).await?;
+        if legacy_title_guard::exists(&mut tx, &book.target_language, &title_claims).await? {
+            return Err(AuthorError::Conflict);
+        }
+        let book_id = sqlx::query_scalar::<_, i64>(
+            "INSERT INTO books (source_identity, target_language, title, visibility, visibility_status, registration_requires_review, owner_user_id, author_name, genres, tags, fandoms, description, access_level,
+                 original_title, original_language, source_url, release_year, project_status, catalog_section, alt_titles)
+             VALUES ($1, $2, $3, 'draft', 'pending_moderation', TRUE, $4, $5, $6, $7, $8, $9, 'basic', $10, $11, $12, $13, $14, $15, $16) RETURNING id",
+        )
+        .bind(&book.source_identity)
+        .bind(&book.target_language)
+        .bind(&book.title)
+        .bind(user_id)
+        .bind(&book.author_name)
+        .bind(&book.genres)
+        .bind(&book.tags)
+        .bind(&book.fandoms)
+        .bind(&book.description)
+        .bind(&book.original_title)
+        .bind(&book.original_language)
+        .bind(&book.source_url)
+        .bind(book.release_year)
+        .bind(&book.project_status)
+        .bind(&book.catalog_section)
+        .bind(&book.alt_titles)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|error| match error {
+            sqlx::Error::Database(ref db) if db.code().as_deref() == Some("23505") => {
+                AuthorError::Conflict
+            }
+            _ => AuthorError::Unavailable,
+        })?;
+        registration_links::claim(&mut tx, book_id, &book.target_language, &source_claims).await?;
+        for normalized in &title_claims {
+            let claim = sqlx::query(
+                "INSERT INTO book_registration_titles (book_id, target_language, normalized_title)
+                 VALUES ($1, $2, $3)",
+            )
+            .bind(book_id)
+            .bind(&book.target_language)
+            .bind(normalized)
+            .execute(&mut *tx)
+            .await;
+            match claim {
+                Ok(_) => (),
+                Err(sqlx::Error::Database(ref db)) if db.code().as_deref() == Some("23505") => {
+                    return Err(AuthorError::Conflict);
+                }
+                Err(_) => return Err(AuthorError::Unavailable),
+            }
+        }
+        // The new Book and seeded owner row are not visible until commit.
+        // Recheck the Team gate here; a stale selection rolls the whole create back.
+        if let Some(team_id) = book.creation_settings.team_id {
+            PgTeamBooks::attach_in_transaction(&mut tx, user_id, team_id, book_id)
+                .await
+                .map_err(team_error)?;
+        }
+        if let Some(schedule) = &book.creation_settings.schedule {
+            book_delayed_schedule::replace_in_transaction(
+                &mut tx,
+                user_id,
+                book_id,
+                schedule.enabled,
+                schedule.interval_days,
+                &schedule.publication_times,
+            )
+            .await?;
+        }
+        sqlx::query(
+            "UPDATE book_create_commands SET book_id=$3 WHERE user_id=$1 AND command_key=$2",
+        )
+        .bind(user_id)
+        .bind(&book.command_key)
+        .bind(book_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(book_id)
+    }
+}

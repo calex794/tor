@@ -66,6 +66,26 @@ pub fn private_reader_with_options(
     completed: bool,
     options: PrivateReaderOptions<'_>,
 ) -> Html<String> {
+    private_reader_with_transport(
+        chapter_id,
+        (chapter, false),
+        csrf,
+        saved,
+        expected_revision,
+        completed,
+        options,
+    )
+}
+
+pub(crate) fn private_reader_with_transport(
+    chapter_id: u64,
+    (chapter, requires_same_origin): (&tor_reading::services::PublicChapterPage, bool),
+    csrf: &str,
+    saved: SavedPlaceState,
+    expected_revision: i64,
+    completed: bool,
+    options: PrivateReaderOptions<'_>,
+) -> Html<String> {
     let demand = options.demand;
     let issue_feedback = match options.issue {
         Some("sent") => {
@@ -152,13 +172,24 @@ pub fn private_reader_with_options(
     }
     let s3 = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
     let s3_attributes = if s3 {
-        let source = if std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1") {
+        let pack_reader = std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
+        let source = if pack_reader {
             "free-source"
         } else {
             "free-grant?format=source"
         };
         sections=format!("<p role=\"status\">Загружаем текст главы…</p><noscript><a href=\"/api/v1/chapters/{chapter_id}/{source}\">Открыть текст без JavaScript</a></noscript><script defer src=\"/assets/newboo-free-s3-reader.js\"></script>");
-        format!("id=\"chapter-text\" data-free-s3-chapter=\"{chapter_id}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\" data-free-private-revision=\"{expected_revision}\" data-free-private-completed=\"{completed}\"",chapter.version_id,escape_html(csrf))
+        let pack_attr = if pack_reader {
+            " data-free-pack-reader=\"1\""
+        } else {
+            ""
+        };
+        let same_origin_attr = if requires_same_origin {
+            " data-free-same-origin=\"1\""
+        } else {
+            ""
+        };
+        format!("id=\"chapter-text\" data-free-s3-chapter=\"{chapter_id}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\" data-free-private-revision=\"{expected_revision}\" data-free-private-completed=\"{completed}\"{pack_attr}{same_origin_attr}",chapter.version_id,escape_html(csrf))
     } else {
         String::new()
     };

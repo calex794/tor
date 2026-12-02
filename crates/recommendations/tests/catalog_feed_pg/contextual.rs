@@ -62,6 +62,21 @@ async fn actual_metadata_model_preserves_choices_live_rights_and_rollback_bounda
     assert!(original.held);
     let first = build(&f).await;
     assert_catalog(&f.store.feed(None, Some(f.books[0]), 20).await.unwrap());
+    // While held, do not open the optional generation/edge read at all.
+    let mut held_edges = f.pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE rec_candidate_edges IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *held_edges)
+        .await
+        .unwrap();
+    let fallback = tokio::time::timeout(
+        Duration::from_secs(1),
+        f.store.feed(None, Some(f.books[0]), 20),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_catalog(&fallback);
+    held_edges.rollback().await.unwrap();
     command(&f, Action::Activate, Some(&first)).await;
     let baseline = f.store.feed(None, Some(f.books[0]), 20).await.unwrap();
     assert_eq!(baseline.generation_id.as_deref(), Some(first.as_str()));

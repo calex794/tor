@@ -165,7 +165,7 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     }
     let csrf = generate_session_token();
     let cookie = format!("tor-dev-session={}; tor-dev-csrf={csrf}", tokens[0]);
-    std::env::set_var("TOR_EDITORIAL_PROMOTION_ENABLED", "1");
+    std::env::remove_var("TOR_EDITORIAL_PROMOTION_ENABLED");
     let app = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
         PgReader::new(pool.clone()),
@@ -336,6 +336,19 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     assert_eq!(enabled.status(), StatusCode::SEE_OTHER);
     let homepage = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
     assert!(homepage.contains("data-promo-strip"));
+    // The same active, approved campaign must disappear on an explicit stop.
+    std::env::set_var("TOR_EDITORIAL_PROMOTION_ENABLED", "0");
+    let stopped_display = tor_web::router_with_postgres_reading_auth(
+        catalog.clone(),
+        PgReader::new(pool.clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.into(),
+    );
+    let stopped_home = html(call(&stopped_display, "GET", "/", "", ORIGIN, "").await).await;
+    assert!(!stopped_home.contains("data-promo-strip"));
+    assert!(!stopped_home.contains("editorial-promotion"));
+    std::env::remove_var("TOR_EDITORIAL_PROMOTION_ENABLED");
     assert!(homepage.contains("aria-label=\"Специальное предложение\""));
     assert!(homepage.contains("&lt;script&gt;safe&lt;/script&gt;"));
     assert!(!homepage.contains("book-related-grid"));
@@ -457,7 +470,7 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
         private(&response);
     }
-    std::env::remove_var("TOR_EDITORIAL_PROMOTION_ENABLED");
+    std::env::set_var("TOR_EDITORIAL_PROMOTION_ENABLED", "0");
     let disabled = tor_web::router_with_postgres_reading_auth(
         catalog,
         PgReader::new(pool),

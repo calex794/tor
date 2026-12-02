@@ -84,7 +84,14 @@ pub(super) async fn complete(
     }
     match state
         .sync
-        .save_free(actor, chapter_id, version_id, place, form.expected_revision)
+        .save_free_for_session(
+            actor,
+            chapter_id,
+            version_id,
+            place,
+            form.expected_revision,
+            Some(&digest),
+        )
         .await
     {
         Ok(_) => {

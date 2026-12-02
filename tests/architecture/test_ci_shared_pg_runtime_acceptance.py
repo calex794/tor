@@ -65,11 +65,11 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
 
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
-            ("foundation", 61, 61, "ril_rollups_pg", "paid_assets_pg",
+            ("foundation", 60, 60, "ril_rollups_pg", "paid_assets_pg",
              ("traffic_storage_catalog", "books_import_authoring")),
-            ("reading", 50, 50, "postgres_reading", "text_issues_pg",
+            ("reading", 57, 57, "postgres_reading", "book_comments_http_pg",
              ("reading_library", "referrals_recommendations_social")),
-            ("commerce", 59, 54, "slices_pg d_02_", "ril_behavior_consent_pg",
+            ("commerce", 57, 52, "slices_pg d_02_", "ril_behavior_consent_pg",
              ("commerce_support", "http_security")),
         )
         for shard, count, timed, first, last, phases in cases:
@@ -77,6 +77,14 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 result, rows = self.invoke(shard)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(len(rows), count)
+                mail = [row for row in rows if row[0].startswith("test -p tor-mail ")]
+                self.assertEqual(len(mail), int(shard == "commerce"))
+                if mail:
+                    self.assertEqual(mail[0][0], "test -p tor-mail --features test-mail-loopback --test slices_pg -- --ignored --test-threads=1")
+                support = [row for row in rows if row[0].startswith("test -p tor-support ")]
+                self.assertEqual(len(support), int(shard == "commerce"))
+                if support:
+                    self.assertEqual(support[0][0], "test -p tor-support --test slices_pg -- --ignored --test-threads=1")
                 self.assertTrue(all(len(row) == 4 for row in rows))
                 self.assertIn(first, rows[0][0])
                 self.assertIn(last, rows[-1][0])
@@ -87,26 +95,78 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(
                         sum("--test admin_s3_step_up_pg " in row[0] for row in rows), 1
                     )
+                    self.assertEqual(
+                        sum(row[0] == "test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1"
+                            for row in rows), 1
+                    )
+                handoff = "test -p tor-web --lib mail_06_support_handoff_pg -- --ignored --test-threads=1"
+                self.assertEqual(sum(row[0] == handoff for row in rows), int(shard == "commerce"))
                 if shard == "commerce":
+                    position = next(i for i, row in enumerate(rows) if row[0] == handoff)
+                    self.assertIn("--test support_http_pg e_11_", rows[position - 1][0])
+                    self.assertIn("--test postgres_http", rows[position + 1][0])
+                    self.assertEqual(
+                        sum(row[0] == "test -p tor-web --test auth_spray_http_pg -- --ignored --test-threads=1"
+                            for row in rows), 1
+                    )
                     disabled = next(row for row in rows if "d_06_swap_http_disabled_by_default" in row[0])
                     enabled = next(row for row in rows if "d_06_swap_http_preview_csrf_actor" in row[0])
                     self.assertEqual(disabled[1:3], ["unset", "unset"])
                     self.assertEqual(enabled[1:3], ["1", "1"])
                     self.assertEqual(rows[-1][3], "4f" * 32)
 
+    def test_rebalanced_fixtures_run_exactly_once_and_after_reading(self):
+        commands = (
+            "test -p tor-web --test s020_age_editor_http_pg -- --ignored --test-threads=1",
+            "test -p tor-web --test s020_age_editor_browser_pg -- --ignored --test-threads=1",
+            "test -p tor-web --test book_stars_http_pg -- --ignored --test-threads=1",
+            "test -p tor-web --test chapter_thanks_http_pg -- --ignored --test-threads=1",
+            "test -p tor-web --test book_stats_http_pg -- --ignored --test-threads=1",
+            "test -p tor-web --test book_likes_http_pg -- --ignored --test-threads=1",
+            "test -p tor-web --test book_comments_http_pg e_02_ -- --ignored --test-threads=1",
+        )
+        for shard in ("foundation", "reading", "commerce"):
+            with self.subTest(shard=shard):
+                result, rows = self.invoke(shard)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                actual = [row[0] for row in rows]
+                for command in commands:
+                    self.assertEqual(actual.count(command), int(shard == "reading"))
+                if shard == "reading":
+                    self.assertEqual(tuple(actual[-len(commands):]), commands)
+                    self.assertIn("test -p tor-discussions --test text_issues_pg", actual[-len(commands) - 1])
+        self.assertEqual(sum(len(self.invoke(shard)[1])
+                             for shard in ("foundation", "reading", "commerce")), 174)
+
     def test_failed_command_stops_each_path_and_invalid_shard_runs_nothing(self):
         for shard, match in (("foundation", "ril_rollups_pg"),
                              ("reading", "postgres_reading"),
                              ("commerce", "slices_pg d_02_"),
-                             ("commerce", "d_06_swap_http_disabled_by_default")):
+                             ("commerce", "d_06_swap_http_disabled_by_default"),
+                             ("commerce", "auth_spray_http_pg"),
+                             ("reading", "s020_age_editor_browser_pg"),
+                             ("reading", "book_comments_http_pg"),
+                             ("commerce", "mail_06_support_handoff_pg")):
             with self.subTest(shard=shard, match=match):
                 result, rows = self.invoke(shard, match)
                 self.assertEqual(result.returncode, 17)
                 self.assertIn(match, rows[-1][0])
                 self.assertNotIn("CI_PG_PHASE_SECONDS phase=http_security", result.stdout)
-                if "disabled_by_default" not in match:
+                if match not in ("d_06_swap_http_disabled_by_default", "auth_spray_http_pg",
+                                 "s020_age_editor_browser_pg", "book_comments_http_pg",
+                                 "mail_06_support_handoff_pg"):
                     self.assertEqual(len(rows), 1)
                     self.assertIn("status=17", result.stdout)
+                if match in ("auth_spray_http_pg", "s020_age_editor_browser_pg",
+                             "book_comments_http_pg", "mail_06_support_handoff_pg"):
+                    self.assertIn("status=17", result.stdout)
+                    self.assertFalse(any("ril_behavior_consent_pg" in row[0] for row in rows))
+                    if shard == "reading":
+                        self.assertNotIn("CI_PG_PHASE_SECONDS phase=referrals_recommendations_social",
+                                         result.stdout)
+                    if match == "mail_06_support_handoff_pg":
+                        self.assertNotIn("CI_PG_PHASE_SECONDS phase=commerce_support", result.stdout)
+                        self.assertFalse(any("--test postgres_http " in row[0] for row in rows))
         for shard in ("", "all", "unknown"):
             result, rows = self.invoke(shard)
             self.assertEqual(result.returncode, 2)

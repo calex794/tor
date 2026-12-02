@@ -1,4 +1,4 @@
-use super::identity;
+use super::{identity, mail_source};
 use crate::{
     domain::{Chat, Message, MessagePage, Requester, SupportError},
     services::SupportRepository,
@@ -225,10 +225,13 @@ impl SupportRepository for PgSupport {
         // The same row lock serializes admin/user sends and guest claims.
         page(&mut tx, chat, None, None, None, 1).await?;
         let result = send(&mut tx, chat, "admin", Some(admin), body, key).await?;
-        sqlx::query("INSERT INTO admin_action_audit(actor_id,action,resource_type,resource_id,request_id,outcome)
+        let audit = sqlx::query("INSERT INTO admin_action_audit(actor_id,action,resource_type,resource_id,request_id,outcome)
           VALUES($1,'support.reply','support_message',$2,$3,'success')
           ON CONFLICT(resource_id) WHERE action='support.reply' AND outcome='success' DO NOTHING")
             .bind(admin).bind(result.id).bind(request_id).execute(&mut *tx).await.map_err(unavailable)?;
+        if audit.rows_affected() == 1 {
+            mail_source::capture_reply(&mut tx, result.id, chat, admin).await?;
+        }
         tx.commit().await.map_err(unavailable)?;
         Ok(result)
     }

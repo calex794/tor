@@ -9,7 +9,7 @@ use TrafficSurface::{Api, PublicPage as Page, Service, Static};
 
 // Fixed-index route registry: keep compact entries stable for review.
 #[rustfmt::skip]
-static ROUTES: [RouteRegistration; 453] = [
+static ROUTES: [RouteRegistration; 468] = [
     RouteRegistration::new("/", "GET", "/", Exact, Page, Catalog, Read), // 0
     RouteRegistration::new("/catalog", "GET", "/catalog/", Exact, Page, Catalog, Read), // 1
     RouteRegistration::new("/books/{id}", "GET", "/books/", Prefix, Page, Reading, Read), // 2
@@ -463,6 +463,21 @@ static ROUTES: [RouteRegistration; 453] = [
     RouteRegistration::new("/odmen/security/sessions", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 450
     RouteRegistration::new("/odmen/security/sessions", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 451
     RouteRegistration::new("/assets/tor-auth-dialog.js", "GET", "/assets/", Exact, Static, System, Free), // 452
+    RouteRegistration::new("/internal/mail/postbox-feedback", "POST", "/internal/mail/", Exact, TrafficSurface::Internal, ProductArea::Mail, Write), // 453
+    RouteRegistration::new("/odmen/system-mail", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 454
+    RouteRegistration::new("/odmen/system-mail", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 455
+    RouteRegistration::new("/odmen/system-mail/stop", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 456
+    RouteRegistration::new("/odmen/system-mail/reconcile", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 457
+    RouteRegistration::new("/odmen/system-mail/profile", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 458
+    RouteRegistration::new("/odmen/system-mail/probe", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 459
+    RouteRegistration::new("/users/by-handle/{handle}", "GET", "/users/", Prefix, Page, ProductArea::Mail, Read), // 460
+    RouteRegistration::new("/odmen/system-mail/activation/review", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 461
+    RouteRegistration::new("/odmen/system-mail/activation/confirm", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 462
+    RouteRegistration::new("/confirm-email", "GET", "/confirm-email/", Exact, Page, Auth, Read), // 463
+    RouteRegistration::new("/confirm-email", "POST", "/confirm-email/", Exact, Page, Auth, Write), // 464
+    RouteRegistration::new("/assets/account-email-confirm.js", "GET", "/assets/", Exact, Static, System, Free), // 465
+    RouteRegistration::new("/me/books/{id}/settings/delayed-publication", "GET", "/me/", Prefix, Page, Dashboard, Read), // 466
+    RouteRegistration::new("/me/books/{id}/settings/delayed-publication", "POST", "/me/", Prefix, Page, Dashboard, Write), // 467
 ];
 
 pub const fn registry() -> &'static [RouteRegistration] {

@@ -10,13 +10,7 @@ impl BookUrl {
     }
 
     pub fn from_exact_path(path: &str) -> Option<Self> {
-        let raw = path.strip_prefix("/books/")?;
-        if raw.is_empty() || raw.starts_with('0') || !raw.bytes().all(|byte| byte.is_ascii_digit())
-        {
-            return None;
-        }
-        let url = Self::from_id(raw.parse::<u64>().ok()?)?;
-        (url.path() == path).then_some(url)
+        Self::from_id(parse_numeric_path(path, "/books/")?)
     }
 
     pub fn matches_path(self, path: &str) -> bool {
@@ -30,6 +24,42 @@ impl BookUrl {
     pub fn path(self) -> String {
         format!("/books/{}", self.0)
     }
+}
+
+/// Stable identity of the single canonical public reader route.
+/// Editable titles, query strings, percent-encoded aliases and private
+/// reader routes never supply the canonical identity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ChapterUrl(u64);
+
+impl ChapterUrl {
+    pub fn from_id(id: u64) -> Option<Self> {
+        (id > 0).then_some(Self(id))
+    }
+
+    pub fn from_exact_path(path: &str) -> Option<Self> {
+        Self::from_id(parse_numeric_path(path, "/reader/")?)
+    }
+
+    pub fn matches_path(self, path: &str) -> bool {
+        Self::from_exact_path(path) == Some(self)
+    }
+
+    pub fn id(self) -> u64 {
+        self.0
+    }
+
+    pub fn path(self) -> String {
+        format!("/reader/{}", self.0)
+    }
+}
+
+fn parse_numeric_path(path: &str, prefix: &str) -> Option<u64> {
+    let raw = path.strip_prefix(prefix)?;
+    if raw.is_empty() || raw.starts_with('0') || !raw.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    raw.parse().ok()
 }
 
 /// SEO-04 preparation: only a trusted server configuration may supply this
@@ -67,5 +97,9 @@ impl TrustedSeoOrigin {
 
     pub fn book_url(&self, book: BookUrl) -> String {
         format!("{}{}", self.0, book.path())
+    }
+
+    pub fn chapter_url(&self, chapter: ChapterUrl) -> String {
+        format!("{}{}", self.0, chapter.path())
     }
 }

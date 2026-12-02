@@ -61,6 +61,7 @@ pub(super) async fn verify(app: &Router, fixture: Fixture<'_>) {
     let script =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/s034_single_paid_browser.cjs");
     assert!(script.is_file(), "S034 real Chromium script must exist");
+    let started = std::time::Instant::now();
     let output = tokio::task::spawn_blocking(move || {
         Command::new("timeout")
             .args(["-k", "5s", "180s", "node"])
@@ -82,6 +83,16 @@ pub(super) async fn verify(app: &Router, fixture: Fixture<'_>) {
         String::from_utf8_lossy(&output.stderr)
     );
     let stdout = String::from_utf8_lossy(&output.stdout);
+    println!(
+        "CI_PAID_S034_BROWSER_SECONDS seconds={:.3}",
+        started.elapsed().as_secs_f64()
+    );
+    for line in stdout
+        .lines()
+        .filter(|line| line.starts_with("CI_S034_REVOKED_GRANT_WAIT "))
+    {
+        println!("{line}");
+    }
     assert!(
         stdout.contains("S034 single Chromium PASS: desktop")
             && stdout.contains("S034 single Chromium PASS: mobile"),

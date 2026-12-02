@@ -913,7 +913,15 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertNotIn("  push:\n", contents)
                 self.assertNotIn("  pull_request_target:\n", contents)
                 self.assertNotIn("secrets.", contents)
-                self.assertIn("127.0.0.1:3089", contents)
+                if filename == "perf-static-import-ab.yml":
+                    # Repository-level PG A/B has no HTTP listener at all.
+                    self.assertIn("PGHOST: 127.0.0.1", contents)
+                    self.assertEqual(contents.count("@127.0.0.1:5432/tor_ci"), 2)
+                    self.assertIn("contents: read", contents)
+                    self.assertNotIn("TOR_LISTEN_ADDR", contents)
+                    self.assertNotRegex(contents, r"(?m)^\s*BASE_URL\s*:")
+                else:
+                    self.assertIn("127.0.0.1:3089", contents)
                 self.assertIn("postgres:18", contents)
                 self.assertNotIn("tor-one-click-release", contents)
         harness = (ROOT / "tests/load/tor_http.js").read_text()
@@ -1121,10 +1129,37 @@ class WorkflowWiringTests(unittest.TestCase):
         ):
             self.assertNotIn(forbidden, text)
 
+    def test_perf_static_pilot_is_independent_read_only_and_advisory(self):
+        text = (WORKFLOWS / "perf-static-pilot.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"scan"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "git archive", "github.sha",
+            "TOOL_RELEASE: 'v0.6.0'", "TOOL_VERSION: '0.5.6'",
+            "e3f28110990c60fa538c781e148852da073d1542908eb321c43ebf42ba1f1d0f",
+            "sha256sum -c -", "--network none --read-only",
+            "--cap-drop ALL --security-opt no-new-privileges",
+            "--cpus 2 --memory 2g", ":/src:ro", ":/tools:ro",
+            "run_scan canary", "run_scan tor", "--format json",
+            "async-block-in-async", "n-plus-one-query",
+            "ADVISORY_FINDINGS", "input.sha256", "summary.json",
+            "always() && !cancelled()",
+        ):
+            self.assertIn(required, text)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "cargo install", "--fail-on",
+            "cargo perf fix", "--privileged", "ssh ",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertNotIn("perf-static-pilot.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
-                    "reuse-audit.yml", "rustsec.yml"}
+                    "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

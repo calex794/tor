@@ -160,7 +160,6 @@ COVER_STEP_NAMES = (
 COVER_BROWSER_ENV = (
     "      env:\n"
     "        TOR_COVER_S3_BUCKET: tor-private-cover-ci\n"
-    "        TOR_COVER_WORKER_ENABLED: '1'\n"
     "        TOR_COVER_EXPECT_LOSSY_WEBP: '1'\n"
     "        TOR_AUTH_ENABLED: '1'\n"
     "        TOR_PUBLIC_ORIGIN: http://127.0.0.1:3098\n"

@@ -3,7 +3,7 @@
 use super::{deny, session_user, AuthState};
 use crate::{
     auth_cookies::private_response,
-    pages::{escape_html, layout},
+    pages::{admin_shell, escape_html, layout},
 };
 use axum::{
     extract::{Path, Query, State},
@@ -45,8 +45,11 @@ fn shell(title: &str, body: &str) -> Html<String> {
     layout(
         title,
         "Административное чтение личной почты с аудитом.",
-        &format!(
-            r#"<section class="me-page mail-page"><div class="container"><nav aria-label="Администрирование"><a href="/odmen/mail">Личная почта</a> · <a href="/odmen/mail/groups">Группы</a> · <a href="/odmen/mail/book-rooms">Книжные чаты</a></nav>{body}</div></section>"#
+        &admin_shell::render(
+            "/odmen/mail",
+            &format!(
+                r#"<section class="me-page mail-page"><div class="container"><nav class="admin-subnav" aria-label="Виды сообщений"><a href="/odmen/mail">Личная почта</a><a href="/odmen/mail/groups">Группы</a><a href="/odmen/mail/book-rooms">Книжные чаты</a></nav>{body}</div></section>"#
+            ),
         ),
     )
 }
@@ -81,7 +84,7 @@ pub(super) async fn index(
         Err(error) => return deny(super::mail::status(error)),
     };
     let mut body = format!(
-        r#"<header class="ui-page-header"><h1>Почта пользователей</h1></header><section class="me-section"><p>Все просмотры регистрируются в журнале аудита.</p><form action="/odmen/mail" method="get"><label for="mail-search">Имя пользователя</label><input class="ui-input" id="mail-search" name="q" maxlength="80" value="{}"><button class="ui-button" type="submit">Поиск</button></form>"#,
+        r#"<header class="ui-page-header"><h1>Почта пользователей</h1></header><section class="me-section"><p>Все просмотры регистрируются в журнале аудита.</p><form class="admin-form" action="/odmen/mail" method="get"><label for="mail-search">Имя пользователя</label><input class="ui-input" id="mail-search" name="q" maxlength="80" value="{}"><button class="ui-button" type="submit">Поиск</button></form>"#,
         escape_html(q)
     );
     if users.is_empty() {

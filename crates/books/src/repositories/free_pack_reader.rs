@@ -104,11 +104,54 @@ impl PgFreePackCatalog {
         size_bytes: u64,
         expected_bucket: &str,
     ) -> Result<Option<VerifiedFreePackCandidate>, AuthorError> {
+        self.active_verified_free_range_matching(
+            chapter,
+            version,
+            sha256,
+            size_bytes,
+            expected_bucket,
+            None,
+        )
+        .await
+    }
+
+    /// The current C authority carries an active generation. Require that
+    /// same generation in B's proof query, not merely matching source bytes.
+    pub async fn active_verified_free_range_at_generation(
+        &self,
+        chapter: i64,
+        version: i64,
+        sha256: [u8; 32],
+        size_bytes: u64,
+        expected_bucket: &str,
+        generation: i64,
+    ) -> Result<Option<VerifiedFreePackCandidate>, AuthorError> {
+        self.active_verified_free_range_matching(
+            chapter,
+            version,
+            sha256,
+            size_bytes,
+            expected_bucket,
+            Some(generation),
+        )
+        .await
+    }
+
+    async fn active_verified_free_range_matching(
+        &self,
+        chapter: i64,
+        version: i64,
+        sha256: [u8; 32],
+        size_bytes: u64,
+        expected_bucket: &str,
+        generation: Option<i64>,
+    ) -> Result<Option<VerifiedFreePackCandidate>, AuthorError> {
         if chapter <= 0
             || version <= 0
             || sha256 == [0; 32]
             || !(1..=200_000).contains(&size_bytes)
             || expected_bucket.is_empty()
+            || generation.is_some_and(|generation| generation <= 0)
         {
             return Err(AuthorError::Invalid);
         }
@@ -128,6 +171,7 @@ impl PgFreePackCatalog {
                AND g.content_sha256=$3 AND g.size_bytes=$4
                AND c.access_level='free' AND c.price_amount=0
                AND pack.bucket=$5
+               AND ($6::bigint IS NULL OR a.generation=$6)
                AND (
                  EXISTS (
                    SELECT 1 FROM free_pack_jobs j
@@ -161,6 +205,7 @@ impl PgFreePackCatalog {
         .bind(sha256.as_slice())
         .bind(size_bytes as i64)
         .bind(expected_bucket)
+        .bind(generation)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

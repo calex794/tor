@@ -19,5 +19,6 @@ pub mod repositories {
 }
 
 pub mod services {
+    pub mod chapter_comments;
     pub mod inbox;
 }

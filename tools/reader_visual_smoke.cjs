@@ -1,6 +1,7 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
 
 const { performance } = require('node:perf_hooks');
 const timingScenario = 'tools/reader_visual_smoke.cjs';
@@ -91,6 +92,18 @@ async function inspect(page, name, where) {
   assert(metrics.content <= metrics.viewport + 1 && metrics.body <= metrics.viewport + 1,
     name + ': ' + where + ' horizontal overflow ' + JSON.stringify(metrics));
   assert(await page.locator('h1').isVisible(), name + ': missing h1');
+  const headingRoles = {
+    catalog:['compact'], toc:['book','compact'], book:['book','compact'],
+    me:['page'], library:['page'], bookmarked:['page'], 'library-saved':['page'],
+  };
+  if (headingRoles[where]) {
+    const {assertHeadingRole}=require('./enot_typography_roles.cjs');
+    await assertHeadingRole(page.locator('h1'),headingRoles[where],name+'/'+where);
+    if(where==='me') {
+      await assertHeadingRole(page.locator('#me-reading-title'),['section'],name+'/dashboard-reading');
+      await assertHeadingRole(page.locator('#me-work-title'),['section'],name+'/dashboard-work');
+    }
+  }
   const screenshotStarted = performance.now();
   try {
     await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
@@ -396,6 +409,7 @@ async function inspect(page, name, where) {
       await page.close();
       reportPhase('theme_light', name, checkpoint);
     }
+    await require('./enot_typography_browser.cjs')(browser, base, out);
     // Exercise real PostgreSQL account forms on both target viewport sizes.
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       let checkpoint = performance.now();
@@ -413,7 +427,8 @@ async function inspect(page, name, where) {
         name + ': browser-native English validation must be disabled');
       await inspect(page, name, 'register');
       checkpoint = reportPhase('registration_form', name, checkpoint);
-      await page.getByLabel('Отображаемое имя').fill('Читатель ' + name);
+      assert(await page.locator('form[action="/register"] input[required]').count() === 2);
+      assert(await page.locator('form[action="/register"] [name="display_name"]').count() === 0);
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
       await page.getByLabel('Пароль (12–128 символов)').fill('1234');
       const invalidPost = page.waitForResponse(response =>
@@ -460,7 +475,9 @@ async function inspect(page, name, where) {
           }));
       }
       await page.waitForURL('**/me', { timeout: 10000 });
-      assert(await page.getByText('Читатель ' + name).isVisible(), name + ': profile missing');
+      const generatedName = await page.locator('.me-role-card__value').innerText();
+      assert(/^Читатель №[0-9a-f]{16}$/.test(generatedName), name + ': neutral profile missing');
+      assert(!generatedName.includes('visual.'), name + ': email leaked into name');
       assert(await page.getByRole('heading', { name: 'Кабинет', exact: true }).isVisible(),
         name + ': original NEwBOO dashboard heading missing');
       assert(await page.getByRole('heading', { name: 'Чтение', exact: true }).isVisible(),
@@ -477,6 +494,8 @@ async function inspect(page, name, where) {
         name + ': obsolete privacy panel still rendered');
       await inspect(page, name, 'me');
       checkpoint = reportPhase('registration_success', name, checkpoint);
+      await verifySiteThemeNavigation(page, base, name);
+      checkpoint = reportPhase('site_theme_navigation', name, checkpoint);
       await page.locator('#main').getByRole('link', { name: 'Моя библиотека' }).click();
       await page.waitForURL('**/me/library');
       // UI-13: at 320 and 390px all four native GET tabs must fit without
@@ -517,7 +536,7 @@ async function inspect(page, name, where) {
       await page.waitForURL('**/me/library');
       await page.getByRole('link', { name: 'Сохранено' }).click();
       await page.waitForURL('**/me/library?view=saved');
-      assert(await page.getByRole('link', { name: 'Книга для браузерной приёмки' }).isVisible(),
+      assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
         name + ': personal bookmark missing');
       await inspect(page, name, 'bookmarked');
       // UI-04: authenticated, script-free library layouts use a native GET
@@ -538,7 +557,7 @@ async function inspect(page, name, where) {
           name + ': selected layout is missing');
         assert((await page.locator('.library-display-controls a[aria-current="true"]').count()) === 1,
           name + ': layout navigation must expose one selected option');
-        assert(await page.getByRole('link', { name: 'Книга для браузерной приёмки' }).isVisible(),
+        assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
           name + ': layout switch lost the saved book');
         assert((await page.locator('form[action="/me/library/1/remove"] input[name="csrf_token"]').count()) === 1,
           name + ': layout switch lost the protected remove form');
@@ -823,9 +842,12 @@ async function inspect(page, name, where) {
         const response = await timedGoto(page, base + denied);
         assert(response && response.status() === 404, name + ': private denied ' + denied);
       }
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await chooseSiteTheme(page, base, 'light');
       await timedGoto(page, base + '/me');
       await page.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
       await page.waitForURL('**/login');
+      await assertSiteTheme(page, 'light', name + ': logout/login page');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
       await page.getByLabel('Пароль').fill('TestPassphrase2026');
       assert(await page.locator('.auth-card--newboo .auth-panda__svg').isVisible(),
@@ -833,10 +855,13 @@ async function inspect(page, name, where) {
       await inspect(page, name, 'login');
       await page.getByRole('button', { name: 'Войти', exact: true }).click();
       await page.waitForURL('**/me');
-      assert(await page.getByText('Читатель ' + name).isVisible(), name + ': login did not restore session');
+      assert(await page.locator('.me-role-card__value').innerText() === generatedName,
+        name + ': login did not restore session identity');
+      await assertSiteTheme(page, 'light', name + ': signed in again');
+      await chooseSiteTheme(page, base, 'system');
+      await page.emulateMedia({ colorScheme: 'light' });
       // Same address as an existing account: a proper styled 409 page, never raw text.
       await timedGoto(page, base + '/register');
-      await page.getByLabel('Отображаемое имя').fill('Читатель ' + name);
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
       await page.getByLabel('Пароль (12–128 символов)').fill('TestPassphrase2026');
       const duplicatePost = page.waitForResponse(response =>

@@ -2,6 +2,9 @@
 //! A standalone object reference is never evidence of read permission.
 use sqlx::{PgPool, Row};
 
+mod current;
+pub use current::CurrentFreeStorageRef;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FreeS3Ref {
     pub chapter_id: i64,
@@ -173,116 +176,6 @@ impl PgFreeS3Ref {
                     SELECT 1 FROM user_level_grants g WHERE g.user_id=u.id AND g.level='pro_adult' AND g.is_active)))")
             .bind(chapter).bind(version).bind(digest.as_slice())
             .fetch_optional(&self.pool).await?;
-        row.map(decode).transpose()
-    }
-
-    /// Authorization and exact published version selection share a single
-    /// PostgreSQL statement. A saved/free or paid library item is not a grant.
-    pub async fn for_session(
-        &self,
-        chapter_id: i64,
-        session_digest: Option<&[u8; 32]>,
-    ) -> Result<Option<FreeS3Ref>, sqlx::Error> {
-        if chapter_id <= 0 {
-            return Ok(None);
-        }
-        let row = sqlx::query(
-            "SELECT f.chapter_id,f.version_id,f.sha256,f.size_bytes,f.bucket
-             FROM chapters c
-             JOIN books b ON b.id=c.book_id
-             JOIN chapter_publications p ON p.chapter_id=c.id
-             JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=p.version_id
-             JOIN free_chapter_storage_objects f
-               ON f.chapter_id=v.chapter_id AND f.version_id=v.id
-             JOIN d001_free_single_admission_gates gate
-               ON gate.chapter_id=f.chapter_id AND gate.version_id=f.version_id
-               AND gate.sealed_at IS NULL
-             WHERE c.id=$1
-               AND c.visibility='public' AND c.access_level='free'
-               AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND b.visibility_status='active'
-               AND NOT b.admin_hold AND NOT b.is_deleted
-               AND (
-                   b.access_level='basic' OR EXISTS(
-                       SELECT 1 FROM sessions sess
-                       JOIN users acct ON acct.id=sess.user_id
-                       WHERE sess.token_hash=$2::bytea AND sess.revoked_at IS NULL
-                         AND sess.expires_at>now()
-                         AND acct.account_state='active'
-                         AND (
-                           (b.access_level='adult' AND acct.adult_enabled)
-                           OR
-                           (b.access_level='pro_adult' AND EXISTS(
-                               SELECT 1 FROM user_level_grants ag
-                               WHERE ag.user_id=acct.id AND ag.level='pro_adult'
-                                 AND ag.is_active
-                           ))
-                         )
-                   )
-               )",
-        )
-        .bind(chapter_id)
-        .bind(session_digest.map(|digest| digest.as_slice()))
-        .fetch_optional(&self.pool)
-        .await?;
-        row.map(decode).transpose()
-    }
-}
-
-/// DROP-06a: the *same C authorization* as S349, but for a bodyless FREE
-/// edition whose active physical generation is an immutable verified PACK.
-/// This path must never require a fictional SINGLE receipt, nor authorize a
-/// candidate PACK that has not been made the exact active edition.
-impl PgFreeS3Ref {
-    pub async fn for_active_pack_session(
-        &self,
-        chapter_id: i64,
-        session_digest: Option<&[u8; 32]>,
-    ) -> Result<Option<FreeS3Ref>, sqlx::Error> {
-        if chapter_id <= 0 {
-            return Ok(None);
-        }
-        let row = sqlx::query(
-            "SELECT g.chapter_id,g.version_id,g.content_sha256 AS sha256,
-                    g.size_bytes,pack.bucket
-             FROM chapters c
-             JOIN books b ON b.id=c.book_id
-             JOIN chapter_publications pub ON pub.chapter_id=c.id
-             JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=pub.version_id
-             JOIN free_edition_active_storage a
-               ON a.chapter_id=v.chapter_id AND a.version_id=v.id
-             JOIN free_edition_storage_generations g
-               ON g.chapter_id=a.chapter_id AND g.version_id=a.version_id
-              AND g.generation=a.generation AND g.placement_kind='pack'
-              AND g.content_sha256=v.content_sha256
-             JOIN free_storage_packs pack ON pack.id=g.pack_id
-             WHERE c.id=$1 AND c.visibility='public'
-               AND c.access_level='free' AND c.price_amount=0
-               AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND b.visibility_status='active'
-               AND NOT b.admin_hold AND NOT b.is_deleted
-               AND (b.access_level='basic' OR EXISTS (
-                   SELECT 1 FROM sessions sess
-                   JOIN users acct ON acct.id=sess.user_id
-                   WHERE sess.token_hash=$2::bytea AND sess.revoked_at IS NULL
-                     AND sess.expires_at>now() AND acct.account_state='active'
-                     AND (
-                       (b.access_level='adult' AND acct.adult_enabled)
-                       OR
-                       (b.access_level='pro_adult' AND EXISTS (
-                         SELECT 1 FROM user_level_grants ag
-                         WHERE ag.user_id=acct.id AND ag.level='pro_adult'
-                           AND ag.is_active
-                       ))
-                     )
-               ))",
-        )
-        .bind(chapter_id)
-        .bind(session_digest.map(|digest| digest.as_slice()))
-        .fetch_optional(&self.pool)
-        .await?;
         row.map(decode).transpose()
     }
 

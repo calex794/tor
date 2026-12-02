@@ -54,7 +54,9 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   cargo test -p tor-storage --features pg --test storage_paid_asset_pg -- --ignored --test-threads=1
   cargo test -p tor-ingest --test cover_jobs_pg -- --ignored
   cargo test -p tor-ingest --test outbox_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test admin_jobs_http_pg -- --ignored --test-threads=1
+  # Public deterministic encryption fixture, only for this disposable HTTP suite.
+  TOR_POSTBOX_PROFILE_KEY_VERSION=1 TOR_POSTBOX_PROFILE_MASTER_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= cargo test -p tor-web --test admin_jobs_http_pg -- --ignored --test-threads=1
+  TOR_POSTBOX_PROFILE_KEY_VERSION=1 TOR_POSTBOX_PROFILE_MASTER_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= cargo test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test cover_worker_pg -- --ignored
   cargo test -p tor-books --test postgres_catalog -- --ignored
   cargo test -p tor-books --test shadow_age_visibility_pg -- --ignored --test-threads=1
@@ -84,8 +86,6 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   cargo test -p tor-accounts --lib a_b09_pg_user_tier -- --ignored --test-threads=1
   cargo test -p tor-books --lib b_09_pg_book_tier -- --ignored --test-threads=1
   cargo test -p tor-books --lib s020_pg_access_level_monotonic_live_grant_membership_and_cas -- --ignored --test-threads=1
-  cargo test -p tor-web --test s020_age_editor_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test s020_age_editor_browser_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test seo_description_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test free_immediate_publish_pg -- --ignored --test-threads=1
   cargo test -p tor-books --test free_s3_lifecycle_pg -- --ignored --test-threads=1
@@ -159,6 +159,16 @@ if [[ "$CI_PG_SHARD" == "reading" ]]; then
   cargo test -p tor-discussions --test public_book_comments_pg e_02_ -- --ignored --test-threads=1
   cargo test -p tor-discussions --test paid_chapter_comments_pg s011_ -- --ignored --test-threads=1
   cargo test -p tor-discussions --test text_issues_pg e_12_ -- --ignored --test-threads=1
+  # The independent age editor and reader HTTP fixtures
+  # use their own generated identities. Run them after the existing reading
+  # journeys so shared database state cannot affect the earlier assertions.
+  cargo test -p tor-web --test s020_age_editor_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test s020_age_editor_browser_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test book_stars_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test chapter_thanks_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test book_stats_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test book_likes_http_pg -- --ignored --test-threads=1
+  cargo test -p tor-web --test book_comments_http_pg e_02_ -- --ignored --test-threads=1
   ci_pg_phase_done "referrals_recommendations_social"
 fi
 if [[ "$CI_PG_SHARD" == "commerce" ]]; then
@@ -195,8 +205,10 @@ if [[ "$CI_PG_SHARD" == "commerce" ]]; then
   cargo test -p tor-commerce --test d09_payout_approval_quote_pg d_09_quote_ -- --ignored --test-threads=1
   cargo test -p tor-commerce --test d09_payout_posting_pg d_09_post_ -- --ignored --test-threads=1
   cargo test -p tor-commerce --test d09_payout_mature_pg d_09_post_ -- --ignored --test-threads=1
-  cargo test -p tor-support --test slices_pg e_11_ -- --ignored --test-threads=1
+  cargo test -p tor-support --test slices_pg -- --ignored --test-threads=1
+  cargo test -p tor-mail --features test-mail-loopback --test slices_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test support_http_pg e_11_ -- --ignored --test-threads=1
+  cargo test -p tor-web --lib mail_06_support_handoff_pg -- --ignored --test-threads=1
   ci_pg_phase_done "commerce_support"
 fi
 if [[ "$CI_PG_SHARD" == "commerce" ]]; then
@@ -213,6 +225,7 @@ if [[ "$CI_PG_SHARD" == "commerce" ]]; then
   cargo test -p tor-web --test s009_collections_http_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test s030_owner_transfer_pg -- --ignored --test-threads=1
   cargo test -p tor-web --test auth_postgres -- --ignored
+  cargo test -p tor-web --test auth_spray_http_pg -- --ignored --test-threads=1
   env -u TOR_DIRECT_SWAP_BROWSER_ENABLED -u TOR_PAID_CHECKOUT_ENABLED cargo test -p tor-web --test direct_swap_browser_http_pg d_06_swap_http_disabled_by_default -- --ignored --test-threads=1
   TOR_PAID_CHECKOUT_ENABLED=1 TOR_DIRECT_SWAP_BROWSER_ENABLED=1 cargo test -p tor-web --test direct_swap_browser_http_pg d_06_swap_http_preview_csrf_actor_stale_quote_commit_and_replay -- --ignored --test-threads=1
   env -u TOR_PAID_CHECKOUT_ENABLED -u TOR_ADMIN_SUPPORT_REFUNDS_ENABLED cargo test -p tor-web --test direct_refund_browser_http_pg s036_refunds_not_routed_to_buyer -- --ignored --test-threads=1
@@ -226,11 +239,6 @@ if [[ "$CI_PG_SHARD" == "commerce" ]]; then
   env -u TOR_S039_PAYOUT_POST_HTTP_ENABLED cargo test -p tor-web --test s039_payout_post_http_pg s039_payout_post_http_closed_by_default -- --ignored --test-threads=1
   TOR_S039_PAYOUT_POST_HTTP_ENABLED=1 cargo test -p tor-web --test s039_payout_post_http_pg s039_payout_post_http_role_password_csrf_exact_once_and_replay -- --ignored --test-threads=1
   cargo test -p tor-web --test free_save_browser_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test book_stars_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test chapter_thanks_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test book_stats_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test book_likes_http_pg -- --ignored --test-threads=1
-  cargo test -p tor-web --test book_comments_http_pg e_02_ -- --ignored --test-threads=1
   cargo test -p tor-web --test paid_grants_http_pg -- --ignored --nocapture --test-threads=1
   TOR_RIL_SINGLE_INSTANCE=1 TOR_FLOW_PUBLIC_OPT_IN_ENABLED=1 \
     TOR_RIL_HMAC_KEY="$(printf '4f%.0s' {1..32})" \

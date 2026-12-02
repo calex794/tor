@@ -5,6 +5,7 @@ use axum::{
 };
 use std::fmt::Write;
 mod account;
+pub(crate) mod admin_shell;
 mod layer_storefront;
 pub use layer_storefront::{
     offer_page as layer_offer_page, purchase_error as layer_purchase_error,
@@ -27,10 +28,14 @@ pub use session_security::active_sessions;
 mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
+mod reader_guest;
+pub(crate) use reader_free::reader_with_public_transport;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
+pub(crate) use reader_guest::guest_chapter;
 mod reader_private;
 #[allow(unused_imports)]
 pub use reader_private::private_reader;
+pub(crate) use reader_private::private_reader_with_transport;
 pub use reader_private::{private_reader_with_options, PrivateReaderOptions};
 mod paywall;
 pub use paywall::{paid_chapter_paywall, paid_chapter_paywall_checkout};
@@ -91,14 +96,14 @@ fn layout_with_seo(
         html = html
             .replace(
                 "</head>",
-                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\\n</head>",
+                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\n</head>",
             )
             .replace(
                 "</body>",
-                "<script src=\"/assets/surprise.js\" defer></script>\\n</body>",
+                "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
             );
     }
-    Html(crate::header_nav::render(html))
+    Html(site_theme::render(crate::header_nav::render(html)))
 }
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {
@@ -437,6 +442,7 @@ pub async fn stylesheet() -> impl IntoResponse {
 }
 
 mod appearance;
+pub(crate) mod site_theme;
 /// Reviewed public asset handlers stay in this module for RIL guard auditing.
 pub async fn newboo_stylesheet() -> impl IntoResponse {
     appearance::newboo_stylesheet().await

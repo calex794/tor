@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management"}
+POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
 PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management"}
 ADMIN_MAIL_HANDLERS = {
@@ -231,7 +231,7 @@ def _handler_file(root: Path, entry: dict[str, str]) -> Path:
         return source.parent / "auth/session_security.rs"
     if source == root / "crates/web/src/auth/settings_routes.rs":
         # This router explicitly imports sibling account handlers with super::.
-        allowed = {"profile_http", "notification_settings", "password_reset", "password_change", "session_security"}
+        allowed = {"profile_http", "notification_settings", "password_reset", "password_change", "session_security", "email_confirmation"}
         if module not in allowed:
             return root / "__unsupported_account_handler__"
         return source.parent / f"{module}.rs"
@@ -256,8 +256,11 @@ def _handler_file(root: Path, entry: dict[str, str]) -> Path:
     if source == root / "crates/web/src/auth/book_shares.rs" and module == "paid_comment_appeals":
         return source.parent / "book_paid_comment_appeals.rs"
     if source == root / "crates/web/src/auth/admin_mail_routes.rs":
-        return (source.parent / "admin_mail.rs"
-                if module == "admin_mail"
+        # The extracted member route wiring keeps the exact original handlers
+        # and policies; permit only these explicitly reviewed sibling modules.
+        allowed = {"admin_mail", "mail", "mail_api", "group_mail", "book_rooms"}
+        return (source.parent / f"{module}.rs"
+                if module in allowed
                 else root / "__unsupported_admin_mail_handler__")
     if source == root / "crates/web/src/auth/referral_routes.rs":
         # Only these three sibling handlers may be bound through the F-09 router.
@@ -494,13 +497,384 @@ def _audience_funnel_is_bounded(body: str) -> bool:
     )
 
 
-def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str) -> list[str]:
+# MAIL-01: exact route bindings, not general administrator or token exceptions.
+SYSTEM_MAIL_ADMIN = {
+    ("GET", "/odmen/system-mail", "crates/web/src/auth/admin_mail_cost/mod.rs", "page"): ".admin_view(&digest)",
+    ("POST", "/odmen/system-mail", "crates/web/src/auth/admin_mail_cost/mod.rs", "save"): ".admin_save_limits(&digest,",
+    ("POST", "/odmen/system-mail/stop", "crates/web/src/auth/admin_mail_cost/mod.rs", "stop"): ".admin_stop(&digest)",
+    ("POST", "/odmen/system-mail/reconcile", "crates/web/src/auth/admin_mail_cost/mod.rs", "reconcile"): ".admin_reconcile_month(&digest,",
+    ("POST", "/odmen/system-mail/profile", "crates/web/src/auth/admin_mail_cost/mod.rs", "save_profile"): ".admin_save_candidate(&digest,",
+    ("POST", "/odmen/system-mail/probe", "crates/web/src/auth/admin_mail_cost/mod.rs", "probe_profile"): ".admin_load_candidate(&digest,",
+    ("POST", "/odmen/system-mail/activation/review", "crates/web/src/auth/admin_mail_cost/mod.rs", "activation::review"): ".admin_review_candidate(&digest)",
+    ("POST", "/odmen/system-mail/activation/confirm", "crates/web/src/auth/admin_mail_cost/mod.rs", "activation::confirm"): ".admin_review_candidate(&digest)",
+}
+POSTBOX_RELAY = (
+    "POST", "/internal/mail/postbox-feedback",
+    "crates/web/src/auth/postbox_feedback.rs", "receive",
+)
+
+
+def _system_mail_key(entry: dict[str, str]) -> tuple[str, str, str, str]:
+    return tuple(entry.get(field, "") for field in ("method", "template", "source", "handler"))
+
+
+def _mail_probe_guard(helper: str) -> bool:
+    probe = re.sub(r"\s+", "", _functions(helper).get("probe_candidate", ""))
+    return probe == (
+        "pub(super)asyncfnprobe_candidate(master:&ProfileMasterKey,candidate:&SealedProfile,)"
+        "->Result<(),StatusCode>{"
+        "letsecrets=master.open(candidate).map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;"
+        "letcredentials=PostboxCredentials::new(secrets.access().into(),secrets.secret().into())"
+        ".map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;"
+        "lettransport=PostboxTransport::new(candidate.identity().sender())"
+        ".map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;"
+        "transport.probe(&credentials).await.map_err(|_|StatusCode::BAD_GATEWAY)}"
+    )
+
+
+def _system_mail_policy(entry: dict[str, str], body: str,
+                        functions: dict[str, str]) -> list[str] | None:
+    key = _system_mail_key(entry)
+    policy = entry["policy"]
+    label = f'{entry["method"]} {entry["template"]} [{entry["handler"]}]'
+    if key not in SYSTEM_MAIL_ADMIN and key != POSTBOX_RELAY:
+        if policy in {"admin_system_mail", "postbox_relay"}:
+            return [f"{label}: mail policy is reserved for exact reviewed routes"]
+        return None
+
+    if key in SYSTEM_MAIL_ADMIN:
+        op = SYSTEM_MAIL_ADMIN[key]
+        operator = functions.get("operator", "")
+        csrf = functions.get("valid_csrf", "")
+        repo = functions.get("__mail_cost_repository", "")
+        guarded = all(marker in body for marker in (
+            "match operator(&state, &headers).await",
+            "Err(error) => return deny(error)",
+            op,
+        )) and body.index("operator(&state, &headers)") < body.index(op)
+        live = all(marker in operator for marker in (
+            ".session_token(headers)", "session_token_digest(&token)",
+            ".session_actor(&digest)", "if !actor.administrator",
+            "return Err(StatusCode::NOT_FOUND)", "ok_or(StatusCode::NOT_FOUND)",
+        ))
+        store = all(marker in repo for marker in (
+            "operator(&mut tx, digest).await?", "lock_guard(&mut tx).await?",
+            "r.role='administrator' AND r.is_active", "s.revoked_at IS NULL",
+            "s.expires_at>clock_timestamp()", "u.account_state='active'",
+            "FOR SHARE OF s,u,r", "mail_send_budget_guard",
+            "INSERT INTO mail_cost_admin_audit", "WHERE singleton AND revision=$7",
+            "enabled: old.enabled", "enabled: false", "tx.commit().await?",
+        ))
+        if entry["handler"] == "reconcile":
+            reconciliation = functions.get("__mail_month_reconciliation", "")
+            store = store and all(marker in reconciliation for marker in (
+                "operator(&mut tx, digest).await?", "lock_guard(&mut tx).await?",
+                "revision(&mut tx).await? != expected_revision",
+                "snapshot.limits.enabled || snapshot.boundary_pause",
+                "next.reserved_attempts < previous.reserved_attempts",
+                "next.reserved_attempts < known", "WHERE singleton AND NOT enabled",
+                "INSERT INTO mail_cost_month_reconciliation_audit", "tx.commit().await?",
+            ))
+        if entry["handler"] in {"save_profile", "probe_profile"}:
+            profile = functions.get("__mail_profile_repository", "")
+            helper = functions.get("__mail_profile_http", "")
+            store = store and all(marker in profile for marker in (
+                "operator(&mut tx, digest).await?", "stopped(&mut tx).await?",
+                "r.role='administrator' AND r.is_active", "FOR SHARE OF u,r",
+                "revoked_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE",
+                "mail_send_budget_guard WHERE singleton FOR UPDATE",
+                "SELECT enabled FROM mail_cost_policy WHERE singleton", "if enabled {",
+            ))
+            guarded = guarded and "|| !profile::secure_origin(&state)" in body
+            guarded = guarded and all(marker in helper for marker in (
+                "state.cookies.secure", 'uri.scheme_str() == Some("http")',
+                'matches!(uri.host(), Some("127.0.0.1" | "localhost"))',
+            ))
+            # Follow the exact reviewed HTTP wrapper into the shared runtime
+            # loader. Environment names in unrelated code are not evidence.
+            wrapper = _functions(helper).get("master_key", "")
+            loader = _functions(functions.get("__mail_profile_runtime", "")).get(
+                "profile_master_key", ""
+            )
+            wrapper = re.sub(r"\s+", "", wrapper)
+            loader = re.sub(r"\s+", "", loader.split("#[cfg(", 1)[0])
+            guarded = guarded and "match profile::master_key()" in body and (
+                wrapper == (
+                    "pub(super)fnmaster_key()->Result<ProfileMasterKey,StatusCode>{"
+                    "crate::flow_runtime::mail::profile_master_key()"
+                    ".map_err(|_|StatusCode::SERVICE_UNAVAILABLE)}"
+                )
+                and loader == (
+                    "pub(crate)fnprofile_master_key()->Result<ProfileMasterKey,&'staticstr>{"
+                    'letunavailable="Postboxprofilemasterkeyunavailable";'
+                    'letversion=std::env::var("TOR_POSTBOX_PROFILE_KEY_VERSION")'
+                    '.map_err(|_|unavailable)?.parse::<i32>().map_err(|_|unavailable)?;'
+                    'letencoded=Zeroizing::new(std::env::var("TOR_POSTBOX_PROFILE_MASTER_KEY")'
+                    '.map_err(|_|unavailable)?);'
+                    'ProfileMasterKey::from_base64(version,&encoded).map_err(|_|unavailable)}'
+                )
+            )
+            if entry["handler"] == "save_profile":
+                guarded = guarded and all(marker in body for marker in (
+                    "permit_auth_attempt(&attempt_key, 6, 600)", "verify_password_for_step_up(&password, &hash)",
+                    "master.seal(identity, next_revision, &secrets)",
+                    ".issue_administrator_postbox_step_up(", "&candidate.intent_digest()",
+                )) and body.index("verify_password_for_step_up(") < body.index(".issue_administrator_postbox_step_up(") < body.index(op)
+                store = store and all(marker in profile for marker in (
+                    "step_up_used_at IS NULL", "step_up_payload_digest=$6",
+                    "POSTBOX_PROFILE_STEP_UP_SCOPE", "INSERT INTO mail_postbox_profile_audit",
+                    "WHERE singleton AND revision=$7",
+                ))
+            else:
+                guarded = guarded and all(marker in body for marker in (
+                    "permit_auth_attempt(&attempt_key, 3, 60)",
+                    "profile::probe_candidate(&master, &candidate).await",
+                    "admin_confirm_probe(&digest, &candidate)",
+                )) and body.index(op) < body.index("profile::probe_candidate(") < body.index("admin_confirm_probe(")
+                guarded = guarded and _mail_probe_guard(helper)
+                store = store and all(marker in profile for marker in (
+                    "AND revision=$1 AND identity_id=$2 AND sender=$3",
+                    "AND key_version=$4 AND nonce=$5 AND ciphertext=$6",
+                ))
+        if entry["handler"] in {"activation::review", "activation::confirm"}:
+            profile = functions.get("__mail_profile_repository", "")
+            helper = functions.get("__mail_profile_http", "")
+            activation = functions.get("__mail_activation_repository", "")
+            launch = functions.get("__mail_launch_repository", "")
+            runtime = re.sub(r"\s+", "", functions.get("__mail_profile_runtime", ""))
+            compact = re.sub(r"\s+", "", body)
+            scope = re.sub(r"\s+", "", functions.get("scope_for", ""))
+            test_repo = re.sub(r"\s+", "", functions.get("__mail_test_repository", ""))
+            sender = re.sub(r"\s+", "", functions.get("__mail_test_sender", ""))
+            guarded = guarded and all(marker in scope for marker in (
+                "matchmode{ActivationMode::Dispatch=>Ok(LaunchScope::Dispatch),",
+                "ActivationMode::OperatorTest=>{",
+                "control.test_recipient().ok_or(StatusCode::SERVICE_UNAVAILABLE)?",
+                "launch.admin_test_actor(digest,recipient).await.map_err(profile::status)?",
+                "Ok(LaunchScope::OperatorTest(actor))",
+            )) and all(marker in test_repo for marker in (
+                "letactor=operator(&muttx,digest).await?;",
+                "exact_recipient(&muttx,actor,allowlisted_recipient).await?;",
+                "SELECTemail_normalizedFROMusersWHEREid=$1ANDaccount_state='active'",
+                "||recipient!=allowlisted_recipient",
+                "returnErr(ProfileError::Forbidden)",
+            )) and all(marker in runtime for marker in (
+                'std::env::var("TOR_MAIL_OPERATOR_TEST_RECIPIENT")',
+                "letrecipient=validate_test_recipient(value)?;",
+                "delivery_address(&value).ok().as_deref()!=Some(value.as_str())",
+                "self.test.as_ref().map(|test|test.recipient.as_str())",
+                "self.fence.authorize_operator_test(snapshot,actor,session)",
+                "test.sender.run(grant).await",
+            )) and all(marker in sender for marker in (
+                "self.fence.precheck_operator_test(grant,&before)",
+                ".reserve_operator_test(grant,&self.allowlisted_recipient,&self.signer)",
+                "self.fence.consume_operator_test_start(start)",
+                "connection.submit(message).await",
+            ))
+            guarded = guarded and all(marker in body for marker in (
+                "|| !profile::secure_origin(&state)",
+                "let Some(Extension(control)) = control else",
+                "return deny(StatusCode::SERVICE_UNAVAILABLE)",
+                "PgMailLaunch::new(state.accounts.pool().clone())",
+            ))
+            guarded = guarded and all(marker in helper for marker in (
+                "state.cookies.secure", 'uri.scheme_str() == Some("http")',
+                'matches!(uri.host(), Some("127.0.0.1" | "localhost"))',
+            ))
+            guarded = guarded and (
+                "pub(crate)fnfence(&self)->&LaunchFence{&self.fence}" in runtime
+                and "fence:Arc<LaunchFence>" in runtime
+            )
+            store = store and all(marker in profile for marker in (
+                "r.role='administrator' AND r.is_active", "FOR SHARE OF u,r",
+                "revoked_at IS NULL AND expires_at>clock_timestamp() FOR UPDATE",
+            )) and all(marker in activation for marker in (
+                "operator(&mut tx, digest).await?", "lock_guard(&mut tx).await?",
+                "snapshot.ready_for_review()", "candidate.intent_digest() != snapshot.profile_digest()",
+                "current != intent.reviewed", "step_up_used_at IS NULL",
+                "step_up_payload_digest=$6", "MAIL_ACTIVATION_STEP_UP_SCOPE",
+                "WHERE singleton AND NOT enabled AND revision=$2",
+                "INSERT INTO mail_launch_activation_audit", "tx.commit().await?",
+            )) and "mail_send_budget_guard WHERE singleton FOR UPDATE" in launch
+            if entry["handler"] == "activation::review":
+                guarded = guarded and (
+                    "snapshot.policy_revision()!=form.revision" in compact
+                    and "letscope=matchscope_for(&launch,&control,&digest,form.mode).await" in compact
+                    and "control.fence().begin_review(&snapshot,scope,digest)" in compact
+                    and compact.index(".admin_review_candidate(") < compact.index("scope_for(") < compact.index(".begin_review(")
+                    and ".admin_activate(" not in compact
+                    and ".admin_activate_with_delivery(" not in compact
+                    and ".complete_activation(" not in compact
+                    and ".run_operator_test(" not in compact
+                )
+            else:
+                sequence = (
+                    ".admin_review_candidate(&digest).await",
+                    "scope_for(&launch,&control,&digest,form.mode).await",
+                    ".precheck_review(&challenge,&digest,&snapshot,scope,&evidence)",
+                    "control.delivery_proof(code.as_str())",
+                    ".admin_check_dispatch_delivery(&digest,&snapshot,proof).await",
+                    "verify_password_for_step_up(&password,&hash)",
+                    "profile::probe_candidate(&master,&candidate).await",
+                    ".admin_review_candidate(&digest).await",
+                    "matchscope_for(&launch,&control,&digest,form.mode).await",
+                    ".confirm_review(",
+                    ".issue_administrator_mail_activation_step_up(",
+                    ".admin_activate_with_delivery(&digest,&proof,&intent,delivery).await",
+                    ".snapshot().await",
+                    ".complete_activation(intent,&active)",
+                    "matchscope{LaunchScope::Dispatch=>",
+                    "LaunchScope::OperatorTest(actor)=>{",
+                    "control.run_operator_test(&active,actor,&digest).await",
+                )
+                cursor = 0
+                for marker in sequence:
+                    index = compact.find(marker, cursor)
+                    if index < 0:
+                        guarded = False
+                        break
+                    cursor = index + len(marker)
+                guarded = guarded and all(marker in compact for marker in (
+                    'form.reviewed!="yes"', 'LaunchScope::Dispatch',
+                    "Ok(value)ifvalue==scope=>{}",
+                    "Ok(_)=>returndeny(StatusCode::CONFLICT)",
+                    "permit_auth_attempt(&attempt_key,6,600)",
+                    "permit_auth_attempt(&probe_key,3,60)",
+                    'session_token_digest(&format!("mail:postbox-probe:{actor}"))',
+                    "fresh!=snapshot||fresh_candidate.intent_digest()!=candidate.intent_digest()",
+                    "&candidate.intent_digest()", "&intent.proof_digest()",
+                    "matchprofile::master_key()",
+                )) and _mail_probe_guard(helper)
+                activation_guard = re.sub(r"\s+", "", activation)
+                delivery_repo = re.sub(r"\s+", "", functions.get("__mail_delivery_repository", ""))
+                delivery_crypto = re.sub(r"\s+", "", functions.get("__mail_delivery_crypto", ""))
+                guarded = guarded and all(marker in compact for marker in (
+                    "letdelivery=match(scope,delivery_code.as_ref())",
+                    "(LaunchScope::Dispatch,Some(code))=>{",
+                    "(LaunchScope::OperatorTest(_),None)=>None",
+                    "_=>returndeny(StatusCode::CONFLICT)",
+                )) and all(marker in activation_guard for marker in (
+                    "self.admin_activate_with_delivery(digest,proof,intent,None).await",
+                    "match(intent.scope,delivery_code)",
+                    "(LaunchScope::Dispatch,Some(code))=>{if!super::delivery::verified(&muttx,actor,&current,code).await?{returnErr(ProfileError::Conflict);}}",
+                    "(LaunchScope::OperatorTest(_),None)=>{}",
+                    "_=>returnErr(ProfileError::Conflict)",
+                ))
+                activation_sequence = (
+                    "lock_guard(&muttx).await?;",
+                    "current!=intent.reviewed",
+                    "match(intent.scope,delivery_code)",
+                    "letconsumed=sqlx::query(",
+                    "UPDATEmail_cost_policySETenabled=true",
+                    "INSERTINTOmail_launch_activation_audit",
+                    "tx.commit().await?",
+                )
+                cursor = activation_guard.find("pubasyncfnadmin_activate_with_delivery(")
+                if cursor < 0:
+                    guarded = False
+                else:
+                    for marker in activation_sequence:
+                        index = activation_guard.find(marker, cursor)
+                        if index < 0:
+                            guarded = False
+                            break
+                        cursor = index + len(marker)
+                guarded = guarded and all(marker in runtime for marker in (
+                    "self.test.as_ref().map(|test|test.sender.delivery_proof(code))",
+                )) and all(marker in sender for marker in (
+                    "DispatchDelivery::new(code,&self.allowlisted_recipient,&self.signer)",
+                    "self.signer.operator_delivery_code(marker)",
+                )) and all(marker in delivery_repo for marker in (
+                    "exact_recipient(tx,actor,proof.recipient).await?",
+                    "ORDERBYnew_revisionDESCLIMIT1",
+                    "a.mode='operator_test'ANDa.actor_user_id=$2ANDa.test_user_id=$2",
+                    "a.profile_digest=$3ANDa.month_start=$4::date",
+                    "a.postmaster_epoch=$5ANDa.database_oid=$6",
+                    "c.evidence_sha256<>a.evidence_sha256",
+                    "c.new_reserved_attempts>a.reserved_attempts",
+                    "m.status='accepted'",
+                    "m.finished_at<=c.created_at",
+                    "r.launch_intent_digest=a.intent_digest",
+                    "r.recipient_key=$8ANDg.key_binding=$9",
+                    "proof.signer.verify_operator_delivery_code(&marker,proof.code)",
+                )) and all(marker in delivery_crypto for marker in (
+                    'mac.update(b"tor/mail/operator-delivery/v1\\0")',
+                    "mac.verify_slice(&bytes[..]).is_ok()",
+                ))
+                wrapper = re.sub(r"\s+", "", _functions(helper).get("master_key", ""))
+                guarded = guarded and wrapper == (
+                    "pub(super)fnmaster_key()->Result<ProfileMasterKey,StatusCode>{"
+                    "crate::flow_runtime::mail::profile_master_key()"
+                    ".map_err(|_|StatusCode::SERVICE_UNAVAILABLE)}"
+                ) and all(marker in runtime for marker in (
+                    'std::env::var("TOR_POSTBOX_PROFILE_KEY_VERSION")',
+                    'std::env::var("TOR_POSTBOX_PROFILE_MASTER_KEY")',
+                    "ProfileMasterKey::from_base64(version,&encoded)",
+                ))
+        write_guard = entry["method"] == "GET" or (
+            "if !valid_csrf(&state, &headers, &form.csrf_token)" in body
+            and "return deny(StatusCode::FORBIDDEN)" in body
+            and body.index("if !valid_csrf(") < body.index(op)
+            and "state.cookies.same_origin(headers) && state.cookies.valid_csrf(headers, token)" in csrf
+        )
+        if not (policy == "admin_system_mail" and guarded and live and store and write_guard):
+            return [f"{label}: system mail missing live role, CSRF, quota lock or audit guard"]
+        return []
+
+    # This is service-to-service HMAC, not a browser session or a public write.
+    # Verify the receive order and actual cryptographic/identity implementation.
+    normalized = re.sub(r"\s+", "", body)
+    crypto = re.sub(r"\s+", "", functions.get("__mail_relay_crypto", ""))
+    router = functions.get("router", "")
+    config = functions.get("router_from_env", "")
+    required = (
+        'single_header(&headers,"x-tor-mail-timestamp")',
+        'single_header(&headers,"x-tor-mail-signature")',
+        "state.auth.authenticate(timestamp,signature,&body,now.as_secs())",
+        "Err(RelayError::Unauthorized)=>returnresponse(StatusCode::UNAUTHORIZED)",
+        "Err(RelayError::ForeignIdentity)=>returnresponse(StatusCode::FORBIDDEN)",
+        "state.permits.try_acquire()",
+        "state.store.record_verified_event(&event,&state.signer)",
+        "tokio::time::timeout(",
+    )
+    ordered = (
+        all(marker in normalized for marker in required)
+        and normalized.index(required[2]) < normalized.index(required[5]) < normalized.index(required[6])
+    )
+    checked = (
+        all(marker in crypto for marker in (
+            "body.len()>MAX_EVENT_BYTES", "now.abs_diff(sent)>MAX_SKEW_SECONDS",
+            "mac.verify_slice(&provided)", "PostboxEvent::parse(body)",
+            "event.identity_id()!=self.identity",
+        ))
+        and crypto.index("mac.verify_slice(&provided)") < crypto.index("PostboxEvent::parse(body)")
+    )
+    configured = (
+        "DefaultBodyLimit::max(MAX_BODY)" in router
+        and "TOR_MAIL_POSTBOX_RELAY_ENABLED" in config
+        and '!= Ok("1")' in config
+        and "if !secure" in config
+        and "TOR_POSTBOX_RELAY_KEY" in config
+        and "TOR_MAIL_QUOTA_KEY" in config
+        and "TOR_POSTBOX_IDENTITY_ID" in config
+        and "relay.eq_ignore_ascii_case(quota)" in functions.get("configure", "")
+        and "Semaphore::new(4)" in functions.get("configure", "")
+    )
+    if not (policy == "postbox_relay" and ordered and checked and configured):
+        return [f"{label}: Postbox relay missing signature, identity, bounded ingress or default-off guard"]
+    return []
+
+
+def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root: Path = ROOT) -> list[str]:
     label = f'{entry["method"]} {entry["template"]} [{entry["handler"]}]'
     errors = []
     handler = entry["handler"].rsplit("::", 1)[-1]
     body = functions.get(handler)
     if body is None:
         return [f"{label}: handler function missing or renamed"]
+    mail_findings = _system_mail_policy(entry, body, functions)
+    if mail_findings is not None:
+        return mail_findings
     evidence = _with_known_helpers(body, functions)
     if _paid_grant_auth_binding(entry):
         request_auth = functions.get("__paid_grant_request_auth", "")
@@ -527,12 +901,17 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str) -> l
             "Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)",
             "if !verified.administrator",
             "return deny(StatusCode::NOT_FOUND)",
-            "let mut response = private_response(body(), &[])",
+            "let mut response = private_response(body(pending_covers), &[])",
+            "covers.pending_count(&digest)",
+            "Ok(Some(actor)) if actor.administrator => {}",
             '"x-robots-tag"',
             "noindex, nofollow",
         ))
         and body.index("session_actor(&digest)") < body.index("if !verified.administrator")
-        < body.index("private_response(body(), &[])")
+        < body.index("covers.pending_count(&digest)")
+        < body.rindex("session_actor(&digest)")
+        < body.index("Ok(Some(actor)) if actor.administrator => {}")
+        < body.index("private_response(body(pending_covers), &[])")
     )
     contextual = (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
                   and entry["handler"] in {"admin::contextual::page", "admin::contextual::status",
@@ -1019,16 +1398,41 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str) -> l
             "StatusCode::FORBIDDEN", "StatusCode::UNAUTHORIZED",
             "operator(&state, &headers).await",
         ))
-        store_guard = all(v in repository for v in (
-            "TOR_S3_ADMIN_MASTER_KEY", "Aes256Gcm",
-            "FOR SHARE OF u,r", "account_state='active'",
-            "save_verified", "admin_s3_profile_audit",
-            "valid_bucket(bucket)", "UPDATE sessions SET step_up_used_at=clock_timestamp()",
-            "step_up_proof_hash=$3", "step_up_scope=$4",
-            "step_up_payload_digest=$5", "step_up_expires_at>clock_timestamp()",
-            "step_up_used_at IS NULL", "S3_CONNECTION_STEP_UP_SCOPE",
-            "if consumed != 1", "tx.commit().await",
-        ))
+        save = functions.get("__admin_s3_save", "")
+        consume = functions.get("__admin_s3_consume", "")
+        # Follow only the reviewed, exact helper call. Merely containing the
+        # SQL in another module is not evidence that the save uses it.
+        store_guard = (
+            all(v in repository for v in (
+                "TOR_S3_ADMIN_MASTER_KEY", "Aes256Gcm", "mod step_up;",
+            ))
+            and all(v in save for v in (
+                "valid_bucket(bucket)", "connection_intent_digest(bucket, access, secret)",
+                "encrypt(&key, bucket, access, secret)", "INSERT INTO admin_s3_profiles",
+                "INSERT INTO admin_s3_profile_generations", "admin_s3_profile_audit",
+                "active=FALSE", "tx.commit().await",
+            ))
+            and bool(re.search(
+                r"let actor = step_up::consume\(\s*&mut tx,\s*digest,\s*proof_token,"
+                r"\s*S3_CONNECTION_STEP_UP_SCOPE,\s*1,\s*&intent,\s*\)\s*\.await\?;",
+                save,
+            ))
+            and save.index("step_up::consume(") < save.index("INSERT INTO admin_s3_profiles")
+            < save.index("INSERT INTO admin_s3_profile_generations")
+            < save.index("admin_s3_profile_audit") < save.index("tx.commit().await")
+            and all(v in consume for v in (
+                "FOR SHARE OF u,r", "account_state='active'",
+                "r.role='administrator' AND r.is_active", "s.revoked_at IS NULL",
+                "s.expires_at>clock_timestamp()",
+                "UPDATE sessions SET step_up_used_at=clock_timestamp()",
+                "step_up_proof_hash=$3", "step_up_scope=$4",
+                "step_up_resource_id=1 AND step_up_revision=$6",
+                "step_up_payload_digest=$5", "step_up_expires_at>clock_timestamp()",
+                "step_up_used_at IS NULL", ".bind(scope)", ".bind(revision)",
+                ".bind(intent.as_slice())", "if consumed != 1",
+                "return Err(AdminS3Error::StepUpRequired)", "Ok(actor)",
+            ))
+        )
         connect_guard = (
             entry["method"] != "POST" or all(v in body for v in (
                 "state.cookies.same_origin(&headers)",
@@ -1740,6 +2144,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str) -> l
             "book_rooms::leave": {"leave"},
         }
         proof = mail_calls.get(entry["handler"], proof)
+        if entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs":
+            proof = {
+                "page": {"get_book_delayed_schedule"},
+                "save": {"replace_book_delayed_schedule"},
+            }.get(entry["handler"], set())
         # E-12 is book-team triage, not owner-only chapter publishing.
         if policy == "scoped" and entry["handler"] == "text_issues::author_page":
             proof = {"author_page"}
@@ -2024,6 +2433,52 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str) -> l
                 and "StatusCode::FORBIDDEN" in evidence
                 and "StatusCode::UNAUTHORIZED" in evidence
             )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) in {
+                  ("POST", "/read/{id}/place", "save_place"),
+                  ("POST", "/read/{id}/complete", "complete_chapter::complete"),
+                  ("PUT", "/api/v1/me/progress/free", "sync_actions::put_free"),
+              }):
+            # AUTH-READ: the three current FREE position mutations must bind
+            # the same live session as the authenticated actor. Neither the
+            # older actor-only ports nor an absent digest satisfy this guard.
+            operation = {
+                "save_place": r"save_position_for_session\s*\(\s*actor\s*,\s*chapter_id\s*,\s*version_id\s*,\s*place\s*,\s*Some\(&digest\)\s*,?\s*\)",
+                "complete_chapter::complete": r"save_free_for_session\s*\(\s*actor\s*,\s*chapter_id\s*,\s*version_id\s*,\s*place\s*,\s*form\.expected_revision\s*,\s*Some\(&digest\)\s*,?\s*\)",
+                "sync_actions::put_free": r"save_free_for_session\s*\(\s*actor\s*,\s*chapter_id\s*,\s*version_id\s*,\s*place\s*,\s*command\.expected_revision\s*,\s*Some\(&digest\)\s*,?\s*\)",
+            }[entry["handler"]]
+            repo_path = ("crates/reading/src/repositories/progress.rs"
+                         if entry["handler"] == "save_place"
+                         else "crates/reading/src/repositories/sync/current_free.rs")
+            repo = _production((root / repo_path).read_text(encoding="utf-8"))
+            session = _production((root / "crates/reading/src/repositories/free_session.rs")
+                                  .read_text(encoding="utf-8"))
+            scoped = bool(
+                re.search(r"\.\s*" + operation, body)
+                and "session_user(&state, &headers)" in body
+                and "session_token_digest(&token)" in body
+                and "lock_actor_session(&mut tx," in repo
+                and "auth_read_guest_extent(" in repo
+                and "auth_read_free_decision(" in repo
+                and "'full_restricted'" in repo
+                and "WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL" in session
+                and "expires_at>clock_timestamp() FOR SHARE" in session
+            )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"]) ==
+              ("POST", "/read/{id}/want-continuation", "continuation_demand::submit")):
+            repo = _production((root / "crates/reading/src/repositories/demand.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = bool(
+                re.search(r"\.record_verified_continuation_for_session\s*\(\s*actor\s*,\s*book\s*,\s*chapter_id\s*,\s*Some\(&digest\)\s*\)", body)
+                and "session_user(&state, &headers)" in body
+                and "current_free_decision(id, Some(&digest))" in body
+                and "CurrentFreeText::FullRestricted" in body
+                and "lock_actor_session(&mut tx, actor, session_digest)" in repo
+                and "auth_read_free_decision(" in repo
+                and "reader_chapter_completions AS finished" in repo
+                and "FOR SHARE OF b,ch,p" in repo
+            )
         elif retired_policy:
             # No actor-bound mutation is permitted after retirement. The exact
             # route must instead prove guarded terminal 410 and no analytics IO.
@@ -2288,20 +2743,47 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str) -> l
             errors.append(
                 f"{label}: FLOW funnel must keep its secure report behind live authorization and one deadline"
             )
+    # Registration confirmation is an exact, limited bearer-proof exception.
+    # It must never fall back to bearer-only consumption in automatic mode.
+    if entry["template"] == "/confirm-email" and entry["method"] == "POST":
+        required = (
+            'if !state.cookies.same_origin(&headers)',
+            'state.cookies.valid_csrf(&headers, &form.csrf_token)',
+            'match session_user(&state, &headers).await',
+            'if form.mode == ConfirmationMode::Automatic && actor.is_none()',
+            'if form.mode != ConfirmationMode::Manual',
+            'login_limiter::limit_anonymous_email_confirmation(',
+            '.consume_email_ownership_proof(actor, &session_token_digest(&session), &digest)',
+            '.consume_email_ownership_by_token(&digest)',
+        )
+        if (policy != "recovery" or entry["handler"] != "email_confirmation::confirm"
+                or entry["source"] != "crates/web/src/auth/settings_routes.rs"
+                or not all(marker in body for marker in required)):
+            errors.append(f"{label}: email confirmation missing automatic-owner or manual-proof boundary")
+        anonymous_limit = _functions(limiter).get("limit_anonymous_email_confirmation", "")
+        if not all(marker in anonymous_limit for marker in (
+                "verified_client_ip(", '"auth:email-confirm-manual:global"',
+                ".permit_auth_attempt(&key, 60, 600)", ".permit_auth_attempt(&key, 300, 600)")):
+            errors.append(f"{label}: email confirmation missing bounded anonymous rate limit")
     if policy == "recovery":
         allowed = {("POST", "/forgot-password", "password_reset::request"),
-                   ("POST", "/reset-password", "password_reset::confirm")}
+                   ("POST", "/reset-password", "password_reset::confirm"),
+                   ("POST", "/confirm-email", "email_confirmation::confirm")}
         if (entry["method"], entry["template"], entry["handler"]) not in allowed:
             errors.append(f"{label}: recovery exception is not allowed here")
         if ("login_limiter::limit(" not in evidence
-                or len(re.findall(r"\bpermit_auth_attempt\s*\(", limiter)) < 2):
+                or ".permit_auth_attempt(&address_key, 60, 600)" not in _functions(limiter).get("limit", "")
+                or "limit_identity(state, action, email).await" not in _functions(limiter).get("limit", "")
+                or ".permit_auth_attempt(&identity_key, 8, 600)" not in _functions(limiter).get("limit_identity", "")):
             errors.append(f"{label}: missing distributed recovery rate limit")
     if policy == "entry":
         if entry["method"] != "POST" or entry["template"] not in {"/login", "/register"}:
             errors.append(f"{label}: entry exception only applies to login/register POST")
         # Identity AND peer-address throttles must remain independent.
         if ("login_limiter::limit(" not in evidence
-                or len(re.findall(r"\bpermit_auth_attempt\s*\(", limiter)) < 2):
+                or ".permit_auth_attempt(&address_key, 60, 600)" not in _functions(limiter).get("limit", "")
+                or "limit_identity(state, action, email).await" not in _functions(limiter).get("limit", "")
+                or ".permit_auth_attempt(&identity_key, 8, 600)" not in _functions(limiter).get("limit_identity", "")):
             errors.append(f"{label}: missing distributed authentication rate limit")
     if policy == "csrf_only" and (entry["method"], entry["template"]) != ("POST", "/logout"):
         errors.append(f"{label}: CSRF-only exception only allowed for logout")
@@ -2418,6 +2900,38 @@ def check(root: Path = ROOT) -> list[str]:
                 ).get("charge", "")
             except OSError:
                 source_cache[path]["__layer_charge"] = ""
+        if _system_mail_key(entry) in SYSTEM_MAIL_ADMIN or _system_mail_key(entry) == POSTBOX_RELAY:
+            for evidence_name, relative_path in (
+                ("__mail_cost_repository", "crates/mail/src/repositories/cost/admin.rs"),
+                ("__mail_month_reconciliation", "crates/mail/src/repositories/cost/admin/reconciliation.rs"),
+                ("__mail_profile_repository", "crates/mail/src/repositories/postbox_profile.rs"),
+                ("__mail_profile_http", "crates/web/src/auth/admin_mail_cost/profile.rs"),
+                ("__mail_profile_runtime", "crates/web/src/flow_runtime/mail.rs"),
+                ("__mail_activation_repository", "crates/mail/src/repositories/launch/activation.rs"),
+                ("__mail_delivery_repository", "crates/mail/src/repositories/launch/delivery.rs"),
+                ("__mail_delivery_crypto", "crates/mail/src/domain/quota/identity/mod.rs"),
+                ("__mail_test_repository", "crates/mail/src/repositories/launch/operator_test.rs"),
+                ("__mail_test_sender", "crates/mail/src/services/operator_test.rs"),
+                ("__mail_launch_repository", "crates/mail/src/repositories/launch.rs"),
+                ("__mail_relay_crypto", "crates/mail/src/domain/postbox/relay.rs"),
+            ):
+                try:
+                    source_cache[path][evidence_name] = _strip_comments(
+                        _production((root / relative_path).read_text(encoding="utf-8"))
+                    )
+                except OSError:
+                    source_cache[path][evidence_name] = ""
+        if (_system_mail_key(entry) in SYSTEM_MAIL_ADMIN
+                and entry["handler"] in {"activation::review", "activation::confirm"}):
+            try:
+                child = _production(path.read_text(encoding="utf-8"))
+                parent = _functions((root / entry["source"]).read_text(encoding="utf-8"))
+                imported = "use super::{operator, pages, profile, valid_csrf, AuthState};" in child
+                for name in ("operator", "valid_csrf"):
+                    source_cache[path][name] = parent.get(name, "") if imported else ""
+            except OSError:
+                source_cache[path]["operator"] = ""
+                source_cache[path]["valid_csrf"] = ""
         if _paid_grant_auth_binding(entry):
             try:
                 parent = _strip_comments(_production((root / entry["source"]).read_text(encoding="utf-8")))
@@ -2453,9 +2967,21 @@ def check(root: Path = ROOT) -> list[str]:
                     source_cache[path]["__flow_" + name] = helper_functions.get(name, "")
         if entry.get("policy") == "admin_s3_connection":
             repository = root / "crates/storage/src/repositories/admin_s3_profiles.rs"
-            source_cache[path]["__admin_s3_repo"] = (
+            repo_source = (
                 _strip_comments(_production(repository.read_text(encoding="utf-8")))
                 if repository.exists() else ""
+            )
+            source_cache[path]["__admin_s3_repo"] = repo_source
+            # Normalize only impl-method declaration indentation, not bodies.
+            methods = _functions(re.sub(
+                r"(?m)^    (?=(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+)",
+                "", repo_source,
+            ))
+            source_cache[path]["__admin_s3_save"] = methods.get("save_verified", "")
+            helper = repository.parent / "admin_s3_profiles/step_up.rs"
+            source_cache[path]["__admin_s3_consume"] = (
+                _functions(helper.read_text(encoding="utf-8")).get("consume", "")
+                if helper.exists() else ""
             )
         if entry.get("policy") == "admin_session_management":
             repository = root / "crates/accounts/src/repositories/admin_sessions.rs"
@@ -2545,7 +3071,7 @@ def check(root: Path = ROOT) -> list[str]:
                 source_cache[path]["__retired_csrf"] = api.get("csrf", "")
             except OSError:
                 source_cache[path]["__retired_response"] = ""
-        errors.extend(_verify(entry, source_cache[path], limiter))
+        errors.extend(_verify(entry, source_cache[path], limiter, root))
     return errors
 
 

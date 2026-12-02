@@ -352,6 +352,17 @@ async fn s349_author_form_bodyless_pg_direct_browser_and_tamper_denial() {
     assert_eq!(plain.status().as_u16(), 200);
     assert_eq!(plain.headers()["content-type"], "text/plain; charset=utf-8");
     assert_eq!(plain.headers()["cache-control"], "no-store");
+    assert_eq!(plain.headers()["vary"], "Cookie");
+    assert_eq!(
+        plain.headers()["x-tor-free-version-id"],
+        version.to_string().as_str()
+    );
+    assert_eq!(
+        plain.headers()["x-tor-free-size"],
+        MARKDOWN.len().to_string().as_str()
+    );
+    let expected_sha = hex::encode(sha2::Sha256::digest(MARKDOWN.as_bytes()));
+    assert_eq!(plain.headers()["x-tor-free-sha256"], expected_sha.as_str());
     assert!(!plain.headers().contains_key("location"));
     assert_eq!(plain.bytes().await.unwrap().as_ref(), MARKDOWN.as_bytes());
     let grant_url = format!("{ORIGIN}/api/v1/chapters/{chapter}/free-grant");
@@ -374,7 +385,7 @@ async fn s349_author_form_bodyless_pg_direct_browser_and_tamper_denial() {
         "a held SINGLE must not retain its no-JS source"
     );
     pg(&url,&format!("INSERT INTO account_roles(user_id,role,is_active) VALUES({owner},'administrator',true)"));
-    admin_s3::check_connection_form(&http, &url, &session, &no_js_session).await;
+    admin_s3::check_connection_form(&http, &url, &session, &no_js_session, owner).await;
     let admin = browser(json!({"mode":"read","admin":true,"origin":ORIGIN,
         "storage_origin":ENDPOINT,"chapter":chapter,"session":session,"marker":MARKER}));
     assert_eq!(admin["read"], true);
