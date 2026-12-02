@@ -8,7 +8,11 @@ type Config = (i64, TrustedSeoOrigin);
 
 pub enum Pending {
     #[cfg(feature = "s3-free")]
-    Verified(PgCatalog, tor_web::free_author_publish::S3FreeAuthor, Config),
+    Verified(
+        PgCatalog,
+        tor_web::free_author_publish::S3FreeAuthor,
+        Config,
+    ),
 }
 
 fn selection(
@@ -21,7 +25,11 @@ fn selection(
     match setting {
         None | Some("0") => return Ok(None),
         Some("1") if ready && mode == Some("public") => {}
-        Some("1") => return Err("Chapter SEO preparation requires authenticated PG, FREE S3 and public SEO policy"),
+        Some("1") => {
+            return Err(
+                "Chapter SEO preparation requires authenticated PG, FREE S3 and public SEO policy",
+            )
+        }
         _ => return Err("TOR_CHAPTER_SEO_WORKER_ENABLED must be 0 or 1"),
     }
     let origin = origin
@@ -48,7 +56,9 @@ pub fn requested(demo: bool) -> Result<Option<Config>, Box<dyn Error>> {
             && cfg!(feature = "s3-free"),
         env::var("TOR_SEO_MODE").ok().as_deref(),
         env::var("TOR_PUBLIC_ORIGIN").ok().as_deref(),
-        env::var("TOR_CHAPTER_SEO_RENDER_GENERATION").ok().as_deref(),
+        env::var("TOR_CHAPTER_SEO_RENDER_GENERATION")
+            .ok()
+            .as_deref(),
     )?)
 }
 
@@ -122,8 +132,10 @@ mod tests {
         assert!(selection(Some("1"), true, Some("public"), origin, Some("0")).is_err());
         assert!(selection(Some("1"), true, Some("public"), origin, None).is_err());
         assert!(selection(Some("yes"), true, Some("public"), origin, generation).is_err());
-        assert!(selection(Some("1"), true, Some("public"), origin, generation)
-            .unwrap()
-            .is_some());
+        assert!(
+            selection(Some("1"), true, Some("public"), origin, generation)
+                .unwrap()
+                .is_some()
+        );
     }
 }

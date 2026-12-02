@@ -1,5 +1,7 @@
 //! Managed, opt-in SEO preparation loop. Never mounts a reader or sitemap.
-use super::{chapter_checkpoint, chapter_checkpoint::SweepOutcome, chapter_refresh::RefreshOutcome};
+use super::{
+    chapter_checkpoint, chapter_checkpoint::SweepOutcome, chapter_refresh::RefreshOutcome,
+};
 use crate::free_author_publish::S3FreeAuthor;
 use std::time::Duration;
 use tokio::{task::JoinHandle, time::Instant};

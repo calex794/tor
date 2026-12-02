@@ -348,6 +348,46 @@ stat() {
         self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
         self.assertEqual(self.guard().returncode, 0)
 
+    def test_book_seo_admission_is_explicit_and_default_off(self):
+        for mode in (None, "disabled", "pilot", "public"):
+            for ready in (None, "0", "1"):
+                with self.subTest(mode=mode, ready=ready):
+                    content = "AWS_REGION=ru-central1\n"
+                    if mode is not None:
+                        content += f"TOR_SEO_MODE={mode}\n"
+                    if ready is not None:
+                        content += f"TOR_SEO_HTTP_READY={ready}\n"
+                    self.install(content)
+                    original = self.runtime.read_bytes()
+                    result = self.guard(diagnostic=True)
+                    expected = ready != "1" or mode == "public"
+                    self.assertEqual(result.returncode == 0, expected, result.stderr)
+                    if expected:
+                        self.assertEqual(result.stdout, "TOR_RUNTIME_ENV_OK\n")
+                    else:
+                        self.assertIn("reason=requires-public-seo-mode", result.stderr)
+                    self.assertEqual(self.runtime.read_bytes(), original)
+
+    def test_book_seo_refuses_invalid_values_duplicates_and_origin_override(self):
+        for config, reason in (
+            ("TOR_SEO_MODE=PUBLIC\n", "invalid-seo-mode"),
+            ("TOR_SEO_MODE=public\nTOR_SEO_HTTP_READY=true\n", "expected-boolean-01"),
+            ("TOR_SEO_MODE=public\nTOR_SEO_MODE=disabled\n", "duplicate-parameter"),
+            ("TOR_PUBLIC_ORIGIN=https://other.example.invalid\n", "unsupported-parameter"),
+        ):
+            with self.subTest(reason=reason):
+                self.install(config)
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reason=" + reason, result.stderr)
+        self.db.write_text(DB_LINE + "\nTOR_SEO_MODE=public\n")
+        self.install("TOR_SEO_HTTP_READY=1\n")
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.install("TOR_SEO_MODE=public\nTOR_SEO_HTTP_READY=1\n")
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reason=duplicate-across-files", result.stderr)
+
     def test_paid_grants_require_bucket_origin_and_key_before_sqlx(self):
         self.db.write_text(DB_LINE + "\nTOR_PAID_GRANTS_ENABLED=1\n")
         result = self.guard(diagnostic=True)
