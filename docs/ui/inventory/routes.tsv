@@ -354,6 +354,7 @@ POST	/me/books/{id}/rate	crates/web/src/auth.rs	book_stars::submit	action_review
 POST	/me/books/{id}/recommendations	crates/web/src/recommendation_http/mod.rs	author::save	action_review	
 POST	/me/books/{id}/settings/access-level	crates/web/src/auth/book_access_level.rs	save	action_review	
 POST	/me/books/{id}/settings/delayed-publication	crates/web/src/auth/book_origin_metadata/delayed_publication.rs	save	action_review	
+POST	/me/books/{id}/settings/guest-reading	crates/web/src/auth/book_origin_metadata/guest_reading.rs	save	action_review	
 POST	/me/books/{id}/settings/delete	crates/web/src/auth/book_ordinary_deletion.rs	submit	action_review	
 POST	/me/books/{id}/settings/lifecycle	crates/web/src/auth/book_lifecycle.rs	save	action_review	
 POST	/me/books/{id}/settings/origin	crates/web/src/auth/book_origin_metadata.rs	save	action_review	

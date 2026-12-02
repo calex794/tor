@@ -94,10 +94,19 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
     assert!(!html.contains("example.invalid"));
     let response = call(&app, "GET", &mailbox, &cookies[0], "", &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(text(response).await.contains(&detail));
+    let html = text(response).await;
+    assert!(html.contains(&detail));
+    assert!(html.contains("Диалоги пользователя</h1>"));
+    assert!(html.contains(&format!("Пользователь №{}", users[1])));
+    assert!(html.contains(r#"href="/odmen/mail">К списку пользователей</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     let response = call(&app, "GET", &detail, &cookies[0], "", &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = text(response).await;
+    assert!(html.contains("Личная переписка</h1>"));
+    assert!(html.contains(&format!("Диалог №{id}")));
+    assert!(html.contains(r#"href="/odmen/mail">К списку пользователей</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     assert!(html.contains("Strictly &lt;img src=x onerror=alert(1)&gt;"));
     assert!(!html.contains("<img src=x onerror=alert(1)>"));
     assert_eq!(

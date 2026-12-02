@@ -3298,6 +3298,13 @@
       "source": "crates/web/src/auth/book_origin_metadata/delayed_publication.rs",
       "handler": "save",
       "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/guest-reading",
+      "source": "crates/web/src/auth/book_origin_metadata/guest_reading.rs",
+      "handler": "save",
+      "policy": "owner"
     }
   ]
 }

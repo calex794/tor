@@ -199,3 +199,196 @@ async fn auth_read_owner_policy_cas_and_closed_rollout() {
         Err(AuthorError::Forbidden)
     );
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn auth_read_initial_policy_is_atomic_session_bound_and_fenced() {
+    use tor_books::services::authoring::new_book;
+    let url = std::env::var("TEST_DATABASE_URL").expect("PG CI URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let marker = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let (owner, session) = user_session(&pool, "initial", marker).await;
+    let (_, other) = user_session(&pool, "initial-other", marker).await;
+    let repo = PgAuthoring::new(pool.clone());
+    let source = format!("guest-create:{marker}");
+    let title = format!("Initial guest settings {marker}");
+    let mut draft = new_book(&source, "ru", &title, &"a".repeat(43)).unwrap();
+    draft.creation_settings.guest_reading =
+        GuestReadingPolicy::from_db("login_preview", 10, 20).unwrap();
+    assert_eq!(
+        repo.create_owned_book(owner, &draft).await,
+        Err(AuthorError::Forbidden)
+    );
+    assert_eq!(
+        repo.create_owned_book_with_session(owner, &other, &draft)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    assert_eq!(
+        repo.create_owned_book_with_session(owner, &session, &draft)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    let partial: i64 = sqlx::query_scalar("SELECT count(*) FROM books WHERE source_identity=$1")
+        .bind(&source)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(partial, 0);
+    let commands: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM book_create_commands WHERE user_id=$1")
+            .bind(owner)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(commands, 0);
+
+    draft.creation_settings.guest_reading = GuestReadingPolicy::from_db("open", 10, 30).unwrap();
+    let id = repo
+        .create_owned_book_with_session(owner, &session, &draft)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.create_owned_book_with_session(owner, &session, &draft)
+            .await,
+        Ok(id)
+    );
+    let row: (String, String, String, i32, i16, i64) = sqlx::query_as(
+        "SELECT visibility,visibility_status,guest_read_mode,guest_open_through_chapter_no,
+                guest_preview_percent,guest_policy_revision FROM books WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            "draft".into(),
+            "pending_moderation".into(),
+            "open".into(),
+            10,
+            30,
+            1
+        )
+    );
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM book_guest_read_policy_events WHERE book_id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(receipts, 1);
+    draft.creation_settings.guest_reading = GuestReadingPolicy::from_db("open", 11, 30).unwrap();
+    assert_eq!(
+        repo.create_owned_book_with_session(owner, &session, &draft)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    sqlx::query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1")
+        .bind(session.as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.create_owned_book_with_session(owner, &session, &draft)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn auth_read_preparation_preserves_draft_seo_and_audit_invariants() {
+    use tor_books::services::authoring::new_book;
+    let url = std::env::var("TEST_DATABASE_URL").expect("PG CI URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let marker = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let (owner, session) = user_session(&pool, "prepare", marker).await;
+    let (other, other_session) = user_session(&pool, "prepare-other", marker).await;
+    let repo = PgAuthoring::new(pool.clone());
+    let draft = new_book(
+        &format!("guest-prepare:{marker}"),
+        "ru",
+        &format!("Guest preparation {marker}"),
+        &"b".repeat(43),
+    )
+    .unwrap();
+    let id = repo.create_owned_book(owner, &draft).await.unwrap();
+    let before: (String, String, String) = sqlx::query_as(
+        "SELECT visibility,visibility_status,seo_index_owner FROM books WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(before.0, "draft");
+    assert_eq!(before.1, "pending_moderation");
+    let requested = GuestReadingPolicy::from_db("open", 15, 30).unwrap();
+    let initial = repo
+        .preparable_guest_reading(owner, &session, id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(initial.revision, 0);
+    assert_eq!(
+        repo.prepare_guest_reading(owner, &other_session, id, 0, requested)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    assert_eq!(
+        repo.prepare_guest_reading(other, &other_session, id, 0, requested)
+            .await,
+        Err(AuthorError::Missing)
+    );
+    let saved = repo
+        .prepare_guest_reading(owner, &session, id, 0, requested)
+        .await
+        .unwrap();
+    assert_eq!(saved.revision, 1);
+    assert_eq!(saved.policy, requested);
+    assert_eq!(
+        repo.prepare_guest_reading(owner, &session, id, 1, requested)
+            .await,
+        Ok(saved)
+    );
+    let after: (String, String, String) = sqlx::query_as(
+        "SELECT visibility,visibility_status,seo_index_owner FROM books WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(after, before);
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM book_guest_read_policy_events WHERE book_id=$1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(receipts, 1);
+    sqlx::query("UPDATE books SET admin_hold=TRUE WHERE id=$1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.preparable_guest_reading(owner, &session, id)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        repo.prepare_guest_reading(owner, &session, id, 1, requested)
+            .await,
+        Err(AuthorError::Missing)
+    );
+}

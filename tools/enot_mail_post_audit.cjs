@@ -50,6 +50,12 @@ async function main(){
         else assert.equal(await page.getByText('SMTP принял письмо',{exact:false}).first().isVisible(),true);
         for(const [kind,width,height] of [['desktop',1440,900],['mobile',390,844]]){
           await page.setViewportSize({width,height});
+          const fits=await page.locator('.admin-shell__content').evaluate(content=>{
+            const viewport=document.documentElement;
+            return viewport.scrollWidth<=viewport.clientWidth+1 &&
+              content.scrollWidth<=content.clientWidth+1;
+          });
+          assert.ok(fits,'mail activation must fit the viewport at '+width);
           const filename='enot-success-post-'+kind+routePath.replaceAll('/','-')+'.png';
           await page.screenshot({path:path.join(out,filename),fullPage:false,
             mask:[page.locator('input:not([type=hidden])')],animations:'disabled',timeout:5000});

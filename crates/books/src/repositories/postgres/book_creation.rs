@@ -1,6 +1,7 @@
 //! B-owned S019/S028/S058 atomic creation, including optional initial settings.
 use super::{
-    book_delayed_schedule, legacy_title_guard, owned_book_hash, registration_links, PgAuthoring,
+    book_delayed_schedule, book_guest_reading, legacy_title_guard, owned_book_hash,
+    registration_links, ManagedGuestReading, PgAuthoring,
 };
 use crate::{
     repositories::{translation_team_books::PgTeamBooks, translation_teams::TeamError},
@@ -10,6 +11,7 @@ use crate::{
     },
 };
 use sqlx::Row;
+use tor_contracts::guest_reading::GuestReadingPolicy;
 
 fn team_error(error: TeamError) -> AuthorError {
     match error {
@@ -28,10 +30,35 @@ impl PgAuthoring {
         user_id: i64,
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
+        self.create_owned_book_inner(user_id, None, book).await
+    }
+
+    /// The initial guest policy is an owner action, bound to the live session.
+    /// The same database rollout fence used by existing-book CAS remains active.
+    pub async fn create_owned_book_with_session(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+        book: &NewBook,
+    ) -> Result<i64, AuthorError> {
+        self.create_owned_book_inner(user_id, Some(digest), book)
+            .await
+    }
+
+    async fn create_owned_book_inner(
+        &self,
+        user_id: i64,
+        session_digest: Option<&[u8; 32]>,
+        book: &NewBook,
+    ) -> Result<i64, AuthorError> {
         if user_id <= 0 {
             return Err(AuthorError::Forbidden);
         }
         book.creation_settings.validate()?;
+        let guest = book.creation_settings.guest_reading;
+        if guest != GuestReadingPolicy::default() && session_digest.is_none() {
+            return Err(AuthorError::Forbidden);
+        }
         let digest = owned_book_hash::payload_hash(book);
         let title_claims = registration_titles(book)?;
         let mut tx = self
@@ -39,6 +66,11 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
+        if let Some(session) = session_digest {
+            if book_guest_reading::lock_session(&mut tx, session).await? != user_id {
+                return Err(AuthorError::Forbidden);
+            }
+        }
         let claimed = sqlx::query_scalar::<_, i64>(
             "INSERT INTO book_create_commands (user_id, command_key, payload_hash)
              VALUES ($1, $2, $3)
@@ -124,6 +156,21 @@ impl PgAuthoring {
                 }
                 Err(_) => return Err(AuthorError::Unavailable),
             }
+        }
+        if guest != GuestReadingPolicy::default() {
+            let session = session_digest.ok_or(AuthorError::Forbidden)?;
+            book_guest_reading::write_policy_change(
+                &mut tx,
+                session,
+                user_id,
+                book_id,
+                ManagedGuestReading {
+                    policy: GuestReadingPolicy::default(),
+                    revision: 0,
+                },
+                guest,
+            )
+            .await?;
         }
         // The new Book and seeded owner row are not visible until commit.
         // Recheck the Team gate here; a stale selection rolls the whole create back.
