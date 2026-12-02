@@ -1,6 +1,7 @@
 //! SEO-06: read-only public sitemap and robots projection.
 //! Indexing stays disabled unless the operator explicitly enables the
 //! public mode AND confirms the HTTP publication barrier.
+pub mod chapter_checkpoint;
 pub mod chapter_delivery;
 pub mod chapter_page;
 pub mod chapter_refresh;

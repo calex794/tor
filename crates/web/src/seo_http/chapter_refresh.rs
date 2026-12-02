@@ -46,7 +46,7 @@ pub async fn refresh_with_store<S: tor_storage::services::free_chapter::FreeChap
     refresh(search, reader, mode, origin, window, Some(store)).await
 }
 
-async fn refresh(
+pub(super) async fn refresh(
     search: &PgSearch,
     reader: &PgReader,
     mode: SeoMode,

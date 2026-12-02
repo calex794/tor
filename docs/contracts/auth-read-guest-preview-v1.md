@@ -733,3 +733,16 @@ error without a new checkpoint. Non-public modes cannot start a step.
 No runtime or route is mounted, no new queue or dependency, and no content
 is persisted. Durable sweep ownership/checkpoint, bounded cleanup, actual
 scheduling and load/egress acceptance remain required.
+
+04c2b2 persists a rebuildable per-renderer-generation sweep cursor and a
+60-second epoch-fenced lease. Capture the high-water mark for one pass;
+resume the same cursor after cancellation, and reject stale/expired
+settlement or backward/out-of-window progress. No database connection is
+held across verified source retrieval or SSR. Discovery errors retain the
+lease for recovery. A completed pass pauses for 60 seconds before taking
+a new high-water mark. The lease fences cursor writes, not the existing
+independently verified evidence bridge; old-generation receipts cannot
+become active through checkpoint settlement. Real PG tests exercise two
+competing claims, expiry/restart, invalid settlement, actual verified
+refresh and wrap. The runtime still needs reviewed generation ownership,
+rate/egress limits, cleanup and HTTP integration. No worker starts yet.
