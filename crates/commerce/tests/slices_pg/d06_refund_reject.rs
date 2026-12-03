@@ -155,19 +155,28 @@ async fn d_06_refund_reject_once_no_wallet_change_and_no_approval_replay() {
             .await
             .unwrap();
     assert_eq!(balance, 700);
-    for table in [
-        "finance_direct_refund_postings",
-        "chapter_purchase_revocations",
-    ] {
-        // These exact names are test-owned known schema identifiers.
-        let query = format!("SELECT COUNT(*) FROM {table} WHERE purchase_id=$1");
-        let count: i64 = sqlx::query_scalar(&query)
-            .bind(f.purchase)
-            .fetch_one(&f.pool)
-            .await
-            .unwrap();
-        assert_eq!(count, 0, "{table} must remain untouched");
-    }
+    let postings: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM finance_direct_refund_postings WHERE purchase_id=$1",
+    )
+    .bind(f.purchase)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    let revocations: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM chapter_purchase_revocations WHERE purchase_id=$1",
+    )
+    .bind(f.purchase)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        postings, 0,
+        "finance_direct_refund_postings must remain untouched"
+    );
+    assert_eq!(
+        revocations, 0,
+        "chapter_purchase_revocations must remain untouched"
+    );
     let (approval_session, approval_token) =
         d06_refund_approval::issue_refund_step_up(&f, "approved").await;
     let rejected_cannot_approve = PgDirectRefundApprovals::new(f.pool.clone())
