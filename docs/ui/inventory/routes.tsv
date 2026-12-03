@@ -251,6 +251,7 @@ GET	/robots.txt	crates/web/src/lib.rs	seo_http::robots_txt	service
 GET	/site.webmanifest	crates/web/src/lib.rs	site_icons::manifest	asset	
 GET	/sitemap.xml	crates/web/src/lib.rs	seo_http::sitemap_xml	service	
 GET	/sitemaps/books/{bucket}	crates/web/src/lib.rs	seo_http::sitemap_books	service	
+GET	/sitemaps/chapters/{bucket}	crates/web/src/lib.rs	seo_http::sitemap_chapters	service	
 GET	/support	crates/web/src/auth/support.rs	page	screen	GET /support
 GET	/support/messages	crates/web/src/auth/support.rs	messages	data	
 GET	/support/widget	crates/web/src/auth/support.rs	widget	data	

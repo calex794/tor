@@ -5,6 +5,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use public_reader_http::routed_reader_page as reader_page;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tor_books::{
@@ -344,39 +345,6 @@ async fn book_detail(
             .replace("<!--BOOK_LIKES-->", ""),
     )
     .into_response()
-}
-async fn reader_page(
-    State(state): State<AppState>,
-    Path(id): Path<u64>,
-    Query(query): Query<public_reader_http::PublicIssueQuery>,
-    headers: axum::http::HeaderMap,
-    method: axum::http::Method,
-    observation: editorial_http::display::Issuer,
-    (OriginalUri(uri), source): (
-        OriginalUri,
-        Option<axum::Extension<author_chapter_http::FreeContent>>,
-    ),
-) -> Response {
-    let publication = seo_http::chapter_publication::ChapterPublication::configured(
-        &state,
-        source.map(|source| source.0),
-    )
-    .filter(|_| seo_http::chapter_publication::matches_reader(id, &uri));
-    let mut response = public_reader_http::reader_page(
-        State(state),
-        Path(id),
-        Query(query),
-        headers,
-        method,
-        observation,
-        publication,
-    )
-    .await;
-    response
-        .headers_mut()
-        .entry("x-robots-tag")
-        .or_insert(axum::http::HeaderValue::from_static("noindex, nofollow"));
-    response
 }
 async fn denied_reader_api(Path(_id): Path<u64>) -> Response {
     auth_cookies::private_response(StatusCode::NOT_FOUND, &[])

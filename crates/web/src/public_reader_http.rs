@@ -1,7 +1,7 @@
 //! Public chapter reading and the S005 paid metadata paywall.
 use super::{auth_cookies, pages, seo_http::chapter_publication::ChapterPublication, AppState};
 use axum::{
-    extract::{Path, Query, State},
+    extract::{OriginalUri, Path, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     response::{Redirect, Response},
 };
@@ -10,6 +10,37 @@ use tor_commerce::repositories::admin_reader_entitlements::PgAdministratorReader
 use tor_contracts::paid_delivery::{Actor, EntitlementDecision, EntitlementPort, PositiveId};
 use tor_discussions::repositories::public_chapter_comments::{ListError, PgPublicChapterComments};
 use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
+
+pub(super) async fn routed_reader_page(
+    State(state): State<AppState>,
+    Path(id): Path<u64>,
+    Query(query): Query<PublicIssueQuery>,
+    headers: HeaderMap,
+    method: Method,
+    observation: crate::editorial_http::display::Issuer,
+    (OriginalUri(uri), source): (
+        OriginalUri,
+        Option<axum::Extension<crate::author_chapter_http::FreeContent>>,
+    ),
+) -> Response {
+    let publication = ChapterPublication::configured(&state, source.map(|source| source.0))
+        .filter(|_| crate::seo_http::chapter_publication::matches_reader(id, &uri));
+    let mut response = reader_page(
+        State(state),
+        Path(id),
+        Query(query),
+        headers,
+        method,
+        observation,
+        publication,
+    )
+    .await;
+    response
+        .headers_mut()
+        .entry("x-robots-tag")
+        .or_insert(HeaderValue::from_static("noindex, nofollow"));
+    response
+}
 
 pub(crate) fn is_speculative_navigation(headers: &HeaderMap) -> bool {
     ["sec-purpose", "purpose"].into_iter().any(|name| {
