@@ -1,4 +1,5 @@
 // E-08/S057: three real accounts, private mail, polling and blocking.
+const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -74,7 +75,7 @@ module.exports = async (browser, base, out) => {
         const page = await context.newPage();
         await page.goto(base + '/register');
         await page.getByLabel('Электронная почта').fill(`mail.${name}.${suffix}@example.test`);
-        await page.getByLabel('Пароль (12–128 символов)').fill('MailOnlyTestingPassword2026');
+        await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
         await setFixtureDisplayName(page, 'Почта ' + name + ' ' + suffix);
@@ -609,6 +610,8 @@ module.exports = async (browser, base, out) => {
       await c.page.getByRole('button', { name: 'Почта', exact: true }).click();
       await c.page.waitForURL('**/mail/*');
       await c.page.goto(base + groupPath + '/invite');
+      await require('./enot_reader_audit.cjs')(c.context, base, out, name, width,
+        width === 390 ? 844 : 900, [['/mail/groups/{id}/invite',groupPath+'/invite']], 'existing-reader');
       await c.page.locator('#group-invite-user').selectOption(String(d.id));
       await c.page.getByRole('button', { name: 'Отправить приглашение' }).click();
       await c.page.waitForURL('**/mail/groups/*/invite');

@@ -19,10 +19,20 @@ class EdgeAuditTests(unittest.TestCase):
         self.assertEqual(report["matching_tls_vhosts"], 1)
         self.assertEqual(report["rate_limit"], "DRY_RUN")
         self.assertEqual(report["source_ip"], "DIRECT_PEER_VARIABLE")
-        self.assertEqual(report["access_log"], "CONFIGURED_FORMAT_UNREVIEWED")
+        self.assertEqual(report["access_log"], "OFF")
+        self.assertIn("ACCESS_LOG_DISABLED", report["findings"])
         self.assertEqual(report["scanner"], "PRESENT")
         self.assertEqual(report["backend"], "PRESENT_DESTINATION_UNVERIFIED")
         self.assertEqual(report["tor_auth_trust_nginx_real_ip"], "NOT_INSPECTED")
+
+    def test_explicit_security_log_opt_in_is_detected_but_not_approved(self):
+        sample = SAMPLE.read_text(encoding="utf-8")
+        opt_in = "    access_log off;\n    # AB-EDGE opt-in: access_log "
+        self.assertEqual(sample.count(opt_in), 1)
+        report = audit(sample.replace(opt_in, "    access_log ", 1))
+        self.assertEqual(report["access_log"], "CONFIGURED_FORMAT_UNREVIEWED")
+        self.assertNotIn("ACCESS_LOG_DISABLED", report["findings"])
+        self.assertEqual(report["rate_limit"], "DRY_RUN")
 
     def test_sibling_host_cannot_satisfy_site_security(self):
         other = """

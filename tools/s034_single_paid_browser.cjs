@@ -67,6 +67,7 @@ async function verify(browser, buyer, viewport) {
     assert(!(await paywall.text()).includes("Оплаченная V1: кириллица"));
     await page.getByRole("link", { name: "Купить главу", exact: true }).click();
     await page.waitForURL("**/buy");
+    if (process.env.TOR_PAID_READER_SHOTS) await require('./enot_reader_audit.cjs')(context,SITE,process.env.TOR_PAID_READER_SHOTS,viewport.width===1440?'desktop':'mobile',viewport.width,viewport.height,[['/me/chapters/{id}/buy','/me/chapters/'+chapter.id+'/buy']],'existing-reader');
     const form = await page.locator('form[action$="/buy"]').evaluate((element) =>
       Object.fromEntries(new FormData(element)));
     assert.equal(form.expected_version_id, String(chapter.version));

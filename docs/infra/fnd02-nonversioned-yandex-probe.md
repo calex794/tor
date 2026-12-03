@@ -183,8 +183,13 @@ in [DROP-09](drop09-yandex-provider-acceptance.md) is superseded.
 
 Load `TOR_FND07_YANDEX_BUCKET`, `TOR_FND07_YANDEX_ACCESS_KEY`
 and `TOR_FND07_YANDEX_SECRET_KEY` from a secure, non-logging secret store.
-Set `TOR_FND07_YANDEX_PROBE=READ_WRITE` for this test only. The code
-requires exactly the disposable `tor_test` URL:
+Set `TOR_FND07_YANDEX_PROBE=READ_WRITE` for this test only. Supply
+`TOR_FND07_YANDEX_READER_ORIGIN` as the independently selected canonical
+HTTPS **site** origin (scheme, host and optional non-default port, no
+trailing slash, credentials, path or query). Validate it before any fixture
+writes. This origin is sent only in the signed and unsigned S3 request
+headers; the test does not contact the site or change its policy.
+The code requires exactly the disposable `tor_test` URL:
 
 ```sh
 TEST_DATABASE_URL=postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_test \
@@ -205,9 +210,48 @@ Success requires the `FND07_YANDEX_FREE_CATALOG_OK` marker with
 `versioning=never-enabled`, ten FREE books, thirty chapters/editions,
 thirty byte-verified private objects, a clean restart/resume of the
 import worker, zero missing/unexpected keys, an anonymous access denial,
-and a real signed reader GET of the correct chapter. Capture sanitized
+and a real signed reader GET of the correct chapter. The
+`FND07_YANDEX_SIGNED_CORS_OK` marker additionally requires the signed GET
+with the selected Origin header to return exactly one valid
+Access-Control-Allow-Origin (exact origin or wildcard, because the current
+browser fetch omits credentials), the exact chapter bytes, and unsigned
+GET denial both with and without that header. The marker reports only
+`exact_origin` or `wildcard`, not credentials, signed URLs or the origin.
+Missing, wrong, combined or duplicated CORS headers fail closed.
+Wildcard is not a proof of restrictive IAM: the operator must separately
+review the intended CORS policy. This is a real HTTP CORS header check,
+not browser/CSP acceptance against the deployed site. Capture sanitized
 evidence, exact SHA, elapsed time, request quantities and provider costs.
 
 **This is still not a DATA-READY sign-off.** Paid, PACK-direct bulk,
 historical Saved FREE/Layer pins after independent recovery, off-site
 backups, WAL PITR and production rollout gates remain separate.
+
+## Automated alternative-write controls (FND-02 follow-up)
+
+The same ignored, operator-only test now executes negative CopyObject and
+multipart controls after the original private PACK/Range checks, before
+emitting its original terminal marker. For each of the two occupied
+synthetic targets (PACK and sidecar), attempt CopyObject from the other
+existing synthetic key, then independently attempt multipart initiation,
+UploadPart or UploadPartCopy, and completion with and without the
+If-None-Match: * condition. A blocked initiation or part upload must be an
+explicit HTTP 403. Completion must be 403, or 412 for the conditional
+request only. A 404, malformed request, transport failure, or 409 is not
+accepted as evidence here. The exact original bytes are re-read after each
+alternative-write attempt; unexpected success or altered bytes is NO-GO.
+The terminal FND02_YANDEX_ALTERNATIVE_WRITE_CONTROLS_PASS marker includes
+both targets, eight multipart attempts, the number blocked at each phase,
+and the number of initiated uploads. Each successful initiation may leave
+an incomplete upload. Before running, require the separately reviewed
+isolated bucket lifecycle and accounting for these uploads. The probe
+never aborts or deletes uploads, objects or versions, or modifies IAM or
+bucket policy. Do not retry on a populated bucket. Only synthetic keys
+under the existing fixed prefix are used; normal CI never sends these
+requests. Its existing scope test also checks denial classification.
+
+This marker does not establish effective policy equivalence to production,
+reader CORS, denied deletion, ACL administration, independent recovery or
+activation approval. The existing independent effective-IAM review and
+other external gates still apply. No new permission should be granted to
+make a negative control pass. References: [Yandex CompleteMultipartUpload](https://yandex.cloud/en/docs/storage/s3/api-ref/multipart/completeupload).

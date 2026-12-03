@@ -2149,6 +2149,12 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "page": {"get_book_delayed_schedule"},
                 "save": {"replace_book_delayed_schedule"},
             }.get(entry["handler"], set())
+        if entry["source"] == "crates/web/src/auth/book_origin_metadata/guest_reading.rs":
+            proof = {"prepare_guest_reading"} if (
+                policy == "owner" and entry["method"] == "POST"
+                and entry["template"] == "/me/books/{id}/settings/guest-reading"
+                and entry["handler"] == "save"
+            ) else set()
         # E-12 is book-team triage, not owner-only chapter publishing.
         if policy == "scoped" and entry["handler"] == "text_issues::author_page":
             proof = {"author_page"}

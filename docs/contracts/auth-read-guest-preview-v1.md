@@ -733,3 +733,62 @@ error without a new checkpoint. Non-public modes cannot start a step.
 No runtime or route is mounted, no new queue or dependency, and no content
 is persisted. Durable sweep ownership/checkpoint, bounded cleanup, actual
 scheduling and load/egress acceptance remain required.
+
+04c2b2 persists a rebuildable per-renderer-generation sweep cursor and a
+60-second epoch-fenced lease. Capture the high-water mark for one pass;
+resume the same cursor after cancellation, and reject stale/expired
+settlement or backward/out-of-window progress. No database connection is
+held across verified source retrieval or SSR. Discovery errors retain the
+lease for recovery. A completed pass pauses for 60 seconds before taking
+a new high-water mark. The lease fences cursor writes, not the existing
+independently verified evidence bridge; old-generation receipts cannot
+become active through checkpoint settlement. Real PG tests exercise two
+competing claims, expiry/restart, invalid settlement, actual verified
+refresh and wrap. The runtime still needs reviewed generation ownership,
+rate/egress limits, cleanup and HTTP integration. No worker starts yet.
+
+
+04c2b3 adds bounded expiry cleanup for rebuildable SEO delivery evidence.
+The ordered expiry index and one DELETE with a 128-row locked selection
+remove only receipts older than the existing seven-day map validity.
+SKIP LOCKED avoids waiting for an in-flight receipt refresh; the DELETE
+repeats the expiry predicate. Cleanup covers inactive renderer generations
+without changing content retention, reader rights, or sweep checkpoints.
+An isolated PG fixture seeds 130 expired metadata rows and verifies two
+bounded cleanup passes preserve fresh verified delivery. No scheduling,
+HTTP mounting or activation; retired checkpoint lifecycle is separate.
+
+04c2b4 integrates checkpoint, expiry cleanup and an explicitly requested
+managed worker. Startup requires authenticated PostgreSQL, configured
+FREE S3, public SEO policy, a trusted configured origin, a positive
+reviewed renderer generation and the preparation schema. Missing or zero
+TOR_CHAPTER_SEO_WORKER_ENABLED does not start it. The operator-provided
+TOR_CHAPTER_SEO_RENDER_GENERATION must match the reviewed renderer used
+by the later HTTP barrier; no request supplies this value. The worker
+starts after listener bind, uses the managed shutdown lifecycle, one
+leased step at a time, and waits at least one second between settlements.
+Every minute it prunes at most 128 expired receipts per process and emits
+aggregate numeric progress/error diagnostics, without chapter identities,
+source text or provider details. A 45-second outer refresh budget and
+four-second cleanup budget leave recovery to the persisted lease. No
+chapter route, sitemap or production setting is activated. Shared-pool,
+100k-catalog, multi-process egress and renderer-generation lifecycle
+acceptance remain required before deployment; ops overview integration
+is separate.
+
+04d1 prepares (but does not mount) the chapter sitemap projection. The
+existing index formatter accepts both book and chapter shard counts; book
+HTTP continues to pass zero chapter shards. A separate chapter gate
+requires Public policy, the existing HTTP barrier, explicit chapter
+readiness, trusted configured origin and a reviewed positive renderer
+generation. Index high-water discovery and 10,000-ID shard queries share
+the exact same live verified evidence predicate. Each query has a four-second
+budget; invalid shard, overflow or database failure does not fabricate
+eligibility. Empty numeric ranges return empty XML, never hidden URLs.
+A real PG fixture checks agreement with prepared SSR canonical URL,
+missing/expired/stale/foreign-generation evidence and authenticated-scope
+denial. No new routes, configuration changes or activation. The index
+lookup may examine stale metadata before finding a qualifying ID; measure
+its latency and shared-pool cost against the 100k and sparse catalog
+fixtures before mounting. Actual HTTP must couple the canonical guest SSR,
+chapter readiness barrier and sitemap, including noindex fallback.

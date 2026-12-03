@@ -162,15 +162,16 @@ fn render_purchase(
     enabled: bool,
 ) -> String {
     let mut body = format!(
-        "<article class=\"admin-record\"><h2>Покупка №{} — {} / {}</h2>
-         <div class=\"admin-record__meta\"><p>Стоимость: {}.{:02} ₽ · {} UTC</p>
+        "<article class=\"admin-record\"><h2>{} / {}</h2>
+         <div class=\"admin-record__meta\"><p><code>Покупка №{}</code> · {} UTC</p>
+         <p>Стоимость: {},{:02} ₽</p>
          <p>Доступ к главе: {} · Возврат/отзыв: {}</p></div>",
-        p.id,
         pages::escape_html(&p.book),
         pages::escape_html(&p.chapter),
+        p.id,
+        pages::escape_html(&p.acquired),
         p.amount_minor / 100,
         p.amount_minor % 100,
-        pages::escape_html(&p.acquired),
         if p.first_exposed {
             "выдавался"
         } else {
@@ -187,12 +188,13 @@ fn render_purchase(
         .expect("batch label");
     }
     if let Some(status) = &p.request_state {
-        write!(
-            body,
-            "<p>Последний запрос: {}</p>",
-            pages::escape_html(status)
-        )
-        .expect("refund state");
+        let label = match status.as_str() {
+            "pending" => "Ожидает решения",
+            "approved" => "Одобрен",
+            "rejected" => "Отклонён",
+            _ => "Неизвестное состояние",
+        };
+        write!(body, "<p>Последний запрос: {label}</p>").expect("refund state");
     }
     if enabled && !p.revoked {
         match (
@@ -208,16 +210,17 @@ fn render_purchase(
                 if let Some(conversation) = support {
                     write!(
                         body,
-                        "<form method=\"post\" action=\"/odmen/finance/refunds/prepare\" autocomplete=\"off\">
+                        "<details><summary>Подготовить возврат</summary>
+                         <form class=\"admin-form\" method=\"post\" action=\"/odmen/finance/refunds/prepare\" autocomplete=\"off\">
                          <input type=\"hidden\" name=\"buyer_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"purchase_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"conversation_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"command_key\" value=\"{}\">
                          <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
                          <label>Основание исключительного возврата через поддержку
-                           <textarea name=\"reason\" maxlength=\"1000\" required></textarea>
+                           <textarea class=\"ui-textarea\" name=\"reason\" maxlength=\"1000\" required></textarea>
                          </label>
-                         <button type=\"submit\">Подготовить возврат этой покупки</button></form>",
+                         <button class=\"ui-button\" type=\"submit\">Подготовить возврат этой покупки</button></form></details>",
                         buyer_id, p.id, conversation,
                         tor_accounts::services::security::generate_session_token(),
                         pages::escape_html(csrf),

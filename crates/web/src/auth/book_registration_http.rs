@@ -10,6 +10,7 @@ use tor_books::services::{
         CreationSettings, RegistrationFields,
     },
 };
+use tor_contracts::guest_reading::GuestReadingPolicy;
 
 /// Authenticated registration form with a feature-scoped script policy.
 pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
@@ -128,7 +129,61 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
     } else {
         None
     };
-    let settings = CreationSettings { team_id, schedule };
+    let guest_reading = guest_policy(
+        form.guest_read_mode.as_deref(),
+        form.guest_open_through_chapter_no.as_deref(),
+        form.guest_preview_percent.as_deref(),
+    )?;
+    let settings = CreationSettings {
+        team_id,
+        schedule,
+        guest_reading,
+    };
     settings.validate()?;
     Ok(settings)
+}
+
+pub(super) fn guest_policy(
+    mode: Option<&str>,
+    open_through: Option<&str>,
+    percent: Option<&str>,
+) -> Result<GuestReadingPolicy, AuthorError> {
+    let open_through = open_through
+        .unwrap_or("0")
+        .parse::<i32>()
+        .map_err(|_| AuthorError::Invalid)?;
+    let percent = percent
+        .unwrap_or("20")
+        .parse::<i16>()
+        .map_err(|_| AuthorError::Invalid)?;
+    GuestReadingPolicy::from_db(mode.unwrap_or("open"), open_through, percent)
+        .map_err(|_| AuthorError::Invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guest_policy_uses_the_existing_contract_and_legacy_defaults() {
+        assert_eq!(
+            guest_policy(None, None, None),
+            Ok(GuestReadingPolicy::default())
+        );
+        let configured = guest_policy(Some("login_preview"), Some("10"), Some("30")).unwrap();
+        assert_eq!(configured.mode(), "login_preview");
+        assert_eq!(configured.open_through(), 10);
+        assert_eq!(configured.preview_percent(), 30);
+        for (mode, count, percent) in [
+            ("unknown", "0", "20"),
+            ("open", "-1", "20"),
+            ("open", "2147483648", "20"),
+            ("open", "10", "15"),
+        ] {
+            assert_eq!(
+                guest_policy(Some(mode), Some(count), Some(percent)),
+                Err(AuthorError::Invalid)
+            );
+        }
+    }
 }

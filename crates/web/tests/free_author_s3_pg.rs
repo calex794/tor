@@ -34,6 +34,9 @@ const MARKER: &str = "S349_NEW_BODY_ONLY_IN_S3_47b935";
 const MARKDOWN: &str =
     "S349_NEW_BODY_ONLY_IN_S3_47b935\n\nNew chapter with Unicode: \u{1f600} \u{6587}";
 
+#[path = "support/enot_visual_capture.rs"]
+mod enot_visual_capture;
+
 #[path = "free_author_s3_pg/admin_s3.rs"]
 mod admin_s3;
 #[path = "free_author_s3_pg/d001_single_compaction_drill.rs"]

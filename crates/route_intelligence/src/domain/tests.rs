@@ -26,7 +26,7 @@ fn registry_is_finite_and_classifies_each_declared_method() {
     // AUTH-UI-01 adds the integrity-pinned dialog asset; MAIL-01 adds four routes.
     // AUTH-PROFILE-04a plus two reviewed mail activation routes.
     // MAIL-05 adds email confirmation GET/POST and its static script.
-    assert_eq!(unique.len(), 468);
+    assert_eq!(unique.len(), 469);
 }
 #[path = "tests/route_guardrails.rs"]
 mod route_guardrails;

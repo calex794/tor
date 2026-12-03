@@ -38,6 +38,7 @@ function cookies(session) {
         const page = await context.newPage();
         const response = await page.goto(editor);
         assert.equal(response.status(), 200, device + ': owner paid editor unavailable');
+        if(process.env.TOR_PAID_READER_SHOTS) await require('./enot_reader_audit.cjs')(context,origin,process.env.TOR_PAID_READER_SHOTS,device,width,width===390?844:900,[['/me/books/{id}/chapters/illustrated','/me/books/'+book+'/chapters/illustrated']],'existing-author');
         assert.equal(await page.getByLabel('Текст главы (Markdown, до 50 000 символов)').inputValue(),
           previous, device + ': expected exact current protected edition');
         assert(await page.getByLabel('Название главы').getAttribute('readonly') !== null,

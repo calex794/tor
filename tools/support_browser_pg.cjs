@@ -1,4 +1,5 @@
 // S050/S051: a guest asks, logs in, keeps the chat and gets an admin answer.
+const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 const assert = require('node:assert/strict');
 const path = require('node:path');
@@ -16,7 +17,7 @@ function administrator(email) {
 async function register(page, base, email, name) {
   await page.goto(base + '/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('SupportOnlyBrowserPassword2026');
+  await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
   await setFixtureDisplayName(page, name);
@@ -122,6 +123,8 @@ module.exports = async (browser, base, out) => {
       const sizes = await page.evaluate(() => [document.documentElement.scrollWidth,innerWidth]);
       assert(sizes[0] <= sizes[1] + 1);
       await page.screenshot({path:path.join(out,`support-${name}.png`),fullPage:true});
+      await require('./enot_reader_audit.cjs')(admin, base, out, name, width,
+        width === 390 ? 844 : 900, [['/odmen/support/{id}',new URL(operator.url()).pathname]], 'existing-admin');
       console.log(`E-11/S050/S051 ${name}: guest -> login -> claim -> admin reply -> private history PASS`);
     } finally {await guest.close();await admin.close();await other.close();}
   }

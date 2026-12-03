@@ -109,20 +109,25 @@ fn render_target(target: i64, overview: &AdminSessionOverview, csrf: &str) -> St
         return body;
     }
     body.push_str("<p>Показано до 50 сеансов. Массовый отзыв охватывает все устройства. Новый вход остаётся возможен, если аккаунт не заблокирован.</p>");
+    body.push_str(r#"<details class="admin-record"><summary>Завершить все сеансы</summary>"#);
     body.push_str(&form(
         target,
         "all",
         csrf,
         "Завершить все сеансы пользователя",
     ));
+    body.push_str("</details>");
     for session in &overview.sessions {
         let _ = write!(
             body,
             "<article class=\"admin-record\"><h3>Браузер: {}</h3>
-             <div class=\"admin-record__meta\"><p>Вход (UTC): {}</p><p>Действует до (UTC): {}</p></div>{}</article>",
+             <div class=\"admin-record__meta\"><p>Вход (UTC): {}</p><p>Действует до (UTC): {}</p>
+             <p>ID сеанса: <code>{}</code></p></div>
+             <details><summary>Действия с сеансом</summary>{}</details></article>",
             pages::escape_html(&session.browser_family),
             pages::escape_html(&session.opened_utc),
             pages::escape_html(&session.expires_utc),
+            pages::escape_html(&session.id),
             form(target, &session.id, csrf, "Завершить этот сеанс"),
         );
     }
@@ -138,10 +143,13 @@ async fn page(
         Ok(value) => value,
         Err(status) => return deny(status),
     };
-    let mut body = String::from(
+    let target_value = query
+        .user_id
+        .map_or_else(String::new, |target| target.to_string());
+    let mut body = format!(
         r#"<form class="admin-form ui-form-panel" method="get" action="/odmen/security/sessions">
         <label>ID пользователя
-        <input class="ui-input" type="number" name="user_id" min="1" required></label>
+        <input class="ui-input" type="number" name="user_id" value="{target_value}" min="1" required></label>
         <button class="ui-button" type="submit">Найти сеансы</button></form>
         <p>Для собственных устройств используйте
         <a href="/me/security/sessions">настройки аккаунта</a>.</p>"#,
