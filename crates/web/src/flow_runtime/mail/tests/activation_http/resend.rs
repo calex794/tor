@@ -64,7 +64,10 @@ pub(super) async fn exercise(url: &str, app: &Router, fence: Arc<LaunchFence>) {
         .await
         .unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
-    let email = format!("resend-{}@example.invalid", generate_session_token().to_ascii_lowercase());
+    let email = format!(
+        "resend-{}@example.invalid",
+        generate_session_token().to_ascii_lowercase()
+    );
     let session = generate_session_token();
     let id = accounts
         .register_with_session(
@@ -99,10 +102,15 @@ pub(super) async fn exercise(url: &str, app: &Router, fence: Arc<LaunchFence>) {
     let account = format!("{session}; {cookie}");
     let expired_form = format!("{form}&token={expired}&mode=automatic");
     assert_eq!(
-        request(app, "POST", VERIFY, &account, &expired_form).await.0,
+        request(app, "POST", VERIFY, &account, &expired_form)
+            .await
+            .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    assert_eq!(request(app, "POST", RESEND, &account, &form).await.0, StatusCode::SEE_OTHER);
+    assert_eq!(
+        request(app, "POST", RESEND, &account, &form).await.0,
+        StatusCode::SEE_OTHER
+    );
     let proof = crate::auth::reset_queue::deliver_registration_resend(
         url,
         id,
@@ -116,19 +124,48 @@ pub(super) async fn exercise(url: &str, app: &Router, fence: Arc<LaunchFence>) {
     assert_eq!(status, StatusCode::OK);
     assert!(!page.contains(proof.as_str()));
     let (scanner, scanner_form) = csrf(&headers, &page);
-    let scanner_form = zeroize::Zeroizing::new(format!("{scanner_form}&token={}&mode=automatic", proof.as_str()));
-    assert_eq!(request(app, "POST", VERIFY, &scanner, scanner_form.as_str()).await.0, StatusCode::UNAUTHORIZED);
+    let scanner_form = zeroize::Zeroizing::new(format!(
+        "{scanner_form}&token={}&mode=automatic",
+        proof.as_str()
+    ));
+    assert_eq!(
+        request(app, "POST", VERIFY, &scanner, scanner_form.as_str())
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
 
-    let form_with_proof = zeroize::Zeroizing::new(format!("{form}&token={}&mode=automatic", proof.as_str()));
-    assert_eq!(request(app, "POST", VERIFY, &account, form_with_proof.as_str()).await.0, StatusCode::NO_CONTENT);
-    assert_eq!(request(app, "POST", VERIFY, &account, form_with_proof.as_str()).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let form_with_proof =
+        zeroize::Zeroizing::new(format!("{form}&token={}&mode=automatic", proof.as_str()));
+    assert_eq!(
+        request(app, "POST", VERIFY, &account, form_with_proof.as_str())
+            .await
+            .0,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        request(app, "POST", VERIFY, &account, form_with_proof.as_str())
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
     let (status, _, page) = request(app, "GET", "/me", &account, "").await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("Электронная почта подтверждена."));
     assert!(!page.contains(RESEND));
-    assert!(matches!(request(app, "POST", RESEND, &account, &form).await.0,
-        StatusCode::TOO_MANY_REQUESTS | StatusCode::CONFLICT));
-    assert_eq!(pg(url, &format!("SELECT count(*) FROM account_registration_resend_requests WHERE user_id={id}")), "1");
+    assert!(matches!(
+        request(app, "POST", RESEND, &account, &form).await.0,
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::CONFLICT
+    ));
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT count(*) FROM account_registration_resend_requests WHERE user_id={id}"
+            )
+        ),
+        "1"
+    );
     pg(
         url,
         &format!(

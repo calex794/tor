@@ -55,10 +55,10 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   cargo test -p tor-ingest --test cover_jobs_pg -- --ignored
   cargo test -p tor-ingest --test outbox_pg -- --ignored --test-threads=1
   # Public deterministic encryption fixture, only for this disposable HTTP suite.
+  TOR_POSTBOX_PROFILE_KEY_VERSION=1 TOR_POSTBOX_PROFILE_MASTER_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= cargo test -p tor-web --test admin_jobs_http_pg -- --ignored --test-threads=1
   TOR_PASSWORD_RESET_ENABLED=1 TOR_PASSWORD_RESET_QUEUE_ENABLED=1 \
   TOR_MAIL_DISPATCH_WORKER_ENABLED=1 TOR_MAIL_CAPTURE_REGISTRATION=1 \
   TOR_MAIL_REGISTRATION_DISPATCH_ENABLED=1 TOR_MAIL_QUOTA_KEY="$(printf '4f%.0s' {1..32})" \
-  TOR_POSTBOX_PROFILE_KEY_VERSION=1 TOR_POSTBOX_PROFILE_MASTER_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= cargo test -p tor-web --test admin_jobs_http_pg -- --ignored --test-threads=1
   TOR_POSTBOX_PROFILE_KEY_VERSION=1 TOR_POSTBOX_PROFILE_MASTER_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= cargo test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1 --show-output
   cargo test -p tor-web --test cover_worker_pg -- --ignored
   cargo test -p tor-books --test postgres_catalog -- --ignored

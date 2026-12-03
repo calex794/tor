@@ -24,19 +24,28 @@ impl RegistrationFixture {
             let (headers, encoded) = data.split_once("\r\n\r\n").unwrap();
             assert!(headers.contains("Content-Transfer-Encoding: base64"));
             let encoded: Zeroizing<String> = Zeroizing::new(encoded.lines().collect());
-            let bytes = STANDARD.decode(encoded.as_bytes()).expect("valid SMTP encoding");
+            let bytes = STANDARD
+                .decode(encoded.as_bytes())
+                .expect("valid SMTP encoding");
             let body = Zeroizing::new(String::from_utf8(bytes).expect("valid SMTP text"));
             let mut links = body
                 .lines()
                 .filter_map(|line| line.strip_prefix("https://books.example/confirm-email#"));
             let proof = links.next().expect("registration fragment");
             assert!(links.next().is_none());
-            assert!(proof.len() == 43 && proof.bytes().all(|b| {
-                b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')
-            }));
+            assert!(
+                proof.len() == 43
+                    && proof
+                        .bytes()
+                        .all(|b| { b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_') })
+            );
             assert!(!body.contains("reset-password"));
             let proof = Zeroizing::new(proof.to_owned());
-            respond(&mut stream, b"250 2.6.0 OK: queued as ci-registration-resend\r\n").await;
+            respond(
+                &mut stream,
+                b"250 2.6.0 OK: queued as ci-registration-resend\r\n",
+            )
+            .await;
             drop(stream);
             no_more_connections(&listener).await;
             proof
