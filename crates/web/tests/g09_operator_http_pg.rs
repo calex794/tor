@@ -19,6 +19,9 @@ use tor_books::repositories::PgCatalog;
 use tor_storage::repositories::s3::S3PrivateStore;
 use tower::ServiceExt;
 
+#[path = "support/enot_visual_fixture.rs"]
+mod enot_visual_fixture;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, sql: &str) -> String {
@@ -130,9 +133,9 @@ async fn g09_http_guest_member_csrf_origin_and_revoked_admin_are_denied() {
          VALUES(decode('{digest}','hex'),{actor},clock_timestamp()+interval '1 day')"
         ),
     );
-    let path = "/admin/storage/g09";
-    let command = "/admin/storage/g09/pg-to-s3/chapter/next";
-    let body_command = "/admin/storage/g09/get-sha/chapter/run";
+    let path = "/odmen/storage/g09";
+    let command = "/odmen/storage/g09/pg-to-s3/chapter/next";
+    let body_command = "/odmen/storage/g09/get-sha/chapter/run";
     assert_eq!(
         request(&app, "GET", path, None, &csrf, &csrf, ORIGIN).await,
         StatusCode::UNAUTHORIZED
@@ -186,10 +189,17 @@ async fn g09_http_guest_member_csrf_origin_and_revoked_admin_are_denied() {
          VALUES({actor},'administrator',true)"
         ),
     );
+    // The test router is mounted with the real public assets for the image only.
+    // Keep the normal oneshot proof independent of the optional browser capture.
     assert_eq!(
         request(&app, "GET", path, Some(&session), &csrf, &csrf, ORIGIN).await,
         StatusCode::OK
     );
+    if env::var_os("TOR_ENOT_AUDIT_SHOTS").is_some() {
+        let visual = tor_web::router_with_postgres(catalog).merge(app.clone());
+        let cookies = format!("tor-dev-session={session}; tor-dev-csrf={csrf}");
+        enot_visual_fixture::capture(&visual, &cookies, &[(path, path)]).await;
+    }
     assert_eq!(
         request(
             &app,
@@ -220,7 +230,7 @@ async fn g09_http_guest_member_csrf_origin_and_revoked_admin_are_denied() {
         request(
             &app,
             "POST",
-            "/admin/storage/g09/get-sha/cover/run",
+            "/odmen/storage/g09/get-sha/cover/run",
             Some(&session),
             &csrf,
             &csrf,
@@ -259,7 +269,7 @@ async fn g09_http_guest_member_csrf_origin_and_revoked_admin_are_denied() {
         request(
             &app,
             "POST",
-            "/admin/storage/g09/delete/chapter/next",
+            "/odmen/storage/g09/delete/chapter/next",
             Some(&session),
             &csrf,
             &csrf,

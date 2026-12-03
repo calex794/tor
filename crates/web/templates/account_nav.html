@@ -3,11 +3,16 @@
     <span class="account-sidebar__eyebrow">Личный кабинет</span>
     <strong class="account-sidebar__title">Мои разделы</strong>
   </div>
-  <nav class="dashboard-nav" aria-label="Разделы кабинета">
+  <input class="workspace-nav-toggle__input" type="checkbox" id="account-workspace-nav-toggle" aria-label="Разделы кабинета" aria-controls="account-workspace-nav">
+  <label class="workspace-nav-toggle__label" for="account-workspace-nav-toggle">
+    <span class="workspace-nav-toggle__current"><!--WORKSPACE_CURRENT--></span><span class="workspace-nav-toggle__action">Разделы</span>
+  </label>
+  <nav id="account-workspace-nav" class="dashboard-nav" aria-label="Разделы кабинета">
     <span class="dashboard-nav__group-label">Основное</span>
     <div class="account-nav-primary">
       <a class="dashboard-nav__item" href="/me">Обзор</a>
       <a class="dashboard-nav__item" href="/me/library">Библиотека</a>
+      <a class="dashboard-nav__item" href="/collections">Подборки</a>
       <a class="dashboard-nav__item" href="/notifications">Уведомления</a>
       <a class="dashboard-nav__item" href="/mail">Личная почта</a>
       <a class="dashboard-nav__item" href="/me/inbox">Обсуждения</a>
@@ -34,6 +39,7 @@
           <a class="dashboard-nav__item" href="/me/rankings">Мой рейтинг</a>
           <a class="dashboard-nav__item" href="/me/referrals">Приглашения</a>
           <a class="dashboard-nav__item" href="/me/comment-appeals">Апелляции по комментариям</a>
+          <a class="dashboard-nav__item" href="/me/settings">Настройки профиля</a>
           <a class="dashboard-nav__item" href="/me/notification-settings">Настройки уведомлений</a>
           <a class="dashboard-nav__item" href="/me/settings/password">Сменить пароль</a>
           <a class="dashboard-nav__item" href="/me/security/sessions">Устройства и сеансы</a>

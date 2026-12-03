@@ -9,6 +9,20 @@ use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::admin_reader_entitlements::PgAdministratorReaderEntitlements;
 use tor_contracts::paid_delivery::{Actor, EntitlementDecision, EntitlementPort, PositiveId};
 use tor_discussions::repositories::public_chapter_comments::{ListError, PgPublicChapterComments};
+use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
+
+pub(crate) fn is_speculative_navigation(headers: &HeaderMap) -> bool {
+    ["sec-purpose", "purpose"].into_iter().any(|name| {
+        headers.get_all(name).iter().any(|value| {
+            value.to_str().is_ok_and(|value| {
+                value.split([';', ',']).any(|purpose| {
+                    purpose.trim().eq_ignore_ascii_case("prefetch")
+                        || purpose.trim().eq_ignore_ascii_case("prerender")
+                })
+            })
+        })
+    })
+}
 
 /// A cookie is not an entitlement: PgReader rechecks session, account and
 /// grant in the SAME statement that returns a chapter body or Book metadata.
@@ -88,7 +102,7 @@ async fn administrator_private_redirect(
     // Redirect only; actual plaintext or encrypted grant is authorized again
     // by the admin reader, so a role revoked mid-navigation cannot leak bytes.
     let mut response =
-        auth_cookies::private_response(Redirect::to(&format!("/read/admin/{id}")), &[]);
+        auth_cookies::private_response(Redirect::to(&format!("/read/odmen/{id}")), &[]);
     response.headers_mut().insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
@@ -109,13 +123,30 @@ pub(super) async fn reader_page(
     method: Method,
     observation: crate::editorial_http::display::Issuer,
 ) -> Response {
+    // An error response keeps browsers from reusing a speculative response
+    // on the real navigation, when the server can record the rendered edition.
+    if is_speculative_navigation(&headers) {
+        return auth_cookies::private_response(StatusCode::FORBIDDEN, &[]);
+    }
     let Some(reader) = state.reader.as_ref() else {
         return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
     };
     let digest = reader_session_digest(&state, &headers);
-    let chapter = match reader.public_chapter_for_session(id, digest.as_ref()).await {
+    let (chapter, requires_same_origin) = match reader
+        .public_chapter_with_transport_for_session(id, digest.as_ref())
+        .await
+    {
         Ok(Some(chapter)) => chapter,
         Ok(None) => {
+            // Never render a restricted guest as a bodyless full-reader shell.
+            // The excerpt query independently rechecks the exact live ACL.
+            match reader.guest_chapter_excerpt(id, digest.as_ref()).await {
+                Ok(Some(excerpt)) => return guest_excerpt_response(&excerpt),
+                Ok(None) => {}
+                Err(_) => {
+                    return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
+                }
+            }
             // NEwBOO parity: the same ordinary /reader link works for an
             // administrator on hidden/held sealed chapters and unsealed drafts.
             // Guests and ordinary readers retain the public paywall/404.
@@ -154,6 +185,7 @@ pub(super) async fn reader_page(
     if !tor_reading::domain::renderer::valid_reader_length(&chapter.body_markdown) {
         return auth_cookies::private_response(StatusCode::PAYLOAD_TOO_LARGE, &[]);
     }
+    let mut verified_open_actor = None;
     let mut progress_csrf = None;
     let mut progress_cookies = Vec::new();
     if method == Method::GET {
@@ -164,14 +196,21 @@ pub(super) async fn reader_page(
                 Some(control) => match control.verified_reader(&headers).await {
                     Ok(actor) => actor,
                     Err(_) => {
+                        if requires_same_origin {
+                            return auth_cookies::private_response(
+                                StatusCode::SERVICE_UNAVAILABLE,
+                                &[],
+                            );
+                        }
                         return auth_cookies::private_response(
                             pages::reader_with_login_link(&chapter, Some(id)),
                             &[],
-                        )
+                        );
                     }
                 },
                 None => None,
             };
+            verified_open_actor = actor;
             // Only verified sessions may receive a CSRF pair for the existing
             // actor-bound PUT /api/v1/me/progress/free endpoint.
             if actor.is_some() {
@@ -225,14 +264,26 @@ pub(super) async fn reader_page(
     } else {
         None
     };
-    let html = pages::reader_with_public_discussions(
-        &chapter,
-        Some(id),
-        progress_csrf.as_deref(),
-        query.issue.as_deref(),
-        discussion.as_ref(),
-        query.comment.as_deref(),
-    );
+    let html = if requires_same_origin {
+        pages::reader_with_public_transport(
+            &chapter,
+            Some(id),
+            progress_csrf.as_deref(),
+            query.issue.as_deref(),
+            discussion.as_ref(),
+            query.comment.as_deref(),
+            true,
+        )
+    } else {
+        pages::reader_with_public_discussions(
+            &chapter,
+            Some(id),
+            progress_csrf.as_deref(),
+            query.issue.as_deref(),
+            discussion.as_ref(),
+            query.comment.as_deref(),
+        )
+    };
     let html = if let Some(editorial) = &state.editorial {
         editorial
             .attach(
@@ -247,14 +298,66 @@ pub(super) async fn reader_page(
         html
     };
     let mut response = auth_cookies::private_response(html, &progress_cookies);
-    let csp = match free_reader_csp(cfg!(feature = "s3-free") && chapter.body_markdown.is_empty()) {
+    let csp = match free_reader_csp(
+        cfg!(feature = "s3-free") && chapter.body_markdown.is_empty() && !requires_same_origin,
+    ) {
         Ok(value) => value,
         Err(error) => return auth_cookies::private_response(error, &[]),
     };
     response
         .headers_mut()
         .insert("content-security-policy", csp);
+    if requires_same_origin {
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Cookie"));
+        response.headers_mut().insert(
+            "x-robots-tag",
+            HeaderValue::from_static("noindex, nofollow"),
+        );
+    }
+    // Record only a successfully rendered plaintext FREE chapter, using the
+    // server-selected exact version, never a book bookmark or TOC preview.
+    // S3 bodyless HTML is merely a shell: its reader confirms after SHA check.
+    if method == Method::GET && !chapter.body_markdown.is_empty() {
+        if let (Some(actor), Some(catalog), Ok(chapter_id), Ok(version_id)) = (
+            verified_open_actor,
+            state.postgres.as_ref(),
+            i64::try_from(id),
+            i64::try_from(chapter.version_id),
+        ) {
+            if let Err(error) = PgFreeOpenCapture::new(catalog.pool().clone())
+                .record_for_session(actor, chapter_id, version_id, digest.as_ref())
+                .await
+            {
+                tracing::warn!(?error, "exact FREE open not recorded");
+            }
+        }
+    }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
+}
+
+/// No full reader, open/progress evidence, comment/quote data or provider grant
+/// is reachable through this early-return response. Both GET and HEAD use
+/// the same private cache and indexing policy.
+fn guest_excerpt_response(excerpt: &tor_reading::services::GuestChapterExcerpt) -> Response {
+    let csp = match free_reader_csp(false) {
+        Ok(value) => value,
+        Err(status) => return auth_cookies::private_response(status, &[]),
+    };
+    let mut response = auth_cookies::private_response(pages::guest_chapter(excerpt), &[]);
+    let headers = response.headers_mut();
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
+    headers.insert(header::VARY, HeaderValue::from_static("Cookie"));
+    headers.insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
+    headers.insert("content-security-policy", csp);
+    response
 }
 
 /// Pin storage connections to the configured public origin; never reflect a request URL.
@@ -271,4 +374,34 @@ pub(crate) fn free_reader_csp(s3: bool) -> Result<axum::http::HeaderValue, Statu
     };
     axum::http::HeaderValue::from_str(&format!("default-src 'none'; script-src 'self'; connect-src {connect}; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"))
         .map_err(|_|StatusCode::SERVICE_UNAVAILABLE)
+}
+
+#[cfg(test)]
+mod guest_excerpt_response_tests {
+    use super::*;
+    use tor_reading::services::GuestChapterExcerpt;
+
+    #[test]
+    fn guest_excerpt_is_private_noindex_and_has_no_storage_connection() {
+        let response = guest_excerpt_response(&GuestChapterExcerpt {
+            book_id: 1,
+            chapter_id: 2,
+            version_id: 3,
+            policy_revision: 4,
+            book_title: "Book".into(),
+            chapter_title: "Chapter".into(),
+            text: String::new(),
+        });
+        assert_eq!(response.status(), StatusCode::OK);
+        let headers = response.headers();
+        assert_eq!(headers[header::CACHE_CONTROL], "private, no-store");
+        assert_eq!(headers[header::VARY], "Cookie");
+        assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
+        assert!(headers["content-security-policy"]
+            .to_str()
+            .unwrap()
+            .contains("connect-src 'self';"));
+        assert!(!headers.contains_key(header::SET_COOKIE));
+        assert!(!headers.contains_key(header::ETAG));
+    }
 }

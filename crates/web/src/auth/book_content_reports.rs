@@ -1,5 +1,5 @@
 //! S049: complaint about a published Book, separate from shared recommendations.
-use super::{deny, page, status, ShareState};
+use super::{deny, page, session_user, status, ShareState};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, StatusCode},
@@ -7,7 +7,7 @@ use axum::{
 };
 use serde::Deserialize;
 use std::fmt::Write;
-use tor_accounts::services::security::{generate_session_token, session_token_digest};
+use tor_accounts::services::security::generate_session_token;
 use tor_social::repositories::book_content_reports::PgBookContentReports;
 
 #[derive(Default, Deserialize)]
@@ -37,20 +37,6 @@ pub(super) struct DecisionForm {
     csrf_token: String,
     decision: String,
     note: String,
-}
-
-async fn session_user(s: &ShareState, headers: &HeaderMap) -> Result<[u8; 32], StatusCode> {
-    let token = s
-        .cookies
-        .session_token(headers)
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let digest = session_token_digest(&token);
-    s.accounts
-        .active_session_user(&digest)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    Ok(digest)
 }
 
 fn store(s: &ShareState) -> PgBookContentReports {
@@ -191,7 +177,7 @@ pub(super) async fn queue(
             r#"<article class="me-now-card">
             <h2>Жалоба #{}</h2>
             <p>Книга #{} · {} · заявитель #{}</p><p>Причина: {}</p><p>Комментарий: {}</p>
-            <form method="post" action="/admin/book-reports/{}/decision">
+            <form method="post" action="/odmen/book-reports/{}/decision">
             <input type="hidden" name="csrf_token" value="{}">
             <label>Комментарий решения
             <input name="note" maxlength="500" required></label>
@@ -243,7 +229,7 @@ pub(super) async fn queue(
     if let Some(next) = history.next_cursor {
         write!(
             body,
-            r#"<p><a href="/admin/book-reports?history_before={next}">Более ранние решения</a></p>"#,
+            r#"<p><a href="/odmen/book-reports?history_before={next}">Более ранние решения</a></p>"#,
         )
         .expect("bounded S049 history cursor");
     }
@@ -268,7 +254,7 @@ pub(super) async fn decide(
         .decide(&digest, report_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => super::private_response(Redirect::to("/admin/book-reports"), &[]),
+        Ok(()) => super::private_response(Redirect::to("/odmen/book-reports"), &[]),
         Err(error) => deny(status(error)),
     }
 }

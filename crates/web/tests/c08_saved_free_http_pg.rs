@@ -1,6 +1,9 @@
 //! C-08/BR-060: reader opens exact private saved-free V1, not current V2.
 //! Only disposable PostgreSQL tor_ci. No normal-delete production switch.
-use axum::http::{header, StatusCode};
+use axum::{
+    body::Body,
+    http::{header, Request, StatusCode},
+};
 use std::{
     num::NonZeroU32,
     process::Command,
@@ -12,6 +15,7 @@ use tor_accounts::{
 };
 use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
+use tower::ServiceExt;
 
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
@@ -154,6 +158,42 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     assert_eq!(
         call(&app, "GET", &read, &reader_cookie, "").await.status(),
         StatusCode::NOT_FOUND
+    );
+    for (path, purpose, value) in [
+        ("reader", "sec-purpose", "prefetch;prerender"),
+        ("read", "purpose", "prefetch"),
+    ] {
+        let request = Request::builder()
+            .uri(format!("/{path}/{chapter}"))
+            .header(header::COOKIE, &reader_cookie)
+            .header(purpose, value)
+            .body(Body::empty())
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    }
+    let opened = pg(
+        &url,
+        &format!(
+            "SELECT count(*) FROM reader_free_opened_editions
+             WHERE user_id={actor} AND chapter_id={chapter}"
+        ),
+    );
+    assert_eq!(opened, "0", "speculative GETs must not count as opens");
+    // C-08 owner rule: the reader first opens this exact V1. Saving a Book
+    // without this GET must not create an immutable chapter pin.
+    assert_eq!(
+        call(
+            &app,
+            "GET",
+            &format!("/reader/{chapter}"),
+            &reader_cookie,
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::OK
     );
     assert_eq!(
         call(
@@ -702,6 +742,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     let state_url = format!("{archived_url}?chapter_id={chapter}&version_id={v1}");
     let first_state = call(&app, "GET", &state_url, &new_reader_cookie, "").await;
     assert_eq!(first_state.status(), StatusCode::OK);
+    assert!(!first_state.headers().contains_key(header::SET_COOKIE));
     let value: serde_json::Value = serde_json::from_str(&html(first_state).await).unwrap();
     let revision = value["revision"].as_i64().unwrap();
     assert_eq!(value["version_id"].as_str(), Some(v1.to_string().as_str()));
@@ -724,6 +765,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     )
     .await;
     assert_eq!(advanced.status(), StatusCode::OK);
+    assert!(new_reader_cookie.starts_with(&auth_cookie(&advanced, "tor-dev-session=")));
     let receipt: serde_json::Value = serde_json::from_str(&html(advanced).await).unwrap();
     assert!(receipt["revision"].as_i64().unwrap() > revision);
     assert_eq!(

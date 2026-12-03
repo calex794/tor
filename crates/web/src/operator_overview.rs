@@ -1,6 +1,7 @@
 //! Read-only system overview with the same independent operator password as traces.
 //! No business records or private URLs; unavailable observations stay unknown.
 mod flow;
+mod workers;
 
 use crate::cover_worker::CoverRunnerSnapshot;
 use crate::{cover_worker, observability, operator_traces, ril, worker_health, AppState};
@@ -45,6 +46,7 @@ struct Overview {
     cdn_queue: Option<CdnQueueCounts>,
     ril_pump: Option<PgPumpSnapshot>,
     cover_runner: Option<CoverRunnerSnapshot>,
+    workers: workers::Snapshot,
 }
 
 async fn inspect(postgres: Option<tor_books::repositories::PgCatalog>) -> Overview {
@@ -64,6 +66,7 @@ async fn inspect(postgres: Option<tor_books::repositories::PgCatalog>) -> Overvi
         cdn_queue: None,
         ril_pump: ril::pump_health_snapshot(),
         cover_runner: cover_worker::cover_runner_snapshot(),
+        workers: workers::Snapshot::capture(),
     };
     let Some(catalog) = postgres else {
         return state;
@@ -85,7 +88,14 @@ async fn inspect(postgres: Option<tor_books::repositories::PgCatalog>) -> Overvi
     let cover_future = tokio::time::timeout(timeout, cover_repo.queue_counts());
     let cdn_future = tokio::time::timeout(timeout, cdn_repo.queue_counts());
     let flow_future = tokio::time::timeout(timeout, ril_repo.read_flow_hourly(24));
-    let (ril, covers, cdn, flow) = tokio::join!(ril_future, cover_future, cdn_future, flow_future);
+    let (ril, covers, cdn, flow, queues) = tokio::join!(
+        ril_future,
+        cover_future,
+        cdn_future,
+        flow_future,
+        workers::queues(&catalog, timeout),
+    );
+    state.workers.queues = queues;
     state.flow = flow.ok().and_then(Result::ok);
     state.ril_queue = ril.ok().and_then(Result::ok);
     state.cover_queue = covers.ok().and_then(Result::ok);
@@ -240,6 +250,7 @@ fn render(snapshot: &Overview) -> Html<String> {
     }
 
     let flow = flow::render(snapshot.flow.as_deref(), snapshot.flow_capture);
+    let workers = workers::render(&snapshot.workers);
     let html = format!(
         "<div class=\"grid\">
         <section class=\"card\" aria-labelledby=\"pg\"><h2 id=\"pg\">PostgreSQL</h2><p>{pg_text}</p><p class=\"muted\">Проверяется фактическая схема и доступность данных сайта. Это не измерение задержек всех запросов.</p></section>
@@ -251,7 +262,7 @@ fn render(snapshot: &Overview) -> Html<String> {
         <section class=\"card\" aria-labelledby=\"images\"><h2 id=\"images\">Очередь обработки обложек</h2><p role=\"{cover_role}\">{cover_text}</p>{cover_metrics}{covers}<p class=\"muted\">Показатели исполнителя относятся только к процессу TOR. Просроченная аренда не доказывает остановку другого процесса.</p></section>
         <section class=\"card\" aria-labelledby=\"cdn\"><h2 id=\"cdn\">CDN: публикации и отзыв обложек</h2>{cdn_status}<p class=\"muted\">Только агрегаты PostgreSQL после авторизации оператора. Purged означает подтверждение операции Yandex, но не доказательство очистки браузерного кеша или каждого edge. Отсутствующее измерение не равно нулю.</p></section>
         <section class=\"card\" aria-labelledby=\"trace\"><h2 id=\"trace\">Доставка трасс</h2>{exporters}<p class=\"muted\">Счётчики накоплены с запуска веб-процесса. Отсутствующие измерения не заменяются нулём.</p></section>
-        {flow}</div>",
+        {workers}{flow}</div>",
         snapshot.http.requests,
         snapshot.http.client_errors,
         snapshot.http.server_errors,
@@ -327,6 +338,7 @@ mod tests {
         assert!(body.contains("Не подключена (демонстрационный режим)"));
         assert!(body.contains("Нет измерения"));
         assert!(body.contains("Общая сводка"));
+        assert!(body.contains("Готовность фоновых обработчиков"));
         assert!(!body.contains("user_id"));
         assert!(!body.contains("SQL SELECT"));
     }
@@ -374,6 +386,7 @@ mod tests {
             }),
             ril_pump: None,
             cover_runner: None,
+            workers: workers::Snapshot::default(),
         };
         let text = render(&data).0;
         assert!(text.contains("Недоступна или проверка"));

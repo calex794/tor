@@ -42,7 +42,6 @@ function id(sql) {
 async function register(page, device, role) {
   const email = 's039-browser-' + device + '-' + role + '-' + stamp + '@tor-ci.example';
   await page.goto(base + '/register');
-  await page.getByLabel('Отображаемое имя').fill('S039 ' + role + ' ' + device);
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByLabel('Пароль (12–128 символов)').fill(password);
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
@@ -86,10 +85,17 @@ async function device(browser, label, width, height) {
     assert.equal(balance(owner), '1000', 'a pending request must not debit the wallet');
     assert.equal(reserved(owner), '900');
 
-    const queue = await adminPage.goto(base + '/admin/finance/payouts');
+    const queue = await adminPage.goto(base + '/odmen/finance/payouts');
     assert.equal(queue.status(), 200);
     assert.equal(queue.headers()['cache-control'], 'no-store');
-    const action = '/admin/finance/payouts/' + first + '/post';
+    // S039 owns its audited test accounts until disposable database teardown.
+    await require('./enot_reader_audit.cjs')(adminContext, base, shots, label, width, height, [
+      ['/odmen/finance/payouts', '/odmen/finance/payouts'],
+      ['/odmen/finance/payouts/{id}/quote', '/odmen/finance/payouts/' + first + '/quote'],
+    ], 'existing-admin');
+    assert.equal(balance(owner), '1000');
+    assert.equal(reserved(owner), '900');
+    const action = '/odmen/finance/payouts/' + first + '/post';
     const form = adminPage.locator('form[action="' + action + '"]');
     assert.equal(await form.count(), 1);
     assert.equal(await form.locator('[name="amount_minor"], [name="amount_rub"]').count(), 0);
@@ -117,7 +123,7 @@ async function device(browser, label, width, height) {
     assert.equal(balance(owner), '1000');
     assert.equal(reserved(owner), '900');
 
-    await adminPage.goto(base + '/admin/finance/payouts');
+    await adminPage.goto(base + '/odmen/finance/payouts');
     await form.getByLabel('Основание внутреннего списания').fill(data.reason);
     await form.getByLabel('Текущий пароль администратора').fill(password);
     const posted = adminPage.waitForResponse(r =>
@@ -174,6 +180,7 @@ async function device(browser, label, width, height) {
   const server = spawn('./target/debug/tor-web', [], {
     env: { ...process.env, DATABASE_URL: database, TOR_AUTH_ENABLED: '1',
       TOR_CREATOR_PAYOUT_REQUESTS_ENABLED: '1', TOR_S039_PAYOUT_POST_HTTP_ENABLED: '1',
+      TOR_S039_PAYOUT_QUOTE_HTTP_ENABLED: '1',
       TOR_PUBLIC_ORIGIN: base, TOR_LISTEN_ADDR: '127.0.0.1:3097' },
     stdio: ['ignore', fd, fd],
   });

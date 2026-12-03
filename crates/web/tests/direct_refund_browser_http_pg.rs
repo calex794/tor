@@ -25,6 +25,9 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
+#[path = "support/enot_visual_fixture.rs"]
+mod enot_visual_fixture;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, sql: &str) -> String {
@@ -138,11 +141,14 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
+    let buyer_password = generate_session_token();
+    let outsider_password = generate_session_token();
+    let wrong_password = generate_session_token();
     let buyer = accounts
         .register_with_session(
             &format!("s036-buyer-{nonce}@example.invalid"),
             "Refund buyer",
-            &hash_password("S036RefundBuyerPassword2026").unwrap(),
+            &hash_password(&buyer_password).unwrap(),
             &session_token_digest(&token),
             NonZeroU32::new(3600).unwrap(),
         )
@@ -152,7 +158,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         .register_with_session(
             &format!("s036-other-{nonce}@example.invalid"),
             "Other buyer",
-            &hash_password("S036RefundOtherPassword2026").unwrap(),
+            &hash_password(&outsider_password).unwrap(),
             &session_token_digest(&outsider_token),
             NonZeroU32::new(3600).unwrap(),
         )
@@ -280,7 +286,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
              VALUES({chat},'user','user:{buyer}',{buyer},'Прошу рассмотреть возврат')"
         ),
     );
-    let detail_path = format!("/admin/finance/refunds/user/{buyer}");
+    let detail_path = format!("/odmen/finance/refunds/user/{buyer}");
     assert_eq!(
         request(&site, "GET", &detail_path, &buyer_cookie, ORIGIN, "")
             .await
@@ -304,7 +310,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     let search = request(
         &site,
         "GET",
-        "/admin/finance/refunds?q=Refund",
+        "/odmen/finance/refunds?q=Refund",
         &admin_cookie,
         ORIGIN,
         "",
@@ -312,7 +318,10 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     .await;
     assert_eq!(search.status(), StatusCode::OK);
     assert_eq!(search.headers()[header::CACHE_CONTROL], "no-store");
-    assert!(html(search).await.contains(&format!("user/{buyer}")));
+    let search_html = html(search).await;
+    assert!(search_html.contains(&format!("user/{buyer}")));
+    assert!(search_html.contains("admin-table--users"));
+    assert!(search_html.contains(r#"aria-label="Результаты поиска покупателей""#));
     let detail = request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(detail.status(), StatusCode::OK);
     assert_eq!(detail.headers()["x-robots-tag"], "noindex, nofollow");
@@ -320,8 +329,14 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     assert!(markup.contains(&format!("Покупка №{purchase}")));
     assert!(markup.contains("&lt;script&gt;"));
     assert!(!markup.contains("<script>x</script>"));
-    assert!(markup.contains(&format!("/admin/support/{chat}")));
-    assert!(markup.contains("action=\"/admin/finance/refunds/prepare\""));
+    assert!(markup.contains(&format!("/odmen/support/{chat}")));
+    assert!(markup.contains("action=\"/odmen/finance/refunds/prepare\""));
+    enot_visual_fixture::capture(
+        &site,
+        &admin_cookie,
+        &[("/odmen/finance/refunds/user/{id}", &detail_path)],
+    )
+    .await;
     let command_key = hidden(&markup, "command_key");
     let body = format!(
         "buyer_id={buyer}&purchase_id={purchase}&conversation_id={chat}&command_key={command_key}&csrf_token={csrf}&reason=Support+goodwill"
@@ -330,7 +345,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         request(
             &site,
             "POST",
-            "/admin/finance/refunds/prepare",
+            "/odmen/finance/refunds/prepare",
             &buyer_cookie,
             ORIGIN,
             &body
@@ -343,7 +358,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         request(
             &site,
             "POST",
-            "/admin/finance/refunds/prepare",
+            "/odmen/finance/refunds/prepare",
             &admin_cookie,
             "https://evil.invalid",
             &body
@@ -356,7 +371,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         request(
             &site,
             "POST",
-            "/admin/finance/refunds/prepare",
+            "/odmen/finance/refunds/prepare",
             &admin_cookie,
             ORIGIN,
             &body.replace(&csrf, "invalid")
@@ -369,7 +384,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         request(
             &site,
             "POST",
-            "/admin/finance/refunds/prepare",
+            "/odmen/finance/refunds/prepare",
             &admin_cookie,
             ORIGIN,
             &body.replace(
@@ -385,7 +400,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         request(
             &site,
             "POST",
-            "/admin/finance/refunds/prepare",
+            "/odmen/finance/refunds/prepare",
             &admin_cookie,
             ORIGIN,
             &body
@@ -398,7 +413,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         request(
             &site,
             "POST",
-            "/admin/finance/refunds/prepare",
+            "/odmen/finance/refunds/prepare",
             &admin_cookie,
             ORIGIN,
             &body
@@ -430,15 +445,15 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         ),
     );
     let ready = html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
-    assert!(ready.contains("action=\"/admin/finance/refunds/approve\""));
+    assert!(ready.contains("action=\"/odmen/finance/refunds/approve\""));
     let approval = format!(
-        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Approved+support+goodwill&current_password=S036RefundOtherPassword2026"
+        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Approved+support+goodwill&current_password={outsider_password}"
     );
     assert_eq!(
         request(
             &site,
             "POST",
-            "/admin/finance/refunds/approve",
+            "/odmen/finance/refunds/approve",
             &admin_cookie,
             "https://evil.invalid",
             &approval
@@ -451,10 +466,10 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         request(
             &site,
             "POST",
-            "/admin/finance/refunds/approve",
+            "/odmen/finance/refunds/approve",
             &admin_cookie,
             ORIGIN,
-            &approval.replace("S036RefundOtherPassword2026", "BadPassword")
+            &approval.replace(&outsider_password, &wrong_password)
         )
         .await
         .status(),
@@ -463,7 +478,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     let accepted = request(
         &site,
         "POST",
-        "/admin/finance/refunds/approve",
+        "/odmen/finance/refunds/approve",
         &admin_cookie,
         ORIGIN,
         &approval,
@@ -499,7 +514,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     let replay = request(
         &site,
         "POST",
-        "/admin/finance/refunds/approve",
+        "/odmen/finance/refunds/approve",
         &admin_cookie,
         ORIGIN,
         &approval,

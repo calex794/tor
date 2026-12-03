@@ -21,12 +21,10 @@ const purchase = fixture.purchase_id;
 const pageUrl = SITE + "/read/paid/" + chapter + "?purchase_id=" + purchase;
 const data = fixture.reader_html;
 const csp = fixture.reader_csp;
-// Mirror the exact JS bundle returned by pages::paid_reader_script in Rust.
-const script = Buffer.concat([
-  fs.readFileSync("crates/web/assets/newboo-paid-reader.mjs"),
-  Buffer.from("\n"),
-  fs.readFileSync("crates/web/assets/newboo-paid-toc.js"),
-]);
+// Serve the actual asset captured from the Rust HTTP router. No manual bundle.
+assert(typeof fixture.reader_script === "string" && fixture.reader_script.length > 0,
+  "missing actual Rust paid reader script");
+const script = Buffer.from(fixture.reader_script, "utf8");
 const paidCommentScript = fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs");
 // Serve the EXACT two stylesheets used by pages::layout and
 // pages::newboo_stylesheet, not reader-only CSS as both URLs.
@@ -45,6 +43,8 @@ const orderedNewbooFiles = [
   "author-layers.css",
   "newboo-library.css",
   "tor-appearance.css",
+  "tor-auth-dialog.css",
+  "admin-reports.css",
 ];
 // Extract the actual Rust handler's include_str! order, so future changes
 // cannot silently turn this Chromium smoke into a stale visual fixture.
@@ -936,6 +936,15 @@ async function run() {
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));
+  }
+
+  // No UI work or server on port 3098 remains. Signal the CI harness that
+  // independent author tests can run while the real signed URLs expire.
+  const readyPath = process.env.TOR_PAID_BROWSER_READY_PATH;
+  if (readyPath) {
+    assert(path.resolve(readyPath).startsWith(path.resolve(process.env.RUNNER_TEMP) + path.sep),
+      "Browser phase marker must stay inside the temporary CI directory");
+    fs.writeFileSync(readyPath, "ui-complete\n", { flag: "wx", mode: 0o600 });
   }
 
   // One deadline wait verifies BOTH real MinIO TTLs without an added 90s

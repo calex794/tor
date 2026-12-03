@@ -60,7 +60,28 @@ async function quality(page,current,previous,days=1) {
 async function shot(page,name) {
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
     'health report must not overflow the viewport');
-  const bytes=await page.getByTestId('audience-durable-quality').screenshot({path:path.join(shots,name)});
+  // Capture the same complete card in document coordinates, without the
+  // locator screenshot's scroll/actionability loop after viewport changes.
+  const report=page.getByTestId('audience-durable-quality');
+  await report.waitFor({state:'visible'});
+  await page.evaluate(async()=>{await document.fonts.ready;});
+  const bounds=()=>report.evaluate(node=>{
+    const r=node.getBoundingClientRect();
+    const x=Math.floor(r.left+scrollX), y=Math.floor(r.top+scrollY);
+    return {clip:{x,y,width:Math.ceil(r.right+scrollX)-x,height:Math.ceil(r.bottom+scrollY)-y},
+      text:node.innerText};
+  });
+  const before=await bounds();
+  const {clip}=before;
+  assert.ok(clip.x>=0&&clip.y>=0&&clip.width>0&&clip.height>0,'empty or off-document report');
+  assert.ok(await page.evaluate(({x,y,width,height})=>
+    x+width<=document.documentElement.scrollWidth&&y+height<=document.documentElement.scrollHeight,clip),
+    'complete report must fit in the document');
+  const bytes=await page.screenshot({fullPage:true,clip,scale:'css'});
+  assert.equal(bytes.readUInt32BE(16),clip.width,'report screenshot width');
+  assert.equal(bytes.readUInt32BE(20),clip.height,'report screenshot height');
+  assert.deepEqual(await bounds(),before,'report changed during screenshot');
+  fs.writeFileSync(path.join(shots,name),bytes);
   if (process.env.TOR_FLOW_EMIT_SCREENSHOTS==='1') {
     console.log('FLOW_PNG_BEGIN '+JSON.stringify({name,sha256:createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length}));
     const encoded=bytes.toString('base64');
@@ -78,21 +99,20 @@ async function shot(page,name) {
     const page=await context.newPage();
     const guest=await browser.newContext({javaScriptEnabled:false});
     const anonymous=await guest.newPage();
-    await privateResponse(await anonymous.goto(base+'/admin/audience'),401);
+    await privateResponse(await anonymous.goto(base+'/odmen/audience'),401);
     assert.equal(await anonymous.locator('[data-metric]').count(),0);
     await page.goto(base+'/register');
-    await page.getByLabel('Отображаемое имя').fill('Проверка качества HTML');
     await page.getByLabel('Электронная почта').fill(email);
     await page.getByLabel('Пароль (12–128 символов)').fill('HtmlHealthBrowserPassword2026');
     await page.getByRole('button',{name:'Создать учётную запись'}).click();
     await page.waitForURL('**/me');
     administrator=integer("SELECT id FROM users WHERE email_normalized='"+email+"'");
-    await privateResponse(await page.goto(base+'/admin/audience'),403);
+    await privateResponse(await page.goto(base+'/odmen/audience'),403);
     sql("INSERT INTO account_roles(user_id,role) VALUES("+administrator+",'administrator')");
     await page.goto(base+'/me');
     await page.getByRole('link',{name:'Аудитория',exact:true}).click();
-    await page.waitForURL(base+'/admin/audience');
-    await privateResponse(await page.goto(base+'/admin/audience?days=1'));
+    await page.waitForURL(base+'/odmen/audience');
+    await privateResponse(await page.goto(base+'/odmen/audience?days=1'));
     const bounds=await quality(page,'unknown','unknown');
     const anchor=bounds.current[1];
     assert.equal(await total(page,'previous'),'Нет измерения');
@@ -128,14 +148,14 @@ async function shot(page,name) {
       'report GET must not advance a worker acknowledgement');
     for(const days of [7,30,90]) {
       await page.locator('select[name="days"]').selectOption(String(days));
-      await page.locator('form[action="/admin/audience"]').getByRole('button').click();
+      await page.locator('form[action="/odmen/audience"]').getByRole('button').click();
       await page.waitForURL(url=>url.searchParams.get('days')===String(days));
       await quality(page,'unknown','unknown',days);
       assert.equal(await total(page,'previous'),'Нет измерения');
     }
     await page.locator('select[name="days"]').selectOption('1');
     await page.locator('select[name="time_zone"]').selectOption('Europe/Amsterdam');
-    await page.locator('form[action="/admin/audience"]').getByRole('button').click();
+    await page.locator('form[action="/odmen/audience"]').getByRole('button').click();
     await page.waitForURL(url=>url.searchParams.get('days')==='1'&&url.searchParams.get('time_zone')==='Europe/Amsterdam');
     assert.deepEqual(await quality(page,'confirmed','confirmed'),bounds,'display timezone does not change the closed UTC windows');
     sql("INSERT INTO ril_flow_health_hourly(epoch,bucket_ms,had_loss) VALUES("+epoch+","+

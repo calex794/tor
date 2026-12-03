@@ -61,9 +61,9 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
         false,
         ORIGIN.to_owned(),
     );
-    let mailbox = format!("/admin/mail/users/{}", users[1]);
-    let detail = format!("/admin/mail/{id}");
-    for path in ["/admin/mail", &mailbox, &detail] {
+    let mailbox = format!("/odmen/mail/users/{}", users[1]);
+    let detail = format!("/odmen/mail/{id}");
+    for path in ["/odmen/mail", &mailbox, &detail] {
         assert_eq!(
             call(&app, "GET", path, "", "", &[]).await.status(),
             StatusCode::UNAUTHORIZED
@@ -81,7 +81,7 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
         ),
     )
     .await;
-    let response = call(&app, "GET", "/admin/mail?q=Admin", &cookies[0], "", &[]).await;
+    let response = call(&app, "GET", "/odmen/mail?q=Admin", &cookies[0], "", &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     assert!(response.headers()["content-security-policy"]
@@ -94,14 +94,23 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
     assert!(!html.contains("example.invalid"));
     let response = call(&app, "GET", &mailbox, &cookies[0], "", &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert!(text(response).await.contains(&detail));
+    let html = text(response).await;
+    assert!(html.contains(&detail));
+    assert!(html.contains("Диалоги пользователя</h1>"));
+    assert!(html.contains(&format!("Пользователь №{}", users[1])));
+    assert!(html.contains(r#"href="/odmen/mail">К списку пользователей</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     let response = call(&app, "GET", &detail, &cookies[0], "", &[]).await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = text(response).await;
+    assert!(html.contains("Личная переписка</h1>"));
+    assert!(html.contains(&format!("Диалог №{id}")));
+    assert!(html.contains(r#"href="/odmen/mail">К списку пользователей</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     assert!(html.contains("Strictly &lt;img src=x onerror=alert(1)&gt;"));
     assert!(!html.contains("<img src=x onerror=alert(1)>"));
     assert_eq!(
-        call(&app, "GET", "/admin/mail?before=0", &cookies[0], "", &[])
+        call(&app, "GET", "/odmen/mail?before=0", &cookies[0], "", &[])
             .await
             .status(),
         StatusCode::UNPROCESSABLE_ENTITY
@@ -111,6 +120,21 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
         users[0]
     );
     assert_eq!(pg(&url, &audit).await, "3");
+    let expected_audit = if super::enot_visual_fixture::capture(
+        &app,
+        &cookies[0],
+        &[
+            ("/odmen/mail/users/{user_id}", &mailbox),
+            ("/odmen/mail/{id}", &detail),
+        ],
+    )
+    .await
+    {
+        "5"
+    } else {
+        "3"
+    };
+    assert_eq!(pg(&url, &audit).await, expected_audit);
     pg(
         &url,
         &format!(
@@ -147,7 +171,7 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    assert_eq!(pg(&url, &audit).await, "3");
+    assert_eq!(pg(&url, &audit).await, expected_audit);
 
     // This disposable CI database is shared with the later A-04/A-05 role
     // regression. Do not leave a second active administrator behind: that
@@ -175,5 +199,5 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
         "0",
         "HTTP fixture must not leak an administrator into other CI suites"
     );
-    assert_eq!(pg(&url, &audit).await, "3");
+    assert_eq!(pg(&url, &audit).await, expected_audit);
 }

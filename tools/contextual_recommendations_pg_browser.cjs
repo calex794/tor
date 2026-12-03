@@ -17,7 +17,7 @@ fs.mkdirSync(shots,{recursive:true});
 function sql(statement){return execFileSync('psql',['-XAtq','-v','ON_ERROR_STOP=1','--dbname',db,'-c',statement],{encoding:'utf8',env:{...process.env,PGOPTIONS:'-c statement_timeout=5000 -c lock_timeout=2000'}}).trim();}
 function number(statement){const value=Number(sql(statement));assert.ok(Number.isSafeInteger(value));return value;}
 const {optionalSnapshot,assertNoControls}=require('./collection_retirement_fixtures.cjs')(sql);
-const PAGE='/me/recommendations/contextual',API='/api/v1/admin/recommendations/contextual';
+const PAGE='/odmen/recommendations/contextual',API='/api/v1/odmen/recommendations/contextual';
 async function privateResponse(response,status=200){assert.equal(response.status(),status);const h=await response.allHeaders();assert.equal(h['cache-control'],'no-store');assert.match(h['x-robots-tag'],/noindex/);}
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(base+PAGE);}
 async function poll(page,id,seeds){
@@ -65,7 +65,6 @@ async function feed(context,seed){const response=await context.request.get(base+
   const admin=await browser.newContext({viewport:{width:1440,height:900},javaScriptEnabled:false});
   const page=await admin.newPage();
   await page.goto(base+'/register');
-  await page.getByLabel('\u041e\u0442\u043e\u0431\u0440\u0430\u0436\u0430\u0435\u043c\u043e\u0435 \u0438\u043c\u044f').fill('Contextual model operator');
   const email=`contextual-browser-${stamp}@tor-ci.example`;
   await page.getByLabel('\u042d\u043b\u0435\u043a\u0442\u0440\u043e\u043d\u043d\u0430\u044f \u043f\u043e\u0447\u0442\u0430').fill(email);
   await page.getByLabel('\u041f\u0430\u0440\u043e\u043b\u044c (12\u2013128 \u0441\u0438\u043c\u0432\u043e\u043b\u043e\u0432)').fill('ContextualBrowserPassword2026');
@@ -109,6 +108,10 @@ async function feed(context,seed){const response=await context.request.get(base+
    // Layout proof uses a separate JS-capable reader for DOM width measurements.
    const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});const vp=await visual.newPage();
    await privateResponse(await vp.goto(base+PAGE));assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   const refresh=await vp.locator('[data-action="refresh"] button').boundingBox();
+   const hold=await vp.locator('[data-action="hold"] button').boundingBox();
+   assert.ok(refresh && hold && refresh.height>=44 && hold.height>=44);
+   assert.ok(hold.y-(refresh.y+refresh.height)>=8,'contextual actions need a visible gap');
    await vp.screenshot({path:path.join(shots,`contextual-admin-${width}.png`),fullPage:true,animations:'disabled'});
    await vp.locator(`[data-generation="${first}"]`).screenshot({path:path.join(shots,`contextual-version-${width}.png`)});
    await vp.goto(base+`/books/${seed}`);await assertNoControls(vp);
@@ -134,7 +137,7 @@ async function feed(context,seed){const response=await context.request.get(base+
   const rev=await revision(page);const csrf=(await admin.cookies()).find(c=>c.name==='tor-dev-csrf').value;
   const forged=await page.request.post(base+API,{headers:{Origin:base,'x-csrf-token':'wrong'},data:{action:'refresh',expected_revision:rev,generation:null}});assert.equal(forged.status(),403);
   assert.equal(await revision(page),rev);
-  const legacy=await page.request.post(base+'/api/v1/admin/recommendations/control',{headers:{Origin:base,'x-csrf-token':csrf},data:{action:'refresh',expected_revision:rev}});assert.equal(legacy.status(),410);
+  const legacy=await page.request.post(base+'/api/v1/odmen/recommendations/control',{headers:{Origin:base,'x-csrf-token':csrf},data:{action:'refresh',expected_revision:rev}});assert.equal(legacy.status(),410);
   sql(`UPDATE account_roles SET is_active=false WHERE user_id=${actor} AND role='administrator'`);
   await privateResponse(await page.goto(base+PAGE),403);
   const revoked=await page.request.post(base+API,{headers:{Origin:base,'x-csrf-token':csrf},data:{action:'refresh',expected_revision:rev,generation:null}});assert.equal(revoked.status(),403);

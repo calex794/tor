@@ -7,7 +7,7 @@ use crate::{
 };
 use axum::{
     extract::State,
-    http::{HeaderMap, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode},
     response::Response,
     routing::get,
     Router,
@@ -19,7 +19,7 @@ use tor_observability::services::{
 };
 
 pub(super) fn router() -> Router<AuthState> {
-    Router::new().route("/admin/security/traffic", get(page))
+    Router::new().route("/odmen/security/traffic", get(page))
 }
 
 fn render(traps: (u64, u64, u64), logins: LoginSnapshot, http: HttpSummary) -> String {
@@ -78,10 +78,19 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         crate::observability::login_summary(),
         crate::observability::http_summary(),
     );
-    private_response(
-        pages::layout("Активность запросов", "Безопасность TOR", &body),
+    let mut response = private_response(
+        pages::layout(
+            "Активность запросов",
+            "Безопасность TOR",
+            &pages::admin_shell::render("/odmen/security/traffic", &body),
+        ),
         &[],
-    )
+    );
+    response.headers_mut().insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
+    response
 }
 
 #[cfg(test)]

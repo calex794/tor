@@ -44,16 +44,18 @@ pub mod flow_exposure;
 mod flow_navigation;
 pub mod flow_runtime;
 pub mod flow_signal_worker;
+pub mod guest_prefix_worker;
 mod header_nav;
 mod homepage_updates;
 mod layer_reader_assets;
 mod layer_reader_pages;
 pub mod package_cover_cleanup;
+mod product_defaults;
 mod recommendation_http;
 pub mod recommendation_worker;
 mod referral_book_http;
 pub mod seo_analytics_worker;
-mod seo_http;
+pub mod seo_http;
 pub use cover_http::{
     router_with_postgres_reading_auth_cover_uploads, router_with_postgres_reading_auth_covers,
     router_with_postgres_reading_covers,
@@ -113,7 +115,10 @@ pub mod referral_consumer;
 mod ril;
 mod runtime_diagnostics;
 mod worker_health;
-pub use runtime_diagnostics::ril_cost_map_for_diagnostics;
+pub use runtime_diagnostics::{
+    ril_cost_map_for_diagnostics, ril_path_report_for_diagnostics, trace_snapshots_for_diagnostics,
+    worker_runtime,
+};
 #[derive(Clone)]
 struct AppState {
     books: Arc<dyn PublicBookRepository>,
@@ -251,7 +256,6 @@ async fn book_toc(
 async fn book_error(state: &AppState, status: StatusCode) -> Response {
     book_error_pages::public_book_error(state, status).await
 }
-
 async fn book_detail(
     State(state): State<AppState>,
     Path(id): Path<u64>,
@@ -368,13 +372,6 @@ async fn login() -> impl axum::response::IntoResponse {
 async fn register() -> impl axum::response::IntoResponse {
     pages::inactive_account_page("Регистрация")
 }
-pub fn ril_path_report_for_diagnostics() -> Option<tor_traffic_behavior::PathReport> {
-    ril::path_report_for_diagnostics()
-}
-/// Process-local traces without user IDs or raw SQL (internal, not HTTP).
-pub fn trace_snapshots_for_diagnostics() -> Vec<tor_observability::services::trace::RequestTrace> {
-    observability::snapshot_traces()
-}
 /// Enable numeric-only SQLx metrics before PG; stays OFF if a subscriber exists.
 pub fn activate_ril_sqlx_observation() -> bool {
     ril::activate_sqlx_observation()
@@ -387,7 +384,7 @@ pub fn start_ril_pg_background(catalog: &PgCatalog) {
 /// Instrument late-bound S023 routes without adding another fallback or
 /// duplicating observations from the already-instrumented base router.
 pub fn instrument_additional_routes(router: Router) -> Router {
-    ril::instrument_additional(router)
+    pages::site_theme::instrument(ril::instrument_additional(router))
 }
 pub fn router(repo: Arc<dyn PublicBookRepository>) -> Router {
     ril::instrument(make_router(repo, None, None, false, None, None))
@@ -437,7 +434,7 @@ fn make_router(
     objects: Option<Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>>,
     follow_control: Option<book_follow_page::FollowBookControl>,
 ) -> Router {
-    make_router_with_paid_checkout(
+    pages::site_theme::instrument(make_router_with_paid_checkout(
         repo,
         postgres,
         reader,
@@ -448,7 +445,7 @@ fn make_router(
             paid_browser: false,
             admin_reader: false,
         },
-    )
+    ))
 }
 
 fn make_router_with_paid_checkout(

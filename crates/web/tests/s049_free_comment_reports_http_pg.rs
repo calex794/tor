@@ -18,6 +18,9 @@ use tor_accounts::{
 use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
+#[path = "support/enot_visual_fixture.rs"]
+mod enot_visual_fixture;
+
 #[path = "support/s049_free_comment_appeals.rs"]
 mod free_appeals;
 const ORIGIN: &str = "http://127.0.0.1:3098";
@@ -224,6 +227,15 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
     .unwrap();
     assert!(html.contains("Жалоба на комментарий"));
     assert!(!html.contains("S049_FREE_CHAPTER_BODY_NOT_REPORT"));
+    enot_visual_fixture::capture(
+        &app,
+        &cookie,
+        &[(
+            "/reader/{chapter_id}/comments/{comment_id}/report",
+            &form_path,
+        )],
+    )
+    .await;
     let reader = request(
         &app,
         "GET",
@@ -313,7 +325,7 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
         StatusCode::CONFLICT,
     );
     eprintln!("S049_FREE_ADMIN report accepted, opening admin queue");
-    let admin_queue = "/admin/free-comment-reports";
+    let admin_queue = "/odmen/free-comment-reports";
     assert_eq!(
         request(&app, "GET", admin_queue, "", ORIGIN, "")
             .await

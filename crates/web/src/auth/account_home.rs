@@ -91,11 +91,19 @@ pub(super) async fn page(
         false,
     );
     let audience_link = if administrator {
-        "<a class=\"dashboard-nav__item\" href=\"/admin/audience\">Аудитория</a><a class=\"dashboard-nav__item\" href=\"/admin/promotion/editorial\">Редакционное продвижение</a><a class=\"dashboard-nav__item\" href=\"/admin/finance/refunds\">Возвраты</a><a class=\"dashboard-nav__item\" href=\"/admin/security/traffic\">Безопасность</a>"
+        "<a class=\"dashboard-nav__item\" href=\"/odmen/audience\">Аудитория</a><a class=\"dashboard-nav__item\" href=\"/odmen/promotion/editorial\">Редакционное продвижение</a><a class=\"dashboard-nav__item\" href=\"/odmen/finance/refunds\">Возвраты</a><a class=\"dashboard-nav__item\" href=\"/odmen\">Администрирование</a><a class=\"dashboard-nav__item\" href=\"/odmen/security/traffic\">Активность запросов</a>"
     } else {
         ""
     };
-    page.0 = page.0.replace("<!--AUDIENCE_NAV_LINK-->", audience_link);
+    let storage_link = if administrator && cfg!(feature = "s3-free") {
+        "<a class=\"dashboard-nav__item\" href=\"/odmen/storage/s3\">Хранилище S3</a>"
+    } else {
+        ""
+    };
+    page.0 = page.0.replace(
+        "<!--AUDIENCE_NAV_LINK-->",
+        &(audience_link.to_owned() + storage_link),
+    );
     page.0 = page.0.replace(
         "<!--RET_RESUME_CARDS-->",
         &pages::account_resume_cards(&resumes, &paid_only),

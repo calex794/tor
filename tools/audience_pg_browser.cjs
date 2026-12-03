@@ -33,9 +33,8 @@ function scalar(statement) {
 }
 async function register(page, email) {
   await page.goto(base+'/register');
-  await page.getByLabel('Отображаемое имя').fill('Проверка аудитории');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('AudienceBrowserPassword2026');
+  await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
 }
@@ -97,16 +96,30 @@ async function periodBoundaries(page, days) {
     const audienceLink = adminPage.getByRole('link', {name:'Аудитория',exact:true});
     assert.ok(await audienceLink.isVisible(), 'administrator must discover the report in their account');
     await audienceLink.click();
-    await adminPage.waitForURL(base+'/admin/audience');
+    await adminPage.waitForURL(base+'/odmen/audience');
+    // A verified administrator must also fail to reach the retired namespace.
+    // Test GET pages, a formerly privileged API, and a money-mutating POST.
+    for (const obsolete of [
+      '/admin/audience',
+      '/admin/finance/refunds',
+      '/api/v1/admin/recommendations/quality',
+    ]) {
+      const denied = await adminContext.request.get(base+obsolete);
+      assert.equal(denied.status(), 404, 'obsolete admin GET must be absent: '+obsolete);
+    }
+    const obsoleteWrite = await adminContext.request.post(
+      base+'/admin/finance/refunds/prepare', {data:{}});
+    assert.equal(obsoleteWrite.status(), 404,
+      'obsolete admin refund POST must be absent even for an administrator');
     assert.equal((await readerPage.goto(base+'/me')).status(), 200);
-    assert.equal(await readerPage.locator('a[href="/admin/audience"]').count(), 0,
+    assert.equal(await readerPage.locator('a[href="/odmen/audience"]').count(), 0,
       'reader account must not advertise the administrator report');
 
-    await privateResponse(await guestPage.goto(base+'/admin/audience'), 401);
+    await privateResponse(await guestPage.goto(base+'/odmen/audience'), 401);
     assert.equal(await guestPage.locator('[data-metric]').count(), 0);
-    await privateResponse(await readerPage.goto(base+'/admin/audience'), 403);
+    await privateResponse(await readerPage.goto(base+'/odmen/audience'), 403);
     assert.equal(await readerPage.locator('[data-metric]').count(), 0);
-    await privateResponse(await adminPage.goto(base+'/admin/audience?days=7'), 200);
+    await privateResponse(await adminPage.goto(base+'/odmen/audience?days=7'), 200);
     const before = await numbers(adminPage);
     const intentBefore = await intents.snapshot(adminPage);
 
@@ -141,10 +154,10 @@ async function periodBoundaries(page, days) {
     const event = sql(`SELECT source_event_id FROM reader_chapter_completions WHERE user_id=${reader} AND chapter_id=${chapter}`);
     await intents.choices(readerPage,book,csrf);
     await intents.choices(readerPage,book,csrf); // idempotent repeated user commands
-    await privateResponse(await adminPage.goto(base+'/admin/audience?days=7'),200);
+    await privateResponse(await adminPage.goto(base+'/odmen/audience?days=7'),200);
     intents.delta(intentBefore,await intents.snapshot(adminPage),1);
     await intents.choices(readerPage,book,csrf,true);
-    await privateResponse(await adminPage.goto(base+'/admin/audience?days=7'),200);
+    await privateResponse(await adminPage.goto(base+'/odmen/audience?days=7'),200);
     intents.delta(intentBefore,await intents.snapshot(adminPage),0);
     await intents.choices(readerPage,book,csrf);
     await canonical.check({adminPage,readerPage,guestPage,base,shots,book,run,sql,privateResponse,event});
@@ -153,11 +166,41 @@ async function periodBoundaries(page, days) {
 
     for (const width of [390,1440]) {
       await adminPage.setViewportSize({width,height:width === 390 ? 844 : 900});
-      await privateResponse(await adminPage.goto(base+'/admin/audience?days=7'), 200);
+      await privateResponse(await adminPage.goto(base+'/odmen/audience?days=7'), 200);
+      const nav = adminPage.locator('.admin-shell__nav');
+      assert.equal(await nav.count(), 1);
+      assert.equal(await nav.locator('[aria-current]').getAttribute('href'), '/odmen/audience');
       const after = await numbers(adminPage);
       for (const field of ['starts','completions','readers']) {
         assert.equal(after[field], before[field]+1, `C ${field} must count the real fact once`);
       }
+      const summary = adminPage.locator('.audience-overview__summary');
+      assert.equal(await summary.locator('[data-overview-metric]').count(), 4);
+      await adminPage.evaluate(() => window.scrollTo(0, 0));
+      assert.ok(await summary.locator('[data-overview-metric]').evaluateAll(metrics =>
+        metrics.every(metric => metric.getBoundingClientRect().bottom <= innerHeight)),
+        `all four audience metrics should be on the initial ${width}px screen`);
+      for (const field of ['starts','completions','readers']) {
+        assert.equal(Number(await summary.locator('[data-overview-metric="'+field+'"]').textContent()), after[field],
+          'overview must use the same confirmed reading facts');
+      }
+      const observed = adminPage.locator('[data-testid="audience-observed-current"] [data-metric="observed-total"]');
+      const saved = await observed.count() ? (await observed.textContent()).trim() : 'Нет измерения';
+      assert.equal((await summary.locator('[data-overview-metric="views"]').textContent()).trim(), saved);
+      const geometry = await adminPage.locator('.admin-report-filters').evaluate(form => ({
+        width: form.clientWidth, scroll: form.scrollWidth,
+        controls: [...form.querySelectorAll('select,button')].map(node => node.getBoundingClientRect().height),
+      }));
+      assert.ok(geometry.scroll <= geometry.width + 1 && geometry.controls.every(h => h >= 43.9),
+        'overview filter geometry '+JSON.stringify(geometry));
+      assert.ok(await adminPage.locator('.audience-overview__reports a').count() >= 12,
+        'report destinations lost');
+      const method = adminPage.locator('details').filter({hasText:'Как считается чтение глав'});
+      assert.equal(await method.getAttribute('open'), null);
+      await method.locator('summary').press('Enter');
+      assert.notEqual(await method.getAttribute('open'), null);
+      await method.locator('summary').press('Enter');
+      await summary.screenshot({path:path.join(shots,`audience-overview-${width}.png`)});
       await periodBoundaries(adminPage, 7);
       intents.delta(intentBefore,await intents.snapshot(adminPage),1);
       await adminPage.getByTestId('audience-intents').screenshot({path:path.join(shots,`audience-intents-${width}.png`)});
@@ -169,23 +212,80 @@ async function periodBoundaries(page, days) {
         'audience page has horizontal overflow');
       await adminPage.screenshot({path:path.join(shots,`audience-${width}.png`),fullPage:true});
       await adminPage.locator('select[name="days"]').selectOption('30');
-      await adminPage.locator('form[action="/admin/audience"]').getByRole('button').click();
-      await adminPage.waitForURL(url => url.pathname==='/admin/audience' && url.searchParams.get('days')==='30');
+      const filters = adminPage.locator('form[action="/odmen/audience"]');
+      await filters.locator('select[name="time_zone"]').selectOption('Europe/Moscow');
+      await filters.getByRole('button').click();
+      await adminPage.waitForURL(url => url.pathname==='/odmen/audience' &&
+        url.searchParams.get('days')==='30' && url.searchParams.get('time_zone')==='Europe/Moscow');
       await periodBoundaries(adminPage, 30);
+      const readingTime = adminPage.locator('.audience-overview__reports').getByRole('link',
+        {name:'Подтверждённое чтение по времени'});
+      const readingUrl = new URL(await readingTime.getAttribute('href'), base);
+      assert.equal(readingUrl.searchParams.get('days'), '30');
+      assert.equal(readingUrl.searchParams.get('time_zone'), 'Europe/Moscow');
     }
     for (const days of [1,90]) {
-      await privateResponse(await adminPage.goto(base+`/admin/audience?days=${days}`), 200);
+      await privateResponse(await adminPage.goto(base+`/odmen/audience?days=${days}`), 200);
       await periodBoundaries(adminPage, days);
       assert.equal(await adminPage.locator('select[name="days"]').inputValue(), String(days));
     }
+    for (const width of [1440,390]) {
+      await require('./enot_reader_audit.cjs')(adminContext, base, shots,
+        width === 1440 ? 'desktop' : 'mobile', width, width === 390 ? 844 : 900, [
+          ['/odmen', '/odmen'],
+          ['/odmen/audience/continuations', '/odmen/audience/continuations'],
+          ['/odmen/book-comment-appeals', '/odmen/book-comment-appeals'],
+          ['/odmen/book-reports', '/odmen/book-reports'],
+          ['/odmen/finance/refunds', '/odmen/finance/refunds'],
+          ['/odmen/free-comment-appeals', '/odmen/free-comment-appeals'],
+          ['/odmen/free-comment-reports', '/odmen/free-comment-reports'],
+          ['/odmen/mail', '/odmen/mail'],
+          ['/odmen/mail/book-rooms', '/odmen/mail/book-rooms'],
+          ['/odmen/mail/groups', '/odmen/mail/groups'],
+          ['/odmen/paid-comment-appeals', '/odmen/paid-comment-appeals'],
+          ['/odmen/paid-comment-reports', '/odmen/paid-comment-reports'],
+          ['/odmen/recommendation-reports', '/odmen/recommendation-reports'],
+          ['/odmen/recommendations/manage', '/odmen/recommendations/manage'],
+          ['/odmen/recommendations/shelf-preview', '/odmen/recommendations/shelf-preview'],
+          ['/odmen/security/sessions', '/odmen/security/sessions'],
+          ['/odmen/storage/g09', '/odmen/storage/g09'],
+          ['/odmen/storage/s3', '/odmen/storage/s3'],
+          ['/odmen/support', '/odmen/support'],
+          ['/odmen/surprises', '/odmen/surprises'],
+          ['/odmen/system-mail', '/odmen/system-mail'],
+        ], 'existing-admin');
+    }
+    // Read-only fixtures for the shared admin table and record components.
+    for (const width of [390,1440]) {
+      await adminPage.setViewportSize({width,height:900});
+      const continuation = await adminPage.goto(base+'/odmen/audience/continuations');
+      assert.equal(continuation.status(), 200);
+      const table = adminPage.locator('.admin-table--continuations');
+      assert.equal(await table.count(),1);
+      await require('./enot_admin_table.cjs').assertAdminTable(table,{numericLast:true});
+      await adminPage.screenshot({path:path.join(shots,`admin-continuations-${width}.png`),fullPage:true});
+      await privateResponse(await adminPage.goto(base+'/odmen/security/sessions?user_id='+reader),200);
+      const records = adminPage.locator('article.admin-record');
+      assert.ok(await records.count() >= 1, 'reader session is missing');
+      const action = records.first().locator('details');
+      const password = action.locator('input[name="current_password"]');
+      assert.equal(await action.getAttribute('open'), null);
+      assert.equal(await password.isVisible(), false);
+      await action.locator('summary').press('Enter');
+      await password.waitFor({state:'visible'});
+      assert.equal(await password.getAttribute('required'),'');
+      assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1));
+      await adminPage.screenshot({path:path.join(shots,`admin-session-records-${width}.png`),fullPage:true});
+    }
     sql(`UPDATE account_roles SET is_active=false WHERE user_id=${administrator} AND role='administrator'`);
-    await privateResponse(await adminPage.goto(base+'/admin/audience'), 403);
-    await privateResponse(await adminPage.goto(base+'/admin/audience/reading'), 403);
-    await privateResponse(await adminPage.goto(base+'/admin/audience/seo'), 403);
+    await privateResponse(await adminPage.goto(base+'/odmen/audience'), 403);
+    await privateResponse(await adminPage.goto(base+'/odmen/audience/reading'), 403);
+    await privateResponse(await adminPage.goto(base+'/odmen/audience/seo'), 403);
+    assert.equal(await adminPage.locator('.admin-shell__nav').count(), 0);
     assert.equal(await adminPage.locator('[data-metric]').count(), 0,
       'revoked administrator must not receive audience data');
     assert.equal((await adminPage.goto(base+'/me')).status(), 200);
-    assert.equal(await adminPage.locator('a[href="/admin/audience"]').count(), 0,
+    assert.equal(await adminPage.locator('a[href="/odmen/audience"]').count(), 0,
       'revoked administrator must lose the report link without losing their session');
     assert.deepEqual(errors, []);
     console.log('FLOW audience browser PASS: actual C progress/replay, live admin role/revocation, private aggregates, 1/7/30/90 periods, 390/1440 px');

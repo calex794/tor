@@ -34,7 +34,6 @@ const literal=s => "'" + String(s).replace(/'/g,"''") + "'";
 const one = (table,col,id) => scalar(`SELECT count(*) FROM ${table} WHERE ${col}=${id}`);
 async function register(page,email) {
   assert.equal((await page.goto(base+'/register')).status(),200);
-  await page.getByLabel('Отображаемое имя').fill('Surprise Chromium QA');
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByLabel('Пароль (12–128 символов)').fill('SurpriseBrowserAcceptancePass2026');
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
@@ -142,6 +141,16 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
   assert.ok((await card.innerText()).includes('Выбор редакции'));
   assert.ok((await card.innerText()).includes('Тестовая цитата'));
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'Закрыть');
+  const controlsVisible=await card.evaluate(node=>{
+    const clip=node.getBoundingClientRect();
+    const controls=[...node.querySelectorAll('.tor-surprise__controls button')];
+    return controls.length===2 && controls.every(button=>{
+      const rect=button.getBoundingClientRect();
+      return rect.top>=clip.top+node.clientTop &&
+        rect.bottom<=clip.top+node.clientTop+node.clientHeight;
+    });
+  });
+  assert.ok(controlsVisible,'both surprise controls must be fully visible on open');
   return card;
 }
 
@@ -170,23 +179,46 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
     const admin=await adminContext.newPage();
     ids.users.push(await register(admin,adminEmail));
     sql(`INSERT INTO account_roles(user_id,role,is_active) VALUES(${ids.users[0]},'administrator',true)`);
-    assert.equal((await admin.goto(base+'/admin/surprises')).status(),200);
-    const create=admin.locator('form[action="/admin/surprises/create"]');
+    assert.equal((await admin.goto(base+'/odmen/surprises')).status(),200);
+     assert.equal(await admin.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/surprises');
+     const adminSize=admin.viewportSize();
+     for(const width of [390,1440]){
+       await admin.setViewportSize({width,height:900});
+       assert.ok(await admin.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+       await admin.screenshot({path:path.join(shots,'surprise-admin-'+width+'.png'),fullPage:true,animations:'disabled'});
+     }
+     if(adminSize)await admin.setViewportSize(adminSize);
+    assert.equal(await admin.locator('head > link[href="/assets/surprise.css"]').count(),1);
+    assert.equal(await admin.locator('body script[src="/assets/surprise.js"]').count(),1);
+    assert.equal(await admin.evaluate(()=>Array.from(document.body.childNodes)
+      .some(node=>node.nodeType===3&&node.textContent.includes(String.fromCharCode(92,110)))),false,
+      'asset insertion must not render literal backslash-n text');
+    const policyStatus=admin.getByTestId('surprise-policy-status');
+    assert.equal(await policyStatus.getAttribute('data-enabled'),'false');
+    assert.equal(await policyStatus.getAttribute('data-runtime-enabled'),'true');
+    assert.equal(await admin.getByTestId('surprise-experiment-summary').count(),1);
+    const create=admin.locator('form[action="/odmen/surprises/create"]');
     await create.locator('[name=kind]').selectOption('quote');
     await create.locator('[name=title]').fill(title);
     await create.locator('[name=body]').fill('Тестовая цитата, безопасная для публичного читателя.');
     await create.locator('[name=book_id]').fill(String(ids.book));
     await create.locator('[name=editorial]').check();
-    await submit(admin,create,'/admin/surprises/create','Создать черновик');
+    await submit(admin,create,'/odmen/surprises/create','Создать черновик');
     ids.item=scalar(`SELECT id FROM surprise_content WHERE title=${literal(title)} AND state='draft'`);
-    const state=admin.locator(`form[action="/admin/surprises/${ids.item}/state"]`)
+    const state=admin.locator(`form[action="/odmen/surprises/${ids.item}/state"]`)
       .filter({has:admin.locator('input[value="approved"]')});
-    await submit(admin,state,`/admin/surprises/${ids.item}/state`,'approved');
-    const policy=admin.locator('form[action="/admin/surprises/policy"]');
+    const content=admin.locator(`[data-surprise-content-id="${ids.item}"]`);
+    assert.equal(await content.getAttribute('data-state'),'draft');
+    await submit(admin,state,`/odmen/surprises/${ids.item}/state`,'Одобрить');
+    assert.equal(await content.getAttribute('data-state'),'approved');
+    assert.equal(await content.getByRole('button',{name:'Приостановить',exact:true}).count(),1);
+    assert.equal(await content.getByRole('button',{name:'В архив',exact:true}).count(),1);
+    const policy=admin.locator('form[action="/odmen/surprises/policy"]');
     await policy.locator('input[name=enabled]').check();
     await policy.locator('input[name=probability_per_mille]').fill('1000');
-    await submit(admin,policy,'/admin/surprises/policy','Сохранить настройки');
+    await submit(admin,policy,'/odmen/surprises/policy','Сохранить настройки');
     assert.equal(sql('SELECT enabled::text FROM surprise_runtime_policy WHERE singleton'),'true');
+    assert.equal(await policyStatus.getAttribute('data-enabled'),'true');
     assert.equal(scalar(`SELECT count(*) FROM surprise_admin_events WHERE actor_user_id=${ids.users[0]}`),3);
 
     const guestContext=await browser.newContext({viewport:{width:390,height:844}});
@@ -271,7 +303,7 @@ async function openKeyboard(page,trigger,expectedTitle,book) {
     assert.ok(!secret.text.includes(title));
     sql(`UPDATE books SET access_level='basic' WHERE id=${ids.book}`);
     sql(`UPDATE account_roles SET is_active=false WHERE user_id=${ids.users[0]} AND role='administrator'`);
-    assert.equal((await admin.goto(base+'/admin/surprises')).status(),403,'revoked admin role must take effect');
+    assert.equal((await admin.goto(base+'/odmen/surprises')).status(),403,'revoked admin role must take effect');
     console.log('F-SURPRISE Chromium desktop/mobile/multi-tab/no-JS/ACL/admin: PASS');
   } finally {
     if (browser) await browser.close();

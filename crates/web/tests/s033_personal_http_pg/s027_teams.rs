@@ -126,12 +126,14 @@ async fn s027_recipient_only_invites_idempotence_and_no_book_permissions() {
     );
     let team_html = body(send(&app, "GET", &team_path, &recipient, "").await).await;
     assert!(team_html.contains("Вы участник команды"));
+    assert!(team_html.contains("href=\"/me/teams\" aria-current=\"location\""));
     assert!(
         !team_html.contains("recipient_email"),
         "members cannot invite"
     );
     let list = body(send(&app, "GET", "/me/teams", &recipient, "").await).await;
     assert!(list.contains(&team_path));
+    assert!(list.contains("Участник</p>"));
     let recipient_digest = session_token_digest(recipient.split_once('=').unwrap().1);
     let recipient_id = verified_accounts
         .active_session_user(&recipient_digest)

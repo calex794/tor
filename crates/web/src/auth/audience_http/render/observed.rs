@@ -18,6 +18,30 @@ fn number(value: Option<i64>) -> String {
     value.map_or_else(|| "Нет измерения".into(), |n| n.to_string())
 }
 
+pub(super) fn current_complete(
+    report: &ObservedAudienceReport,
+    quality: Option<&HtmlHealthReport>,
+) -> bool {
+    health::complete(
+        quality
+            .filter(|proof| proof.until_epoch == report.current.until_epoch)
+            .map(|proof| proof.current),
+        report.current.hours.len(),
+    )
+}
+
+pub(super) fn overview_total(
+    report: Option<&ObservedAudienceReport>,
+    quality: Option<&HtmlHealthReport>,
+) -> String {
+    number(report.and_then(|report| {
+        report
+            .current
+            .saved_total
+            .or(current_complete(report, quality).then_some(0))
+    }))
+}
+
 pub(super) fn section(
     body: &mut String,
     report: Option<&ObservedAudienceReport>,
@@ -25,7 +49,7 @@ pub(super) fn section(
 ) {
     health::section(body, report, quality);
     let Some(report) = report else {
-        body.push_str("<section class=\"book-section-card\" data-testid=\"audience-observed-unavailable\"><h2>Просмотры по времени ответа сервера</h2><p role=\"alert\">Отчет по времени просмотра недоступен. Данные не получены; нули не подставляются.</p></section>");
+        body.push_str("<section id=\"audience-observed-hours\" class=\"book-section-card\" data-testid=\"audience-observed-unavailable\"><h2>Просмотры по времени ответа сервера</h2><p role=\"alert\">Отчёт по времени просмотра недоступен. Данные не получены, нули не подставляются.</p></section>");
         return;
     };
     body.push_str("<section id=\"audience-observed-hours\" data-testid=\"audience-observed\"><h2>Просмотры по времени ответа сервера</h2><p>Успешные ответы публичных HTML-страниц, не люди, не визиты и не подтвержденное чтение. Час берется из часов сервера до очереди и записи в базу.</p><p>Новая статистика не восстанавливает историю из старых пакетов. Пропуск данных не равен нулю. Повторные открытия считаются повторно.</p><p>Сравниваются два соседних интервала завершенных часов. Текущий незавершенный час не включен. Часовой пояс меняет отображение, не границы периода.</p>");
@@ -36,11 +60,8 @@ pub(super) fn section(
     )
     .expect("String");
     body.push_str("<div class=\"audience-source-grid\">");
+    let current_complete = current_complete(report, quality);
     let quality = quality.filter(|proof| proof.until_epoch == report.current.until_epoch);
-    let current_complete = health::complete(
-        quality.map(|proof| proof.current),
-        report.current.hours.len(),
-    );
     let previous_complete = health::complete(
         quality.map(|proof| proof.previous),
         report.previous.hours.len(),

@@ -13,11 +13,41 @@ impl PgImportJobs {
     }
 
     pub async fn probe(&self) -> Result<(), ImportJobsError> {
-        sqlx::query("SELECT id FROM chapter_import_jobs LIMIT 0")
-            .execute(&self.pool)
-            .await
-            .map_err(|_| ImportJobsError::Unavailable)?;
+        sqlx::query(
+            "SELECT id,book_id,actor_user_id,command_key,source_key,source_filename,
+                    source_sha256,source_bytes,approved_fingerprint,expected_chapter_count,
+                    status,lease_epoch,locked_until,attempts,run_after,saved_count,
+                    last_error_code,created_at,updated_at,finished_at,parent_trace_id
+             FROM chapter_import_jobs LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)?;
         Ok(())
+    }
+
+    /// Capped count of queued/running jobs for operator diagnostics.
+    pub async fn diagnostic_pending_count(&self) -> Result<i64, ImportJobsError> {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM (SELECT 1 FROM chapter_import_jobs
+             WHERE status IN ('queued','running') LIMIT 1001) AS sample",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)
+    }
+
+    /// Time since the oldest job still waiting in the import queue was submitted.
+    pub async fn diagnostic_oldest_queued_age_seconds(
+        &self,
+    ) -> Result<Option<i64>, ImportJobsError> {
+        sqlx::query_scalar(
+            "SELECT floor(extract(epoch FROM statement_timestamp() - min(created_at)))::bigint
+             FROM chapter_import_jobs WHERE status = 'queued'",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)
     }
 
     /// Check an earlier command before S3 upload. A replay remains safe after

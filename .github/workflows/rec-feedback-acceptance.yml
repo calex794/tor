@@ -20,6 +20,10 @@ on:
       # but must not launch this redundant specialist workflow.
       - 'migrations/*_rec_*.sql'
       - 'tools/rec13_*'
+      - 'tools/ci_prepare_isolated_pg.sh'
+      - 'tools/ci_prepare_pg_client.sh'
+      - 'tools/ci_prepare_chromium.sh'
+      - 'tools/ci_prepare_legacy_analytics.sh'
       - 'crates/web/assets/surprise.js'
       - 'crates/web/assets/surprise.css'
       - 'crates/web/src/auth/surprise_http.rs'
@@ -106,27 +110,7 @@ jobs:
           python3 tools/check_ril_governance.py
           python3 tools/check_contracts.py
       - name: Prepare isolated database
-        run: |
-          # GitHub ubuntu-24.04 typically includes psql and pg_isready already.
-          # Fall back to apt if a future runner image removes either binary.
-          if command -v psql >/dev/null 2>&1 && command -v pg_isready >/dev/null 2>&1; then
-            psql --version
-            echo "Using preinstalled PostgreSQL client"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
-          psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE tor_migrator LOGIN PASSWORD 'isolated-migrate';
-          CREATE ROLE tor_app LOGIN PASSWORD 'isolated-app';
-          CREATE DATABASE tor_ci OWNER tor_migrator;
-          SQL
-          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
-          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-          GRANT USAGE ON SCHEMA public TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
-          SQL
+        run: bash tools/ci_prepare_isolated_pg.sh
       - name: Apply real SQLx migrations twice
         run: |
           DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
@@ -134,8 +118,7 @@ jobs:
       - name: Chromium for native fresh-schema HTML quality
         run: |
           rec_chromium_started=$SECONDS
-          npm install --no-save playwright@1.56.1
-          npx playwright install --only-shell chromium
+          bash tools/ci_prepare_chromium.sh install
           rec_chromium_probe() {
             node -e 'const p=require("playwright"); if(require("playwright/package.json").version !== "1.56.1") process.exit(1); p.chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error);process.exit(1)})'
           }
@@ -172,23 +155,7 @@ jobs:
             cargo test -p tor-migrations --test rec_preferences_installed_upgrade_pg -- --ignored --test-threads=1
       - name: Prepare explicit legacy and installed-upgrade analytics databases
         run: |
-          psql -X -v ON_ERROR_STOP=1 -d postgres <<'SQL'
-          CREATE DATABASE tor_ci_legacy_analytics OWNER tor_migrator;
-          CREATE DATABASE tor_ci_collection_retirement_upgrade OWNER tor_migrator;
-          CREATE DATABASE tor_ci_collection_retirement_startup OWNER tor_migrator;
-          SQL
-          for fixture_database in tor_ci_legacy_analytics tor_ci_collection_retirement_upgrade tor_ci_collection_retirement_startup; do
-            psql -X -v ON_ERROR_STOP=1 -v fixture_database="$fixture_database" -d "$fixture_database" <<'SQL'
-          REVOKE ALL ON DATABASE :"fixture_database" FROM PUBLIC;
-          GRANT CONNECT ON DATABASE :"fixture_database" TO tor_app;
-          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-          GRANT USAGE ON SCHEMA public TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
-          SQL
-          done
+          bash tools/ci_prepare_legacy_analytics.sh
           cargo test -p tor-migrations --test legacy_analytics_baseline_pg -- --ignored --test-threads=1
           cargo test -p tor-migrations --test collection_retirement_startup_baseline_pg -- --ignored --test-threads=1
       - name: Installed 190 to current analytics retirement with canonical and preference preservation

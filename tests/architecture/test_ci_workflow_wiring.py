@@ -1,5 +1,6 @@
 """Prevent dropped CI suites, duplicate selectors or divergent manual wrappers."""
 from pathlib import Path
+from ci_workflow_sources import expand_ci_actions
 import re
 import subprocess
 import sys
@@ -15,6 +16,7 @@ WORKFLOWS = ROOT / ".github" / "workflows"
 
 
 def job_sections(text):
+    text = expand_ci_actions(text)
     parts = text.split("\njobs:\n", 1)
     if len(parts) != 2:
         return {}
@@ -229,7 +231,7 @@ class WorkflowWiringTests(unittest.TestCase):
         manual_pg = standalone["postgres-runtime"]
         other_jobs = "\n".join(body for job, body in combined.items()
                                if job != "postgres-runtime")
-        self.assertEqual(len(POSTGRES_RUNTIME_ONLY_TEST_FILES), 100)
+        self.assertEqual(len(POSTGRES_RUNTIME_ONLY_TEST_FILES), 101)
         for path in sorted(POSTGRES_RUNTIME_ONLY_TEST_FILES):
             with self.subTest(path=path):
                 self.assertTrue((ROOT / path).is_file())
@@ -250,9 +252,8 @@ class WorkflowWiringTests(unittest.TestCase):
         for filename in (CI_WORKFLOW, "tor-pg-runtime.yml"):
             with self.subTest(workflow=filename):
                 pg = job_sections((WORKFLOWS / filename).read_text())["postgres-runtime"]
-                self.assertIn("npx playwright install --only-shell chromium", pg)
+                self.assertIn("          bash tools/ci_prepare_chromium.sh install\n", pg)
                 self.assertNotIn("npx playwright install --with-deps", pg)
-                self.assertIn("npm install --no-save playwright@1.56.1", pg)
 
     def test_pg_restart_and_backup_reuse_d04_built_server(self):
         for filename in (CI_WORKFLOW, "tor-pg-runtime.yml"):
@@ -261,14 +262,17 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertEqual(pg.count("cargo build -p tor-web\n"), 1)
                 self.assertIn("      - name: D-04 real HTTP and PostgreSQL sessions", pg)
                 self.assertIn("          cargo build -p tor-web\n", pg)
-                for drill in (
-                    "bash tools/tor_pg_restart_smoke.sh",
-                    "bash tools/tor_pg_backup_restore_smoke.sh",
-                ):
-                    self.assertIn("          test -x ./target/debug/tor-web\n          " + drill, pg)
+                self.assertIn("          test -x ./target/debug/tor-web\n"
+                              "          bash tools/tor_pg_restart_smoke.sh", pg)
+                # Keep the real web build reused; v2 signs the real migrator
+                # and trace writer too, without starting either executable.
+                self.assertIn("          test -x ./target/debug/tor-web\n"
+                              "          test -x ./target/debug/tor-migrate\n"
+                              "          cargo build -p tor-observability --bin tor-trace-store\n"
+                              "          bash tools/tor_pg_backup_restore_smoke.sh", pg)
 
     def test_reader_and_visual_use_headless_chromium_shell(self):
-        # Manual and required jobs retain full dependencies with a verified mirror fallback.
+        # Manual and required jobs retain their independent install contracts.
         integration = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
         for job, manual_file in (
             ("reader-browser", "tor-reader-visual.yml"),
@@ -280,12 +284,11 @@ class WorkflowWiringTests(unittest.TestCase):
                     job_sections((WORKFLOWS / manual_file).read_text())[job],
                 ):
                     if job == "visual":
-                        self.assertIn("npx playwright install --only-shell chromium", body)
+                        self.assertEqual(body.count("          bash tools/ci_prepare_chromium.sh install-and-probe\n"), 1)
                         self.assertNotIn("npx playwright install --with-deps", body)
-                        self.assertIn("chromium.launch({headless:true})", body)
                     else:
+                        self.assertEqual(body.count("          bash tools/ci_prepare_chromium.sh install\n"), 1)
                         self.assertIn("npx playwright install --with-deps --only-shell chromium", body)
-                    self.assertIn("npm install --no-save playwright@1.56.1", body)
 
     def test_cover_and_paid_e2e_use_only_headless_chromium_shell(self):
         integration = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
@@ -298,15 +301,56 @@ class WorkflowWiringTests(unittest.TestCase):
                     integration[job],
                     job_sections((WORKFLOWS / manual_filename).read_text())[job],
                 ):
-                    if job == "paid-private-e2e":
-                        self.assertIn("npx playwright install --only-shell chromium", body)
-                        self.assertNotIn("npx playwright install --with-deps", body)
-                        self.assertIn("chromium.launch({headless:true})", body)
-                    else:
-                        self.assertIn("npx playwright install --only-shell chromium", body)
-                        self.assertNotIn("npx playwright install --with-deps", body)
-                        self.assertIn("chromium.launch({headless:true})", body)
-                    self.assertIn("npm install --no-save playwright@1.56.1", body)
+                    self.assertEqual(body.count("          bash tools/ci_prepare_chromium.sh install-and-probe\n"), 1)
+                    self.assertNotIn("npx playwright install --with-deps", body)
+        paid = integration["paid-private-e2e"]
+        self.assertIn("      - name: Install real Chromium before issuing short-lived S3 URLs\n", paid)
+
+    def test_shared_chromium_setup_offline_modes_and_failures(self):
+        import tempfile
+
+        script = ROOT / "tools/ci_prepare_chromium.sh"
+        code = script.read_text()
+        self.assertEqual(code.count("npm install --no-save playwright@1.56.1"), 1)
+        self.assertEqual(code.count("npx playwright install --only-shell chromium"), 1)
+        self.assertEqual(code.count("chromium.launch({headless:true})"), 1)
+        self.assertNotIn("--with-deps", code)
+        subprocess.run(["bash", "-n", str(script)], check=True)
+        for args, fail, expected, exit_code in (
+            (["install"], "", ["npm", "npx"], 0),
+            (["install-and-probe"], "", ["npm", "npx", "node"], 0),
+            ([], "", [], 2),
+            (["invalid"], "", [], 2),
+            (["install-and-probe"], "npm", ["npm"], 9),
+            (["install-and-probe"], "npx", ["npm", "npx"], 9),
+            (["install-and-probe"], "node", ["npm", "npx", "node"], 9),
+        ):
+            with self.subTest(args=args, fail=fail):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    trace = root / "trace"
+                    for name in ("npm", "npx", "node"):
+                        exe = root / name
+                        exe.write_text(
+                            '#!/bin/bash\n'
+                            'printf "%s %s\\n" "${0##*/}" "$*" >> "$TRACE"\n'
+                            'if [[ "${0##*/}" == "$FAIL" ]]; then exit 9; fi\n'
+                        )
+                        exe.chmod(0o700)
+                    result = subprocess.run(
+                        ["/bin/bash", str(script), *args],
+                        env={"PATH": tmp, "TRACE": str(trace), "FAIL": fail},
+                        capture_output=True, text=True, check=False,
+                    )
+                    commands = trace.read_text().splitlines() if trace.exists() else []
+                    self.assertEqual([c.split()[0] for c in commands], expected)
+                    self.assertEqual(result.returncode, exit_code)
+                    if "npm" in expected:
+                        self.assertEqual(commands[0], "npm install --no-save playwright@1.56.1")
+                    if "npx" in expected:
+                        self.assertEqual(commands[1], "npx playwright install --only-shell chromium")
+                    if "node" in expected:
+                        self.assertIn("chromium.launch({headless:true})", commands[2])
 
     def test_browser_mirror_preparation_precedes_any_package_install(self):
         integration = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
@@ -322,7 +366,9 @@ class WorkflowWiringTests(unittest.TestCase):
                 ):
                     prepare = body.index("bash tools/ci_prepare_ubuntu_mirror.sh")
                     self.assertLess(body.index("uses: actions/checkout@v4"), prepare)
-                    self.assertLess(prepare, body.index("npx playwright install"))
+                    self.assertLess(prepare, body.index("bash tools/ci_prepare_chromium.sh "))
+                    if "bash tools/ci_prepare_pg_client.sh" in body:
+                        self.assertLess(prepare, body.index("bash tools/ci_prepare_pg_client.sh"))
                     if "sudo apt-get update" in body:
                         self.assertLess(prepare, body.index("sudo apt-get update"))
 
@@ -348,7 +394,7 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn('NODE_PATH="$node_path"', script)
         for filename in (CI_WORKFLOW, "tor-pg-runtime.yml"):
             core = job_sections((WORKFLOWS / filename).read_text())["postgres-runtime"]
-            self.assertIn("npx playwright install --only-shell chromium", core)
+            self.assertIn("          bash tools/ci_prepare_chromium.sh install\n", core)
             self.assertNotIn("bash tools/rec13_browser_acceptance.sh", core)
         for filename in (CI_WORKFLOW, "tor-pg-rec-browser.yml"):
             browser = job_sections((WORKFLOWS / filename).read_text())["pg-rec-browser"]
@@ -373,14 +419,13 @@ class WorkflowWiringTests(unittest.TestCase):
         )[1].split(
             "      - name: Native HTML quality on the fresh schema\n", 1
         )[0]
-        self.assertIn("npm install --no-save playwright@1.56.1", install)
-        self.assertIn("npx playwright install --only-shell chromium", install)
+        self.assertIn("          bash tools/ci_prepare_chromium.sh install\n", install)
         self.assertIn("npx playwright install --with-deps --only-shell chromium", install)
         self.assertIn("p.chromium.launch({headless:true})", install)
         self.assertIn("if ! rec_chromium_probe; then", install)
         self.assertIn("CI_REC_CHROMIUM_SETUP_SECONDS", install)
         self.assertLess(
-            install.index("npx playwright install --only-shell chromium"),
+            install.index("bash tools/ci_prepare_chromium.sh install"),
             install.index("npx playwright install --with-deps --only-shell chromium"),
         )
         self.assertLess(
@@ -399,15 +444,14 @@ class WorkflowWiringTests(unittest.TestCase):
                 step = body.split("      - name: Install Chromium\n", 1)[1].split(
                     "      - name: Browse chapter, TOC, mobile layout and locked URLs\n", 1
                 )[0]
-                self.assertIn("npm install --no-save playwright@1.56.1", step)
-                self.assertIn("npx playwright install --only-shell chromium", step)
+                self.assertIn("          bash tools/ci_prepare_chromium.sh install\n", step)
                 self.assertIn("npx playwright install --with-deps --only-shell chromium", step)
                 self.assertIn('p.chromium.launch({headless:true})', step)
                 self.assertIn('version !== "1.56.1"', step)
                 self.assertIn("if ! chromium_probe; then", step)
                 self.assertEqual(step.count("          chromium_probe\n"), 1)
                 self.assertLess(
-                    step.index("npx playwright install --only-shell chromium"),
+                    step.index("bash tools/ci_prepare_chromium.sh install"),
                     step.index("npx playwright install --with-deps --only-shell chromium"),
                 )
                 self.assertIn("CI_BROWSER_CHROMIUM_SETUP_SECONDS", step)
@@ -427,6 +471,7 @@ class WorkflowWiringTests(unittest.TestCase):
             "loop_01_browser_smoke.cjs",
             "chapter_file_import_browser.cjs",
             "home_spotlight_visual_smoke.cjs",
+            "auth_dialog_browser.cjs",
             "search_visual_smoke.cjs",
             "ranking_visual_smoke.cjs",
             "paid_reader_browser_smoke.cjs",
@@ -574,31 +619,166 @@ class WorkflowWiringTests(unittest.TestCase):
 
     def test_other_postgres_jobs_use_runner_client_with_apt_fallback(self):
         integration = job_sections((WORKFLOWS / CI_WORKFLOW).read_text())
-        jobs = (
-            "migrations", "reader-browser", "author-cover",
-            "s3-cover-build", "paid-private-e2e",
-            "sealed-remote-copy", "purchased-v1-recovery",
+        command = "bash tools/ci_prepare_pg_client.sh"
+        pairs = (
+            ("postgres-runtime", "tor-pg-runtime.yml"),
+            ("reader-browser", "tor-reader-visual.yml"),
+            ("author-cover", "tor-cover-browser.yml"),
+            ("s3-cover-build", "tor-cover-s3.yml"),
+            ("paid-private-e2e", "tor-paid-grant-e2e.yml"),
+            ("sealed-remote-copy", "tor-disaster-recovery.yml"),
+            ("purchased-v1-recovery", "tor-s334-restore.yml"),
         )
-        for name in jobs:
+        for name, filename in pairs:
             with self.subTest(job=name):
-                body = integration[name]
-                self.assertIn("command -v psql", body)
-                self.assertIn("command -v pg_isready", body)
-                self.assertIn("psql --version", body)
-                self.assertIn('Using preinstalled PostgreSQL client', body)
-                self.assertIn("sudo apt-get update", body)
-                self.assertIn("sudo apt-get install -y postgresql-client", body)
-        self.assertEqual(len(jobs), 7)
+                manual = job_sections((WORKFLOWS / filename).read_text())[name]
+                for body in (integration[name], manual):
+                    self.assertEqual(body.count(command), 1)
+                    self.assertNotIn("command -v psql", body)
+        self.assertEqual(len(pairs), 7)
+        isolated = (ROOT / "tools/ci_prepare_isolated_pg.sh").read_text()
+        self.assertEqual(isolated.count(command), 1)
+        # The migrations job intentionally retains its different apt verbosity.
+        for body in (integration["migrations"],
+                     job_sections((WORKFLOWS / "postgres-migrations.yml").read_text())["migrations"]):
+            self.assertIn("command -v psql", body)
+            self.assertIn("command -v pg_isready", body)
+            self.assertIn("psql --version", body)
+            self.assertIn("Using preinstalled PostgreSQL client", body)
+            self.assertIn("sudo apt-get update\n", body)
+            self.assertIn("sudo apt-get install -y postgresql-client", body)
 
     def test_pg_client_uses_existing_runner_binaries_with_safe_fallback(self):
-        for filename in (CI_WORKFLOW, "tor-pg-runtime.yml", "rec-feedback-acceptance.yml"):
+        import tempfile
+
+        script = ROOT / "tools/ci_prepare_pg_client.sh"
+        code = script.read_text()
+        for command in (
+            "command -v psql", "command -v pg_isready", "psql --version",
+            "sudo apt-get update -qq", "sudo apt-get install -y postgresql-client",
+            "Using preinstalled PostgreSQL client",
+        ):
+            self.assertIn(command, code)
+        subprocess.run(["bash", "-n", str(script)], check=True)
+        # Exercise both branches and failure propagation with a fake PATH.
+        # No apt, sudo or network commands can reach the actual runner.
+        for has_psql, has_ready, fail_update in (
+            (True, True, False), (True, False, False),
+            (False, True, False), (False, False, False),
+            (False, False, True),
+        ):
+            with self.subTest(psql=has_psql, pg_isready=has_ready, fail=fail_update):
+                with tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    trace = root / "trace"
+                    for name in ("sudo", "psql", "pg_isready"):
+                        if (name == "psql" and not has_psql) or (name == "pg_isready" and not has_ready):
+                            continue
+                        exe = root / name
+                        exe.write_text(
+                            '#!/bin/bash\n'
+                            'printf "%s %s\\n" "${0##*/}" "$*" >> "$TRACE"\n'
+                            'if [[ "${0##*/}" == sudo && "${2:-}" == update ]]; then\n'
+                            '  exit "${UPDATE_EXIT:-0}"\n'
+                            'fi\n'
+                        )
+                        exe.chmod(0o700)
+                    result = subprocess.run(
+                        ["/bin/bash", str(script)],
+                        env={"PATH": tmp, "TRACE": str(trace),
+                             "UPDATE_EXIT": "9" if fail_update else "0"},
+                        capture_output=True, text=True, check=False,
+                    )
+                    expected = (["psql --version"] if has_psql and has_ready else
+                                ["sudo apt-get update -qq"] if fail_update else
+                                ["sudo apt-get update -qq", "sudo apt-get install -y postgresql-client"])
+                    self.assertEqual(trace.read_text().splitlines(), expected)
+                    self.assertEqual(result.returncode, 9 if fail_update else 0)
+
+    def test_shared_isolated_pg_bootstrap_keeps_all_five_callers(self):
+        script = ROOT / "tools/ci_prepare_isolated_pg.sh"
+        code = script.read_text()
+        step = ("      - name: Prepare isolated database\n"
+                "        run: bash tools/ci_prepare_isolated_pg.sh\n"
+                "      - name: Apply real SQLx migrations twice\n")
+        for filename, count in (
+            (CI_WORKFLOW, 2), ("tor-pg-reading-analytics.yml", 1),
+            ("tor-pg-rec-browser.yml", 1), ("rec-feedback-acceptance.yml", 1),
+        ):
             with self.subTest(workflow=filename):
-                code = (WORKFLOWS / filename).read_text()
-                self.assertIn("command -v psql", code)
-                self.assertIn("command -v pg_isready", code)
-                self.assertIn("sudo apt-get update -qq", code)
-                self.assertIn("sudo apt-get install -y postgresql-client", code)
-                self.assertIn("Using preinstalled PostgreSQL client", code)
+                text = expand_ci_actions((WORKFLOWS / filename).read_text())
+                self.assertEqual(text.count(step), count)
+                self.assertEqual(text.count("run: bash tools/ci_prepare_isolated_pg.sh"), count)
+                self.assertNotIn("      - name: Prepare isolated database\n        run: |", text)
+                self.assertGreaterEqual(text.count("PGPASSWORD: isolated-ci-only"), count)
+        for sql in (
+            "CREATE ROLE tor_migrator LOGIN PASSWORD 'isolated-migrate';",
+            "CREATE ROLE tor_app LOGIN PASSWORD 'isolated-app';",
+            "CREATE DATABASE tor_ci OWNER tor_migrator;",
+            "REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
+            "GRANT USAGE ON SCHEMA public TO tor_app;",
+            "ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;",
+            "ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public GRANT USAGE,SELECT ON SEQUENCES TO tor_app;",
+        ):
+            self.assertEqual(code.count(sql), 1)
+        self.assertEqual(code.count("psql -X -v ON_ERROR_STOP=1"), 2)
+        subprocess.run(["bash", "-n", str(script)], check=True)
+        # No external executable can run in this negative control.
+        result = subprocess.run(
+            ["/bin/bash", str(script)],
+            env={"PATH": "/nonexistent", "GITHUB_ACTIONS": "false"},
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Refusing non-isolated PostgreSQL CI bootstrap", result.stderr)
+
+    def test_shared_legacy_analytics_bootstrap_keeps_all_seven_callers(self):
+        script = ROOT / "tools/ci_prepare_legacy_analytics.sh"
+        code = script.read_text()
+        step_name = "      - name: Prepare explicit legacy and installed-upgrade analytics databases\n"
+        command = "          bash tools/ci_prepare_legacy_analytics.sh\n"
+        baseline_tests = (
+            "          cargo test -p tor-migrations --test legacy_analytics_baseline_pg -- --ignored --test-threads=1\n"
+            "          cargo test -p tor-migrations --test collection_retirement_startup_baseline_pg -- --ignored --test-threads=1\n"
+        )
+        historical = "        if: ${{ matrix.lane == 'historical' }}\n"
+        for filename, job, condition in (
+            (CI_WORKFLOW, "postgres-runtime", ""),
+            (CI_WORKFLOW, "pg-rec-browser", historical),
+            (CI_WORKFLOW, "pg-reading-analytics", ""),
+            ("tor-pg-runtime.yml", "postgres-runtime", ""),
+            ("rec-feedback-acceptance.yml", "acceptance", ""),
+            ("tor-pg-reading-analytics.yml", "pg-reading-analytics", ""),
+            ("tor-pg-rec-browser.yml", "pg-rec-browser", historical),
+        ):
+            with self.subTest(workflow=filename, job=job):
+                body = job_sections((WORKFLOWS / filename).read_text())[job]
+                self.assertEqual(body.count(step_name + condition + "        run: |\n" + command + baseline_tests), 1)
+                self.assertEqual(body.count(command), 1)
+                self.assertNotIn("CREATE DATABASE tor_ci_legacy_analytics OWNER tor_migrator;", body)
+                self.assertIn("collection_retirement_installed_upgrade_pg", body)
+        for sql in (
+            "CREATE DATABASE tor_ci_legacy_analytics OWNER tor_migrator;",
+            "CREATE DATABASE tor_ci_collection_retirement_upgrade OWNER tor_migrator;",
+            "CREATE DATABASE tor_ci_collection_retirement_startup OWNER tor_migrator;",
+            'REVOKE ALL ON DATABASE :"fixture_database" FROM PUBLIC;',
+            'GRANT CONNECT ON DATABASE :"fixture_database" TO tor_app;',
+            "REVOKE CREATE ON SCHEMA public FROM PUBLIC;",
+            "GRANT USAGE ON SCHEMA public TO tor_app;",
+            "GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;",
+            "GRANT USAGE,SELECT ON SEQUENCES TO tor_app;",
+        ):
+            self.assertEqual(code.count(sql), 1)
+        self.assertEqual(code.count("psql -X -v ON_ERROR_STOP=1"), 2)
+        self.assertNotIn("cargo test", code)
+        subprocess.run(["bash", "-n", str(script)], check=True)
+        result = subprocess.run(
+            ["/bin/bash", str(script)],
+            env={"PATH": "/nonexistent", "GITHUB_ACTIONS": "false"},
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Refusing non-isolated legacy analytics CI bootstrap", result.stderr)
 
     def test_s3_clippy_runs_once_on_selected_parallel_lane(self):
         # Keep required and manual work identical except selector/preflight.
@@ -642,7 +822,7 @@ class WorkflowWiringTests(unittest.TestCase):
             "cargo test -p tor-accounts "
             "--test access_audit_pg --test auth_observation_pg "
             "--test credentials_pg --test slices_pg "
-            "-- --ignored --test-threads=1"
+            "-- --ignored --test-threads=1 --show-output"
         )
         for filename in (CI_WORKFLOW, "tor-pg-runtime.yml"):
             with self.subTest(workflow=filename):
@@ -733,7 +913,15 @@ class WorkflowWiringTests(unittest.TestCase):
                 self.assertNotIn("  push:\n", contents)
                 self.assertNotIn("  pull_request_target:\n", contents)
                 self.assertNotIn("secrets.", contents)
-                self.assertIn("127.0.0.1:3089", contents)
+                if filename == "perf-static-import-ab.yml":
+                    # Repository-level PG A/B has no HTTP listener at all.
+                    self.assertIn("PGHOST: 127.0.0.1", contents)
+                    self.assertEqual(contents.count("@127.0.0.1:5432/tor_ci"), 2)
+                    self.assertIn("contents: read", contents)
+                    self.assertNotIn("TOR_LISTEN_ADDR", contents)
+                    self.assertNotRegex(contents, r"(?m)^\s*BASE_URL\s*:")
+                else:
+                    self.assertIn("127.0.0.1:3089", contents)
                 self.assertIn("postgres:18", contents)
                 self.assertNotIn("tor-one-click-release", contents)
         harness = (ROOT / "tests/load/tor_http.js").read_text()
@@ -758,7 +946,7 @@ class WorkflowWiringTests(unittest.TestCase):
         )
         for workflow in ("tor-integration.yml", "tor-pg-reading-analytics.yml",
                          "rec-feedback-acceptance.yml"):
-            text = (WORKFLOWS / workflow).read_text()
+            text = expand_ci_actions((WORKFLOWS / workflow).read_text())
             for command in commands:
                 with self.subTest(workflow=workflow, command=command):
                     self.assertIn(command, text)
@@ -801,6 +989,10 @@ class WorkflowWiringTests(unittest.TestCase):
             "crates/web/src/recommendation_worker.rs",
             "crates/web/tests/recommendation_feedback_http_pg.rs",
             "tools/rec13_*",
+            "tools/ci_prepare_isolated_pg.sh",
+            "tools/ci_prepare_pg_client.sh",
+            "tools/ci_prepare_chromium.sh",
+            "tools/ci_prepare_legacy_analytics.sh",
         ):
             self.assertIn(owned, text)
         self.assertIn("bash tools/rec13_browser_acceptance.sh", text)
@@ -882,9 +1074,92 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertIn("matrix.lane == 'tests'", demo)
         self.assertIn("matrix.lane == 'release'", demo)
 
+    def test_doppelscan_audit_is_isolated_and_advisory(self):
+        text = (WORKFLOWS / "reuse-audit.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"scan"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "continue-on-error: true",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", '--network none --read-only',
+            "--cap-drop ALL --security-opt no-new-privileges",
+            "--cpus 2 --memory 4g", ":/src:ro", ":/tools:ro",
+            "sha256sum -c -", "doppelscan-v0.9.0-x86_64-unknown-linux-gnu.tar.gz",
+            "e5d5abd63abfb74dddfc52d60d58144f402218aa49b3b6b6e610d1e3171f355f",
+            "git archive", "github.sha", "--only rust --min-tokens 50",
+            "--similarity 0.8", "summary.json",
+            "run: bash tools/reuse_doppelscan_delta.sh", "BASE_SHA:",
+        ):
+            self.assertIn(required, text)
+        for forbidden in ("contents: write", "pull_request_target:",
+                          "secrets.", "secrets:", "  push:", "ssh ",
+                          "cargo install", "jscpd", "cargo-dupes"):
+            self.assertNotIn(forbidden, text)
+        delta = (ROOT / "tools/reuse_doppelscan_delta.sh").read_text()
+        for required in ("git merge-base --is-ancestor", "git archive",
+                         "baseline /work/src", "check /work/src",
+                         "--network none --read-only", ":/work/src:ro",
+                         "delta-summary.json", "0|1)"):
+            self.assertIn(required, delta)
+        self.assertNotIn("reuse-audit.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
+    def test_rustsec_is_independent_read_only_and_fails_closed(self):
+        text = (WORKFLOWS / "rustsec.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"audit"})
+        for required in (
+            "  pull_request:", "  schedule:", "  workflow_dispatch:",
+            "cron: '17 4 * * *'", "'**/Cargo.toml'", "'**/Cargo.lock'",
+            "contents: read", "persist-credentials: false",
+            "git ls-files --error-unmatch Cargo.lock",
+            "cargo metadata --locked --all-features",
+            'cargo install --locked --version "=$AUDIT_VERSION" cargo-audit',
+            'cargo install --locked --version "=$DENY_VERSION" cargo-deny',
+            "cargo audit --json", "cargo deny --locked --all-features",
+            'cmp Cargo.lock "$RUNNER_TEMP/rustsec-report/Cargo.lock"',
+            "git diff --exit-code -- Cargo.lock",
+            "exit \"$rc\"", "always() && !cancelled()",
+        ):
+            self.assertIn(required, text)
+        self.assertEqual(text.count('exit "$rc"'), 2)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "continue-on-error:", "  push:", "cargo generate-lockfile",
+            "ssh ", "sudo systemctl", "--ignore",
+        ):
+            self.assertNotIn(forbidden, text)
+
+    def test_perf_static_pilot_is_independent_read_only_and_advisory(self):
+        text = (WORKFLOWS / "perf-static-pilot.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"scan"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "git archive", "github.sha",
+            "TOOL_RELEASE: 'v0.6.0'", "TOOL_VERSION: '0.5.6'",
+            "e3f28110990c60fa538c781e148852da073d1542908eb321c43ebf42ba1f1d0f",
+            "sha256sum -c -", "--network none --read-only",
+            "--cap-drop ALL --security-opt no-new-privileges",
+            "--cpus 2 --memory 2g", ":/src:ro", ":/tools:ro",
+            "run_scan canary", "run_scan tor", "--format json",
+            "async-block-in-async", "n-plus-one-query",
+            "ADVISORY_FINDINGS", "input.sha256", "summary.json",
+            "always() && !cancelled()",
+        ):
+            self.assertIn(required, text)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "cargo install", "--fail-on",
+            "cargo perf fix", "--privileged", "ssh ",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertNotIn("perf-static-pilot.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
-                 | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml"}
+                 | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
+                    "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

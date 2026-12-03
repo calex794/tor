@@ -47,7 +47,21 @@ pub(crate) async fn page(State(state): State<Runtime>, headers: HeaderMap) -> Re
         };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let body = render::page(status.as_ref(), &csrf, state.enabled);
-    pages::secure_page((if status.is_some(){StatusCode::OK}else{StatusCode::SERVICE_UNAVAILABLE},html::layout("\u{41a}\u{43e}\u{43d}\u{442}\u{435}\u{43a}\u{441}\u{442}\u{43d}\u{44b}\u{435} \u{440}\u{435}\u{43a}\u{43e}\u{43c}\u{435}\u{43d}\u{434}\u{430}\u{446}\u{438}\u{438}","metadata_manual_v1",&body)),&cookies)
+    let (code, body) = if status.is_some() {
+        (
+            StatusCode::OK,
+            html::admin_shell::render("/odmen/recommendations", &body),
+        )
+    } else {
+        (StatusCode::SERVICE_UNAVAILABLE, body)
+    };
+    pages::secure_page(
+        (
+            code,
+            html::layout("Контекстные рекомендации", "metadata_manual_v1", &body),
+        ),
+        &cookies,
+    )
 }
 async fn execute(
     state: Runtime,
@@ -64,7 +78,7 @@ async fn execute(
             return deny(status);
         }
         match state.store.control_contextual(&body).await {
-            Ok(_) if is_form => Redirect::to("/me/recommendations/contextual").into_response(),
+            Ok(_) if is_form => Redirect::to("/odmen/recommendations/contextual").into_response(),
             Ok(receipt) => Json(receipt).into_response(),
             Err(error) => api::error(error),
         }

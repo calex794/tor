@@ -12,6 +12,7 @@
   const previewButton = document.getElementById('chapter-import-preview');
   const confirmButton = document.getElementById('chapter-import-confirm');
   const cancelButton = document.getElementById('chapter-import-cancel');
+  const restartLink = document.getElementById('chapter-import-restart');
   const results = document.getElementById('chapter-import-results');
   const status = document.getElementById('chapter-import-status');
   const csrfToken = document.getElementById('chapter-import-csrf').value;
@@ -80,12 +81,42 @@
     return response.json().catch(() => null);
   }
 
+  // A fresh GET issues a new command key. Never reuse the terminal job's
+  // command or automatically submit another import.
+  function finishJob(text) {
+    activeJob = null;
+    cancelButton.hidden = true;
+    if (restartLink) restartLink.hidden = false;
+    message(text);
+  }
+
+  function failureHint(code) {
+    switch (code) {
+      case 'import_conflict':
+        return 'Проверьте номера уже сохранённых глав и состояние книги.';
+      case 'book_not_importable':
+        return 'Проверьте, осталась ли книга черновиком и доступна ли она для изменения.';
+      case 'source_encoding_invalid':
+      case 'source_structure_invalid':
+      case 'invalid_source_hash':
+      case 'source_object_invalid':
+        return 'Выберите исходный файл заново и проверьте главы.';
+      case 'source_store_unavailable':
+      case 'source_parse_unavailable':
+      case 'database_unavailable':
+        return 'Обработка временно недоступна. Попробуйте позже; если ошибка повторяется, обратитесь в поддержку.';
+      default:
+        return 'Проверьте файл и состояние книги. Если ошибка повторяется, обратитесь в поддержку.';
+    }
+  }
+
   async function watchJob(jobId) {
     activeJob = String(jobId);
     const watched = activeJob;
     const query = '?job=' + encodeURIComponent(watched);
     window.history.replaceState(null, '', window.location.pathname + query);
     cancelButton.hidden = false;
+    if (restartLink) restartLink.hidden = true;
     confirmButton.disabled = true;
     previewButton.disabled = true;
     fileInput.disabled = true;
@@ -102,10 +133,12 @@
         );
         data = await response.json().catch(() => ({}));
       } catch {
+        if (activeJob !== watched) return;
         message('Потеряна связь с заданием. Проверка продолжится автоматически.');
         await sleep(2000);
         continue;
       }
+      if (activeJob !== watched) return;
       if (!response.ok) {
         if (response.status === 401 || response.status === 404) {
           activeJob = null;
@@ -125,16 +158,12 @@
         return;
       }
       if (data.status === 'failed') {
-        activeJob = null;
-        cancelButton.hidden = true;
-        message('Импорт не выполнен (' + (data.error_code || 'ошибка') +
-          '). Главы не сохранены. Обновите страницу, чтобы начать новую попытку.');
+        finishJob('Импорт не выполнен. Главы из этого задания не сохранены. '
+          + failureHint(data.error_code));
         return;
       }
       if (data.status === 'cancelled') {
-        activeJob = null;
-        cancelButton.hidden = true;
-        message('Импорт отменён. Главы не сохранены. Обновите страницу для нового задания.');
+        finishJob('Импорт отменён. Главы из этого задания не сохранены.');
         return;
       }
       message(data.status === 'running'
@@ -262,11 +291,12 @@
 
   cancelButton.addEventListener('click', async () => {
     if (!activeJob) return;
+    const watched = activeJob;
     cancelButton.disabled = true;
     try {
       const response = await fetch(
         '/me/books/' + bookId + '/chapters/import-jobs/' +
-          encodeURIComponent(activeJob) + '/cancel',
+          encodeURIComponent(watched) + '/cancel',
         {
           method: 'POST',
           credentials: 'same-origin',
@@ -276,17 +306,16 @@
       );
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Не удалось отменить задание.');
+      if (activeJob !== watched) return;
       if (data.cancelled) {
-        activeJob = null;
-        cancelButton.hidden = true;
-        window.history.replaceState(null, '', window.location.pathname);
-        message('Импорт отменён. Главы не сохранены. Обновите страницу для нового задания.');
+        finishJob('Импорт отменён. Главы из этого задания не сохранены.');
       } else {
-        message('Задание уже завершилось или было отменено. Проверяю итог…');
-        await watchJob(activeJob);
+        // The existing poller owns the outcome. Do not start a second one,
+        // especially if a completion response arrived during cancellation.
+        message('Не удалось отменить задание. Проверяем его итоговое состояние…');
       }
     } catch (error) {
-      message(error.message);
+      if (activeJob === watched) message(error.message);
     } finally {
       cancelButton.disabled = false;
     }
