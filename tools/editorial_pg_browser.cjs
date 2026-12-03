@@ -82,7 +82,6 @@ async function observedCard(page,card,campaign,before,response,events){
   browser=await chromium.launch({headless:true});
   const admin=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});const page=await admin.newPage();
   await page.goto(base+'/register');
-  await page.getByLabel('Отображаемое имя').fill('Редактор продвижения');
   const email=`editorial-browser-${stamp}@example.invalid`;
   await page.getByLabel('Электронная почта').fill(email);await page.getByLabel('Пароль (12–128 символов)').fill('EditorialBrowserPassword2026');
   await page.getByRole('button',{name:'Создать учётную запись'}).click();await page.waitForURL('**/me');
@@ -96,14 +95,48 @@ async function observedCard(page,card,campaign,before,response,events){
   const version=id(`INSERT INTO chapter_versions(chapter_id,version_no,body_markdown) VALUES(${chapter},1,'EDITORIAL FREE CHAPTER TEXT') RETURNING id`);
   sql(`INSERT INTO chapter_publications(chapter_id,version_id) VALUES(${chapter},${version})`);
   const baseline=sql('SELECT (SELECT count(*) FROM reader_wallet_entries)||\'|\'||(SELECT count(*) FROM reader_chapter_completions)||\'|\'||(SELECT count(*) FROM rec_subjects)');
-  const start=new Date(Date.now()-60000).toISOString().replace(/\.\d{3}Z$/,'Z');const end=new Date(Date.now()+3600000).toISOString().replace(/\.\d{3}Z$/,'Z');
+  // Exercise both minute-aligned and nonzero-second values on every run.
+  const minute=Math.floor(Date.now()/60000)*60000;
+  const start=new Date(minute-60000).toISOString().replace(/\.\d{3}Z$/,'Z');
+  const end=new Date(minute+3600000+37000).toISOString().replace(/\.\d{3}Z$/,'Z');
+  // datetime-local drops zero seconds; Playwright requires the native value.
+  const nativeUtc=timestamp=>timestamp.replace(/:00Z$|Z$/,'');
+  const startInput=nativeUtc(start),endInput=nativeUtc(end);
+  // The actual native UTC form must reject an empty interval and an
+  // unavailable book without creating a campaign.
+  await privateResponse(await page.goto(base+PAGE));
+  const invalid=page.locator('[data-editorial-create]');
+  await invalid.getByLabel('ID книги',{exact:true}).fill(String(promoted));
+  await invalid.locator('select[name="slot"]').selectOption('home_featured');
+  await invalid.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
+  await invalid.getByLabel('Окончание (UTC)',{exact:true}).fill(startInput);
+  const beforeInvalid=sql(`SELECT count(*) FROM editorial_campaigns WHERE book_id=${promoted}`);
+  let [rejected]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),invalid.getByRole('button').click()]);
+  await privateResponse(rejected,422);
+  assert.equal(sql(`SELECT count(*) FROM editorial_campaigns WHERE book_id=${promoted}`),beforeInvalid);
+  await privateResponse(await page.goto(base+PAGE));
+  await invalid.getByLabel('ID книги',{exact:true}).fill(String(promoted));
+  await invalid.locator('select[name="slot"]').selectOption('home_featured');
+  await invalid.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
+  await invalid.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
+  sql(`UPDATE books SET admin_hold=true WHERE id=${promoted}`);
+  try {
+   [rejected]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),invalid.getByRole('button').click()]);
+   await privateResponse(rejected,404);
+   assert.equal(sql(`SELECT count(*) FROM editorial_campaigns WHERE book_id=${promoted}`),beforeInvalid);
+  } finally {sql(`UPDATE books SET admin_hold=false WHERE id=${promoted}`);}
   for(const slot of ['home_featured','book_detail_related','chapter_end_free']){
    await page.goto(base+PAGE);const form=page.locator('[data-editorial-create]');
    await form.getByLabel('ID книги',{exact:true}).fill(String(promoted));await form.locator('select[name="slot"]').selectOption(slot);
-   await form.getByLabel('Начало, UTC RFC3339',{exact:true}).fill(start);await form.getByLabel('Окончание, UTC RFC3339',{exact:true}).fill(end);
+   await form.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);await form.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
    await form.getByLabel('Приоритет (0–100)',{exact:true}).fill('20');await submit(page,form);
    const campaign=Number(new URL(page.url()).searchParams.get('changed'));assert.ok(campaign>0);campaigns.push(campaign);
-   const card=page.locator(`[data-editorial-management="${campaign}"]`);await card.getByText('Предпросмотр карточки',{exact:true}).click();
+   const card=page.locator(`[data-editorial-management="${campaign}"]`);
+   assert.equal(await card.getAttribute('data-state'),'draft');
+   assert.equal(await card.locator('time').count(),2);
+   assert.equal(await card.locator('time').first().getAttribute('datetime'),start);
+   assert.equal(await card.locator('time').last().getAttribute('datetime'),end);
+   await card.getByText('Предпросмотр карточки',{exact:true}).click();
    assert.equal(await card.locator('[data-flow-proof]').count(),0);
    if(expectObservations)assert.deepEqual(sums(campaign),[0,0,0,0]);
    await action(page,campaign,'activate');
@@ -114,6 +147,7 @@ async function observedCard(page,card,campaign,before,response,events){
    const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});await watchSecurity(visual);const vp=await visual.newPage();const privateEvents=observationResponses(vp);
    await privateResponse(await vp.goto(base+PAGE));assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await vp.screenshot({path:path.join(shots,`editorial-admin-${width}.png`),fullPage:true,animations:'disabled'});
+    assert.equal(await vp.locator('.admin-shell__nav [aria-current]').getAttribute('href'),PAGE);
    const privateBefore=expectObservations?sums(campaigns[2])[2]:0;
    await vp.bringToFront();const privatePageResponse=await vp.goto(base+`/read/${chapter}`);assert.equal(privatePageResponse.status(),200);
    const privateCard=vp.locator(`[data-editorial-campaign="${campaigns[2]}"]`);assert.equal(await privateCard.count(),1);await privateCard.scrollIntoViewIfNeeded();
@@ -189,8 +223,8 @@ async function observedCard(page,card,campaign,before,response,events){
   const stripForm=page.locator('[data-editorial-create]');
   await stripForm.getByLabel('ID книги',{exact:true}).fill(String(promoted));
   await stripForm.locator('select[name="slot"]').selectOption('home_promo_strip');
-  await stripForm.getByLabel('Начало, UTC RFC3339',{exact:true}).fill(start);
-  await stripForm.getByLabel('Окончание, UTC RFC3339',{exact:true}).fill(end);
+  await stripForm.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
+  await stripForm.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
   await stripForm.getByLabel('Приоритет (0–100)',{exact:true}).fill('90');
   await submit(page,stripForm);
   const stripCampaign=Number(new URL(page.url()).searchParams.get('changed'));
@@ -225,6 +259,7 @@ async function observedCard(page,card,campaign,before,response,events){
   assert.equal(await publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"]`).count(),1,'The original home shelf should return');
   await action(page,campaigns[0],'end');
   await page.goto(base+PAGE);assert.equal(await page.locator(`[data-editorial-state="${campaigns[0]}"]`).count(),0);
+  assert.equal(await page.locator(`[data-editorial-management="${campaigns[0]}"]`).getAttribute('data-state'),'ended');
   sql(`UPDATE account_roles SET is_active=false WHERE user_id=${actor} AND role='administrator'`);await privateResponse(await page.goto(base+PAGE),403);
   assert.equal(sql('SELECT (SELECT count(*) FROM reader_wallet_entries)||\'|\'||(SELECT count(*) FROM reader_chapter_completions)||\'|\'||(SELECT count(*) FROM rec_subjects)'),baseline);
   assert.ok((await guest.cookies()).length===0);assert.ok((await admin.cookies()).every(c=>['tor-dev-session','tor-dev-csrf'].includes(c.name)));

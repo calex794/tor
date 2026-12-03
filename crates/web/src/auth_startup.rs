@@ -26,12 +26,14 @@ pub struct AuthInputs {
             tor_storage::repositories::free_chapter_s3::S3FreeChapterStore,
         >,
     >,
+    #[cfg(feature = "s3-free")]
+    pub free_s3: Option<FreeS3Startup>,
 }
 
 /// DROP-06b runtime composition stays outside the 600-line main entrypoint.
 /// Default OFF; no background worker, live migration, or unpublished PACK grant.
 #[cfg(feature = "s3-free")]
-async fn configured_pack_reader_routes(
+fn configured_pack_reader_routes(
     input: &AuthInputs,
 ) -> Result<Option<axum::Router>, Box<dyn Error>> {
     let enabled = match env::var("TOR_FREE_PACK_READER_ENABLED") {
@@ -54,8 +56,12 @@ async fn configured_pack_reader_routes(
         .as_ref()
         .ok_or("DROP-06b reader requires configured FREE S3 publisher")?;
     let (_, bucket) = author.reader_store();
-    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    let client = aws_sdk_s3::Client::new(&config);
+    let snapshot = input
+        .free_s3
+        .as_ref()
+        .ok_or("DROP-06b reader requires FREE S3 startup configuration")?;
+    snapshot.require_bucket(&bucket)?;
+    let client = snapshot.client();
     Ok(Some(tor_web::free_pack_http::router(
         input.accounts.clone(),
         input.secure,
@@ -66,7 +72,7 @@ async fn configured_pack_reader_routes(
 }
 
 impl AuthInputs {
-    pub async fn router(self) -> Result<axum::Router, Box<dyn Error>> {
+    pub fn router(self) -> Result<axum::Router, Box<dyn Error>> {
         #[cfg(feature = "s3-free")]
         {
             let free_routes = self
@@ -74,7 +80,8 @@ impl AuthInputs {
                 .as_ref()
                 .map(|publisher| {
                     let (store, bucket) = publisher.reader_store();
-                    let s3_origin = env::var("TOR_FREE_S3_PUBLIC_ORIGIN")?;
+                    let s3_origin = env::var("TOR_FREE_S3_PUBLIC_ORIGIN")
+                        .map_err(|_| "Missing or invalid TOR_FREE_S3_PUBLIC_ORIGIN")?;
                     tor_web::free_reader_http::router(
                         self.accounts.clone(),
                         self.secure,
@@ -86,7 +93,7 @@ impl AuthInputs {
                     .map_err(|error| -> Box<dyn Error> { error.into() })
                 })
                 .transpose()?;
-            let pack_routes = configured_pack_reader_routes(&self).await?;
+            let pack_routes = configured_pack_reader_routes(&self)?;
             let base = self.router_base()?;
             let app = match free_routes {
                 Some(routes) => base.merge(tor_web::instrument_additional_routes(routes)),
@@ -114,7 +121,8 @@ impl AuthInputs {
         let origin = self.origin;
         let covers = self.covers.map(|store| (store, self.cover_worker_enabled));
         if let Some(paid) = self.paid_storage {
-            let s3_origin = env::var("TOR_PAID_S3_PUBLIC_ORIGIN")?;
+            let s3_origin = env::var("TOR_PAID_S3_PUBLIC_ORIGIN")
+                .map_err(|_| "Missing or invalid TOR_PAID_S3_PUBLIC_ORIGIN")?;
             #[cfg(all(feature = "s3-paid", feature = "s3-free"))]
             {
                 let result = match (self.paid_author, self.free_author) {
@@ -230,9 +238,62 @@ impl AuthInputs {
     }
 }
 
+/// One client configuration and exact bucket for every FREE adapter at startup.
+/// Client clones share the SDK's configuration/credential provider; this is
+/// not a credential pin, admin selection, or live runtime switch.
 #[cfg(feature = "s3-free")]
-pub async fn configured_free_publisher(
+pub struct FreeS3Startup {
+    client: aws_sdk_s3::Client,
+    bucket: String,
+}
+
+#[cfg(feature = "s3-free")]
+impl FreeS3Startup {
+    pub async fn from_environment() -> Result<Option<Self>, Box<dyn Error>> {
+        let bucket = match env::var("TOR_FREE_S3_BUCKET") {
+            Ok(bucket) => bucket,
+            Err(env::VarError::NotPresent) => return Ok(None),
+            Err(error) => return Err(error.into()),
+        };
+        let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
+        Ok(Some(Self {
+            client: aws_sdk_s3::Client::new(&config),
+            bucket,
+        }))
+    }
+
+    pub fn client(&self) -> aws_sdk_s3::Client {
+        self.client.clone()
+    }
+
+    pub fn bucket(&self) -> &str {
+        &self.bucket
+    }
+
+    pub fn require_bucket(&self, bucket: &str) -> Result<(), &'static str> {
+        if self.bucket != bucket {
+            return Err("FREE S3 startup bucket mismatch");
+        }
+        Ok(())
+    }
+
+    pub fn single_store(
+        &self,
+    ) -> Result<
+        tor_storage::repositories::free_chapter_s3::S3FreeChapterStore,
+        tor_storage::domain::provider::StorageError,
+    > {
+        tor_storage::repositories::free_chapter_s3::S3FreeChapterStore::new(
+            self.client(),
+            self.bucket.clone(),
+        )
+    }
+}
+
+#[cfg(feature = "s3-free")]
+pub fn configured_free_publisher(
     catalog: &PgCatalog,
+    snapshot: Option<&FreeS3Startup>,
 ) -> Result<
     Option<
         tor_web::free_author_publish::PgFreeAuthorPublisher<
@@ -241,20 +302,57 @@ pub async fn configured_free_publisher(
     >,
     Box<dyn Error>,
 > {
-    let bucket = match env::var("TOR_FREE_S3_BUCKET") {
-        Ok(bucket) => bucket,
-        Err(env::VarError::NotPresent) => return Ok(None),
-        Err(error) => return Err(error.into()),
+    let Some(snapshot) = snapshot else {
+        return Ok(None);
     };
-    let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-    let client = aws_sdk_s3::Client::new(&config);
-    let store =
-        tor_storage::repositories::free_chapter_s3::S3FreeChapterStore::new(client, bucket.clone())
-            .map_err(|_| "Invalid TOR_FREE_S3_BUCKET")?;
+    let bucket = snapshot.bucket().to_owned();
+    let store = snapshot
+        .single_store()
+        .map_err(|_| "Invalid TOR_FREE_S3_BUCKET")?;
     let publisher = tor_web::free_author_publish::PgFreeAuthorPublisher::new(
         tor_books::repositories::free_s3_publish::PgFreeS3Publication::new(catalog.pool()),
         store,
         bucket,
     )?;
     Ok(Some(publisher))
+}
+
+#[cfg(all(test, feature = "s3-free"))]
+mod snapshot_tests {
+    use super::*;
+    use aws_sdk_s3::config::{BehaviorVersion, Credentials, Region};
+
+    #[tokio::test]
+    async fn free_startup_snapshot_keeps_exact_bucket_and_explicit_client() {
+        let config = aws_sdk_s3::Config::builder()
+            .behavior_version(BehaviorVersion::latest())
+            .region(Region::new("us-east-1"))
+            .credentials_provider(Credentials::new(
+                "ci-access",
+                "ci-secret",
+                None,
+                None,
+                "isolated-startup-test",
+            ))
+            .endpoint_url("http://127.0.0.1:1")
+            .force_path_style(true)
+            .build();
+        let snapshot = FreeS3Startup {
+            client: aws_sdk_s3::Client::from_conf(config),
+            bucket: "ci-free-bucket".into(),
+        };
+        assert_eq!(snapshot.require_bucket("ci-free-bucket"), Ok(()));
+        assert!(snapshot.require_bucket("ci-other-bucket").is_err());
+        assert_eq!(snapshot.bucket(), "ci-free-bucket");
+        assert!(snapshot.single_store().is_ok());
+        assert_eq!(
+            snapshot.client().config().region().unwrap().as_ref(),
+            "us-east-1"
+        );
+        let invalid = FreeS3Startup {
+            client: snapshot.client(),
+            bucket: "invalid/bucket".into(),
+        };
+        assert!(invalid.single_store().is_err());
+    }
 }

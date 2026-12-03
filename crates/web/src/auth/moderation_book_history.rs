@@ -36,6 +36,21 @@ fn read_filter<'a>(value: Option<&'a str>, allowed: &[&str]) -> Result<Option<&'
     }
 }
 
+pub(in crate::auth) fn format_decision_time(timestamp: i64) -> String {
+    time::OffsetDateTime::from_unix_timestamp(timestamp)
+        .ok()
+        .and_then(|date| {
+            date.format(time::macros::format_description!(
+                "[day].[month].[year] [hour]:[minute]:[second]"
+            ))
+            .ok()
+        })
+        .map_or_else(
+            || format!("Время Unix: {timestamp}"),
+            |value| format!("{value} UTC"),
+        )
+}
+
 fn render_reviewed(
     page: &ReviewedModerationPage,
     kind: Option<&str>,
@@ -60,17 +75,19 @@ fn render_reviewed(
         let reviewer = pages::escape_html(&item.reviewer_name);
         let reason = pages::escape_html(&item.reason);
         entries.push_str(&format!(
-            "<li><strong>{label}: {result}</strong> · \
-             <a href=\"/moderation/books/{book_id}/history\">{title} (#{book_id})</a> · \
-             Модератор {reviewer} (#{reviewer_id}) · \
-             Время Unix {time} · Причина: {reason}</li>",
+            "<li class=\"admin-record\"><strong>{label}: {result}</strong>\
+             <h3><a href=\"/moderation/books/{book_id}/history\">{title} (#{book_id})</a></h3>\
+             <div class=\"admin-record__meta\"><p>Модератор: {reviewer} (#{reviewer_id})</p>\
+             <p>{time}</p><p>Причина: {reason}</p></div></li>",
             book_id = item.cursor.book_id,
             reviewer_id = item.reviewer_user_id,
-            time = item.cursor.decided_us / 1_000_000,
+            time = format_decision_time(item.cursor.decided_us / 1_000_000),
         ));
     }
     if entries.is_empty() {
-        entries.push_str("<li>Рассмотренных заявок по фильтру нет.</li>");
+        entries.push_str(
+            r#"<li class="admin-report-empty">Рассмотренных заявок по фильтру нет.</li>"#,
+        );
     }
     let more = page.next_cursor.as_ref().map_or_else(String::new, |cursor| {
         format!(
@@ -116,20 +133,23 @@ fn render_reviewed(
         "Рассмотренные заявки модерации",
         "Закрытая история решений по регистрации, обложкам и удалению.",
         &format!(
-            "<section class=\"me-page\"><div class=\"container\">\
+            "<section class=\"me-page moderation-workspace\"><div class=\"container\">\
              <h1>Рассмотренные заявки</h1>\
              <p>Закрытый журнал решений модераторов сайта. \
              Это история, а не дополнительная очередь одобрения.</p>\
-             <form method=\"get\" action=\"/moderation/books/reviews\">\
-             <label for=\"reviewed-kind\">Тип заявки</label>\
-             <select id=\"reviewed-kind\" name=\"kind\">{kind_options}</select>\
-             <label for=\"reviewed-outcome\">Результат</label>\
-             <select id=\"reviewed-outcome\" name=\"outcome\">{outcome_options}</select>\
-             <button type=\"submit\">Применить фильтры</button></form>\
-             <ol>{entries}</ol>{more}\
-             <p><a href=\"/moderation/books/registrations\">Регистрация</a> · \
-             <a href=\"/moderation/covers\">Обложки</a> · \
-             <a href=\"/moderation/books/deletions\">Удаление</a></p>\
+             <form method=\"get\" action=\"/moderation/books/reviews\" class=\"admin-report-filters\">\
+             <div class=\"admin-report-field\"><label for=\"reviewed-kind\">Тип заявки</label>\
+             <select class=\"ui-select\" id=\"reviewed-kind\" name=\"kind\">{kind_options}</select></div>\
+             <div class=\"admin-report-field\"><label for=\"reviewed-outcome\">Результат</label>\
+             <select class=\"ui-select\" id=\"reviewed-outcome\" name=\"outcome\">{outcome_options}</select></div>\
+             <button class=\"ui-button\" type=\"submit\">Применить фильтры</button></form>\
+             <ol class=\"admin-record-list\">{entries}</ol>{more}\
+             <nav class=\"moderation-queues\" aria-label=\"Очереди модератора\">\
+             <a href=\"/moderation/books/registrations\">Регистрация</a>\
+             <a href=\"/moderation/covers\">Обложки</a>\
+             <a href=\"/moderation/books/deletions\">Удаление</a>\
+             <a href=\"/moderation/books/reviews\" aria-current=\"page\">Журнал решений</a>\
+             <a href=\"/moderation/books/alerts\">Сигналы ожидания</a></nav>\
              </div></section>"
         ),
     )
@@ -208,25 +228,25 @@ fn render_book_history(
         let reason = pages::escape_html(&item.reason);
         let decision_ref = pages::escape_html(&item.decision_ref);
         entries.push_str(&format!(
-            "<li><strong>{kind}: {outcome}</strong> · Модератор: \
-             {reviewer} (#{reviewer_id}) · Время Unix: {timestamp} \
-             · Заявка/решение #{decision_ref} · Причина: {reason}</li>",
+            "<li class=\"admin-record\"><strong>{kind}: {outcome}</strong>\
+             <div class=\"admin-record__meta\"><p>Модератор: {reviewer} (#{reviewer_id})</p>\
+             <p>{timestamp} · Заявка/решение #{decision_ref}</p><p>Причина: {reason}</p></div></li>",
             reviewer_id = item.reviewer_user_id,
-            timestamp = item.decided_unix,
+            timestamp = format_decision_time(item.decided_unix),
         ));
     }
     if entries.is_empty() {
-        entries.push_str("<li>Подтверждённых решений пока нет.</li>");
+        entries.push_str(r#"<li class="admin-report-empty">Подтверждённых решений пока нет.</li>"#);
     }
     pages::layout(
         "История решений модерации",
         "Сведения доступны только модераторам сайта и администраторам.",
         &format!(
-            "<section class=\"me-page\"><div class=\"container\">\
+            "<section class=\"me-page moderation-workspace\"><div class=\"container\">\
              <h1>Системная история книги #{book_id}</h1>\
              <p>Регистрация, первичная и заменённые обложки, удаление. \
              История не влияет на права чтения и покупки.</p>\
-             <ol>{entries}</ol>\
+             <ol class=\"admin-record-list\">{entries}</ol>\
              <p><a href=\"/moderation/books/registrations\">Регистрация</a> \
              · <a href=\"/moderation/covers\">Обложки</a> \
              · <a href=\"/moderation/books/deletions\">Удаление</a></p>\
@@ -272,6 +292,15 @@ mod moderation_history_tests {
     use super::*;
     use tor_accounts::repositories::moderation_book_history::BookModerationHistoryEntry;
     use tor_accounts::repositories::moderation_reviewed::ReviewedModerationDecision;
+
+    #[test]
+    fn decision_time_is_readable_utc_with_safe_fallback() {
+        assert_eq!(format_decision_time(0), "01.01.1970 00:00:00 UTC");
+        assert_eq!(
+            format_decision_time(i64::MAX),
+            format!("Время Unix: {}", i64::MAX)
+        );
+    }
 
     #[test]
     fn reviewed_list_keeps_reviewers_private_and_escapes_untrusted_content() {

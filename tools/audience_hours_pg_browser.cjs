@@ -45,7 +45,6 @@ async function waitFor(check, label) {
 }
 async function register(page, email) {
   await page.goto(base+'/register');
-  await page.getByLabel('Отображаемое имя').fill('Проверка часов');
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByLabel('Пароль (12–128 символов)').fill('AudienceHoursPassword2026');
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
@@ -195,6 +194,7 @@ function publicCounts(from) {
       assert.equal((await current.nth(2).innerText()).trim(),'0');
       assert.ok(!/^\d+$/.test((await current.nth(3).innerText()).trim()));
       assert.ok(await adminPage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+      await require('./enot_admin_table.cjs').assertAdminTable(adminPage.getByTestId('audience-observed-table'));
       await adminPage.getByTestId('audience-observed-table').scrollIntoViewIfNeeded();
       await adminPage.screenshot({path:path.join(shots,`audience-observed-table-${width}.png`)});
       await hours.scrollIntoViewIfNeeded();
@@ -203,6 +203,7 @@ function publicCounts(from) {
       assert.ok(await adminPage.getByTestId('audience-hours-table').isVisible());
       await checkFixtureCells(adminPage,history);
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1), 'hour table must scroll inside its own container');
+      await require('./enot_admin_table.cjs').assertAdminTable(adminPage.getByTestId('audience-hours-table'));
       await adminPage.getByTestId('audience-hours-table').scrollIntoViewIfNeeded();
       await adminPage.screenshot({path:path.join(shots,`audience-hours-table-${width}.png`)});
     }

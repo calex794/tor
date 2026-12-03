@@ -101,6 +101,58 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         .status(),
         StatusCode::FORBIDDEN
     );
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO account_roles(user_id,role,is_active) VALUES({owner},'moderator',true)"
+        ),
+    );
+    let own_queue = request(
+        &app,
+        "GET",
+        &format!("{queue_path}?q={book}"),
+        &owner_cookie,
+        ORIGIN,
+        "",
+    )
+    .await;
+    assert_eq!(own_queue.status(), StatusCode::OK);
+    let own_card = html(own_queue).await;
+    assert!(own_card.contains("Заявку должен рассмотреть другой модератор"));
+    assert!(!own_card.contains(&format!("action=\"{decision_path}\"")));
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &decision_path,
+            &owner_cookie,
+            ORIGIN,
+            &format!("{body}&confirmed=yes"),
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM book_registration_decisions WHERE book_id={book}")
+        ),
+        "0"
+    );
+    // Let SQLx finish releasing the row lock from the denied request while
+    // the fixture changes the role through a separate PostgreSQL connection.
+    let role_url = url.clone();
+    tokio::task::spawn_blocking(move || {
+        pg(
+            &role_url,
+            &format!(
+                "UPDATE account_roles SET is_active=false WHERE user_id={owner} AND role='moderator'"
+            ),
+        )
+    })
+    .await
+    .expect("deactivate the fixture moderator role");
     let queue = request(&app, "GET", queue_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(queue.status(), StatusCode::OK);
     assert_eq!(queue.headers()[header::CACHE_CONTROL], "no-store");
@@ -453,6 +505,15 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(owner_reason.contains("Incorrect book"));
     assert!(owner_reason.contains("Регистрация отклонена"));
     assert!(owner_reason.contains("Текущая видимость книги: скрыта"));
+    assert!(owner_reason.contains("href=\"/support\">напишите в поддержку"));
+    assert!(owner_reason.contains(&format!("номер книги {refused}")));
+    let support = request(&app, "GET", "/support", &owner_cookie, ORIGIN, "").await;
+    assert_eq!(support.status(), StatusCode::OK);
+    assert_eq!(support.headers()[header::CACHE_CONTROL], "no-store");
+    let support_html = html(support).await;
+    assert!(
+        support_html.contains("support-user-thread") || support_html.contains("support-workspace")
+    );
     assert!(!owner_reason.contains("Site Moderator"));
     assert!(!owner_reason.contains(&format!("(#{admin})")));
     let accepted_status = html(

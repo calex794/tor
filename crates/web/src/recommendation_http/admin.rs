@@ -1,5 +1,6 @@
 //! Retired analytics controls still require the original live administrator and CSRF gates.
 pub(super) mod contextual;
+mod shares_panel;
 pub(super) mod shelf;
 use super::{api, pages, Runtime};
 use crate::{auth_cookies::deny, pages as html};
@@ -10,6 +11,7 @@ use axum::{
     Json,
 };
 use serde::Deserialize;
+use shares_panel::share_markup;
 use std::fmt::Write;
 use tor_accounts::services::security::session_token_digest;
 use tor_recommendations::{domain::feedback::FeedbackError, services::feedback::validate_revision};
@@ -271,72 +273,6 @@ fn share_status(error: FeedbackError) -> StatusCode {
     }
 }
 
-fn share_markup(
-    policy: tor_recommendations::repositories::feedback::ShelfShareSnapshot,
-    history: &[tor_recommendations::repositories::feedback::ShelfShareAuditRow],
-    csrf: &str,
-    enabled: bool,
-) -> String {
-    let with_team = policy.policy.with_team();
-    let without_team = policy.policy.without_team();
-    let mut out = String::from(
-        r#"<section class="section"><div class="container audience-books-width"><h1>Управление рекомендациями</h1><p>Одна панель для органических рекомендаций и редакционных назначений. Изменение процентов не включает публикацию рекомендаций и не изменяет права на книги.</p>"#,
-    );
-    if !enabled {
-        out.push_str(
-            r#"<p role="status" data-testid="rec-policy-off">Публичные рекомендации выключены. Доли можно подготовить без включения выдачи.</p>"#,
-        );
-    }
-    let _ = write!(
-        out,
-        r#"<section class="book-section-card" data-testid="rec-share-policy" data-revision="{}"><h2>Доли органических рекомендаций</h2><p>Версия настройки: {}. Проценты рассчитаны на множество органических показов, а не на отдельную полку из пяти книг. Редакционные размещения занимают свои места отдельно.</p><form method="post" action="/odmen/recommendations" class="auth-form author-form" data-testid="rec-shares-form"><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="expected_revision" value="{}"><fieldset><legend>Когда есть доступные книги команды (сумма 100%)</legend><label>Другие книги владельца, %<input name="author_pct" type="number" min="0" max="100" value="{}" required></label><label>Книги команды, %<input name="teammate_pct" type="number" min="0" max="100" value="{}" required></label><label>Книги других авторов, %<input name="other_authors_pct" type="number" min="0" max="100" value="{}" required></label></fieldset><fieldset><legend>Когда нет доступных командных книг (сумма 100%)</legend><label>Другие книги владельца, %<input name="no_team_author_pct" type="number" min="0" max="100" value="{}" required></label><label>Книги других авторов, %<input name="no_team_other_authors_pct" type="number" min="0" max="100" value="{}" required></label></fieldset><p>Установленные 0% запрещают соответствующую категорию, даже когда другая категория пуста. Отсутствующие книги не заменяются фиктивными.</p><button class="button" type="submit" name="action" value="save">Сохранить доли</button><button class="button button--secondary" type="submit" name="action" value="defaults" formnovalidate>Восстановить 50/40/10 и 70/30</button></form></section>"#,
-        policy.revision,
-        policy.revision,
-        html::escape_html(csrf),
-        policy.revision,
-        with_team[0],
-        with_team[1],
-        with_team[2],
-        without_team[0],
-        without_team[1]
-    );
-    out.push_str(
-        r#"<section class="book-section-card"><h2>Проверить выдачу</h2><p>Предпросмотр бесплатной главы не создаёт подтверждений показа и не изменяет доли.</p><p><a href="/odmen/recommendations/shelf-preview">Предпросмотр органической полки</a></p></section><section class="book-section-card"><h2>Редакционные назначения и измерения</h2><p>Редакционный блок занимает не более четырёх из пяти мест, но не входит в проценты органики.</p><p><a href="/odmen/promotion/editorial">Управление редакционными кампаниями</a> · <a href="/odmen/audience/exposure">Показы и переходы</a></p><p><a href="/odmen/recommendations/contextual">Контекстная модель и версии</a> · <a href="/odmen/recommendations/manage">Ручные связи книг</a></p></section>"#,
-    );
-    out.push_str(
-        r#"<section class="book-section-card" data-testid="rec-policy-history"><h2>История изменений и откат</h2><p>Восстановление старой конфигурации создаёт новую ревизию; прежние записи аудита никогда не удаляются.</p><ol>"#,
-    );
-    for entry in history {
-        let [author, team, other] = entry.with_team;
-        let [alone_author, alone_other] = entry.without_team;
-        let who = entry
-            .actor_user_id
-            .map_or_else(|| "система".to_owned(), |actor| actor.to_string());
-        let _ = write!(
-            out,
-            "<li data-revision=\"{}\"><p>Ревизия {} · {} · администратор {} · {}. С командой: {author}/{team}/{other}; без команды: {alone_author}/{alone_other}.</p>",
-            entry.revision,
-            entry.revision,
-            html::escape_html(&entry.changed_at),
-            who,
-            html::escape_html(&entry.action),
-        );
-        if entry.revision != policy.revision {
-            let _ = write!(
-                out,
-                r#"<form method="post" action="/odmen/recommendations" class="author-form"><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="expected_revision" value="{}"><input type="hidden" name="target_revision" value="{}"><button type="submit" class="button button--secondary" name="action" value="restore">Вернуть ревизию {}</button></form>"#,
-                html::escape_html(csrf),
-                policy.revision,
-                entry.revision,
-                entry.revision,
-            );
-        }
-        out.push_str("</li>");
-    }
-    out.push_str("</ol></section></div></section>");
-    out
-}
-
 pub(super) async fn shares_page(State(state): State<Runtime>, headers: HeaderMap) -> Response {
     let operation = async {
         actor(&state, &headers).await?;
@@ -356,7 +292,10 @@ pub(super) async fn shares_page(State(state): State<Runtime>, headers: HeaderMap
             html::layout(
                 "Управление рекомендациями",
                 "Доли рекомендаций и редакционные назначения",
-                &share_markup(policy, &history, &csrf, state.enabled),
+                &html::admin_shell::render(
+                    "/odmen/recommendations",
+                    &share_markup(policy, &history, &csrf, state.enabled),
+                ),
             ),
             &cookies,
         ))
@@ -401,7 +340,17 @@ pub(super) async fn shares_submit(
                     selected.without_team().map(i32::from),
                 )
             }
-            ShareAction::Save | ShareAction::Defaults => form.shares().map_err(share_status)?,
+            ShareAction::Save | ShareAction::Defaults => match form.shares() {
+                Ok(values) => values,
+                Err(FeedbackError::Invalid) => {
+                    return Ok((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        shares_panel::invalid_shares(),
+                    )
+                        .into_response());
+                }
+                Err(error) => return Err(share_status(error)),
+            },
         };
         let token = state
             .cookies
@@ -434,7 +383,7 @@ mod share_panel_tests {
     use tor_recommendations::services::reader_end_shelf::ShelfSharePolicy;
 
     #[test]
-    fn admin_panel_renders_current_policy_without_client_side_code() {
+    fn admin_panel_renders_current_policy_with_native_forms() {
         let snapshot = ShelfShareSnapshot {
             revision: 9,
             policy: ShelfSharePolicy::validated([40, 30, 30], [60, 40]).unwrap(),
@@ -447,7 +396,9 @@ mod share_panel_tests {
         assert!(html.contains("csrf&amp;&lt;test&gt;"));
         assert!(html.contains("rec-policy-off"));
         assert!(html.contains("value=\"defaults\" formnovalidate"));
-        assert!(!html.contains("<script"));
+        assert_eq!(html.matches("<script").count(), 1);
+        assert!(html.contains(r#"<script src="/assets/recommendations.js" defer></script>"#));
+        assert_eq!(html.matches("data-share-sum>100%").count(), 2);
         assert!(!html.contains("data-flow-proof"));
     }
 
@@ -472,7 +423,8 @@ mod share_panel_tests {
         assert!(markup.contains("name=\"expected_revision\" value=\"12\""));
         assert!(markup.contains("value=\"restore\""));
         assert!(markup.contains("50/40/10"));
-        assert!(!markup.contains("<script"));
+        assert_eq!(markup.matches("<script").count(), 1);
+        assert!(markup.contains(r#"<script src="/assets/recommendations.js" defer></script>"#));
     }
 
     #[test]

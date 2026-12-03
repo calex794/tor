@@ -27,7 +27,7 @@ pub fn registration_form_with_next(csrf: &str, next: Option<&str>) -> Html<Strin
 }
 
 /// Use server-side validation instead of the browser's locale-dependent
-/// English popups. Keep the email/name, but never replay the password.
+/// English popups. Keep the email, but never replay the password or legacy name.
 #[allow(dead_code)] // Legacy no-return form remains part of the internal page API.
 pub fn registration_form_with_error(
     csrf: &str,
@@ -40,7 +40,7 @@ pub fn registration_form_with_error(
 
 pub fn registration_form_with_error_and_next(
     csrf: &str,
-    display_name: &str,
+    _display_name: &str,
     email: &str,
     error: Option<&str>,
     next: Option<&str>,
@@ -56,7 +56,6 @@ pub fn registration_form_with_error_and_next(
     let (return_field, login_next) = auth_next_markup(next);
     let content = include_str!("../../templates/register_active.html")
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
-        .replace("<!--DISPLAY_NAME-->", &escape_html(display_name))
         .replace("<!--EMAIL-->", &escape_html(email))
         .replace("<!--FORM_ERROR-->", &banner)
         .replace("<!--AUTH_RETURN_FIELD-->", &return_field)
@@ -205,19 +204,46 @@ pub fn my_account_with_achievements_refunds_and_swap(
 pub fn account_navigation(active: &str, csrf: &str) -> String {
     let mut navigation = include_str!("../../templates/account_nav.html")
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf));
-    let (target, current) = match active {
-        "/me" | "/notifications" | "/me/books" | "/me/books/new" | "/me/stats/continuations" => {
-            (active, "page")
-        }
-        path if path.starts_with("/me/books/") => ("/me/books", "location"),
-        "/me/layers" => ("/me/books", "location"),
-        _ => return navigation,
+    let (target, current, title) = match active {
+        "/me" => (active, "page", "Обзор"),
+        "/me/library" => (active, "page", "Библиотека"),
+        "/collections" => (active, "page", "Подборки"),
+        "/notifications" => (active, "page", "Уведомления"),
+        "/mail" => (active, "page", "Личная почта"),
+        "/me/inbox" => (active, "page", "Обсуждения"),
+        "/me/books" => (active, "page", "Мои книги"),
+        "/me/books/new" => (active, "page", "Создать книгу"),
+        "/me/stats/continuations" => (active, "page", "Статистика"),
+        path if path.starts_with("/me/books/") => ("/me/books", "location", "Мои книги"),
+        "/me/layers" => ("/me/books", "location", "Мои книги"),
+        "/me/teams" => (active, "page", "Мои команды"),
+        path if path.starts_with("/me/teams/") => ("/me/teams", "location", "Мои команды"),
+        "/me/finance" => (active, "page", "Финансы автора"),
+        "/me/creators" => (active, "page", "Подписки на авторов"),
+        "/personal-books" => (active, "page", "Личные книги"),
+        "/me/rankings" => (active, "page", "Мой рейтинг"),
+        "/me/referrals" => (active, "page", "Приглашения"),
+        "/me/comment-appeals" => (active, "page", "Апелляции по комментариям"),
+        "/me/settings" => (active, "page", "Настройки профиля"),
+        "/me/notification-settings" => (active, "page", "Настройки уведомлений"),
+        "/me/settings/password" => (active, "page", "Сменить пароль"),
+        "/me/security/sessions" => (active, "page", "Устройства и сеансы"),
+        "/me/recommendations" => (active, "page", "Рекомендации"),
+        _ => return navigation.replace("<!--WORKSPACE_CURRENT-->", "Мои разделы"),
     };
+    navigation = navigation.replace("<!--WORKSPACE_CURRENT-->", title);
     let needle = format!("class=\"dashboard-nav__item\" href=\"{target}\"");
     let selected = format!(
         "class=\"dashboard-nav__item is-active\" href=\"{target}\" aria-current=\"{current}\""
     );
     navigation = navigation.replacen(&needle, &selected, 1);
+    if target == "/me/teams" {
+        navigation = navigation.replacen(
+            "<details class=\"account-nav-group\">",
+            "<details class=\"account-nav-group\" open>",
+            1,
+        );
+    }
     navigation
 }
 
@@ -266,16 +292,8 @@ pub fn private_account_layout(title: &str, description: &str, content: &str) -> 
     Html(
         html.0
             .replace(
-                "<a class=\"site-nav__link\" href=\"/login\">Войти</a>",
+                "<a class=\"button button--small\" href=\"/login\">Войти</a>",
                 "<a class=\"site-nav__link\" href=\"/me\">Мой кабинет</a>",
-            )
-            .replace(
-                "<a class=\"button button--small\" href=\"/register\">Регистрация</a>",
-                "",
-            )
-            .replace(
-                "<a class=\"site-mobile-nav__link\" href=\"/register\">Регистрация</a>",
-                "",
             )
             .replace(
                 "<a class=\"site-mobile-nav__link\" href=\"/login\">Войти</a>",
@@ -429,8 +447,10 @@ mod tests {
         assert!(html.contains("novalidate"));
         assert!(html.contains("name=\"csrf_token\" value=\"csrf-value\""));
         assert!(html.contains("Пароль должен содержать от 12 до 128 символов"));
-        assert!(html.contains("Читатель &lt;b&gt;"));
+        assert!(!html.contains("Читатель &lt;b&gt;"));
         assert!(!html.contains("Читатель <b>"));
+        assert!(!html.contains("name=\"display_name\""));
+        assert!(html.contains("value=\"reader@example.test\""));
         assert!(html.contains("autocomplete=\"new-password\""));
         assert!(!html.contains("value=\"1234\""));
     }
@@ -484,6 +504,8 @@ mod tests {
         assert!(html.contains("Сейчас"));
         for route in [
             "/me/library",
+            "/collections",
+            "/me/settings",
             "/me/books",
             "/me/books/new",
             "/me/teams",
@@ -496,7 +518,6 @@ mod tests {
         assert!(!html.contains("<Читатель>"));
         assert!(!html.contains("Приватность"));
         assert!(!html.contains("персонального анализа"));
-        assert!(!html.contains("href=\"/me/settings\""));
         assert!(!html.contains("href=\"/me/purchases\""));
         assert!(html.contains("href=\"/me/finance\""));
     }

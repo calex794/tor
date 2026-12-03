@@ -26,6 +26,9 @@ use tor_storage::{
     },
 };
 
+#[path = "drop_yandex_unversioned/overwrite.rs"]
+mod overwrite;
+
 const ENDPOINT: &str = "https://storage.yandexcloud.net";
 const RANGES: usize = 24;
 
@@ -58,6 +61,7 @@ fn disposable_bucket() -> String {
 
 #[test]
 fn fnd02_yandex_scope_rejects_ci_and_unsafe_targets() {
+    overwrite::check_denial_classification();
     const BUCKET: &str = "tor-fnd02-probe-01abc234";
     assert!(valid_probe_scope("READ_WRITE", false, BUCKET));
     assert!(!valid_probe_scope("READ_WRITE", true, BUCKET));
@@ -327,6 +331,7 @@ async fn fnd02_yandex_nonversioned_pack_put_replay_full_and_range_acceptance() {
             assert_anonymous_denied(&bucket, &pack_key, Some(&frame.gateway_range()));
         }
     }
+    overwrite::check_alternative_writes(&client, &bucket, &prepared).await;
     latencies.sort_unstable();
     println!(
         "FND02_YANDEX_NONVERSIONED_READ_PASS full_objects=2 ranges={} \

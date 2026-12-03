@@ -82,6 +82,9 @@ async function readOldBuyer(browser, viewport, label) {
       assert(traffic.signedS3 >= 1, "real protected object must be opened in loopback MinIO");
       page.off("request", onRequest);
       page.off("response", onResponse);
+      if (fixture.chapters.find(row=>row.kind===entry.kind)===entry) {
+        await require('./enot_observed_audit.cjs')(page,response,entry.kind==='free'?'GET /read/layer/free/{id}':'GET /read/layer/{chapter_id}',process.env.TOR_PAID_READER_SHOTS,label,viewport.width,viewport.height,[page.locator(selector+'content]')]);
+      }
     }
     assert.equal(await page.evaluate(() => localStorage.length), 0);
     assert.equal(await page.evaluate(() => sessionStorage.length), 0);

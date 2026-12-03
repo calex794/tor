@@ -1,6 +1,6 @@
 //! F-05 / S008: explicit chapter completion in the no-JavaScript reader.
 //! A bookmark, chapter GET, or a save at the beginning never proves completion.
-use super::{deny, session_user, AuthState};
+use super::{deny, session_security::activity_cookies, session_user, AuthState};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{Form, Path, State},
@@ -84,7 +84,14 @@ pub(super) async fn complete(
     }
     match state
         .sync
-        .save_free(actor, chapter_id, version_id, place, form.expected_revision)
+        .save_free_for_session(
+            actor,
+            chapter_id,
+            version_id,
+            place,
+            form.expected_revision,
+            Some(&digest),
+        )
         .await
     {
         Ok(_) => {
@@ -108,7 +115,10 @@ pub(super) async fn complete(
             // current frontier the now-eligible continuation request appears
             // immediately below the completion confirmation; rankings remain
             // available through an explicit link, not an involuntary detour.
-            private_response(Redirect::to(&format!("/read/{id}#continuation")), &[])
+            private_response(
+                Redirect::to(&format!("/read/{id}#continuation")),
+                &activity_cookies(&state, &headers).await,
+            )
         }
         Err(error) => deny(status(error)),
     }

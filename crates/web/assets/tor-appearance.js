@@ -22,12 +22,28 @@
     return result;
   }
 
-  function load() {
+  function cookieTheme() {
     try {
-      return normalize(JSON.parse(window.localStorage.getItem(KEY) || "null"));
+      const prefix = "tor-ui-theme-v1=";
+      const pair = (document.cookie || "").split(";").map(item => item.trim())
+        .find(item => item.startsWith(prefix));
+      const theme = pair?.slice(prefix.length);
+      return OPTIONS.theme.includes(theme) ? theme : DEFAULTS.theme;
     } catch (_) {
-      return normalize(null);
+      return DEFAULTS.theme;
     }
+  }
+
+  function load() {
+    let raw = null;
+    try {
+      raw = JSON.parse(window.localStorage.getItem(KEY) || "null");
+    } catch (_) {
+      // The server-rendered cookie survives blocked or cleared localStorage.
+    }
+    const result = normalize(raw);
+    if (!OPTIONS.theme.includes(raw?.theme)) result.theme = cookieTheme();
+    return result;
   }
 
   let settings = load();

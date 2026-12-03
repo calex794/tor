@@ -5,6 +5,7 @@ use axum::{
 };
 use std::fmt::Write;
 mod account;
+pub(crate) mod admin_shell;
 mod layer_storefront;
 pub use layer_storefront::{
     offer_page as layer_offer_page, purchase_error as layer_purchase_error,
@@ -27,10 +28,14 @@ pub use session_security::active_sessions;
 mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
+mod reader_guest;
+pub(crate) use reader_free::reader_with_public_transport;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
+pub(crate) use reader_guest::guest_chapter;
 mod reader_private;
 #[allow(unused_imports)]
 pub use reader_private::private_reader;
+pub(crate) use reader_private::private_reader_with_transport;
 pub use reader_private::{private_reader_with_options, PrivateReaderOptions};
 mod paywall;
 pub use paywall::{paid_chapter_paywall, paid_chapter_paywall_checkout};
@@ -40,7 +45,9 @@ mod reader_paid;
 pub use reader_paid::{
     paid_reader_shell, purchased_chapters_page, purchased_chapters_page_with_reader,
 };
+pub(crate) mod book_card_parts;
 mod public_catalog;
+pub(crate) mod reader_toc_assets;
 mod seo_head;
 pub use public_catalog::{
     catalog, catalog_search_observed, home, home_observed, CatalogPageQuery, PublicBookCard,
@@ -89,14 +96,14 @@ fn layout_with_seo(
         html = html
             .replace(
                 "</head>",
-                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\\n</head>",
+                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\n</head>",
             )
             .replace(
                 "</body>",
-                "<script src=\"/assets/surprise.js\" defer></script>\\n</body>",
+                "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
             );
     }
-    Html(crate::header_nav::render(html))
+    Html(site_theme::render(crate::header_nav::render(html)))
 }
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {
@@ -435,6 +442,7 @@ pub async fn stylesheet() -> impl IntoResponse {
 }
 
 mod appearance;
+pub(crate) mod site_theme;
 /// Reviewed public asset handlers stay in this module for RIL guard auditing.
 pub async fn newboo_stylesheet() -> impl IntoResponse {
     appearance::newboo_stylesheet().await
@@ -471,7 +479,7 @@ pub async fn free_reader_script() -> impl IntoResponse {
                 js.push('\n');
                 js.push_str(include_str!("../assets/newboo-free-progress.js"));
                 js.push('\n');
-                js.push_str(include_str!("../assets/newboo-free-toc.js"));
+                reader_toc_assets::append(&mut js, include_str!("../assets/newboo-free-toc.js"));
                 js.push('\n');
                 js.push_str(include_str!("../assets/newboo-free-issues.js"));
                 js.push('\n');
@@ -497,7 +505,7 @@ pub async fn paid_reader_script() -> impl IntoResponse {
             static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
                 let mut js = String::from(include_str!("../assets/newboo-paid-reader.mjs"));
                 js.push('\n');
-                js.push_str(include_str!("../assets/newboo-paid-toc.js"));
+                reader_toc_assets::append(&mut js, include_str!("../assets/newboo-paid-toc.js"));
                 js
             });
             JS.as_str()

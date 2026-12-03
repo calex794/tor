@@ -7,7 +7,7 @@ use axum::{
     response::{Redirect, Response},
 };
 use serde::Deserialize;
-use tor_reading::{repositories::demand::DemandError, services::PublicReadingRepository};
+use tor_reading::repositories::{demand::DemandError, postgres::CurrentFreeText};
 
 #[derive(Deserialize)]
 pub(super) struct DemandForm {
@@ -33,9 +33,22 @@ pub(super) async fn submit(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let chapter = match state.reader.public_chapter(id).await {
-        Ok(Some(chapter)) => chapter,
-        Ok(None) => return deny(StatusCode::NOT_FOUND),
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    let chapter = match state.reader.current_free_decision(id, Some(&digest)).await {
+        Ok(Some(chapter))
+            if matches!(
+                chapter.text,
+                CurrentFreeText::FullOpen
+                    | CurrentFreeText::FullAuthenticated
+                    | CurrentFreeText::FullRestricted
+            ) =>
+        {
+            chapter
+        }
+        Ok(_) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let (Ok(book), Ok(chapter_id)) = (i64::try_from(chapter.book_id), i64::try_from(id)) else {
@@ -43,7 +56,7 @@ pub(super) async fn submit(
     };
     match state
         .demand
-        .record_verified_continuation(actor, book, chapter_id)
+        .record_verified_continuation_for_session(actor, book, chapter_id, Some(&digest))
         .await
     {
         Ok(()) => private_response(Redirect::to(&format!("/read/{id}#continuation")), &[]),
