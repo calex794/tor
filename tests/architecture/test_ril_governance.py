@@ -1142,6 +1142,25 @@ class RilGovernanceTests(unittest.TestCase):
                 finally:
                     target.write_text(original, encoding="utf-8")
 
+    def test_admin_traffic_requires_live_role(self):
+        self.mutate("crates/web/src/auth/admin_traffic.rs",
+                    "if !actor.administrator", "if false")
+        self.assert_detected("operator-only read-only traffic aggregates lack live guard")
+
+    def test_admin_traffic_requires_forbidden_return(self):
+        self.mutate("crates/web/src/auth/admin_traffic.rs",
+                    "return deny(StatusCode::FORBIDDEN);", "let _ = deny(StatusCode::FORBIDDEN);")
+        self.assert_detected("operator-only read-only traffic aggregates lack live guard")
+
+    def test_admin_traffic_cannot_downgrade_to_session(self):
+        path = self.root / INVENTORY
+        data = json.loads(path.read_text(encoding="utf-8"))
+        row = next(row for row in data["routes"]
+                   if row["template"] == "/odmen/security/traffic")
+        row["policy"] = "session"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.assert_detected("operator-only read-only traffic aggregates lack live guard")
+
     def test_admin_sessions_require_live_role(self):
         self.mutate(
             "crates/web/src/auth/admin_entry/sessions.rs",
