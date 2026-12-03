@@ -672,3 +672,123 @@ and frontier. No preview can create a completion or continuation event.
 Trusted actor-only continuation compatibility remains guest-open-only.
 Paid/Layer illustration and existing historical archive paths are unchanged.
 Full restricted-row and browser/asset acceptance is still required.
+
+04b prepares a typed verified guest-full chapter delivery in H before any
+chapter indexing is mounted. It checks F's exact anonymous candidate,
+uses C's actual anonymous full-text selection and, only for a bodyless
+edition, the existing verified SINGLE/PACK source port with no session.
+It rejects empty/oversize/invalid text and rechecks the exact F candidate
+after source retrieval (including SEO owner and policy revision). It
+never uses a guest projection, signed URL or reader ACK. A 20-second
+overall budget and four non-queued remote SSR slots bound this preparation
+path; integration into the runtime still requires load/egress acceptance.
+Real PG and PG/MinIO fixtures cover legacy text, bodyless source without
+a provider, exact SINGLE/PACK source and withdrawal of SEO ownership
+after actual provider GET. No HTTP, sitemap or indexing activation yet.
+
+04c1 binds a verified anonymous full-delivery proof to the existing F
+chapter SEO decision and one stable numeric ChapterUrl. The shared
+TrustedSeoOrigin produces the absolute canonical URL; no request Host,
+User-Agent, private reader alias or query variant participates. The
+prepared response uses the existing safe full reader renderer, exactly
+one matching robots meta/header and canonical/og:url in its server head.
+Disabled and unapproved pilot modes cannot produce an indexable response.
+PG and real SINGLE/PACK SSR fixtures check the full body and absence of
+a bodyless loader. The preparation API is not mounted: its ephemeral
+verified result is not durable sitemap authority. 04c2 must persist
+bounded generation evidence and intersect it with live facts on every
+sitemap read, without per-entry remote GETs. Runtime integration,
+load/egress acceptance and rollout remain fenced.
+
+04c2a adds rebuildable F-owned SEO delivery evidence, keyed by reviewed
+renderer generation and chapter, with exact edition and policy revision,
+source SHA/size and an opaque metadata fingerprint including active storage
+generation, SINGLE admission and PACK identity. H compares the fingerprint
+before/after verified source I/O. Only a successfully prepared full
+canonical SSR response calls the trusted evidence persistence bridge; F
+rechecks the live guest-full intersection and exact metadata and source
+digest in the write. The in-memory proof has a 30-second budget from the
+beginning of preparation, including persistence; it cannot renew old
+receipts indefinitely. The bounded 10,000-ID shard query uses the same live
+gate and current fingerprint, excludes stale generations/revisions/holds,
+and does not read body bytes, query S3 or sign URLs. Evidence is advisory,
+not a storage-availability guarantee or reading right; seven days is a
+provisional maximum evidence age subject to load acceptance, and the actual
+reader must always reverify current delivery. No FK to content editions or
+retention effect. No existing book sitemap/HTTP changes, no activation.
+A reviewed active renderer/runtime generation, bounded staged worker and
+cleanup/invalidation, publication barrier and load/egress acceptance
+remain required. Real PG and MinIO fixtures exercise stored evidence,
+revision/ownership withdrawal and exact source delivery with the fence closed.
+
+04c2b1 adds one internal SEO evidence refresh step. F captures a primary-key
+high-water mark and materializes at most 32 existing chapter IDs before
+applying live anonymous eligibility and current evidence facts. A matching
+receipt younger than three days requires no source delivery; a missing,
+stale or changed receipt selects at most one candidate. H reuses the
+verified anonymous FULL preparation and canonical renderer, then persists
+only through the existing guarded bridge. A failed candidate advances to
+the next ID and retries on a later sweep; a failed discovery returns an
+error without a new checkpoint. Non-public modes cannot start a step.
+No runtime or route is mounted, no new queue or dependency, and no content
+is persisted. Durable sweep ownership/checkpoint, bounded cleanup, actual
+scheduling and load/egress acceptance remain required.
+
+04c2b2 persists a rebuildable per-renderer-generation sweep cursor and a
+60-second epoch-fenced lease. Capture the high-water mark for one pass;
+resume the same cursor after cancellation, and reject stale/expired
+settlement or backward/out-of-window progress. No database connection is
+held across verified source retrieval or SSR. Discovery errors retain the
+lease for recovery. A completed pass pauses for 60 seconds before taking
+a new high-water mark. The lease fences cursor writes, not the existing
+independently verified evidence bridge; old-generation receipts cannot
+become active through checkpoint settlement. Real PG tests exercise two
+competing claims, expiry/restart, invalid settlement, actual verified
+refresh and wrap. The runtime still needs reviewed generation ownership,
+rate/egress limits, cleanup and HTTP integration. No worker starts yet.
+
+
+04c2b3 adds bounded expiry cleanup for rebuildable SEO delivery evidence.
+The ordered expiry index and one DELETE with a 128-row locked selection
+remove only receipts older than the existing seven-day map validity.
+SKIP LOCKED avoids waiting for an in-flight receipt refresh; the DELETE
+repeats the expiry predicate. Cleanup covers inactive renderer generations
+without changing content retention, reader rights, or sweep checkpoints.
+An isolated PG fixture seeds 130 expired metadata rows and verifies two
+bounded cleanup passes preserve fresh verified delivery. No scheduling,
+HTTP mounting or activation; retired checkpoint lifecycle is separate.
+
+04c2b4 integrates checkpoint, expiry cleanup and an explicitly requested
+managed worker. Startup requires authenticated PostgreSQL, configured
+FREE S3, public SEO policy, a trusted configured origin, a positive
+reviewed renderer generation and the preparation schema. Missing or zero
+TOR_CHAPTER_SEO_WORKER_ENABLED does not start it. The operator-provided
+TOR_CHAPTER_SEO_RENDER_GENERATION must match the reviewed renderer used
+by the later HTTP barrier; no request supplies this value. The worker
+starts after listener bind, uses the managed shutdown lifecycle, one
+leased step at a time, and waits at least one second between settlements.
+Every minute it prunes at most 128 expired receipts per process and emits
+aggregate numeric progress/error diagnostics, without chapter identities,
+source text or provider details. A 45-second outer refresh budget and
+four-second cleanup budget leave recovery to the persisted lease. No
+chapter route, sitemap or production setting is activated. Shared-pool,
+100k-catalog, multi-process egress and renderer-generation lifecycle
+acceptance remain required before deployment; ops overview integration
+is separate.
+
+04d1 prepares (but does not mount) the chapter sitemap projection. The
+existing index formatter accepts both book and chapter shard counts; book
+HTTP continues to pass zero chapter shards. A separate chapter gate
+requires Public policy, the existing HTTP barrier, explicit chapter
+readiness, trusted configured origin and a reviewed positive renderer
+generation. Index high-water discovery and 10,000-ID shard queries share
+the exact same live verified evidence predicate. Each query has a four-second
+budget; invalid shard, overflow or database failure does not fabricate
+eligibility. Empty numeric ranges return empty XML, never hidden URLs.
+A real PG fixture checks agreement with prepared SSR canonical URL,
+missing/expired/stale/foreign-generation evidence and authenticated-scope
+denial. No new routes, configuration changes or activation. The index
+lookup may examine stale metadata before finding a qualifying ID; measure
+its latency and shared-pool cost against the 100k and sparse catalog
+fixtures before mounting. Actual HTTP must couple the canonical guest SSR,
+chapter readiness barrier and sitemap, including noindex fallback.

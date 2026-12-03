@@ -303,6 +303,8 @@ jobs:
           # Explicit IDs in CI fixtures do not advance PostgreSQL sequences.
           # Fix all seeded entities before running tests that INSERT default IDs.
           PGPASSWORD=tor-ci-migrate PGUSER=tor_migrator PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 < tools/ci_pg_runtime_fixtures/sequences.sql
+      - name: Set ENOT audit screenshot directory
+        run: printf '%s\n' "TOR_ENOT_AUDIT_SHOTS=$RUNNER_TEMP/enot-ui-special" >> "$GITHUB_ENV"
       - name: Database and HTTP integration
         run: bash tools/ci_pg_runtime_acceptance.sh
 
@@ -432,6 +434,14 @@ jobs:
         run: |
           tail -n 100 "$RUNNER_TEMP/tor-d04-disabled.log" 2>/dev/null || true
           tail -n 100 "$RUNNER_TEMP/tor-d04-enabled.log" 2>/dev/null || true
+      - name: Preserve special ENOT screen evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: enot-special-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/enot-ui-special/*.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Final PostgreSQL runner disk usage
         if: ${{ always() }}
         run: |
@@ -1094,8 +1104,15 @@ jobs:
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [paid, free, import]
     outputs:
       foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
+      paid_evidence: ${{ steps.foundation.outputs.paid_evidence }}
+      free_evidence: ${{ steps.foundation.outputs.free_evidence }}
+      import_evidence: ${{ steps.foundation.outputs.import_evidence }}
     services:
       postgres:
         image: postgres:18
@@ -1110,6 +1127,8 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGUSER: postgres
       PGDATABASE: postgres
@@ -1124,6 +1143,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: paid-e2e-no-debug-v1-${{ matrix.lane }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -1146,13 +1167,14 @@ jobs:
           TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000
           TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
           TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
+          TOR_PAID_E2E_LANE: ${{ matrix.lane }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
         run: bash tools/ci_paid_e2e_acceptance.sh
       - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-s034-real-rust-reader-newboo-1440-390
+          name: ${{ matrix.lane == 'paid' && 'tor-s034-real-rust-reader-newboo-1440-390' || format('tor-paid-e2e-{0}-visual', matrix.lane) }}
           path: ${{ runner.temp }}/tor-paid-reader-visual/*.png
           if-no-files-found: warn
           retention-days: 14

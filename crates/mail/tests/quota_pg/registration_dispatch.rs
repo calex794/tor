@@ -14,11 +14,14 @@ pub(super) async fn exercise_registration_dispatch(pool: &PgPool, fence: &Launch
 
     // Account invalidation comes last: a charged but unstarted attempt
     // intentionally cannot advance the local activation counter.
-    for (index, (outcome, invalidate)) in [
-        (MailOutcome::Accepted, false),
-        (MailOutcome::Uncertain, false),
-        (MailOutcome::Failed, false),
-        (MailOutcome::Cancelled, true),
+    for (index, (outcome, invalidate, resend)) in [
+        (MailOutcome::Accepted, false, false),
+        (MailOutcome::Accepted, false, true),
+        (MailOutcome::Uncertain, false, true),
+        (MailOutcome::Failed, false, true),
+        (MailOutcome::Uncertain, false, false),
+        (MailOutcome::Failed, false, false),
+        (MailOutcome::Cancelled, true, false),
     ]
     .into_iter()
     .enumerate()
@@ -50,7 +53,50 @@ pub(super) async fn exercise_registration_dispatch(pool: &PgPool, fence: &Launch
         .execute(pool)
         .await
         .unwrap();
-        let claim = claim(&queue, user, id, MailPurpose::RegistrationConfirmation).await;
+        let event = if resend {
+            let event: i64 = sqlx::query_scalar(
+                "INSERT INTO account_registration_resend_requests
+                     (id,user_id,mailbox_revision,address_sha256,recipient_key,key_binding)
+                 SELECT id+1,id,mail_ownership_revision,
+                        sha256(convert_to(email_normalized,'UTF8')),$2,$3
+                 FROM users WHERE id=$1 RETURNING id",
+            )
+            .bind(id)
+            .bind(source.recipient_key.as_slice())
+            .bind(source.key_binding.as_slice())
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "UPDATE account_registration_mail_sources SET superseded_at=clock_timestamp()
+                 WHERE user_id=$1",
+            )
+            .bind(id)
+            .execute(pool)
+            .await
+            .unwrap();
+            // The expired previous proof is preserved until charged
+            // preparation; only the distinct new attempt may replace it.
+            sqlx::query(
+                "INSERT INTO account_email_ownership
+                     (user_id,address_sha256,mailbox_revision,outbox_id,generation,
+                      challenge_sha256,issued_at,expires_at)
+                 SELECT id,sha256(convert_to(email_normalized,'UTF8')),mail_ownership_revision,
+                        9223372036854775807,1,$2,
+                        statement_timestamp()-interval '31 minutes',
+                        statement_timestamp()-interval '1 minute'
+                 FROM users WHERE id=$1",
+            )
+            .bind(id)
+            .bind([79_u8; 32].as_slice())
+            .execute(pool)
+            .await
+            .unwrap();
+            event
+        } else {
+            id
+        };
+        let claim = claim(&queue, user, event, MailPurpose::RegistrationConfirmation).await;
         let keys = signer
             .keys_for_registration(
                 claim.intent,

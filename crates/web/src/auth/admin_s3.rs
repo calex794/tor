@@ -98,17 +98,17 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
          <p>Яндекс S3. Адрес сервиса и регион настроены автоматически.</p>\
          {status}\
          <p>{key_message}</p>\
-         <form method=\"post\" action=\"/odmen/storage/s3\" autocomplete=\"off\">\
+         <form class=\"admin-form ui-form-panel\" method=\"post\" action=\"/odmen/storage/s3\" autocomplete=\"off\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
-         <label>Имя бакета <input name=\"bucket\" value=\"tore\" \
+         <label>Имя бакета <input class=\"ui-input\" name=\"bucket\" value=\"tore\" \
          maxlength=\"63\" required autocomplete=\"off\"></label>\
-         <label>Access Key ID <input type=\"password\" name=\"access_key_id\" \
+         <label>Access Key ID <input class=\"ui-input\" type=\"password\" name=\"access_key_id\" \
          maxlength=\"128\" required autocomplete=\"new-password\"></label>\
-         <label>Secret Access Key <input type=\"password\" name=\"secret_access_key\" \
+         <label>Secret Access Key <input class=\"ui-input\" type=\"password\" name=\"secret_access_key\" \
          maxlength=\"256\" required autocomplete=\"new-password\"></label>\
-         <label>Текущий пароль администратора <input type=\"password\" name=\"current_password\" \
+         <label>Текущий пароль администратора <input class=\"ui-input\" type=\"password\" name=\"current_password\" \
          maxlength=\"512\" required autocomplete=\"current-password\"></label>\
-         <button type=\"submit\">Проверить и сохранить</button></form>\
+         <button class=\"ui-button\" type=\"submit\">Проверить и сохранить</button></form>\
          <p>Проверка выполняет только безопасный запрос HEAD к бакету. \
          Она не загружает и не удаляет файлы и не доказывает неизменяемость \
          объектов, настройку браузера или возможность восстановления.</p>\
@@ -118,7 +118,11 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
          </div></section>"
     );
     private_response(
-        pages::layout("Подключение S3", "Хранилище TOR", &html),
+        pages::layout(
+            "Подключение S3",
+            "Хранилище TOR",
+            &pages::admin_shell::render("/odmen/storage/s3", &html),
+        ),
         &cookie_headers,
     )
 }

@@ -183,7 +183,11 @@ async fn page(
         ));
     }
     let mut response = private_response(
-        pages::layout("Системная почта", "Локальная оценка бюджета Postbox", &body),
+        pages::layout(
+            "Системная почта",
+            "Локальная оценка бюджета Postbox",
+            &pages::admin_shell::render("/odmen/system-mail", &body),
+        ),
         &cookies,
     );
     response.headers_mut().insert(

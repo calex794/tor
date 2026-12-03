@@ -1,6 +1,6 @@
 //! Current catalogue labels over the same anonymous evidence as the book report.
 use super::{evidence, time};
-use crate::pages::{escape_html, layout};
+use crate::pages::{admin_shell::audience_layout as layout, escape_html};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_recommendations::services::audience::groups::{

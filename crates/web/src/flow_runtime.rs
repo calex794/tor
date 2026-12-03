@@ -6,6 +6,7 @@ use axum::{Extension, Router};
 use tor_accounts::repositories::PgAccounts;
 
 pub(crate) mod mail;
+pub mod scanner_guard;
 use mail::ManagedMail;
 use std::{net::SocketAddr, time::Duration};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
