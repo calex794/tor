@@ -1,5 +1,5 @@
 //! S020 P0: draft HTTP age settings accept only live scoped, monotonic Book tiers.
-//! Mutations are off by default; this fixture uses disposable PostgreSQL tor_ci.
+//! Default-on owner editing with explicit stop; disposable PostgreSQL tor_ci.
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -16,6 +16,7 @@ use tor_accounts::{
 };
 use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
+use tor_recommendations::repositories::{PgRanking, RankingCommand};
 use tower::ServiceExt;
 
 const ORIGIN: &str = "http://127.0.0.1:3098";
@@ -77,6 +78,48 @@ async fn page(app: &Router, path: &str, cookie: &str) -> (StatusCode, String) {
     (status, String::from_utf8_lossy(&body).into_owned())
 }
 
+async fn save_to_library(app: &Router, book: i64, cookie: &str, csrf: &str) -> StatusCode {
+    let reply = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("/me/library/{book}/save"))
+                .header(header::COOKIE, cookie)
+                .header(header::ORIGIN, ORIGIN)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(format!("csrf_token={csrf}")))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    reply.status()
+}
+
+async fn library_has_book(app: &Router, cookie: &str, book: i64) -> bool {
+    let (status, body) = page(app, "/api/v1/me/library", cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    json["items"].as_array().unwrap().iter().any(|item| {
+        item["book_id"]
+            .as_str()
+            .and_then(|raw| raw.parse::<i64>().ok())
+            == Some(book)
+    })
+}
+
+async fn ranking_has_book(app: &Router, cookie: &str, book: i64) -> bool {
+    let (status, body) = page(app, "/api/v1/me/rankings", cookie).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+    json["ranked_books"].as_array().unwrap().iter().any(|item| {
+        item["book_id"]
+            .as_str()
+            .and_then(|raw| raw.parse::<i64>().ok())
+            == Some(book)
+    })
+}
+
 async fn submit(
     app: &Router,
     path: &str,
@@ -107,7 +150,7 @@ async fn submit(
 
 #[tokio::test]
 #[ignore = "requires isolated TEST_DATABASE_URL /tor_ci"]
-async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
+async fn s020_age_editor_defaults_on_and_respects_stop_and_monotonic_http() {
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PG");
     assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"));
     let marker = SystemTime::now()
@@ -191,15 +234,30 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
             ),
         );
     }
+    // A second BASIC book keeps a real unfinished F-05 pair while this
+    // previously ranked Book is promoted through 18+/21+.
+    let rank_peer: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,owner_user_id,visibility,access_level)
+             VALUES('ci:s020:age:rank-peer:{marker}','ru','S020 ranking peer', {owner}, 'public', 'basic')
+             RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
     let free_path = format!("/reader/{free}");
     let paid_path = format!("/reader/{paid}");
     let toc_path = format!("/api/v1/books/{book}/toc");
     let path = format!("/me/books/{book}/settings/access-level");
+    let library_prompt = format!("/me/library/add/{book}");
+    let discussion = format!("/books/{book}/comments");
+    let room = format!("/books/{book}/room");
     let public = format!("/books/{book}");
     let owner_cookie = format!("tor-dev-session={owner_token}; tor-dev-csrf={csrf}");
     let stranger_cookie = format!("tor-dev-session={outsider_token}; tor-dev-csrf={csrf}");
 
-    std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED");
+    std::env::set_var("TOR_S020_ACCESS_EDITOR_ENABLED", "0");
     let disabled = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
         PgReader::new(pool.clone()),
@@ -232,9 +290,8 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
         "basic",
     );
 
-    // Tests opt into the route in this disposable process only; no production
-    // deployment or persistent DB migration is performed.
-    std::env::set_var("TOR_S020_ACCESS_EDITOR_ENABLED", "1");
+    // Exercise the new default in this disposable process only.
+    std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED");
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         PgReader::new(pool.clone()),
@@ -244,6 +301,20 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
     );
     std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED");
 
+    let ranking = PgRanking::new(pool.clone());
+    let ranked = ranking
+        .apply(outsider, 0, RankingCommand::StartVerified(book))
+        .await
+        .unwrap();
+    ranking
+        .apply(
+            outsider,
+            ranked.snapshot.revision,
+            RankingCommand::StartVerified(rank_peer),
+        )
+        .await
+        .unwrap();
+
     assert_eq!(get(&app, &path, "").await, StatusCode::SEE_OTHER);
     assert_eq!(get(&app, &path, &owner_cookie).await, StatusCode::OK);
     assert_eq!(
@@ -252,6 +323,18 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
     );
     assert_eq!(get(&app, &public, "").await, StatusCode::OK);
     assert_eq!(get(&app, &toc_path, "").await, StatusCode::OK);
+    // An authorized reader must be able to follow the Book page's
+    // "Add to library" link; this personal prompt is never anonymous data.
+    assert_eq!(get(&app, &library_prompt, "").await, StatusCode::SEE_OTHER);
+    for candidate in [&library_prompt, &discussion, &room] {
+        assert_eq!(get(&app, candidate, &stranger_cookie).await, StatusCode::OK);
+    }
+    assert_eq!(
+        save_to_library(&app, book, &stranger_cookie, &csrf).await,
+        StatusCode::SEE_OTHER
+    );
+    assert!(library_has_book(&app, &stranger_cookie, book).await);
+    assert!(ranking_has_book(&app, &stranger_cookie, book).await);
     let (free_status, free_html) = page(&app, &free_path, "").await;
     assert_eq!(free_status, StatusCode::OK);
     assert!(free_html.contains(&free_marker));
@@ -324,6 +407,20 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
             StatusCode::NOT_FOUND
         );
     }
+    // Revocation is live across private bookmarks and social metadata,
+    // not just the public reader or the paid preview.
+    for candidate in [&library_prompt, &discussion, &room] {
+        assert_eq!(
+            get(&app, candidate, &stranger_cookie).await,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert!(!library_has_book(&app, &stranger_cookie, book).await);
+    assert!(!ranking_has_book(&app, &stranger_cookie, book).await);
+    let (rank_code, rank_body) = page(&app, "/api/v1/me/rankings", &stranger_cookie).await;
+    assert_eq!(rank_code, StatusCode::OK);
+    assert!(rank_body.contains("\"state\":\"restricted\""));
+    assert!(!rank_body.contains("S020 guarded Book"));
     let (denied, denied_html) = page(&app, &free_path, "").await;
     assert_eq!(denied, StatusCode::NOT_FOUND);
     assert!(!denied_html.contains(&free_marker));
@@ -342,6 +439,11 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
         .await
         .1
         .contains(&paid_marker));
+    for candidate in [&library_prompt, &discussion, &room] {
+        assert_eq!(get(&app, candidate, &stranger_cookie).await, StatusCode::OK);
+    }
+    assert!(library_has_book(&app, &stranger_cookie, book).await);
+    assert!(ranking_has_book(&app, &stranger_cookie, book).await);
     assert_eq!(
         submit(
             &app,
@@ -400,7 +502,15 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
         "pro_adult",
     );
     // An 18+ account is not automatically entitled to 21+ chapter text,
-    // public metadata, paid previews or TOC after the same Book is upgraded.
+    // public metadata, paid previews, TOC or its old saved bookmark.
+    for candidate in [&library_prompt, &discussion, &room] {
+        assert_eq!(
+            get(&app, candidate, &stranger_cookie).await,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert!(!library_has_book(&app, &stranger_cookie, book).await);
+    assert!(!ranking_has_book(&app, &stranger_cookie, book).await);
     for candidate in [&public, &toc_path, &free_path, &paid_path] {
         assert_eq!(
             get(&app, candidate, &stranger_cookie).await,
@@ -425,6 +535,11 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
         .await
         .1
         .contains(&paid_marker));
+    for candidate in [&library_prompt, &discussion, &room] {
+        assert_eq!(get(&app, candidate, &stranger_cookie).await, StatusCode::OK);
+    }
+    assert!(library_has_book(&app, &stranger_cookie, book).await);
+    assert!(ranking_has_book(&app, &stranger_cookie, book).await);
     pg(
         &url,
         &format!(
@@ -442,6 +557,14 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
         .await
         .1
         .contains(&free_marker));
+    for candidate in [&library_prompt, &discussion, &room] {
+        assert_eq!(
+            get(&app, candidate, &stranger_cookie).await,
+            StatusCode::NOT_FOUND
+        );
+    }
+    assert!(!library_has_book(&app, &stranger_cookie, book).await);
+    assert!(!ranking_has_book(&app, &stranger_cookie, book).await);
     // Revocation closes reader access; the signed-in Book settings permission
     // is independent of reader age eligibility.
     pg(

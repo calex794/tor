@@ -9,6 +9,40 @@ use tor_books::{
     services::authoring::{new_book, save_chapter, AuthorError, SaveChapterRequest},
 };
 
+async fn disable_abandoned_due_slots(pool: &PgPool) {
+    // Interrupted tests can leave an enabled, overdue schedule behind. The
+    // production worker has a GLOBAL queue: a later test must not accidentally
+    // claim that orphan and mistake it for its own newly created Book.
+    // Never consume occurrences or touch other tests' or user schedules.
+    let disabled: Vec<i64> = sqlx::query_scalar(
+        r#"UPDATE book_delayed_publication_settings s
+           SET enabled=FALSE,
+               anchor_date=NULL,
+               next_slot_at=NULL,
+               next_slot_index=NULL,
+               schedule_revision=s.schedule_revision+1,
+               updated_at=clock_timestamp()
+           FROM books b
+           WHERE b.id=s.book_id AND s.enabled
+             AND s.next_slot_at<=clock_timestamp()
+             AND b.source_identity LIKE ANY (ARRAY[
+                 'tor-ci:s058-release:%',
+                 'tor-ci:s058-frontier:%',
+                 'tor-ci:s058-occurrence:%',
+                 'tor-ci:s058-queue-stress:%',
+                 'ci:s058-paid:%',
+                 'ci:s058-paid-block:%'
+             ])
+           RETURNING s.book_id"#,
+    )
+    .fetch_all(pool)
+    .await
+    .expect("clean disposable S058 test fixtures");
+    if !disabled.is_empty() {
+        eprintln!("S058 cleaned abandoned due test books: {disabled:?}");
+    }
+}
+
 async fn fixture(pool: &PgPool, suffix: &str) -> (PgAuthoring, i64, i64) {
     let user: i64 = sqlx::query_scalar(
         "INSERT INTO users(email_normalized,display_name,password_hash)
@@ -90,7 +124,9 @@ async fn slot_test_pool() -> (PgPool, sqlx::PgConnection) {
         .execute(&mut lock)
         .await
         .unwrap();
-    (PgPool::connect(&url).await.unwrap(), lock)
+    let pool = PgPool::connect(&url).await.unwrap();
+    disable_abandoned_due_slots(&pool).await;
+    (pool, lock)
 }
 
 #[tokio::test]
@@ -107,6 +143,7 @@ async fn s058_bound_slot_release_is_one_atomic_b06_version_and_cursor() {
     due(&pool, book).await;
     let token = "n".repeat(43);
     let claim = author.claim_due_book_slot(&token).await.unwrap().unwrap();
+    assert_eq!(claim.book_id, book, "global claim picked a different book");
     assert_eq!(
         author.bind_book_slot_frontier(&claim, &token).await,
         Ok(BookSlotFrontier::Ready(chapter))
@@ -238,6 +275,7 @@ async fn s058_bound_slot_does_not_release_after_hold_or_stale_lease() {
     due(&pool, book).await;
     let token = "q".repeat(43);
     let claim = author.claim_due_book_slot(&token).await.unwrap().unwrap();
+    assert_eq!(claim.book_id, book, "global claim picked a different book");
     assert_eq!(
         author.bind_book_slot_frontier(&claim, &token).await,
         Ok(BookSlotFrontier::Ready(chapter))
@@ -294,6 +332,7 @@ async fn s058_bound_slot_does_not_release_after_hold_or_stale_lease() {
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(next.book_id, book, "global claim picked a different book");
     assert_eq!(
         author.bind_book_slot_frontier(&next, &next_token).await,
         Ok(BookSlotFrontier::Ready(chapter))
@@ -313,12 +352,25 @@ async fn s058_bound_slot_does_not_release_after_hold_or_stale_lease() {
         Err(AuthorError::Conflict),
         "expired worker cannot publish after losing lease"
     );
+    // release_bound_book_slot must await the rejected TX rollback. Otherwise
+    // this NOWAIT probe can see a leaked Book row lock, and the global worker
+    // subsequently returns None because it uses FOR UPDATE SKIP LOCKED.
+    let mut lock_probe = pool.begin().await.unwrap();
+    let immediately_reclaimable: i64 =
+        sqlx::query_scalar("SELECT id FROM books WHERE id=$1 FOR UPDATE NOWAIT")
+            .bind(book)
+            .fetch_one(&mut *lock_probe)
+            .await
+            .unwrap();
+    assert_eq!(immediately_reclaimable, book);
+    lock_probe.rollback().await.unwrap();
     let new_token = "s".repeat(43);
     let retry = author
         .claim_due_book_slot(&new_token)
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(retry.book_id, book, "global claim picked a different book");
     assert_eq!(retry.attempt_count, 2);
     assert_eq!(
         author.bind_book_slot_frontier(&retry, &new_token).await,

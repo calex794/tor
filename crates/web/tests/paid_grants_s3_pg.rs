@@ -44,14 +44,30 @@ use tower::ServiceExt;
 
 #[path = "paid_grants_s3_pg/asset_fixture.rs"]
 mod asset_fixture;
+#[path = "paid_grants_s3_pg/br060_layer_after_delete.rs"]
+mod br060_layer_after_delete;
+#[path = "paid_grants_s3_pg/br060_legal_gates.rs"]
+mod br060_legal_gates;
 #[path = "paid_grants_s3_pg/br060_ordinary_deleted.rs"]
 mod br060_ordinary_deleted;
 #[path = "paid_grants_s3_pg/completion_helpers.rs"]
 mod completion_helpers;
+#[path = "paid_grants_s3_pg/d05_four_chapter_browser.rs"]
+mod d05_four_chapter_browser;
+#[path = "paid_grants_s3_pg/d05_four_chapter_expiry.rs"]
+mod d05_four_chapter_expiry;
+#[path = "paid_grants_s3_pg/d05_four_chapter_free.rs"]
+mod d05_four_chapter_free;
+#[path = "paid_grants_s3_pg/d06_lost_ack.rs"]
+mod d06_lost_ack;
 #[path = "paid_grants_s3_pg/fixture_writer.rs"]
 mod fixture_writer;
 #[path = "paid_grants_s3_pg/layer_fixtures.rs"]
 mod layer_fixtures;
+#[path = "paid_grants_s3_pg/paid_reader_html_assertions.rs"]
+mod paid_reader_html_assertions;
+#[path = "paid_grants_s3_pg/ret03_paid_home.rs"]
+mod ret03_paid_home;
 #[path = "paid_grants_s3_pg/s020_paid_completion_age.rs"]
 mod s020_paid_completion_age;
 #[path = "paid_grants_s3_pg/s034_live_chromium.rs"]
@@ -62,6 +78,8 @@ mod s035_browser;
 mod s035_live_chromium;
 #[path = "paid_grants_s3_pg/s065_admin_browser.rs"]
 mod s065_admin_browser;
+#[path = "paid_grants_s3_pg/ui10b_mixed_public_visual.rs"]
+mod ui10b_mixed_public_visual;
 
 use completion_helpers::request_completion;
 #[path = "paid_grants_s3_pg/toc_fixtures.rs"]
@@ -69,6 +87,7 @@ mod toc_fixtures;
 
 const ENDPOINT: &str = "http://127.0.0.1:9000";
 const BUCKET: &str = "tor-private-chapter-ci";
+const FREE_BUCKET: &str = "tor-d05-four-chapter-free-ci";
 const ORIGIN: &str = "http://127.0.0.1:3098";
 const OBJECT_ID: &str = "f0c0e034-2026-4034-8034-000000000034";
 const OBJECT_ID_SECOND: &str = "f0c0e034-2026-4034-8034-000000000035";
@@ -223,6 +242,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         .send()
         .await
         .expect("only a new isolated MinIO bucket");
+    let free_store = d05_four_chapter_free::create_store(client.clone()).await;
     let s3 = S3PrivateStore::new(client, BUCKET.to_owned()).unwrap();
 
     let catalog = PgCatalog::connect(&url).await.unwrap();
@@ -322,6 +342,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         None,
     )
     .unwrap();
+    let app = app.merge(d05_four_chapter_free::router(&accounts, free_store.clone()));
     assert_eq!(
         post_grant(
             &app,
@@ -418,6 +439,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         MARKDOWN,
     )
     .await;
+    ret03_paid_home::verify(&app, &url, buyer, book, &buyer_cookie, &stranger_cookie).await;
     s035_live_chromium::verify(
         &app,
         s035_live_chromium::Fixture {
@@ -455,41 +477,15 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     assert!(second_html.contains(&format!("/read/paid/{chapter}?purchase_id={purchase_id}")));
     assert!(!second_html.contains("<script>опасно</script>"));
 
-    let stranger_list = private_get(&app, "/me/purchases", Some(&stranger_cookie)).await;
-    assert_eq!(stranger_list.status(), StatusCode::OK);
-    assert!(
-        !html_body(stranger_list)
-            .await
-            .contains(&format!("purchase_id={purchase_id}")),
-        "another account cannot enumerate purchases"
-    );
-    let owned_list = private_get(&app, "/me/purchases", Some(&buyer_cookie)).await;
-    assert_eq!(owned_list.status(), StatusCode::OK);
-    assert_eq!(owned_list.headers()[header::CACHE_CONTROL], "no-store");
-    assert_eq!(owned_list.headers()[header::REFERRER_POLICY], "no-referrer");
-    assert_eq!(owned_list.headers()["x-robots-tag"], "noindex");
-    assert!(html_body(owned_list)
-        .await
-        .contains(&format!("/read/paid/{chapter}?purchase_id={purchase_id}")));
-    let ordinary_library = private_get(&app, "/me/library", Some(&buyer_cookie)).await;
-    assert_eq!(ordinary_library.status(), StatusCode::OK);
-    assert!(html_body(ordinary_library)
-        .await
-        .contains("href=\"/me/purchases\""));
-    assert_eq!(
-        post_grant(
-            &app,
-            chapter,
-            Some(&stranger_cookie),
-            Some(&csrf),
-            ORIGIN,
-            &json!({"purchase_id":purchase_id.to_string()}).to_string(),
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN,
-        "another actor cannot reuse the buyer's purchase ID"
-    );
+    d06_lost_ack::assert_purchase_list_bound_to_buyer(
+        &app,
+        chapter,
+        purchase_id,
+        &buyer_cookie,
+        &stranger_cookie,
+        &csrf,
+    )
+    .await;
     assert_eq!(
         post_grant(
             &app,
@@ -503,6 +499,9 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         .status(),
         StatusCode::FORBIDDEN
     );
+    // D-06: independently purchased V1 for a dedicated buyer, so the
+    // discarded response/retry cannot consume the main buyer's signing quota.
+    d06_lost_ack::verify_isolated_buyer(&app, &url, &accounts, chapter, v1, &csrf).await;
     let purchased = post_grant(
         &app,
         chapter,
@@ -845,35 +844,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
             .to_vec(),
     )
     .unwrap();
-    assert!(reader_html.contains("data-paid-chapter-reader"));
-    assert!(reader_html.contains("data-paid-toc"));
-    assert!(reader_html.contains("Оглавление книги"));
-    // Republished Book restores public reader metadata.
-    assert!(reader_html.contains("data-toc-state=\"free\""));
-    assert!(reader_html.contains("data-toc-state=\"locked\""));
-    assert!(reader_html.contains(&format!(
-        "/read/paid/{chapter_two}?purchase_id={purchase_two_id}"
-    )));
-    assert!(reader_html.contains("Вторая купленная глава &lt;script&gt;опасно&lt;/script&gt;"));
-    assert!(!reader_html.contains("<script>опасно</script>"));
-    assert!(reader_html.contains("<body class=\"reader-standalone\">"));
-    assert!(reader_html.contains("<main id=\"main\" class=\"reader-standalone__main\">"));
-    assert!(!reader_html.contains("class=\"site-header\""));
-    assert!(!reader_html.contains("class=\"site-footer\""));
-    assert!(reader_html.contains("Невбу &lt;img src=x onerror=window.__xss=true&gt; книга"));
-    assert!(reader_html.contains(CHAPTER_TITLE));
-    assert!(reader_html.contains("Глава 1. Редакция «V1»"));
-    assert!(reader_html.contains("Купленная редакция 1"));
-    assert!(!reader_html.contains("<img src=x"));
-    assert!(!reader_html.contains(MARKDOWN));
-    assert!(!reader_html.contains("dek_b64u"));
-    let expiry_probe_url = serde_json::to_value(
-        short_store
-            .presign_verified(&reference, Duration::from_secs(30))
-            .await
-            .unwrap(),
-    )
-    .unwrap();
+    paid_reader_html_assertions::verify(&reader_html, chapter_two, purchase_two_id);
     // Capture a genuine D-authorized Layer grant separately from the direct
     // purchase. The disposable Chromium fixture must never reuse V1 evidence.
     let (layer_buyer, layer_cookie) =
@@ -887,32 +858,30 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         (&layer_cookie, &csrf),
     )
     .await;
+    // Freeze TWO extra verified S3 FREE publications in the same Book as
+    // the two paid ciphertext editions, before the real deletion workflow.
+    let unified_free = d05_four_chapter_free::publish(&url, book, &free_store).await;
+    // Run on the same verified paid and S3 free objects BEFORE BR-060
+    // removes the public metadata. Do not simulate a mixed Book in HTML.
+    ui10b_mixed_public_visual::verify(
+        &app,
+        &url,
+        book,
+        [chapter, chapter_two],
+        unified_free,
+        &buyer_cookie,
+    )
+    .await;
     let archived_v1 = br060_ordinary_deleted::verify(
         &app,
         &url,
         book,
-        (chapter, purchase_id, v1),
-        (free_chapter, locked_chapter, draft_chapter),
+        (chapter, purchase_id, v1, chapter_two),
+        (free_chapter, locked_chapter, draft_chapter, unified_free),
         (&buyer_cookie, &stranger_cookie, &author_cookie, &accounts),
         &csrf,
     )
     .await;
-    fixture_writer::save_ephemeral_fixture(
-        archived_v1,
-        v1,
-        purchase_id,
-        (visible_html, reader_csp),
-        layer_evidence,
-        expiry_probe_url,
-        (
-            chapter_two,
-            purchase_two_id,
-            free_chapter,
-            locked_chapter,
-            draft_chapter,
-        ),
-    );
-
     pg(
         &url,
         &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
@@ -994,5 +963,31 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     .await;
     // Previous signed links remain bearer credentials until TTL; the Node
     // follow-up consumes this just-issued URL and validates its real S3 GET.
+    let reader_script = fixture_writer::paid_reader_script(&app).await;
     pool.close().await;
+    // The 30-second URL is a test-only G/S3 bearer, not a new D grant.
+    // Issue it only after all slow PG and browser-fixture work is complete;
+    // a newly added UI acceptance must not expire it before Node begins.
+    let expiry_probe_url = serde_json::to_value(
+        short_store
+            .presign_verified(&reference, Duration::from_secs(30))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    fixture_writer::save_ephemeral_fixture(
+        archived_v1,
+        v1,
+        purchase_id,
+        (visible_html, reader_csp, reader_script),
+        layer_evidence,
+        expiry_probe_url,
+        (
+            chapter_two,
+            purchase_two_id,
+            free_chapter,
+            locked_chapter,
+            draft_chapter,
+        ),
+    );
 }

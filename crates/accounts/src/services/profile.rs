@@ -1,4 +1,13 @@
 //! A-06: settings validation shared by HTML and JSON adapters.
+/// Public view of the account settings; not a persistence-layer type.
+pub struct Profile {
+    pub user_id: i64,
+    pub display_name: String,
+    pub handle: Option<String>,
+    pub adult_enabled: bool,
+    pub revision: i64,
+}
+
 #[derive(Clone, Debug)]
 pub struct ProfileUpdate {
     pub display_name: Option<String>,
@@ -19,29 +28,37 @@ impl ProfileUpdate {
             }
         }
         if let Some(handle) = self.handle.as_mut() {
-            *handle = handle.trim().to_ascii_lowercase();
-            if !handle.is_empty()
-                && (!(3..=32).contains(&handle.len())
-                    || !handle
-                        .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || b"_.".contains(&c))
-                    || [
-                        "admin",
-                        "administrator",
-                        "support",
-                        "system",
-                        "moderator",
-                        "root",
-                        "api",
-                        "me",
-                    ]
-                    .contains(&handle.as_str()))
-            {
-                return Err("Адрес профиля: от 3 до 32 латинских букв, цифр, точек или подчёркиваний; служебные имена недоступны");
-            }
+            *handle = normalize_handle(handle)?;
         }
         Ok(())
     }
+}
+
+/// Shared canonical key for profile handles and login. Empty remains valid
+/// for optional profile settings; login rejects it.
+pub fn normalize_handle(raw: &str) -> Result<String, &'static str> {
+    let handle = raw.trim().to_ascii_lowercase();
+    if !handle.is_empty()
+        && (!(3..=32).contains(&handle.len())
+            || !handle
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_.".contains(&c))
+            || [
+                "admin",
+                "odmen",
+                "administrator",
+                "support",
+                "system",
+                "moderator",
+                "root",
+                "api",
+                "me",
+            ]
+            .contains(&handle.as_str()))
+    {
+        return Err("Адрес профиля: от 3 до 32 латинских букв, цифр, точек или подчёркиваний; служебные имена недоступны");
+    }
+    Ok(handle)
 }
 
 #[cfg(test)]

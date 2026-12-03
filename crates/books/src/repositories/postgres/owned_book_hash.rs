@@ -62,6 +62,30 @@ pub(super) fn payload_hash(book: &NewBook) -> [u8; 32] {
             hasher.update(url.as_bytes());
         }
     }
+    // Legacy forms with no new settings keep the exact existing command digest.
+    let settings = &book.creation_settings;
+    if settings.team_id.is_some() || settings.schedule.is_some() {
+        hasher.update(b"book-creation-settings-v1");
+        hasher.update(settings.team_id.unwrap_or(0).to_be_bytes());
+        if let Some(schedule) = &settings.schedule {
+            hasher.update([1, u8::from(schedule.enabled)]);
+            hasher.update(schedule.interval_days.to_be_bytes());
+            hasher.update((schedule.publication_times.len() as u64).to_be_bytes());
+            for time in &schedule.publication_times {
+                hasher.update((time.len() as u64).to_be_bytes());
+                hasher.update(time.as_bytes());
+            }
+        } else {
+            hasher.update([0]);
+        }
+    }
+    let guest = settings.guest_reading;
+    if guest != tor_contracts::guest_reading::GuestReadingPolicy::default() {
+        hasher.update(b"book-creation-guest-reading-v1");
+        hasher.update(guest.mode().as_bytes());
+        hasher.update(guest.open_through().to_be_bytes());
+        hasher.update(guest.preview_percent().to_be_bytes());
+    }
     let digest: [u8; 32] = hasher.finalize().into();
 
     digest

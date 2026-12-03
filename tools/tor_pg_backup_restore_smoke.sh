@@ -37,7 +37,10 @@ cleanup() {
     admin -c "DROP DATABASE $restore_db WITH (FORCE)" >/dev/null || result=1
   fi
   # The temporary dump must not be uploaded as an artifact or retained.
-  rm -f -- "$work_dir/tor-ci.dump" "$work_dir/backup-contents.txt" "$work_dir/tor-web.log"
+  rm -f -- "$work_dir/tor-ci.dump" "$work_dir/backup-contents.txt" "$work_dir/tor-web.log" \
+    "$work_dir/auth-sessions.json"
+  # This exact child is created only inside our disposable mktemp workspace.
+  rm -rf -- "$work_dir/recovered-runtime"
   rmdir -- "$work_dir" || result=1
   exit "$result"
 }
@@ -64,6 +67,20 @@ INSERT INTO books (source_identity, target_language, title, visibility, access_l
 VALUES ('ci:i11:backup-private', 'ru', 'TOR Backup Private Canary', 'draft', 'basic')
 ON CONFLICT (source_identity, target_language) DO NOTHING;
 SQL
+
+# Create a buyer whose purchased historical paid V1 stays pinned while the
+# public chapter points at V2. This is isolated fixture data, not a checkout.
+psql "$TEST_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 \
+  -f tools/i11_seed_paid_restore.sql
+source_paid_facts="$(psql "$TEST_DATABASE_URL" -X -At \
+  -v ON_ERROR_STOP=1 -f tools/i11_paid_restore_facts.sql)"
+[[ -n "$source_paid_facts" ]] || {
+  echo 'FAIL: source paid V1 purchase snapshot is empty' >&2
+  exit 1
+}
+
+# Preserve the same synthetic browser cookies across archive/restore.
+python3 tools/s061_session_continuity.py seed "$work_dir/auth-sessions.json"
 
 source_history="$(psql "$MIGRATOR_URL" -X -At -v ON_ERROR_STOP=1 \
   -c "SELECT count(*) || ':' || max(version) FROM _sqlx_migrations WHERE success=true")"
@@ -116,6 +133,13 @@ restored_history="$(psql "$app_url" -X -At -v ON_ERROR_STOP=1 \
   echo 'FAIL: restored SQLx migration history differs from the original' >&2
   exit 1
 }
+restored_paid_facts="$(psql "$app_url" -X -At \
+  -v ON_ERROR_STOP=1 -f tools/i11_paid_restore_facts.sql)"
+[[ "$restored_paid_facts" == "$source_paid_facts" ]] || {
+  echo 'FAIL: restored paid V1/V2, purchased rights or reader position differ' >&2
+  exit 1
+}
+echo 'I11_PG18_RESTORE_PAID_V1_ACL_POSITION_OK'
 if psql "$app_url" -X -v ON_ERROR_STOP=1 -q \
   -c 'CREATE TABLE public.i11_forbidden_ddl (id integer)' >/dev/null 2>&1; then
   echo 'FAIL: restored app role acquired unintended CREATE privilege' >&2
@@ -131,9 +155,18 @@ private_id="$(psql "$app_url" -X -At -v ON_ERROR_STOP=1 \
   exit 1
 }
 
-TOR_DEMO_MODE=0 TOR_AUTH_ENABLED=1 \
+# Simulate loss of the installed release as well as the database. Build a
+# signed v2 fixture from the real already-built executables, stage with
+# RECOVERY-01 and reinstall into a new private runtime directory.
+python3 tools/stage_recovery_ci_release.py --work-dir "$work_dir" --web-binary "$web_binary"
+web_binary="$work_dir/recovered-runtime/tor-web"
+test -x "$web_binary"
+# No inherited application/cloud/mail/provider credentials or worker flags.
+env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$work_dir" \
+  TOR_DEMO_MODE=0 TOR_AUTH_ENABLED=1 \
   TOR_PUBLIC_ORIGIN="$base" TOR_LISTEN_ADDR=127.0.0.1:3096 \
-  TOR_COVER_WORKER_ENABLED=0 DATABASE_URL="$app_url" \
+  TOR_COVER_WORKER_ENABLED=0 TOR_CDN_COVER_LIFECYCLE_WORKER_ENABLED=0 \
+  TOR_SCHEDULED_RELEASE_WORKER_ENABLED=0 DATABASE_URL="$app_url" \
   "$web_binary" > "$work_dir/tor-web.log" 2>&1 &
 web_pid=$!
 
@@ -153,6 +186,10 @@ if [[ "$ready" != 1 ]]; then
   tail -n 35 "$work_dir/tor-web.log" >&2
   exit 1
 fi
+[[ "/proc/$web_pid/exe" -ef "$web_binary" ]] || {
+  echo 'FAIL: HTTP readiness was not served by the restored release binary' >&2
+  exit 1
+}
 public_page="$(curl -fsS --max-time 5 "$base/books/$public_id")"
 [[ "$public_page" == *'TOR Backup Restore Canary'* ]] || {
   echo 'FAIL: restored public book not delivered via HTTP' >&2
@@ -164,12 +201,29 @@ private_code="$(curl -sS --max-time 5 -o /dev/null -w '%{http_code}' "$base/book
   exit 1
 }
 echo 'I11_PG18_RESTORE_HTTP_ACL_OK'
+python3 tools/s061_session_continuity.py check "$work_dir/auth-sessions.json"
+echo 'AUTH08_PG18_RESTORED_SESSIONS_OK'
+
+# Check that runtime startup did not implicitly migrate the restored database.
+post_start_history="$(psql "$app_url" -X -At -v ON_ERROR_STOP=1 \
+  -c "SELECT count(*) || ':' || max(version) FROM _sqlx_migrations WHERE success=true")"
+[[ "$post_start_history" == "$source_history" && "/proc/$web_pid/exe" -ef "$web_binary" ]] || {
+  echo 'FAIL: restored SQLx history or actual running executable changed' >&2
+  exit 1
+}
+echo 'DEPLOY07B_SIGNED_V2_RESTORED_PG_HTTP_OK'
 
 # Also check that the source remains intact after the independent restore.
 source_id="$(psql "$TEST_DATABASE_URL" -X -At -v ON_ERROR_STOP=1 \
   -c "SELECT id FROM books WHERE source_identity='ci:i11:backup-public'")"
 [[ "$source_id" == "$public_id" ]] || {
   echo 'FAIL: source database changed or identifiers diverged' >&2
+  exit 1
+}
+source_paid_after="$(psql "$TEST_DATABASE_URL" -X -At \
+  -v ON_ERROR_STOP=1 -f tools/i11_paid_restore_facts.sql)"
+[[ "$source_paid_after" == "$source_paid_facts" ]] || {
+  echo 'FAIL: independent restore mutated the source paid purchase or editions' >&2
   exit 1
 }
 echo 'I11_PG18_RESTORE_SOURCE_UNCHANGED_OK'

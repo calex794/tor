@@ -5,7 +5,7 @@ use std::fmt::Write;
 use tor_accounts::services::security::generate_session_token;
 use tor_discussions::{
     domain::spoilers::{mask_mentions, parse, Segment},
-    services::public_chapter_comments::{ChapterComment, ChapterCommentPage},
+    services::chapter_comments::{ChapterComment, ChapterCommentPage},
 };
 
 fn comment_body_html(body: &str) -> String {
@@ -110,10 +110,17 @@ fn comment_card(
     } else {
         String::new()
     };
+    let report = if csrf.is_some() {
+        format!(
+            "<p><a href=\"/reader/{chapter_id}/comments/{id}/report?version_id={version_id}\">Пожаловаться на комментарий</a></p>"
+        )
+    } else {
+        String::new()
+    };
     format!(
         "<article class=\"comment-card\" id=\"chapter-comment-{id}\">\
          <div class=\"comment-card__head\"><span class=\"comment-card__author\">Читатель · комментарий №{id}</span></div>\
-         {reply_ref}{selection}<div class=\"comment-card__body\">{body}</div>{reply}</article>",
+         {reply_ref}{selection}<div class=\"comment-card__body\">{body}</div>{report}{reply}</article>",
         body = comment_body_html(&entry.body),
     )
 }
@@ -203,9 +210,7 @@ pub(super) fn panel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tor_discussions::services::public_chapter_comments::{
-        ChapterCommentAnchor, ChapterCommentPage,
-    };
+    use tor_discussions::services::chapter_comments::{ChapterCommentAnchor, ChapterCommentPage};
 
     fn page() -> ChapterCommentPage {
         ChapterCommentPage {

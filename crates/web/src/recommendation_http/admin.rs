@@ -1,18 +1,20 @@
-//! Independently verified A administrator role; a normal reader session is insufficient.
+//! Retired analytics controls still require the original live administrator and CSRF gates.
+pub(super) mod contextual;
+mod shares_panel;
+pub(super) mod shelf;
 use super::{api, pages, Runtime};
-use crate::{
-    auth_cookies::{deny, private_response},
-    pages as html,
-};
+use crate::{auth_cookies::deny, pages as html};
 use axum::{
     extract::{Form, Query, State},
     http::{HeaderMap, StatusCode},
-    response::{Redirect, Response},
+    response::{IntoResponse, Response},
     Json,
 };
 use serde::Deserialize;
+use shares_panel::share_markup;
 use std::fmt::Write;
 use tor_accounts::services::security::session_token_digest;
+use tor_recommendations::{domain::feedback::FeedbackError, services::feedback::validate_revision};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -76,42 +78,44 @@ pub(super) async fn quality(
     if let Err(status) = actor(&state, &headers).await {
         return deny(status);
     }
-    match query.channel.as_deref() {
-        None | Some("recommendation") => match state.store.quality(query.days.unwrap_or(7)).await {
-            Ok(rows) => private_response(Json(rows), &[]),
-            Err(error) => api::error(error),
-        },
-        Some("organic") => match state.store.organic_quality(query.days.unwrap_or(7)).await {
-            Ok(rows) => private_response(Json(rows), &[]),
-            Err(error) => api::error(error),
-        },
-        _ => deny(StatusCode::BAD_REQUEST),
-    }
-}
-async fn apply(state: &Runtime, body: Control) -> Response {
-    let result = match body.action {
-        Action::Refresh => match state.store.request_refresh().await {
-            Ok(id) => return private_response(Json(id), &[]),
-            Err(error) => Err(error),
-        },
-        Action::Activate => {
-            state
-                .store
-                .activate_generation(
-                    body.generation.as_deref().unwrap_or(""),
-                    body.expected_revision,
-                    body.percent.unwrap_or(0),
-                )
-                .await
-        }
-        Action::Hold => state.store.hold(body.expected_revision).await,
-        Action::Rollback => state.store.rollback(body.expected_revision).await,
+    let max_days = match query.channel.as_deref() {
+        None | Some("recommendation") => 30,
+        Some("organic") => 180,
+        _ => return deny(StatusCode::BAD_REQUEST),
     };
-    match result {
-        Ok(revision) => private_response(Json(revision), &[]),
-        Err(error) => api::error(error),
+    if !(1..=max_days).contains(&query.days.unwrap_or(7)) {
+        return api::error(FeedbackError::Invalid);
     }
+    api::retired()
 }
+
+fn validate_control(body: &Control) -> Result<(), FeedbackError> {
+    validate_revision(body.expected_revision)?;
+    if body
+        .percent
+        .is_some_and(|value| ![0, 1, 5, 10, 25, 50, 100].contains(&value))
+    {
+        return Err(FeedbackError::Invalid);
+    }
+    if let Some(generation) = &body.generation {
+        if generation.len() != 36
+            || !generation.bytes().enumerate().all(|(index, byte)| {
+                if [8, 13, 18, 23].contains(&index) {
+                    byte == b'-'
+                } else {
+                    byte.is_ascii_hexdigit()
+                }
+            })
+        {
+            return Err(FeedbackError::Invalid);
+        }
+    }
+    if matches!(&body.action, Action::Activate) && body.generation.is_none() {
+        return Err(FeedbackError::Invalid);
+    }
+    Ok(())
+}
+
 pub(super) async fn control(
     State(state): State<Runtime>,
     headers: HeaderMap,
@@ -130,8 +134,12 @@ pub(super) async fn control(
     if let Err(status) = actor(&state, &headers).await {
         return deny(status);
     }
-    apply(&state, body).await
+    if let Err(error) = validate_control(&body) {
+        return api::error(error);
+    }
+    api::retired()
 }
+
 pub(super) async fn form_control(
     State(state): State<Runtime>,
     headers: HeaderMap,
@@ -143,35 +151,22 @@ pub(super) async fn form_control(
     if let Err(status) = actor(&state, &headers).await {
         return deny(status);
     }
-    let response = apply(
-        &state,
-        Control {
-            action: body.action,
-            generation: body.generation,
-            expected_revision: body.expected_revision,
-            percent: body.percent,
-        },
-    )
-    .await;
-    if response.status().is_success() {
-        private_response(Redirect::to("/me/recommendations/manage"), &[])
-    } else {
-        response
+    if let Err(error) = validate_control(&Control {
+        action: body.action,
+        generation: body.generation,
+        expected_revision: body.expected_revision,
+        percent: body.percent,
+    }) {
+        return api::error(error);
     }
+    api::retired()
 }
+
 pub(super) async fn page(State(state): State<Runtime>, headers: HeaderMap) -> Response {
-    let user = match actor(&state, &headers).await {
-        Ok(user) => user,
-        Err(status) => return deny(status),
-    };
-    let status = match state.store.runtime_status().await {
-        Ok(value) => value,
-        Err(error) => return api::error(error),
-    };
-    let generations = match state.store.recent_generations().await {
-        Ok(value) => value,
-        Err(error) => return api::error(error),
-    };
+    if let Err(status) = actor(&state, &headers).await {
+        return deny(status);
+    }
+    // Keep ordinary explicit book settings available under a fresh live role.
     let role = match state
         .accounts
         .session_actor(&session_token_digest(
@@ -180,50 +175,278 @@ pub(super) async fn page(State(state): State<Runtime>, headers: HeaderMap) -> Re
         .await
     {
         Ok(Some(role)) if role.administrator => role,
-        _ => return deny(StatusCode::FORBIDDEN),
+        Ok(Some(_)) => return deny(StatusCode::FORBIDDEN),
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let books = match state.publishing.manageable_books(role, 0).await {
         Ok(value) => value,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut body=format!("<section class=\"section\"><div class=\"container\"><h1>Управление рекомендациями</h1><p>Активное поколение: {}. Доля: {}%. Пауза: {}. Сбор событий: {}.</p><p>Атрибуция — наблюдение, не доказательство причинного эффекта. Автоматические штрафы за отсутствие клика отключены.</p>",html::escape_html(status.0.as_deref().unwrap_or("нет")),status.3,status.4,state.collection);
-    for (action, label) in [
-        ("refresh", "Построить поколение"),
-        ("hold", "Остановить выдачу поколения"),
-        ("rollback", "Вернуть предыдущее"),
-    ] {
-        let _=write!(body,"<form method=\"post\" action=\"/me/recommendations/manage\"><input type=\"hidden\" name=\"action\" value=\"{action}\"><input type=\"hidden\" name=\"expected_revision\" value=\"{}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><button type=\"submit\">{label}</button></form>",status.2,html::escape_html(&csrf));
-    }
-    body.push_str("<h2>Последние поколения</h2>");
-    for (id, build_status, count) in generations {
-        let _ = write!(
-            body,
-            "<article><p>{}: {}; связей {count}</p>",
-            html::escape_html(&id),
-            html::escape_html(&build_status)
-        );
-        if build_status == "validated" {
-            let _=write!(body,"<form method=\"post\" action=\"/me/recommendations/manage\"><input type=\"hidden\" name=\"action\" value=\"activate\"><input type=\"hidden\" name=\"generation\" value=\"{}\"><input type=\"hidden\" name=\"expected_revision\" value=\"{}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><label>Доля <select name=\"percent\"><option>0</option><option>1</option><option>5</option><option>10</option><option>25</option><option>50</option><option>100</option></select></label><button type=\"submit\">Активировать</button></form>",html::escape_html(&id),status.2,html::escape_html(&csrf));
-        }
-        body.push_str("</article>");
-    }
-    body.push_str("<h2>Категории книг</h2><p>Опубликованные книги базового уровня не требуют отдельного одобрения рекомендаций. Явные категории adult и unreviewed исключаются; блокировки и доступ проверяются в момент выдачи.</p><ul>");
+    let mut body = String::from(
+        "<section class=\"section\"><div class=\"container\"><h1>Настройки рекомендаций</h1>\
+         <p data-testid=\"recommendation-model-retired\">Прежний подбор по истории чтения и сбор событий прекращены. \
+         Сейчас показываются новые доступные книги с учётом ваших явных скрытий.</p>\
+         <p><a href=\"/odmen/audience\">Исторические отчёты аудитории</a></p>\
+         <h2>Явные настройки книг</h2><p>Категории и ручные связи книг остаются обычными настройками. \
+         Новинки каталога остаются резервной выдачей. Контекстная модель жанров, тегов и ручных связей включается отдельно.</p><ul>",
+    );
     for (id, title) in books {
         let _ = write!(
             body,
             "<li><a href=\"/me/books/{id}/recommendations\">{}</a></li>",
-            html::escape_html(&title)
+            html::escape_html(&title),
         );
     }
-    let _ = user; // Verified role above; no raw identity is rendered in analytics.
-    body.push_str("</ul><p><a href=\"/api/v1/admin/recommendations/quality\">Ограниченная статистика JSON</a></p></div></section>");
+    body.push_str("</ul><p><a data-testid=\"contextual-manage-link\" href=\"/odmen/recommendations/contextual\">\u{41a}\u{43e}\u{43d}\u{442}\u{435}\u{43a}\u{441}\u{442}\u{43d}\u{430}\u{44f} \u{43c}\u{43e}\u{434}\u{435}\u{43b}\u{44c} \u{440}\u{435}\u{43a}\u{43e}\u{43c}\u{435}\u{43d}\u{434}\u{430}\u{446}\u{438}\u{439}</a></p></div></section>");
+    body.push_str("<p><a href=\"/odmen/recommendations\">Единая административная панель рекомендаций и долей</a></p>");
+    body.push_str("<p><a href=\"/odmen/recommendations/shelf-preview\">Предпросмотр полки после бесплатной главы</a></p>");
     pages::secure_page(
-        html::layout(
-            "Управление рекомендациями",
-            "Настройки и проверенные агрегаты",
-            &body,
-        ),
-        &cookies,
+        html::layout("Настройки рекомендаций", "Явные настройки книг", &body),
+        &[],
     )
+}
+
+// REC-ADMIN-01: the sole write surface for the versioned global shelf ratios.
+// The underlying F-owned CAS function checks the administrator session again
+// inside PostgreSQL; H must additionally validate the live A role and CSRF.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ShareAction {
+    Save,
+    Defaults,
+    Restore,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ShareForm {
+    csrf_token: String,
+    expected_revision: i64,
+    action: ShareAction,
+    author_pct: Option<String>,
+    teammate_pct: Option<String>,
+    other_authors_pct: Option<String>,
+    no_team_author_pct: Option<String>,
+    no_team_other_authors_pct: Option<String>,
+    target_revision: Option<i64>,
+}
+
+impl ShareForm {
+    fn shares(&self) -> Result<([i32; 3], [i32; 2]), FeedbackError> {
+        fn parse(value: &Option<String>) -> Result<i32, FeedbackError> {
+            value
+                .as_deref()
+                .ok_or(FeedbackError::Invalid)?
+                .parse::<i32>()
+                .map_err(|_| FeedbackError::Invalid)
+        }
+        let values = match self.action {
+            ShareAction::Save => (
+                [
+                    parse(&self.author_pct)?,
+                    parse(&self.teammate_pct)?,
+                    parse(&self.other_authors_pct)?,
+                ],
+                [
+                    parse(&self.no_team_author_pct)?,
+                    parse(&self.no_team_other_authors_pct)?,
+                ],
+            ),
+            ShareAction::Defaults => ([50, 40, 10], [70, 30]),
+            ShareAction::Restore => return Err(FeedbackError::Invalid),
+        };
+        tor_recommendations::services::reader_end_shelf::ShelfSharePolicy::validated(
+            values.0, values.1,
+        )
+        .map_err(|_| FeedbackError::Invalid)?;
+        Ok(values)
+    }
+}
+
+fn share_status(error: FeedbackError) -> StatusCode {
+    match error {
+        FeedbackError::Invalid => StatusCode::UNPROCESSABLE_ENTITY,
+        FeedbackError::Forbidden => StatusCode::FORBIDDEN,
+        FeedbackError::Conflict => StatusCode::CONFLICT,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    }
+}
+
+pub(super) async fn shares_page(State(state): State<Runtime>, headers: HeaderMap) -> Response {
+    let operation = async {
+        actor(&state, &headers).await?;
+        let policy = state
+            .store
+            .shelf_share_policy()
+            .await
+            .map_err(share_status)?;
+        let history = state
+            .store
+            .shelf_share_audit()
+            .await
+            .map_err(share_status)?;
+        actor(&state, &headers).await?;
+        let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+        Ok::<_, StatusCode>(pages::secure_page(
+            html::layout(
+                "Управление рекомендациями",
+                "Доли рекомендаций и редакционные назначения",
+                &html::admin_shell::render(
+                    "/odmen/recommendations",
+                    &share_markup(policy, &history, &csrf, state.enabled),
+                ),
+            ),
+            &cookies,
+        ))
+    };
+    match tokio::time::timeout(std::time::Duration::from_millis(950), operation).await {
+        Ok(Ok(response)) => response,
+        Ok(Err(status)) => pages::secure_page(deny(status), &[]),
+        Err(_) => pages::secure_page(deny(StatusCode::SERVICE_UNAVAILABLE), &[]),
+    }
+}
+
+pub(super) async fn shares_submit(
+    State(state): State<Runtime>,
+    headers: HeaderMap,
+    form: Result<Form<ShareForm>, axum::extract::rejection::FormRejection>,
+) -> Response {
+    let operation = async {
+        actor(&state, &headers).await?;
+        let Form(form) = form.map_err(|error| {
+            let status = error.status();
+            if status == StatusCode::BAD_REQUEST {
+                StatusCode::UNPROCESSABLE_ENTITY
+            } else {
+                status
+            }
+        })?;
+        csrf(&state, &headers, &form.csrf_token)?;
+        let (with_team, without_team) = match form.action {
+            ShareAction::Restore => {
+                let revision = form
+                    .target_revision
+                    .filter(|revision| *revision > 0)
+                    .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+                let selected = state
+                    .store
+                    .shelf_share_audit_policy(revision)
+                    .await
+                    .map_err(share_status)?
+                    .ok_or(StatusCode::NOT_FOUND)?;
+                (
+                    selected.with_team().map(i32::from),
+                    selected.without_team().map(i32::from),
+                )
+            }
+            ShareAction::Save | ShareAction::Defaults => match form.shares() {
+                Ok(values) => values,
+                Err(FeedbackError::Invalid) => {
+                    return Ok((
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        shares_panel::invalid_shares(),
+                    )
+                        .into_response());
+                }
+                Err(error) => return Err(share_status(error)),
+            },
+        };
+        let token = state
+            .cookies
+            .session_token(&headers)
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let digest = session_token_digest(&token);
+        state
+            .store
+            .set_shelf_share_policy(&digest, form.expected_revision, with_team, without_team)
+            .await
+            .map_err(share_status)?;
+        Ok::<_, StatusCode>(axum::response::Redirect::to("/odmen/recommendations").into_response())
+    };
+    let response = tokio::time::timeout(std::time::Duration::from_millis(950), operation)
+        .await
+        .unwrap_or(Err(StatusCode::SERVICE_UNAVAILABLE));
+    pages::secure_page(
+        match response {
+            Ok(response) => response,
+            Err(status) => deny(status),
+        },
+        &[],
+    )
+}
+
+#[cfg(test)]
+mod share_panel_tests {
+    use super::*;
+    use tor_recommendations::repositories::feedback::ShelfShareSnapshot;
+    use tor_recommendations::services::reader_end_shelf::ShelfSharePolicy;
+
+    #[test]
+    fn admin_panel_renders_current_policy_with_native_forms() {
+        let snapshot = ShelfShareSnapshot {
+            revision: 9,
+            policy: ShelfSharePolicy::validated([40, 30, 30], [60, 40]).unwrap(),
+        };
+        let html = share_markup(snapshot, &[], "csrf&<test>", false);
+        assert!(html.contains(r#"data-revision="9""#));
+        assert!(html.contains(r#"name="author_pct" type="number" min="0" max="100" value="40""#));
+        assert!(html
+            .contains(r#"name="no_team_author_pct" type="number" min="0" max="100" value="60""#));
+        assert!(html.contains("csrf&amp;&lt;test&gt;"));
+        assert!(html.contains("rec-policy-off"));
+        assert!(html.contains("value=\"defaults\" formnovalidate"));
+        assert_eq!(html.matches("<script").count(), 1);
+        assert!(html.contains(r#"<script src="/assets/recommendations.js" defer></script>"#));
+        assert_eq!(html.matches("data-share-sum>100%").count(), 2);
+        assert!(!html.contains("data-flow-proof"));
+    }
+
+    #[test]
+    fn immutable_history_renders_native_rollback_with_current_cas_revision() {
+        use tor_recommendations::repositories::feedback::ShelfShareAuditRow;
+        let snapshot = ShelfShareSnapshot {
+            revision: 12,
+            policy: ShelfSharePolicy::validated([40, 30, 30], [60, 40]).unwrap(),
+        };
+        let history = [ShelfShareAuditRow {
+            revision: 11,
+            with_team: [50, 40, 10],
+            without_team: [70, 30],
+            actor_user_id: Some(123),
+            action: "set".into(),
+            changed_at: "2026-11-13T16:00:00Z".into(),
+        }];
+        let markup = share_markup(snapshot, &history, "csrf-token", true);
+        assert!(markup.contains("data-testid=\"rec-policy-history\""));
+        assert!(markup.contains("name=\"target_revision\" value=\"11\""));
+        assert!(markup.contains("name=\"expected_revision\" value=\"12\""));
+        assert!(markup.contains("value=\"restore\""));
+        assert!(markup.contains("50/40/10"));
+        assert_eq!(markup.matches("<script").count(), 1);
+        assert!(markup.contains(r#"<script src="/assets/recommendations.js" defer></script>"#));
+    }
+
+    #[test]
+    fn admin_form_rejects_invalid_shares_and_defaults_are_explicit() {
+        let mut form = ShareForm {
+            csrf_token: "server-only".into(),
+            expected_revision: 1,
+            action: ShareAction::Save,
+            author_pct: Some("50".into()),
+            teammate_pct: Some("40".into()),
+            other_authors_pct: Some("20".into()),
+            no_team_author_pct: Some("70".into()),
+            no_team_other_authors_pct: Some("30".into()),
+            target_revision: None,
+        };
+        assert_eq!(form.shares(), Err(FeedbackError::Invalid));
+        form.other_authors_pct = Some("10".into());
+        assert_eq!(form.shares(), Ok(([50, 40, 10], [70, 30])));
+        form.action = ShareAction::Defaults;
+        form.author_pct = Some("broken".into());
+        assert_eq!(form.shares(), Ok(([50, 40, 10], [70, 30])));
+        form.action = ShareAction::Save;
+        assert_eq!(form.shares(), Err(FeedbackError::Invalid));
+    }
 }

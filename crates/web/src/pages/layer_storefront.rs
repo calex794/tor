@@ -26,6 +26,18 @@ pub fn offer_page(
     checkout_enabled: bool,
 ) -> Html<String> {
     let title = escape_html(&offer.title);
+    let package_cover = if let Some(book) = offer.selected_book_cover_id {
+        format!(
+            r#"<img src="/covers/{book}/card.webp" alt="Выбранная обложка книги из пакета" class="layer-cover__image" width="190" height="285">"#
+        )
+    } else if offer.has_package_cover {
+        format!(
+            r#"<img src="/layers/{}/cover/main.webp" alt="Обложка пакета" class="layer-cover__image" width="190" height="285">"#,
+            offer.id
+        )
+    } else {
+        String::new()
+    };
     let mut list = String::new();
     if offer.public_books.is_empty() {
         list.push_str(
@@ -127,6 +139,11 @@ pub fn offer_page(
     } else {
         action.push_str("<p class=\"layer-note\" role=\"status\">Покупка сейчас отключена. Уже оплаченный доступ сохраняется.</p>");
     }
+    let lifetime_notice = if offer.term_kind == "lifetime" {
+        "<p class=\"layer-note\"><strong>Бессрочная покупка:</strong> право чтения распространяется и на будущие книги, добавленные в пакет. Изменение текущего состава не отменяет ранее полученные права.</p>"
+    } else {
+        ""
+    };
     let notice = if purchased && offer.has_access {
         "<p class=\"ui-alert ui-alert--success\" role=\"status\">Доступ к пакету сейчас действует. Его срок указан в личной библиотеке.</p>"
     } else {
@@ -138,6 +155,7 @@ pub fn offer_page(
          <h1 class=\"ui-page-header__title\">{title}</h1>
          <p class=\"ui-page-header__text\">Книги автора в одном пакете. Условия доступа указаны до оплаты.</p></div></header>
          {notice}
+         {package_cover}
          <div class=\"layers-public-layout\">
            <section class=\"layer-panel\" aria-labelledby=\"layer-books-title\">
              <h2 id=\"layer-books-title\">Состав пакета</h2>
@@ -147,6 +165,7 @@ pub fn offer_page(
            <aside class=\"layer-panel layer-storefront-offer\" aria-label=\"Условия покупки\">
              {static_price_card}
              {action}
+             {lifetime_notice}
              <p class=\"layer-note\">Оплата только из внутреннего кошелька. Автоматического продления нет.</p>
            </aside>
          </div>
@@ -202,6 +221,30 @@ pub fn purchased_page(terms: &[LayerTermCard], paid_reader_available: bool) -> H
         } else {
             format!("С {} · бессрочно", escape_html(&term.starts_utc))
         };
+        let mut archived_books = String::new();
+        if !term.archived_books.is_empty() {
+            archived_books.push_str("<div class=\"layer-term-archive\" data-layer-archive><strong>Сохранённые книги</strong><ul>");
+            for book in &term.archived_books {
+                let title = escape_html(&book.title);
+                if paid_reader_available && term.state == "active" {
+                    write!(
+                        archived_books,
+                        "<li data-layer-archived-book-id=\"{}\"><a href=\"/read/layer/{}\">{title}</a> <span>Удалена с сайта</span></li>",
+                        book.book_id,
+                        book.chapter_id
+                    )
+                    .expect("write owned Layer archive entry");
+                } else {
+                    write!(
+                        archived_books,
+                        "<li data-layer-archived-book-id=\"{}\">{title} <span>Удалена с сайта</span></li>",
+                        book.book_id
+                    )
+                    .expect("write owned Layer archive label");
+                }
+            }
+            archived_books.push_str("</ul></div>");
+        }
         let read_link = match (paid_reader_available, term.first_readable_chapter) {
             (true, Some(chapter_id)) if term.state == "active" => {
                 format!(
@@ -219,6 +262,7 @@ pub fn purchased_page(terms: &[LayerTermCard], paid_reader_available: bool) -> H
              <p class=\"layer-term-card__price\">{}</p>
              <a class=\"ui-button ui-button--ghost\" href=\"/layers/{}\">Открыть пакет</a>
              {read_link}
+             {archived_books}
              </article>",
             term.term_id,
             rubles(term.price_minor),
@@ -249,7 +293,7 @@ mod tests {
 
     #[test]
     fn d05_offer_uses_real_newboo_components_and_escapes_untrusted_titles() {
-        let offer = LayerStorefront {
+        let mut offer = LayerStorefront {
             id: 8,
             title: "<script>alert('bad')</script>".into(),
             owner_id: 10,
@@ -265,6 +309,8 @@ mod tests {
                     has_cover: false,
                 },
             ],
+            has_package_cover: false,
+            selected_book_cover_id: None,
             has_access: false,
             has_lifetime_access: false,
         };
@@ -284,6 +330,15 @@ mod tests {
         assert!(guest.contains("Войти и приобрести доступ"));
         assert_eq!(guest.matches("class=\"layer-offer__box").count(), 1);
         assert!(!guest.contains("csrf_token"));
+        let without_cover = offer_page(&offer, None, None, None, false, false).0;
+        assert!(!without_cover.contains("/layers/8/cover/main.webp"));
+        offer.has_package_cover = true;
+        let approved_cover = offer_page(&offer, None, None, None, false, false).0;
+        assert!(approved_cover.contains("/layers/8/cover/main.webp"));
+        offer.selected_book_cover_id = Some(33);
+        let selected = offer_page(&offer, None, None, None, false, false).0;
+        assert!(selected.contains("/covers/33/card.webp"));
+        assert!(!selected.contains("/layers/8/cover/main.webp"));
         let disabled_guest = offer_page(&offer, None, None, None, false, false).0;
         assert!(disabled_guest.contains("Покупка временно отключена"));
         assert!(!disabled_guest.contains("Войти и приобрести доступ"));
@@ -301,11 +356,13 @@ mod tests {
             expires_utc: Some("28.11.2026 12:00".into()),
             state: "active".into(),
             first_readable_chapter: Some(111),
+            archived_books: Vec::new(),
         };
         let enabled = purchased_page(&[term.clone()], true).0;
         assert!(enabled.contains("href=\"/read/layer/111\""));
         assert!(enabled.contains("Читать главу"));
         assert!(enabled.contains("Мой &lt;пакет&gt;"));
+        assert!(!enabled.contains("data-layer-archive"));
         assert!(!enabled.contains("<пакет>"));
         assert!(!purchased_page(&[term.clone()], false)
             .0
@@ -335,6 +392,8 @@ mod tests {
             term_kind: "lifetime".into(),
             public_book_count: 1,
             public_books: Vec::new(),
+            has_package_cover: false,
+            selected_book_cover_id: None,
             has_access: true,
             has_lifetime_access: true,
         };
@@ -364,6 +423,8 @@ mod tests {
                     has_cover: false,
                 },
             ],
+            has_package_cover: false,
+            selected_book_cover_id: None,
             has_access: true,
             has_lifetime_access: false,
         };

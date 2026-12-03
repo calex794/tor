@@ -29,6 +29,18 @@ impl PgAuthoring {
         claim: &BookSlotClaim,
         token: &str,
     ) -> Result<BookSlotReleaseOutcome, AuthorError> {
+        self.release_bound_book_slot_scoped(claim, token, true)
+            .await
+    }
+
+    /// Runtime capability is checked under the same locks as the actual
+    /// publication. Deferring a paid release never advances the cadence.
+    pub async fn release_bound_book_slot_scoped(
+        &self,
+        claim: &BookSlotClaim,
+        token: &str,
+        allow_paid: bool,
+    ) -> Result<BookSlotReleaseOutcome, AuthorError> {
         if !valid_command_key(token)
             || claim.book_id <= 0
             || claim.schedule_revision <= 0
@@ -73,9 +85,12 @@ impl PgAuthoring {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         if enabled.is_none() {
+            // A failed lease/revision check must not leave the Book locked
+            // while the next worker selects rows with SKIP LOCKED.
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
             return Err(AuthorError::Conflict);
         }
-        let bound: Option<i64> = sqlx::query_scalar(
+        let bound: Option<Option<i64>> = sqlx::query_scalar(
             "SELECT chapter_id FROM book_delayed_publication_occurrences
              WHERE book_id=$1 AND schedule_revision=$2
                AND local_date=$3::date AND slot_index=$4
@@ -95,9 +110,17 @@ impl PgAuthoring {
         .bind(claim.attempt_count)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|_| AuthorError::Unavailable)?
-        .ok_or(AuthorError::Conflict)?;
-        let chapter_id = bound.ok_or(AuthorError::Conflict)?;
+        .map_err(|_| AuthorError::Unavailable)?;
+        let chapter_id = match bound.flatten() {
+            Some(chapter_id) => chapter_id,
+            None => {
+                // SQLx drop schedules rollback asynchronously. Returning
+                // before it finishes can make a subsequent SKIP LOCKED claim
+                // incorrectly observe no due book.
+                tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+                return Err(AuthorError::Conflict);
+            }
+        };
         let first = sqlx::query(
             "SELECT c.id,c.visibility,c.access_level,c.price_amount,
                     c.admin_hold,c.edit_revision,d.version_id AS working_version,
@@ -143,6 +166,10 @@ impl PgAuthoring {
             let access: String = first
                 .try_get("access_level")
                 .map_err(|_| AuthorError::Unavailable)?;
+            if access == "paid" && !allow_paid {
+                tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+                return Err(AuthorError::Conflict);
+            }
             let price: i64 = first
                 .try_get("price_amount")
                 .map_err(|_| AuthorError::Unavailable)?;
@@ -273,6 +300,7 @@ impl PgAuthoring {
         .map_err(|_| AuthorError::Unavailable)?
         .rows_affected();
         if created != 1 {
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
             return Err(AuthorError::Conflict);
         }
         finish_terminal(&mut tx, claim, token, Some(chapter_id), "completed", None).await?;

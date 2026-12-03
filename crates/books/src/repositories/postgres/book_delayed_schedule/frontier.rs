@@ -142,6 +142,18 @@ impl PgAuthoring {
         claim: &BookSlotClaim,
         token: &str,
     ) -> Result<BookSlotFrontier, AuthorError> {
+        self.bind_book_slot_frontier_scoped(claim, token, true)
+            .await
+    }
+
+    /// Recheck runtime scope after claiming. A changed paid frontier must
+    /// not be terminally blocked merely because paid delivery is disabled.
+    pub async fn bind_book_slot_frontier_scoped(
+        &self,
+        claim: &BookSlotClaim,
+        token: &str,
+        allow_paid: bool,
+    ) -> Result<BookSlotFrontier, AuthorError> {
         if !valid_command_key(token)
             || claim.book_id <= 0
             || claim.schedule_revision <= 0
@@ -179,6 +191,8 @@ impl PgAuthoring {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         if schedule.is_none() {
+            // A rejected revision must release the Book before SKIP LOCKED.
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
             return Err(AuthorError::Conflict);
         }
         let occurrence = sqlx::query(
@@ -200,8 +214,15 @@ impl PgAuthoring {
         .bind(claim.attempt_count)
         .fetch_optional(&mut *tx)
         .await
-        .map_err(|_| AuthorError::Unavailable)?
-        .ok_or(AuthorError::Conflict)?;
+        .map_err(|_| AuthorError::Unavailable)?;
+        let occurrence = match occurrence {
+            Some(row) => row,
+            None => {
+                // Expired and replaced workers cannot retain the Book lock.
+                tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+                return Err(AuthorError::Conflict);
+            }
+        };
         let bound: Option<i64> = occurrence
             .try_get("chapter_id")
             .map_err(|_| AuthorError::Unavailable)?;
@@ -281,6 +302,10 @@ impl PgAuthoring {
         let access: String = row
             .try_get("access_level")
             .map_err(|_| AuthorError::Unavailable)?;
+        if access == "paid" && !allow_paid {
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+            return Err(AuthorError::Conflict);
+        }
         let price: i64 = row
             .try_get("price_amount")
             .map_err(|_| AuthorError::Unavailable)?;
@@ -350,6 +375,7 @@ impl PgAuthoring {
         .map_err(|_| AuthorError::Unavailable)?
         .rows_affected();
         if changed != 1 {
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
             return Err(AuthorError::Conflict);
         }
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;

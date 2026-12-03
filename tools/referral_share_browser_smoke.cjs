@@ -1,4 +1,5 @@
 // F-09/S052: Chromium proof of first-touch referral link, signup and private UI.
+const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -16,11 +17,11 @@ async function register(context, email, name) {
   const page = await context.newPage();
   const response = await page.goto(base + '/register');
   assert(response && response.status() === 200, 'registration form unavailable');
-  await page.getByLabel('Отображаемое имя').fill(name);
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByLabel('Пароль (12–128 символов)').fill('TestReferralPassword2026');
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL(base + '/me');
+  await setFixtureDisplayName(page, name);
   return page;
 }
 
@@ -80,7 +81,17 @@ async function referralStats(page) {
     assert(before.active === 0 && before.invitation.url === firstUrl,
       'first invite missing from owner account');
     await first.goto(base + '/books/1');
-    const shareAction = first.getByRole('link', { name: 'Поделиться книгой' });
+    const more = first.locator('.book-hero-more');
+    assert(await more.count() === 1, 'published book is missing more actions');
+    assert(!(await more.evaluate(node => node.open)),
+      'secondary actions must start collapsed');
+    const summary = more.locator('summary');
+    assert(await summary.isVisible(), 'secondary actions summary missing');
+    await summary.focus();
+    await first.keyboard.press('Enter');
+    assert(await more.evaluate(node => node.open),
+      'keyboard could not expand secondary actions');
+    const shareAction = more.getByRole('link', { name: 'Поделиться книгой' });
     assert(await shareAction.isVisible(), 'published book is missing share action');
     await shareAction.click();
     await first.waitForURL(base + '/me/referrals?book=1');
@@ -145,7 +156,6 @@ async function referralStats(page) {
     assert(afterSecond && afterSecond.value === firstCookie.value,
       'second referral overwrote first-touch visitor identity');
 
-    await visitor.getByLabel('Отображаемое имя').fill('Приглашённый');
     await visitor.getByLabel('Электронная почта')
       .fill('referral.invited.' + unique + '@example.invalid');
     await visitor.getByLabel('Пароль (12–128 символов)')
@@ -170,7 +180,6 @@ async function referralStats(page) {
       'later link took credit for another inviter');
     // Complete a second registration originating from ?ref on the book.
     await bookVisitor.goto(base + '/register');
-    await bookVisitor.getByLabel('Отображаемое имя').fill('Читатель книги');
     await bookVisitor.getByLabel('Электронная почта')
       .fill('referral.book.' + unique + '@example.invalid');
     await bookVisitor.getByLabel('Пароль (12–128 символов)')

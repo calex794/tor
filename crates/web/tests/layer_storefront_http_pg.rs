@@ -129,11 +129,8 @@ fn input(html: &str, field: &str) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable tor_ci and explicitly enabled Layer storefront"]
 async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
-    for name in [
-        "TOR_LAYER_PAGES_ENABLED",
-        "TOR_LAYER_CHECKOUT_ENABLED",
-        "TOR_PAID_CHECKOUT_ENABLED",
-    ] {
+    std::env::remove_var("TOR_LAYER_PAGES_ENABLED");
+    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
         assert_eq!(
             std::env::var(name).as_deref(),
             Ok("1"),
@@ -158,8 +155,8 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     );
     let book = pg(
         &url,
-        &format!("INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id)
-                 VALUES('ci:d05:storefront:{author}','ru','Книга <script>alert(1)</script>','public',{author})
+        &format!("INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+                 VALUES('ci:d05:storefront:{author}','ru','Книга <script>alert(1)</script>','public',{author},'basic')
                  RETURNING id"),
     );
     let chapter = pg(
@@ -220,6 +217,75 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         )
         .await
         .unwrap();
+    let path = format!("/layers/{layer}");
+    // Public offers and owned terms do not require financial activation.
+    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
+        std::env::set_var(name, "0");
+    }
+    let read_only = tor_web::router_with_postgres_reading_auth(
+        catalog.clone(),
+        PgReader::new(pool.clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let response = get(&read_only, &path, None).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let read_only_offer = html(response).await;
+    assert!(read_only_offer.contains("Покупка временно отключена"));
+    assert!(!read_only_offer.contains("layer-purchase-form"));
+    assert!(!read_only_offer.contains("SECRET-DRAFT-LAYER"));
+    let library = get(&read_only, "/me/library", Some(&buyer_token)).await;
+    assert_eq!(library.status(), StatusCode::OK);
+    assert!(html(library).await.contains("href=\"/me/library/layers\""));
+    let csrf = generate_session_token();
+    let command_key = generate_session_token();
+    let fields = format!(
+        "csrf_token={csrf}&idempotency_key={command_key}&expected_offer_id={offer}&expected_version_id={current}&expected_price_minor=125&confirm=1"
+    );
+    assert_eq!(
+        form(
+            &read_only,
+            &format!("{path}/purchase"),
+            &fields,
+            &buyer_token,
+            &csrf,
+            Some(ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+        ),
+        450
+    );
+
+    std::env::set_var("TOR_LAYER_PAGES_ENABLED", "0");
+    let stopped = tor_web::router_with_postgres_reading_auth(
+        catalog.clone(),
+        PgReader::new(pool.clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    assert_eq!(
+        get(&stopped, &path, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(&stopped, "/me/library/layers", Some(&buyer_token))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    std::env::remove_var("TOR_LAYER_PAGES_ENABLED");
+    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
+        std::env::set_var(name, "1");
+    }
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         reader,
@@ -227,7 +293,6 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         false,
         ORIGIN.to_owned(),
     );
-    let path = format!("/layers/{layer}");
     let public = get(&app, &path, None).await;
     assert_eq!(public.status(), StatusCode::OK);
     assert_eq!(public.headers()[header::CACHE_CONTROL], "no-store");
@@ -379,6 +444,12 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     let terms = html(terms).await;
     assert!(terms.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
     assert!(terms.contains("Доступен"));
+    let historical = get(&read_only, "/me/library/layers", Some(&buyer_token)).await;
+    assert_eq!(historical.status(), StatusCode::OK);
+    let historical = html(historical).await;
+    assert!(historical.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
+    assert!(historical.contains("Доступен"));
+    assert!(!historical.contains(&format!("/read/layer/{chapter}")));
     assert!(
         !terms.contains(&format!("/read/layer/{chapter}")),
         "no link to unmounted S3 reader"
@@ -514,5 +585,156 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         ),
         2
     );
+    // S020: Layer is a publicly discoverable paid product. Its Book titles
+    // must follow live age rights, not merely visibility='public'.
+    let book_title = "&lt;script&gt;alert(1)&lt;/script&gt;";
+    pg(
+        &url,
+        &format!("UPDATE books SET access_level='adult' WHERE id={book} RETURNING id"),
+    );
+    assert!(!html(get(&app, &path, None).await)
+        .await
+        .contains(book_title));
+    assert!(!html(get(&app, &path, Some(&buyer_token)).await)
+        .await
+        .contains(book_title));
+    let active_terms = tor_commerce::repositories::layer_storefront::purchased_terms(buyer, &pool)
+        .await
+        .unwrap();
+    assert!(active_terms
+        .iter()
+        .all(|term| term.first_readable_chapter.is_none()));
+    pg(
+        &url,
+        &format!("UPDATE users SET adult_enabled=TRUE WHERE id={buyer} RETURNING id"),
+    );
+    assert!(html(get(&app, &path, Some(&buyer_token)).await)
+        .await
+        .contains(book_title));
+    assert!(
+        tor_commerce::repositories::layer_storefront::purchased_terms(buyer, &pool)
+            .await
+            .unwrap()
+            .iter()
+            .any(|term| term.first_readable_chapter == Some(chapter))
+    );
+
+    pg(
+        &url,
+        &format!("UPDATE books SET access_level='pro_adult' WHERE id={book} RETURNING id"),
+    );
+    assert!(!html(get(&app, &path, Some(&buyer_token)).await)
+        .await
+        .contains(book_title));
+    assert!(!html(get(&app, &path, None).await)
+        .await
+        .contains(book_title));
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO user_level_grants(user_id,level,source,is_active)
+             VALUES({buyer},'pro_adult','moderation',TRUE) RETURNING user_id"
+        ),
+    );
+    pg(
+        &url,
+        &format!("UPDATE users SET adult_enabled=FALSE WHERE id={buyer} RETURNING id"),
+    );
+    assert!(html(get(&app, &path, Some(&buyer_token)).await)
+        .await
+        .contains(book_title));
+    assert!(
+        tor_commerce::repositories::layer_storefront::purchased_terms(buyer, &pool)
+            .await
+            .unwrap()
+            .iter()
+            .any(|term| term.first_readable_chapter == Some(chapter))
+    );
+
+    pg(
+        &url,
+        &format!(
+            "UPDATE user_level_grants SET is_active=FALSE WHERE user_id={buyer} RETURNING user_id"
+        ),
+    );
+    assert!(!html(get(&app, &path, Some(&buyer_token)).await)
+        .await
+        .contains(book_title));
+    let revoked_terms = tor_commerce::repositories::layer_storefront::purchased_terms(buyer, &pool)
+        .await
+        .unwrap();
+    assert!(revoked_terms
+        .iter()
+        .all(|term| term.first_readable_chapter.is_none()));
+    assert_eq!(
+        revoked_terms.len(),
+        2,
+        "revoking age must retain paid terms"
+    );
+
+    pg(
+        &url,
+        &format!("UPDATE books SET access_level=NULL WHERE id={book} RETURNING id"),
+    );
+    assert!(!html(get(&app, &path, None).await)
+        .await
+        .contains(book_title));
+    assert!(!html(get(&app, &path, Some(&buyer_token)).await)
+        .await
+        .contains(book_title));
+    pg(
+        &url,
+        &format!("UPDATE books SET access_level='basic' WHERE id={book} RETURNING id"),
+    );
+    assert!(html(get(&app, &path, None).await)
+        .await
+        .contains(book_title));
+
+    // This test has Layer pages explicitly enabled, unlike the MinIO
+    // delivery fixture. Verify the real actor-scoped HTML projection and
+    // escaping after an ordinary creator deletion. The S034 suite exercises
+    // the separate owner step-up and site-moderator approval HTTP workflow.
+    let request_revision = pg(
+        &url,
+        &format!(
+            "UPDATE books SET lifecycle_status='pending_deletion',
+                    lifecycle_revision=lifecycle_revision+1,visibility='draft'
+             WHERE id={book} RETURNING lifecycle_revision"
+        ),
+    );
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO book_ordinary_deletion_requests
+             (book_id,request_revision,owner_user_id,
+              previous_lifecycle_status,previous_visibility)
+             VALUES({book},{request_revision},{author},'in_progress','public')
+             RETURNING book_id"
+        ),
+    );
+    pg(
+        &url,
+        &format!(
+            "UPDATE books SET lifecycle_status='ordinary_deleted',
+                    lifecycle_revision=lifecycle_revision+1,
+                    ordinary_deleted_at=clock_timestamp()
+             WHERE id={book} RETURNING id"
+        ),
+    );
+    let archive_reply = get(&app, "/me/library/layers", Some(&buyer_token)).await;
+    assert_eq!(archive_reply.status(), StatusCode::OK);
+    let archive_html = html(archive_reply).await;
+    assert!(archive_html.contains(&format!("data-layer-archived-book-id=\"{book}\"")));
+    assert!(archive_html.contains("Удалена с сайта"));
+    assert!(archive_html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
+    assert!(!archive_html.contains("<script>alert(1)</script>"));
+    let anonymous = html(get(&app, "/me/library/layers", None).await).await;
+    assert!(!anonymous.contains("data-layer-archived-book-id"));
+    let unrelated = html(get(&app, "/me/library/layers", Some(&stranger_token)).await).await;
+    assert!(!unrelated.contains("data-layer-archived-book-id"));
+    assert!(!unrelated.contains("Удалена с сайта"));
+    let storefront_after_delete = html(get(&app, &path, None).await).await;
+    assert!(!storefront_after_delete.contains(book_title));
+
     pool.close().await;
 }

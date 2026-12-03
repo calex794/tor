@@ -1,5 +1,6 @@
 //! D-03: PostgreSQL authority for a directly purchased, pinned chapter version.
 //! This implementation never reads progress, book visibility or a client version.
+mod toc_window;
 use crate::services::entitlements::{decide_direct_purchase, DirectPurchaseRecord};
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
@@ -32,7 +33,7 @@ impl PgDirectEntitlements {
         purchase_id: PositiveId,
     ) -> Result<Option<ReadablePurchase>, DeliveryError> {
         let row = sqlx::query(
-            "SELECT p.id AS purchase_id, p.chapter_id, p.version_id,
+            "SELECT c.book_id, p.id AS purchase_id, p.chapter_id, p.version_id,
                     v.version_no, c.chapter_no,
                     b.title AS book_title, c.title AS chapter_title
              FROM library_purchased_chapters l
@@ -53,6 +54,9 @@ impl PgDirectEntitlements {
         .map_err(|_| DeliveryError::Unavailable)?;
         row.map(|row| {
             Ok(ReadablePurchase {
+                book_id: row
+                    .try_get("book_id")
+                    .map_err(|_| DeliveryError::Unavailable)?,
                 purchase_id: row
                     .try_get("purchase_id")
                     .map_err(|_| DeliveryError::Unavailable)?,
@@ -99,7 +103,7 @@ impl PgDirectEntitlements {
                 WHERE l.user_id=$1 AND p.chapter_id=$2 AND p.id=$3
                   AND tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id)
             )
-            SELECT p.id AS purchase_id, p.chapter_id, p.version_id,
+            SELECT c.book_id, p.id AS purchase_id, p.chapter_id, p.version_id,
                    v.version_no, c.chapter_no,
                    b.title AS book_title, c.title AS chapter_title
             FROM anchor a
@@ -127,6 +131,9 @@ impl PgDirectEntitlements {
         let mut items = Vec::with_capacity(rows.len());
         for row in rows {
             items.push(ReadablePurchase {
+                book_id: row
+                    .try_get("book_id")
+                    .map_err(|_| DeliveryError::Unavailable)?,
                 purchase_id: row
                     .try_get("purchase_id")
                     .map_err(|_| DeliveryError::Unavailable)?,
@@ -315,7 +322,7 @@ impl PgDirectEntitlements {
         before: Option<PositiveId>,
     ) -> Result<ReadablePurchasesPage, DeliveryError> {
         let mut rows = sqlx::query(
-            "SELECT p.id AS purchase_id, p.chapter_id, p.version_id,
+            "SELECT c.book_id, p.id AS purchase_id, p.chapter_id, p.version_id,
                     v.version_no, c.chapter_no,
                     b.title AS book_title, c.title AS chapter_title
              FROM library_purchased_chapters l
@@ -341,6 +348,9 @@ impl PgDirectEntitlements {
         let mut items = Vec::with_capacity(rows.len());
         for row in rows {
             items.push(ReadablePurchase {
+                book_id: row
+                    .try_get("book_id")
+                    .map_err(|_| DeliveryError::Unavailable)?,
                 purchase_id: row
                     .try_get("purchase_id")
                     .map_err(|_| DeliveryError::Unavailable)?,
@@ -387,6 +397,7 @@ impl EntitlementPort for PgDirectEntitlements {
             "SELECT l.active_version_id AS version_id,
                     (r.purchase_id IS NOT NULL) AS revoked,
                     (b.admin_hold OR c.admin_hold) AS admin_hold,
+                    (b.visibility_status='blocked') AS legal_blocked,
                     (b.is_deleted OR c.is_deleted) AS hard_deleted,
                     tor_purchase_version_readable(
                         $1, p.id, p.chapter_id, p.version_id
@@ -439,6 +450,9 @@ impl EntitlementPort for PgDirectEntitlements {
                         .map_err(|_| DeliveryError::Unavailable)?,
                     admin_hold: row
                         .try_get("admin_hold")
+                        .map_err(|_| DeliveryError::Unavailable)?,
+                    legal_blocked: row
+                        .try_get("legal_blocked")
                         .map_err(|_| DeliveryError::Unavailable)?,
                     hard_deleted: row
                         .try_get("hard_deleted")

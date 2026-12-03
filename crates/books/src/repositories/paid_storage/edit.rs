@@ -23,6 +23,24 @@ impl PgPaidStorage {
         actor: i64,
         request: &SaveChapter,
     ) -> Result<PreparedPaidEdit, AuthorError> {
+        self.prepare_paid_edit_mode(actor, request, false).await
+    }
+
+    /// FND-00: new immutable paid edit without a PostgreSQL plaintext copy.
+    pub async fn prepare_published_paid_edit_bodyless(
+        &self,
+        actor: i64,
+        request: &SaveChapter,
+    ) -> Result<PreparedPaidEdit, AuthorError> {
+        self.prepare_paid_edit_mode(actor, request, true).await
+    }
+
+    async fn prepare_paid_edit_mode(
+        &self,
+        actor: i64,
+        request: &SaveChapter,
+        bodyless: bool,
+    ) -> Result<PreparedPaidEdit, AuthorError> {
         let chapter_id = request.chapter_id.ok_or(AuthorError::Invalid)?;
         if actor <= 0
             || request.book_id <= 0
@@ -199,7 +217,11 @@ impl PgPaidStorage {
         )
         .bind(chapter_id)
         .bind(version_no)
-        .bind(&request.body)
+        .bind(if bodyless {
+            None
+        } else {
+            Some(request.body.as_str())
+        })
         .bind(body_hash.as_slice())
         .fetch_one(&mut *tx)
         .await
@@ -255,7 +277,8 @@ impl PgPaidStorage {
                AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
                AND c.visibility='public' AND c.access_level='paid' AND c.price_amount>0
                AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())",
+               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+               AND v.body_markdown IS NOT NULL",
         )
         .bind(chapter_id)
         .bind(book_id)

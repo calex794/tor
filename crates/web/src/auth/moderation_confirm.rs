@@ -26,7 +26,8 @@ pub(super) fn confirmation_page(intent: ReviewIntent<'_>) -> Response {
         || (intent.kind != "cover" && intent.revision <= 0)
         || intent.revision < 0
         || intent.reason.len() > 2000
-        || (intent.action == "reject" && intent.reason.trim().is_empty())
+        || ((intent.action == "reject" || intent.kind == "cover_withdraw")
+            && intent.reason.trim().is_empty())
     {
         return private_response(StatusCode::BAD_REQUEST, &[]);
     }
@@ -41,6 +42,13 @@ pub(super) fn confirmation_page(intent: ReviewIntent<'_>) -> Response {
         "cover" => (
             "обложке",
             format!("/moderation/covers/{}/decision", intent.subject_id),
+            "expected_slot_revision",
+            "action",
+            "/moderation/covers",
+        ),
+        "cover_withdraw" => (
+            "снятию обложки",
+            format!("/moderation/books/{}/cover-withdraw", intent.subject_id),
             "expected_slot_revision",
             "action",
             "/moderation/covers",
@@ -67,6 +75,10 @@ pub(super) fn confirmation_page(intent: ReviewIntent<'_>) -> Response {
             "Одобрить обложку",
             "Новая обложка заменит опубликованную только после успешного решения.",
         ),
+        ("cover_withdraw", "withdraw") => (
+            "Снять действующую обложку",
+            "Обложка исчезнет с публичных страниц и будет заменена заглушкой. Книга останется опубликованной.",
+        ),
         ("cover", "reject") => (
             "Отклонить обложку",
             "Новая обложка будет отклонена; предыдущая останется опубликованной.",
@@ -83,7 +95,7 @@ pub(super) fn confirmation_page(intent: ReviewIntent<'_>) -> Response {
     };
     let reason = pages::escape_html(intent.reason);
     let csrf = pages::escape_html(intent.csrf);
-    let reason_display = if intent.action == "reject" {
+    let reason_display = if intent.action == "reject" || intent.kind == "cover_withdraw" {
         format!("<p><strong>Причина отказа:</strong> {reason}</p>")
     } else {
         String::new()
@@ -101,20 +113,20 @@ pub(super) fn confirmation_page(intent: ReviewIntent<'_>) -> Response {
             "Подтверждение решения модератора",
             "Окончательное действие выполняется только после отдельного подтверждения.",
             &format!(
-                "<section class=\"me-page\"><div class=\"container\">\
+                "<section class=\"me-page moderation-workspace\"><div class=\"container author-width\"><div class=\"admin-record\">\
                  <h1>Подтверждение решения по {label}</h1>\
                  <p>Заявка/книга №{id}, ревизия {rev}.</p>\
                  <p>{consequence}</p>{preview}{reason_display}\
-                 <form method=\"post\" action=\"{post_path}\">\
+                 <form method=\"post\" action=\"{post_path}\" class=\"admin-form\">\
                    <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
                    <input type=\"hidden\" name=\"{revision_field}\" value=\"{rev}\">\
                    <input type=\"hidden\" name=\"{action_field}\" value=\"{action}\">\
                    <input type=\"hidden\" name=\"reason\" value=\"{reason}\">\
                    <input type=\"hidden\" name=\"confirmed\" value=\"yes\">\
-                   <button type=\"submit\">{verb}</button>\
+                   <button class=\"ui-button ui-button--ghost\" type=\"submit\">{verb}</button>\
                  </form>\
                  <p><a href=\"{back}\">Отмена — вернуться к очереди</a></p>\
-                 </div></section>",
+                 </div></div></section>",
                 id = intent.subject_id,
                 rev = intent.revision,
                 action = intent.action,

@@ -1,8 +1,10 @@
 //! S019: canonical source identity and metadata for a manually registered book.
 use crate::services::authoring::{valid_command_key, AuthorError, NewBook};
+use crate::services::book_delayed_schedule::parse_publication_times;
 use axum::http::Uri;
 use sha2::{Digest, Sha256};
 use std::net::IpAddr;
+use tor_contracts::guest_reading::GuestReadingPolicy;
 
 pub struct RegistrationFields<'a> {
     pub source_url: &'a str,
@@ -12,6 +14,36 @@ pub struct RegistrationFields<'a> {
     pub project_status: &'a str,
     pub catalog_section: &'a str,
     pub alt_titles: [&'a str; 3],
+}
+
+/// Initial book settings are part of the same create command, not extra writes.
+#[derive(Debug, Default)]
+pub struct CreationSettings {
+    pub team_id: Option<i64>,
+    pub schedule: Option<CreationSchedule>,
+    pub guest_reading: GuestReadingPolicy,
+}
+
+#[derive(Debug)]
+pub struct CreationSchedule {
+    pub enabled: bool,
+    pub interval_days: i32,
+    pub publication_times: Vec<String>,
+}
+
+impl CreationSettings {
+    pub fn validate(&self) -> Result<(), AuthorError> {
+        if self.team_id.is_some_and(|id| id <= 0) {
+            return Err(AuthorError::Invalid);
+        }
+        if let Some(schedule) = &self.schedule {
+            if !(1..=3650).contains(&schedule.interval_days) {
+                return Err(AuthorError::Invalid);
+            }
+            parse_publication_times(&schedule.publication_times)?;
+        }
+        Ok(())
+    }
 }
 
 /// The command key prevents double submission, not duplicate source works.
