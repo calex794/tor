@@ -59,6 +59,7 @@ async fn auth_read_seo_http_single_and_pack_share_live_map() {
                 .env("TOR_CHAPTER_SEO_HTTP_READY", ready)
                 .env("TOR_CHAPTER_SEO_RENDER_GENERATION", GENERATION.to_string())
                 .env("TOR_PUBLIC_ORIGIN", TEST_ORIGIN)
+                .env("TOR_FREE_S3_PUBLIC_ORIGIN", "http://127.0.0.1:9000")
                 .status()
                 .unwrap();
             assert!(status.success(), "isolated HTTP gate {ready}");
@@ -113,7 +114,11 @@ async fn auth_read_seo_http_single_and_pack_share_live_map() {
         );
         for agent in ["ordinary guest", "Googlebot"] {
             let (status, headers, body) = send(&app, Method::GET, &path, agent).await;
-            assert_eq!(status, StatusCode::OK);
+            assert_eq!(
+                status,
+                StatusCode::OK,
+                "reader gate={active}, packed={packed}, agent={agent}"
+            );
             assert_eq!(headers[header::CACHE_CONTROL], "no-store");
             if active {
                 assert_eq!(headers["x-robots-tag"], "index,follow");

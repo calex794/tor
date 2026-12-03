@@ -217,6 +217,7 @@ GET	/odmen/recommendations/contextual	crates/web/src/recommendation_http/mod.rs	
 GET	/odmen/recommendations/manage	crates/web/src/recommendation_http/mod.rs	admin::page	screen	GET /odmen/recommendations/manage
 GET	/odmen/recommendations/shelf-preview	crates/web/src/recommendation_http/mod.rs	admin::shelf::page	screen	GET /odmen/recommendations/shelf-preview
 GET	/odmen/security/sessions	crates/web/src/auth/admin_entry/sessions.rs	page	screen	GET /odmen/security/sessions
+GET	/odmen/security/traffic	crates/web/src/auth/admin_traffic.rs	page	screen	GET /odmen/security/traffic
 GET	/odmen/storage/g09	crates/web/src/g09_operator.rs	page	screen	GET /odmen/storage/g09
 GET	/odmen/storage/s3	crates/web/src/auth/admin_s3.rs	page	screen	GET /odmen/storage/s3
 GET	/odmen/support	crates/web/src/auth/support_admin.rs	index	screen	GET /odmen/support

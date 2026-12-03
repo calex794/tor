@@ -107,7 +107,7 @@ pub(super) async fn page(
         .0
         .replace("<!--ACCOUNT_EMAIL_CONFIRMATION-->", &email_markup);
     let audience_link = if administrator {
-        "<a class=\"dashboard-nav__item\" href=\"/odmen/audience\">Аудитория</a><a class=\"dashboard-nav__item\" href=\"/odmen/promotion/editorial\">Редакционное продвижение</a><a class=\"dashboard-nav__item\" href=\"/odmen/finance/refunds\">Возвраты</a><a class=\"dashboard-nav__item\" href=\"/odmen\">Администрирование</a>"
+        "<a class=\"dashboard-nav__item\" href=\"/odmen/audience\">Аудитория</a><a class=\"dashboard-nav__item\" href=\"/odmen/promotion/editorial\">Редакционное продвижение</a><a class=\"dashboard-nav__item\" href=\"/odmen/finance/refunds\">Возвраты</a><a class=\"dashboard-nav__item\" href=\"/odmen\">Администрирование</a><a class=\"dashboard-nav__item\" href=\"/odmen/security/traffic\">Активность запросов</a>"
     } else {
         ""
     };
