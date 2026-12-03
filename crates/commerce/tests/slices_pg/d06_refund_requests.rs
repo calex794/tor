@@ -176,8 +176,22 @@ async fn d_06_future_policy_refund_request_idempotent_without_money_reversal() {
     )
     .await;
     let (one, two) = tokio::join!(
-        decisions.reject_once(owner, &session, &proof, first.request_id, 1, "already opened"),
-        decisions.reject_once(owner, &session, &proof, first.request_id, 1, "already opened")
+        decisions.reject_once(
+            owner,
+            &session,
+            &proof,
+            first.request_id,
+            1,
+            "already opened"
+        ),
+        decisions.reject_once(
+            owner,
+            &session,
+            &proof,
+            first.request_id,
+            1,
+            "already opened"
+        )
     );
     let one = one.unwrap();
     let two = two.unwrap();
@@ -188,7 +202,14 @@ async fn d_06_future_policy_refund_request_idempotent_without_money_reversal() {
     assert_ne!(one.replayed, two.replayed);
     assert_eq!(
         decisions
-            .reject_once(owner, &session, &proof, first.request_id, 1, "different reason")
+            .reject_once(
+                owner,
+                &session,
+                &proof,
+                first.request_id,
+                1,
+                "different reason"
+            )
             .await,
         Err(DirectRefundRejectError::Conflict)
     );

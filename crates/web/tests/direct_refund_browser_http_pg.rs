@@ -109,9 +109,16 @@ async fn s036_refunds_not_routed_to_buyer() {
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
     let site = app(accounts, catalog);
     assert_eq!(
-        request(&site, "POST", "/odmen/finance/refunds/reject", "", ORIGIN, "")
-            .await
-            .status(),
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            "",
+            ORIGIN,
+            ""
+        )
+        .await
+        .status(),
         StatusCode::NOT_FOUND
     );
     for method in ["GET", "POST"] {
@@ -519,7 +526,9 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         )
         .await;
         assert_eq!(denied.status(), StatusCode::OK);
-        assert!(html(denied).await.contains("Финансовые операции не выполнялись"));
+        assert!(html(denied)
+            .await
+            .contains("Финансовые операции не выполнялись"));
         let replay = request(
             &site,
             "POST",
@@ -536,7 +545,10 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
             "rejected/2"
         );
         assert_eq!(
-            pg(&url, &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")),
+            pg(
+                &url,
+                &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+            ),
             "700"
         );
         for table in [

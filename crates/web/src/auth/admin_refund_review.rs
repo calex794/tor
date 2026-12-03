@@ -369,9 +369,7 @@ mod tests {
         let on = render_purchase(&pending, 12, Some(7), "csrf", true, true);
         assert!(on.contains("/odmen/finance/refunds/reject"));
         pending.request_state = Some("rejected".into());
-        assert!(
-            !render_purchase(&pending, 12, Some(7), "csrf", true, true)
-                .contains("/odmen/finance/refunds/reject")
-        );
+        assert!(!render_purchase(&pending, 12, Some(7), "csrf", true, true)
+            .contains("/odmen/finance/refunds/reject"));
     }
 }
