@@ -67,13 +67,13 @@ pub fn active_sessions(
         };
         let _ = write!(
             rows,
-            "<li class=\"me-now-item\"><div><strong>{agent}{current_label}</strong>\
+            "<li class=\"me-now-item security-sessions__item\"><div><strong>{agent}{current_label}</strong>\
              <p>Вход (UTC): {opened}</p><p>Действует до (UTC): {expires}</p></div>\
-             <form method=\"post\" action=\"/me/security/sessions\">\
+             <form class=\"security-sessions__form\" method=\"post\" action=\"/me/security/sessions\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
              <input type=\"hidden\" name=\"session_id\" value=\"{id}\">\
-             <label>Текущий пароль<input type=\"password\" name=\"current_password\" autocomplete=\"current-password\" maxlength=\"512\" required></label>\
-             <button class=\"button button--small\" type=\"submit\">Завершить сеанс</button>\
+             <label>Текущий пароль<input class=\"ui-input\" type=\"password\" name=\"current_password\" autocomplete=\"current-password\" maxlength=\"512\" required></label>\
+             <button class=\"ui-button ui-button--ghost\" type=\"submit\">Завершить сеанс</button>\
              </form></li>",
             opened = escape_html(&session.opened_utc),
             expires = escape_html(&session.expires_utc),

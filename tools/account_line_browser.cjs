@@ -298,6 +298,18 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     await alice.page.waitForLoadState('networkidle');
     assert.equal((await second.context.request.get(`${base}/api/v1/me`)).status(),401);
     assert.equal((await alice.context.request.get(`${base}/api/v1/me`)).status(),200);
+    const sessionViewport = alice.page.viewportSize();
+    for (const width of [320, 390, 1440]) {
+      await alice.page.setViewportSize({ width, height: 900 });
+      const cards = await alice.page.locator('.me-now-item').filter({ has: alice.page.locator('input[name="current_password"]') })
+        .evaluateAll(rows => rows.map(row => {
+          const card = row.getBoundingClientRect();
+          const field = row.querySelector('input[name="current_password"]').getBoundingClientRect();
+          return field.left > card.left && field.right < card.right && field.height >= 44;
+        }));
+      assert(cards.length > 0 && cards.every(Boolean), 'session password field leaves the card at ' + width + 'px');
+    }
+    await alice.page.setViewportSize(sessionViewport);
     await alice.page.screenshot({path:path.join(shots,'account-active-sessions.png'),fullPage:true});
     await captureAccountState(alice.page, 'account-active-sessions');
     await alice.page.goto(`${base}/forgot-password`);
