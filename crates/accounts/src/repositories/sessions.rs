@@ -1,15 +1,8 @@
 //! A-03: bounded, owner-only active sessions. Never expose token hashes.
 use super::PgAccounts;
+pub use crate::services::active_sessions::ActiveSession;
 use crate::services::security::{SESSION_AGE_SECONDS, SESSION_RENEWAL_INTERVAL_SECONDS};
 use std::time::Duration;
-
-pub struct ActiveSession {
-    pub id: String,
-    pub opened_utc: String,
-    pub expires_utc: String,
-    pub browser_family: String,
-    pub current: bool,
-}
 
 impl PgAccounts {
     /// Extend only a still-live session following accepted browser activity.
