@@ -2,7 +2,7 @@
 //! Membership and book ownership are independent boundaries.
 #![forbid(unsafe_code)]
 use super::translation_teams::TeamError;
-use sqlx::{PgPool, Row};
+use sqlx::{PgPool, Postgres, Row, Transaction};
 
 #[derive(Clone, Debug)]
 pub struct TeamBookRow {
@@ -160,6 +160,20 @@ impl PgTeamBooks {
             return Err(TeamError::Invalid);
         }
         let mut tx = self.pool.begin().await.map_err(db_error)?;
+        Self::attach_in_transaction(&mut tx, actor, team_id, book_id).await?;
+        tx.commit().await.map_err(db_error)
+    }
+
+    /// Reuse the same S028 membership and ownership checks in atomic book creation.
+    pub(super) async fn attach_in_transaction(
+        tx: &mut Transaction<'_, Postgres>,
+        actor: i64,
+        team_id: i64,
+        book_id: i64,
+    ) -> Result<(), TeamError> {
+        if actor <= 0 || team_id <= 0 || book_id <= 0 {
+            return Err(TeamError::Invalid);
+        }
         let team: Option<i64> = sqlx::query_scalar(
             "SELECT t.id FROM translation_teams t
              JOIN users owner ON owner.id=t.owner_user_id AND owner.account_state='active'
@@ -171,7 +185,7 @@ impl PgTeamBooks {
         )
         .bind(actor)
         .bind(team_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(db_error)?;
         if team.is_none() {
@@ -186,7 +200,7 @@ impl PgTeamBooks {
         )
         .bind(book_id)
         .bind(actor)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(db_error)?;
         if owned_book.is_none() {
@@ -203,11 +217,11 @@ impl PgTeamBooks {
         .bind(team_id)
         .bind(book_id)
         .bind(actor)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(db_error)?;
         inserted.ok_or(TeamError::Conflict)?;
-        tx.commit().await.map_err(db_error)
+        Ok(())
     }
 
     /// Removing a book from the Team requires its Team owner, not Book ownership.

@@ -30,6 +30,8 @@ async function verify(browser, viewport) {
     const horizontalOverflow = await page.evaluate(() =>
       document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
     assert(!horizontalOverflow, "package storefront must fit the viewport");
+    const width = viewport.width === 390 ? 390 : 1440;
+    await require('./enot_special_get_audit.cjs')(page,'/layers/{layer_id}','/layers/'+fixture.layer,width,width===390?844:900);
   } finally {
     await context.close();
   }

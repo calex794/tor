@@ -24,7 +24,7 @@ fn rub(minor: i64) -> String {
 }
 fn shell(content: &str) -> axum::response::Html<String> {
     pages::layout("Обмен платных глав","Обмен неоткрытой купленной главы на другую главу того же автора.",
-        &format!("<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Кабинет читателя</p><h1>Обмен главы</h1>{content}<p><a href=\"/me/purchases\">Мои покупки</a></p></div></div></section>"))
+        &format!("<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Кабинет читателя</p><h1>Обмен главы</h1>{content}<p class=\"auth-card__footer\"><a href=\"/me/purchases\">Мои покупки</a></p></div></div></section>"))
 }
 fn error(status: StatusCode, message: &str) -> Response {
     private_response(
@@ -152,10 +152,10 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         "<p>Сейчас нет доступных обменов. Обмен возможен только для неоткрытых покупок с действующим сроком и утверждёнными условиями.</p>".to_owned()
     } else {
         format!("<p>Выберите неоткрытую купленную главу и платную главу из другой книги того же автора.</p>
-           <form method=\"post\" action=\"/me/refunds/swap\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
+           <form class=\"auth-form\" method=\"post\" action=\"/me/refunds/swap\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
            <input type=\"hidden\" name=\"step\" value=\"preview\">
-           <label for=\"choice\">Вариант обмена</label><select id=\"choice\" name=\"choice\" required>{options}</select>
-           <button class=\"button\" type=\"submit\">Проверить обмен и сумму</button></form>",
+           <label for=\"choice\">Вариант обмена</label><select class=\"ui-select\" id=\"choice\" name=\"choice\" required>{options}</select>
+           <button class=\"ui-button\" type=\"submit\">Проверить обмен и сумму</button></form>",
            pages::escape_html(&csrf))
     };
     private_response(shell(&body), &cookies)
@@ -214,13 +214,13 @@ pub(super) async fn submit(
         };
         let html=format!("<p>Стоимость старой главы: {}. Стоимость новой: {}.</p>
           <p role=\"status\">{delta}</p><p>Старый доступ будет отозван после подтверждения. Деньги и права изменятся только целиком.</p>
-          <form method=\"post\" action=\"/me/refunds/swap\"><input type=\"hidden\" name=\"step\" value=\"commit\">
+          <form class=\"auth-form\" method=\"post\" action=\"/me/refunds/swap\"><input type=\"hidden\" name=\"step\" value=\"commit\">
           <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
           <input type=\"hidden\" name=\"source\" value=\"{}\"><input type=\"hidden\" name=\"target\" value=\"{}\">
           <input type=\"hidden\" name=\"version\" value=\"{}\">
           <input type=\"hidden\" name=\"source_price\" value=\"{}\"><input type=\"hidden\" name=\"target_price\" value=\"{}\">
           <input type=\"hidden\" name=\"command_key\" value=\"{}\">
-          <button class=\"button\" type=\"submit\">Подтвердить обмен</button></form><p><a href=\"/me/refunds/swap\">Отменить</a></p>",
+          <button class=\"ui-button\" type=\"submit\">Подтвердить обмен</button></form><p><a href=\"/me/refunds/swap\">Отменить</a></p>",
           rub(quote.source_price_minor),rub(quote.target_price_minor),
           pages::escape_html(form.get("csrf_token").map(String::as_str).unwrap_or_default()),
           quote.source_purchase_id,quote.target_chapter_id,quote.target_version_id,
@@ -260,7 +260,7 @@ pub(super) async fn submit(
     };
     let html = format!(
         "<p role=\"status\">Глава обменена. {detail} Остаток на внутреннем счёте: {}.</p>
-        <p>{}</p><p><a class=\"button\" href=\"/me/purchases\">Перейти к купленным главам</a></p>",
+        <p>{}</p><p><a class=\"ui-button\" href=\"/me/purchases\">Перейти к купленным главам</a></p>",
         rub(receipt.balance_after),
         if receipt.replayed {
             "Повторный запрос не списал деньги."

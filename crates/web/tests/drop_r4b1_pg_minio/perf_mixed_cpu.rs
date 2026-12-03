@@ -17,9 +17,7 @@ use tor_accounts::services::security::{hash_password, verify_password};
 use tor_books::services::chapter_file_import::{fingerprint, parse_text};
 use tor_ingest::services::image_pipeline::{process_cover_with_recipe, RECIPE_VERSION};
 use tor_storage::{
-    repositories::{
-        free_pack_proof_s3::S3PackProofStore, free_pack_range_s3::S3PackFrameStore,
-    },
+    repositories::{free_pack_proof_s3::S3PackProofStore, free_pack_range_s3::S3PackFrameStore},
     services::{
         free_chapter::FreeChapterObject,
         free_pack_proof::verify_full_pack,
@@ -163,11 +161,7 @@ async fn read_frames(
     result
 }
 
-fn start_cpu<F>(
-    gate: Arc<Barrier>,
-    active: Arc<AtomicUsize>,
-    job: F,
-) -> tokio::task::JoinHandle<()>
+fn start_cpu<F>(gate: Arc<Barrier>, active: Arc<AtomicUsize>, job: F) -> tokio::task::JoinHandle<()>
 where
     F: FnOnce() + Send + 'static,
 {

@@ -335,3 +335,6 @@ async fn mail_05_email_ownership_is_one_use_and_bound_to_live_mailbox() {
 
 #[path = "registration_delivery.rs"]
 mod registration_delivery;
+
+#[path = "registration_resend.rs"]
+mod registration_resend;

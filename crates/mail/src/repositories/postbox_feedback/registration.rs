@@ -17,7 +17,6 @@ impl PgPostboxFeedback {
     ) -> Result<bool, sqlx::Error> {
         let claim = completion.correlation.claim;
         if claim.intent.purpose != MailPurpose::RegistrationConfirmation
-            || claim.intent.event_id.get() != claim.intent.recipient.get()
             || !valid_id(identity_id)
             || (outcome != MailOutcome::Accepted && provider_message_id.is_some())
         {

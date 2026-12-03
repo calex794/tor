@@ -1,0 +1,35 @@
+'use strict';
+// Existing synthetic owner and recipient; capture receipt and pending invite.
+// Never accept an invite or publish a credential, URL or bearer in the log.
+const assert=require('node:assert/strict');
+const observed=require('./enot_observed_audit.cjs');
+module.exports=async function teamInviteAudit(owner,recipient,base,out,teamPath,email){
+  if(process.env.GITHUB_ACTIONS!=='true')return;
+  assert.equal(base,'http://127.0.0.1:3098');
+  assert.match(teamPath,/^\/me\/teams\/[1-9][0-9]*$/);
+  assert.match(email,/^b-browser-[a-zA-Z0-9_.-]+@example\.invalid$/);
+  const a=await owner.newPage(),b=await recipient.newPage();
+  a.setDefaultTimeout(5000);b.setDefaultTimeout(5000);
+  a.setDefaultNavigationTimeout(6000);b.setDefaultNavigationTimeout(6000);
+  try{
+    assert.equal((await a.goto(base+teamPath)).status(),200);
+    const form=a.locator('form[action="'+teamPath+'/invites"]');
+    await form.locator('[name=recipient_email]').fill(email);
+    const response=a.waitForResponse(r=>r.url()===base+teamPath+'/invites'&&r.request().method()==='POST');
+    await form.getByRole('button',{name:'Создать приглашение',exact:true}).click();
+    const receipt=await response;
+    assert.equal(receipt.status(),200);
+    await a.waitForURL(base+teamPath+'/invites');
+    const link=a.getByRole('link',{name:'Ссылка приглашения',exact:true});
+    const href=await link.getAttribute('href');
+    assert.ok(/^\/me\/teams\/invites\/[A-Za-z0-9_-]{43}$/.test(href||''));
+    const invite=await b.goto(base+href);
+    assert.equal(invite.status(),200);
+    for(const [name,width,height] of [['desktop',1440,900],['mobile',390,844]]){
+      await observed(a,receipt,'POST /me/teams/{id}/invites',out,name,width,height);
+      await observed(b,invite,'GET /me/teams/invites/{token}',out,name,width,height);
+    }
+  }catch(error){
+    console.log('ENOT_UI_FIXTURE '+JSON.stringify({fixture:'team-invite',result:'fixture_error',error_type:error.name}));
+  }finally{await a.close();await b.close();}
+};

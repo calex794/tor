@@ -90,8 +90,24 @@ pub(super) async fn page(
         state.swap_browser_enabled,
         false,
     );
+    let email_status = match tor_contracts::auth::UserId::new(user_id) {
+        Ok(actor) => state.accounts.registration_email_state(actor).await,
+        Err(_) => return deny(StatusCode::UNAUTHORIZED),
+    };
+    let email_markup = match email_status {
+        Ok(Some(status)) => email_confirmation::account_markup(
+            status,
+            email_confirmation::resend_available(&state),
+            &csrf,
+        ),
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(_) => "<p>Статус электронной почты временно недоступен.</p>".to_owned(),
+    };
+    page.0 = page
+        .0
+        .replace("<!--ACCOUNT_EMAIL_CONFIRMATION-->", &email_markup);
     let audience_link = if administrator {
-        "<a class=\"dashboard-nav__item\" href=\"/odmen/audience\">Аудитория</a><a class=\"dashboard-nav__item\" href=\"/odmen/promotion/editorial\">Редакционное продвижение</a><a class=\"dashboard-nav__item\" href=\"/odmen/finance/refunds\">Возвраты</a><a class=\"dashboard-nav__item\" href=\"/odmen\">Администрирование</a>"
+        "<a class=\"dashboard-nav__item\" href=\"/odmen/audience\">Аудитория</a><a class=\"dashboard-nav__item\" href=\"/odmen/promotion/editorial\">Редакционное продвижение</a><a class=\"dashboard-nav__item\" href=\"/odmen/finance/refunds\">Возвраты</a><a class=\"dashboard-nav__item\" href=\"/odmen\">Администрирование</a><a class=\"dashboard-nav__item\" href=\"/odmen/security/traffic\">Активность запросов</a>"
     } else {
         ""
     };

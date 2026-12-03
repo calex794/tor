@@ -37,7 +37,8 @@ impl PgAccounts {
         let ids: Vec<i64> = sqlx::query_scalar(
             "SELECT s.user_id FROM account_registration_mail_sources s
              JOIN users u ON u.id=s.user_id
-             WHERE s.forwarded_at IS NULL AND u.account_state='active'
+             WHERE s.forwarded_at IS NULL AND s.superseded_at IS NULL
+               AND u.account_state='active'
                AND s.created_at>clock_timestamp()-interval '24 hours'
                AND NOT EXISTS (
                  SELECT 1 FROM account_email_ownership p
@@ -62,7 +63,7 @@ impl PgAccounts {
         }
         let result = sqlx::query(
             "UPDATE account_registration_mail_sources SET forwarded_at=clock_timestamp()
-             WHERE user_id=$1 AND forwarded_at IS NULL
+             WHERE user_id=$1 AND forwarded_at IS NULL AND superseded_at IS NULL
                AND created_at>clock_timestamp()-interval '24 hours'",
         )
         .bind(request.recipient.get())
@@ -86,7 +87,7 @@ impl PgAccounts {
             "SELECT u.email_normalized,u.mail_ownership_revision,
                     s.recipient_key,s.registration_ip_key,s.key_binding
              FROM account_registration_mail_sources s JOIN users u ON u.id=s.user_id
-             WHERE s.user_id=$1 AND u.account_state='active'
+             WHERE s.user_id=$1 AND s.superseded_at IS NULL AND u.account_state='active'
                AND s.created_at>clock_timestamp()-interval '24 hours'
                AND NOT EXISTS (
                  SELECT 1 FROM account_email_ownership p

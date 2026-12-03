@@ -120,15 +120,16 @@ impl PgMailLaunch {
                   ))
                   AND (m.purpose<>'registration_confirmation' OR EXISTS (
                       SELECT 1 FROM account_email_ownership p
-                      JOIN account_registration_mail_sources s ON s.user_id=p.user_id
-                      WHERE p.user_id=u.id AND m.event_id=u.id
+                      JOIN account_registration_mail_ready s ON s.user_id=p.user_id
+                      WHERE p.user_id=u.id AND s.event_id=m.event_id
+                        AND s.mailbox_revision=p.mailbox_revision
                         AND p.outbox_id=m.id AND p.generation=m.generation
                         AND p.challenge_sha256=$9 AND p.verified_at IS NULL
                         AND p.expires_at>clock_timestamp()
                         AND p.mailbox_revision=$10
                         AND p.mailbox_revision=u.mail_ownership_revision
                         AND p.address_sha256=sha256(convert_to(u.email_normalized,'UTF8'))
-                        AND s.created_at>clock_timestamp()-interval '24 hours'
+                        AND s.expires_at>clock_timestamp()
                         AND s.created_at<=clock_timestamp()
                         AND s.recipient_key=r.recipient_key AND s.key_binding=g.key_binding
                         AND s.registration_ip_key IS NOT DISTINCT FROM r.registration_ip_key

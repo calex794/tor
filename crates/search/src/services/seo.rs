@@ -5,7 +5,7 @@ use crate::domain::seo::{
     SeoSite, SeoVisibility,
 };
 use crate::domain::seo::{SeoChapterAccess, SeoChapterGuestText};
-use crate::domain::seo_urls::BookUrl;
+use crate::domain::seo_urls::{BookUrl, ChapterUrl};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SeoPolicy {
@@ -54,7 +54,10 @@ impl SeoPolicy {
                     return denied(SeoReason::ChapterNotGuestFull);
                 }
                 match self.book_gate(chapter.book) {
-                    Ok(()) => indexable(format!("/reader/{}", chapter.chapter_id)),
+                    Ok(()) => match ChapterUrl::from_id(chapter.chapter_id) {
+                        Some(url) => indexable(url.path()),
+                        None => denied(SeoReason::InvalidIdentity),
+                    },
                     Err(reason) => denied(reason),
                 }
             }
