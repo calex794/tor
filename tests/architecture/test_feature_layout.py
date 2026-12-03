@@ -138,6 +138,43 @@ class FeatureLayoutTests(unittest.TestCase):
         self.put(path, "use tor_accounts::repositories::profile::Profile;\n")
         self.assertTrue(any("web page repository coupling increased" in error for error in check(self.root)))
 
+    def test_active_sessions_page_requires_service_types(self):
+        self.scaffold()
+        path = "crates/web/src/pages/session_security.rs"
+        self.put(path, "use tor_accounts::services::{active_sessions::ActiveSession, security_history::SecurityEvent};\n")
+        self.assertEqual(check(self.root), [])
+        for old in (
+            "use tor_accounts::repositories::sessions::ActiveSession;\n",
+            "use tor_accounts::repositories::security_history::SecurityEvent;\n",
+        ):
+            with self.subTest(old=old):
+                self.put(path, old)
+                self.assertTrue(any("web page repository coupling increased" in error for error in check(self.root)))
+
+    def test_private_reader_demand_uses_service_state(self):
+        self.scaffold()
+        path = "crates/web/src/pages/reader_private.rs"
+        self.put(path, "use tor_reading::services::continuation_demand::DemandState;\n")
+        self.assertEqual(check(self.root), [])
+        self.put(path, "use tor_reading::repositories::demand::DemandState;\n")
+        self.assertTrue(any("web page repository coupling increased" in error for error in check(self.root)))
+
+    def test_public_reader_uses_service_comment_view(self):
+        self.scaffold()
+        path = "crates/web/src/pages/reader_free.rs"
+        self.put(path, "use tor_discussions::services::chapter_comments::ChapterCommentPage;\n")
+        self.assertEqual(check(self.root), [])
+        self.put(path, "use tor_discussions::repositories::public_chapter_comments::ChapterCommentPage;\n")
+        self.assertTrue(any("web page repository coupling increased" in error for error in check(self.root)))
+
+    def test_public_comment_page_uses_service_view_in_render_and_tests(self):
+        self.scaffold()
+        path = "crates/web/src/pages/reader_free_comments.rs"
+        self.put(path, "use tor_discussions::services::chapter_comments::{ChapterComment, ChapterCommentPage};\n")
+        self.assertEqual(check(self.root), [])
+        self.put(path, "use tor_discussions::repositories::public_chapter_comments::ChapterCommentPage;\n")
+        self.assertTrue(any("web page repository coupling increased" in error for error in check(self.root)))
+
     def test_web_router_may_wire_repository(self):
         self.scaffold()
         self.put("crates/web/src/router.rs", "use tor_books::repositories::PgCatalog;\n")
