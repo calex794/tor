@@ -1,4 +1,5 @@
 'use strict';
+const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // BR-060: actual Chromium + Rust HTTP + disposable PostgreSQL, no route mocks.
 // Owner submits one password-confirmed deletion request; an independent site
 // moderator approves through real HTTP before the reader restores pinned V1.
@@ -7,7 +8,7 @@ const { chromium } = require('playwright');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { approvePendingBookForIsolatedCi } = require('./site_moderation_ci.cjs');
+const { createHash } = require('node:crypto');
 
 const base = 'http://127.0.0.1:3098';
 const password = 'Br060BrowserArchive2026Pass';
@@ -42,13 +43,13 @@ function id(value) {
 
 async function register(page, email, name) {
   await page.goto(base + '/register');
-  await page.getByLabel('Отображаемое имя').fill(name);
   await page.getByLabel('Электронная почта').fill(email);
   await page.getByLabel('Пароль (12–128 символов)').fill(password);
   await Promise.all([
     page.waitForURL(base + '/me'),
     page.getByRole('button', { name: 'Создать учётную запись' }).click(),
   ]);
+  await setFixtureDisplayName(page, name);
 }
 
 async function login(page, email) {
@@ -61,7 +62,48 @@ async function login(page, email) {
   ]);
 }
 
-async function createPublishedBook(owner) {
+async function approveRegistration(owner, reviewer, book) {
+  const reviewPath = base + '/moderation/books/' + book + '/registration';
+  assert.equal((await owner.goto(base + '/moderation/books/registrations')).status(), 403,
+    'owner cannot access the site moderator queue');
+  assert.equal((await reviewer.goto(base + '/moderation/books/registrations')).status(), 200);
+  await reviewer.getByLabel('Поиск по названию или ID книги').fill(book);
+  await reviewer.getByRole('button', { name: 'Найти', exact: true }).click();
+  const form = reviewer.locator('form[action="/moderation/books/' + book + '/registration"]');
+  await form.waitFor({ state: 'visible' });
+  assert.equal(await form.count(), 1);
+  const [preview] = await Promise.all([
+    reviewer.waitForResponse(r => r.url() === reviewPath && r.request().method() === 'POST'),
+    form.getByRole('button', { name: 'Продолжить одобрение', exact: true }).click(),
+  ]);
+  assert.equal(preview.status(), 200, 'moderator must see confirmation first');
+  assert.equal(pg('SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=' + book), '0');
+  assert.equal((await owner.goto(base + '/books/' + book)).status(), 404,
+    'review preview must not approve or publish');
+  const [decision] = await Promise.all([
+    reviewer.waitForResponse(r => r.url() === reviewPath && r.request().method() === 'POST'),
+    reviewer.getByRole('button', { name: 'Одобрить регистрацию', exact: true }).click(),
+  ]);
+  assert.equal(decision.status(), 303, 'independent site review must succeed');
+  assert.equal(pg("SELECT COUNT(*) FROM book_registration_decisions WHERE book_id=" + book +
+    " AND outcome='approved'"), '1');
+  const result = await owner.goto(base + '/me/books/' + book + '/registration-status');
+  assert.equal(result.status(), 200);
+  assert(await owner.getByRole('heading', { name: 'Регистрация одобрена', exact: true }).isVisible());
+  assert.equal((await owner.goto(base + '/books/' + book)).status(), 200);
+}
+
+async function submitPublication(owner, book) {
+  await owner.getByRole('button', { name: 'Опубликовать книгу', exact: true }).click();
+  await owner.waitForURL(base + '/me/books/' + book + '/registration-status');
+  assert(await owner.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible());
+  assert.equal(await owner.getByRole('link', { name: 'Вернуться к книге', exact: true })
+    .getAttribute('href'), '/me/books/' + book);
+  assert.equal((await owner.goto(base + '/books/' + book)).status(), 404,
+    'publication cannot bypass pending moderation');
+}
+
+async function createPublishedBook(owner, reviewer) {
   await owner.goto(base + '/me/books');
   await owner.locator('#main').getByRole('link', { name: 'Создать книгу' }).click();
   await owner.waitForURL(base + '/me/books/new');
@@ -82,21 +124,118 @@ async function createPublishedBook(owner) {
   await owner.getByLabel('Текст главы').fill(chapterBody);
   await owner.getByRole('button', { name: 'Сохранить главу' }).click();
   await owner.waitForURL(base + '/me/books/' + book);
-  await owner.getByRole('button', { name: 'Опубликовать книгу' }).click();
-  await owner.waitForURL(base + '/books/' + book);
-  const invisible = await owner.goto(base + '/books/' + book);
-  assert.equal(invisible.status(), 404, 'Book moderation may not be bypassed');
-  approvePendingBookForIsolatedCi(book);
-  assert.equal((await owner.goto(base + '/books/' + book)).status(), 200);
+  await submitPublication(owner, book);
+  await approveRegistration(owner, reviewer, book);
   const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
     ' AND chapter_no=1 AND visibility=\'public\''));
   return { book, chapter };
 }
 
+// ENOT-01: realistic multi-batch author journey. All book/chapter writes and
+// approval use the actual UI. SQL is read-only evidence in the disposable DB.
+async function createMultiBatchBook(owner, reviewer, reader) {
+  const started = Date.now();
+  await owner.goto(base + '/me/books/new');
+  await owner.getByLabel('Название книги').fill('Енот: многоглавная книга ' + nonce);
+  await owner.getByRole('button', { name: 'Создать книгу', exact: true }).click();
+  await owner.waitForURL(/\/me\/books\/\d+$/);
+  const book = id(owner.url().split('/').pop());
+  const expected = Array.from({ length: 84 }, (_, i) => {
+    const number = i + 1;
+    const title = 'Глава ' + number + ': Проверка ' + number;
+    const body = Array.from({ length: 30 }, (_, j) =>
+      ('Параграф ' + (j + 1) + ', книга Енот, номер ' + number + '. ' +
+      'Проверяем сохранность текста и символов: ё, 漢字, & и 😀. '.repeat(5)).trim()).join('\n\n');
+    return { number, title, body };
+  });
+  const expectedRows = expected.map(c => [c.number, c.title, Buffer.byteLength(c.body),
+    createHash('md5').update(c.body).digest('hex')]);
+  for (let offset = 0; offset < expected.length; offset += 28) {
+    const batch = expected.slice(offset, offset + 28);
+    const text = batch.map(c => c.title + '\n' + c.body).join('\n\n');
+    assert(Buffer.byteLength(text) <= 700000 && batch.length <= 500);
+    const link = owner.locator('.author-book-workspace__toolbar')
+      .getByRole('link', { name: 'Импорт глав из файла', exact: true });
+    await link.click();
+    await owner.waitForURL(base + '/me/books/' + book + '/chapters/import');
+    await owner.locator('#chapter-import-file').setInputFiles({
+      name: 'enot-' + (offset + 1) + '.txt', mimeType: 'text/plain',
+      buffer: Buffer.from(text, 'utf8'),
+    });
+    await owner.getByRole('button', { name: 'Проверить главы' }).click();
+    await owner.getByText('Найдено глав: ' + batch.length + '.', { exact: false }).waitFor();
+    assert.deepEqual(await owner.locator('#chapter-import-results li strong').allTextContents(),
+      batch.map(c => c.title), 'preview changed chapter order or titles');
+    await owner.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
+    await owner.waitForURL(base + '/me/books/' + book);
+    assert.equal(pg('SELECT COUNT(*) FROM chapters WHERE book_id=' + book),
+      String(offset + batch.length), 'batch lost or duplicated chapters');
+    assert.equal((await reader.goto(base + '/books/' + book)).status(), 404);
+  }
+  const actual = JSON.parse(pg('SELECT json_agg(json_build_array(c.chapter_no,c.title,' +
+    'octet_length(v.body_markdown),md5(v.body_markdown)) ORDER BY c.chapter_no) ' +
+    'FROM chapters c JOIN chapter_versions v ON v.chapter_id=c.id ' +
+    'WHERE c.book_id=' + book));
+  assert.deepEqual(actual, expectedRows, 'chapter number/title/bytes/hash differ from input');
+  await submitPublication(owner, book);
+  assert.equal((await reader.goto(base + '/books/' + book)).status(), 404);
+  await approveRegistration(owner, reviewer, book);
+  assert.equal((await reader.goto(base + '/books/' + book)).status(), 200);
+  for (const number of [1, 42, 84]) {
+    const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
+      ' AND chapter_no=' + number));
+    assert.equal((await reader.goto(base + '/reader/' + chapter)).status(), 200);
+    assert((await reader.locator('#chapter-text').innerText()).includes('номер ' + number + '.'));
+  }
+  console.log('ENOT-01 multi-batch PASS chapters=84 batches=3 bytes=' +
+    expectedRows.reduce((sum, row) => sum + row[2], 0) + ' elapsed_ms=' + (Date.now() - started));
+  await owner.goto(base + '/me/books/' + book);
+  for (let number = 85; number <= 90; number++) {
+    await owner.getByRole('link', { name: 'Добавить главу', exact: true }).click();
+    const title = 'Продолжение ' + number;
+    const body = 'Текст новой главы ' + number + ' после одобрения книги.';
+    await owner.getByLabel('Название главы').fill(title);
+    await owner.getByLabel('Текст главы').fill(body);
+    const saveUrl = base + '/me/books/' + book + '/chapters';
+    const [submission] = await Promise.all([
+      owner.waitForRequest(req => req.method() === 'POST' && req.url() === saveUrl),
+      owner.getByRole('button', { name: 'Сохранить главу' }).click(),
+    ]);
+    await owner.waitForURL(base + '/me/books/' + book);
+    if (number === 85) {
+      // Resend the committed command as a client could after losing its response.
+      const payload = submission.postDataBuffer();
+      assert(payload && payload.length > 0);
+      const replay = await owner.request.post(saveUrl, {
+        data: payload,
+        headers: { origin: base, 'content-type': submission.headers()['content-type'] },
+        maxRedirects: 0,
+      });
+      assert.equal(replay.status(), 303, 'replaying the same save should succeed');
+      assert.equal(pg('SELECT count(*) FROM chapters WHERE book_id=' + book), '85');
+      await replay.dispose();
+    }
+    const chapter = id(pg('SELECT id FROM chapters WHERE book_id=' + book +
+      ' AND chapter_no=' + number + " AND visibility='public'"));
+    assert.equal((await reader.goto(base + '/reader/' + chapter)).status(), 200);
+    assert((await reader.locator('#chapter-text').innerText()).includes(body));
+  }
+  assert.equal(pg('SELECT count(*) FROM chapters WHERE book_id=' + book), '90');
+
+}
+
 async function finalizeOrdinaryDelete(owner, reviewer, reader, book) {
   const url = base + '/me/books/' + book + '/settings/delete';
-  const request = await owner.goto(url);
+  const workspace = await owner.goto(base + '/me/books/' + book);
+  assert.equal(workspace.status(), 200);
+  const settings = owner.getByRole('region', { name: 'Публикация и доступ', exact: true });
+  assert(await settings.getByRole('link', { name: 'Жизненный цикл книги', exact: true }).isVisible());
+  const [request] = await Promise.all([
+    owner.waitForResponse(response => response.url() === url && response.request().method() === 'GET'),
+    settings.getByRole('link', { name: 'Удаление книги', exact: true }).click(),
+  ]);
   assert.equal(request.status(), 200);
+  assert(await owner.getByText(/Ранее сохранённые главы и действующие покупки не стираются/).isVisible());
   assert.equal(await owner.locator('[name=action]').inputValue(), 'start');
   await owner.locator('[name=account_password]').fill(password);
   const [submitted] = await Promise.all([
@@ -214,7 +353,6 @@ async function checkViewport(page, screen) {
     const owner = await ownerContext.newPage();
     const reader = await readerContext.newPage();
     await register(owner, address('owner'), 'Владелец BR-060');
-    const { book, chapter } = await createPublishedBook(owner);
     await register(reader, readerMail, 'Читатель BR-060');
     const reviewer = await reviewerContext.newPage();
     const reviewerMail = address('reviewer');
@@ -222,7 +360,14 @@ async function checkViewport(page, screen) {
     const reviewerId = id(pg("SELECT id FROM users WHERE email_normalized='" + reviewerMail + "'"));
     pg("INSERT INTO account_roles(user_id,role,is_active) VALUES(" +
       reviewerId + ",'moderator',TRUE)");
+    await createMultiBatchBook(owner, reviewer, reader);
+    const { book, chapter } = await createPublishedBook(owner, reviewer);
 
+    // C-08: a Book bookmark cannot pin an unread FREE chapter.
+    // Open V1 through the actual authenticated reader before saving the Book.
+    const opened = await reader.goto(base + '/reader/' + chapter);
+    assert.equal(opened.status(), 200);
+    assert((await reader.locator('#chapter-text').innerText()).includes('Архив V1'));
     // Actual browser bookmark action pins the published free V1.
     await reader.goto(base + '/me/library/add/' + book);
     await Promise.all([
@@ -236,6 +381,26 @@ async function checkViewport(page, screen) {
       'WHERE u.email_normalized=\'' + readerMail + '\' AND p.chapter_id=' + chapter
     );
     assert.equal(pin, '1', 'bookmark must pin exact V1 before author replaces it');
+    // A 160-chapter archived book exercises both real keyset directions.
+    // These are disposable fixture pins created BEFORE the moderated deletion.
+    pg('INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level) ' +
+      'SELECT ' + book + ',n,\'Archive extra \'||n,\'public\',\'free\' ' +
+      'FROM generate_series(2,160) AS n');
+    pg('INSERT INTO chapter_versions(chapter_id,version_no,body_markdown) ' +
+      'SELECT id,1,\'ARCHIVE_HISTORY_V1_\'||chapter_no ' +
+      'FROM chapters WHERE book_id=' + book + ' AND chapter_no BETWEEN 2 AND 160');
+    pg('INSERT INTO chapter_publications(chapter_id,version_id) ' +
+      'SELECT c.id,v.id FROM chapters c ' +
+      'JOIN chapter_versions v ON v.chapter_id=c.id ' +
+      'WHERE c.book_id=' + book + ' AND c.chapter_no BETWEEN 2 AND 160');
+    pg('INSERT INTO reader_saved_free_chapters(user_id,chapter_id,version_id) ' +
+      'SELECT li.user_id,c.id,p.version_id FROM reader_library_items li ' +
+      'JOIN chapters c ON c.book_id=li.book_id ' +
+      'JOIN chapter_publications p ON p.chapter_id=c.id ' +
+      'WHERE li.book_id=' + book + ' AND c.chapter_no BETWEEN 2 AND 160 ' +
+      'AND li.user_id=(SELECT id FROM users WHERE email_normalized=\'' +
+        readerMail + '\') ON CONFLICT DO NOTHING');
+
 
     // Simulate the author's later publication without modifying the old pin.
     const v2 = id(pg(
@@ -260,6 +425,33 @@ async function checkViewport(page, screen) {
       document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressReady === '1'
     );
     await checkViewport(reader, 'desktop-before-save');
+    const archiveToc = reader.locator('[data-archive-toc]');
+    assert.equal(await archiveToc.count(), 1, 'private archive TOC missing');
+    assert.equal(await archiveToc.locator('.archive-toc__row--current').count(), 1);
+    assert.equal(await archiveToc.locator('a[aria-current="page"]').count(), 1);
+    assert.equal(await archiveToc.locator('a[href*="purchase_id="]').count(), 0,
+      'no direct purchase was made, so archive cannot invent a paid link');
+    await archiveToc.locator('summary').click();
+    assert(await archiveToc.evaluate(el => el.open), 'archive TOC did not open');
+    const desktopModal = await archiveToc.locator('[data-archive-toc-modal]')
+      .evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top,
+          bottom: rect.bottom, width: innerWidth, height: innerHeight,
+          columns: getComputedStyle(el.querySelector('.archive-toc__list'))
+            .gridTemplateColumns.split(' ').length };
+      });
+    assert(desktopModal.left >= 0 && desktopModal.top >= 0 &&
+      desktopModal.right <= desktopModal.width + 1 &&
+      desktopModal.bottom <= desktopModal.height + 1 &&
+      desktopModal.columns === 3, 'desktop archive modal must be viewport-fixed and 3-column');
+    await archiveToc.locator('[data-archive-toc-close]').click();
+    assert(!(await archiveToc.evaluate(el => el.open)), 'archive TOC close failed');
+    assert(await archiveToc.locator('summary')
+      .evaluate(el => el === document.activeElement), 'archive focus was not restored');
+    await archiveToc.locator('summary').click();
+    await reader.keyboard.press('Escape');
+    assert(!(await archiveToc.evaluate(el => el.open)), 'Escape did not close archive TOC');
 
     const savedResponse = reader.waitForResponse(response =>
       response.url() === base + '/api/v1/me/progress/archived-free' &&
@@ -307,12 +499,98 @@ async function checkViewport(page, screen) {
     assert(scroll > 100, 'fresh mobile login did not restore saved text position');
     assert(await fresh.locator('#saved-resume').count() === 1);
     await checkViewport(fresh, 'mobile-after-login');
+    const mobileToc = fresh.locator('[data-archive-toc]');
+    await mobileToc.locator('summary').click();
+    const mobileModal = await mobileToc.locator('[data-archive-toc-modal]')
+      .evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, bottom: rect.bottom,
+          width: innerWidth, height: innerHeight,
+          columns: getComputedStyle(el.querySelector('.archive-toc__list'))
+            .gridTemplateColumns.split(' ').length };
+      });
+    assert(mobileModal.left >= 0 && mobileModal.right <= mobileModal.width + 1 &&
+      Math.abs(mobileModal.bottom - mobileModal.height) <= 2 &&
+      mobileModal.columns === 1, 'mobile archive TOC must be a 1-column bottom sheet');
+    await mobileToc.locator('[data-archive-toc-close]').click();
+    const positionAfterToc = await fresh.evaluate(() => window.scrollY);
+    assert(Math.abs(positionAfterToc - scroll) < 12,
+      'opening archive TOC must not replace the pinned reading scroll position');
     assert(!(await fresh.content()).includes('BR060_UNPINNED_FREE_V2'));
+    const midChapter = id(pg('SELECT id FROM chapters WHERE book_id=' +
+      book + ' AND chapter_no=80'));
+    const midUrl = base + '/me/library/saved/' + midChapter;
+    assert.equal((await fresh.goto(midUrl, { waitUntil: 'networkidle' })).status(), 200);
+    const middleToc = fresh.locator('[data-archive-toc]');
+    assert.equal(await middleToc.locator('.archive-toc__row').count(), 50,
+      'initial archived window should be 25 older plus 25 newer editions');
+    assert.match(await middleToc.getAttribute('data-archive-toc-before'), /^\d+\.\d+$/);
+    assert.match(await middleToc.getAttribute('data-archive-toc-after'), /^\d+\.\d+$/);
+    assert.equal(await middleToc.locator('.archive-toc__row--current').count(), 1);
+    const currentArchiveTitle = await middleToc
+      .locator('.archive-toc__row--current .archive-toc__title').textContent();
+    assert(currentArchiveTitle?.includes('Глава 80.'),
+      'archived current row mismatch: ' + JSON.stringify(currentArchiveTitle));
+    const archiveApi = '/api/v1/me/library/saved/' + midChapter + '/toc/window';
+    const archiveWindow = await fresh.evaluate(async url => {
+      const reply = await fetch(url, { credentials: 'same-origin' });
+      return { code: reply.status, cache: reply.headers.get('cache-control'),
+        data: await reply.json() };
+    }, archiveApi + '?before=80.' + midChapter + '&limit=60');
+    assert.equal(archiveWindow.code, 200);
+    assert.equal(archiveWindow.cache, 'no-store');
+    assert.equal(archiveWindow.data.items.length, 60);
+    assert(!JSON.stringify(archiveWindow.data).includes('ARCHIVE_HISTORY_V1_'),
+      'private TOC must not deliver archived body text');
+    const invalidArchive = await fresh.evaluate(async url =>
+      (await fetch(url, { credentials: 'same-origin' })).status,
+    archiveApi + '?before=080.' + midChapter);
+    assert.equal(invalidArchive, 400, 'noncanonical cursor must be rejected');
+    const wideArchive = await fresh.evaluate(async url =>
+      (await fetch(url, { credentials: 'same-origin' })).status,
+    archiveApi + '?before=80.' + midChapter + '&limit=61');
+    assert.equal(wideArchive, 400, 'archive pages must be bounded at 60');
+    await middleToc.locator('summary').click();
+    const viewport = middleToc.locator('[data-archive-toc-scroll]');
+    await viewport.evaluate(el => {
+      el.scrollTop = 0;
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await fresh.waitForFunction(() =>
+      document.querySelectorAll('.archive-toc__row').length > 50, null, { timeout: 15000 });
+    const previousLoaded = await middleToc.locator('.archive-toc__row').count();
+    assert(previousLoaded > 50, 'scrolling up did not load earlier saved editions');
+    assert((await middleToc.locator('.archive-toc__title').allTextContents())
+      .some(text => text.startsWith('Глава 1.')),
+      'first archived chapter must be reachable without leaving the modal');
+    await viewport.evaluate(el => {
+      el.scrollTop = el.scrollHeight;
+      el.dispatchEvent(new Event('scroll'));
+    });
+    await fresh.waitForFunction(count =>
+      document.querySelectorAll('.archive-toc__row').length > count,
+    previousLoaded, { timeout: 15000 });
+    const headings = await middleToc.locator('.archive-toc__title').allTextContents();
+    assert(headings.some(text => text.startsWith('Глава 160.')),
+      'last archived chapter must be reachable without a separate archive page');
+    assert.equal(await middleToc.locator('.archive-toc__row').count(), 160);
+    const keys = await middleToc.locator('[data-archive-toc-id]')
+      .evaluateAll(rows => rows.map(row => row.dataset.archiveTocId));
+    assert.equal(new Set(keys).size, keys.length, 'pagination duplicated archived chapters');
+    await middleToc.locator('[data-archive-toc-close]').click();
+    console.log('BR-060 archive TOC PASS: 160 pinned chapters, private JSON, both edges, mobile');
+
 
     // Another signed-in user has neither a Book shelf item nor the old V1.
     const outsider = await outsiderContext.newPage();
     await register(outsider, address('outsider'), 'Посторонний BR-060');
     assert.equal((await outsider.goto(archivedURL)).status(), 404);
+    const outsiderReply = await outsiderContext.request.get(
+      base + '/api/v1/me/library/saved/' + chapter + '/toc/window?after=1.' + chapter,
+    );
+    const outsiderToc = outsiderReply.status();
+    assert.equal(outsiderToc, 404, 'other signed-in account cannot enumerate archive');
+
     const outsidersLibrary = await outsider.goto(base + '/me/library');
     assert.equal(outsidersLibrary.status(), 200);
     assert(!(await outsider.content()).includes('Архивная книга BR-060 ' + nonce));

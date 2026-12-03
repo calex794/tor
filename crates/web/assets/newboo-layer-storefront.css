@@ -4,7 +4,7 @@
 .layers-page .ui-page-header { margin: 12px 0 28px; }
 .layers-public-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 22px; align-items: start; }
 .layer-panel { min-width: 0; border: 1px solid var(--border-color); border-radius: var(--radius-lg); padding: 24px; background: var(--bg-surface); box-shadow: 0 8px 22px rgba(15,23,42,.035); }
-.layer-panel h2 { margin: 0 0 12px; font-size: 22px; line-height: 1.25; }
+.layer-panel h2 { margin: 0 0 12px; font-size: var(--tor-type-section); line-height: 1.25; }
 .layer-storefront-books { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
 .layer-storefront-book { display: grid; grid-template-columns: 42px minmax(0,1fr); align-items: center; gap: 10px; min-height: 70px; padding: 9px 10px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--bg-secondary); text-decoration: none; color: inherit; transition: border-color .18s ease, transform .18s ease; }
 .layer-storefront-book:hover { border-color: var(--primary-color); transform: translateY(-1px); text-decoration: none; }
@@ -33,7 +33,7 @@
 .layer-term-card__price { font-size: 20px; font-weight: 900; }
 .layer-term-card .ui-button { margin-top: auto; }
 .layer-error { max-width: 580px; margin: 20px auto; }
-.layer-error h1 { font-size: clamp(26px,4vw,36px); }
+.layer-error h1 { font-size: var(--tor-type-card); }
 .layer-error p { line-height: 1.6; margin-bottom: 24px; }
 @media (max-width: 900px) {
   .layer-storefront-offer { position: static; }
@@ -44,3 +44,8 @@
   .layer-panel { padding: 16px; }
   .layer-storefront-books, .layer-term-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+/* A package has its own moderated cover; book covers remain independent. */
+.layer-cover__image { display:block; width:min(190px,100%); height:auto; aspect-ratio:2/3;
+  object-fit:cover; border-radius:var(--radius-md); border:1px solid var(--border-color);
+  margin:0 0 22px; box-shadow:0 8px 24px rgba(15,23,42,.12); }

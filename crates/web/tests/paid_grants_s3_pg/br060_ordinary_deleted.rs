@@ -38,8 +38,17 @@ async fn save_free_v1_before_removal(
     buyer_cookie: &str,
     csrf: &str,
 ) {
-    // This is the same CSRF-protected action a signed-in reader uses to
-    // bookmark a public Book and atomically pin all released free versions.
+    // C-08: an unread Book bookmark MUST NOT pin the published FREE V1.
+    // The authenticated buyer opens actual plaintext V1 before Book save.
+    let read = private_get(app, &format!("/reader/{free_chapter}"), Some(buyer_cookie)).await;
+    assert_eq!(
+        read.status(),
+        StatusCode::OK,
+        "FREE V1 must be read before saving"
+    );
+    assert!(html_body(read).await.contains("Real public free content"));
+    // Book save now copies only already-opened exact FREE revisions;
+    // it does not manufacture pins for every published chapter.
     let mut request = Request::builder()
         .method("POST")
         .uri(format!("/api/v1/me/library/{book}"))
@@ -161,13 +170,13 @@ pub(super) async fn verify(
     app: &Router,
     url: &str,
     book: i64,
-    purchased: (i64, i64, i64),
-    chapters: (i64, i64, i64),
+    purchased: (i64, i64, i64, i64),
+    chapters: (i64, i64, i64, [i64; 2]),
     sessions: (&str, &str, &str, &PgAccounts),
     csrf: &str,
 ) -> Value {
-    let (chapter, purchase_id, v1) = purchased;
-    let (free_chapter, locked_chapter, draft_chapter) = chapters;
+    let (chapter, purchase_id, v1, second_paid_chapter) = purchased;
+    let (free_chapter, locked_chapter, draft_chapter, extra_free) = chapters;
     let (buyer_cookie, stranger_cookie, author_cookie, accounts) = sessions;
     // The reviewer is an independent real account on disposable tor_ci, not
     // a fabricated role claim from the buyer or the Book owner.
@@ -182,6 +191,15 @@ pub(super) async fn verify(
     );
     let reviewer_cookie = reviewer_token.as_str();
     save_free_v1_before_removal(app, url, book, free_chapter, buyer_cookie, csrf).await;
+    // A separate active paid Layer CURRENT term is not a pinned direct V1.
+    let active_layer = super::br060_layer_after_delete::before_deletion(
+        app,
+        url,
+        accounts,
+        book,
+        (chapter, second_paid_chapter),
+    )
+    .await;
     // This real MinIO paid/free archive must be created by the author and
     // an independent live site moderator, never by a SQL-only tombstone.
     let owner_path = format!("/me/books/{book}/settings/delete");
@@ -221,6 +239,7 @@ pub(super) async fn verify(
         StatusCode::NOT_FOUND,
         "the owner request hides the Book before review",
     );
+    super::br060_layer_after_delete::while_pending(app, chapter, &active_layer).await;
     assert_eq!(
         moderated_form(
             app,
@@ -364,7 +383,8 @@ pub(super) async fn verify(
     let free_html = html_body(saved).await;
     assert!(free_html.contains("Real public free content"));
     assert!(!free_html.contains("UNPINNED FREE V2"));
-    let buyer_library = html_body(private_get(app, "/me/library", Some(buyer_cookie)).await).await;
+    let buyer_library =
+        html_body(private_get(app, "/me/library?view=saved", Some(buyer_cookie)).await).await;
     assert!(buyer_library.contains("Удалена"));
     assert!(buyer_library.contains(&archive));
 
@@ -400,7 +420,7 @@ pub(super) async fn verify(
         .await
         .contains("data-paid-chapter-reader"));
     let fresh_library =
-        html_body(private_get(app, "/me/library", Some(&fresh.session)).await).await;
+        html_body(private_get(app, "/me/library?view=saved", Some(&fresh.session)).await).await;
     assert!(fresh_library.contains("Удалена"));
     assert!(fresh_library.contains(&archive));
 
@@ -479,6 +499,28 @@ pub(super) async fn verify(
         url,
         &format!("UPDATE books SET access_level='basic' WHERE id={book}"),
     );
+    // BR-060: ordinary deletion keeps V1 ownership but live legal/moderation
+    // holds must suspend both private archive routes, without deleting pins.
+    super::br060_legal_gates::verify(
+        app,
+        url,
+        book,
+        chapter,
+        purchase_id,
+        free_chapter,
+        &fresh.session,
+    )
+    .await;
+    super::br060_layer_after_delete::after_deletion(
+        app,
+        url,
+        book,
+        chapter,
+        active_layer,
+        extra_free,
+        stranger_cookie,
+    )
+    .await;
     let archived_reader = paid_page(app, chapter, purchase_id, buyer_cookie).await;
     assert_eq!(archived_reader.status(), StatusCode::OK);
     let archived_html = html_body(archived_reader).await;

@@ -1,6 +1,6 @@
 //! BKR-96: one Save immediately activates an immutable version of an already
 //! published FREE chapter. A purchased/paid chapter is never editable here.
-use super::PgAuthoring;
+use super::{chapter_outbox::enqueue_chapter_revision, PgAuthoring};
 use crate::services::authoring::{
     valid_command_key, AuthorError, ChapterAccess, OwnedChapter, SaveChapter, SavedChapter,
 };
@@ -156,15 +156,17 @@ impl PgAuthoring {
                 .try_get("payload_hash")
                 .map_err(|_| AuthorError::Unavailable)?;
             if previous.as_slice() != command_digest.as_slice() {
+                tx.rollback().await.map_err(write_error)?;
                 return Err(AuthorError::Conflict);
             }
             let previous_chapter: Option<i64> = row
                 .try_get("chapter_id")
                 .map_err(|_| AuthorError::Unavailable)?;
             if previous_chapter != Some(chapter_id) {
+                tx.rollback().await.map_err(write_error)?;
                 return Err(AuthorError::Conflict);
             }
-            return Ok(SavedChapter {
+            let saved = SavedChapter {
                 chapter_id,
                 version_id: row
                     .try_get::<Option<i64>, _>("version_id")
@@ -174,7 +176,11 @@ impl PgAuthoring {
                     .try_get::<Option<i64>, _>("saved_revision")
                     .map_err(|_| AuthorError::Unavailable)?
                     .ok_or(AuthorError::Conflict)?,
-            });
+            };
+            // Do not leave a book FOR UPDATE lock to SQLx's asynchronous
+            // rollback-on-drop after returning an idempotent HTTP reply.
+            tx.rollback().await.map_err(write_error)?;
+            return Ok(saved);
         }
         let row = sqlx::query(
             "SELECT c.chapter_no,c.title,c.edit_revision,p.version_id,
@@ -204,6 +210,7 @@ impl PgAuthoring {
             .try_get("chapter_no")
             .map_err(|_| AuthorError::Unavailable)?;
         if revision != input.expected_revision || number != input.number {
+            tx.rollback().await.map_err(write_error)?;
             return Err(AuthorError::Conflict);
         }
         let old_title: String = row.try_get("title").map_err(|_| AuthorError::Unavailable)?;
@@ -220,7 +227,8 @@ impl PgAuthoring {
         } else {
             let existing: Option<i64> = sqlx::query_scalar(
                 "SELECT id FROM chapter_versions
-                 WHERE chapter_id=$1 AND content_sha256=$2",
+                 WHERE chapter_id=$1 AND content_sha256=$2
+                   AND body_markdown IS NOT NULL",
             )
             .bind(chapter_id)
             .bind(body_digest.as_slice())
@@ -283,6 +291,10 @@ impl PgAuthoring {
                 if changed.rows_affected() != 1 {
                     return Err(AuthorError::Conflict);
                 }
+                // The B-owned immutable edition, current reader pointer and
+                // durable V2 event commit atomically. Title-only, no-op,
+                // command replay and a losing CAS emit nothing.
+                enqueue_chapter_revision(&mut tx, input.book_id, chapter_id, version_id).await?;
             }
             new_revision
         };

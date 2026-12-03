@@ -3,7 +3,7 @@
 use super::{deny, session_user, AuthState};
 use crate::{
     auth_cookies::private_response,
-    pages::{escape_html, layout},
+    pages::{admin_shell, escape_html, layout},
 };
 use axum::{
     extract::{Path, Query, State},
@@ -45,9 +45,23 @@ fn shell(title: &str, body: &str) -> Html<String> {
     layout(
         title,
         "Административное чтение личной почты с аудитом.",
-        &format!(
-            r#"<section class="me-page mail-page"><div class="container"><nav aria-label="Администрирование"><a href="/admin/mail">Личная почта</a> · <a href="/admin/mail/groups">Группы</a> · <a href="/admin/mail/book-rooms">Книжные чаты</a></nav>{body}</div></section>"#
+        &admin_shell::render(
+            "/odmen/mail",
+            &format!(
+                r#"<section class="me-page mail-page"><div class="container"><nav class="admin-subnav" aria-label="Виды сообщений"><a href="/odmen/mail">Личная почта</a><a href="/odmen/mail/groups">Группы</a><a href="/odmen/mail/book-rooms">Книжные чаты</a></nav>{body}</div></section>"#
+            ),
         ),
+    )
+}
+
+// Detail headers use only metadata already admitted by the audited read.
+fn detail_header(title: &str, reference: &str, back: &str, back_label: &str) -> String {
+    format!(
+        r#"<header class="ui-page-header ui-page-header--stackable"><div class="ui-page-header__content"><p class="ui-page-header__kicker">Почта пользователей</p><h1 class="ui-page-header__title">{}</h1><p class="ui-page-header__text">{}</p><p class="ui-page-header__text">Только просмотр. Доступ регистрируется в журнале аудита.</p></div><a class="ui-button ui-button--ghost" href="{}">{}</a></header>"#,
+        escape_html(title),
+        escape_html(reference),
+        escape_html(back),
+        escape_html(back_label),
     )
 }
 
@@ -81,20 +95,20 @@ pub(super) async fn index(
         Err(error) => return deny(super::mail::status(error)),
     };
     let mut body = format!(
-        r#"<header class="ui-page-header"><h1>Почта пользователей</h1></header><section class="me-section"><p>Все просмотры регистрируются в журнале аудита.</p><form action="/admin/mail" method="get"><label for="mail-search">Имя пользователя</label><input class="ui-input" id="mail-search" name="q" maxlength="80" value="{}"><button class="ui-button" type="submit">Поиск</button></form>"#,
+        r#"<header class="ui-page-header"><h1>Почта пользователей</h1></header><section class="me-section"><p>Все просмотры регистрируются в журнале аудита.</p><form class="admin-form" action="/odmen/mail" method="get"><label for="mail-search">Имя пользователя</label><input class="ui-input" id="mail-search" name="q" maxlength="80" value="{}"><button class="ui-button" type="submit">Поиск</button></form>"#,
         escape_html(q)
     );
     if users.is_empty() {
         body.push_str("<p>Пользователи не найдены.</p>");
     }
     for user in &users {
-        write!(body, r#"<article class="me-now-card"><a href="/admin/mail/users/{}">{}</a><p>Диалогов: {}</p></article>"#, user.user_id, escape_html(&user.display_name), user.conversation_count).expect("user");
+        write!(body, r#"<article class="me-now-card"><a href="/odmen/mail/users/{}">{}</a><p>Диалогов: {}</p></article>"#, user.user_id, escape_html(&user.display_name), user.conversation_count).expect("user");
     }
     if users.len() == 50 {
         if let Some(last) = users.last() {
             write!(
                 body,
-                r#"<a href="/admin/mail?q={}&amp;before={}">Предыдущие пользователи</a>"#,
+                r#"<a href="/odmen/mail?q={}&amp;before={}">Предыдущие пользователи</a>"#,
                 encode_query(q),
                 last.user_id
             )
@@ -122,19 +136,24 @@ pub(super) async fn user(
         Ok(rows) => rows,
         Err(error) => return deny(super::mail::status(error)),
     };
-    let mut body =
-        format!(r#"<h1>Диалоги пользователя #{user_id}</h1><section class="me-section">"#);
+    let mut body = detail_header(
+        "Диалоги пользователя",
+        &format!("Пользователь №{user_id}"),
+        "/odmen/mail",
+        "К списку пользователей",
+    );
+    body.push_str(r#"<section class="me-section">"#);
     if rows.is_empty() {
         body.push_str("<p>Переписок нет.</p>");
     }
     for row in &rows {
-        write!(body, r#"<article class="me-now-card"><a href="/admin/mail/{}">Диалог #{}</a><p>Участники: {} и {}. Сообщений: {}</p></article>"#, row.id, row.id, row.user_low, row.user_high, row.message_count).expect("mailbox");
+        write!(body, r#"<article class="me-now-card"><a href="/odmen/mail/{}">Открыть диалог №{}</a><p>Участники: пользователь №{} и пользователь №{}</p><p>Сообщений: {}</p></article>"#, row.id, row.id, row.user_low, row.user_high, row.message_count).expect("mailbox");
     }
     if rows.len() == 50 {
         if let Some(last) = rows.last() {
             write!(
                 body,
-                r#"<a href="/admin/mail/users/{user_id}?before={}">Предыдущие диалоги</a>"#,
+                r#"<a href="/odmen/mail/users/{user_id}?before={}">Предыдущие диалоги</a>"#,
                 last.id
             )
             .expect("pagination");
@@ -161,25 +180,16 @@ pub(super) async fn conversation(
         Ok(rows) => rows,
         Err(error) => return deny(super::mail::status(error)),
     };
-    let mut body =
-        format!(r#"<h1>Переписка #{id}</h1><section class="me-section" aria-label="Сообщения">"#);
-    if rows.is_empty() {
-        body.push_str("<p>Сообщений нет.</p>");
-    }
-    for row in &rows {
-        write!(body, r#"<article class="me-now-card" data-message-id="{}"><strong>{}</strong><p class="mail-message-body">{}</p></article>"#, row.id, escape_html(&row.sender_name), escape_html(&row.body)).expect("message");
-    }
-    if rows.len() == 50 {
-        if let Some(first) = rows.first() {
-            write!(
-                body,
-                r#"<a href="/admin/mail/{id}?before={}">Предыдущие сообщения</a>"#,
-                first.id
-            )
-            .expect("pagination");
-        }
-    }
-    body.push_str("</section>");
+    let body = format!(
+        "{}{}",
+        detail_header(
+            "Личная переписка",
+            &format!("Диалог №{id}"),
+            "/odmen/mail",
+            "К списку пользователей",
+        ),
+        messages_section(&rows, &format!("/odmen/mail/{id}")),
+    );
     private_response(shell("Переписка пользователей", &body), &[])
 }
 
@@ -235,7 +245,7 @@ pub(super) async fn groups(
     for group in &rows {
         write!(
             body,
-            r#"<article class="me-now-card"><a href="/admin/mail/groups/{}">{}</a><p>Сообщений: {}</p></article>"#,
+            r#"<article class="me-now-card"><a href="/odmen/mail/groups/{}">{}</a><p>Сообщений: {}</p></article>"#,
             group.id,
             escape_html(&group.title),
             group.message_count,
@@ -246,7 +256,7 @@ pub(super) async fn groups(
         if let Some(last) = rows.last() {
             write!(
                 body,
-                r#"<a href="/admin/mail/groups?before={}">Предыдущие группы</a>"#,
+                r#"<a href="/odmen/mail/groups?before={}">Предыдущие группы</a>"#,
                 last.id,
             )
             .expect("group pagination");
@@ -274,8 +284,14 @@ pub(super) async fn group(
         Err(error) => return deny(super::mail::status(error)),
     };
     let body = format!(
-        "<h1>Групповой чат #{id}</h1>{}",
-        messages_section(&rows, &format!("/admin/mail/groups/{id}")),
+        "{}{}",
+        detail_header(
+            "Сообщения группы",
+            &format!("Группа №{id}"),
+            "/odmen/mail/groups",
+            "К списку групп",
+        ),
+        messages_section(&rows, &format!("/odmen/mail/groups/{id}")),
     );
     private_response(shell("Сообщения группы", &body), &[])
 }
@@ -303,7 +319,7 @@ pub(super) async fn book_rooms(
     for book in &rows {
         write!(
             body,
-            r#"<article class="me-now-card"><a href="/admin/mail/book-rooms/{}">{}</a><p>Сообщений: {}</p></article>"#,
+            r#"<article class="me-now-card"><a href="/odmen/mail/book-rooms/{}">{}</a><p>Сообщений: {}</p></article>"#,
             book.book_id,
             escape_html(&book.title),
             book.message_count,
@@ -314,7 +330,7 @@ pub(super) async fn book_rooms(
         if let Some(last) = rows.last() {
             write!(
                 body,
-                r#"<a href="/admin/mail/book-rooms?before={}">Предыдущие книжные чаты</a>"#,
+                r#"<a href="/odmen/mail/book-rooms?before={}">Предыдущие книжные чаты</a>"#,
                 last.book_id,
             )
             .expect("book-room pagination");
@@ -342,8 +358,14 @@ pub(super) async fn book_room(
         Err(error) => return deny(super::mail::status(error)),
     };
     let body = format!(
-        "<h1>Книжный чат #{id}</h1>{}",
-        messages_section(&rows, &format!("/admin/mail/book-rooms/{id}")),
+        "{}{}",
+        detail_header(
+            "Сообщения книжного чата",
+            &format!("Книга №{id}"),
+            "/odmen/mail/book-rooms",
+            "К списку книжных чатов",
+        ),
+        messages_section(&rows, &format!("/odmen/mail/book-rooms/{id}")),
     );
     private_response(shell("Сообщения книжного чата", &body), &[])
 }

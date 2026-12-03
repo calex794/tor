@@ -130,13 +130,26 @@ class FeatureLayoutTests(unittest.TestCase):
         self.put(path, "use tor_reading::repositories::DeliveryMode;\n")
         self.assertTrue(any("web page repository coupling increased" in error for error in check(self.root)))
 
-    def test_active_sessions_page_requires_service_type(self):
+    def test_profile_settings_page_uses_service_view(self):
+        self.scaffold()
+        path = "crates/web/src/pages/profile_settings.rs"
+        self.put(path, "use tor_accounts::services::profile::Profile;\n")
+        self.assertEqual(check(self.root), [])
+        self.put(path, "use tor_accounts::repositories::profile::Profile;\n")
+        self.assertTrue(any("web page repository coupling increased" in error for error in check(self.root)))
+
+    def test_active_sessions_page_requires_service_types(self):
         self.scaffold()
         path = "crates/web/src/pages/session_security.rs"
-        self.put(path, "use tor_accounts::services::active_sessions::ActiveSession;\n")
+        self.put(path, "use tor_accounts::services::{active_sessions::ActiveSession, security_history::SecurityEvent};\n")
         self.assertEqual(check(self.root), [])
-        self.put(path, "use tor_accounts::repositories::sessions::ActiveSession;\n")
-        self.assertTrue(any("web page repository coupling increased" in error for error in check(self.root)))
+        for old in (
+            "use tor_accounts::repositories::sessions::ActiveSession;\n",
+            "use tor_accounts::repositories::security_history::SecurityEvent;\n",
+        ):
+            with self.subTest(old=old):
+                self.put(path, old)
+                self.assertTrue(any("web page repository coupling increased" in error for error in check(self.root)))
 
     def test_private_reader_demand_uses_service_state(self):
         self.scaffold()

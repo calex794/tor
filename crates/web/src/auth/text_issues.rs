@@ -85,9 +85,25 @@ pub(super) async fn submit(
     if !permitted {
         return deny(StatusCode::TOO_MANY_REQUESTS);
     }
+    let source = if let Some(loader) = state.free_content.as_ref() {
+        let digest = state
+            .cookies
+            .session_token(&headers)
+            .map(|token| session_token_digest(&token));
+        match loader
+            .source_for_session(chapter_id, form.version_id, digest.as_ref())
+            .await
+        {
+            Ok(Some(source)) => Some(source),
+            Ok(None) => return deny(StatusCode::NOT_FOUND),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        None
+    };
     let repo = PgTextIssues::new(state.accounts.pool().clone());
     match repo
-        .create_free(
+        .create_free_with_source(
             actor,
             NewTextIssue {
                 chapter_id,
@@ -99,6 +115,7 @@ pub(super) async fn submit(
                 suggestion: &form.suggested_text,
                 issue_type: &form.issue_type,
             },
+            source.as_deref(),
         )
         .await
     {
@@ -120,6 +137,21 @@ pub(super) async fn submit(
         ),
         Err(err) => deny(status(err)),
     }
+}
+
+fn issue_status_options(current: &str) -> String {
+    [
+        ("new", "Новая"),
+        ("in_review", "В работе"),
+        ("fixed", "Исправлена"),
+        ("rejected", "Отклонена"),
+    ]
+    .into_iter()
+    .map(|(value, label)| {
+        let selected = if value == current { " selected" } else { "" };
+        format!(r#"<option value="{value}"{selected}>{label}</option>"#)
+    })
+    .collect()
 }
 
 pub(super) async fn author_page(
@@ -151,8 +183,23 @@ pub(super) async fn author_page(
     };
     let mut cards = String::new();
     for issue in page.issues {
-        let name = pages::escape_html(&issue.issue_type);
-        let status_name = pages::escape_html(&issue.status);
+        let name = match issue.issue_type.as_str() {
+            "typo" => "Опечатка",
+            "formatting" => "Оформление",
+            "broken_link" => "Нерабочая ссылка",
+            "factual" => "Фактическая ошибка",
+            "continuity" => "Несогласованность сюжета",
+            "other" => "Другое",
+            _ => "Неизвестный тип",
+        };
+        let status_name = match issue.status.as_str() {
+            "new" => "Новая",
+            "in_review" => "В работе",
+            "fixed" => "Исправлена",
+            "rejected" => "Отклонена",
+            _ => "Неизвестное состояние",
+        };
+        let status_options = issue_status_options(&issue.status);
         let quote = pages::escape_html(&issue.quote);
         let suggestion = pages::escape_html(&issue.suggested_text);
         let old_note = issue.resolution_note.as_deref().unwrap_or("");
@@ -174,24 +221,21 @@ pub(super) async fn author_page(
                 .to_owned()
         };
         cards.push_str(&format!(
-            r#"<section class="auth-card"><p>Глава №{chapter}, версия №{version}, фрагмент №{block}</p>
-            <p>Тип: {name}. Состояние: {status_name}</p>
-            <blockquote>{quote}</blockquote><p>Предложение: {suggestion}</p>{resolution}
+            r#"<article class="admin-record" data-testid="author-text-issue"><h2>{name}</h2>
+            <div class="admin-record__meta"><p>Состояние: {status_name}</p>
+            <p>Глава №{chapter}, версия №{version}, фрагмент №{block}</p></div>
+            <blockquote aria-label="Фрагмент главы">{quote}</blockquote>
+            <p><strong>Предложение:</strong> {suggestion}</p>{resolution}
             {edit_action}
-            <form method="post" action="/me/books/{book_id}/issues/{id}/status">
+            <form method="post" action="/me/books/{book_id}/issues/{id}/status" class="admin-form">
             <input type="hidden" name="csrf_token" value="{csrf}">
             <label>Состояние
-              <select name="status">
-                <option value="new">Новая</option>
-                <option value="in_review">В работе</option>
-                <option value="fixed">Исправлена</option>
-                <option value="rejected">Отклонена</option>
-              </select>
+              <select class="ui-select" name="status">{status_options}</select>
             </label>
             <label>Комментарий к решению
-              <textarea name="resolution_note" maxlength="1000">{old_note}</textarea>
+              <textarea class="ui-textarea" name="resolution_note" maxlength="1000">{old_note}</textarea>
             </label>
-            <button type="submit">Сохранить состояние</button></form></section>"#,
+            <button class="ui-button" type="submit">Сохранить состояние</button></form></article>"#,
             chapter=issue.chapter_id,
             version=issue.version_id,
             block=issue.block_index,
@@ -200,6 +244,32 @@ pub(super) async fn author_page(
             old_note=pages::escape_html(old_note)
         ));
     }
+    if cards.is_empty() {
+        cards.push_str(r#"<p class="admin-report-empty">Обращений по выбранному фильтру нет.</p>"#);
+    }
+    let current_filter = query.status.as_deref().unwrap_or("");
+    let filters = [
+        ("", "Все"),
+        ("new", "Новые"),
+        ("in_review", "В работе"),
+        ("fixed", "Исправленные"),
+        ("rejected", "Отклонённые"),
+    ]
+    .into_iter()
+    .map(|(value, label)| {
+        let query = if value.is_empty() {
+            String::new()
+        } else {
+            format!("?status={value}")
+        };
+        let current = if value == current_filter {
+            r#" aria-current="page""#
+        } else {
+            ""
+        };
+        format!(r#"<a href="/me/books/{book_id}/issues{query}"{current}>{label}</a>"#)
+    })
+    .collect::<String>();
     let navigation = if let Some(after) = page.next {
         let filter = query.status.as_deref().map_or(String::new(), |v| {
             format!("&amp;status={}", pages::escape_html(v))
@@ -214,14 +284,12 @@ pub(super) async fn author_page(
         ""
     };
     let body = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <h1>Ошибки текста — {title}</h1>{revision_warning}
-        <nav>{book_link} ·
-        <a href="/me/books/{book_id}/issues">Все</a> ·
-        <a href="/me/books/{book_id}/issues?status=new">Новые</a> ·
-        <a href="/me/books/{book_id}/issues?status=in_review">В работе</a> ·
-        <a href="/me/books/{book_id}/issues?status=fixed">Исправленные</a> ·
-        <a href="/me/books/{book_id}/issues?status=rejected">Отклонённые</a></nav>
+        r#"<section class="section text-issues-workspace"><div class="container">
+        <header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Ошибки текста</h1>
+        <p class="ui-page-header__text">{title}</p></div><p>{book_link}</p></header>
+        {revision_warning}
+        <nav class="moderation-queues" aria-label="Состояние обращений">{filters}</nav>
         {cards}{navigation}</div></section>"#,
         title = pages::escape_html(&page.book_title)
     );
@@ -277,7 +345,16 @@ pub(super) async fn change_status(
 
 #[cfg(test)]
 mod destination_tests {
-    use super::issue_destination;
+    use super::{issue_destination, issue_status_options};
+
+    #[test]
+    fn status_options_preserve_the_current_issue_state() {
+        for value in ["new", "in_review", "fixed", "rejected"] {
+            let options = issue_status_options(value);
+            assert_eq!(options.matches(" selected").count(), 1);
+            assert!(options.contains(&format!(r#"value="{value}" selected"#)));
+        }
+    }
 
     #[test]
     fn s047_public_return_is_strict_without_open_redirect() {

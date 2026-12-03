@@ -11,6 +11,35 @@ impl PgCoverSlots {
         Self { pool }
     }
 
+    /// Read-only startup probe for the private moderation-candidate path.
+    /// Require the database's independent approval fence before auto-start.
+    pub async fn probe_worker_schema(&self) -> Result<(), sqlx::Error> {
+        sqlx::query(
+            "SELECT s.book_id,s.revision,r.book_id,r.job_id,r.submitted_by_user_id,
+                    r.expected_slot_revision,r.state,r.superseded_at,
+                    d.request_id,d.outcome
+             FROM book_cover_slots s
+             CROSS JOIN book_cover_review_requests r
+             CROSS JOIN book_cover_review_decisions d LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await?;
+        let guarded: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM pg_catalog.pg_trigger
+               WHERE tgrelid=to_regclass('public.book_cover_slots')
+                 AND tgname='cover_slots_require_approval'
+                 AND tgenabled IN ('O','A') AND NOT tgisinternal)",
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        if !guarded {
+            return Err(sqlx::Error::Protocol(
+                "cover moderation approval guard unavailable".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub async fn current_slot(&self, book_id: i64) -> Result<Option<(i64, i64)>, sqlx::Error> {
         let row = sqlx::query("SELECT job_id,revision FROM book_cover_slots WHERE book_id=$1")
             .bind(book_id)
@@ -34,6 +63,7 @@ impl PgCoverSlots {
         sqlx::query_scalar(
             "SELECT CASE WHEN j.status='done' THEN
                  CASE
+                   WHEN r.state='approved' AND s.is_withdrawn THEN 'moderation_withdrawn'
                    WHEN r.state='approved' THEN 'moderation_approved'
                    WHEN r.state='rejected' THEN 'moderation_rejected'
                    WHEN r.state='superseded' THEN 'moderation_superseded'
@@ -183,7 +213,7 @@ impl PgCoverSlots {
         let row = sqlx::query(
             "SELECT v.storage_key,v.content_sha256,v.size_bytes,s.revision
              FROM books b
-             JOIN book_cover_slots s ON s.book_id=b.id
+             JOIN book_cover_slots s ON s.book_id=b.id AND NOT s.is_withdrawn
              JOIN cover_variant_jobs j ON j.id=s.job_id AND j.book_id=b.id
              JOIN cover_variants v ON v.job_id=j.id AND v.variant_name=$2
              WHERE b.id=$1 AND b.visibility='public' AND b.visibility_status='active' AND b.lifecycle_status<>'pending_deletion' AND b.access_level='basic'
@@ -253,7 +283,7 @@ impl PgCoverSlots {
             .collect::<Result<Vec<_>, _>>()?;
         let rows: Vec<i64> = sqlx::query_scalar(
             "SELECT b.id FROM books b
-             JOIN book_cover_slots s ON s.book_id=b.id
+             JOIN book_cover_slots s ON s.book_id=b.id AND NOT s.is_withdrawn
              JOIN cover_variant_jobs j ON j.id=s.job_id AND j.book_id=b.id
              JOIN cover_variants v ON v.job_id=j.id AND v.variant_name='card'
              WHERE b.id=ANY($1::bigint[])

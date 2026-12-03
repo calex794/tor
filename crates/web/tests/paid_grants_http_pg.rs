@@ -40,17 +40,23 @@ use tor_contracts::paid_delivery::{
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
+#[path = "paid_grants_http_pg/s005_pg_outage.rs"]
+mod s005_pg_outage;
+#[path = "paid_grants_http_pg/s034_toc_window.rs"]
+mod s034_toc_window;
+#[path = "paid_grants_http_pg/s049_paid_comment_reports.rs"]
+mod s049_paid_comment_reports;
+#[path = "paid_grants_http_pg/s049_paid_comment_reviews.rs"]
+mod s049_paid_comment_reviews;
 #[path = "paid_grants_http_pg/s065_role_matrix.rs"]
 mod s065_role_matrix;
 #[path = "paid_grants_http_pg/s065_unsealed.rs"]
 mod s065_unsealed;
-
 const ORIGIN: &str = "http://127.0.0.1:3098";
 const ENDPOINT: &str = "/api/v1/reader/chapters/";
 const UUID: &str = "a1a1a1a1-1111-4111-8111-111111111111";
 const ASSET_UUID: &str = "a1a1a1a1-1111-4111-8111-111111111112";
 const BODY: &str = "S034-PAID-PRIVATE-V1-NEVER-IN-HTTP";
-
 fn pg(url: &str, sql: &str) -> String {
     assert!(
         url.starts_with("postgresql://tor_app:") && url.ends_with("/tor_ci"),
@@ -78,15 +84,12 @@ fn pg(url: &str, sql: &str) -> String {
     );
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
-
 fn scalar(url: &str, sql: &str) -> i64 {
     pg(url, sql).parse().expect("one integer PostgreSQL result")
 }
-
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
-
 async fn account(accounts: &PgAccounts, email: &str) -> (i64, String) {
     let token = generate_session_token();
     let hash = hash_password("S034VeryStrongTestPassword2026").unwrap();
@@ -102,14 +105,13 @@ async fn account(accounts: &PgAccounts, email: &str) -> (i64, String) {
         .unwrap();
     (id, token)
 }
-
 #[derive(Default)]
 struct FakeG {
     signed: AtomicUsize,
+    fail_next: AtomicUsize,
     // Test-only barrier allows a refund to commit after G begins signing.
     pause_next: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
 }
-
 #[async_trait]
 impl PrivateObjectDeliveryPort for FakeG {
     async fn grant_verified_object(
@@ -119,6 +121,9 @@ impl PrivateObjectDeliveryPort for FakeG {
     ) -> Result<GrantedContent, DeliveryError> {
         assert_eq!(ttl, Duration::from_secs(90));
         self.signed.fetch_add(1, Ordering::SeqCst);
+        if self.fail_next.swap(0, Ordering::SeqCst) > 0 {
+            return Err(DeliveryError::Unavailable);
+        }
         let barrier = { self.pause_next.lock().unwrap().take() };
         if let Some((entered, release)) = barrier {
             let _ = entered.send(());
@@ -137,7 +142,6 @@ impl PrivateObjectDeliveryPort for FakeG {
             dek_b64u: SecretValue::new(URL_SAFE_NO_PAD.encode([0x11_u8; 32])).unwrap(),
         })
     }
-
     async fn grant_verified_admin_asset(
         &self,
         object: &EncryptedObjectRef,
@@ -148,11 +152,9 @@ impl PrivateObjectDeliveryPort for FakeG {
         self.grant_verified_object(object, ttl).await
     }
 }
-
 fn route(chapter: i64) -> String {
     format!("{ENDPOINT}{chapter}/delivery-grants")
 }
-
 async fn send(
     app: &Router,
     path: &str,
@@ -183,7 +185,6 @@ async fn send(
         .await
         .unwrap()
 }
-
 async fn read_page(app: &Router, path: &str, session: Option<&str>) -> Response {
     let mut request = Request::builder().uri(path).method("GET");
     if let Some(session) = session {
@@ -194,7 +195,6 @@ async fn read_page(app: &Router, path: &str, session: Option<&str>) -> Response 
         .await
         .unwrap()
 }
-
 // C-12: scan exact UTF-8 markers for paid text, private image references,
 // scoped keys and signed S3 URLs on all denied reader surfaces.
 fn has_private_reader_material(body: &[u8]) -> bool {
@@ -209,7 +209,6 @@ fn has_private_reader_material(body: &[u8]) -> bool {
         .iter()
         .any(|needle| body.windows(needle.len()).any(|part| part == *needle))
 }
-
 #[test]
 fn c12_denied_reader_scan_detects_exact_s3_signature_bytes() {
     assert_eq!(b"X-Amz-Signature".len(), 15);
@@ -218,7 +217,6 @@ fn c12_denied_reader_scan_detects_exact_s3_signature_bytes() {
     assert!(has_private_reader_material(b"ciphertext_url"));
     assert!(!has_private_reader_material(b"public-only response"));
 }
-
 /// S065 / C-12: the historical NEwBOO reader aliases must not become an
 /// alternative entitlement. Only the D-checked paid grant may sign G objects.
 /// Legacy endpoints are *not* implemented in TOR; a 404 proves absence on
@@ -273,9 +271,6 @@ async fn s065_alternate_reader_access_matrix(
             }
         }
     }
-
-    // NEwBOO navigation/history, preview and media are not TOR routes yet.
-    // Keep them closed when the owner is logged in as well as for outsiders.
     for path in [
         format!("/reader/{chapter}/toc-fragment?limit=100"),
         format!("/reader/{chapter}/comments-fragment"),
@@ -287,8 +282,6 @@ async fn s065_alternate_reader_access_matrix(
         format!("/cdn/chapters/{chapter}/{version}.html"),
         format!("/media/chapters/{chapter}/{version}"),
     ] {
-        // Buyer, book creator without a purchase, and anonymous visitor:
-        // missing compatibility routes must never expose signed credentials.
         for session in [Some(buyer), Some(outsider), None] {
             let response = read_page(browser, &path, session).await;
             assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
@@ -299,7 +292,6 @@ async fn s065_alternate_reader_access_matrix(
             );
         }
     }
-
     // Progress is data about a chapter, never an entitlement. In particular,
     // a stolen purchase ID cannot be used to read someone else's V1 position.
     let owned_query = format!(
@@ -359,13 +351,11 @@ async fn s065_alternate_reader_access_matrix(
     assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");
     assert!(to_bytes(denied.into_body(), 8192).await.unwrap().is_empty());
 }
-
 async fn json_body(reply: Response) -> Value {
     let bytes = to_bytes(reply.into_body(), 8192).await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
-
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires isolated PostgreSQL TEST_DATABASE_URL ending /tor_ci"]
 async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
     let url = std::env::var("TEST_DATABASE_URL").expect("PG CI url");
@@ -560,21 +550,18 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(fake.signed.load(Ordering::SeqCst), 0);
-
     assert_eq!(
         read_page(&browser, "/read/paid/1?purchase_id=1", None)
             .await
             .status(),
         StatusCode::UNAUTHORIZED,
     );
-    // The API-only router never mounts the H reader.
     assert_eq!(
         read_page(&app, "/read/paid/1?purchase_id=1", Some(&buyer_cookie))
             .await
             .status(),
         StatusCode::NOT_FOUND,
     );
-
     let checkout = PgCheckout::new(pool.clone());
     let receipt = checkout
         .checkout_once(
@@ -590,6 +577,7 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
         .await
         .unwrap();
     let purchase_id = receipt.purchase_id.get();
+    s005_pg_outage::verify(&url, &path, &buyer_cookie, &csrf, purchase_id, buyer, &fake).await;
     let reader_path = format!("/read/paid/{chapter}?purchase_id={purchase_id}");
     let stranger = read_page(&browser, &reader_path, Some(&author_cookie)).await;
     assert_eq!(stranger.status(), StatusCode::FORBIDDEN);
@@ -617,6 +605,25 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
         "S034 raw plaintext must not enter SSR HTML"
     );
     assert!(!html.contains("dek_b64u"), "S034 no scoped DEK in SSR HTML");
+    s034_toc_window::check(
+        &browser,
+        &app,
+        chapter,
+        purchase_id,
+        &buyer_cookie,
+        &author_cookie,
+    )
+    .await;
+    s049_paid_comment_reports::check(
+        &url,
+        &browser,
+        (buyer, author, &buyer_cookie, &author_cookie),
+        (book, chapter, version, purchase_id),
+        (&csrf, &author_csrf),
+    )
+    .await;
+    s049_paid_comment_reviews::check(&url, &accounts, &browser, buyer, chapter, &author_cookie)
+        .await;
     s065_alternate_reader_access_matrix(
         &browser,
         (chapter, version, purchase_id),
@@ -711,7 +718,6 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
         0,
         "forged asset grants must never reach G"
     );
-
     for invalid in [
         r#"{"version_id":"2"}"#,
         r#"{"bucket":"public"}"#,
@@ -765,7 +771,6 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
         1,
         "a successful paid grant must write durable first exposure"
     );
-
     // Unlike the forged chapter-ciphertext UUID above, this asset is a real
     // B-attached V1 image. D must authorize the exact purchase before G signs.
     let owned_asset_route =
@@ -786,7 +791,6 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
         .unwrap()
         .is_empty());
     assert_eq!(fake.signed.load(Ordering::SeqCst), 1);
-
     let permitted_asset = send(
         &app,
         &owned_asset_route,
@@ -809,7 +813,6 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
     assert_eq!(asset_json["content"]["codec"], "none");
     assert!(!asset_json.to_string().contains(BODY));
     assert_eq!(fake.signed.load(Ordering::SeqCst), 2);
-
     let v2 = scalar(
         &url,
         &format!(
@@ -856,7 +859,6 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
         version.to_string()
     );
     assert_eq!(fake.signed.load(Ordering::SeqCst), 4);
-
     pg(
         &url,
         &format!("UPDATE books SET admin_hold=true WHERE id={book}"),

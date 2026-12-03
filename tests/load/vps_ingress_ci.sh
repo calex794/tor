@@ -37,6 +37,21 @@ for namespace in "$CLIENT" "$EDGE" "$HOME"; do
   ip -n "$namespace" link set lo up
 done
 
+# The synthetic benchmark opens a fresh upstream TCP connection per request.
+# Seven consecutive stages can exhaust the default ephemeral port range before
+# TIME_WAIT expires. Enlarge ONLY the disposable edge namespace, not the host.
+# Preserve TCP close/reuse semantics and the original proxy topology.
+host_port_range="$(sysctl -n net.ipv4.ip_local_port_range)"
+ip netns exec "$EDGE" sysctl -n net.ipv4.ip_local_port_range \
+  > "$REPORT_DIR/edge-port-range-before.txt"
+ip netns exec "$EDGE" sysctl -w 'net.ipv4.ip_local_port_range=1024 65535' \
+  > "$REPORT_DIR/edge-port-range-after.txt"
+[[ "$(sysctl -n net.ipv4.ip_local_port_range)" == "$host_port_range" ]] || {
+  echo 'UNSAFE: runner port range changed' >&2
+  exit 1
+}
+printf 'stage\tedge_time_wait\n' > "$REPORT_DIR/edge-time-wait.tsv"
+
 # Client <-> public edge. No path from host runner into these namespaces.
 ip link add edge-public type veth peer name client-public
 ip link set edge-public netns "$EDGE"
@@ -86,9 +101,16 @@ cat > "$REPORT_DIR/nginx.conf" <<EOF
 worker_processes 1;
 pid $REPORT_DIR/nginx.pid;
 error_log $REPORT_DIR/nginx.error.log warn;
-events { worker_connections 2048; }
+events { worker_connections 512; }
 http {
   access_log off;
+  # Identical upstream keepalive contract to the public-edge example.
+  upstream tor_home_backend {
+    server 10.88.0.2:18081;
+    keepalive 16;
+    keepalive_timeout 10s;
+    keepalive_requests 1000;
+  }
   sendfile on;
   keepalive_timeout 20;
   server {
@@ -98,7 +120,7 @@ http {
     ssl_certificate_key $KEYS/edge-tls.key;
     server_name _;
     location / {
-      proxy_pass http://10.88.0.2:18081;
+      proxy_pass http://tor_home_backend;
       proxy_http_version 1.1;
       proxy_set_header Connection "";
       proxy_set_header Host \$host;
@@ -197,12 +219,30 @@ for stage in '20 64k http' '50 64k http' '100 64k http' \
   printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
     "$upload" "$body" "$scheme" "${rps:-?}" "${transfer:-?}" "${errors:-none}" \
     >> "$REPORT_DIR/metrics.tsv"
+  # Capture the state even on a failed load stage. Do not let an erroneous
+  # benchmark proceed to a misleading tunnel-recovery diagnosis.
+  time_wait="$(ip netns exec "$EDGE" ss -Htn state time-wait | wc -l)"
+  printf '%s-%s-%s\t%s\n' "$upload" "$body" "$scheme" "$time_wait" \
+    >> "$REPORT_DIR/edge-time-wait.tsv"
+  if [[ -n "$errors" || -z "$rps" || -z "$transfer" ]] ||
+      ! awk -v n="$rps" 'BEGIN { exit !(n ~ /^[0-9]+([.][0-9]+)?$/ && n > 0) }'; then
+    echo "Load stage $upload/$body/$scheme failed: ${errors:-missing throughput}" >&2
+    exit 1
+  fi
 done
 
+# Any local TCP source-port exhaustion is a failed test, not a flaky 502 to ignore.
+if grep -q 'Cannot assign requested address' "$REPORT_DIR/nginx.error.log"; then
+  echo 'UNSAFE: public-edge upstream source-port exhaustion under load' >&2
+  exit 1
+fi
+
+# Existing pooled TCP sockets may fail at proxy_read_timeout (15s).
+# Require HTTP 502/504, never count a client timeout (000) as success.
 # Lost tunnel fails closed; restoring home-side WireGuard returns to HTTP 200.
 ip -n "$HOME" link set wg-home down
 down_status="$(ip netns exec "$CLIENT" curl --noproxy '*' -sS \
-  -o /dev/null -w '%{http_code}' --max-time 8 \
+  -o /dev/null -w '%{http_code}' --max-time 23 \
   http://10.77.0.1:18080/4k || true)"
 case "$down_status" in
   502|504) printf 'Tunnel down => HTTP %s: PASS\n' "$down_status" >> "$REPORT_DIR/security.txt" ;;
@@ -222,6 +262,8 @@ printf 'Home-initiated tunnel recovered: PASS\n' >> "$REPORT_DIR/security.txt"
     "$REPORT_DIR/metrics.tsv"
   printf '\n### Security and tunnel recovery\n\n'
   sed 's/^/- /' "$REPORT_DIR/security.txt"
+  printf '\nNo wrk transport or non-success response errors in any stage.\n'
+  printf 'Disposable edge ephemeral port range 1024-65535; TIME_WAIT counts retained.\n'
   printf '\nSelf-signed HTTPS, shared GitHub-runner CPU; not a 1-vCPU VPS. '
   printf 'No real TOR, PostgreSQL, home ISP, or real WAN.\n'
 } > "$REPORT_DIR/summary.md"

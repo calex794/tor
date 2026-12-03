@@ -2,6 +2,14 @@
 //! chapter, without a public paid plaintext route or a second release step.
 #![cfg(feature = "s3-paid")]
 
+#[path = "paid_author_pg/d001_paid_attachment_race.rs"]
+mod d001_paid_attachment_race;
+#[path = "paid_author_pg/fnd00_assets.rs"]
+mod fnd00_assets;
+#[path = "paid_author_pg/fnd00_bodyless.rs"]
+mod fnd00_bodyless;
+#[path = "paid_author_pg/fnd00_http.rs"]
+mod fnd00_http;
 #[path = "paid_author_pg/s048_browser.rs"]
 mod s048_browser;
 

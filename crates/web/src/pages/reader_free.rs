@@ -1,8 +1,11 @@
 //! H-05 / S006: keep published free reading HTML intact, expose only
 //! server-verified source offsets to the authenticated reader.
-use super::{escape_html, layout, reader_free_comments, reader_free_issues};
+use super::{
+    escape_html, layout, layout_with_seo, reader_free_comments, reader_free_issues, seo_head,
+};
 use axum::response::Html;
 use std::fmt::Write;
+use tor_discussions::services::chapter_comments::ChapterCommentPage;
 
 struct ProgressView {
     html: String,
@@ -89,8 +92,28 @@ pub fn reader_with_public_discussions(
     chapter_id: Option<u64>,
     csrf: Option<&str>,
     issue_feedback: Option<&str>,
-    comments: Option<&tor_discussions::repositories::public_chapter_comments::ChapterCommentPage>,
+    comments: Option<&ChapterCommentPage>,
     comment_feedback: Option<&str>,
+) -> Html<String> {
+    reader_with_public_transport(
+        chapter,
+        chapter_id,
+        csrf,
+        issue_feedback,
+        comments,
+        comment_feedback,
+        false,
+    )
+}
+
+pub(crate) fn reader_with_public_transport(
+    chapter: &tor_reading::services::PublicChapterPage,
+    chapter_id: Option<u64>,
+    csrf: Option<&str>,
+    issue_feedback: Option<&str>,
+    comments: Option<&ChapterCommentPage>,
+    comment_feedback: Option<&str>,
+    requires_same_origin: bool,
 ) -> Html<String> {
     let previous = chapter
         .previous_chapter_id
@@ -109,6 +132,10 @@ pub fn reader_with_public_discussions(
         PublicContinuation::WaitingForRelease => (
             String::new(),
             "<p class=\"reader-next-state\">Следующих опубликованных глав пока нет.</p>",
+        ),
+        PublicContinuation::FinishedBook => (
+            String::new(),
+            "<p class=\"reader-next-state\">Книга завершена. Новых глав не ожидается.</p>",
         ),
     };
     let return_to_reading = if matches!(
@@ -134,7 +161,38 @@ pub fn reader_with_public_discussions(
     let thanks_link = chapter_id
         .map(|id| format!("<p class=\"reader-page__thanks\"><a class=\"text-link\" href=\"/reader/{id}/thanks\">Сказать «Спасибо» за главу</a></p>"))
         .unwrap_or_default();
-    let progress = progress_view(&chapter.body_markdown, chapter_id, chapter.version_id, csrf);
+    let s3_reader = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
+    let pack_reader =
+        s3_reader && std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
+    let progress = if s3_reader {
+        ProgressView {
+            html: format!("<p role=\"status\">Загружаем текст главы…</p><noscript><a href=\"/api/v1/chapters/{}/{}\">Открыть текст без JavaScript</a></noscript>", chapter_id.unwrap_or(0), if pack_reader { "free-source" } else { "free-grant?format=source" }),
+            attributes: chapter_id.map_or_else(String::new, |id| {
+                format!(
+                    "data-free-s3-chapter=\"{id}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\"{}{}",
+                    chapter.version_id,
+                    escape_html(csrf.unwrap_or("")),
+                    if pack_reader { " data-free-pack-reader=\"1\"" } else { "" },
+                    if requires_same_origin { " data-free-same-origin=\"1\"" } else { "" }
+                )
+            }),
+            subtitle: if requires_same_origin {
+                "Бесплатная глава. Полное чтение доступно после входа."
+            } else {
+                "Бесплатная глава. Можно читать без регистрации."
+            },
+        }
+    } else {
+        progress_view(&chapter.body_markdown, chapter_id, chapter.version_id, csrf)
+    };
+    let progress = if requires_same_origin && !s3_reader {
+        ProgressView {
+            subtitle: "Бесплатная глава. Полное чтение доступно после входа.",
+            ..progress
+        }
+    } else {
+        progress
+    };
     let issues = reader_free_issues::panel(chapter_id, chapter.version_id, csrf, issue_feedback);
     let discussion = reader_free_comments::panel(
         chapter_id,
@@ -161,16 +219,103 @@ pub fn reader_with_public_discussions(
         .replace("<!--CONTINUATION_STATUS-->", &continuation_status)
         .replace("<!--CHAPTER_THANKS_LINK-->", &thanks_link)
         .replace("<!--CHAPTER_CONTENT-->", &progress.html);
-    layout(
+    if requires_same_origin {
+        return layout(
+            &chapter.chapter_title,
+            "Опубликованная бесплатная глава.",
+            &html,
+        );
+    }
+    let seo = seo_head::disabled_chapter_head(
+        &chapter.book_title,
+        &chapter.chapter_title,
+        chapter.version_no,
+    );
+    layout_with_seo(
         &chapter.chapter_title,
         "Опубликованная бесплатная глава.",
         &html,
+        &seo,
     )
 }
 
 #[cfg(test)]
 mod progress_tests {
     use super::progress_view;
+
+    #[test]
+    fn seo_05_public_metadata_does_not_extend_to_restricted_readers() {
+        let chapter = tor_reading::services::PublicChapterPage {
+            version_id: 7,
+            book_id: 9,
+            book_title: "<script>Book</script>".into(),
+            chapter_title: "\" onload=\"evil".into(),
+            version_no: 2,
+            body_markdown: "BODY_SENTINEL_NOT_METADATA".into(),
+            previous_chapter_id: None,
+            next_chapter_id: None,
+            next_chapter_is_paid: false,
+            book_completed: false,
+        };
+        let open =
+            super::reader_with_public_discussions(&chapter, Some(11), None, None, None, None);
+        let restricted = super::reader_with_public_transport(
+            &chapter,
+            Some(11),
+            Some("csrf"),
+            None,
+            None,
+            None,
+            true,
+        );
+        let open_head = open.0.split_once("</head>").unwrap().0;
+        let restricted_head = restricted.0.split_once("</head>").unwrap().0;
+        for head in [open_head, restricted_head] {
+            assert_eq!(head.matches("name=\"robots\"").count(), 1);
+            assert!(head.contains("noindex, nofollow"));
+            assert!(!head.contains("rel=\"canonical\""));
+            assert!(!head.contains("property=\"og:url\""));
+            assert!(!head.contains("BODY_SENTINEL_NOT_METADATA"));
+            assert!(!head.contains("<script>Book</script>"));
+        }
+        assert!(open_head.contains("property=\"og:type\" content=\"article\""));
+        assert!(open_head.contains("Версия 2"));
+        assert!(open_head.contains("&lt;script&gt;Book&lt;/script&gt;"));
+        assert!(!restricted_head.contains("property=\"og:type\""));
+        assert!(!restricted_head.contains("property=\"og:description\""));
+    }
+
+    #[cfg(feature = "s3-free")]
+    #[test]
+    fn restricted_shell_requires_same_origin_transport() {
+        let chapter = tor_reading::services::PublicChapterPage {
+            version_id: 7,
+            book_id: 9,
+            book_title: "Book".into(),
+            chapter_title: "Chapter".into(),
+            version_no: 1,
+            body_markdown: String::new(),
+            previous_chapter_id: None,
+            next_chapter_id: None,
+            next_chapter_is_paid: false,
+            book_completed: false,
+        };
+        let open =
+            super::reader_with_public_discussions(&chapter, Some(11), None, None, None, None);
+        let restricted = super::reader_with_public_transport(
+            &chapter,
+            Some(11),
+            Some("csrf"),
+            None,
+            None,
+            None,
+            true,
+        );
+        assert!(!open.0.contains("data-free-same-origin=\"1\""));
+        assert!(restricted.0.contains("data-free-same-origin=\"1\""));
+        assert!(restricted.0.contains("data-free-s3-version=\"7\""));
+        assert!(!restricted.0.contains("Можно читать без регистрации."));
+    }
 
     #[test]
     fn h_05_manifest_offsets_match_unicode_and_canonical_blocks() {

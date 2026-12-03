@@ -111,7 +111,7 @@ fn registration_has_russian_server_error_not_native_browser_popup() {
     assert!(page.contains("action=\"/register\" autocomplete=\"on\" novalidate"));
     assert!(page.contains("role=\"alert\""));
     assert!(page.contains("Пароль должен содержать от 12 до 128 символов"));
-    assert!(page.contains("&lt;script&gt;ошибка&lt;/script&gt;"));
+    assert!(!page.contains("&lt;script&gt;ошибка&lt;/script&gt;"));
     assert!(page.contains("reader&quot;@example.test"));
     assert!(!page.contains("<script>ошибка</script>"));
     assert!(!page.contains("value=\"1234\""));
@@ -339,6 +339,7 @@ fn s047_public_free_reader_binds_issue_form_only_to_verified_session() {
         previous_chapter_id: None,
         next_chapter_id: Some(103),
         next_chapter_is_paid: true,
+        book_completed: false,
     };
     let guest = reader_with_login_link(&chapter, Some(101)).0;
     assert!(guest.contains("data-free-toc-book=\"1\""));
@@ -410,6 +411,7 @@ fn c_14_public_continuation_distinguishes_read_access_and_missing_release() {
         previous_chapter_id: None,
         next_chapter_id: Some(31),
         next_chapter_is_paid: false,
+        book_completed: false,
     };
     assert_eq!(chapter.continuation(), PublicContinuation::ReadNow(31));
     let free = reader(&chapter).0;
@@ -448,6 +450,7 @@ fn c_15_public_caught_up_guides_reader_to_explicit_private_completion() {
         previous_chapter_id: None,
         next_chapter_id: None,
         next_chapter_is_paid: false,
+        book_completed: false,
     };
     let waiting = reader_with_login_link(&chapter, Some(77)).0;
     assert!(waiting.contains("href=\"/read/77\""));
@@ -504,8 +507,94 @@ fn b_18_navigation_follows_books_in_catalog_layout() {
 }
 
 #[test]
-fn s019_header_has_book_registration_on_desktop_and_mobile() {
+fn s019_guest_header_hides_book_registration_on_desktop_and_mobile() {
     let html = layout("Каталог", "Книги", "").0;
-    assert_eq!(html.matches("href=\"/me/books/new\"").count(), 2);
-    assert!(html.contains("Создать книгу"));
+    assert!(!html.contains("href=\"/me/books/new\""));
+    assert!(!html.contains("Создать книгу"));
+}
+
+#[test]
+fn ui_01_appearance_picker_is_progressive_and_does_not_change_reader_shell() {
+    let html = layout("Каталог", "Описание", "<p>Текст</p>").0;
+    assert!(html.contains("src=\"/assets/tor-appearance.js\""));
+    assert!(html.contains("data-tor-appearance hidden"));
+    assert!(html.contains("data-tor-setting=\"style\""));
+    assert!(html.contains("data-tor-setting=\"catalog\""));
+    assert!(html.contains("href=\"/assets/newboo.css\""));
+    assert!(html.contains("<p>Текст</p>"));
+    let reader_shell = include_str!("../../templates/reader_layout.html");
+    assert!(!reader_shell.contains("tor-appearance.js"));
+    assert!(!reader_shell.contains("data-tor-appearance"));
+    let styles = include_str!("../../assets/tor-appearance.css");
+    assert!(styles.contains(":root[data-tor-theme=\"light\"]"));
+    assert!(styles.contains(":root[data-tor-theme=\"dark\"]"));
+    let script = include_str!("../../assets/tor-appearance.js");
+    assert!(script.contains("torAppearance.v1"));
+}
+
+#[test]
+fn ui_05_home_order_preserves_ssr_cards_and_private_reader_shell() {
+    let html = home(&[PublicBookCard {
+        id: 44,
+        title: "Реальная книга".into(),
+        language: "ru".into(),
+        author_name: None,
+        genres: Vec::new(),
+    }])
+    .0;
+    for name in ["latest", "releases", "editorial", "rising", "genres"] {
+        assert!(html.contains(&format!(r#"data-tor-home-block="{name}""#)));
+        assert!(html.contains(&format!(r#"data-tor-home-order-item="{name}""#)));
+    }
+    assert!(html.contains("data-tor-home-blocks"));
+    assert!(html.contains(r#"href="/books/44""#));
+    assert!(html.contains(r#"src="/assets/tor-home-order.js""#));
+    assert!(html.contains("data-tor-home-order hidden"));
+    assert!(!layout("Кабинет", "Описание", "<p>Защищённая форма</p>")
+        .0
+        .contains("tor-home-order.js"));
+    assert!(!include_str!("../../templates/reader_layout.html").contains("tor-home-order.js"));
+    assert!(!include_str!("../../assets/tor-home-order.js").contains("innerHTML"));
+    assert!(!include_str!("../../assets/tor-home-order.js").contains("cloneNode"));
+}
+
+#[test]
+fn ui_11_unrated_book_keeps_rating_action_without_two_empty_cards() {
+    use tor_recommendations::repositories::{BookStars, StarTotal};
+    let zero = StarTotal { sum: 0, votes: 0 };
+    let book = BookStars {
+        title: "Книга".into(),
+        work: zero,
+        translation: zero,
+    };
+    let empty = book_star_strip(91, &book);
+    assert!(empty.contains("book-rating-summary--empty"));
+    assert!(!empty.contains("book-rating-summary__item"));
+    assert!(!empty.contains("Пока нет оценок"));
+    assert!(empty.contains("href=\"/me/books/91/rate\""));
+
+    let one_kind = book_star_strip(
+        91,
+        &BookStars {
+            work: StarTotal { sum: 5, votes: 1 },
+            ..book.clone()
+        },
+    );
+    assert!(one_kind.contains("book-rating-summary__item--work"));
+    assert!(!one_kind.contains("book-rating-summary__item--translation"));
+    assert!(one_kind.contains("5.00") && one_kind.contains("Голосов: 1"));
+    assert!(!one_kind.contains("book-rating-summary--empty"));
+
+    let both = book_star_strip(
+        91,
+        &BookStars {
+            work: StarTotal { sum: 8, votes: 2 },
+            translation: StarTotal { sum: 3, votes: 1 },
+            ..book
+        },
+    );
+    assert!(both.contains("book-rating-summary__item--work"));
+    assert!(both.contains("book-rating-summary__item--translation"));
+    assert!(both.contains("4.00") && both.contains("3.00"));
+    assert!(both.contains("href=\"/me/books/91/rate\""));
 }

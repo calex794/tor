@@ -94,9 +94,9 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
         false,
         ORIGIN.to_owned(),
     );
-    let groups_path = "/admin/mail/groups";
+    let groups_path = "/odmen/mail/groups";
     let group_path = format!("{groups_path}/{group_id}");
-    let rooms_path = "/admin/mail/book-rooms";
+    let rooms_path = "/odmen/mail/book-rooms";
     let room_path = format!("{rooms_path}/{book_id}");
     for path in [groups_path, &group_path, rooms_path, &room_path] {
         assert_eq!(
@@ -148,6 +148,10 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
     let msg = call(&app, "GET", &group_path, &cookies[0], "", &[]).await;
     assert_eq!(msg.status(), StatusCode::OK);
     let html = text(msg).await;
+    assert!(html.contains("Сообщения группы</h1>"));
+    assert!(html.contains(&format!("Группа №{group_id}")));
+    assert!(html.contains(r#"href="/odmen/mail/groups">К списку групп</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
     assert!(!html.contains("<img src=x onerror=alert(1)>"));
     assert!(!html.contains("name=\"csrf_token\""));
@@ -155,6 +159,10 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
     let msg = call(&app, "GET", &room_path, &cookies[0], "", &[]).await;
     assert_eq!(msg.status(), StatusCode::OK);
     let html = text(msg).await;
+    assert!(html.contains("Сообщения книжного чата</h1>"));
+    assert!(html.contains(&format!("Книга №{book_id}")));
+    assert!(html.contains(r#"href="/odmen/mail/book-rooms">К списку книжных чатов</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     assert!(html.contains("&lt;svg onload=alert(1)&gt;"));
     assert!(!html.contains("<svg onload=alert(1)>"));
     assert!(!html.contains("name=\"csrf_token\""));
@@ -210,10 +218,10 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
         "0"
     );
     for path in [
-        "/admin/mail/groups?before=0",
-        "/admin/mail/book-rooms?before=0",
-        "/admin/mail/groups/0",
-        "/admin/mail/book-rooms/0",
+        "/odmen/mail/groups?before=0",
+        "/odmen/mail/book-rooms?before=0",
+        "/odmen/mail/groups/0",
+        "/odmen/mail/book-rooms/0",
     ] {
         assert_eq!(
             call(&app, "GET", path, &cookies[0], "", &[]).await.status(),
@@ -221,8 +229,8 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
         );
     }
     for path in [
-        "/admin/mail/groups/9223372036854775807",
-        "/admin/mail/book-rooms/9223372036854775807",
+        "/odmen/mail/groups/9223372036854775807",
+        "/odmen/mail/book-rooms/9223372036854775807",
     ] {
         assert_eq!(
             call(&app, "GET", path, &cookies[0], "", &[]).await.status(),
@@ -230,6 +238,21 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
         );
     }
     assert_eq!(pg(&url, &base_audit).await, "4");
+    let expected_audit = if super::enot_visual_fixture::capture(
+        &app,
+        &cookies[0],
+        &[
+            ("/odmen/mail/groups/{id}", &group_path),
+            ("/odmen/mail/book-rooms/{id}", &room_path),
+        ],
+    )
+    .await
+    {
+        "6"
+    } else {
+        "4"
+    };
+    assert_eq!(pg(&url, &base_audit).await, expected_audit);
     pg(
         &url,
         &format!(
@@ -245,6 +268,6 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
             StatusCode::NOT_FOUND
         );
     }
-    assert_eq!(pg(&url, &base_audit).await, "4");
+    assert_eq!(pg(&url, &base_audit).await, expected_audit);
     // Never leave another active administrator for the A-04/A-05 PG tests.
 }

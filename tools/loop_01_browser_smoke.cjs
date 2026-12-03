@@ -1,4 +1,5 @@
 'use strict';
+const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // Loop 1: real browser and disposable PostgreSQL; no external email/push.
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -15,11 +16,11 @@ function assert(condition, why) {
 
 async function register(page, name, address) {
   await page.goto(base + '/register');
-  await page.getByLabel('Отображаемое имя').fill(name);
   await page.getByLabel('Электронная почта').fill(address);
   await page.getByLabel('Пароль (12–128 символов)').fill('LoopOneBrowser2026Pass');
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
   await page.waitForURL(base + '/me');
+  await setFixtureDisplayName(page, name);
 }
 
 async function screenshot(page, screen, step) {
@@ -74,7 +75,11 @@ async function screenshot(page, screen, step) {
         await owner.getByRole('button', { name: 'Сохранить главу' }).click();
         await owner.waitForURL(base + '/me/books/' + bookId);
         await owner.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await owner.waitForURL(base + '/books/' + bookId);
+        await owner.waitForURL(base + '/me/books/' + bookId + '/registration-status');
+        assert(await owner.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+          'Publication must return the owner to the current review status');
+        assert(await owner.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + bookId,
+          'Owner must be able to return to the book workspace');
         const awaitingSiteApproval = await owner.goto(base + '/books/' + bookId);
         assert(awaitingSiteApproval && awaitingSiteApproval.status() === 404,
           screen + ': author release bypassed mandatory site moderation');
@@ -134,8 +139,8 @@ async function screenshot(page, screen, step) {
         await owner.waitForURL(base + '/me/books/' + bookId);
 
         // Verify the profile-only subscription receives this fresh release.
-        await profileFollower.goto(base + '/me/library');
-        const profileUpdate = profileFollower.locator('#new-chapters .library-card')
+        await profileFollower.goto(base + '/me/library?view=updates');
+        const profileUpdate = profileFollower.locator('#new-chapters .library-update-card')
           .filter({ hasText: 'Второй выпуск петли' });
         assert(await profileUpdate.count() === 1,
           screen + ': profile-only author release missing or duplicated');
@@ -154,8 +159,8 @@ async function screenshot(page, screen, step) {
           name: 'Подписаться', exact: true,
         }).isVisible(), screen + ': profile unsubscribe did not persist');
 
-        await reader.goto(base + '/me/library');
-        let update = reader.locator('#new-chapters .library-card')
+        await reader.goto(base + '/me/library?view=updates');
+        let update = reader.locator('#new-chapters .library-update-card')
           .filter({ hasText: 'Второй выпуск петли' });
         assert(await update.count() === 1, screen + ': release missing or duplicated in feed');
         const target = await update.getByRole('link', { name: 'Читать' }).getAttribute('href');
@@ -166,8 +171,8 @@ async function screenshot(page, screen, step) {
         await screenshot(reader, screen, 'new-chapter');
 
         await update.getByRole('button', { name: 'Отметить прочитанной' }).click();
-        await reader.waitForURL(base + '/me/library#new-chapters');
-        update = reader.locator('#new-chapters .library-card')
+        await reader.waitForURL(base + '/me/library?view=updates#new-chapters');
+        update = reader.locator('#new-chapters .library-update-card')
           .filter({ hasText: 'Второй выпуск петли' });
         assert(await update.getByRole('button', { name: 'Отметить непрочитанной' }).isVisible(),
           screen + ': notification receipt not persisted');

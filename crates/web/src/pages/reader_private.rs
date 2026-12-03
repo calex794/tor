@@ -66,6 +66,26 @@ pub fn private_reader_with_options(
     completed: bool,
     options: PrivateReaderOptions<'_>,
 ) -> Html<String> {
+    private_reader_with_transport(
+        chapter_id,
+        (chapter, false),
+        csrf,
+        saved,
+        expected_revision,
+        completed,
+        options,
+    )
+}
+
+pub(crate) fn private_reader_with_transport(
+    chapter_id: u64,
+    (chapter, requires_same_origin): (&tor_reading::services::PublicChapterPage, bool),
+    csrf: &str,
+    saved: SavedPlaceState,
+    expected_revision: i64,
+    completed: bool,
+    options: PrivateReaderOptions<'_>,
+) -> Html<String> {
     let demand = options.demand;
     let issue_feedback = match options.issue {
         Some("sent") => {
@@ -150,8 +170,31 @@ pub fn private_reader_with_options(
             version_id = chapter.version_id
         ).expect("write reader block");
     }
+    let s3 = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
+    let s3_attributes = if s3 {
+        let pack_reader = std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
+        let source = if pack_reader {
+            "free-source"
+        } else {
+            "free-grant?format=source"
+        };
+        sections=format!("<p role=\"status\">Загружаем текст главы…</p><noscript><a href=\"/api/v1/chapters/{chapter_id}/{source}\">Открыть текст без JavaScript</a></noscript><script defer src=\"/assets/newboo-free-s3-reader.js\"></script>");
+        let pack_attr = if pack_reader {
+            " data-free-pack-reader=\"1\""
+        } else {
+            ""
+        };
+        let same_origin_attr = if requires_same_origin {
+            " data-free-same-origin=\"1\""
+        } else {
+            ""
+        };
+        format!("id=\"chapter-text\" data-free-s3-chapter=\"{chapter_id}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\" data-free-private-revision=\"{expected_revision}\" data-free-private-completed=\"{completed}\"{pack_attr}{same_origin_attr}",chapter.version_id,escape_html(csrf))
+    } else {
+        String::new()
+    };
     let saved_link = match saved {
-        SavedPlaceState::Current(p) if valid_text_place(p, &blocks).is_ok() => format!(
+        SavedPlaceState::Current(p) if s3 || valid_text_place(p, &blocks).is_ok() => format!(
             r##"<a class="reader-resume__link" href="#p-{}">Перейти к сохранённому месту</a>"##,
             p.block_index
         ),
@@ -179,8 +222,13 @@ pub fn private_reader_with_options(
     let navigation = format!(
         r#"<nav class="chapter-navigation" aria-label="Переход между главами">{prev}{next}</nav>"#
     );
+    let book_finished_notice = if chapter.book_completed && chapter.next_chapter_id.is_none() {
+        "<p class=\"reader-next-state\">Книга завершена. Новых глав не ожидается.</p>"
+    } else {
+        ""
+    };
     let body = format!(
-        r#"<section class="section reader-page reader-private" aria-labelledby="reader-title">
+        r#"<section data-free-reader class="section reader-page reader-private" aria-labelledby="reader-title">
             <div class="container reader-width">
                 <nav class="breadcrumbs" aria-label="Навигационная цепочка">
                     <a href="/me/library">Моя библиотека</a>
@@ -193,9 +241,11 @@ pub fn private_reader_with_options(
                   При следующем входе книга появится в библиотеке.</p>
                 <div class="reader-resume" role="status">{saved_link}</div>
                 {navigation}
-                <article class="chapter-content reader-private__content" aria-label="Текст главы">
+                <article {s3_attributes} class="chapter-content reader-private__content reader-markdown" aria-label="Текст главы">
                     {sections}
                 </article>
+                <!--EDITORIAL_PROMOTION-->
+                <!--READER_END_SHELF-->
                 <section class="reader-issues" id="text-issues">
                   <h2>Предложить исправление</h2>
                   {issue_feedback}
@@ -218,6 +268,7 @@ pub fn private_reader_with_options(
                   <script defer src="/assets/newboo-text-issues.js"></script>
                 </section>
                 {complete_form}
+                {book_finished_notice}
                 {demand_panel}
                 <p class="reader-page__thanks"><a class="text-link" href="/reader/{chapter_id}/thanks">Сказать «Спасибо» за главу</a></p>
                 {navigation}

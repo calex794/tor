@@ -9,7 +9,12 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use tor_books::{repositories::postgres::ManagedOriginMetadata, services::authoring::AuthorError};
+mod delayed_publication;
+mod guest_reading;
+use tor_books::{
+    repositories::postgres::{ManagedOriginMetadata, OriginFields},
+    services::authoring::{AuthorError, DiscoveryFields},
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -17,6 +22,12 @@ pub(super) struct OriginForm {
     original_language: String,
     release_year: String,
     catalog_section: String,
+    // Old origin-only forms omit these; a complete set opts into the
+    // atomic discovery metadata update without losing legacy label values.
+    author_name: Option<String>,
+    genres: Option<String>,
+    tags: Option<String>,
+    fandoms: Option<String>,
     expected_revision: i64,
     csrf_token: Option<String>,
 }
@@ -27,6 +38,8 @@ pub(super) fn router() -> Router<AuthState> {
         .route("/me/books/{id}/settings", get(index))
         .merge(super::book_lifecycle::router())
         .merge(super::book_access_level::router())
+        .merge(delayed_publication::router())
+        .merge(guest_reading::router())
 }
 
 fn render(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> Html<String> {
@@ -72,6 +85,17 @@ fn render(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> Html<String
           inputmode="numeric" pattern="[0-9]{{4}}" value="{}">
         <label for="s020-section">Раздел каталога</label>
         <select id="s020-section" name="catalog_section">{sections}</select>
+        <h2>Автор и темы книги</h2>
+        <p>До восьми значений через запятую для каждого поля.
+        Названия тем можно менять, не перепубликуя главы.</p>
+        <label for="s020-author">Автор произведения</label>
+        <input id="s020-author" name="author_name" maxlength="160" value="{}">
+        <label for="s020-genres">Жанры</label>
+        <input id="s020-genres" name="genres" maxlength="400" value="{}">
+        <label for="s020-tags">Теги</label>
+        <input id="s020-tags" name="tags" maxlength="400" value="{}">
+        <label for="s020-fandoms">Фэндомы</label>
+        <input id="s020-fandoms" name="fandoms" maxlength="400" value="{}">
         <button class="button" type="submit">Сохранить сведения</button>
         </form><p><a href="/me/books/{book_id}/settings">Все настройки книги</a></p>
         </div></div></section>"#,
@@ -80,6 +104,10 @@ fn render(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> Html<String
         book.revision,
         language,
         year,
+        pages::escape_html(&book.author_name),
+        pages::escape_html(&book.genres.join(", ")),
+        pages::escape_html(&book.tags.join(", ")),
+        pages::escape_html(&book.fandoms.join(", ")),
     );
     pages::layout("Сведения об оригинале", "Редактирование книги.", &content)
 }
@@ -125,18 +153,50 @@ pub(super) async fn save(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    match state
-        .authoring
-        .update_origin_metadata(
-            actor,
-            book_id,
-            form.expected_revision,
-            &form.original_language,
-            &form.release_year,
-            &form.catalog_section,
-        )
-        .await
-    {
+    let discovery = match (
+        form.author_name.as_deref(),
+        form.genres.as_deref(),
+        form.tags.as_deref(),
+        form.fandoms.as_deref(),
+    ) {
+        (None, None, None, None) => None,
+        (Some(author_name), Some(genres), Some(tags), Some(fandoms)) => Some(DiscoveryFields {
+            author_name,
+            genres,
+            tags,
+            fandoms,
+        }),
+        _ => return deny(StatusCode::BAD_REQUEST),
+    };
+    let result = if let Some(discovery) = discovery {
+        state
+            .authoring
+            .update_origin_and_discovery(
+                actor,
+                book_id,
+                form.expected_revision,
+                OriginFields {
+                    language: &form.original_language,
+                    year: &form.release_year,
+                    section: &form.catalog_section,
+                },
+                discovery,
+            )
+            .await
+    } else {
+        state
+            .authoring
+            .update_origin_metadata(
+                actor,
+                book_id,
+                form.expected_revision,
+                &form.original_language,
+                &form.release_year,
+                &form.catalog_section,
+            )
+            .await
+    };
+    match result {
         Ok(_) => private_response(Redirect::to(&format!("/me/books/{book_id}/settings")), &[]),
         Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
@@ -145,30 +205,48 @@ pub(super) async fn save(
     }
 }
 
-fn render_index(id: i64, title: &str, age_editor_enabled: bool) -> Html<String> {
+fn render_index(
+    id: i64,
+    title: &str,
+    age_editor_enabled: bool,
+    csrf: &str,
+    guest_section: &str,
+) -> Html<String> {
     let age_link = if age_editor_enabled {
         format!("<li><a href=\"/me/books/{id}/settings/access-level\">Возрастной уровень книги</a></li>")
     } else {
         String::new()
     };
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <div class="auth-card author-card"><h1>Настройки книги «{}»</h1>
-        <p>Редактировать эти свойства могут действующие участники данной книги.
-        Публикация, платные главы и владение управляются отдельно.</p>
+        r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">{navigation}
+        <div class="account-main"><header class="ui-page-header"><div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Настройки книги</h1>
+        <p class="ui-page-header__text">{title}</p>
+        <p class="ui-page-header__text">Редакторские настройки доступны участникам книги. Гостевым чтением управляет только владелец.</p></div>
+        <a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a></header>
+        <div class="me-block-grid">
+        <section class="book-section-card"><h2>Карточка книги</h2>
         <ul>
         <li><a href="/me/books/{id}/settings/titles">Названия книги</a></li>
         <li><a href="/me/books/{id}/description">Аннотация книги</a></li>
         <li><a href="/me/books/{id}/settings/sources">Ссылки на источники</a></li>
-        <li><a href="/me/books/{id}/settings/origin">Сведения об оригинале</a></li>
-        <li><a href="/me/books/{id}/settings/project-status">Состояние работы</a></li>
+        <li><a href="/me/books/{id}/settings/origin">Оригинал, автор, жанры, теги и фэндомы</a></li>
         <li><a href="/me/books/{id}/settings/related">Связанные книги</a></li>
+        </ul></section>
+        <section class="book-section-card"><h2>Публикация и доступ</h2><ul>
+        <li><a href="/me/books/{id}/settings/project-status">Состояние работы</a></li>
+        <li><a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a></li>
         <li><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a></li>
         {age_link}
-        </ul></div></div></section>"#,
-        pages::escape_html(title)
+        </ul></section>
+        <section class="book-section-card"><h2>Владение</h2><p><a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a></p></section>
+        </div>
+        {guest_section}
+        </div></div></section>"#,
+        navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
+        title = pages::escape_html(title)
     );
-    pages::layout("Настройки книги", "Редакторские настройки книги.", &content)
+    pages::private_account_layout("Настройки книги", "Редакторские настройки книги.", &content)
 }
 
 pub(super) async fn index(
@@ -186,7 +264,32 @@ pub(super) async fn index(
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    private_response(render_index(id, &book.title, state.age_editor_enabled), &[])
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    let guest = match state
+        .authoring
+        .preparable_guest_reading(actor, &digest, id)
+        .await
+    {
+        Ok(guest) => guest,
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let guest_section = guest.map_or_else(String::new, |policy| {
+        guest_reading::render_form(id, policy, &csrf)
+    });
+    private_response(
+        render_index(
+            id,
+            &book.title,
+            state.age_editor_enabled,
+            &csrf,
+            &guest_section,
+        ),
+        &cookies,
+    )
 }
 
 #[cfg(test)]
@@ -200,6 +303,10 @@ mod tests {
             original_language: "zh".into(),
             release_year: Some(2024),
             catalog_section: "novels/chinese".into(),
+            author_name: "Автор \"<Script>\"".into(),
+            genres: vec!["фэнтези".into(), "магия".into()],
+            tags: vec!["перевод".into()],
+            fandoms: vec!["наруто".into()],
             revision: 3,
         };
         let page = render(42, &book, "csrf").0;
@@ -207,6 +314,12 @@ mod tests {
         assert!(!page.contains("<script>alert(1)</script>"));
         assert!(page.contains("name=\"expected_revision\" value=\"3\""));
         assert!(page.contains("value=\"novels/chinese\" selected"));
+        assert!(page.contains("name=\"author_name\""));
+        assert!(page.contains("name=\"genres\""));
+        assert!(page.contains("name=\"tags\""));
+        assert!(page.contains("name=\"fandoms\""));
+        assert!(page.contains("&quot;&lt;Script&gt;&quot;"));
+        assert!(!page.contains("\"<Script>\""));
         assert!(!page.contains("name=\"visibility\""));
         assert!(!page.contains("name=\"access_level\""));
         assert!(!page.contains("name=\"target_language\""));
@@ -214,7 +327,7 @@ mod tests {
 
     #[test]
     fn s020_member_index_has_safe_links_and_escaped_title() {
-        let html = render_index(42, "<script>unsafe</script>", false).0;
+        let html = render_index(42, "<script>unsafe</script>", false, "csrf", "").0;
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>"));
         for path in [
@@ -228,10 +341,11 @@ mod tests {
         ] {
             assert!(html.contains(path));
         }
+        assert!(!html.contains("name=\"guest_read_mode\""));
         assert!(!html.contains("/me/books/42/publish"));
         assert!(!html.contains("/me/books/42/chapters"));
         assert!(!html.contains("/me/books/42/settings/access-level"));
-        let enabled = render_index(42, "Safe title", true).0;
+        let enabled = render_index(42, "Safe title", true, "csrf", "").0;
         assert!(enabled.contains("/me/books/42/settings/access-level"));
     }
 }

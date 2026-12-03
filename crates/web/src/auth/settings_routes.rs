@@ -1,6 +1,6 @@
 use super::{
-    notification_settings, password_change, password_reset, profile_http, session_security,
-    AuthState,
+    email_confirmation, notification_settings, password_change, password_reset, profile_http,
+    session_security, AuthState,
 };
 use axum::{
     routing::{get, post},
@@ -10,6 +10,18 @@ use axum::{
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route("/assets/account-reset.js", get(password_reset::script))
+        .route(
+            "/assets/account-email-confirm.js",
+            get(email_confirmation::script),
+        )
+        .route(
+            "/confirm-email",
+            get(email_confirmation::page).post(email_confirmation::confirm),
+        )
+        .route(
+            "/me/email-confirmation/resend",
+            post(email_confirmation::resend),
+        )
         .route(
             "/me/security/sessions",
             get(session_security::page).post(session_security::revoke),
@@ -34,5 +46,17 @@ pub(super) fn router() -> Router<AuthState> {
         .route(
             "/me/notification-settings",
             get(notification_settings::page).post(notification_settings::save),
+        )
+        .route(
+            "/me/notification-email/request",
+            post(notification_settings::request_email_proof),
+        )
+        .route(
+            "/me/notification-email/confirm",
+            post(notification_settings::confirm_email_proof),
+        )
+        .route(
+            "/me/notification-email/revoke",
+            post(notification_settings::revoke_email_consent),
         )
 }

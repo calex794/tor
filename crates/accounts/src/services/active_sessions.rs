@@ -5,6 +5,7 @@
 pub struct ActiveSession {
     pub id: String,
     pub opened_utc: String,
+    pub expires_utc: String,
     pub browser_family: String,
     pub current: bool,
 }

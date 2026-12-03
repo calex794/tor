@@ -2,6 +2,9 @@
 //! The canonical E-01 tables already store version-bound comments and anchors.
 //! Paid/private chapters must use their own D entitlement checks, never this repo.
 #![forbid(unsafe_code)]
+pub use crate::services::chapter_comments::{
+    ChapterComment, ChapterCommentAnchor, ChapterCommentPage,
+};
 use sqlx::PgPool;
 use tor_contracts::reader_manifest::reader_blocks;
 
@@ -43,27 +46,6 @@ pub enum CreateResult {
 pub enum ListError {
     Invalid,
     Unavailable,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ChapterCommentAnchor {
-    pub block_index: i32,
-    pub start_utf16: i32,
-    pub end_utf16: i32,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ChapterComment {
-    pub id: i64,
-    pub parent_id: Option<i64>,
-    pub body: String,
-    pub anchor: Option<ChapterCommentAnchor>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct ChapterCommentPage {
-    pub items: Vec<ChapterComment>,
-    pub next_cursor: Option<i64>,
 }
 
 /// A source-exact UTF-16 quote; no uncontrolled fragment text is persisted in
@@ -119,6 +101,15 @@ impl PgPublicChapterComments {
     /// Exact author + edition + command identity, transactional publication and
     /// moderation checks, no inferred paid grants or cross-edition parents.
     pub async fn create_free(&self, actor_id: i64, comment: NewChapterComment<'_>) -> CreateResult {
+        self.create_free_with_source(actor_id, comment, None).await
+    }
+
+    pub async fn create_free_with_source(
+        &self,
+        actor_id: i64,
+        comment: NewChapterComment<'_>,
+        verified_source: Option<&str>,
+    ) -> CreateResult {
         if !valid_request(actor_id, &comment) {
             return CreateResult::Invalid;
         }
@@ -126,8 +117,8 @@ impl PgPublicChapterComments {
             Ok(tx) => tx,
             Err(_) => return CreateResult::Unavailable,
         };
-        let source = sqlx::query_scalar::<_, String>(
-            "SELECT v.body_markdown FROM chapters c
+        let source = sqlx::query_as::<_,(Option<String>,Option<Vec<u8>>)>(
+            "SELECT v.body_markdown,v.content_sha256 FROM chapters c
              JOIN books b ON b.id=c.book_id
              JOIN users actor ON actor.id=$3 AND actor.account_state='active'
              JOIN chapter_publications p ON p.chapter_id=c.id
@@ -151,7 +142,13 @@ impl PgPublicChapterComments {
         .fetch_optional(&mut *tx)
         .await;
         let source = match source {
-            Ok(Some(source)) => source,
+            Ok(Some((stored, hash))) => {
+                match super::edition_source::resolve(stored, hash, verified_source) {
+                    Some(source) => source,
+                    None if comment.anchor.is_none() => String::new(),
+                    None => return CreateResult::Unavailable,
+                }
+            }
             Ok(None) => return CreateResult::NotFound,
             Err(_) => return CreateResult::Unavailable,
         };
@@ -261,8 +258,9 @@ impl PgPublicChapterComments {
             .await
     }
 
-    /// Recheck the actor's live age right in the statement returning comment
-    /// bodies. The public wrapper intentionally allows basic books only.
+    /// Recheck full current FREE authority (including the guest policy and
+    /// live session) in both the lock query and the statement returning
+    /// comment bodies/anchors. Guests of restricted chapters get no page.
     pub async fn list_free_for_session(
         &self,
         chapter_id: i64,
@@ -294,14 +292,12 @@ impl PgPublicChapterComments {
                AND c.visibility='public' AND c.access_level='free'
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND (b.access_level='basic' OR EXISTS (
-                 SELECT 1 FROM sessions sess JOIN users acct ON acct.id=sess.user_id
-                 WHERE sess.token_hash=$3::bytea AND sess.revoked_at IS NULL
-                   AND sess.expires_at>now() AND acct.account_state='active'
-                   AND ((b.access_level='adult' AND acct.adult_enabled)
-                     OR (b.access_level='pro_adult' AND EXISTS (
-                       SELECT 1 FROM user_level_grants age
-                       WHERE age.user_id=acct.id AND age.level='pro_adult' AND age.is_active)))))
+               AND c.price_amount=0
+               AND auth_read_free_decision(
+                    b.guest_read_mode,b.guest_open_through_chapter_no,
+                    b.guest_preview_percent,b.guest_policy_revision,
+                    c.chapter_no,b.access_level,$3::bytea
+               ) IN ('full_open','full_authenticated','full_restricted')
              FOR SHARE OF b,c,p,v",
         )
         .bind(chapter_id)
@@ -337,14 +333,12 @@ impl PgPublicChapterComments {
                AND ch.visibility='public' AND ch.access_level='free'
                AND NOT ch.admin_hold AND NOT ch.is_deleted
                AND (ch.reader_released_at IS NULL OR ch.reader_released_at<=now())
-               AND (b.access_level='basic' OR EXISTS (
-                 SELECT 1 FROM sessions sess JOIN users acct ON acct.id=sess.user_id
-                 WHERE sess.token_hash=$5::bytea AND sess.revoked_at IS NULL
-                   AND sess.expires_at>now() AND acct.account_state='active'
-                   AND ((b.access_level='adult' AND acct.adult_enabled)
-                     OR (b.access_level='pro_adult' AND EXISTS (
-                       SELECT 1 FROM user_level_grants age
-                       WHERE age.user_id=acct.id AND age.level='pro_adult' AND age.is_active)))))
+               AND ch.price_amount=0
+               AND auth_read_free_decision(
+                    b.guest_read_mode,b.guest_open_through_chapter_no,
+                    b.guest_preview_percent,b.guest_policy_revision,
+                    ch.chapter_no,b.access_level,$5::bytea
+               ) IN ('full_open','full_authenticated','full_restricted')
                AND ($3::bigint IS NULL OR c.id<$3)
                AND (c.parent_id IS NULL OR EXISTS(
                  SELECT 1 FROM discussion_comments parent
