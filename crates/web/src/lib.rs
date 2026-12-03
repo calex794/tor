@@ -5,7 +5,6 @@ use axum::{
     routing::get,
     Json, Router,
 };
-use public_reader_http::routed_reader_page as reader_page;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tor_books::{
@@ -460,9 +459,12 @@ fn make_router_with_paid_checkout(
         .route("/robots.txt", get(seo_http::robots_txt))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
-        .route("/sitemaps/chapters/{bucket}", get(seo_http::sitemap_chapters))
+        .route(
+            "/sitemaps/chapters/{bucket}",
+            get(seo_http::sitemap_chapters),
+        )
         .merge(book_router)
-        .route("/reader/{id}", get(reader_page));
+        .route("/reader/{id}", get(public_reader_http::routed_reader_page));
     let mut app = Router::new()
         .merge(public_pages)
         .route("/covers/{id}/{variant}", get(cover_http::cover_image))

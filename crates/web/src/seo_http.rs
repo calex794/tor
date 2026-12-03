@@ -115,10 +115,9 @@ pub(super) async fn sitemap_xml(
         },
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    if let Some(publication) = chapter_publication::ChapterPublication::configured(
-        &state,
-        source.map(|source| source.0),
-    ) {
+    if let Some(publication) =
+        chapter_publication::ChapterPublication::configured(&state, source.map(|source| source.0))
+    {
         return match publication.sitemap().prepare_index(search, parts).await {
             Ok(xml) => xml_response(xml),
             Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
@@ -158,10 +157,9 @@ pub(super) async fn sitemap_chapters(
     Path(bucket): Path<u32>,
     source: Option<Extension<FreeContent>>,
 ) -> Response {
-    let Some(publication) = chapter_publication::ChapterPublication::configured(
-        &state,
-        source.map(|source| source.0),
-    ) else {
+    let Some(publication) =
+        chapter_publication::ChapterPublication::configured(&state, source.map(|source| source.0))
+    else {
         return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
     };
     if u64::from(bucket) >= MAX_SITEMAP_PARTS {

@@ -594,7 +594,7 @@
       "method": "GET",
       "template": "/reader/{id}",
       "source": "crates/web/src/lib.rs",
-      "handler": "reader_page",
+      "handler": "public_reader_http::routed_reader_page",
       "policy": "public"
     },
     {

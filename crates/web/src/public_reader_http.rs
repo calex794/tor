@@ -170,9 +170,7 @@ pub(super) async fn reader_page(
     let proof = match publication.as_ref() {
         Some(config) => match config.prepare(&state, id).await {
             Ok(proof) => proof,
-            Err(_) => {
-                return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
-            }
+            Err(_) => return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         },
         None => None,
     };
@@ -353,11 +351,9 @@ pub(super) async fn reader_page(
         // and editorial rendering. A changed live edition must not escape
         // as a stale full body or an indexable response.
         return match config.publish(&state, &proof, html).await {
-            Ok(response) => crate::recommendation_http::visits::book_response(
-                response,
-                chapter.book_id,
-                1,
-            ),
+            Ok(response) => {
+                crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
+            }
             Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         };
     }

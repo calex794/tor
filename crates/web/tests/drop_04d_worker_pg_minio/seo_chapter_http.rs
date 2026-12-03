@@ -164,7 +164,9 @@ async fn auth_read_seo_http_single_and_pack_share_live_map() {
         }
         pg(
             &f.url,
-            &format!("DELETE FROM seo_chapter_delivery_evidence WHERE render_generation={GENERATION}"),
+            &format!(
+                "DELETE FROM seo_chapter_delivery_evidence WHERE render_generation={GENERATION}"
+            ),
         );
     }
 }

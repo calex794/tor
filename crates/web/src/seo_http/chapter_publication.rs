@@ -1,8 +1,9 @@
 //! One closed-by-default publication gate for actual reader and sitemap HTTP.
 use super::{
     chapter_delivery::{self, VerifiedGuestChapter},
-    chapter_page, chapter_sitemap::ChapterSitemap, indexing_active, trusted_origin,
-    BOOKS_PER_SITEMAP, MAX_SITEMAP_PARTS,
+    chapter_page,
+    chapter_sitemap::ChapterSitemap,
+    indexing_active, trusted_origin, BOOKS_PER_SITEMAP, MAX_SITEMAP_PARTS,
 };
 use crate::{author_chapter_http::FreeContent, AppState};
 use axum::{
