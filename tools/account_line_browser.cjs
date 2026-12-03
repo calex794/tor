@@ -14,6 +14,17 @@ const nonce=Date.now().toString();
 const email=`a-browser-${nonce}@example.invalid`;
 const shots=process.env.TOR_COVER_BROWSER_SHOTS;
 
+async function captureAccountState(page, name) {
+  const original = page.viewportSize();
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
+    assert(fits, name + ' overflows at ' + width + 'px');
+    await page.screenshot({path:path.join(shots, name + '-' + width + '.png'),fullPage:true});
+  }
+  await page.setViewportSize(original);
+}
+
 async function register(browser,mail,secret) {
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
   const page=await context.newPage();
@@ -174,7 +185,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
         page.locator('form[action="/login"] button').click()]);
       assert.equal(await page.locator('.site-header__auth a[href="/login"]').count(),0);
       await fs.mkdir(shots,{recursive:true});
-      await page.screenshot({path:path.join(shots,'library-login-return-390.png'),fullPage:true});
+      await captureAccountState(page, 'library-login-return');
       await returning.clearCookies();
       await page.goto(base+'/me/books/new');
       assert.equal(new URL(page.url()).pathname,'/login');
@@ -185,7 +196,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
         page.locator('form[action="/login"] button').click()]);
       assert.equal(await page.locator('.site-header__auth a[href="/login"]').count(),0);
       assert.equal(await page.locator('form[action="/me/books"]').count(),1);
-      await page.screenshot({path:path.join(shots,'new-book-login-return-390.png'),fullPage:true});
+      await captureAccountState(page, 'new-book-login-return');
     } finally {await returning.close();}
     // Account and notification layout must remain readable at desktop/mobile widths.
     await fs.mkdir(shots,{recursive:true});
@@ -288,6 +299,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     assert.equal((await second.context.request.get(`${base}/api/v1/me`)).status(),401);
     assert.equal((await alice.context.request.get(`${base}/api/v1/me`)).status(),200);
     await alice.page.screenshot({path:path.join(shots,'account-active-sessions.png'),fullPage:true});
+    await captureAccountState(alice.page, 'account-active-sessions');
     await alice.page.goto(`${base}/forgot-password`);
     const csrf=await alice.page.locator('#main [name=csrf_token]').inputValue();
     const known=await alice.context.request.post(`${base}/forgot-password`,{headers:{Origin:base},form:{email,csrf_token:csrf}});
@@ -320,6 +332,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const fresh=await login(browser,email,replacement);
     assert.equal((await (await fresh.context.request.get(`${base}/api/v1/me`)).json()).display_name,'Updated A reader');
     await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
+    await captureAccountState(fresh.page, 'account-reset-complete');
     // Blank auth forms only; no mail proof, password or reset fragment is captured.
     for (const width of [1440,390]) {
       await require('./enot_reader_audit.cjs')(guest, base, shots,
