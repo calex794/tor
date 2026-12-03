@@ -2,6 +2,17 @@
 //! chapter, without a public paid plaintext route or a second release step.
 #![cfg(feature = "s3-paid")]
 
+#[path = "paid_author_pg/d001_paid_attachment_race.rs"]
+mod d001_paid_attachment_race;
+#[path = "paid_author_pg/fnd00_assets.rs"]
+mod fnd00_assets;
+#[path = "paid_author_pg/fnd00_bodyless.rs"]
+mod fnd00_bodyless;
+#[path = "paid_author_pg/fnd00_http.rs"]
+mod fnd00_http;
+#[path = "paid_author_pg/s048_browser.rs"]
+mod s048_browser;
+
 use async_trait::async_trait;
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Credentials, Region},
@@ -25,6 +36,7 @@ use tor_contracts::paid_delivery::{
     ChapterVersionPort, ChapterVersionRef, EncryptedObjectKind, ObjectRef, PositiveId,
     PrivateObjectDeliveryPort, SecretValue,
 };
+use tor_discussions::repositories::text_issues::{CreatedIssue, NewTextIssue, PgTextIssues};
 use tor_reading::repositories::PgReader;
 use tor_storage::{
     domain::provider::StorageError,
@@ -190,8 +202,8 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     let book: i64 = pg(
         &url,
         &format!(
-            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id)
-             VALUES('ci:real-paid-author-save','ru','Paid author creation','public',{owner})
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:real-paid-author-save','ru','Paid author creation','public',{owner},'basic')
              RETURNING id"
         ),
     )
@@ -351,13 +363,165 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         .grant_verified_object(&encrypted, Duration::from_secs(90))
         .await
         .is_ok());
+    // First actual owner-browser path: multipart file and text are submitted
+    // in one command. B receives the final asset marker BEFORE immutable Save.
+    let (owner_image_status, owner_image_page) = browse(
+        &app,
+        &format!("/me/books/{book}/chapters/illustrated"),
+        &owner_session,
+        &csrf,
+    )
+    .await;
+    assert_eq!(owner_image_status, StatusCode::OK);
+    assert!(owner_image_page.contains("enctype=\"multipart/form-data\""));
+    assert!(owner_image_page.contains("name=\"illustration\""));
+    let (outsider_image_status, _) = browse(
+        &app,
+        &format!("/me/books/{book}/chapters/illustrated"),
+        &other_session,
+        &csrf,
+    )
+    .await;
+    assert_eq!(outsider_image_status, StatusCode::NOT_FOUND);
+    let (unavailable_image_status, _) = browse(
+        &grants_only,
+        &format!("/me/books/{book}/chapters/illustrated"),
+        &owner_session,
+        &csrf,
+    )
+    .await;
+    assert_eq!(unavailable_image_status, StatusCode::NOT_FOUND);
+    let illustrated_key = generate_session_token();
+    let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+        1,
+        1,
+        image::Rgba([255, 0, 0, 255]),
+    ));
+    let mut illustrated_png = Cursor::new(Vec::new());
+    image
+        .write_to(&mut illustrated_png, image::ImageFormat::Png)
+        .unwrap();
+    let illustrated_png = illustrated_png.into_inner();
+    let boundary = "tor-illustrated-author-s065-2026";
+    let mut payload = Vec::new();
+    for (name, value) in [
+        ("csrf_token", csrf.as_str()),
+        ("command_key", illustrated_key.as_str()),
+        ("number", "2"),
+        ("title", "Illustrated chapter"),
+        ("price_amount", "125"),
+        ("body", "Оплаченная глава с PNG"),
+    ] {
+        payload.extend_from_slice(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            )
+            .as_bytes(),
+        );
+    }
+    payload.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"illustration\"; filename=\"img.png\"\r\nContent-Type: image/png\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    payload.extend_from_slice(&illustrated_png);
+    payload.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let mut recorded = 0;
+    for (session, origin, expected) in [
+        (other_session.as_str(), ORIGIN, StatusCode::NOT_FOUND),
+        (
+            owner_session.as_str(),
+            "https://evil.invalid",
+            StatusCode::FORBIDDEN,
+        ),
+        (owner_session.as_str(), ORIGIN, StatusCode::SEE_OTHER),
+        (owner_session.as_str(), ORIGIN, StatusCode::SEE_OTHER),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/me/books/{book}/chapters/illustrated"))
+                    .method("POST")
+                    .header(header::ORIGIN, origin)
+                    .header(
+                        header::CONTENT_TYPE,
+                        format!("multipart/form-data; boundary={boundary}"),
+                    )
+                    .header(header::COOKIE, cookie(session, &csrf))
+                    .body(Body::from(payload.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+        if expected == StatusCode::SEE_OTHER {
+            recorded += 1;
+        }
+    }
+    assert_eq!(
+        recorded, 2,
+        "lost HTTP response must not duplicate the image"
+    );
+    let published: String = pg(
+        &url,
+        &format!(
+            "SELECT v.id || '|' || v.body_markdown || '|' || a.storage_object_id::text
+             FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+             JOIN chapter_versions v ON v.id=p.version_id
+             JOIN chapter_version_assets a ON a.chapter_id=c.id AND a.version_id=v.id
+             WHERE c.book_id={book} AND c.chapter_no=2"
+        ),
+    );
+    let parts = published.split('|').collect::<Vec<_>>();
+    assert_eq!(parts.len(), 3);
+    let illustrated_version: i64 = parts[0].parse().unwrap();
+    assert!(
+        parts[1].contains(&format!("![Иллюстрация](asset:{})", parts[2])),
+        "published immutable Markdown must reference the exact encrypted image"
+    );
+    let illustrated_chapter: i64 = pg(
+        &url,
+        &format!("SELECT id FROM chapters WHERE book_id={book} AND chapter_no=2"),
+    )
+    .parse()
+    .unwrap();
+    let illustrated_pin = ChapterVersionRef {
+        chapter_id: PositiveId::new(illustrated_chapter).unwrap(),
+        version_id: PositiveId::new(illustrated_version).unwrap(),
+    };
+    let illustration = PgPaidAssets::new(pool.clone())
+        .encrypted_for_pinned(
+            illustrated_pin,
+            &tor_contracts::paid_delivery::ObjectId::parse(parts[2]).unwrap(),
+        )
+        .await
+        .unwrap()
+        .expect("B must own this exact published image");
+    assert_eq!(illustration.object.kind, EncryptedObjectKind::ChapterAsset);
+    let ciphertext = store.get_verified(&illustration.object).await.unwrap();
+    assert!(!ciphertext
+        .windows(illustrated_png.len())
+        .any(|chunk| chunk == illustrated_png.as_slice()));
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM chapter_version_assets a
+                 JOIN chapters c ON c.id=a.chapter_id WHERE c.book_id={book} AND c.chapter_no=2"
+            )
+        ),
+        "1"
+    );
+
     // Simulate a failed private upload. An owner-visible draft is durable,
     // but readers see no published pointer until a replay verifies real S3.
     let outage_book: i64 = pg(
         &url,
         &format!(
-            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id)
-             VALUES('ci:paid-author-outage','ru','Private outage','public',{owner}) RETURNING id"
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:paid-author-outage','ru','Private outage','public',{owner},'basic') RETURNING id"
         ),
     )
     .parse()
@@ -520,6 +684,316 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         ),
         "1",
         "recovery must publish once, even when the response is retried"
+    );
+    // Purchase V1 while it is actually the published edition. Reader may
+    // report a precise paid quote before owner creates any later V2/V3.
+    let purchase_id: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_purchase_facts
+             (user_id,chapter_id,version_id,settlement_reference,amount_minor,currency)
+             VALUES ({other_id},{chapter_id},{version_id},'s048-loop-{chapter_id}',100,'RUB')
+             RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let issues = PgTextIssues::new(pool.clone());
+    let submitted = issues
+        .create_paid(
+            other_id,
+            purchase_id,
+            NewTextIssue {
+                chapter_id,
+                version_id,
+                block_index: 1,
+                selection_start: 0,
+                selection_end: 4,
+                quote: "Paid",
+                suggestion: "Проверить написание в купленной V1",
+                issue_type: "typo",
+            },
+        )
+        .await
+        .unwrap();
+    let issue_id = match submitted {
+        CreatedIssue::Added(id) => id,
+        other => panic!("{other:?}"),
+    };
+
+    // Paid edition editing is a separate B/G capability. The original
+    // purchased version remains attached and readable until S3 verified V2.
+    let edit_key = generate_session_token();
+    let edit_body = "Paid text V2 after edit — 第二章";
+    let edit = save_chapter(SaveChapterRequest {
+        book_id: book as u64,
+        chapter_id: Some(chapter_id as u64),
+        number: 1,
+        expected_revision: 1,
+        title: "Paid",
+        body: edit_body,
+        access: "paid",
+        price_amount: 100,
+        command_key: &edit_key,
+    })
+    .unwrap();
+    assert_eq!(
+        failed.publish_edit(owner, &edit).await,
+        Err(AuthorError::Unavailable),
+        "S3 upload failure must not move the purchased edition pointer"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT version_id FROM chapter_publications WHERE chapter_id={chapter_id}"),
+        ),
+        version_id.to_string()
+    );
+    recovered.publish_edit(owner, &edit).await.unwrap();
+    recovered.publish_edit(owner, &edit).await.unwrap();
+    let current: i64 = pg(
+        &url,
+        &format!("SELECT version_id FROM chapter_publications WHERE chapter_id={chapter_id}"),
+    )
+    .parse()
+    .unwrap();
+    assert_ne!(current, version_id);
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT edit_revision FROM chapters WHERE id={chapter_id}"),
+        ),
+        "2",
+        "identical edit retry may not bump the revision a second time"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT version_id FROM chapter_first_release_events WHERE chapter_id={chapter_id}"
+            ),
+        ),
+        version_id.to_string(),
+        "historical paid first release must never be rewritten"
+    );
+    let after = PgPaidStorage::new(pool.clone());
+    let old = after.encrypted_chapter(pinned).await.unwrap().unwrap();
+    let new = after
+        .encrypted_chapter(ChapterVersionRef {
+            chapter_id: PositiveId::new(chapter_id).unwrap(),
+            version_id: PositiveId::new(current).unwrap(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(old.object.object_id, new.object.object_id);
+    assert_ne!(old.object.sha256_ciphertext, new.object.sha256_ciphertext);
+    assert!(store.get_verified(&old.object).await.is_ok());
+    assert!(store.get_verified(&new.object).await.is_ok());
+    assert!(signer
+        .grant_verified_object(&old, Duration::from_secs(90))
+        .await
+        .is_ok());
+    assert!(signer
+        .grant_verified_object(&new, Duration::from_secs(90))
+        .await
+        .is_ok());
+    let stale_key = generate_session_token();
+    let stale = save_chapter(SaveChapterRequest {
+        book_id: book as u64,
+        chapter_id: Some(chapter_id as u64),
+        number: 1,
+        expected_revision: 1,
+        title: "Paid",
+        body: "Second tab stale text",
+        access: "paid",
+        price_amount: 100,
+        command_key: &stale_key,
+    })
+    .unwrap();
+    assert_eq!(
+        recovered.publish_edit(owner, &stale).await,
+        Err(AuthorError::Conflict),
+        "another tab cannot overwrite new paid V2 or purchased V1"
+    );
+
+    // S048 browser loop: B must return paid body ONLY to owner and only
+    // while the verified encrypted V2 is the published edition.
+    let route = format!("/me/books/{book}/chapters/{chapter_id}/edit");
+    let (status, owner_form) = browse(&app, &route, &owner_session, &csrf).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(owner_form.contains("Paid text V2 after edit"));
+    assert!(owner_form.contains("name=\"expected_revision\" value=\"2\""));
+    assert!(owner_form.contains("readonly"));
+    assert!(owner_form.contains("100 копеек"));
+    assert!(owner_form.contains("Старая купленная редакция"));
+    let (status, _) = browse(&app, &route, &other_session, &csrf).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = browse(&grants_only, &route, &owner_session, &csrf).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let key = generate_session_token();
+    let payload = format!(
+        "number=1&title=Paid&body=Owner%20correction%20V3&expected_revision=2&command_key={key}&csrf_token={csrf}"
+    );
+    let wrong_csrf = payload.replace(&format!("csrf_token={csrf}"), "csrf_token=wrong");
+    for (session, origin, form, expected) in [
+        (
+            owner_session.as_str(),
+            "https://evil.invalid",
+            payload.as_str(),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            owner_session.as_str(),
+            ORIGIN,
+            wrong_csrf.as_str(),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            other_session.as_str(),
+            ORIGIN,
+            payload.as_str(),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            owner_session.as_str(),
+            ORIGIN,
+            payload.as_str(),
+            StatusCode::SEE_OTHER,
+        ),
+        (
+            owner_session.as_str(),
+            ORIGIN,
+            payload.as_str(),
+            StatusCode::SEE_OTHER,
+        ),
+    ] {
+        let result = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&route)
+                    .method("POST")
+                    .header(header::ORIGIN, origin)
+                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                    .header(header::COOKIE, cookie(session, &csrf))
+                    .body(Body::from(form.to_owned()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.status(), expected);
+    }
+    let paid_v3: i64 = pg(
+        &url,
+        &format!("SELECT version_id FROM chapter_publications WHERE chapter_id={chapter_id}"),
+    )
+    .parse()
+    .unwrap();
+    assert_ne!(paid_v3, current);
+    assert_ne!(paid_v3, version_id);
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT edit_revision FROM chapters WHERE id={chapter_id}"),
+        ),
+        "3",
+        "identical browser POST must publish only once"
+    );
+    let old_grant = after.encrypted_chapter(pinned).await.unwrap().unwrap();
+    assert_eq!(old_grant.object.object_id, old.object.object_id);
+    assert!(signer
+        .grant_verified_object(&old_grant, Duration::from_secs(90))
+        .await
+        .is_ok());
+    let newest = after
+        .encrypted_chapter(ChapterVersionRef {
+            chapter_id: PositiveId::new(chapter_id).unwrap(),
+            version_id: PositiveId::new(paid_v3).unwrap(),
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_ne!(newest.object.object_id, old_grant.object.object_id);
+    assert!(store.get_verified(&newest.object).await.is_ok());
+    let (status, refreshed) = browse(&app, &route, &owner_session, &csrf).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(refreshed.contains("Owner correction V3"));
+    assert!(refreshed.contains("name=\"expected_revision\" value=\"3\""));
+
+    // Close the complete S047 → S048 loop against a real purchased V1:
+    // buyer's exact historical quote, owner publication of V3, then manual
+    // owner-only HTTP fixed transition with an audited resolved_version_id.
+    let queue = format!("/me/books/{book}/issues");
+    let (status, visible_issues) = browse(&app, &queue, &owner_session, &csrf).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(visible_issues.contains("Проверить написание в купленной V1"));
+    let transition = format!("/me/books/{book}/issues/{issue_id}/status");
+    let form = format!("status=fixed&resolution_note=V3%20published&csrf_token={csrf}");
+    for (session, origin, expected) in [
+        (other_session.as_str(), ORIGIN, StatusCode::NOT_FOUND),
+        (
+            owner_session.as_str(),
+            "https://evil.invalid",
+            StatusCode::FORBIDDEN,
+        ),
+        (owner_session.as_str(), ORIGIN, StatusCode::SEE_OTHER),
+        (owner_session.as_str(), ORIGIN, StatusCode::SEE_OTHER),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&transition)
+                    .method("POST")
+                    .header(header::ORIGIN, origin)
+                    .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                    .header(header::COOKIE, cookie(session, &csrf))
+                    .body(Body::from(form.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), expected);
+    }
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT resolved_version_id FROM text_issues WHERE id={issue_id}"),
+        ),
+        paid_v3.to_string(),
+        "paid issue must resolve to verified published S3 V3, not original V1"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM text_issue_status_events
+                 WHERE issue_id={issue_id} AND new_status='fixed'"
+            ),
+        ),
+        "1",
+        "duplicate status POST must never create a second audit event"
+    );
+    // Full Chromium POST through this live Axum router with real PG/MinIO,
+    // after the S047->S048 issue has been durably resolved to verified V3.
+    s048_browser::verify(app, &owner_session, &other_session, &csrf, book, chapter_id).await;
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT edit_revision FROM chapters WHERE id={chapter_id}")
+        ),
+        "5",
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT version_id FROM chapter_first_release_events WHERE chapter_id={chapter_id}"
+            )
+        ),
+        version_id.to_string(),
     );
     pool.close().await;
 }

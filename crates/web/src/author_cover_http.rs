@@ -20,13 +20,28 @@ use tor_ingest::{
     repositories::cover_jobs::PgCoverJobs,
     services::{
         cover_jobs::CoverObjectStore,
-        image_pipeline::{validate_cover_source, MAX_SOURCE_BYTES, RECIPE_VERSION},
+        image_pipeline::{
+            validate_cover_source, LEGACY_RECIPE_VERSION, MAX_SOURCE_BYTES, RECIPE_VERSION,
+        },
     },
 };
 
 use crate::auth_cookies::{private_response, CookiePolicy};
 
+mod package_cover;
+
 const MAX_MULTIPART_BYTES: usize = MAX_SOURCE_BYTES + 64 * 1024;
+
+/// New book-cover uploads use WebP q85 by default. Operators can set
+/// TOR_COVER_LOSSY_WEBP_ENABLED=0 to opt out for subsequently enqueued jobs.
+/// Unrecognized values fail closed to legacy lossless. Workers always replay
+/// the recipe stamped on the job, independently of subsequent flag changes.
+fn cover_recipe_for_flag(value: Option<&str>) -> &'static str {
+    match value {
+        None | Some("1") => RECIPE_VERSION,
+        _ => LEGACY_RECIPE_VERSION,
+    }
+}
 
 #[derive(Clone)]
 struct CoverUploadState {
@@ -37,6 +52,7 @@ struct CoverUploadState {
     storage: Arc<dyn CoverObjectStore>,
     cookies: CookiePolicy,
     pending: Arc<Semaphore>,
+    package_processing: Arc<Semaphore>,
 }
 
 pub(crate) fn router(
@@ -53,9 +69,12 @@ pub(crate) fn router(
         storage,
         cookies,
         pending: Arc::new(Semaphore::new(2)),
+        // A timed-out blocking image decode still holds this second permit.
+        package_processing: Arc::new(Semaphore::new(2)),
     };
     Router::new()
         .route("/me/books/{id}/cover", post(upload_cover))
+        .route("/me/layers/{id}/cover", post(package_cover::upload))
         .layer(DefaultBodyLimit::max(MAX_MULTIPART_BYTES))
         .with_state(state)
 }
@@ -183,7 +202,17 @@ async fn upload_cover(
     };
     match state
         .jobs
-        .enqueue(source_id, id, actor, expected_revision, RECIPE_VERSION)
+        .enqueue(
+            source_id,
+            id,
+            actor,
+            expected_revision,
+            cover_recipe_for_flag(
+                std::env::var("TOR_COVER_LOSSY_WEBP_ENABLED")
+                    .ok()
+                    .as_deref(),
+            ),
+        )
         .await
     {
         Ok(_) => private_response(
@@ -198,6 +227,15 @@ async fn upload_cover(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_cover_uploads_default_to_lossy_with_explicit_lossless_opt_out() {
+        assert_eq!(cover_recipe_for_flag(None), RECIPE_VERSION);
+        assert_eq!(cover_recipe_for_flag(Some("1")), RECIPE_VERSION);
+        assert_eq!(cover_recipe_for_flag(Some("0")), LEGACY_RECIPE_VERSION);
+        assert_eq!(cover_recipe_for_flag(Some("yes")), LEGACY_RECIPE_VERSION);
+        assert_eq!(cover_recipe_for_flag(Some("")), LEGACY_RECIPE_VERSION);
+    }
 
     #[test]
     fn uploads_are_bounded_and_use_only_server_generated_staging_keys() {

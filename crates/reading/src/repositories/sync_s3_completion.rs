@@ -98,6 +98,9 @@ impl PgReadingSync {
             .begin()
             .await
             .map_err(|_| SyncError::Unavailable)?;
+        crate::repositories::flow_capture::prepare_read(&mut tx, self.flow_collection)
+            .await
+            .map_err(|_| SyncError::Unavailable)?;
         // Block the D purchase before a concurrent refund can insert its FK.
         // Hold B moderation and the immutable attached G object through commit.
         let row = sqlx::query(
@@ -212,6 +215,15 @@ impl PgReadingSync {
             return Err(SyncError::Conflict);
         }
 
+        super::started::record(
+            &mut tx,
+            actor,
+            book_id,
+            chapter_id,
+            version_id,
+            Some(purchase_id),
+        )
+        .await?;
         let created = sqlx::query_scalar::<_, String>(
             "INSERT INTO reader_chapter_completions
                 (user_id,book_id,chapter_id,first_version_id,purchase_id,source_event_id)
@@ -238,7 +250,7 @@ impl PgReadingSync {
                     jsonb_build_object('user_id',$2,'book_id',$3,
                         'chapter_id',$4,'version_id',$5,'purchase_id',$6,
                         'authority','C-verified-purchased-position'),
-                    ARRAY['ranking-eligibility-v1'])",
+                    ARRAY['ranking-eligibility-v1','achievements-v1'])",
             )
             .bind(&event_id)
             .bind(actor)
@@ -263,7 +275,21 @@ impl PgReadingSync {
             .map_err(|_| SyncError::Unavailable)?;
             (event_id, false)
         };
+        crate::repositories::returns::record(
+            &mut tx,
+            actor,
+            book_id,
+            place,
+            self.activity_collection,
+            self.book_return_collection,
+            self.flow_collection,
+        )
+        .await?;
+        let capture_failed = crate::repositories::flow_capture::read_failed(&mut tx)
+            .await
+            .map_err(|_| SyncError::Unavailable)?;
         tx.commit().await.map_err(|_| SyncError::Unavailable)?;
+        crate::repositories::flow_capture::read_committed(capture_failed);
         Ok((event_id, is_new))
     }
 }

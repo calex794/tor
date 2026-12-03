@@ -1,554 +1,487 @@
-//! Known MatchedPath taxonomy: fixed index, no per-request allocation.
 use super::*;
-
 mod classifier;
 pub use classifier::classify;
 
-// Indexes below are deliberately shared with classify(), and checked by unit tests.
-// These templates reflect currently registered Axum routes, not future planned API.
 use CostClass::{CheapRead as Read, Free, Write};
-use ProductArea::{Auth, Catalog, Dashboard, Reading, System};
+use ProductArea::{Auth, Catalog, Dashboard, Reading, Social, System};
 use RouteMatchKind::{Exact, Prefix};
 use TrafficSurface::{Api, PublicPage as Page, Service, Static};
 
-const ROUTES: [RouteRegistration; 73] = [
+// Fixed-index route registry: keep compact entries stable for review.
+#[rustfmt::skip]
+static ROUTES: [RouteRegistration; 470] = [
     RouteRegistration::new("/", "GET", "/", Exact, Page, Catalog, Read), // 0
     RouteRegistration::new("/catalog", "GET", "/catalog/", Exact, Page, Catalog, Read), // 1
     RouteRegistration::new("/books/{id}", "GET", "/books/", Prefix, Page, Reading, Read), // 2
-    RouteRegistration::new(
-        "/reader/{id}",
-        "GET",
-        "/reader/",
-        Prefix,
-        Page,
-        Reading,
-        Read,
-    ), // 3
-    RouteRegistration::new(
-        "/assets/site.css",
-        "GET",
-        "/assets/",
-        Exact,
-        Static,
-        System,
-        Free,
-    ), // 4
+    RouteRegistration::new("/reader/{id}", "GET", "/reader/", Prefix, Page, Reading, Read), // 3
+    RouteRegistration::new("/assets/site.css", "GET", "/assets/", Exact, Static, System, Free), // 4
     RouteRegistration::new("/healthz", "GET", "/healthz/", Exact, Service, System, Free), // 5
     RouteRegistration::new("/readyz", "GET", "/readyz/", Exact, Service, System, Read), // 6
     RouteRegistration::new("/login", "GET", "/login/", Exact, Page, Auth, Read), // 7
     RouteRegistration::new("/login", "POST", "/login/", Exact, Page, Auth, Write), // 8
     RouteRegistration::new("/register", "GET", "/register/", Exact, Page, Auth, Read), // 9
     RouteRegistration::new("/register", "POST", "/register/", Exact, Page, Auth, Write), // 10
-    RouteRegistration::new(
-        "/api/v1/books",
-        "GET",
-        "/api/v1/books/",
-        Exact,
-        Api,
-        Catalog,
-        Read,
-    ), // 11
+    RouteRegistration::new("/api/v1/books", "GET", "/api/v1/books/", Exact, Api, Catalog, Read), // 11
     RouteRegistration::new("/me", "GET", "/me/", Exact, Page, Dashboard, Read), // 12
-    RouteRegistration::new(
-        "/me/library",
-        "GET",
-        "/me/library/",
-        Exact,
-        Page,
-        Reading,
-        Read,
-    ), // 13
+    RouteRegistration::new("/me/library", "GET", "/me/library/", Exact, Page, Reading, Read), // 13
     RouteRegistration::new("/read/{id}", "GET", "/read/", Prefix, Page, Reading, Read), // 14
-    RouteRegistration::new(
-        "/read/{id}/place",
-        "POST",
-        "/read/",
-        Prefix,
-        Page,
-        Reading,
-        Write,
-    ), // 15
+    RouteRegistration::new("/read/{id}/place", "POST", "/read/", Prefix, Page, Reading, Write), // 15
     RouteRegistration::new("/logout", "POST", "/logout/", Exact, Page, Auth, Write), // 16
     RouteRegistration::new("/me/books", "GET", "/me/", Exact, Page, Dashboard, Read), // 17
     RouteRegistration::new("/me/books", "POST", "/me/", Exact, Page, Dashboard, Write), // 18
     RouteRegistration::new("/me/books/new", "GET", "/me/", Exact, Page, Dashboard, Read), // 19
-    RouteRegistration::new(
-        "/me/books/{id}",
-        "GET",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Read,
-    ), // 20
-    RouteRegistration::new(
-        "/api/v1/books/{id}/toc",
-        "GET",
-        "/api/v1/books/",
-        Prefix,
-        Api,
-        Reading,
-        Read,
-    ), // 21
-    RouteRegistration::new(
-        "/api/v1/me/library",
-        "GET",
-        "/api/v1/me/library/",
-        Exact,
-        Api,
-        Reading,
-        Read,
-    ), // 22
-    RouteRegistration::new(
-        "/api/v1/me/library/{id}",
-        "POST",
-        "/api/v1/me/library/",
-        Prefix,
-        Api,
-        Reading,
-        Write,
-    ), // 23
-    RouteRegistration::new(
-        "/api/v1/me/library/{id}",
-        "DELETE",
-        "/api/v1/me/library/",
-        Prefix,
-        Api,
-        Reading,
-        Write,
-    ), // 24
-    RouteRegistration::new(
-        "/me/library/add/{id}",
-        "GET",
-        "/me/library/",
-        Prefix,
-        Page,
-        Reading,
-        Read,
-    ), // 25
-    RouteRegistration::new(
-        "/me/library/{id}/save",
-        "POST",
-        "/me/library/",
-        Prefix,
-        Page,
-        Reading,
-        Write,
-    ), // 26
-    RouteRegistration::new(
-        "/me/library/{id}/remove",
-        "POST",
-        "/me/library/",
-        Prefix,
-        Page,
-        Reading,
-        Write,
-    ), // 27
-    RouteRegistration::new(
-        "/me/books/{id}/chapters/new",
-        "GET",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Read,
-    ), // 28
-    RouteRegistration::new(
-        "/me/books/{id}/chapters",
-        "POST",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Write,
-    ), // 29
-    RouteRegistration::new(
-        "/me/books/{id}/publish",
-        "POST",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Write,
-    ), // 30
-    RouteRegistration::new(
-        "/api/v1/me/progress/free",
-        "GET",
-        "/api/v1/me/progress/",
-        Exact,
-        Api,
-        Reading,
-        Read,
-    ), // 31
-    RouteRegistration::new(
-        "/api/v1/me/progress/free",
-        "PUT",
-        "/api/v1/me/progress/",
-        Exact,
-        Api,
-        Reading,
-        Write,
-    ), // 32
-    RouteRegistration::new(
-        "/api/v1/me/progress/purchased",
-        "GET",
-        "/api/v1/me/progress/",
-        Exact,
-        Api,
-        Reading,
-        Read,
-    ), // 33
-    RouteRegistration::new(
-        "/api/v1/me/progress/purchased",
-        "PUT",
-        "/api/v1/me/progress/",
-        Exact,
-        Api,
-        Reading,
-        Write,
-    ), // 34
-    RouteRegistration::new(
-        "/me/books/{id}/chapters/{chapter_id}/edit",
-        "GET",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Read,
-    ), // 35
-    RouteRegistration::new(
-        "/me/books/{id}/chapters/{chapter_id}/edit",
-        "POST",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Write,
-    ), // 36
-    RouteRegistration::new(
-        "/me/behavior",
-        "POST",
-        "/me/",
-        Exact,
-        Page,
-        Dashboard,
-        Write,
-    ), // 37
-    RouteRegistration::new(
-        "/me/books/{id}/chapters/{chapter_id}/release",
-        "GET",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Read,
-    ), // 38
-    RouteRegistration::new(
-        "/me/books/{id}/chapters/{chapter_id}/release",
-        "POST",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Write,
-    ), // 39
-    RouteRegistration::new(
-        "/api/v1/chapters/{id}/read",
-        "GET",
-        "/api/v1/chapters/",
-        Prefix,
-        Api,
-        Reading,
-        Read,
-    ), // 40
-    RouteRegistration::new(
-        "/api/v1/search/books",
-        "GET",
-        "/api/v1/books/",
-        Exact,
-        Api,
-        Catalog,
-        Read,
-    ), // 41
-    RouteRegistration::new(
-        "/assets/newboo.css",
-        "GET",
-        "/assets/",
-        Exact,
-        Static,
-        System,
-        Free,
-    ), // 42
-    RouteRegistration::new(
-        "/assets/brand/pandaolate-header.png",
-        "GET",
-        "/assets/",
-        Exact,
-        Static,
-        System,
-        Free,
-    ), // 43
-    RouteRegistration::new(
-        "/assets/brand/pandaolate-header-dark.png",
-        "GET",
-        "/assets/",
-        Exact,
-        Static,
-        System,
-        Free,
-    ), // 44
-    // Internal protected diagnostics: reuse finite technical-service family.
+    RouteRegistration::new("/me/books/{id}", "GET", "/me/", Prefix, Page, Dashboard, Read), // 20
+    RouteRegistration::new("/api/v1/books/{id}/toc", "GET", "/api/v1/books/", Prefix, Api, Reading, Read), // 21
+    RouteRegistration::new("/api/v1/me/library", "GET", "/api/v1/me/library/", Exact, Api, Reading, Read), // 22
+    RouteRegistration::new("/api/v1/me/library/{id}", "POST", "/api/v1/me/library/", Prefix, Api, Reading, Write), // 23
+    RouteRegistration::new("/api/v1/me/library/{id}", "DELETE", "/api/v1/me/library/", Prefix, Api, Reading, Write), // 24
+    RouteRegistration::new("/me/library/add/{id}", "GET", "/me/library/", Prefix, Page, Reading, Read), // 25
+    RouteRegistration::new("/me/library/{id}/save", "POST", "/me/library/", Prefix, Page, Reading, Write), // 26
+    RouteRegistration::new("/me/library/{id}/remove", "POST", "/me/library/", Prefix, Page, Reading, Write), // 27
+    RouteRegistration::new("/me/books/{id}/chapters/new", "GET", "/me/", Prefix, Page, Dashboard, Read), // 28
+    RouteRegistration::new("/me/books/{id}/chapters", "POST", "/me/", Prefix, Page, Dashboard, Write), // 29
+    RouteRegistration::new("/me/books/{id}/publish", "POST", "/me/", Prefix, Page, Dashboard, Write), // 30
+    RouteRegistration::new("/api/v1/me/progress/free", "GET", "/api/v1/me/progress/", Exact, Api, Reading, Read), // 31
+    RouteRegistration::new("/api/v1/me/progress/free", "PUT", "/api/v1/me/progress/", Exact, Api, Reading, Write), // 32
+    RouteRegistration::new("/api/v1/me/progress/purchased", "GET", "/api/v1/me/progress/", Exact, Api, Reading, Read), // 33
+    RouteRegistration::new("/api/v1/me/progress/purchased", "PUT", "/api/v1/me/progress/", Exact, Api, Reading, Write), // 34
+    RouteRegistration::new("/me/books/{id}/chapters/{chapter_id}/edit", "GET", "/me/", Prefix, Page, Dashboard, Read), // 35
+    RouteRegistration::new("/me/books/{id}/chapters/{chapter_id}/edit", "POST", "/me/", Prefix, Page, Dashboard, Write), // 36
+    RouteRegistration::new("/me/behavior", "POST", "/me/", Exact, Page, Dashboard, Write), // 37
+    RouteRegistration::new("/me/books/{id}/chapters/{chapter_id}/release", "GET", "/me/", Prefix, Page, Dashboard, Read), // 38
+    RouteRegistration::new("/me/books/{id}/chapters/{chapter_id}/release", "POST", "/me/", Prefix, Page, Dashboard, Write), // 39
+    RouteRegistration::new("/api/v1/chapters/{id}/read", "GET", "/api/v1/chapters/", Prefix, Api, Reading, Read), // 40
+    RouteRegistration::new("/api/v1/search/books", "GET", "/api/v1/books/", Exact, Api, Catalog, Read), // 41
+    RouteRegistration::new("/assets/newboo.css", "GET", "/assets/", Exact, Static, System, Free), // 42
+    RouteRegistration::new("/assets/brand/pandaolate-header.png", "GET", "/assets/", Exact, Static, System, Free), // 43
+    RouteRegistration::new("/assets/brand/pandaolate-header-dark.png", "GET", "/assets/", Exact, Static, System, Free), // 44
     RouteRegistration::new("/metrics", "GET", "/healthz/", Exact, Service, System, Read), // 45
-    // Protected operator-only diagnostics are separate from public site accounts.
-    RouteRegistration::new(
-        "/ops/traces",
-        "GET",
-        "/ops/",
-        Exact,
-        TrafficSurface::Admin,
-        ProductArea::Admin,
-        Read,
-    ), // 46
-    RouteRegistration::new(
-        "/ops/overview",
-        "GET",
-        "/ops/",
-        Exact,
-        TrafficSurface::Admin,
-        ProductArea::Admin,
-        Read,
-    ), // 47
-    // Private object read: not a free static image; bounded DB + S3 I/O.
-    RouteRegistration::new(
-        "/covers/{id}/{variant}",
-        "GET",
-        "/assets/",
-        Prefix,
-        Api,
-        ProductArea::Storage,
-        CostClass::ExpensiveRead,
-    ), // 48
-    RouteRegistration::new(
-        "/me/rankings",
-        "GET",
-        "/me/",
-        Exact,
-        Page,
-        ProductArea::Recommendations,
-        Read,
-    ), // 49
-    RouteRegistration::new(
-        "/me/rankings/choice",
-        "POST",
-        "/me/",
-        Exact,
-        Page,
-        ProductArea::Recommendations,
-        Write,
-    ), // 50
-    RouteRegistration::new(
-        "/me/rankings/resume",
-        "POST",
-        "/me/",
-        Exact,
-        Page,
-        ProductArea::Recommendations,
-        Write,
-    ), // 51
-    RouteRegistration::new(
-        "/api/v1/me/rankings",
-        "GET",
-        "/api/v1/me/rankings/",
-        Exact,
-        Api,
-        ProductArea::Recommendations,
-        Read,
-    ), // 52
-    RouteRegistration::new(
-        "/api/v1/me/rankings/choice",
-        "POST",
-        "/api/v1/me/rankings/",
-        Exact,
-        Api,
-        ProductArea::Recommendations,
-        Write,
-    ), // 53
-    RouteRegistration::new(
-        "/api/v1/me/rankings/resume",
-        "POST",
-        "/api/v1/me/rankings/",
-        Exact,
-        Api,
-        ProductArea::Recommendations,
-        Write,
-    ), // 54
-    RouteRegistration::new(
-        "/me/books/{id}/cover",
-        "POST",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Write,
-    ), // 55
-    RouteRegistration::new(
-        "/me/books/{id}/settings/covers",
-        "GET",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Read,
-    ), // 56
-    RouteRegistration::new(
-        "/assets/newboo-cover-picker.js",
-        "GET",
-        "/assets/",
-        Exact,
-        Static,
-        System,
-        Free,
-    ), // 57
-    RouteRegistration::new(
-        "/api/v1/purchases",
-        "POST",
-        "/api/v1/purchases/",
-        Exact,
-        Api,
-        ProductArea::Billing,
-        Write,
-    ), // 58
-    // Signed, scoped paid content grant. Performs PG rights checks and S3 HEAD.
-    RouteRegistration::new(
-        "/api/v1/reader/chapters/{chapter_id}/delivery-grants",
-        "POST",
-        "/api/v1/reader/chapters/",
-        Prefix,
-        Api,
-        Reading,
-        CostClass::ExpensiveRead,
-    ), // 59
-    RouteRegistration::new(
-        "/read/{id}/complete",
-        "POST",
-        "/read/",
-        Prefix,
-        Page,
-        Reading,
-        Write,
-    ), // 60
-    RouteRegistration::new(
-        "/read/paid/{chapter_id}",
-        "GET",
-        "/read/",
-        Prefix,
-        Page,
-        Reading,
-        Read,
-    ), // 61
-    RouteRegistration::new(
-        "/assets/newboo-paid-reader.mjs",
-        "GET",
-        "/assets/",
-        Exact,
-        Static,
-        System,
-        Free,
-    ), // 62
-    // Only an authenticated, entitled actor can enumerate owned purchases.
-    RouteRegistration::new(
-        "/me/purchases",
-        "GET",
-        "/me/library/",
-        Exact,
-        Page,
-        Reading,
-        Read,
-    ), // 63
-    RouteRegistration::new(
-        "/api/v1/me/progress/purchased/complete",
-        "GET",
-        "/api/v1/me/progress/",
-        Exact,
-        Api,
-        Reading,
-        Read,
-    ), // 64
-    RouteRegistration::new(
-        "/api/v1/me/progress/purchased/complete",
-        "POST",
-        "/api/v1/me/progress/",
-        Exact,
-        Api,
-        Reading,
-        Write,
-    ), // 65
-    RouteRegistration::new(
-        "/me/books/{id}/rate",
-        "GET",
-        "/me/",
-        Prefix,
-        Page,
-        Reading,
-        Read,
-    ), // 66
-    RouteRegistration::new(
-        "/me/books/{id}/rate",
-        "POST",
-        "/me/",
-        Prefix,
-        Page,
-        Reading,
-        Write,
-    ), // 67
-    RouteRegistration::new(
-        "/me/books/{id}/description",
-        "GET",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Read,
-    ), // 68
-    RouteRegistration::new(
-        "/me/books/{id}/description",
-        "POST",
-        "/me/",
-        Prefix,
-        Page,
-        Dashboard,
-        Write,
-    ), // 69
-    RouteRegistration::new(
-        "/api/v1/reader/chapters/{chapter_id}/assets/{object_id}/delivery-grants",
-        "POST",
-        "/api/v1/reader/chapters/",
-        Prefix,
-        Api,
-        Reading,
-        CostClass::ExpensiveRead,
-    ), // 70
-    RouteRegistration::new(
-        "/books/{id}/comments",
-        "GET",
-        "/books/",
-        Prefix,
-        Page,
-        Reading,
-        Read,
-    ), // 71
-    RouteRegistration::new(
-        "/books/{id}/comments",
-        "POST",
-        "/books/",
-        Prefix,
-        Page,
-        Reading,
-        Write,
-    ), // 72
+    RouteRegistration::new("/ops/traces", "GET", "/ops/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 46
+    RouteRegistration::new("/ops/overview", "GET", "/ops/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 47
+    RouteRegistration::new("/covers/{id}/{variant}", "GET", "/assets/", Prefix, Api, ProductArea::Storage, CostClass::ExpensiveRead), // 48
+    RouteRegistration::new("/me/rankings", "GET", "/me/", Exact, Page, ProductArea::Recommendations, Read), // 49
+    RouteRegistration::new("/me/rankings/choice", "POST", "/me/", Exact, Page, ProductArea::Recommendations, Write), // 50
+    RouteRegistration::new("/me/rankings/resume", "POST", "/me/", Exact, Page, ProductArea::Recommendations, Write), // 51
+    RouteRegistration::new("/api/v1/me/rankings", "GET", "/api/v1/me/rankings/", Exact, Api, ProductArea::Recommendations, Read), // 52
+    RouteRegistration::new("/api/v1/me/rankings/choice", "POST", "/api/v1/me/rankings/", Exact, Api, ProductArea::Recommendations, Write), // 53
+    RouteRegistration::new("/api/v1/me/rankings/resume", "POST", "/api/v1/me/rankings/", Exact, Api, ProductArea::Recommendations, Write), // 54
+    RouteRegistration::new("/me/books/{id}/cover", "POST", "/me/", Prefix, Page, Dashboard, Write), // 55
+    RouteRegistration::new("/me/books/{id}/settings/covers", "GET", "/me/", Prefix, Page, Dashboard, Read), // 56
+    RouteRegistration::new("/assets/newboo-cover-picker.js", "GET", "/assets/", Exact, Static, System, Free), // 57
+    RouteRegistration::new("/api/v1/purchases", "POST", "/api/v1/purchases/", Exact, Api, ProductArea::Billing, Write), // 58
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/delivery-grants", "POST", "/api/v1/reader/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 59
+    RouteRegistration::new("/read/{id}/complete", "POST", "/read/", Prefix, Page, Reading, Write), // 60
+    RouteRegistration::new("/read/paid/{chapter_id}", "GET", "/read/", Prefix, Page, Reading, Read), // 61
+    RouteRegistration::new("/assets/newboo-paid-reader.mjs", "GET", "/assets/", Exact, Static, System, Free), // 62
+    RouteRegistration::new("/me/purchases", "GET", "/me/library/", Exact, Page, Reading, Read), // 63
+    RouteRegistration::new("/api/v1/me/progress/purchased/complete", "GET", "/api/v1/me/progress/", Exact, Api, Reading, Read), // 64
+    RouteRegistration::new("/api/v1/me/progress/purchased/complete", "POST", "/api/v1/me/progress/", Exact, Api, Reading, Write), // 65
+    RouteRegistration::new("/me/books/{id}/rate", "GET", "/me/", Prefix, Page, Reading, Read), // 66
+    RouteRegistration::new("/me/books/{id}/rate", "POST", "/me/", Prefix, Page, Reading, Write), // 67
+    RouteRegistration::new("/me/books/{id}/description", "GET", "/me/", Prefix, Page, Dashboard, Read), // 68
+    RouteRegistration::new("/me/books/{id}/description", "POST", "/me/", Prefix, Page, Dashboard, Write), // 69
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/assets/{object_id}/delivery-grants", "POST", "/api/v1/reader/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 70
+    RouteRegistration::new("/books/{id}/comments", "GET", "/books/", Prefix, Page, Reading, Read), // 71
+    RouteRegistration::new("/books/{id}/comments", "POST", "/books/", Prefix, Page, Reading, Write), // 72
+    RouteRegistration::new("/me/books/{id}/chapters/illustrated", "GET", "/me/", Prefix, Page, Dashboard, Read), // 73
+    RouteRegistration::new("/me/books/{id}/chapters/illustrated", "POST", "/me/", Prefix, Page, Dashboard, Write), // 74
+    RouteRegistration::new("/api/v1/purchases/batch", "POST", "/api/v1/purchases/", Exact, Api, ProductArea::Billing, Write), // 75
+    RouteRegistration::new("/me/books/{id}/buy-chapters", "GET", "/me/", Prefix, Page, ProductArea::Billing, Read), // 76
+    RouteRegistration::new("/me/books/{id}/buy-chapters", "POST", "/me/", Prefix, Page, ProductArea::Billing, Write), // 77
+    RouteRegistration::new("/read/{id}/want-continuation", "POST", "/read/", Prefix, Page, Reading, Write), // 78
+    RouteRegistration::new("/me/books/{id}/follow", "POST", "/me/", Prefix, Page, Reading, Write), // 79
+    RouteRegistration::new("/me/books/{id}/unfollow", "POST", "/me/", Prefix, Page, Reading, Write), // 80
+    RouteRegistration::new("/me/replies/{id}/read-state", "POST", "/me/replies/", Prefix, Page, Dashboard, Write), // 81
+    RouteRegistration::new("/me/inbox", "GET", "/me/inbox/", Exact, Page, Dashboard, Read), // 82
+    RouteRegistration::new("/api/v1/me/inbox", "GET", "/api/v1/me/inbox/", Exact, Api, Dashboard, Read), // 83
+    RouteRegistration::new("/me/updates/{id}/read-state", "POST", "/me/updates/", Prefix, Page, Reading, Write), // 84
+    RouteRegistration::new("/me/settings/password", "GET", "/me/", Exact, Page, Auth, Read), // 85
+    RouteRegistration::new("/me/settings/password", "POST", "/me/", Exact, Page, Auth, Write), // 86
+    RouteRegistration::new("/me/settings", "GET", "/me/settings/", Exact, Page, Dashboard, Read), // 87
+    RouteRegistration::new("/me/settings", "POST", "/me/settings/", Exact, Page, Dashboard, Write), // 88
+    RouteRegistration::new("/api/v1/me", "GET", "/api/v1/me/", Exact, Api, Auth, Read), // 89
+    RouteRegistration::new("/api/v1/me", "PATCH", "/api/v1/me/", Exact, Api, Auth, Write), // 90
+    RouteRegistration::new("/me/notification-settings", "GET", "/me/notification-settings/", Exact, Page, Dashboard, Read), // 91
+    RouteRegistration::new("/me/notification-settings", "POST", "/me/notification-settings/", Exact, Page, Dashboard, Write), // 92
+    RouteRegistration::new("/forgot-password", "GET", "/forgot-password/", Exact, Page, Auth, Read), // 93
+    RouteRegistration::new("/forgot-password", "POST", "/forgot-password/", Exact, Page, Auth, Write), // 94
+    RouteRegistration::new("/reset-password", "GET", "/reset-password/", Exact, Page, Auth, Read), // 95
+    RouteRegistration::new("/reset-password", "POST", "/reset-password/", Exact, Page, Auth, Write), // 96
+    RouteRegistration::new("/api/v1/me/password", "POST", "/api/v1/me/password/", Exact, Api, Auth, Write), // 97
+    RouteRegistration::new("/assets/account-reset.js", "GET", "/assets/", Exact, Static, System, Free), // 98
+    RouteRegistration::new("/r/{code}", "GET", "/r/", Prefix, Page, Auth, Write), // 99
+    RouteRegistration::new("/me/referrals", "GET", "/me/referrals/", Exact, Page, Dashboard, Read), // 100
+    RouteRegistration::new("/me/referrals", "POST", "/me/referrals/", Exact, Page, Dashboard, Write), // 101
+    RouteRegistration::new("/api/v1/me/referrals", "GET", "/api/v1/me/referrals/", Exact, Api, Dashboard, Read), // 102
+    RouteRegistration::new("/api/v1/me/referrals", "POST", "/api/v1/me/referrals/", Exact, Api, Dashboard, Write), // 103
+    RouteRegistration::new("/go/{alias}", "GET", "/go/", Prefix, Page, Auth, Read), // 104
+    RouteRegistration::new("/promo/{alias}", "GET", "/promo/", Prefix, Page, Auth, Read), // 105
+    RouteRegistration::new("/me/referrals/alias", "POST", "/me/referrals/alias/", Exact, Page, Dashboard, Write), // 106
+    RouteRegistration::new("/api/v1/me/referrals/alias", "POST", "/api/v1/me/referrals/alias/", Exact, Api, Dashboard, Write), // 107
+    RouteRegistration::new("/me/security/sessions", "GET", "/me/", Exact, Page, Auth, Read), // 108
+    RouteRegistration::new("/me/security/sessions", "POST", "/me/", Exact, Page, Auth, Write), // 109
+    RouteRegistration::new("/assets/mentions.js", "GET", "/assets/", Exact, Static, System, Read), // 110
+    RouteRegistration::new("/api/v1/social/mentions/discover", "GET", "/api/v1/social/", Exact, Api, Dashboard, Read), // 111
+    RouteRegistration::new("/me/books/{id}/chapters/import", "GET", "/me/", Prefix, Page, Dashboard, Read), // 112
+    RouteRegistration::new("/me/books/{id}/chapters/import-preview", "POST", "/me/", Prefix, Page, Dashboard, Write), // 113
+    RouteRegistration::new("/me/books/{id}/chapters/import-confirm", "POST", "/me/", Prefix, Page, Dashboard, Write), // 114
+    RouteRegistration::new("/assets/newboo-chapter-import.js", "GET", "/assets/", Exact, Static, System, Free), // 115
+    RouteRegistration::new("/books/{id}/stats", "GET", "/books/", Prefix, Page, Dashboard, Read), // 116
+    RouteRegistration::new("/books/{id}/stats/export.csv", "GET", "/books/", Prefix, Page, Dashboard, Read), // 117
+    RouteRegistration::new("/reader/{id}/thanks", "GET", "/reader/", Prefix, Page, Reading, Read), // 118
+    RouteRegistration::new("/reader/{id}/thanks", "POST", "/reader/", Prefix, Page, Reading, Write), // 119
+    RouteRegistration::new("/me/creators", "GET", "/me/", Exact, Page, Dashboard, Read), // 120
+    RouteRegistration::new("/me/creators/{id}/unfollow", "POST", "/me/", Prefix, Page, Dashboard, Write), // 121
+    RouteRegistration::new("/me/books/{id}/follow-creator", "POST", "/me/", Prefix, Page, Reading, Write), // 122
+    RouteRegistration::new("/books/{id}/like", "GET", "/books/", Prefix, Page, Reading, Read), // 123
+    RouteRegistration::new("/books/{id}/like", "POST", "/books/", Prefix, Page, Reading, Write), // 124
+    RouteRegistration::new("/api/v1/recommendations", "GET", "/api/v1/recommendations/", Exact, Api, ProductArea::Recommendations, Read), // 125
+    RouteRegistration::new("/api/v1/books/{id}/recommendations", "GET", "/api/v1/books/", Prefix, Api, ProductArea::Recommendations, Read), // 126
+    RouteRegistration::new("/api/v1/recommendations/impressions", "POST", "/api/v1/recommendations/", Exact, Api, ProductArea::Recommendations, Write), // 127
+    RouteRegistration::new("/api/v1/recommendations/activate", "POST", "/api/v1/recommendations/", Exact, Api, ProductArea::Recommendations, Write), // 128
+    RouteRegistration::new("/api/v1/me/recommendation-feedback", "GET", "/api/v1/me/", Exact, Api, ProductArea::Recommendations, Read), // 129
+    RouteRegistration::new("/api/v1/me/recommendation-feedback", "POST", "/api/v1/me/", Exact, Api, ProductArea::Recommendations, Write), // 130
+    RouteRegistration::new("/me/recommendations", "GET", "/me/", Exact, Page, ProductArea::Recommendations, Read), // 131
+    RouteRegistration::new("/me/recommendations/consent", "POST", "/me/", Exact, Page, ProductArea::Recommendations, Write), // 132
+    RouteRegistration::new("/me/recommendations/feedback", "POST", "/me/", Exact, Page, ProductArea::Recommendations, Write), // 133
+    RouteRegistration::new("/api/v1/odmen/recommendations/quality", "GET", "/api/v1/recommendations/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 134
+    RouteRegistration::new("/api/v1/odmen/recommendations/control", "POST", "/api/v1/recommendations/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 135
+    RouteRegistration::new("/odmen/recommendations/manage", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 136
+    RouteRegistration::new("/odmen/recommendations/manage", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 137
+    RouteRegistration::new("/me/books/{id}/recommendations", "GET", "/me/", Prefix, Page, ProductArea::Recommendations, Read), // 138
+    RouteRegistration::new("/me/books/{id}/recommendations", "POST", "/me/", Prefix, Page, ProductArea::Recommendations, Write), // 139
+    RouteRegistration::new("/assets/recommendations.js", "GET", "/assets/", Exact, Static, System, Free), // 140
+    RouteRegistration::new("/api/v1/discovery/activate", "POST", "/api/v1/discovery/", Exact, Api, ProductArea::Recommendations, Write), // 141
+    RouteRegistration::new("/assets/organic_discovery.js", "GET", "/assets/", Exact, Static, System, Free), // 142
+    RouteRegistration::new("/mail", "GET", "/mail/", Exact, Page, ProductArea::Mail, Read), // 143
+    RouteRegistration::new("/mail/start/{recipient_user_id}", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 144
+    RouteRegistration::new("/mail/{id}", "GET", "/mail/", Prefix, Page, ProductArea::Mail, Read), // 145
+    RouteRegistration::new("/mail/{id}/messages", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 146
+    RouteRegistration::new("/mail/{id}/block", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 147
+    RouteRegistration::new("/api/v1/me/messages", "GET", "/api/v1/me/messages/", Exact, Api, ProductArea::Mail, Read), // 148
+    RouteRegistration::new("/api/v1/me/messages", "POST", "/api/v1/me/messages/", Exact, Api, ProductArea::Mail, Write), // 149
+    RouteRegistration::new("/assets/mail.js", "GET", "/assets/", Exact, Static, ProductArea::Mail, Free), // 150
+    RouteRegistration::new("/users/{display_name}", "GET", "/users/", Prefix, Page, ProductArea::Mail, Read), // 151
+    RouteRegistration::new("/users/{target_user_id}/friend", "POST", "/users/", Prefix, Page, ProductArea::Mail, Write), // 152
+    RouteRegistration::new("/users/{target_user_id}/unfriend", "POST", "/users/", Prefix, Page, ProductArea::Mail, Write), // 153
+    RouteRegistration::new("/users/{target_user_id}/block", "POST", "/users/", Prefix, Page, ProductArea::Mail, Write), // 154
+    RouteRegistration::new("/notifications", "GET", "/notifications/", Exact, Page, Dashboard, Read), // 155
+    RouteRegistration::new("/notifications/{id}/read", "POST", "/notifications/", Prefix, Page, Dashboard, Write), // 156
+    RouteRegistration::new("/notifications/read-all", "POST", "/notifications/", Exact, Page, Dashboard, Write), // 157
+    RouteRegistration::new("/notifications/preferences", "POST", "/notifications/", Exact, Page, Dashboard, Write), // 158
+    RouteRegistration::new("/mail/groups", "GET", "/mail/", Exact, Page, ProductArea::Mail, Read), // 159
+    RouteRegistration::new("/mail/groups", "POST", "/mail/", Exact, Page, ProductArea::Mail, Write), // 160
+    RouteRegistration::new("/mail/groups/{id}", "GET", "/mail/", Prefix, Page, ProductArea::Mail, Read), // 161
+    RouteRegistration::new("/mail/groups/{id}/messages", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 162
+    RouteRegistration::new("/mail/groups/{id}/leave", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 163
+    RouteRegistration::new("/books/{id}/room", "GET", "/books/", Prefix, Page, ProductArea::Mail, Read), // 164
+    RouteRegistration::new("/books/{id}/room/join", "POST", "/books/", Prefix, Page, ProductArea::Mail, Write), // 165
+    RouteRegistration::new("/books/{id}/room/messages", "POST", "/books/", Prefix, Page, ProductArea::Mail, Write), // 166
+    RouteRegistration::new("/books/{id}/room/leave", "POST", "/books/", Prefix, Page, ProductArea::Mail, Write), // 167
+    RouteRegistration::new("/odmen/mail", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 168
+    RouteRegistration::new("/odmen/mail/users/{user_id}", "GET", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Read), // 169
+    RouteRegistration::new("/odmen/mail/{id}", "GET", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Read), // 170
+    RouteRegistration::new("/mail/{id}/messages", "GET", "/mail/", Prefix, Api, ProductArea::Mail, Read), // 171
+    RouteRegistration::new("/mail/groups/{id}/messages", "GET", "/mail/", Prefix, Api, ProductArea::Mail, Read), // 172
+    RouteRegistration::new("/mail/groups/{id}/transfer", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 173
+    RouteRegistration::new("/me/books/{id}/preview", "GET", "/me/", Prefix, Page, ProductArea::Mail, Read), // 174
+    RouteRegistration::new("/mail/group-invitations", "GET", "/mail/", Exact, Page, ProductArea::Mail, Read), // 175
+    RouteRegistration::new("/mail/groups/{id}/invite", "GET", "/mail/", Prefix, Page, ProductArea::Mail, Read), // 176
+    RouteRegistration::new("/mail/groups/{id}/invite", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 177
+    RouteRegistration::new("/mail/group-invitations/{id}/accept", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 178
+    RouteRegistration::new("/mail/group-invitations/{id}/decline", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 179
+    RouteRegistration::new("/mail/groups/{id}/invite/{invitation_id}/revoke", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 180
+    RouteRegistration::new("/mail/groups/{id}/disband", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 181
+    RouteRegistration::new("/mail/group-transfers", "GET", "/mail/", Exact, Page, ProductArea::Mail, Read), // 182
+    RouteRegistration::new("/mail/group-transfers/{id}/accept", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 183
+    RouteRegistration::new("/mail/group-transfers/{id}/decline", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 184
+    RouteRegistration::new("/mail/groups/{id}/transfer/{offer_id}/revoke", "POST", "/mail/", Prefix, Page, ProductArea::Mail, Write), // 185
+    RouteRegistration::new("/odmen/mail/groups", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 186
+    RouteRegistration::new("/odmen/mail/groups/{id}", "GET", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Read), // 187
+    RouteRegistration::new("/odmen/mail/book-rooms", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 188
+    RouteRegistration::new("/odmen/mail/book-rooms/{id}", "GET", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Read), // 189
+    RouteRegistration::new("/me/chapters/{id}/buy", "GET", "/me/", Prefix, Page, ProductArea::Billing, Read), // 190
+    RouteRegistration::new("/me/chapters/{id}/buy", "POST", "/me/", Prefix, Page, ProductArea::Billing, Write), // 191
+    RouteRegistration::new("/me/books/{book_id}/chapters/import-queue", "POST", "/me/", Prefix, Page, Dashboard, Write), // 192
+    RouteRegistration::new("/me/books/{book_id}/chapters/import-jobs/latest", "GET", "/me/", Prefix, Page, Dashboard, Read), // 193
+    RouteRegistration::new("/me/books/{book_id}/chapters/import-jobs/{job_id}", "GET", "/me/", Prefix, Page, Dashboard, Read), // 194
+    RouteRegistration::new("/me/books/{book_id}/chapters/import-jobs/{job_id}/cancel", "POST", "/me/", Prefix, Page, Dashboard, Write), // 195
+    RouteRegistration::new("/assets/newboo-text-issues.js", "GET", "/assets/", Exact, Static, System, Free), // 196
+    RouteRegistration::new("/me/books/{id}/issues", "GET", "/me/", Prefix, Page, Dashboard, Read), // 197
+    RouteRegistration::new("/me/books/{id}/issues/{issue_id}/status", "POST", "/me/", Prefix, Page, Dashboard, Write), // 198
+    RouteRegistration::new("/read/{id}/text-issues", "POST", "/read/", Prefix, Page, Reading, Write), // 199
+    RouteRegistration::new("/me/refunds/swap", "GET", "/me/refunds/", Exact, Page, ProductArea::Billing, Read), // 200
+    RouteRegistration::new("/me/refunds/swap", "POST", "/me/refunds/", Exact, Page, ProductArea::Billing, Write), // 201
+    RouteRegistration::new("/support", "GET", "/support/", Exact, Page, Dashboard, Read), // 202
+    RouteRegistration::new("/support/widget", "GET", "/support/", Exact, Api, Dashboard, Read), // 203
+    RouteRegistration::new("/support/messages", "GET", "/support/", Exact, Api, Dashboard, Read), // 204
+    RouteRegistration::new("/support/messages", "POST", "/support/", Exact, Api, Dashboard, Write), // 205
+    RouteRegistration::new("/odmen/support", "GET", "/support/", Exact, TrafficSurface::Admin, Dashboard, Read), // 206
+    RouteRegistration::new("/odmen/support/{id}", "GET", "/support/", Prefix, TrafficSurface::Admin, Dashboard, Read), // 207
+    RouteRegistration::new("/odmen/support/{id}/messages", "GET", "/support/", Prefix, TrafficSurface::Admin, Dashboard, Read), // 208
+    RouteRegistration::new("/odmen/support/{id}/messages", "POST", "/support/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 209
+    RouteRegistration::new("/api/v1/support/tickets", "GET", "/support/", Exact, Api, Dashboard, Read), // 210
+    RouteRegistration::new("/api/v1/support/tickets", "POST", "/support/", Exact, Api, Dashboard, Write), // 211
+    RouteRegistration::new("/odmen/support/{id}/read", "POST", "/support/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 212
+    RouteRegistration::new("/assets/newboo-support-widget.js", "GET", "/assets/", Exact, Static, System, Free), // 213
+    RouteRegistration::new("/assets/newboo-odmen-support.js", "GET", "/assets/", Exact, Static, System, Free), // 214
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/text-issues", "POST", "/api/v1/reader/chapters/", Prefix, Api, Reading, Write), // 215
+    RouteRegistration::new("/odmen/support/{id}/close", "POST", "/support/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 216
+    RouteRegistration::new("/odmen/support/{id}/reopen", "POST", "/support/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 217
+    RouteRegistration::new("/assets/newboo-free-reader.js", "GET", "/assets/", Exact, Static, System, Free), // 218
+    RouteRegistration::new("/me/books/{id}/chapters/{chapter_id}/schedule", "POST", "/me/", Prefix, Page, Dashboard, Write), // 219
+    RouteRegistration::new("/me/books/{id}/chapters/{chapter_id}/cancel-schedule", "POST", "/me/", Prefix, Page, Dashboard, Write), // 220
+    RouteRegistration::new("/reader/{id}/comments", "POST", "/reader/", Prefix, Page, Reading, Write), // 221
+    RouteRegistration::new("/me/layers/{layer_id}/books", "GET", "/me/", Prefix, Page, Dashboard, Read), // 222
+    RouteRegistration::new("/me/layers/{layer_id}/books", "POST", "/me/", Prefix, Page, Dashboard, Write), // 223
+    RouteRegistration::new("/me/layers/new", "GET", "/me/", Prefix, Page, Dashboard, Read), // 224
+    RouteRegistration::new("/me/layers/new", "POST", "/me/", Prefix, Page, Dashboard, Write), // 225
+    RouteRegistration::new("/me/layers/{layer_id}/offer", "POST", "/me/", Prefix, Page, Dashboard, Write), // 226
+    RouteRegistration::new("/me/layers", "GET", "/me/", Exact, Page, Dashboard, Read), // 227
+    RouteRegistration::new("/me/layers/{layer_id}/metadata", "POST", "/me/", Prefix, Page, Dashboard, Write), // 228
+    RouteRegistration::new("/layers/{layer_id}", "GET", "/layers/", Prefix, Page, ProductArea::Billing, Read), // 229
+    RouteRegistration::new("/layers/{layer_id}/purchase", "POST", "/layers/", Prefix, Page, ProductArea::Billing, Write), // 230
+    RouteRegistration::new("/api/v1/layers/{layer_id}/purchase", "POST", "/api/v1/layers/", Prefix, Api, ProductArea::Billing, Write), // 231
+    RouteRegistration::new("/me/library/layers", "GET", "/me/library/", Exact, Page, Reading, Read), // 232
+    RouteRegistration::new("/read/layer/{chapter_id}", "GET", "/read/", Prefix, Page, Reading, Read), // 233
+    RouteRegistration::new("/assets/newboo-layer-reader.mjs", "GET", "/assets/", Exact, Static, System, Free), // 234
+    RouteRegistration::new("/me/books/{id}/settings/sources", "GET", "/me/", Prefix, Page, Dashboard, Read), // 235
+    RouteRegistration::new("/me/books/{id}/settings/sources", "POST", "/me/", Prefix, Page, Dashboard, Write), // 236
+    RouteRegistration::new("/read/odmen/{chapter_id}", "GET", "/read/", Prefix, TrafficSurface::Admin, Reading, Read), // 237
+    RouteRegistration::new("/assets/newboo-odmen-reader.mjs", "GET", "/assets/", Exact, Static, System, Free), // 238
+    RouteRegistration::new("/odmen/finance/refunds/user/{id}", "GET", "/odmen/finance/", Prefix, TrafficSurface::Admin, ProductArea::Billing, Read), // 239
+    RouteRegistration::new("/odmen/finance/refunds/prepare", "POST", "/odmen/finance/", Exact, TrafficSurface::Admin, ProductArea::Billing, Write), // 240
+    RouteRegistration::new("/odmen/finance/refunds", "GET", "/odmen/finance/", Exact, TrafficSurface::Admin, ProductArea::Billing, Read), // 241
+    RouteRegistration::new("/assets/book-title-suggestions.js", "GET", "/assets/", Exact, Static, System, Free), // 242
+    RouteRegistration::new("/me/books/title-suggestions", "GET", "/me/", Prefix, Api, Dashboard, Read), // 243
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/odmen-unsealed", "POST", "/api/v1/reader/chapters/", Prefix, TrafficSurface::Admin, Reading, Write), // 244
+    RouteRegistration::new("/me/books/{id}/settings/project-status", "GET", "/me/", Prefix, Page, Dashboard, Read), // 245
+    RouteRegistration::new("/me/books/{id}/settings/project-status", "POST", "/me/", Prefix, Page, Dashboard, Write), // 246
+    RouteRegistration::new("/me/books/{id}/settings/titles", "GET", "/me/", Prefix, Page, Dashboard, Read), // 247
+    RouteRegistration::new("/me/books/{id}/settings/titles", "POST", "/me/", Prefix, Page, Dashboard, Write), // 248
+    RouteRegistration::new("/me/books/{id}/settings/related", "GET", "/me/", Prefix, Page, Dashboard, Read), // 249
+    RouteRegistration::new("/me/books/{id}/settings/related/search", "POST", "/me/", Prefix, Page, Dashboard, Write), // 250
+    RouteRegistration::new("/me/books/{id}/settings/related/add", "POST", "/me/", Prefix, Page, Dashboard, Write), // 251
+    RouteRegistration::new("/me/books/{id}/settings/related/remove", "POST", "/me/", Prefix, Page, Dashboard, Write), // 252
+    RouteRegistration::new("/odmen/finance/refunds/approve", "POST", "/odmen/finance/", Exact, TrafficSurface::Admin, ProductArea::Billing, Write), // 253
+    RouteRegistration::new("/moderation/books", "GET", "/moderation/", Exact, TrafficSurface::Admin, Dashboard, Read), // 254
+    RouteRegistration::new("/moderation/books/{id}/hold", "POST", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 255
+    RouteRegistration::new("/me/books/{id}/settings/origin", "GET", "/me/", Prefix, Page, Dashboard, Read), // 256
+    RouteRegistration::new("/me/books/{id}/settings/origin", "POST", "/me/", Prefix, Page, Dashboard, Write), // 257
+    RouteRegistration::new("/me/books/{id}/settings/lifecycle", "GET", "/me/", Prefix, Page, Dashboard, Read), // 258
+    RouteRegistration::new("/me/books/{id}/settings/lifecycle", "POST", "/me/", Prefix, Page, Dashboard, Write), // 259
+    RouteRegistration::new("/me/books/{id}/settings", "GET", "/me/", Prefix, Page, Dashboard, Read), // 260
+    RouteRegistration::new("/__bp_honeypot/{*trap_name}", "GET", "/auth/honeypot/", Prefix, Service, Auth, Free), // 261
+    RouteRegistration::new("/moderation/books/{id}/visibility", "POST", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 262
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/odmen-history", "POST", "/api/v1/reader/chapters/", Prefix, TrafficSurface::Admin, Reading, Write), // 263
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/odmen-history/{version_id}", "POST", "/api/v1/reader/chapters/", Prefix, TrafficSurface::Admin, Reading, Write), // 264
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/odmen-sealed-history", "POST", "/api/v1/reader/chapters/", Prefix, TrafficSurface::Admin, Reading, Write), // 265
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/odmen-sealed-history/{version_id}/delivery-grants", "POST", "/api/v1/reader/chapters/", Prefix, TrafficSurface::Admin, Reading, Write), // 266
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/odmen-sealed-history/{version_id}/assets/{object_id}/delivery-grants", "POST", "/api/v1/reader/chapters/", Prefix, TrafficSurface::Admin, Reading, Write), // 267
+    RouteRegistration::new("/api/v1/covers/{id}/{variant}/direct-grant", "GET", "/api/v1/covers/", Prefix, Api, ProductArea::Storage, Read), // 268
+    RouteRegistration::new("/users/{target_user_id}/subscribe", "POST", "/users/", Prefix, Page, Dashboard, Write), // 269
+    RouteRegistration::new("/users/{target_user_id}/unsubscribe", "POST", "/users/", Prefix, Page, Dashboard, Write), // 270
+    RouteRegistration::new("/me/books/{id}/settings/access-level", "GET", "/me/", Prefix, Page, Dashboard, Read), // 271
+    RouteRegistration::new("/me/books/{id}/settings/access-level", "POST", "/me/", Prefix, Page, Dashboard, Write), // 272
+    RouteRegistration::new("/me/library/{id}/saved", "GET", "/me/library/", Prefix, Page, Reading, Read), // 273
+    RouteRegistration::new("/me/library/saved/{id}", "GET", "/me/library/", Prefix, Page, Reading, Read), // 274
+    RouteRegistration::new("/me/books/{id}/settings/delete", "GET", "/me/", Prefix, Page, Dashboard, Read), // 275
+    RouteRegistration::new("/me/books/{id}/settings/delete", "POST", "/me/", Prefix, Page, Dashboard, Write), // 276
+    RouteRegistration::new("/api/v1/me/progress/archived-free", "GET", "/api/v1/me/progress/", Exact, Api, Reading, Read), // 277
+    RouteRegistration::new("/api/v1/me/progress/archived-free", "PUT", "/api/v1/me/progress/", Exact, Api, Reading, Write), // 278
+    RouteRegistration::new("/assets/newboo-archive-progress.js", "GET", "/assets/", Exact, Static, System, Free), // 279
+    RouteRegistration::new("/moderation/books/deletions", "GET", "/moderation/", Exact, TrafficSurface::Admin, Dashboard, Read), // 280
+    RouteRegistration::new("/moderation/books/{id}/deletion", "POST", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 281
+    RouteRegistration::new("/moderation/covers", "GET", "/moderation/", Exact, TrafficSurface::Admin, Dashboard, Read), // 282
+    RouteRegistration::new("/moderation/covers/{id}/preview", "GET", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Read), // 283
+    RouteRegistration::new("/moderation/covers/{id}/decision", "POST", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 284
+    RouteRegistration::new("/moderation/books/{id}/cover-history", "GET", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Read), // 285
+    RouteRegistration::new("/moderation/books/registrations", "GET", "/moderation/", Exact, TrafficSurface::Admin, Dashboard, Read), // 286
+    RouteRegistration::new("/moderation/books/{id}/registration", "POST", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 287
+    RouteRegistration::new("/moderation/books/{id}/registration-history", "GET", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Read), // 288
+    RouteRegistration::new("/moderation/books/{id}/history", "GET", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Read), // 289
+    RouteRegistration::new("/moderation/books/control", "GET", "/moderation/", Exact, TrafficSurface::Admin, Dashboard, Read), // 290
+    RouteRegistration::new("/me/books/{id}/registration-status", "GET", "/me/", Prefix, Page, Dashboard, Read), // 291
+    RouteRegistration::new("/moderation/books/reviews", "GET", "/moderation/", Exact, TrafficSurface::Admin, Dashboard, Read), // 292
+    RouteRegistration::new("/moderation/books/alerts", "GET", "/moderation/", Exact, TrafficSurface::Admin, Dashboard, Read), // 293
+    RouteRegistration::new("/personal-books", "GET", "/personal-books/", Exact, Page, Dashboard, Read), // 294
+    RouteRegistration::new("/personal-books/new", "GET", "/personal-books/", Exact, Page, Dashboard, Read), // 295
+    RouteRegistration::new("/personal-books/new", "POST", "/personal-books/", Exact, Page, Dashboard, Write), // 296
+    RouteRegistration::new("/personal-books/{id}", "GET", "/personal-books/", Prefix, Page, Dashboard, Read), // 297
+    RouteRegistration::new("/personal-books/{id}/edit", "GET", "/personal-books/", Prefix, Page, Dashboard, Read), // 298
+    RouteRegistration::new("/personal-books/{id}/edit", "POST", "/personal-books/", Prefix, Page, Dashboard, Write), // 299
+    RouteRegistration::new("/personal-books/{id}/chapters/new", "GET", "/personal-books/", Prefix, Page, Dashboard, Read), // 300
+    RouteRegistration::new("/personal-books/{id}/chapters/new", "POST", "/personal-books/", Prefix, Page, Dashboard, Write), // 301
+    RouteRegistration::new("/personal-books/{id}/chapters/{chapter_id}", "GET", "/personal-books/", Prefix, Page, Dashboard, Read), // 302
+    RouteRegistration::new("/personal-books/{id}/chapters/{chapter_id}/edit", "GET", "/personal-books/", Prefix, Page, Dashboard, Read), // 303
+    RouteRegistration::new("/personal-books/{id}/chapters/{chapter_id}/edit", "POST", "/personal-books/", Prefix, Page, Dashboard, Write), // 304
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/paid-comments", "GET", "/api/v1/reader/chapters/", Prefix, Api, Reading, Read), // 305
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/paid-comments", "POST", "/api/v1/reader/chapters/", Prefix, Api, Reading, Write), // 306
+    RouteRegistration::new("/assets/newboo-paid-comments.mjs", "GET", "/assets/", Exact, Static, System, Free), // 307
+    RouteRegistration::new("/me/teams", "GET", "/me/", Exact, Page, Dashboard, Read), // 308
+    RouteRegistration::new("/me/teams", "POST", "/me/", Exact, Page, Dashboard, Write), // 309
+    RouteRegistration::new("/me/teams/{id}", "GET", "/me/", Prefix, Page, Dashboard, Read), // 310
+    RouteRegistration::new("/me/teams/{id}/invites", "POST", "/me/", Prefix, Page, Dashboard, Write), // 311
+    RouteRegistration::new("/me/teams/invites/{token}", "GET", "/me/", Prefix, Page, Dashboard, Read), // 312
+    RouteRegistration::new("/me/teams/invites/{token}/accept", "POST", "/me/", Prefix, Page, Dashboard, Write), // 313
+    RouteRegistration::new("/me/teams/invites/{token}/decline", "POST", "/me/", Prefix, Page, Dashboard, Write), // 314
+    RouteRegistration::new("/me/teams/{id}/books", "GET", "/me/", Prefix, Page, Dashboard, Read), // 315
+    RouteRegistration::new("/me/teams/{id}/books", "POST", "/me/", Prefix, Page, Dashboard, Write), // 316
+    RouteRegistration::new("/me/teams/{id}/books/{book_id}/remove", "POST", "/me/", Prefix, Page, Dashboard, Write), // 317
+    RouteRegistration::new("/me/teams/{id}/members/{member_id}/remove", "POST", "/me/", Prefix, Page, Dashboard, Write), // 318
+    RouteRegistration::new("/me/teams/{id}/analytics", "GET", "/me/", Prefix, Page, Dashboard, Read), // 319
+    RouteRegistration::new("/me/teams/{id}/analytics.csv", "GET", "/me/", Prefix, Page, Dashboard, Read), // 320
+    RouteRegistration::new("/me/books/{id}/settings/ownership", "GET", "/me/", Prefix, Page, Dashboard, Read), // 321
+    RouteRegistration::new("/me/books/{id}/settings/ownership/transfer", "POST", "/me/", Prefix, Page, Dashboard, Write), // 322
+    RouteRegistration::new("/me/books/{id}/settings/ownership/shares", "POST", "/me/", Prefix, Page, ProductArea::Billing, Write), // 323
+    RouteRegistration::new("/collections", "GET", "/collections/", Exact, Page, Social, Read), // 324
+    RouteRegistration::new("/collections", "POST", "/collections/", Exact, Page, Social, Write), // 325
+    RouteRegistration::new("/collections/{id}", "GET", "/collections/", Prefix, Page, Social, Read), // 326
+    RouteRegistration::new("/collections/{id}/edit", "POST", "/collections/", Prefix, Page, Social, Write), // 327
+    RouteRegistration::new("/collections/{id}/books", "POST", "/collections/", Prefix, Page, Social, Write), // 328
+    RouteRegistration::new("/collections/{id}/books/{book_id}/remove", "POST", "/collections/", Prefix, Page, Social, Write), // 329
+    RouteRegistration::new("/collections/{id}/delete", "POST", "/collections/", Prefix, Page, Social, Write), // 330
+    RouteRegistration::new("/collections/{id}/rate", "POST", "/collections/", Prefix, Page, Social, Write), // 331
+    RouteRegistration::new("/collections/{id}/comments", "POST", "/collections/", Prefix, Page, Social, Write), // 332
+    RouteRegistration::new("/collections/{id}/comments/{comment_id}/delete", "POST", "/collections/", Prefix, Page, Social, Write), // 333
+    RouteRegistration::new("/books/{id}/share", "GET", "/books/", Prefix, Page, Social, Read), // 334
+    RouteRegistration::new("/books/{id}/share", "POST", "/books/", Prefix, Page, Social, Write), // 335
+    RouteRegistration::new("/library/shared", "GET", "/library/", Exact, Page, Social, Read), // 336
+    RouteRegistration::new("/library/shared/{share_id}/action", "POST", "/library/", Prefix, Page, Social, Write), // 337
+    RouteRegistration::new("/api/v1/books/{id}/toc/window", "GET", "/api/v1/books/", Prefix, Api, Reading, Read), // 338
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/toc/window", "GET", "/api/v1/reader/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 339
+    RouteRegistration::new("/api/v1/reader/layer/{chapter_id}/toc/window", "GET", "/api/v1/reader/layer/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 340
+    RouteRegistration::new("/odmen/recommendation-reports", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 341
+    RouteRegistration::new("/odmen/recommendation-reports/{share_id}/decision", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 342
+    RouteRegistration::new("/api/v1/me/library/saved/{id}/toc/window", "GET", "/api/v1/me/library/saved/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 343
+    RouteRegistration::new("/books/{id}/report", "GET", "/books/", Prefix, Page, Social, Read), // 344
+    RouteRegistration::new("/books/{id}/report", "POST", "/books/", Prefix, Page, Social, Write), // 345
+    RouteRegistration::new("/odmen/book-reports", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 346
+    RouteRegistration::new("/odmen/book-reports/{report_id}/decision", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 347
+    RouteRegistration::new("/me/comment-appeals", "GET", "/me/", Exact, Page, Dashboard, Read), // 348
+    RouteRegistration::new("/me/comment-appeals/{hide_event_id}", "POST", "/me/", Prefix, Page, Dashboard, Write), // 349
+    RouteRegistration::new("/odmen/book-comment-appeals", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 350
+    RouteRegistration::new("/odmen/book-comment-appeals/{appeal_id}/decision", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 351
+    RouteRegistration::new("/api/v1/reader/chapters/{chapter_id}/paid-comments/report", "POST", "/api/v1/reader/chapters/", Prefix, Api, Social, Write), // 352
+    RouteRegistration::new("/odmen/paid-comment-reports", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 353
+    RouteRegistration::new("/odmen/paid-comment-reports/{report_id}/decision", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 354
+    RouteRegistration::new("/me/finance", "GET", "/me/", Exact, Page, ProductArea::Billing, Read), // 355
+    RouteRegistration::new("/me/finance", "POST", "/me/", Exact, Page, ProductArea::Billing, Write), // 356
+    RouteRegistration::new("/me/paid-comment-appeals", "GET", "/me/", Exact, Page, Dashboard, Read), // 357
+    RouteRegistration::new("/me/paid-comment-appeals/{hide_event_id}", "POST", "/me/", Prefix, Page, Dashboard, Write), // 358
+    RouteRegistration::new("/odmen/paid-comment-appeals", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 359
+    RouteRegistration::new("/odmen/paid-comment-appeals/{appeal_id}/decision", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 360
+    RouteRegistration::new("/reader/{chapter_id}/comments/{comment_id}/report", "GET", "/reader/", Prefix, Page, Social, Read), // 361
+    RouteRegistration::new("/reader/{chapter_id}/comments/{comment_id}/report", "POST", "/reader/", Prefix, Page, Social, Write), // 362
+    RouteRegistration::new("/odmen/free-comment-reports", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 363
+    RouteRegistration::new("/odmen/free-comment-reports/{report_id}/decision", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 364
+    RouteRegistration::new("/odmen/audience", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 365
+    RouteRegistration::new("/me/free-comment-appeals", "GET", "/me/", Exact, Page, Dashboard, Read), // 366
+    RouteRegistration::new("/me/free-comment-appeals/{hide_event_id}", "POST", "/me/", Prefix, Page, Dashboard, Write), // 367
+    RouteRegistration::new("/odmen/free-comment-appeals", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 368
+    RouteRegistration::new("/odmen/free-comment-appeals/{appeal_id}/decision", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 369
+    RouteRegistration::new("/api/v1/odmen/jobs/{id}/retry", "POST", "/api/v1/odmen/jobs/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 370
+    RouteRegistration::new("/odmen/finance/payouts", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 371
+    RouteRegistration::new("/odmen/finance/payouts/{id}/reject", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 372
+    RouteRegistration::new("/odmen/finance/payouts/{id}/quote", "GET", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Read), // 373
+    RouteRegistration::new("/odmen/audience/books", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 374
+    RouteRegistration::new("/odmen/audience/groups", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 375
+    RouteRegistration::new("/odmen/storage/g09", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 376
+    RouteRegistration::new("/odmen/storage/g09/{direction}/{scope}/{action}", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 377
+    RouteRegistration::new("/odmen/audience/returns", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 378
+    RouteRegistration::new("/me/notification-email/confirm", "POST", "/me/", Exact, Page, Dashboard, Write), // 379
+    RouteRegistration::new("/me/notification-email/request", "POST", "/me/", Exact, Page, Dashboard, Write), // 380
+    RouteRegistration::new("/me/notification-email/revoke", "POST", "/me/", Exact, Page, Dashboard, Write), // 381
+    RouteRegistration::new("/me/recommendations/flow-consent", "POST", "/me/", Exact, Page, Dashboard, Write), // 382
+    RouteRegistration::new("/odmen/audience/visits", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 383
+    RouteRegistration::new("/odmen/audience/funnel", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 384
+    RouteRegistration::new("/odmen/audience/reading", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 385
+    RouteRegistration::new("/api/v1/me/surprises/plan", "GET", "/api/v1/me/", Exact, Api, ProductArea::Recommendations, Read), // 386
+    RouteRegistration::new("/api/v1/me/surprises/claim", "POST", "/api/v1/me/", Exact, Api, ProductArea::Recommendations, Write), // 387
+    RouteRegistration::new("/api/v1/me/surprises/open", "POST", "/api/v1/me/", Exact, Api, ProductArea::Recommendations, Write), // 388
+    RouteRegistration::new("/api/v1/me/surprises/disable", "POST", "/api/v1/me/", Exact, Api, ProductArea::Recommendations, Write), // 389
+    RouteRegistration::new("/assets/surprise.js", "GET", "/assets/", Exact, Static, System, Free), // 390
+    RouteRegistration::new("/assets/surprise.css", "GET", "/assets/", Exact, Static, System, Free), // 391
+    RouteRegistration::new("/odmen/surprises", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 392
+    RouteRegistration::new("/odmen/surprises/policy", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 393
+    RouteRegistration::new("/odmen/surprises/create", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 394
+    RouteRegistration::new("/odmen/surprises/{id}/state", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 395
+    RouteRegistration::new("/api/v1/odmen/recommendations/contextual", "GET", "/api/v1/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 396
+    RouteRegistration::new("/api/v1/odmen/recommendations/contextual", "POST", "/api/v1/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 397
+    RouteRegistration::new("/odmen/recommendations/contextual", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 398
+    RouteRegistration::new("/odmen/recommendations/contextual", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 399
+    RouteRegistration::new("/odmen/audience/seo", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 400
+    RouteRegistration::new("/odmen/audience/seo/refresh", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 401
+    RouteRegistration::new("/api/v1/flow/observations", "POST", "/api/v1/", Exact, Api, ProductArea::Recommendations, Write), // 402
+    RouteRegistration::new("/assets/flow-observations.js", "GET", "/assets/", Exact, Static, System, Free), // 403
+    RouteRegistration::new("/odmen/audience/exposure", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 404
+    RouteRegistration::new("/odmen/promotion/editorial", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 405
+    RouteRegistration::new("/odmen/promotion/editorial", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 406
+    RouteRegistration::new("/odmen/audience/signals", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 407
+    RouteRegistration::new("/odmen/audience/pages", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 408
+    RouteRegistration::new("/favicon.ico", "GET", "/assets/", Exact, Static, System, Free), // 409
+    RouteRegistration::new("/favicon.svg", "GET", "/assets/", Exact, Static, System, Free), // 410
+    RouteRegistration::new("/favicon-32x32.png", "GET", "/assets/", Exact, Static, System, Free), // 411
+    RouteRegistration::new("/apple-touch-icon.png", "GET", "/assets/", Exact, Static, System, Free), // 412
+    RouteRegistration::new("/icon-192.png", "GET", "/assets/", Exact, Static, System, Free), // 413
+    RouteRegistration::new("/site.webmanifest", "GET", "/assets/", Exact, Static, System, Free), // 414
+    RouteRegistration::new("/odmen/recommendations/shelf-preview", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 415
+    RouteRegistration::new("/robots.txt", "GET", "/assets/", Exact, Static, System, Free), // 416
+    RouteRegistration::new("/sitemap.xml", "GET", "/catalog/", Exact, Page, Catalog, CostClass::ExpensiveRead), // 417
+    RouteRegistration::new("/sitemaps/books/{bucket}", "GET", "/catalog/", Prefix, Page, Catalog, CostClass::ExpensiveRead), // 418
+    RouteRegistration::new("/odmen/recommendations", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 419
+    RouteRegistration::new("/odmen/recommendations", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 420
+    RouteRegistration::new("/me/layers/{id}/cover", "POST", "/me/", Prefix, Page, Dashboard, Write), // 421
+    RouteRegistration::new("/layers/{layer_id}/cover/{variant}", "GET", "/layers/", Prefix, Page, ProductArea::Billing, Read), // 422
+    RouteRegistration::new("/me/layers/{layer_id}/cover/{mode}", "GET", "/me/", Prefix, Page, Dashboard, Read), // 423
+    RouteRegistration::new("/moderation/layers/covers", "GET", "/moderation/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Read), // 424
+    RouteRegistration::new("/moderation/layers/covers/{id}/preview", "GET", "/moderation/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Read), // 425
+    RouteRegistration::new("/moderation/layers/covers/{id}/decision", "POST", "/moderation/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 426
+    RouteRegistration::new("/me/layers/{layer_id}/sales", "GET", "/me/", Prefix, Page, Dashboard, Read), // 427
+    RouteRegistration::new("/me/layers/{layer_id}/sales", "POST", "/me/", Prefix, Page, Dashboard, Write), // 428
+    RouteRegistration::new("/odmen/finance/payouts/{id}/post", "POST", "/odmen/", Prefix, TrafficSurface::Admin, ProductArea::Admin, Write), // 429
+    RouteRegistration::new("/me/layers/{layer_id}/cover-choice", "POST", "/me/", Prefix, Page, Dashboard, Write), // 430
+    RouteRegistration::new("/moderation/books/{id}/cover-withdraw", "POST", "/moderation/", Prefix, TrafficSurface::Admin, Dashboard, Write), // 431
+    RouteRegistration::new("/api/v1/chapters/{id}/free-grant", "GET", "/api/v1/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 432
+    RouteRegistration::new("/assets/newboo-free-progress-s3.js", "GET", "/assets/", Exact, Static, System, Free), // 433
+    RouteRegistration::new("/assets/newboo-free-s3-reader.js", "GET", "/assets/", Exact, Static, System, Free), // 434
+    RouteRegistration::new("/api/v1/chapters/{id}/free-pack-source", "GET", "/api/v1/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 435
+    RouteRegistration::new("/api/v1/chapters/{id}/free-source-plan", "GET", "/api/v1/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 436
+    RouteRegistration::new("/api/v1/chapters/{id}/free-source", "GET", "/api/v1/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 437
+    RouteRegistration::new("/read/layer/free/{id}", "GET", "/read/layer/", Prefix, Page, Reading, CostClass::ExpensiveRead), // 438
+    RouteRegistration::new("/api/v1/reader/layer/free/{id}/grant", "POST", "/api/v1/reader/layer/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 439
+    RouteRegistration::new("/assets/newboo-layer-free-reader.mjs", "GET", "/assets/", Exact, Static, System, Free), // 440
+    RouteRegistration::new("/api/v1/reader/layer/free/{id}/pack", "POST", "/api/v1/reader/layer/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 441
+    RouteRegistration::new("/me/stats/continuations", "GET", "/me/", Exact, Page, Dashboard, CostClass::ExpensiveRead), // 442
+    RouteRegistration::new("/odmen/audience/continuations", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 443
+    RouteRegistration::new("/assets/tor-appearance.js", "GET", "/assets/", Exact, Static, System, Free), // 444
+    RouteRegistration::new("/assets/tor-home-order.js", "GET", "/assets/", Exact, Static, System, Free), // 445
+    RouteRegistration::new("/api/v1/chapters/{id}/free-open", "POST", "/api/v1/chapters/", Prefix, Api, Reading, Write), // 446
+    RouteRegistration::new("/odmen", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 447
+    RouteRegistration::new("/odmen/storage/s3", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 448
+    RouteRegistration::new("/odmen/storage/s3", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 449
+    RouteRegistration::new("/odmen/security/sessions", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 450
+    RouteRegistration::new("/odmen/security/sessions", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 451
+    RouteRegistration::new("/assets/tor-auth-dialog.js", "GET", "/assets/", Exact, Static, System, Free), // 452
+    RouteRegistration::new("/internal/mail/postbox-feedback", "POST", "/internal/mail/", Exact, TrafficSurface::Internal, ProductArea::Mail, Write), // 453
+    RouteRegistration::new("/odmen/system-mail", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Read), // 454
+    RouteRegistration::new("/odmen/system-mail", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 455
+    RouteRegistration::new("/odmen/system-mail/stop", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 456
+    RouteRegistration::new("/odmen/system-mail/reconcile", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 457
+    RouteRegistration::new("/odmen/system-mail/profile", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 458
+    RouteRegistration::new("/odmen/system-mail/probe", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 459
+    RouteRegistration::new("/users/by-handle/{handle}", "GET", "/users/", Prefix, Page, ProductArea::Mail, Read), // 460
+    RouteRegistration::new("/odmen/system-mail/activation/review", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 461
+    RouteRegistration::new("/odmen/system-mail/activation/confirm", "POST", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, Write), // 462
+    RouteRegistration::new("/confirm-email", "GET", "/confirm-email/", Exact, Page, Auth, Read), // 463
+    RouteRegistration::new("/confirm-email", "POST", "/confirm-email/", Exact, Page, Auth, Write), // 464
+    RouteRegistration::new("/assets/account-email-confirm.js", "GET", "/assets/", Exact, Static, System, Free), // 465
+    RouteRegistration::new("/me/books/{id}/settings/delayed-publication", "GET", "/me/", Prefix, Page, Dashboard, Read), // 466
+    RouteRegistration::new("/me/books/{id}/settings/delayed-publication", "POST", "/me/", Prefix, Page, Dashboard, Write), // 467
+    RouteRegistration::new("/me/books/{id}/settings/guest-reading", "POST", "/me/", Prefix, Page, Dashboard, Write), // 468
+    RouteRegistration::new("/me/email-confirmation/resend", "POST", "/me/", Exact, Page, Auth, Write), // 469
 ];
 
-/// Read-only, finite route graph for subsequent governance checks.
 pub const fn registry() -> &'static [RouteRegistration] {
     &ROUTES
 }

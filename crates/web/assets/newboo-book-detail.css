@@ -1,22 +1,23 @@
-/* H-web-04: faithful public book hero from NEwBOO components/book-hero.css,
-   components/book-section.css and pages/book-detail.css. No unsupported actions. */
+/* H/UI-04: reading-first book hero adapted from NEwBOO book-hero.css,
+   book-section.css and book-detail.css. Existing TOR actions stay server-owned. */
 .book-detail-page { padding: 32px 0 56px; }
 .book-detail-page__container { display: flex; flex-direction: column; gap: 28px; }
 .book-detail-page .breadcrumbs { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; color: var(--text-muted); }
 .book-detail-page .breadcrumbs a { color: var(--primary-color); }
 .book-hero-card {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-areas: "cover info" "cover actions" "cover secondary" "cover description";
   align-items: start;
-  gap: 24px;
-  padding: 28px;
+  gap: 18px 24px;
+  padding: 24px;
   border: 1px solid var(--border-color);
-  border-radius: 28px;
+  border-radius: var(--radius-xl);
   background: var(--bg-surface);
   color: var(--text-main);
   box-shadow: 0 18px 45px color-mix(in srgb, var(--text-main) 7%, transparent);
 }
-.book-hero-card__cover-col { display: flex; flex-direction: column; gap: 16px; }
+.book-hero-card__cover-col { grid-area: cover; min-width: 0; align-self: start; }
 .book-cover-xl {
   position: relative;
   display: flex;
@@ -31,14 +32,28 @@
   font-weight: 800;
   text-align: center;
 }
-.book-hero-actions { display: flex; flex-direction: column; gap: 10px; }
-.book-hero-actions .ui-button { width: 100%; min-height: 44px; text-align: center; }
+.book-hero-actions { grid-area: actions; display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; }
+.book-hero-actions .ui-button { min-height: 44px; text-align: center; }
+.book-hero-secondary-actions { grid-area: secondary; display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.book-hero-secondary-actions .ui-button { min-height: 38px; padding: 7px 11px; font-size: 13px; text-align: center; }
+.book-hero-secondary-actions form { margin: 0; }
+.book-hero-secondary-actions .book-owner-actions { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; }
+/* UI-12: native, script-free secondary controls preserve distinct links and CSP. */
+.book-hero-more { min-width: 0; }
+.book-hero-more[open] { flex: 1 0 100%; }
+.book-hero-more > summary { display: inline-flex; align-items: center; gap: 8px; list-style: none; cursor: pointer; }
+.book-hero-more > summary::-webkit-details-marker { display: none; }
+.book-hero-more > summary::after { content: "+"; font-weight: 800; }
+.book-hero-more[open] > summary::after { content: "−"; }
+.book-hero-more > summary:focus-visible { outline: 3px solid var(--primary-color); outline-offset: 3px; }
+.book-hero-more__links { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
+.book-hero-card__description-group { grid-area: description; min-width: 0; }
 .book-hero-actions .ui-button--ghost {
   border-color: color-mix(in srgb, var(--primary-color) 38%, var(--border-color));
   background: color-mix(in srgb, var(--primary-color) 7%, var(--bg-surface));
   color: var(--text-main);
 }
-.book-hero-card__body { min-width: 0; padding-top: 4px; }
+.book-hero-card__body { grid-area: info; min-width: 0; }
 .book-hero-card__kicker {
   margin: 0 0 12px;
   color: var(--primary-color);
@@ -50,10 +65,10 @@
 .book-hero-card__title {
   margin: 0;
   color: var(--text-main);
-  font-size: clamp(32px, 4vw, 56px);
+  font-size: var(--tor-type-book);
   font-weight: 950;
-  line-height: .98;
-  letter-spacing: -.06em;
+  line-height: 1.12;
+  letter-spacing: -.035em;
   overflow-wrap: anywhere;
 }
 .book-hero-card__facts {
@@ -70,10 +85,10 @@
 .book-hero-card__credit-label { color: var(--text-muted); font-size: 12px; font-weight: 800; text-transform: uppercase; }
 .book-hero-card__description {
   max-width: 760px;
-  margin: 20px 0 0;
+  margin: 0;
   color: var(--text-secondary);
   font-size: 16px;
-  font-weight: 650;
+  font-weight: 400;
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -87,17 +102,24 @@
   box-shadow: 0 14px 34px color-mix(in srgb, var(--text-main) 5%, transparent);
 }
 .book-section-card__kicker { margin: 0 0 6px; color: var(--primary-color); font-size: 12px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; }
-.book-section-card__title { margin: 0 0 16px; color: var(--text-main); font-size: 24px; font-weight: 900; letter-spacing: -.035em; }
+.book-section-card__title { margin: 0 0 16px; color: var(--text-main); font-size: var(--tor-type-section); font-weight: 900; letter-spacing: -.035em; }
 .book-detail-page .chapter-toc__list { min-width: 0; }
-.book-detail-page .chapter-toc__item { min-width: 0; overflow-wrap: anywhere; }
+.book-detail-page .chapter-toc__item { min-width: 0; overflow-wrap: anywhere; border-color: var(--border-color); background: var(--bg-surface); color: var(--text-main); }
+.book-detail-page .chapter-toc__item--paid { background: var(--bg-secondary); }
+.book-detail-page .chapter-toc__item a { color: var(--primary-color); }
+.book-detail-page .chapter-toc__badge { color: var(--text-secondary); }
+.book-detail-page .chapter-toc__badge--free { color: var(--primary-color); }
 .book-detail-page .chapter-toc__more { margin-top: 18px; }
 @media (max-width: 760px) {
-  .book-hero-card { grid-template-columns: minmax(0, 1fr); padding: 18px; gap: 20px; border-radius: 20px; }
-  .book-hero-card__cover-col { width: min(220px, 100%); margin-inline: auto; }
-  .book-hero-card__title { font-size: clamp(30px, 8vw, 44px); }
+  .book-hero-card { grid-template-columns: 100px minmax(0, 1fr); grid-template-areas: "info info" "cover actions" "secondary secondary" "description description"; padding: 18px; gap: 18px 14px; }
+  .book-hero-card__title { font-size: var(--tor-type-book); }
+  .book-hero-actions { flex-direction: column; align-self: start; }
+  .book-hero-actions .ui-button { width: 100%; padding-inline: 10px; }
+  .book-hero-secondary-actions .ui-button { min-height: 44px; }
+  .book-hero-card__credits { margin-top: 12px; }
   .book-detail-page { padding: 20px 0 40px; }
   .book-section-card { padding: 14px; }
-  .book-section-card__title { font-size: 22px; }
+  .book-section-card__title { font-size: var(--tor-type-section); }
 }
 
 /* H-web-09: the book detail uses a real image in the existing cover slot. */
@@ -111,6 +133,7 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
   margin-top: 22px;
   max-width: 540px;
 }
+.book-rating-summary--empty { margin-top: 10px; }
 .book-rating-summary__item {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr);
@@ -145,4 +168,119 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
 .rating-pick { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
 @media (max-width: 520px) {
   .book-rating-summary { grid-template-columns: minmax(0, 1fr); }
+}
+
+
+/* S035: keyboard-accessible multi-chapter form; price stays visible on mobile. */
+.batch-purchase { max-width: 760px; }
+.batch-purchase__form fieldset { border: 1px solid var(--border-color); border-radius: 14px; padding: 12px; margin: 14px 0; }
+.batch-purchase__form legend { font-weight: 800; padding: 0 8px; }
+.batch-purchase__row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 4px; border-bottom: 1px solid var(--border-color); cursor: pointer; min-height: 48px; }
+.batch-purchase__row input { width: 18px; height: 18px; }
+.batch-purchase__row span { min-width: 0; overflow-wrap: anywhere; }
+.batch-purchase__row strong { white-space: nowrap; }
+.batch-purchase__total { font-weight: 900; font-size: 22px; }
+@media (max-width: 520px) { .batch-purchase__row { grid-template-columns: 22px minmax(0, 1fr); } .batch-purchase__row strong { grid-column: 2; } }
+
+/* S020: explicitly linked books on the public book page, not recommendations. */
+.book-related-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.book-related-grid__item { min-width: 0; }
+.book-related-grid__link { display: block; height: 100%; padding: 14px; border: 1px solid var(--border-color, #d9dee8); border-radius: 10px; color: var(--text-main); text-decoration: none; font-weight: 700; overflow-wrap: anywhere; }
+.book-related-grid__link:hover, .book-related-grid__link:focus-visible { border-color: var(--primary-color); text-decoration: underline; }
+
+
+/* UI-09: three visibly different, content-first book detail compositions.
+   Styles change layout only. The canonical SSR actions, prices, grants and
+   editorial panels remain untouched and the no-JS layout remains the base. */
+:root[data-tor-style="showcase"] .book-detail-page .book-hero-card {
+  grid-template-columns: 176px minmax(0, 1fr);
+  grid-template-areas: "cover info" "cover actions" "cover secondary" "cover description";
+  gap: 12px 18px;
+  padding: 16px;
+  border-radius: 18px;
+}
+:root[data-tor-style="showcase"] .book-detail-page .book-cover-xl { border-radius: 13px; }
+:root[data-tor-style="showcase"] .book-detail-page .book-section-card { border-radius: 16px; }
+
+:root[data-tor-style="library"] .book-detail-page .book-hero-card {
+  grid-template-columns: 108px minmax(0, 1fr);
+  grid-template-areas: "cover info" "cover actions" "secondary secondary" "description description";
+  gap: 8px 16px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+:root[data-tor-style="library"] .book-detail-page .book-cover-xl { border-radius: 7px; }
+:root[data-tor-style="library"] .book-detail-page .book-hero-card__title {
+  font-size: var(--tor-type-compact-page);
+  line-height: 1.18;
+}
+:root[data-tor-style="library"] .book-detail-page .book-section-card {
+  padding: 14px;
+  border-radius: 9px;
+  box-shadow: none;
+}
+:root[data-tor-style="library"] .book-detail-page .book-section-card__title {
+  font-size: 20px;
+  margin-bottom: 10px;
+}
+
+:root[data-tor-style="minimal"] .book-detail-page .book-hero-card {
+  grid-template-columns: minmax(0, 1fr) 100px;
+  grid-template-areas: "info cover" "actions cover" "secondary secondary" "description description";
+  gap: 8px 16px;
+  padding: 12px 0 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-tor-style="minimal"] .book-detail-page .book-cover-xl { border-radius: 6px; }
+:root[data-tor-style="minimal"] .book-detail-page .book-hero-card__title {
+  font-size: var(--tor-type-compact-page);
+  line-height: 1.18;
+}
+:root[data-tor-style="minimal"] .book-detail-page .book-section-card {
+  padding: 12px 0;
+  border: 0;
+  border-bottom: 1px solid var(--border-color);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-tor-style="minimal"] .book-detail-page .book-section-card__title {
+  font-size: 19px;
+  margin-bottom: 9px;
+}
+@media (max-width: 760px) {
+  :root[data-tor-style="showcase"] .book-detail-page .book-hero-card {
+    grid-template-columns: 92px minmax(0, 1fr);
+    grid-template-areas: "info info" "cover actions" "secondary secondary" "description description";
+    gap: 10px 12px;
+    padding: 12px;
+  }
+  :root[data-tor-style="library"] .book-detail-page .book-hero-card {
+    grid-template-columns: 80px minmax(0, 1fr);
+    grid-template-areas: "cover info" "actions actions" "secondary secondary" "description description";
+    gap: 8px 12px;
+    padding: 12px;
+  }
+  :root[data-tor-style="minimal"] .book-detail-page .book-hero-card {
+    grid-template-columns: minmax(0, 1fr) 76px;
+    grid-template-areas: "info cover" "actions actions" "secondary secondary" "description description";
+    gap: 8px 10px;
+    padding: 8px 0 12px;
+  }
+  :root[data-tor-style="library"] .book-detail-page .book-hero-actions,
+  :root[data-tor-style="minimal"] .book-detail-page .book-hero-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  :root[data-tor-style="library"] .book-detail-page .book-hero-actions .ui-button,
+  :root[data-tor-style="minimal"] .book-detail-page .book-hero-actions .ui-button {
+    width: auto;
+    min-height: 44px;
+  }
 }

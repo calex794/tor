@@ -1,5 +1,13 @@
 //! D-02: buyer wallet, immutable purchase and ledger in one PostgreSQL commit.
 //! No public funding route or payment provider. Only the owner can request a buy.
+mod age;
+mod batch;
+mod offer_locks;
+mod offers;
+pub use offers::PublishedChapterOffer;
+pub(crate) mod revenue;
+pub use batch::SelectableBatchOffer;
+
 use crate::domain::money::{
     CheckoutError, CheckoutRepository, MoneyMinor, PurchaseCommand, PurchaseId, PurchaseReceipt,
 };
@@ -10,15 +18,36 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 #[derive(Clone)]
 pub struct PgCheckout {
     pool: PgPool,
+    // Explicit staged activation, false for all currently exposed routes.
+    creator_posting_enabled: bool,
 }
 
-fn unavailable(_: sqlx::Error) -> CheckoutError {
-    CheckoutError::Unavailable
+fn unavailable(error: sqlx::Error) -> CheckoutError {
+    if error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .as_deref()
+        == Some("P0R38")
+    {
+        CheckoutError::InsufficientBalance
+    } else {
+        CheckoutError::Unavailable
+    }
 }
 
 impl PgCheckout {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            creator_posting_enabled: false,
+        }
+    }
+
+    /// Only enable after operator-published, immutable revenue/refund terms.
+    /// An absent policy fails closed before the buyer wallet is charged.
+    pub fn with_creator_posting(mut self, enabled: bool) -> Self {
+        self.creator_posting_enabled = enabled;
+        self
     }
 }
 
@@ -42,6 +71,14 @@ impl CheckoutRepository for PgCheckout {
         }
 
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
+
+        // B-owned publishing takes the Book lock before Chapter/version
+        // locks. The command INSERT itself takes FK KEY SHARE locks on both
+        // Chapter and expected version, so fencing after the claim is too late.
+        // A separate statement also gives the offer read a post-wait snapshot.
+        offer_locks::lock_books(&mut tx, &[chapter])
+            .await
+            .map_err(unavailable)?;
 
         // The unique (actor, key) claim serializes concurrent retries on every
         // replica. A failed checkout rolls the claim back with the wallet.
@@ -119,6 +156,7 @@ impl CheckoutRepository for PgCheckout {
         // moderation state while the money transaction is in progress.
         let offer = sqlx::query(
             "SELECT p.version_id, c.price_amount, b.id AS book_id,
+                    b.access_level AS book_age_tier,
                     st.current_revision AS share_revision
              FROM chapters c
              JOIN books b ON b.id=c.book_id
@@ -128,8 +166,10 @@ impl CheckoutRepository for PgCheckout {
              WHERE c.id=$1 AND c.visibility='public' AND c.access_level='paid'
                AND c.price_amount>0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.access_level IS NOT NULL
                AND (b.owner_user_id IS NULL OR b.owner_user_id<>$2)
+               AND NOT tor_package_chapter_locked(b.package_only_layer_id, b.package_only_until, b.package_only_days, c.registered_at)
              FOR SHARE OF c, p, b",
         )
         .bind(chapter)
@@ -146,6 +186,12 @@ impl CheckoutRepository for PgCheckout {
         {
             return Err(CheckoutError::StaleOffer);
         }
+
+        // Keep the Book age tier from the locked offer. The A-owned user/grant
+        // rows are locked AFTER the wallet to preserve D-06/S038 lock order:
+        // wallet UPDATE -> users SHARE -> active pro grant SHARE -> debit.
+        // A successful historic idempotency replay has already returned above.
+        let age_tier: String = offer.try_get("book_age_tier").map_err(unavailable)?;
 
         // B-10 economics is authoritative ONLY through immutable revisions.
         // The FOR SHARE Book lock above fences B-owned schedule CAS until
@@ -165,6 +211,11 @@ impl CheckoutRepository for PgCheckout {
         if share_total != 100 {
             return Err(CheckoutError::Unavailable);
         }
+        let finance_terms = if self.creator_posting_enabled {
+            Some(revenue::load_terms(&mut tx, economic_book_id, share_revision, price).await?)
+        } else {
+            None
+        };
 
         // Lock the wallet across DISTINCT purchase keys to prohibit overspend.
         let balance = sqlx::query_scalar::<_, i64>(
@@ -176,17 +227,35 @@ impl CheckoutRepository for PgCheckout {
         .await
         .map_err(unavailable)?;
 
-        let owned = sqlx::query_scalar::<_, i64>(
-            "SELECT purchase_id FROM library_purchased_chapters
-             WHERE user_id=$1 AND chapter_id=$2",
+        // Existing swaps lock the wallet before the S038 reservation trigger
+        // locks users. Taking users first caused a PostgreSQL deadlock against
+        // D-06's swap-vs-checkout race. Keep the age fence through COMMIT.
+        age::require_purchase_tier(&mut tx, actor, &age_tier).await?;
+
+        let owned = sqlx::query(
+            "SELECT l.purchase_id,
+                    EXISTS (
+                      SELECT 1 FROM finance_direct_refund_postings refund
+                      WHERE refund.purchase_id=l.purchase_id
+                    ) AS settled_refund
+             FROM library_purchased_chapters l
+             WHERE l.user_id=$1 AND l.chapter_id=$2",
         )
         .bind(actor)
         .bind(chapter)
         .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
-        if owned.is_some() {
-            return Err(CheckoutError::AlreadyOwned);
+        if let Some(row) = owned {
+            let refunded: bool = row.try_get("settled_refund").map_err(unavailable)?;
+            if !refunded {
+                return Err(CheckoutError::AlreadyOwned);
+            }
+            // A refunded purchase may be reacquired only with a new exact
+            // D-08 creator/platform posting. Never a wallet-only repeat sale.
+            if !self.creator_posting_enabled {
+                return Err(CheckoutError::Unavailable);
+            }
         }
         let balance = balance.unwrap_or(0);
         if balance < price {
@@ -211,14 +280,26 @@ impl CheckoutRepository for PgCheckout {
         // it from mutation. A failure there also rolls the wallet debit back.
         let purchase_id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO chapter_purchase_facts
-              (user_id, chapter_id, version_id, settlement_reference, amount_minor, currency)
-             VALUES ($1, $2, $3, $4, $5, 'RUB') RETURNING id",
+              (user_id, chapter_id, version_id, settlement_reference, amount_minor,
+               currency, first_grant_tracking_version, refund_policy_version,
+               refund_deadline_at)
+             VALUES ($1, $2, $3, $4, $5, 'RUB', 'c06-first-issue-v1',
+                     $6, CASE WHEN $6::TEXT IS NULL THEN NULL
+                         ELSE transaction_timestamp() +
+                              ($7::BIGINT * INTERVAL '1 second') END)
+             RETURNING id",
         )
         .bind(actor)
         .bind(chapter)
         .bind(version)
         .bind(&settlement)
         .bind(price)
+        .bind(
+            finance_terms
+                .as_ref()
+                .map(|t| t.refund_policy_version.as_str()),
+        )
+        .bind(finance_terms.as_ref().map(|t| t.refund_window_seconds))
         .fetch_one(&mut *tx)
         .await
         .map_err(|error| {
@@ -276,6 +357,17 @@ impl CheckoutRepository for PgCheckout {
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
+
+        if let Some(terms) = &finance_terms {
+            revenue::post_purchase(
+                &mut tx,
+                purchase_id,
+                economic_book_id,
+                share_revision,
+                terms,
+            )
+            .await?;
+        }
 
         sqlx::query(
             "UPDATE chapter_purchase_commands SET purchase_id=$3

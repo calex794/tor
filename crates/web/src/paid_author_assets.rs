@@ -58,6 +58,80 @@ impl<S: PrivateObjectStore> PgPaidAuthorAssets<S> {
         bytes: &[u8],
         mime: &str,
     ) -> Result<ObjectId, AuthorError> {
+        if !(1..=64).contains(&ordinal)
+            || !matches!(mime, "image/png" | "image/jpeg" | "image/webp")
+            || bytes.is_empty()
+            || bytes.len() > 8 * 1024 * 1024
+        {
+            return Err(AuthorError::Invalid);
+        }
+        // A retry of the library-only upload must preserve the original
+        // server-issued UUID. Never mint another ID for identical attached
+        // bytes, but still fence owner, command payload and publication.
+        let pending = self.paid.prepare_new_paid_chapter(actor, request).await?;
+        if pending.published {
+            return Err(AuthorError::Conflict);
+        }
+        let pinned = ChapterVersionRef {
+            chapter_id: PositiveId::new(pending.chapter_id)
+                .map_err(|_| AuthorError::Unavailable)?,
+            version_id: PositiveId::new(pending.version_id)
+                .map_err(|_| AuthorError::Unavailable)?,
+        };
+        let digest = tor_storage::services::crypto::sha256_bytes(bytes);
+        if let Some(existing) = self
+            .assets
+            .existing_draft_upload(actor, pinned, ordinal, mime, &digest)
+            .await?
+        {
+            return Ok(existing);
+        }
+        let object_id = fresh_private_object_id().map_err(|_| AuthorError::Unavailable)?;
+        self.upload_to_draft_with_id(actor, request, ordinal, bytes, mime, &object_id)
+            .await
+    }
+
+    /// The HTTP illustrated form derives this UUID from a fresh high-entropy
+    /// command key *before* B freezes the Markdown. Client input never selects
+    /// the UUID; replays keep both the marker and the same image identity.
+    pub(crate) async fn upload_to_draft_with_id(
+        &self,
+        actor: i64,
+        request: &SaveChapter,
+        ordinal: i16,
+        bytes: &[u8],
+        mime: &str,
+        object_id: &ObjectId,
+    ) -> Result<ObjectId, AuthorError> {
+        self.upload_to_draft_with_id_mode(actor, request, ordinal, bytes, (mime, object_id), false)
+            .await
+    }
+
+    /// FND-00: reserve the illustration against a bodyless paid V1, never
+    /// writing the Markdown into PostgreSQL. No HTTP caller is switched here.
+    pub async fn upload_to_draft_with_id_bodyless(
+        &self,
+        actor: i64,
+        request: &SaveChapter,
+        ordinal: i16,
+        bytes: &[u8],
+        mime: &str,
+        object_id: &ObjectId,
+    ) -> Result<ObjectId, AuthorError> {
+        self.upload_to_draft_with_id_mode(actor, request, ordinal, bytes, (mime, object_id), true)
+            .await
+    }
+
+    async fn upload_to_draft_with_id_mode(
+        &self,
+        actor: i64,
+        request: &SaveChapter,
+        ordinal: i16,
+        bytes: &[u8],
+        image: (&str, &ObjectId),
+        bodyless: bool,
+    ) -> Result<ObjectId, AuthorError> {
+        let (mime, object_id) = image;
         if !(1..=64).contains(&ordinal) {
             return Err(AuthorError::Invalid);
         }
@@ -72,7 +146,13 @@ impl<S: PrivateObjectStore> PgPaidAuthorAssets<S> {
         if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
             return Err(AuthorError::Invalid);
         }
-        let pending = self.paid.prepare_new_paid_chapter(actor, request).await?;
+        let pending = if bodyless {
+            self.paid
+                .prepare_new_paid_chapter_bodyless(actor, request)
+                .await?
+        } else {
+            self.paid.prepare_new_paid_chapter(actor, request).await?
+        };
         if pending.published {
             return Err(AuthorError::Conflict);
         }
@@ -90,15 +170,26 @@ impl<S: PrivateObjectStore> PgPaidAuthorAssets<S> {
             .existing_draft_upload(actor, pinned, ordinal, media_type, &digest)
             .await?
         {
-            return Ok(existing);
+            return if existing == *object_id {
+                Ok(existing)
+            } else {
+                Err(AuthorError::Conflict)
+            };
         }
-        let object_id = fresh_private_object_id().map_err(|_| AuthorError::Unavailable)?;
-        let sealed =
-            seal_asset_with_keyring(pinned, object_id.clone(), bytes, media_type, &self.keyring)
-                .map_err(|error| match error {
-                    CryptoError::InvalidMaterial => AuthorError::Invalid,
-                    _ => AuthorError::Unavailable,
-                })?;
+        // Image encryption can consume up to 8 MiB per job. Keep its CPU
+        // cost off the HTTP executor and zeroize the private copy on drop.
+        let image = zeroize::Zeroizing::new(bytes.to_vec());
+        let object_for_seal = object_id.clone();
+        let keyring = Arc::clone(&self.keyring);
+        let sealed = crate::cpu_work::run(move || {
+            seal_asset_with_keyring(pinned, object_for_seal, &image, media_type, &keyring)
+        })
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .map_err(|error| match error {
+            CryptoError::InvalidMaterial => AuthorError::Invalid,
+            _ => AuthorError::Unavailable,
+        })?;
         let object = self
             .registry
             .reserve_pending_asset(&sealed, &self.keyring, &self.bucket)
@@ -115,14 +206,15 @@ impl<S: PrivateObjectStore> PgPaidAuthorAssets<S> {
             .map_err(|_| AuthorError::Unavailable)?;
         match self
             .assets
-            .attach_prepared(actor, pinned, ordinal, media_type, &object_id)
+            .attach_prepared(actor, pinned, ordinal, media_type, object_id)
             .await
         {
-            Ok(()) => Ok(object_id),
+            Ok(()) => Ok(object_id.clone()),
             Err(AuthorError::Conflict) => self
                 .assets
                 .existing_draft_upload(actor, pinned, ordinal, media_type, &digest)
                 .await?
+                .filter(|existing| existing == object_id)
                 .ok_or(AuthorError::Conflict),
             Err(error) => Err(error),
         }

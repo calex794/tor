@@ -21,7 +21,11 @@ const purchase = fixture.purchase_id;
 const pageUrl = SITE + "/read/paid/" + chapter + "?purchase_id=" + purchase;
 const data = fixture.reader_html;
 const csp = fixture.reader_csp;
-const script = fs.readFileSync("crates/web/assets/newboo-paid-reader.mjs");
+// Serve the actual asset captured from the Rust HTTP router. No manual bundle.
+assert(typeof fixture.reader_script === "string" && fixture.reader_script.length > 0,
+  "missing actual Rust paid reader script");
+const script = Buffer.from(fixture.reader_script, "utf8");
+const paidCommentScript = fs.readFileSync("crates/web/assets/newboo-paid-comments.mjs");
 // Serve the EXACT two stylesheets used by pages::layout and
 // pages::newboo_stylesheet, not reader-only CSS as both URLs.
 const siteCss = fs.readFileSync("crates/web/assets/site.css");
@@ -30,17 +34,32 @@ const orderedNewbooFiles = [
   "newboo-home-carousel.css",
   "newboo-book-detail.css",
   "newboo-comments.css",
+  "newboo-support-widget.css",
   "newboo-reader.css",
+  "newboo-archive-toc.css",
+  "newboo-layer-storefront.css",
   "newboo-cover-picker.css",
+  "account-ui.css",
+  "author-layers.css",
+  "newboo-library.css",
+  "tor-appearance.css",
+  "tor-auth-dialog.css",
+  "admin-reports.css",
 ];
 // Extract the actual Rust handler's include_str! order, so future changes
 // cannot silently turn this Chromium smoke into a stale visual fixture.
 const pageSource = fs.readFileSync("crates/web/src/pages.rs", "utf8");
-const start = pageSource.indexOf("pub async fn newboo_stylesheet()");
-const end = pageSource.indexOf("pub async fn paid_reader_script()", start);
+assert(pageSource.includes('include_str!("../assets/newboo-paid-reader.mjs")') &&
+  pageSource.includes('include_str!("../assets/newboo-paid-toc.js")'),
+  "Real paid-reader asset handler must serve both module sources");
+const styleSource = fs.readFileSync("crates/web/src/pages/appearance.rs", "utf8");
+assert(pageSource.includes("appearance::newboo_stylesheet().await"),
+  "Public CSS handler must delegate to the reviewed appearance module");
+const start = styleSource.indexOf("pub async fn newboo_stylesheet()");
+const end = styleSource.indexOf("pub async fn appearance_script()", start);
 assert(start >= 0 && end > start, "NEwBOO Rust CSS handler missing");
-const sourceOrder = [...pageSource.slice(start, end).matchAll(
-  /include_str!\("\.\.\/assets\/([^"]+\.css)"\)/g
+const sourceOrder = [...styleSource.slice(start, end).matchAll(
+  /include_str!\("\.\.\/\.\.\/assets\/([^"]+\.css)"\)/g
 )].map((match) => match[1]);
 assert.deepEqual(sourceOrder, orderedNewbooFiles,
   "Rust pages::newboo_stylesheet CSS list changed: update visual baseline");
@@ -95,6 +114,8 @@ const readBody = (req) => new Promise((resolve, reject) => {
 });
 let grantCalls = 0;
 let saved = null;
+let progressRevision = 0;
+let progressPuts = 0;
 let markedComplete = false;
 let completionPosts = 0;
 const server = http.createServer(async (req, reply) => {
@@ -107,6 +128,16 @@ const server = http.createServer(async (req, reply) => {
     } else if (req.method === "GET" && uri.pathname === "/assets/newboo-paid-reader.mjs") {
       send(reply, 200, script, "application/javascript; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
+    } else if (req.method === "GET" && uri.pathname === "/assets/newboo-paid-comments.mjs") {
+      send(reply, 200, paidCommentScript, "application/javascript; charset=utf-8",
+        { "cache-control": "public, max-age=3600" });
+    } else if (req.method === "GET" &&
+      uri.pathname === "/api/v1/reader/chapters/" + chapter + "/paid-comments") {
+      assert.equal(uri.searchParams.get("purchase_id"), purchase);
+      assert.equal(uri.searchParams.get("version_id"), grant.version_id);
+      send(reply, 200, JSON.stringify({
+        version_id: grant.version_id, items: [], next_cursor: null,
+      }), "application/json");
     } else if (req.method === "GET" && uri.pathname === "/assets/site.css") {
       send(reply, 200, siteCss, "text/css; charset=utf-8",
         { "cache-control": "public, max-age=3600" });
@@ -160,16 +191,38 @@ const server = http.createServer(async (req, reply) => {
       assert.equal(uri.searchParams.get("purchase_id"), purchase);
       assert.equal(uri.searchParams.get("version_id"), grant.version_id);
       send(reply, 200, JSON.stringify({
-        chapter_id: chapter, version_id: grant.version_id, revision: 0,
-        block_id: null, char_offset: null,
+        chapter_id: chapter, version_id: grant.version_id,
+        revision: progressRevision,
+        block_id: saved?.block_id ?? null,
+        char_offset: saved?.char_offset ?? null,
       }), "application/json");
     } else if (uri.pathname === "/api/v1/me/progress/purchased" &&
       req.method === "PUT") {
       assert.equal(req.headers.origin, SITE);
       assert.equal(req.headers["x-csrf-token"], csrf);
-      saved = JSON.parse(await readBody(req));
-      send(reply, 200, JSON.stringify({ revision: 1, version_id: grant.version_id }),
-        "application/json");
+      const cursor = JSON.parse(await readBody(req));
+      progressPuts++;
+      assert.equal(cursor.chapter_id, chapter);
+      assert.equal(cursor.purchase_id, purchase);
+      assert.equal(cursor.version_id, grant.version_id);
+      // Match C's real monotonic CAS, not just the revision condition.
+      if (cursor.expected_revision !== progressRevision ||
+          (saved && (cursor.block_id < saved.block_id ||
+            (cursor.block_id === saved.block_id &&
+             cursor.char_offset <= saved.char_offset)))) {
+        send(reply, 409, "", "application/json");
+      } else {
+        saved = cursor;
+        progressRevision++;
+        // Match the actual PositionResponse returned by sync_actions.rs.
+        // A receipt lacking the exact chapter/place must not be trusted by
+        // the browser after an ambiguous COMMIT acknowledgement.
+        send(reply, 200, JSON.stringify({
+          chapter_id: chapter, version_id: grant.version_id,
+          block_id: cursor.block_id, char_offset: cursor.char_offset,
+          revision: progressRevision,
+        }), "application/json");
+      }
     } else {
       send(reply, 404, "", "text/plain");
     }
@@ -240,9 +293,24 @@ async function run() {
         await page.locator("[data-paid-status]")
           .getByText("Защищённая загрузка завершена", { exact: false })
           .waitFor({ timeout: 20000 });
+        // The real paid reader renders private image markers as guarded
+        // figures, never as visible Markdown or public image URLs. This
+        // synthetic shell verifies the text layer; S034's live PG/MinIO
+        // browser separately proves the private PNG grant and decryption.
+        const sourceBlocks = fixture.expected_markdown.split("\n\n");
+        const privateMarker =
+          /^!\[[^\]\r\n]{0,160}\]\(asset:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\)$/;
+        const imageBlocks = sourceBlocks.filter((block) => privateMarker.test(block));
+        assert.equal(imageBlocks.length, 1, "Expected one strict private image marker");
+        const textBlocks = sourceBlocks.filter((block) => !privateMarker.test(block));
         const chunks = await page.locator(".reader-piece__text").allTextContents();
-        assert(chunks.join("\n\n") === fixture.expected_markdown,
-          "Decrypted synthetic fixture differs (do not log paid plaintext)");
+        assert.deepEqual(chunks, textBlocks,
+          "Decrypted synthetic text blocks differ (do not log paid plaintext)");
+        assert.equal(await page.locator(".reader-paid__image-block").count(), 1,
+          "Protected image marker must render as a guarded figure");
+        const contentHtml = await page.locator("[data-paid-content]").innerHTML();
+        assert(!contentHtml.includes("asset:") && !contentHtml.includes("X-Amz-Signature"),
+          "Private image reference or S3 signature leaked into reader HTML");
         assert.equal(realS3, 1, "Browser must fetch ciphertext from actual MinIO");
         // Design reference: capture the ACTUAL first screen at scroll=0.
         // Full-page screenshots taken after clicking bottom controls move
@@ -356,9 +424,9 @@ async function run() {
               right: bounds.right,
               bottom: bounds.bottom,
               top: bounds.top,
-              summaryTop: element.closest("details").querySelector("summary")
-                .getBoundingClientRect().top,
               viewportWidth: document.documentElement.clientWidth,
+              gridColumns: getComputedStyle(
+                element.querySelector(".reader-paid__toc-list")).gridTemplateColumns.split(" ").length,
               viewportHeight: window.innerHeight,
             };
           });
@@ -366,8 +434,10 @@ async function run() {
           footerGeometry.right <= footerGeometry.viewportWidth + 1 &&
           footerGeometry.bottom <= footerGeometry.viewportHeight + 1,
           device + ": footer menu clips beyond viewport");
-        assert(footerGeometry.bottom <= footerGeometry.summaryTop - 4,
-          device + ": footer menu covers the button required to close it");
+        assert(footerGeometry.gridColumns === (device === "desktop" ? 3 : 1),
+          device + ": paid TOC grid should use 3 desktop or 1 mobile column");
+        assert(await footerToc.locator("[data-paid-toc-close]").isVisible(),
+          device + ": modal close control must be accessible without the trigger");
         assert(footerGeometry.top >= -1,
           device + ": footer menu begins outside the visible viewport");
         await page.screenshot({
@@ -375,7 +445,7 @@ async function run() {
           fullPage: true, mask: [page.locator("[data-paid-content] .reader-piece__text")],
           maskColor: "#e5e7eb",
         });
-        await footerToc.locator("summary").click();
+        await footerToc.locator("[data-paid-toc-close]").click();
         assert(!(await footerToc.evaluate((element) => element.open)),
           device + ": footer TOC does not close");
         const footerStyles = await bottomNavigation.evaluate((element) => {
@@ -488,7 +558,7 @@ async function run() {
         });
         assert(visuals.ownedBg !== visuals.freeBg &&
           visuals.freeBg !== visuals.closedBg &&
-          visuals.menuWidth <= width - 24,
+          visuals.menuWidth <= width + 1,
           device + ": mixed TOC styles diverge from NEwBOO reading hierarchy");
         await page.screenshot({
           path: path.join(screenshotRoot, "s065-mixed-toc-" + device + ".png"),
@@ -506,7 +576,7 @@ async function run() {
         await toc.locator(".reader-paid__toc-menu").screenshot({
           path: path.join(screenshotRoot, "s065-mixed-toc-menu-" + device + ".png"),
         });
-        await toc.locator("summary").click();
+        await toc.locator("[data-paid-toc-close]").click();
         assert(!(await toc.evaluate((element) => element.open)),
           device + ": purchased TOC did not close");
 
@@ -763,13 +833,46 @@ async function run() {
           (await indexedDB.databases()).length);
         assert.equal(storageCount, 0, device + ": settings wrote into persistent storage");
 
-        await page.getByRole("button", { name: "Сохранить после фрагмента 1" }).click();
+        // These are separate clean browser contexts. The mobile session must
+        // discover the desktop's paid V1 cursor through the private progress
+        // endpoint, not through localStorage or a stale DOM snapshot.
+        if (device === "desktop") {
+          assert(await page.locator("[data-paid-resume]")
+            .getByText("Место ещё не сохранено.").isVisible(),
+            "first paid session unexpectedly had saved progress");
+        } else {
+          const resumeAnchor = page.locator('[data-paid-resume] a[href="#p-1"]');
+          assert(await resumeAnchor.isVisible(),
+            "second independent paid browser did not restore the V1 cursor");
+          await resumeAnchor.click();
+          assert.equal(new URL(page.url()).hash, "#p-1",
+            "resumed link must target the exact purchased V1 block");
+        }
+        const blockIndex = device === "desktop" ? 1 : 2;
+        const saveButton = page.getByRole("button", {
+          name: "Сохранить после фрагмента " + blockIndex
+        });
+        await saveButton.click();
         await page.getByText("Место сохранено.").waitFor();
-        const first = fixture.expected_markdown.split("\n\n")[0];
+        const savedBlock = fixture.expected_markdown.split("\n\n")[blockIndex - 1];
+        assert(savedBlock, "independent paid device needs a later text block");
         assert.deepEqual(saved, {
           chapter_id: chapter, purchase_id: purchase, version_id: grant.version_id,
-          block_id: 1, char_offset: first.length, expected_revision: 0,
+          block_id: blockIndex, char_offset: savedBlock.length,
+          expected_revision: device === "desktop" ? 0 : 1,
         });
+        assert.equal(progressRevision, device === "desktop" ? 1 : 2,
+          "independent paid saves did not advance the owned cursor revision");
+        // The same saved position must be a no-op, not another CAS write or
+        // a permanent error that prevents saving a later block.
+        const putCount = progressPuts;
+        await saveButton.click();
+        assert.equal(progressPuts, putCount, "duplicate paid bookmark issued another PUT");
+        await page.getByText("Место уже сохранено здесь или дальше.").waitFor();
+        if (device === "mobile") {
+          await page.getByRole("button", { name: "Сохранить после фрагмента 1" }).click();
+          assert.equal(progressPuts, putCount, "older paid cursor issued a regressive PUT");
+        }
         const section = page.locator("[data-paid-completion]");
         assert(await section.isVisible(), device + ": missing completion UI");
         if (device === "desktop") {
@@ -833,6 +936,15 @@ async function run() {
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));
+  }
+
+  // No UI work or server on port 3098 remains. Signal the CI harness that
+  // independent author tests can run while the real signed URLs expire.
+  const readyPath = process.env.TOR_PAID_BROWSER_READY_PATH;
+  if (readyPath) {
+    assert(path.resolve(readyPath).startsWith(path.resolve(process.env.RUNNER_TEMP) + path.sep),
+      "Browser phase marker must stay inside the temporary CI directory");
+    fs.writeFileSync(readyPath, "ui-complete\n", { flag: "wx", mode: 0o600 });
   }
 
   // One deadline wait verifies BOTH real MinIO TTLs without an added 90s

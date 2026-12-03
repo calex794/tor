@@ -3,6 +3,13 @@
   "note": "Policy rows bind each registered Axum method+template+handler+source. A duplicate route may have different handlers in demo vs PG-backed mode.",
   "routes": [
     {
+      "method": "GET",
+      "template": "/__bp_honeypot/{*trap_name}",
+      "source": "crates/web/src/auth.rs",
+      "handler": "honeypot::trap",
+      "policy": "deny"
+    },
+    {
       "method": "DELETE",
       "template": "/api/v1/me/library/{id}",
       "source": "crates/web/src/auth.rs",
@@ -13,8 +20,15 @@
       "method": "GET",
       "template": "/",
       "source": "crates/web/src/lib.rs",
-      "handler": "homepage",
+      "handler": "homepage_updates::page",
       "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/odmen/recommendations/quality",
+      "handler": "admin::quality",
+      "policy": "administrator",
+      "source": "crates/web/src/recommendation_http/mod.rs"
     },
     {
       "method": "GET",
@@ -25,9 +39,23 @@
     },
     {
       "method": "GET",
+      "template": "/api/v1/books/{id}/recommendations",
+      "handler": "api::book_feed",
+      "policy": "public",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "GET",
       "template": "/api/v1/books/{id}/toc",
       "source": "crates/web/src/lib.rs",
       "handler": "book_toc",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/books/{id}/toc/window",
+      "source": "crates/web/src/lib.rs",
+      "handler": "toc_window_http::book_toc_window",
       "policy": "public"
     },
     {
@@ -36,6 +64,20 @@
       "source": "crates/web/src/lib.rs",
       "handler": "denied_reader_api",
       "policy": "deny"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/me",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "profile_http::api_get",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/me/inbox",
+      "source": "crates/web/src/auth.rs",
+      "handler": "inbox::api",
+      "policy": "session"
     },
     {
       "method": "GET",
@@ -60,6 +102,13 @@
     },
     {
       "method": "GET",
+      "template": "/api/v1/me/progress/purchased/complete",
+      "source": "crates/web/src/auth.rs",
+      "handler": "paid_completion::get",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
       "template": "/api/v1/me/rankings",
       "source": "crates/web/src/auth.rs",
       "handler": "rankings::api_state",
@@ -67,9 +116,44 @@
     },
     {
       "method": "GET",
+      "template": "/api/v1/me/recommendation-feedback",
+      "handler": "api::feedback_list",
+      "policy": "scoped",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/me/referrals",
+      "source": "crates/web/src/auth/referral_routes.rs",
+      "handler": "referral_dashboard::api_get",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/recommendations",
+      "handler": "api::feed",
+      "policy": "public",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "GET",
       "template": "/api/v1/search/books",
       "source": "crates/search/src/api/mod.rs",
       "handler": "search_books",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/social/mentions/discover",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_comments::discover_mentions",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/account-reset.js",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "password_reset::script",
       "policy": "public"
     },
     {
@@ -88,10 +172,66 @@
     },
     {
       "method": "GET",
+      "template": "/assets/mentions.js",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_comments::mention_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-chapter-import.js",
+      "source": "crates/web/src/lib.rs",
+      "handler": "chapter_import_assets::script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-cover-picker.js",
+      "source": "crates/web/src/lib.rs",
+      "handler": "pages::cover_picker_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-paid-reader.mjs",
+      "source": "crates/web/src/lib.rs",
+      "handler": "pages::paid_reader_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
       "template": "/assets/newboo.css",
       "source": "crates/web/src/lib.rs",
       "handler": "pages::newboo_stylesheet",
       "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/tor-appearance.js",
+      "source": "crates/web/src/lib.rs",
+      "handler": "pages::appearance_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/tor-home-order.js",
+      "source": "crates/web/src/lib.rs",
+      "handler": "pages::home_order_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/organic_discovery.js",
+      "handler": "organic::script",
+      "policy": "public",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/recommendations.js",
+      "handler": "pages::script",
+      "policy": "public",
+      "source": "crates/web/src/recommendation_http/mod.rs"
     },
     {
       "method": "GET",
@@ -109,6 +249,34 @@
     },
     {
       "method": "GET",
+      "template": "/books/{id}/comments",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_comments::page",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/books/{id}/like",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_likes::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/books/{id}/stats",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_stats_http::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/books/{id}/stats/export.csv",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_stats_http::export",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
       "template": "/catalog",
       "source": "crates/web/src/lib.rs",
       "handler": "catalog_http::catalog",
@@ -123,6 +291,20 @@
     },
     {
       "method": "GET",
+      "template": "/forgot-password",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "password_reset::request_page",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/go/{alias}",
+      "source": "crates/web/src/auth/referral_routes.rs",
+      "handler": "referral_capture::go",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
       "template": "/healthz",
       "source": "crates/web/src/lib.rs",
       "handler": "health",
@@ -131,8 +313,8 @@
     {
       "method": "GET",
       "template": "/login",
-      "source": "crates/web/src/auth.rs",
-      "handler": "account_form_http::show_login",
+      "source": "crates/web/src/auth/account_form_http.rs",
+      "handler": "show_login",
       "policy": "public"
     },
     {
@@ -146,7 +328,7 @@
       "method": "GET",
       "template": "/me",
       "source": "crates/web/src/auth.rs",
-      "handler": "me",
+      "handler": "account_home::show",
       "policy": "session"
     },
     {
@@ -158,9 +340,44 @@
     },
     {
       "method": "GET",
+      "template": "/me/books/new",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_registration_http::new_page",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
       "template": "/me/books/{id}",
       "source": "crates/web/src/auth.rs",
-      "handler": "author_book",
+      "handler": "author_book_page::page",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/buy-chapters",
+      "source": "crates/web/src/auth.rs",
+      "handler": "batch_checkout_browser::page",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/chapters/illustrated",
+      "source": "crates/web/src/author_chapter_images.rs",
+      "handler": "show",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/chapters/import",
+      "source": "crates/web/src/author_chapter_http.rs",
+      "handler": "chapter_import::page",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/chapters/new",
+      "source": "crates/web/src/author_chapter_http.rs",
+      "handler": "new_chapter",
       "policy": "owner"
     },
     {
@@ -174,28 +391,63 @@
       "method": "GET",
       "template": "/me/books/{id}/chapters/{chapter_id}/release",
       "source": "crates/web/src/author_chapter_http.rs",
-      "handler": "confirm_release",
+      "handler": "schedule::confirm_release",
       "policy": "owner"
     },
     {
       "method": "GET",
-      "template": "/me/books/{id}/chapters/new",
-      "source": "crates/web/src/author_chapter_http.rs",
-      "handler": "new_chapter",
-      "policy": "owner"
-    },
-    {
-      "method": "GET",
-      "template": "/me/books/new",
+      "template": "/me/books/{id}/settings/sources",
       "source": "crates/web/src/auth.rs",
-      "handler": "new_author_book",
+      "handler": "book_sources::edit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/description",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_description::edit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/rate",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_stars::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/recommendations",
+      "handler": "author::page",
+      "policy": "owner",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/covers",
+      "source": "crates/web/src/auth.rs",
+      "handler": "cover_settings",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/creators",
+      "source": "crates/web/src/auth/creator_follows.rs",
+      "handler": "page",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/inbox",
+      "source": "crates/web/src/auth.rs",
+      "handler": "inbox::page",
       "policy": "session"
     },
     {
       "method": "GET",
       "template": "/me/library",
       "source": "crates/web/src/auth.rs",
-      "handler": "my_library",
+      "handler": "library_page::my_library",
       "policy": "scoped"
     },
     {
@@ -207,9 +459,86 @@
     },
     {
       "method": "GET",
+      "template": "/me/notification-settings",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "notification_settings::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/purchases",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "purchased_library",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/purchases",
+      "source": "crates/web/src/auth/purchased_library.rs",
+      "handler": "page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
       "template": "/me/rankings",
       "source": "crates/web/src/auth.rs",
       "handler": "rankings::page",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/recommendations",
+      "handler": "pages::page",
+      "policy": "scoped",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/recommendations",
+      "handler": "admin::shares_page",
+      "policy": "administrator",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/recommendations",
+      "handler": "admin::shares_submit",
+      "policy": "administrator",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/recommendations/manage",
+      "handler": "admin::page",
+      "policy": "administrator",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/me/referrals",
+      "source": "crates/web/src/auth/referral_routes.rs",
+      "handler": "referral_dashboard::page",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/security/sessions",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "session_security::page",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/settings",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "profile_http::page",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/settings/password",
+      "source": "crates/web/src/auth.rs",
+      "handler": "password_change::page",
       "policy": "session"
     },
     {
@@ -235,9 +564,30 @@
     },
     {
       "method": "GET",
+      "template": "/promo/{alias}",
+      "source": "crates/web/src/auth/referral_routes.rs",
+      "handler": "referral_capture::promo",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/r/{code}",
+      "source": "crates/web/src/auth/referral_routes.rs",
+      "handler": "referral_capture::capture",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/read/paid/{chapter_id}",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "paid_reader",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
       "template": "/read/{id}",
       "source": "crates/web/src/auth.rs",
-      "handler": "private_reader",
+      "handler": "private_reader::page",
       "policy": "scoped"
     },
     {
@@ -249,6 +599,13 @@
     },
     {
       "method": "GET",
+      "template": "/reader/{id}/thanks",
+      "source": "crates/web/src/auth.rs",
+      "handler": "chapter_thanks::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
       "template": "/readyz",
       "source": "crates/web/src/lib.rs",
       "handler": "ready",
@@ -257,8 +614,8 @@
     {
       "method": "GET",
       "template": "/register",
-      "source": "crates/web/src/auth.rs",
-      "handler": "account_form_http::show_registration",
+      "source": "crates/web/src/auth/account_form_http.rs",
+      "handler": "show_registration",
       "policy": "public"
     },
     {
@@ -269,10 +626,52 @@
       "policy": "public"
     },
     {
+      "method": "GET",
+      "template": "/reset-password",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "password_reset::confirm_page",
+      "policy": "public"
+    },
+    {
+      "method": "PATCH",
+      "template": "/api/v1/me",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "profile_http::api_patch",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/odmen/recommendations/control",
+      "handler": "admin::control",
+      "policy": "administrator",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/discovery/activate",
+      "handler": "organic::activate",
+      "policy": "scoped",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
       "method": "POST",
       "template": "/api/v1/me/library/{id}",
       "source": "crates/web/src/auth.rs",
       "handler": "library_actions::api_add",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/me/password",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "password_change::api_submit",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/me/progress/purchased/complete",
+      "source": "crates/web/src/auth.rs",
+      "handler": "paid_completion::post",
       "policy": "scoped"
     },
     {
@@ -291,16 +690,107 @@
     },
     {
       "method": "POST",
-      "template": "/login",
+      "template": "/api/v1/me/recommendation-feedback",
+      "handler": "api::feedback",
+      "policy": "scoped",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/me/referrals",
+      "source": "crates/web/src/auth/referral_routes.rs",
+      "handler": "referral_dashboard::api_create",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/me/referrals/alias",
+      "source": "crates/web/src/auth/referral_routes.rs",
+      "handler": "referral_alias::api_create",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/purchases",
       "source": "crates/web/src/auth.rs",
-      "handler": "account_form_http::login",
+      "handler": "checkout::buy",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/purchases/batch",
+      "source": "crates/web/src/auth.rs",
+      "handler": "checkout::buy_batch",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/assets/{object_id}/delivery-grants",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "asset_grants::grant_asset",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/delivery-grants",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "chapter_grants::grant",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/reader/chapters/{chapter_id}/toc/window",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "toc_window::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/recommendations/activate",
+      "handler": "api::activate",
+      "policy": "scoped",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/recommendations/impressions",
+      "handler": "api::impressions",
+      "policy": "scoped",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/books/{id}/comments",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_comments::submit",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/books/{id}/like",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_likes::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/forgot-password",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "password_reset::request",
+      "policy": "recovery"
+    },
+    {
+      "method": "POST",
+      "template": "/login",
+      "source": "crates/web/src/auth/account_form_http.rs",
+      "handler": "login",
       "policy": "entry"
     },
     {
       "method": "POST",
       "template": "/logout",
       "source": "crates/web/src/auth.rs",
-      "handler": "logout",
+      "handler": "session_security::logout",
       "policy": "csrf_only"
     },
     {
@@ -319,9 +809,37 @@
     },
     {
       "method": "POST",
+      "template": "/me/books/{id}/buy-chapters",
+      "source": "crates/web/src/auth.rs",
+      "handler": "batch_checkout_browser::submit",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
       "template": "/me/books/{id}/chapters",
       "source": "crates/web/src/author_chapter_http.rs",
       "handler": "create_chapter",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/chapters/illustrated",
+      "source": "crates/web/src/author_chapter_images.rs",
+      "handler": "create",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/chapters/import-confirm",
+      "source": "crates/web/src/author_chapter_http.rs",
+      "handler": "chapter_import::confirm",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/chapters/import-preview",
+      "source": "crates/web/src/author_chapter_http.rs",
+      "handler": "chapter_import::preview",
       "policy": "owner"
     },
     {
@@ -340,10 +858,73 @@
     },
     {
       "method": "POST",
+      "template": "/me/books/{id}/cover",
+      "source": "crates/web/src/author_cover_http.rs",
+      "handler": "upload_cover",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/sources",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_sources::save",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/description",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_description::save",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/follow",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_follow_actions::follow",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/follow-creator",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_follow_actions::follow_creator",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
       "template": "/me/books/{id}/publish",
       "source": "crates/web/src/author_chapter_http.rs",
       "handler": "publish_book",
       "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/rate",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_stars::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/recommendations",
+      "handler": "author::save",
+      "policy": "owner",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/unfollow",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_follow_actions::unfollow",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/creators/{id}/unfollow",
+      "source": "crates/web/src/auth/creator_follows.rs",
+      "handler": "unfollow",
+      "policy": "session"
     },
     {
       "method": "POST",
@@ -357,6 +938,34 @@
       "template": "/me/library/{id}/save",
       "source": "crates/web/src/auth.rs",
       "handler": "library_actions::browser_add",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/notification-email/confirm",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "notification_settings::confirm_email_proof",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/notification-email/request",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "notification_settings::request_email_proof",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/notification-email/revoke",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "notification_settings::revoke_email_consent",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/notification-settings",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "notification_settings::save",
       "policy": "scoped"
     },
     {
@@ -375,6 +984,76 @@
     },
     {
       "method": "POST",
+      "template": "/me/recommendations/consent",
+      "handler": "pages::consent",
+      "policy": "scoped",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/me/recommendations/feedback",
+      "handler": "pages::feedback",
+      "policy": "scoped",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/recommendations/manage",
+      "handler": "admin::form_control",
+      "policy": "administrator",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/me/referrals",
+      "source": "crates/web/src/auth/referral_routes.rs",
+      "handler": "referral_dashboard::create",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/referrals/alias",
+      "source": "crates/web/src/auth/referral_routes.rs",
+      "handler": "referral_alias::browser_create",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/replies/{id}/read-state",
+      "source": "crates/web/src/auth.rs",
+      "handler": "reply_read_state::submit",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/security/sessions",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "session_security::revoke",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/settings",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "profile_http::submit",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/settings/password",
+      "source": "crates/web/src/auth.rs",
+      "handler": "password_change::submit",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/updates/{id}/read-state",
+      "source": "crates/web/src/auth.rs",
+      "handler": "follow_read_state::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
       "template": "/read/{id}/complete",
       "source": "crates/web/src/auth.rs",
       "handler": "complete_chapter::complete",
@@ -389,10 +1068,31 @@
     },
     {
       "method": "POST",
-      "template": "/register",
+      "template": "/read/{id}/want-continuation",
       "source": "crates/web/src/auth.rs",
-      "handler": "account_form_http::register",
+      "handler": "continuation_demand::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/reader/{id}/thanks",
+      "source": "crates/web/src/auth.rs",
+      "handler": "chapter_thanks::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/register",
+      "source": "crates/web/src/auth/account_form_http.rs",
+      "handler": "register",
       "policy": "entry"
+    },
+    {
+      "method": "POST",
+      "template": "/reset-password",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "password_reset::confirm",
+      "policy": "recovery"
     },
     {
       "method": "PUT",
@@ -409,122 +1109,2208 @@
       "policy": "scoped"
     },
     {
+      "method": "GET",
+      "template": "/api/v1/me/messages",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "mail_api::get",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/mail.js",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "mail::script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/mail",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "mail::index",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/mail/{id}",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "mail::conversation",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/notifications",
+      "source": "crates/web/src/auth/notifications.rs",
+      "handler": "page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/users/{display_name}",
+      "source": "crates/web/src/auth.rs",
+      "handler": "public_profile::page",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/users/by-handle/{handle}",
+      "source": "crates/web/src/auth.rs",
+      "handler": "public_profile::by_handle",
+      "policy": "public"
+    },
+    {
       "method": "POST",
-      "template": "/me/books/{id}/cover",
+      "template": "/api/v1/me/messages",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "mail_api::post",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/{id}/block",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "mail::block",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/{id}/messages",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "mail::send",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/start/{recipient_user_id}",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "mail::start",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/notifications/{id}/read",
+      "source": "crates/web/src/auth/notifications.rs",
+      "handler": "mark_one",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/notifications/read-all",
+      "source": "crates/web/src/auth/notifications.rs",
+      "handler": "mark_all",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/notifications/preferences",
+      "source": "crates/web/src/auth/notifications.rs",
+      "handler": "save_preferences",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/users/{target_user_id}/block",
+      "source": "crates/web/src/auth.rs",
+      "handler": "friendship::block",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/users/{target_user_id}/subscribe",
+      "source": "crates/web/src/auth/creator_follows.rs",
+      "handler": "subscribe_profile",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/users/{target_user_id}/unsubscribe",
+      "source": "crates/web/src/auth/creator_follows.rs",
+      "handler": "unsubscribe_profile",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/users/{target_user_id}/friend",
+      "source": "crates/web/src/auth.rs",
+      "handler": "friendship::request",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/users/{target_user_id}/unfriend",
+      "source": "crates/web/src/auth.rs",
+      "handler": "friendship::remove",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/mail/groups",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "group_mail::index",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/groups",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "group_mail::create",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/mail/groups/{id}",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "group_mail::detail",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/groups/{id}/messages",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "group_mail::send",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/groups/{id}/leave",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "group_mail::leave",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/groups/{id}/transfer",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "group_mail::transfer",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/preview",
+      "source": "crates/web/src/auth.rs",
+      "handler": "mail_book_previews::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/books/{id}/room",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "book_rooms::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/books/{id}/room/join",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "book_rooms::join",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/books/{id}/room/messages",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "book_rooms::send",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/books/{id}/room/leave",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "book_rooms::leave",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/mail",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "admin_mail::index",
+      "policy": "admin_mail"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/mail/users/{user_id}",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "admin_mail::user",
+      "policy": "admin_mail"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/mail/{id}",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "admin_mail::conversation",
+      "policy": "admin_mail"
+    },
+    {
+      "method": "GET",
+      "template": "/mail/{id}/messages",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "mail::poll",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/mail/groups/{id}/messages",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "group_mail::poll",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/mail/group-invitations",
+      "source": "crates/web/src/auth/group_mail/invitations.rs",
+      "handler": "inbox",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/mail/groups/{id}/invite",
+      "source": "crates/web/src/auth/group_mail/invitations.rs",
+      "handler": "invite_page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/groups/{id}/invite",
+      "source": "crates/web/src/auth/group_mail/invitations.rs",
+      "handler": "invite",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/group-invitations/{id}/accept",
+      "source": "crates/web/src/auth/group_mail/invitations.rs",
+      "handler": "accept",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/group-invitations/{id}/decline",
+      "source": "crates/web/src/auth/group_mail/invitations.rs",
+      "handler": "decline",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/groups/{id}/invite/{invitation_id}/revoke",
+      "source": "crates/web/src/auth/group_mail/invitations.rs",
+      "handler": "revoke",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/groups/{id}/disband",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "group_mail::disband",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/mail/group-transfers",
+      "source": "crates/web/src/auth/group_mail/transfers.rs",
+      "handler": "inbox",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/group-transfers/{id}/accept",
+      "source": "crates/web/src/auth/group_mail/transfers.rs",
+      "handler": "accept",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/group-transfers/{id}/decline",
+      "source": "crates/web/src/auth/group_mail/transfers.rs",
+      "handler": "decline",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/mail/groups/{id}/transfer/{offer_id}/revoke",
+      "source": "crates/web/src/auth/group_mail/transfers.rs",
+      "handler": "revoke",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/mail/groups",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "admin_mail::groups",
+      "policy": "admin_mail"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/mail/groups/{id}",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "admin_mail::group",
+      "policy": "admin_mail"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/mail/book-rooms",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "admin_mail::book_rooms",
+      "policy": "admin_mail"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/mail/book-rooms/{id}",
+      "source": "crates/web/src/auth/admin_mail_routes.rs",
+      "handler": "admin_mail::book_room",
+      "policy": "admin_mail"
+    },
+    {
+      "method": "GET",
+      "template": "/me/chapters/{id}/buy",
+      "source": "crates/web/src/auth/checkout_browser.rs",
+      "handler": "browser_offer",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/chapters/{id}/buy",
+      "source": "crates/web/src/auth/checkout_browser.rs",
+      "handler": "browser_buy",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{book_id}/chapters/import-queue",
+      "source": "crates/web/src/chapter_import_queue_http.rs",
+      "handler": "enqueue",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{book_id}/chapters/import-jobs/latest",
+      "source": "crates/web/src/chapter_import_queue_http.rs",
+      "handler": "latest",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{book_id}/chapters/import-jobs/{job_id}",
+      "source": "crates/web/src/chapter_import_queue_http.rs",
+      "handler": "status",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{book_id}/chapters/import-jobs/{job_id}/cancel",
+      "source": "crates/web/src/chapter_import_queue_http.rs",
+      "handler": "cancel",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-text-issues.js",
+      "source": "crates/web/src/lib.rs",
+      "handler": "text_issue_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/issues",
+      "source": "crates/web/src/auth.rs",
+      "handler": "text_issues::author_page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/issues/{issue_id}/status",
+      "source": "crates/web/src/auth.rs",
+      "handler": "text_issues::change_status",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/read/{id}/text-issues",
+      "source": "crates/web/src/auth.rs",
+      "handler": "text_issues::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/refunds/swap",
+      "source": "crates/web/src/auth.rs",
+      "handler": "direct_swap_browser::page",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/refunds/swap",
+      "source": "crates/web/src/auth.rs",
+      "handler": "direct_swap_browser::submit",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/support",
+      "handler": "page",
+      "policy": "support_requester",
+      "source": "crates/web/src/auth/support.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/support/widget",
+      "handler": "widget",
+      "policy": "support_requester",
+      "source": "crates/web/src/auth/support.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/support/messages",
+      "handler": "messages",
+      "policy": "support_requester",
+      "source": "crates/web/src/auth/support.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/support/messages",
+      "handler": "submit",
+      "policy": "support_requester",
+      "source": "crates/web/src/auth/support.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/support",
+      "handler": "index",
+      "policy": "support_admin",
+      "source": "crates/web/src/auth/support_admin.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/support/{id}",
+      "handler": "page",
+      "policy": "support_admin",
+      "source": "crates/web/src/auth/support_admin.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/support/{id}/messages",
+      "handler": "messages",
+      "policy": "support_admin",
+      "source": "crates/web/src/auth/support_admin.rs"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/support/{id}/messages",
+      "handler": "submit",
+      "policy": "support_admin",
+      "source": "crates/web/src/auth/support_admin.rs"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/support/tickets",
+      "source": "crates/web/src/auth/support.rs",
+      "handler": "widget",
+      "policy": "support_requester"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/support/tickets",
+      "source": "crates/web/src/auth/support.rs",
+      "handler": "json_submit",
+      "policy": "support_requester"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/support/{id}/read",
+      "source": "crates/web/src/auth/support_admin.rs",
+      "handler": "mark_read",
+      "policy": "support_admin"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-support-widget.js",
+      "source": "crates/web/src/auth/support.rs",
+      "handler": "widget_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-odmen-support.js",
+      "source": "crates/web/src/auth/support.rs",
+      "handler": "admin_script",
+      "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/text-issues",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "text_issues::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/reader/chapters/{chapter_id}/paid-comments",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "paid_comments::list",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/paid-comments",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "paid_comments::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-paid-comments.mjs",
+      "source": "crates/web/src/lib.rs",
+      "handler": "pages::paid_comments_script",
+      "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/support/{id}/close",
+      "source": "crates/web/src/auth/support_admin.rs",
+      "handler": "close",
+      "policy": "support_admin"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/support/{id}/reopen",
+      "source": "crates/web/src/auth/support_admin.rs",
+      "handler": "reopen",
+      "policy": "support_admin"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-free-reader.js",
+      "source": "crates/web/src/lib.rs",
+      "handler": "pages::free_reader_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/me/layers/{layer_id}/books",
+      "source": "crates/web/src/auth/layer_routes/layer_books.rs",
+      "handler": "page",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/layers/{layer_id}/books",
+      "source": "crates/web/src/auth/layer_routes/layer_books.rs",
+      "handler": "add",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/layers/new",
+      "source": "crates/web/src/auth/layer_routes/layer_create.rs",
+      "handler": "page",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/layers/new",
+      "source": "crates/web/src/auth/layer_routes/layer_create.rs",
+      "handler": "create",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/layers/{layer_id}/offer",
+      "source": "crates/web/src/auth/layer_routes/layer_offer_manage.rs",
+      "handler": "publish",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/layers",
+      "source": "crates/web/src/auth/layer_routes/layer_create.rs",
+      "handler": "index",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/layers/{layer_id}/metadata",
+      "source": "crates/web/src/auth/layer_routes/layer_create.rs",
+      "handler": "update_metadata",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/layers/{layer_id}",
+      "source": "crates/web/src/auth/layer_storefront.rs",
+      "handler": "page",
+      "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/layers/{layer_id}/purchase",
+      "source": "crates/web/src/auth/layer_storefront.rs",
+      "handler": "buy_form",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/layers/{layer_id}/purchase",
+      "source": "crates/web/src/auth/layer_storefront.rs",
+      "handler": "layer_checkout_api::buy",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/library/layers",
+      "source": "crates/web/src/auth/layer_storefront.rs",
+      "handler": "my_terms",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/read/layer/{chapter_id}",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "layer_reader::layer_reader",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/reader/layer/{chapter_id}/toc/window",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "layer_toc::page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-layer-reader.mjs",
+      "source": "crates/web/src/lib.rs",
+      "handler": "layer_reader_assets::script",
+      "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/chapters/{chapter_id}/cancel-schedule",
+      "source": "crates/web/src/author_chapter_http.rs",
+      "handler": "schedule::cancel_schedule",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/chapters/{chapter_id}/schedule",
+      "source": "crates/web/src/author_chapter_http.rs",
+      "handler": "schedule::schedule_chapter",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/reader/{id}/comments",
+      "source": "crates/web/src/auth.rs",
+      "handler": "chapter_comments::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/read/odmen/{chapter_id}",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "admin_reader::admin_reader",
+      "policy": "admin_reader"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-odmen-reader.mjs",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "admin_reader::script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/finance/refunds/user/{id}",
+      "source": "crates/web/src/auth/admin_refund_review.rs",
+      "handler": "buyer",
+      "policy": "admin_refund"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/finance/refunds/prepare",
+      "source": "crates/web/src/auth/admin_refund_review.rs",
+      "handler": "prepare::submit",
+      "policy": "admin_refund_prepare"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/finance/refunds",
+      "source": "crates/web/src/auth/admin_refund_review.rs",
+      "handler": "page",
+      "policy": "admin_refund"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/book-title-suggestions.js",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_title_suggestions::script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/title-suggestions",
+      "source": "crates/web/src/auth.rs",
+      "handler": "book_title_suggestions::find",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/odmen-unsealed",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "admin_unsealed::read",
+      "policy": "admin_reader"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/odmen-history",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "admin_history::list",
+      "policy": "admin_reader"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/odmen-history/{version_id}",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "admin_history::read",
+      "policy": "admin_reader"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/project-status",
+      "source": "crates/web/src/auth/book_project_status.rs",
+      "handler": "edit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/project-status",
+      "source": "crates/web/src/auth/book_project_status.rs",
+      "handler": "save",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/titles",
+      "source": "crates/web/src/auth/book_titles.rs",
+      "handler": "edit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/titles",
+      "source": "crates/web/src/auth/book_titles.rs",
+      "handler": "save",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/related",
+      "source": "crates/web/src/auth/book_related.rs",
+      "handler": "page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/related/search",
+      "source": "crates/web/src/auth/book_related.rs",
+      "handler": "search",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/related/add",
+      "source": "crates/web/src/auth/book_related.rs",
+      "handler": "add",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/related/remove",
+      "source": "crates/web/src/auth/book_related.rs",
+      "handler": "remove",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/finance/refunds/approve",
+      "source": "crates/web/src/auth/admin_refund_review.rs",
+      "handler": "approval::submit",
+      "policy": "admin_refund_approve"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books",
+      "source": "crates/web/src/auth/moderation_books.rs",
+      "handler": "home",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/moderation/books/{id}/hold",
+      "source": "crates/web/src/auth/moderation_books.rs",
+      "handler": "submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/origin",
+      "source": "crates/web/src/auth/book_origin_metadata.rs",
+      "handler": "edit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/origin",
+      "source": "crates/web/src/auth/book_origin_metadata.rs",
+      "handler": "save",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/lifecycle",
+      "source": "crates/web/src/auth/book_lifecycle.rs",
+      "handler": "edit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/lifecycle",
+      "source": "crates/web/src/auth/book_lifecycle.rs",
+      "handler": "save",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings",
+      "source": "crates/web/src/auth/book_origin_metadata.rs",
+      "handler": "index",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/moderation/books/{id}/visibility",
+      "source": "crates/web/src/auth/moderation_books.rs",
+      "handler": "submit_visibility",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/odmen-sealed-history",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "admin_sealed_history::list",
+      "policy": "admin_reader"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/odmen-sealed-history/{version_id}/delivery-grants",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "admin_sealed_history::grant",
+      "policy": "admin_reader"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/odmen-sealed-history/{version_id}/assets/{object_id}/delivery-grants",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "admin_sealed_history::asset",
+      "policy": "admin_reader"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/covers/{id}/{variant}/direct-grant",
+      "source": "crates/web/src/lib.rs",
+      "handler": "cover_http::cover_direct_grant",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/access-level",
+      "source": "crates/web/src/auth/book_access_level.rs",
+      "handler": "edit",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/access-level",
+      "source": "crates/web/src/auth/book_access_level.rs",
+      "handler": "save",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/library/{id}/saved",
+      "source": "crates/web/src/auth/saved_free_chapters.rs",
+      "handler": "list",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/library/saved/{id}",
+      "source": "crates/web/src/auth/saved_free_chapters.rs",
+      "handler": "read",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/me/library/saved/{id}/toc/window",
+      "source": "crates/web/src/auth/saved_free_chapters.rs",
+      "handler": "toc_window",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/delete",
+      "source": "crates/web/src/auth/book_ordinary_deletion.rs",
+      "handler": "page",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/delete",
+      "source": "crates/web/src/auth/book_ordinary_deletion.rs",
+      "handler": "submit",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/me/progress/archived-free",
+      "source": "crates/web/src/auth/saved_free_chapters.rs",
+      "handler": "super::sync_actions::get_archived_free",
+      "policy": "scoped"
+    },
+    {
+      "method": "PUT",
+      "template": "/api/v1/me/progress/archived-free",
+      "source": "crates/web/src/auth/saved_free_chapters.rs",
+      "handler": "super::sync_actions::put_archived_free",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-archive-progress.js",
+      "source": "crates/web/src/auth/saved_free_chapters.rs",
+      "handler": "progress_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/control",
+      "source": "crates/web/src/auth/moderation_books.rs",
+      "handler": "page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/deletions",
+      "source": "crates/web/src/auth/moderation_books.rs",
+      "handler": "deletion_queue",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/moderation/books/{id}/deletion",
+      "source": "crates/web/src/auth/moderation_books.rs",
+      "handler": "review_deletion",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/covers",
+      "source": "crates/web/src/auth/moderation_covers.rs",
+      "handler": "page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/covers/{id}/preview",
+      "source": "crates/web/src/auth/moderation_covers.rs",
+      "handler": "preview",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/moderation/covers/{id}/decision",
+      "source": "crates/web/src/auth/moderation_covers.rs",
+      "handler": "decide",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/moderation/books/{id}/cover-withdraw",
+      "source": "crates/web/src/auth/moderation_covers.rs",
+      "handler": "submit_withdrawal",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/{id}/cover-history",
+      "source": "crates/web/src/auth/moderation_covers.rs",
+      "handler": "history",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/registrations",
+      "source": "crates/web/src/auth/moderation_registration.rs",
+      "handler": "queue",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/moderation/books/{id}/registration",
+      "source": "crates/web/src/auth/moderation_registration.rs",
+      "handler": "decide",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/{id}/registration-history",
+      "source": "crates/web/src/auth/moderation_registration.rs",
+      "handler": "history",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/{id}/history",
+      "source": "crates/web/src/auth/moderation_book_history.rs",
+      "handler": "book_history",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/registration-status",
+      "source": "crates/web/src/auth.rs",
+      "handler": "author_book_page::registration_status",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/reviews",
+      "source": "crates/web/src/auth/moderation_book_history.rs",
+      "handler": "reviewed_index",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/books/alerts",
+      "source": "crates/web/src/auth/moderation_overdue_inbox.rs",
+      "handler": "page",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/personal-books",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "index",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/personal-books/new",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "new_book",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/personal-books/new",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "create_book",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/personal-books/{id}",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "book",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/personal-books/{id}/edit",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "edit_book",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/personal-books/{id}/edit",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "update_book",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/personal-books/{id}/chapters/new",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "new_chapter",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/personal-books/{id}/chapters/new",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "create_chapter",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/personal-books/{id}/chapters/{chapter_id}",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "read_chapter",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/personal-books/{id}/chapters/{chapter_id}/edit",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "edit_chapter",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/personal-books/{id}/chapters/{chapter_id}/edit",
+      "source": "crates/web/src/auth/personal_books.rs",
+      "handler": "update_chapter",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/teams",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "index",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "create",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/me/teams/{id}",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "detail",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams/{id}/invites",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "invite",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/teams/invites/{token}",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "invite_page",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams/invites/{token}/accept",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "accept",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams/invites/{token}/decline",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "decline",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/teams/{id}/books",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "books_page",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams/{id}/books",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "add_book",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams/{id}/books/{book_id}/remove",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "remove_book",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/teams/{id}/members/{member_id}/remove",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "remove_member",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/teams/{id}/analytics",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "analytics::page",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/teams/{id}/analytics.csv",
+      "source": "crates/web/src/auth/teams.rs",
+      "handler": "analytics::export",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/ownership",
+      "source": "crates/web/src/auth/book_ownership_finance.rs",
+      "handler": "page",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/ownership/transfer",
+      "source": "crates/web/src/auth/book_ownership_finance.rs",
+      "handler": "transfer",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/ownership/shares",
+      "source": "crates/web/src/auth/book_ownership_finance.rs",
+      "handler": "save_shares",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/collections",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "index",
+      "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/collections",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "create",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/collections/{id}",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "detail",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/collections/{id}/edit",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "edit",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/collections/{id}/books",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "add_book",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/collections/{id}/books/{book_id}/remove",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "remove_book",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/collections/{id}/delete",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "delete",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/collections/{id}/rate",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "rate",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/collections/{id}/comments",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "comment",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/collections/{id}/comments/{comment_id}/delete",
+      "source": "crates/web/src/auth/collections.rs",
+      "handler": "remove_comment",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/books/{id}/share",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "share_page",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/books/{id}/share",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "send",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/library/shared",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "inbox",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/library/shared/{share_id}/action",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "receiver_action",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/recommendation-reports",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "admin_reports::queue",
+      "policy": "admin_share_reports"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/recommendation-reports/{share_id}/decision",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "admin_reports::decide",
+      "policy": "admin_share_reports"
+    },
+    {
+      "method": "GET",
+      "template": "/books/{id}/report",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "content_reports::form",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/books/{id}/report",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "content_reports::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/book-reports",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "content_reports::queue",
+      "policy": "admin_book_reports"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/book-reports/{report_id}/decision",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "content_reports::decide",
+      "policy": "admin_book_reports"
+    },
+    {
+      "method": "GET",
+      "template": "/me/comment-appeals",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "comment_appeals::author_page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/comment-appeals/{hide_event_id}",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "comment_appeals::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/book-comment-appeals",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "comment_appeals::queue",
+      "policy": "admin_comment_appeals"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/book-comment-appeals/{appeal_id}/decision",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "comment_appeals::decide",
+      "policy": "admin_comment_appeals"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/chapters/{chapter_id}/paid-comments/report",
+      "source": "crates/web/src/paid_grants_http.rs",
+      "handler": "paid_comment_reports::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/paid-comment-reports",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "paid_comment_reviews::queue",
+      "policy": "admin_paid_comment_reports"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/paid-comment-reports/{report_id}/decision",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "paid_comment_reviews::decide",
+      "policy": "admin_paid_comment_reports"
+    },
+    {
+      "method": "GET",
+      "template": "/me/finance",
+      "source": "crates/web/src/auth/creator_finance.rs",
+      "handler": "page",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/finance",
+      "source": "crates/web/src/auth/creator_finance.rs",
+      "handler": "submit",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/paid-comment-appeals",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "paid_comment_appeals::author_page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/paid-comment-appeals/{hide_event_id}",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "paid_comment_appeals::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/paid-comment-appeals",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "paid_comment_appeals::queue",
+      "policy": "admin_paid_comment_appeals"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/paid-comment-appeals/{appeal_id}/decision",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "paid_comment_appeals::decide",
+      "policy": "admin_paid_comment_appeals"
+    },
+    {
+      "method": "GET",
+      "template": "/reader/{chapter_id}/comments/{comment_id}/report",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "free_comment_reports::form",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/reader/{chapter_id}/comments/{comment_id}/report",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "free_comment_reports::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/free-comment-reports",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "free_comment_reviews::queue",
+      "policy": "admin_free_comment_reports"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/free-comment-reports/{report_id}/decision",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "free_comment_reviews::decide",
+      "policy": "admin_free_comment_reports"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/books",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "books::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/groups",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "groups::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/returns",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "returns::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/me/free-comment-appeals",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "free_comment_appeals::author_page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/free-comment-appeals/{hide_event_id}",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "free_comment_appeals::submit",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/free-comment-appeals",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "free_comment_appeals::queue",
+      "policy": "admin_free_comment_appeals"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/free-comment-appeals/{appeal_id}/decision",
+      "source": "crates/web/src/auth/book_shares.rs",
+      "handler": "free_comment_appeals::decide",
+      "policy": "admin_free_comment_appeals"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/odmen/jobs/{id}/retry",
+      "source": "crates/web/src/auth/admin_jobs.rs",
+      "handler": "retry",
+      "policy": "admin_outbox_retry"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/finance/payouts",
+      "source": "crates/web/src/auth/admin_creator_payouts.rs",
+      "handler": "queue",
+      "policy": "admin_payout"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/finance/payouts/{id}/reject",
+      "source": "crates/web/src/auth/admin_creator_payouts.rs",
+      "handler": "reject",
+      "policy": "admin_payout"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/finance/payouts/{id}/quote",
+      "source": "crates/web/src/auth/admin_creator_payouts.rs",
+      "handler": "quote",
+      "policy": "admin_payout"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/storage/g09",
+      "source": "crates/web/src/g09_operator.rs",
+      "handler": "page",
+      "policy": "admin_g09"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/storage/g09/{direction}/{scope}/{action}",
+      "source": "crates/web/src/g09_operator.rs",
+      "handler": "command",
+      "policy": "admin_g09"
+    },
+    {
+      "method": "POST",
+      "template": "/me/recommendations/flow-consent",
+      "source": "crates/web/src/recommendation_http/mod.rs",
+      "handler": "pages::consent",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/visits",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "visits::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/funnel",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "funnel::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/reading",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "canonical::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/me/surprises/plan",
+      "source": "crates/web/src/auth/surprise_http.rs",
+      "handler": "plan",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/me/surprises/claim",
+      "source": "crates/web/src/auth/surprise_http.rs",
+      "handler": "claim",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/me/surprises/open",
+      "source": "crates/web/src/auth/surprise_http.rs",
+      "handler": "open",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/me/surprises/disable",
+      "source": "crates/web/src/auth/surprise_http.rs",
+      "handler": "disable",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/surprise.js",
+      "source": "crates/web/src/auth/surprise_http.rs",
+      "handler": "script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/surprise.css",
+      "source": "crates/web/src/auth/surprise_http.rs",
+      "handler": "styles",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/surprises",
+      "source": "crates/web/src/auth/surprise_admin.rs",
+      "handler": "page",
+      "policy": "admin_surprises"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/surprises/policy",
+      "source": "crates/web/src/auth/surprise_admin.rs",
+      "handler": "policy",
+      "policy": "admin_surprises"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/surprises/create",
+      "source": "crates/web/src/auth/surprise_admin.rs",
+      "handler": "create",
+      "policy": "admin_surprises"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/surprises/{id}/state",
+      "source": "crates/web/src/auth/surprise_admin.rs",
+      "handler": "set_state",
+      "policy": "admin_surprises"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/odmen/recommendations/contextual",
+      "source": "crates/web/src/recommendation_http/mod.rs",
+      "handler": "admin::contextual::status",
+      "policy": "administrator"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/odmen/recommendations/contextual",
+      "source": "crates/web/src/recommendation_http/mod.rs",
+      "handler": "admin::contextual::control",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/recommendations/contextual",
+      "source": "crates/web/src/recommendation_http/mod.rs",
+      "handler": "admin::contextual::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/recommendations/contextual",
+      "source": "crates/web/src/recommendation_http/mod.rs",
+      "handler": "admin::contextual::form",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/seo",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "seo::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/audience/seo/refresh",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "seo::refresh",
+      "policy": "administrator"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/flow/observations",
+      "source": "crates/web/src/flow_exposure/mod.rs",
+      "handler": "ingest::event",
+      "policy": "observation"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/flow-observations.js",
+      "source": "crates/web/src/flow_exposure/mod.rs",
+      "handler": "client::script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/exposure",
+      "source": "crates/web/src/flow_exposure/mod.rs",
+      "handler": "report::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/promotion/editorial",
+      "source": "crates/web/src/editorial_http/mod.rs",
+      "handler": "admin::page",
+      "policy": "admin_editorial"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/promotion/editorial",
+      "source": "crates/web/src/editorial_http/mod.rs",
+      "handler": "admin::submit",
+      "policy": "admin_editorial"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/signals",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "signals::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/pages",
+      "source": "crates/web/src/auth/audience_http.rs",
+      "handler": "public_pages::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/favicon.ico",
+      "source": "crates/web/src/lib.rs",
+      "handler": "site_icons::favicon_ico",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/favicon.svg",
+      "source": "crates/web/src/lib.rs",
+      "handler": "site_icons::favicon_svg",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/favicon-32x32.png",
+      "source": "crates/web/src/lib.rs",
+      "handler": "site_icons::favicon_png",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/apple-touch-icon.png",
+      "source": "crates/web/src/lib.rs",
+      "handler": "site_icons::apple_touch_icon",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/icon-192.png",
+      "source": "crates/web/src/lib.rs",
+      "handler": "site_icons::android_icon",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/site.webmanifest",
+      "source": "crates/web/src/lib.rs",
+      "handler": "site_icons::manifest",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/recommendations/shelf-preview",
+      "source": "crates/web/src/recommendation_http/mod.rs",
+      "handler": "admin::shelf::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/robots.txt",
+      "source": "crates/web/src/lib.rs",
+      "handler": "seo_http::robots_txt",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/sitemap.xml",
+      "source": "crates/web/src/lib.rs",
+      "handler": "seo_http::sitemap_xml",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/sitemaps/books/{bucket}",
+      "source": "crates/web/src/lib.rs",
+      "handler": "seo_http::sitemap_books",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/layers/{layer_id}/cover/{variant}",
+      "source": "crates/web/src/auth/package_covers.rs",
+      "handler": "public_cover",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/me/layers/{layer_id}/cover/{mode}",
+      "source": "crates/web/src/auth/package_covers.rs",
+      "handler": "owner_preview",
+      "policy": "owner"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/layers/covers",
+      "source": "crates/web/src/auth/package_covers.rs",
+      "handler": "queue",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/moderation/layers/covers/{id}/preview",
+      "source": "crates/web/src/auth/package_covers.rs",
+      "handler": "moderator_preview",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/moderation/layers/covers/{id}/decision",
+      "source": "crates/web/src/auth/package_covers.rs",
+      "handler": "decide",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/layers/{id}/cover",
       "source": "crates/web/src/author_cover_http.rs",
-      "handler": "upload_cover",
+      "handler": "package_cover::upload",
       "policy": "owner"
     },
     {
       "method": "GET",
-      "template": "/me/books/{id}/settings/covers",
-      "source": "crates/web/src/auth.rs",
-      "handler": "cover_settings",
+      "template": "/me/layers/{layer_id}/sales",
+      "source": "crates/web/src/auth/layer_routes/layer_paid_sales.rs",
+      "handler": "page",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/layers/{layer_id}/sales",
+      "source": "crates/web/src/auth/layer_routes/layer_paid_sales.rs",
+      "handler": "save",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/finance/payouts/{id}/post",
+      "source": "crates/web/src/auth/admin_creator_payouts.rs",
+      "handler": "posting::submit",
+      "policy": "admin_payout"
+    },
+    {
+      "method": "POST",
+      "template": "/me/layers/{layer_id}/cover-choice",
+      "source": "crates/web/src/auth/layer_routes/layer_cover_choice.rs",
+      "handler": "choose",
       "policy": "owner"
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-cover-picker.js",
-      "source": "crates/web/src/lib.rs",
-      "handler": "pages::cover_picker_script",
-      "policy": "public"
-    },
-    {
-      "method": "POST",
-      "template": "/api/v1/purchases",
-      "source": "crates/web/src/auth.rs",
-      "handler": "checkout::buy",
-      "policy": "session"
-    },
-    {
-      "method": "POST",
-      "template": "/api/v1/reader/chapters/{chapter_id}/delivery-grants",
-      "source": "crates/web/src/paid_grants_http.rs",
+      "template": "/api/v1/chapters/{id}/free-grant",
+      "source": "crates/web/src/free_reader_http.rs",
       "handler": "grant",
-      "policy": "session"
-    },
-    {
-      "method": "POST",
-      "template": "/api/v1/reader/chapters/{chapter_id}/assets/{object_id}/delivery-grants",
-      "source": "crates/web/src/paid_grants_http.rs",
-      "handler": "asset_grants::grant_asset",
-      "policy": "session"
+      "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/read/paid/{chapter_id}",
-      "source": "crates/web/src/paid_grants_http.rs",
-      "handler": "paid_reader",
-      "policy": "session"
+      "template": "/api/v1/chapters/{id}/free-pack-source",
+      "source": "crates/web/src/free_pack_http.rs",
+      "handler": "source",
+      "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/assets/newboo-paid-reader.mjs",
+      "template": "/api/v1/chapters/{id}/free-source-plan",
+      "source": "crates/web/src/free_pack_http.rs",
+      "handler": "plan",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/chapters/{id}/free-source",
+      "source": "crates/web/src/free_pack_http.rs",
+      "handler": "no_js_source",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/newboo-free-progress-s3.js",
       "source": "crates/web/src/lib.rs",
-      "handler": "pages::paid_reader_script",
+      "handler": "pages::free_s3_progress_script",
       "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/me/purchases",
-      "source": "crates/web/src/paid_grants_http.rs",
-      "handler": "purchased_library",
-      "policy": "scoped"
+      "template": "/assets/newboo-free-s3-reader.js",
+      "source": "crates/web/src/lib.rs",
+      "handler": "pages::free_s3_reader_script",
+      "policy": "public"
     },
     {
       "method": "GET",
-      "template": "/api/v1/me/progress/purchased/complete",
-      "source": "crates/web/src/auth.rs",
-      "handler": "paid_completion::get",
-      "policy": "scoped"
+      "template": "/read/layer/free/{id}",
+      "source": "crates/web/src/free_reader_http.rs",
+      "handler": "layer_archive::page",
+      "policy": "session"
     },
     {
       "method": "POST",
-      "template": "/api/v1/me/progress/purchased/complete",
-      "source": "crates/web/src/auth.rs",
-      "handler": "paid_completion::post",
+      "template": "/api/v1/reader/layer/free/{id}/grant",
+      "source": "crates/web/src/free_reader_http.rs",
+      "handler": "layer_archive::grant",
       "policy": "scoped"
     },
     {
       "method": "GET",
-      "template": "/me/books/{id}/rate",
-      "source": "crates/web/src/auth.rs",
-      "handler": "book_stars::page",
-      "policy": "scoped"
-    },
-    {
-      "method": "POST",
-      "template": "/me/books/{id}/rate",
-      "source": "crates/web/src/auth.rs",
-      "handler": "book_stars::submit",
-      "policy": "scoped"
-    },
-    {
-      "method": "GET",
-      "template": "/me/books/{id}/description",
-      "source": "crates/web/src/auth.rs",
-      "handler": "book_description::edit",
-      "policy": "owner"
-    },
-    {
-      "method": "POST",
-      "template": "/me/books/{id}/description",
-      "source": "crates/web/src/auth.rs",
-      "handler": "book_description::save",
-      "policy": "owner"
-    },
-    {
-      "method": "GET",
-      "template": "/books/{id}/comments",
-      "source": "crates/web/src/auth.rs",
-      "handler": "book_comments::page",
+      "template": "/assets/newboo-layer-free-reader.mjs",
+      "source": "crates/web/src/free_reader_http.rs",
+      "handler": "layer_archive::script",
       "policy": "public"
     },
     {
       "method": "POST",
-      "template": "/books/{id}/comments",
+      "template": "/api/v1/reader/layer/free/{id}/pack",
+      "source": "crates/web/src/free_pack_http.rs",
+      "handler": "layer_archive::read_pack",
+      "policy": "scoped"
+    },
+    {
+      "method": "GET",
+      "template": "/me/stats/continuations",
       "source": "crates/web/src/auth.rs",
-      "handler": "book_comments::submit",
+      "handler": "continuation_stats::owner",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/chapters/{id}/free-open",
+      "source": "crates/web/src/free_reader_http.rs",
+      "handler": "confirm_open",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/audience/continuations",
+      "source": "crates/web/src/auth.rs",
+      "handler": "continuation_stats::administrator",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen",
+      "source": "crates/web/src/auth.rs",
+      "handler": "admin_entry::page",
+      "policy": "administrator"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/storage/s3",
+      "source": "crates/web/src/auth/admin_s3.rs",
+      "handler": "page",
+      "policy": "admin_s3_connection"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/storage/s3",
+      "source": "crates/web/src/auth/admin_s3.rs",
+      "handler": "save",
+      "policy": "admin_s3_connection"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/security/sessions",
+      "source": "crates/web/src/auth/admin_entry/sessions.rs",
+      "handler": "page",
+      "policy": "admin_session_management"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/security/sessions",
+      "source": "crates/web/src/auth/admin_entry/sessions.rs",
+      "handler": "revoke",
+      "policy": "admin_session_management"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/tor-auth-dialog.js",
+      "source": "crates/web/src/auth/account_form_http.rs",
+      "handler": "dialog_script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/system-mail",
+      "source": "crates/web/src/auth/admin_mail_cost/mod.rs",
+      "handler": "page",
+      "policy": "admin_system_mail"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/system-mail",
+      "source": "crates/web/src/auth/admin_mail_cost/mod.rs",
+      "handler": "save",
+      "policy": "admin_system_mail"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/system-mail/stop",
+      "source": "crates/web/src/auth/admin_mail_cost/mod.rs",
+      "handler": "stop",
+      "policy": "admin_system_mail"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/system-mail/reconcile",
+      "source": "crates/web/src/auth/admin_mail_cost/mod.rs",
+      "handler": "reconcile",
+      "policy": "admin_system_mail"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/system-mail/profile",
+      "source": "crates/web/src/auth/admin_mail_cost/mod.rs",
+      "handler": "save_profile",
+      "policy": "admin_system_mail"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/system-mail/probe",
+      "source": "crates/web/src/auth/admin_mail_cost/mod.rs",
+      "handler": "probe_profile",
+      "policy": "admin_system_mail"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/system-mail/activation/review",
+      "source": "crates/web/src/auth/admin_mail_cost/mod.rs",
+      "handler": "activation::review",
+      "policy": "admin_system_mail"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/system-mail/activation/confirm",
+      "source": "crates/web/src/auth/admin_mail_cost/mod.rs",
+      "handler": "activation::confirm",
+      "policy": "admin_system_mail"
+    },
+    {
+      "method": "POST",
+      "template": "/internal/mail/postbox-feedback",
+      "source": "crates/web/src/auth/postbox_feedback.rs",
+      "handler": "receive",
+      "policy": "postbox_relay"
+    },
+    {
+      "method": "GET",
+      "template": "/confirm-email",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "email_confirmation::page",
+      "policy": "public"
+    },
+    {
+      "method": "POST",
+      "template": "/confirm-email",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "email_confirmation::confirm",
+      "policy": "recovery"
+    },
+    {
+      "method": "GET",
+      "template": "/assets/account-email-confirm.js",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "email_confirmation::script",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/delayed-publication",
+      "source": "crates/web/src/auth/book_origin_metadata/delayed_publication.rs",
+      "handler": "page",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/delayed-publication",
+      "source": "crates/web/src/auth/book_origin_metadata/delayed_publication.rs",
+      "handler": "save",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/guest-reading",
+      "source": "crates/web/src/auth/book_origin_metadata/guest_reading.rs",
+      "handler": "save",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/email-confirmation/resend",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "email_confirmation::resend",
       "policy": "session"
     }
   ]

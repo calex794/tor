@@ -30,6 +30,62 @@ pub(super) fn payload_hash(book: &NewBook) -> [u8; 32] {
         hasher.update((book.description.len() as u64).to_be_bytes());
         hasher.update(book.description.as_bytes());
     }
+    if !book.original_title.is_empty()
+        || !book.original_language.is_empty()
+        || !book.source_url.is_empty()
+        || book.release_year.is_some()
+        || !book.project_status.is_empty()
+        || !book.catalog_section.is_empty()
+        || !book.alt_titles.is_empty()
+    {
+        hasher.update(b"book-registration-v1");
+        for part in [
+            book.original_title.as_str(),
+            book.original_language.as_str(),
+            book.source_url.as_str(),
+            book.project_status.as_str(),
+            book.catalog_section.as_str(),
+        ] {
+            hasher.update((part.len() as u64).to_be_bytes());
+            hasher.update(part.as_bytes());
+        }
+        hasher.update(book.release_year.unwrap_or(0).to_be_bytes());
+        for part in &book.alt_titles {
+            hasher.update((part.len() as u64).to_be_bytes());
+            hasher.update(part.as_bytes());
+        }
+    }
+    if !book.extra_source_urls.is_empty() {
+        hasher.update(b"book-registration-extra-links-v1");
+        for url in &book.extra_source_urls {
+            hasher.update((url.len() as u64).to_be_bytes());
+            hasher.update(url.as_bytes());
+        }
+    }
+    // Legacy forms with no new settings keep the exact existing command digest.
+    let settings = &book.creation_settings;
+    if settings.team_id.is_some() || settings.schedule.is_some() {
+        hasher.update(b"book-creation-settings-v1");
+        hasher.update(settings.team_id.unwrap_or(0).to_be_bytes());
+        if let Some(schedule) = &settings.schedule {
+            hasher.update([1, u8::from(schedule.enabled)]);
+            hasher.update(schedule.interval_days.to_be_bytes());
+            hasher.update((schedule.publication_times.len() as u64).to_be_bytes());
+            for time in &schedule.publication_times {
+                hasher.update((time.len() as u64).to_be_bytes());
+                hasher.update(time.as_bytes());
+            }
+        } else {
+            hasher.update([0]);
+        }
+    }
+    let guest = settings.guest_reading;
+    if guest != tor_contracts::guest_reading::GuestReadingPolicy::default() {
+        hasher.update(b"book-creation-guest-reading-v1");
+        hasher.update(guest.mode().as_bytes());
+        hasher.update(guest.open_through().to_be_bytes());
+        hasher.update(guest.preview_percent().to_be_bytes());
+    }
     let digest: [u8; 32] = hasher.finalize().into();
 
     digest

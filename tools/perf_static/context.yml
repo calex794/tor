@@ -1,0 +1,114 @@
+# PERF-STATIC-03: context inventory, not additional confirmed defects.
+id: tor-for-iterator-sqlx
+language: Rust
+severity: warning
+message: SQLx in for iterator expression is evaluated once per loop entry.
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: '(?s)^sqlx\s*::\s*(?:query|query_as|query_scalar)(?:\s*::\s*<.*>)?$'
+  inside:
+    kind: for_expression
+    field: value
+    stopBy:
+      any:
+        - kind: function_item
+        - kind: closure_expression
+        - kind: async_block
+---
+id: tor-test-module
+language: Rust
+severity: warning
+message: Explicit cfg(test) module scope.
+rule:
+  kind: mod_item
+  follows:
+    kind: attribute_item
+    regex: '^\s*#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]\s*$'
+    stopBy:
+      not:
+        kind: attribute_item
+---
+id: tor-test-function
+language: Rust
+severity: warning
+message: Explicit test function scope.
+rule:
+  kind: function_item
+  follows:
+    kind: attribute_item
+    regex: '(?s)^\s*#\s*\[\s*(?:test|tokio\s*::\s*test|sqlx\s*::\s*test|async_std\s*::\s*test)(?:\s*\(.*\))?\s*\]\s*$'
+    stopBy:
+      not:
+        kind: attribute_item
+---
+id: tor-effect-sqlx-function
+language: Rust
+severity: warning
+message: Direct effect name catalog, not a resolved call graph.
+rule:
+  kind: function_item
+  all:
+    - has:
+        field: name
+        kind: identifier
+    - has:
+        kind: call_expression
+        has:
+          field: function
+          regex: '(?s)^sqlx\s*::\s*(?:query|query_as|query_scalar)(?:\s*::\s*<.*>)?$'
+        stopBy:
+          any:
+            - kind: function_item
+            - kind: closure_expression
+            - kind: async_block
+---
+id: tor-effect-s3-function
+language: Rust
+severity: warning
+message: Direct effect name catalog, not a resolved call graph.
+rule:
+  kind: function_item
+  all:
+    - has:
+        field: name
+        kind: identifier
+    - has:
+        kind: call_expression
+        has:
+          field: function
+          regex: '(?s)\.\s*(?:get_verified(?:_pack)?|head_verified|head_matches|put_immutable|fetch_frame|delete_claimed|presign_verified|list_private_page|probe_registered_body|head_registered|get_object|put_object|head_object|delete_object|list_objects_v2)\s*$'
+        stopBy:
+          any:
+            - kind: function_item
+            - kind: closure_expression
+            - kind: async_block
+---
+id: tor-awaited-loop-call
+language: Rust
+severity: warning
+message: Direct awaited call in a loop body; join with effect catalog by name.
+rule:
+  kind: call_expression
+  all:
+    - inside:
+        kind: await_expression
+    - has:
+        field: function
+        any:
+          - kind: identifier
+          - kind: scoped_identifier
+          - kind: field_expression
+          - kind: generic_function
+    - inside:
+        any:
+          - kind: for_expression
+          - kind: while_expression
+          - kind: loop_expression
+        field: body
+        stopBy:
+          any:
+            - kind: function_item
+            - kind: closure_expression
+            - kind: async_block
