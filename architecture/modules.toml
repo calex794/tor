@@ -1,6 +1,7 @@
 # Each new domain package must be registered and have exactly one owning lane.
 # Changes to this map are shared-contract changes approved by lane I.
 [features]
+ads = "F"
 accounts = "A"
 books = "B"
 teams = "B"
@@ -15,6 +16,7 @@ referrals = "F"
 search = "F"
 imports = "G"
 ingest = "G"
+mail = "G"
 storage = "G"
 route_intelligence = "I"
 traffic_behavior = "G"

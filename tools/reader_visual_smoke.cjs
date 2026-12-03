@@ -1,6 +1,47 @@
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
+const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
+
+const { performance } = require('node:perf_hooks');
+const timingScenario = 'tools/reader_visual_smoke.cjs';
+const ioTotals = {
+  goto: { count: 0, elapsedMs: 0 },
+  reload: { count: 0, elapsedMs: 0 },
+  screenshot: { count: 0, elapsedMs: 0 }
+};
+
+function reportPhase(phase, viewport, started) {
+  const finished = performance.now();
+  console.log(`CI_BROWSER_PHASE_SECONDS scenario=${timingScenario} phase=${phase} viewport=${viewport} seconds=${((finished - started) / 1000).toFixed(3)}`);
+  return finished;
+}
+
+async function measureIo(operation, execute) {
+  const started = performance.now();
+  try {
+    return await execute();
+  } finally {
+    ioTotals[operation].count += 1;
+    ioTotals[operation].elapsedMs += performance.now() - started;
+  }
+}
+
+async function timedGoto(page, ...args) {
+  return measureIo('goto', () => page.goto(...args));
+}
+
+async function timedReload(page, ...args) {
+  return measureIo('reload', () => page.reload(...args));
+}
+
+function reportIoTotals() {
+  // Only direct calls in this script are included; click-driven navigations
+  // and nested browser modules are covered by phase totals, not IO totals.
+  for (const [operation, values] of Object.entries(ioTotals)) {
+    console.log(`CI_BROWSER_IO_SECONDS scenario=${timingScenario} operation=${operation} scope=main_script count=${values.count} seconds=${(values.elapsedMs / 1000).toFixed(3)}`);
+  }
+}
 
 const base = 'http://127.0.0.1:3098';
 const out = process.env.TOR_READER_SHOTS || 'reader-shots';
@@ -8,6 +49,38 @@ fs.mkdirSync(out, { recursive: true });
 
 function assert(ok, why) {
   if (!ok) throw new Error(why);
+}
+
+async function inspectLibraryNoOverflow(page, label) {
+  const widths = await page.evaluate(() => ({
+    root: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth,
+    viewport: document.documentElement.clientWidth
+  }));
+  assert(widths.root <= widths.viewport + 1 && widths.body <= widths.viewport + 1,
+    label + ': private library horizontal overflow ' + JSON.stringify(widths));
+}
+
+async function inspectBookTocContrast(page, name) {
+  const failures = await page.locator('.chapter-toc__item').evaluateAll(rows => {
+    const luminance = color => {
+      const rgb = color.match(/[\d.]+/g).slice(0, 3).map(Number).map(v => {
+        v /= 255;
+        return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+      });
+      return .2126 * rgb[0] + .7152 * rgb[1] + .0722 * rgb[2];
+    };
+    return rows.flatMap(row => {
+      const background = luminance(getComputedStyle(row).backgroundColor);
+      return [...row.querySelectorAll('a, .chapter-toc__badge')].flatMap(text => {
+        const foreground = luminance(getComputedStyle(text).color);
+        const ratio = (Math.max(foreground, background) + .05) /
+          (Math.min(foreground, background) + .05);
+        return ratio < 4.5 ? [{ text: text.textContent, ratio }] : [];
+      });
+    });
+  });
+  assert(failures.length === 0, name + ': unreadable TOC text ' + JSON.stringify(failures));
 }
 
 async function inspect(page, name, where) {
@@ -19,20 +92,58 @@ async function inspect(page, name, where) {
   assert(metrics.content <= metrics.viewport + 1 && metrics.body <= metrics.viewport + 1,
     name + ': ' + where + ' horizontal overflow ' + JSON.stringify(metrics));
   assert(await page.locator('h1').isVisible(), name + ': missing h1');
-  await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
+  const headingRoles = {
+    catalog:['compact'], toc:['book','compact'], book:['book','compact'],
+    me:['page'], library:['page'], bookmarked:['page'], 'library-saved':['page'],
+  };
+  if (headingRoles[where]) {
+    const {assertHeadingRole}=require('./enot_typography_roles.cjs');
+    await assertHeadingRole(page.locator('h1'),headingRoles[where],name+'/'+where);
+    if(where==='me') {
+      await assertHeadingRole(page.locator('#me-reading-title'),['section'],name+'/dashboard-reading');
+      await assertHeadingRole(page.locator('#me-work-title'),['section'],name+'/dashboard-work');
+    }
+  }
+  const screenshotStarted = performance.now();
+  try {
+    await page.screenshot({ path: path.join(out, name + '-' + where + '.png'), fullPage: true });
+  } finally {
+    ioTotals.screenshot.count += 1;
+    ioTotals.screenshot.elapsedMs += performance.now() - screenshotStarted;
+  }
 }
 
 (async () => {
+  const suiteStarted = performance.now();
   const browser = await chromium.launch({ headless: true });
+  reportPhase('chromium_launch', 'all', suiteStarted);
   try {
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
+      let checkpoint = performance.now();
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-      const book = await page.goto(base + '/books/1', { waitUntil: 'networkidle' });
+      const book = await timedGoto(page, base + '/books/1', { waitUntil: 'load' });
       assert(book && book.status() === 200, name + ': public book missing');
+      const hero = await page.locator('.book-hero-card').evaluate(node => {
+        const bounds = selector => node.querySelector(selector).getBoundingClientRect().toJSON();
+        return { title: bounds('h1'), actions: bounds('.book-hero-actions'),
+          cover: bounds('.book-cover-xl'), secondary: bounds('.book-hero-secondary-actions') };
+      });
+      assert(Math.abs(hero.cover.width / hero.cover.height - 2 / 3) < .035,
+        name + ': book hero lost its 2:3 cover');
+      assert(hero.actions.y < height, name + ': reading actions are below the first viewport');
+      assert(hero.secondary.y >= hero.actions.y + hero.actions.height,
+        name + ': secondary actions precede reading');
+      if (name === 'mobile') {
+        assert(hero.title.y + hero.title.height <= hero.actions.y,
+          name + ': mobile title must precede reading and secondary controls');
+        assert(hero.cover.width <= 128, name + ': mobile cover dominates the first viewport');
+      }
       assert(await page.getByText('Глава 1. Начало истории').isVisible(), name + ': TOC invisible');
       assert(await page.getByText('Платная · нужен доступ').isVisible(), name + ': paywall label missing');
       assert(!(await page.content()).includes('PRIVATE-PAID-MARKER'), name + ': paid text in TOC');
+      await inspectBookTocContrast(page, name);
       await inspect(page, name, 'toc');
+      checkpoint = reportPhase('guest_toc', name, checkpoint);
       // S005: a visible paid TOC entry must lead to an explanatory page,
       // not an empty 404, an invented checkout, or private chapter text.
       const paidLink = page.getByRole('link', { name: /Глава 3\. Платная глава/ });
@@ -47,7 +158,7 @@ async function inspect(page, name, where) {
         name + ': paywall return link missing');
       assert(!(await page.content()).includes('PRIVATE-PAID-MARKER'),
         name + ': paid chapter leaked in paywall');
-      const paidResponse = await page.goto(base + '/reader/103');
+      const paidResponse = await timedGoto(page, base + '/reader/103');
       assert(paidResponse && paidResponse.status() === 200,
         name + ': published paid chapter should show access explanation');
       assert((paidResponse.headers()['cache-control'] || '').includes('no-store'),
@@ -55,7 +166,8 @@ async function inspect(page, name, where) {
       assert((paidResponse.headers()['x-robots-tag'] || '').includes('noindex'),
         name + ': paywall must not be indexed');
       await inspect(page, name, 'paywall');
-      await page.goto(base + '/books/1');
+      checkpoint = reportPhase('guest_paywall', name, checkpoint);
+      await timedGoto(page, base + '/books/1');
       // E-02: Chromium must exercise the actual NEwBOO discussion link and page,
       // not just HTTP tests of the Rust handlers. Use only public fixture data.
       const commentsLink = page.getByRole('link', { name: 'Читать и оставить комментарий' });
@@ -75,13 +187,14 @@ async function inspect(page, name, where) {
         !commentsHTML.includes('PRIVATE-DRAFT-MARKER'),
         name + ': private text leaked through discussion page');
       await inspect(page, name, 'comments-guest');
-      const hiddenDiscussion = await page.goto(base + '/books/2/comments');
+      checkpoint = reportPhase('guest_comments', name, checkpoint);
+      const hiddenDiscussion = await timedGoto(page, base + '/books/2/comments');
       assert(hiddenDiscussion && hiddenDiscussion.status() === 404,
         name + ': hidden book discussion must be denied');
       assert((hiddenDiscussion.headers()['cache-control'] || '').includes('no-store'),
         name + ': hidden discussion response must not enter shared caches');
-      await page.goto(base + '/books/1');
-      const pageOne = await page.goto(base + '/books/1?limit=1');
+      await timedGoto(page, base + '/books/1');
+      const pageOne = await timedGoto(page, base + '/books/1?limit=1');
       assert(pageOne && pageOne.status() === 200, name + ': paginated book HTTP');
       assert(await page.getByRole('link', { name: 'Следующие главы' }).isVisible(),
         name + ': missing keyset navigation');
@@ -91,7 +204,7 @@ async function inspect(page, name, where) {
         name + ': second keyset page invisible');
       assert(!(await page.content()).includes('PRIVATE-PAID-MARKER'),
         name + ': paid body leaked in keyset page');
-      await page.goto(base + '/books/1');
+      await timedGoto(page, base + '/books/1');
       await page.getByRole('link', { name: /Глава 1\. Начало истории/ }).click();
       await page.waitForURL('**/reader/101');
       assert(await page.locator('.reader-public .reader-topbar__back[href="/books/1"]').isVisible(),
@@ -102,8 +215,91 @@ async function inspect(page, name, where) {
         name + ': original chapter heading missing');
       assert(await page.locator('.reader-public .reader-page__meta').getByText('Бесплатная глава', { exact: false }).isVisible(),
         name + ': published free chapter label missing');
-      assert(!(await page.content()).includes('data-reader-theme-cycle'),
-        name + ': unimplemented reader settings displayed');
+      assert(await page.locator('[data-free-settings-open]').isVisible(),
+        name + ': free settings missing');
+      // H/S047: TOC is loaded from the real bounded, free+paid metadata API.
+      assert(await page.locator('[data-free-toc-list] li').count() === 0,
+        name + ': free TOC loaded before opening');
+      await page.locator('[data-free-toc] > summary').click();
+      await page.waitForFunction(() =>
+        document.querySelectorAll('[data-free-toc-list] li').length >= 2);
+      assert(await page.locator('[data-free-toc-list] [aria-current="page"]').count() === 1,
+        name + ': free reader TOC lacks active chapter');
+      assert(await page.locator('[data-free-toc-list] a[href="/reader/103"]').isVisible(),
+        name + ': published paid chapter metadata missing from free TOC');
+      assert(await page.locator('[data-free-toc-list]').getByText('Платная · нужен доступ').isVisible(),
+        name + ': free reader TOC missing paid access warning');
+      assert(!(await page.locator('[data-free-toc-list]').innerText()).includes('PRIVATE-PAID-MARKER'),
+        name + ': paid content leaked into public TOC');
+      assert(await page.locator('[data-free-toc-modal][role="dialog"]').isVisible(),
+        name + ': centered TOC modal was not shown');
+      await page.locator('[data-free-toc-close]').click();
+      assert(!(await page.locator('[data-free-toc-modal]').isVisible()),
+        name + ': TOC close button must hide the modal');
+      assert(await page.locator('[data-free-toc] > summary').evaluate(el => el === document.activeElement),
+        name + ': TOC must restore focus to its trigger');
+      assert(await page.locator('[data-free-issue-form]').count() === 0,
+        name + ': guest must not receive issue submission form');
+      assert(await page.locator('[data-chapter-comments]').count() === 1,
+        name + ': guest cannot read public chapter discussion');
+      assert(await page.locator('[data-chapter-comment-form]').count() === 0,
+        name + ': guest received chapter comment form or CSRF');
+      assert(await page.locator('[data-chapter-comments]')
+        .getByRole('link', { name: 'Войти, чтобы оставить комментарий' }).isVisible(),
+        name + ': guest missing chapter-only login action');
+      assert(await page.getByRole('link', { name: 'Войти, чтобы сообщить автору' }).isVisible(),
+        name + ': guest lacks account-only report entrypoint');
+      assert(await page.locator('[data-free-progress-chapter]').count() === 0,
+        name + ': guest received authenticated progress metadata');
+      const freeResponse = await page.request.get(base + '/reader/101');
+      assert((freeResponse.headers()['content-security-policy'] || '').includes("script-src 'self'"),
+        name + ': free reader script blocked');
+      assert((freeResponse.headers()['content-security-policy'] || '').includes("connect-src 'self'"),
+        name + ': authenticated reader cannot reach its own progress API');
+      const lockedResponse = await page.request.get(base + '/reader/103');
+      const lockedPolicy = lockedResponse.headers()['content-security-policy'] || '';
+      assert(/script-src 'sha256-[A-Za-z0-9+/]{43}=';/.test(lockedPolicy) &&
+        lockedPolicy.includes("connect-src 'self';") &&
+        !lockedPolicy.includes("script-src 'self'") &&
+        !lockedPolicy.includes("unsafe-inline"),
+        name + ': guest paywall must allow only the integrity-pinned auth dialog');
+      // NEwBOO's original reader keeps a scroll/paginated setting in the
+      // same storage key. TOR must not erase an unsupported setting.
+      await page.evaluate(() => {
+        const saved = JSON.parse(localStorage.getItem('readerSettings') || '{}');
+        localStorage.setItem('readerSettings',
+          JSON.stringify({ ...saved, renderMode: 'paginated' }));
+      });
+      await timedReload(page, { waitUntil: 'load' });
+      await page.locator('[data-free-settings-open]').click();
+      await page.locator('[data-free-theme="sepia"]').click();
+      await page.locator('[data-free-font-family="sans"]').click();
+      await page.locator('[data-free-font-scale]').fill('120');
+      await page.locator('[data-free-line-height]').fill('200');
+      await page.locator('[data-free-reader-width]').fill('980');
+      await page.keyboard.press('Escape');
+      await timedReload(page, { waitUntil: 'load' });
+      const preferences = await page.evaluate(() => ({
+        theme: document.documentElement.dataset.freeReaderTheme,
+        width: document.querySelector('[data-free-reader]').style.getPropertyValue('--free-reader-width'),
+        font: document.querySelector('[data-free-reader]').style.getPropertyValue('--free-font-family'),
+        stored: JSON.parse(localStorage.getItem('readerSettings') || '{}')
+      }));
+      assert(preferences.theme === 'sepia' && preferences.width === '980px' &&
+        preferences.font.includes('Arial') && preferences.stored.fontScale === 1.2 &&
+        preferences.stored.renderMode === 'paginated',
+        name + ': saved preferences failed ' + JSON.stringify(preferences));
+      await inspect(page, name + '-preferences', 'reader');
+      await page.locator('[data-free-settings-open]').click();
+      await page.locator('[data-free-settings-reset]').click();
+      await page.keyboard.press('Escape');
+      await timedReload(page, { waitUntil: 'load' });
+      assert(await page.locator('[data-free-font-output]').textContent() === '100%',
+        name + ': reset not persisted');
+      const afterReset = await page.evaluate(() =>
+        JSON.parse(localStorage.getItem('readerSettings') || '{}'));
+      assert(afterReset.renderMode === 'paginated',
+        name + ': reset erased NEwBOO render mode');
       assert(await page.getByText('Первая строка').count() > 0, name + ': no actual text');
       const html = await page.content();
       assert(!html.includes('<script>alert(1)</script>'), name + ': unsafe author HTML');
@@ -111,12 +307,13 @@ async function inspect(page, name, where) {
       assert(!html.includes('PRIVATE-PAID-MARKER'), name + ': paid body leaked');
       assert(html.includes('д'.repeat(1200)), name + ': long Unicode fixture missing');
       await inspect(page, name, 'reader');
+      checkpoint = reportPhase('guest_reader', name, checkpoint);
       for (const url of [
         '/api/v1/chapters/101/read',
         '/api/v1/chapters/103/read?purchase_id=999',
         '/api/v1/chapters/102/read?preview=1'
       ]) {
-        const denied = await page.goto(base + url);
+        const denied = await timedGoto(page, base + url);
         assert(denied && denied.status() === 404, name + ': alternative reader access ' + url);
         assert((denied.headers()['cache-control'] || '').includes('no-store'),
           name + ': cacheable alternative reader denial ' + url);
@@ -124,7 +321,7 @@ async function inspect(page, name, where) {
           name + ': private marker leaked from ' + url);
       }
       for (const denied of ['/reader/102', '/reader/104', '/books/2', '/api/v1/books/2/toc']) {
-        const response = await page.goto(base + denied);
+        const response = await timedGoto(page, base + denied);
         assert(response && response.status() === 404, name + ': denied URL ' + denied);
         assert((response.headers()['cache-control'] || '').includes('no-store'),
           name + ': shared-cacheable denied URL ' + denied);
@@ -141,11 +338,13 @@ async function inspect(page, name, where) {
         }
       }
       await page.close();
+      reportPhase('guest_denials', name, checkpoint);
     }
     // H-web-07: real source dark tokens and original dark logo, no JavaScript.
     // The old NEwBOO manual theme control is intentionally not advertised
     // until the strict script-src 'none' policy has a reviewed server alternative.
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
+      let checkpoint = performance.now();
       const page = await browser.newPage({
         viewport: { width, height }, deviceScaleFactor: 1, colorScheme: 'dark'
       });
@@ -157,7 +356,7 @@ async function inspect(page, name, where) {
         ['reader', '/reader/101'],
         ['register', '/register']
       ]) {
-        const response = await page.goto(base + url, { waitUntil: 'networkidle' });
+        const response = await timedGoto(page, base + url, { waitUntil: 'load' });
         assert(response && response.status() === 200,
           name + ': dark theme ' + location + ' failed HTTP');
         const css = await page.evaluate(() => {
@@ -179,6 +378,7 @@ async function inspect(page, name, where) {
           name + ': still uses light page background');
         assert(css.logo.includes('pandaolate-header-dark.png'),
           name + ': original dark PNG not selected');
+        if (location === 'book') await inspectBookTocContrast(page, name + '-dark');
         await inspect(page, name + '-dark', location);
         if (location === 'catalog' && width === 390) {
           await page.locator('.site-mobile-menu__trigger').click();
@@ -186,9 +386,10 @@ async function inspect(page, name, where) {
             name + ': dark mobile menu not usable');
           await page.locator('.site-mobile-menu__trigger').click();
         }
+        checkpoint = reportPhase('theme_dark_' + location, name, checkpoint);
       }
       await page.emulateMedia({ colorScheme: 'light' });
-      await page.goto(base + '/catalog', { waitUntil: 'networkidle' });
+      await timedGoto(page, base + '/catalog', { waitUntil: 'load' });
       const restored = await page.evaluate(() => {
         const root = getComputedStyle(document.documentElement);
         return {
@@ -206,11 +407,17 @@ async function inspect(page, name, where) {
         name + ': original light logo and surface not restored');
       await inspect(page, name + '-light', 'catalog');
       await page.close();
+      reportPhase('theme_light', name, checkpoint);
     }
+    await require('./enot_typography_browser.cjs')(browser, base, out);
     // Exercise real PostgreSQL account forms on both target viewport sizes.
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
-      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
-      await page.goto(base + '/register');
+      let checkpoint = performance.now();
+      const context = await browser.newContext({
+        viewport: { width, height }, deviceScaleFactor: 1
+      });
+      const page = await context.newPage();
+      await timedGoto(page, base + '/register');
       assert(await page.getByRole('heading', { name: 'Регистрация' }).isVisible(), name + ': registration form hidden');
       assert(await page.locator('.auth-card--newboo .auth-panda__svg').isVisible(),
         name + ': original NEwBOO panda missing on registration');
@@ -219,7 +426,9 @@ async function inspect(page, name, where) {
       assert(await page.locator('form[action="/register"][novalidate]').count() === 1,
         name + ': browser-native English validation must be disabled');
       await inspect(page, name, 'register');
-      await page.getByLabel('Отображаемое имя').fill('Читатель ' + name);
+      checkpoint = reportPhase('registration_form', name, checkpoint);
+      assert(await page.locator('form[action="/register"] input[required]').count() === 2);
+      assert(await page.locator('form[action="/register"] [name="display_name"]').count() === 0);
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
       await page.getByLabel('Пароль (12–128 символов)').fill('1234');
       const invalidPost = page.waitForResponse(response =>
@@ -235,6 +444,7 @@ async function inspect(page, name, where) {
       assert(await page.getByLabel('Пароль (12–128 символов)').inputValue() === '',
         name + ': submitted password must not be replayed');
       await inspect(page, name, 'register-validation');
+      checkpoint = reportPhase('registration_validation', name, checkpoint);
       await page.getByLabel('Пароль (12–128 символов)').fill('TestPassphrase2026');
       const beforeCookies = await page.context().cookies(base);
       const beforeCsrf = beforeCookies.find(c => c.name === 'tor-dev-csrf');
@@ -265,7 +475,9 @@ async function inspect(page, name, where) {
           }));
       }
       await page.waitForURL('**/me', { timeout: 10000 });
-      assert(await page.getByText('Читатель ' + name).isVisible(), name + ': profile missing');
+      const generatedName = await page.locator('.me-role-card__value').innerText();
+      assert(/^Читатель №[0-9a-f]{16}$/.test(generatedName), name + ': neutral profile missing');
+      assert(!generatedName.includes('visual.'), name + ': email leaked into name');
       assert(await page.getByRole('heading', { name: 'Кабинет', exact: true }).isVisible(),
         name + ': original NEwBOO dashboard heading missing');
       assert(await page.getByRole('heading', { name: 'Чтение', exact: true }).isVisible(),
@@ -274,53 +486,325 @@ async function inspect(page, name, where) {
         name + ': author dashboard section missing');
       assert(await page.locator('.dashboard-tile__link[href="/me/books/new"]').isVisible(),
         name + ': create book tile missing');
-      assert(await page.getByRole('link', { name: 'Мои книги' }).isVisible(),
+      assert(await page.locator('#main').getByRole('link', { name: 'Мои книги' }).isVisible(),
         name + ': author link missing');
       assert(!(await page.content()).includes('Анализ ваших переходов'),
         name + ': unimplemented personal analysis advertised');
       assert(!(await page.content()).includes('<h2>Приватность</h2>'),
         name + ': obsolete privacy panel still rendered');
       await inspect(page, name, 'me');
+      checkpoint = reportPhase('registration_success', name, checkpoint);
+      await verifySiteThemeNavigation(page, base, name);
+      checkpoint = reportPhase('site_theme_navigation', name, checkpoint);
       await page.locator('#main').getByRole('link', { name: 'Моя библиотека' }).click();
       await page.waitForURL('**/me/library');
-      assert(await page.getByText('Вы пока не сохраняли место чтения').isVisible(), name + ': empty library state missing');
+      // UI-13: at 320 and 390px all four native GET tabs must fit without
+      // hidden horizontal scrolling or a script-dependent overflow menu.
+      const libraryTabs = page.getByRole('navigation', { name: 'Разделы библиотеки' });
+      for (const checkWidth of (name === 'mobile' ? [390, 320] : [1440])) {
+        await page.setViewportSize({ width: checkWidth, height });
+        const navBox = await libraryTabs.boundingBox();
+        assert(navBox, name + ': missing private library tabs');
+        for (const label of ['Читаю', 'Сохранено', 'Обновления', 'Куплено']) {
+          const tab = libraryTabs.getByRole('link', { name: label, exact: true });
+          const box = await tab.boundingBox();
+          assert(box && box.x >= navBox.x - 1 &&
+            box.x + box.width <= navBox.x + navBox.width + 1,
+          name + '/' + checkWidth + ': tab is clipped or off-screen: ' + label);
+        }
+        const choices = page.getByRole('navigation', { name: 'Вид личной библиотеки' });
+        for (const label of ['Обычный', 'Компактный', 'Карточки']) {
+          assert(await choices.getByRole('link', { name: label, exact: true }).isVisible(),
+            name + '/' + checkWidth + ': native library layout action lost: ' + label);
+        }
+        await inspectLibraryNoOverflow(page, name + '/' + checkWidth);
+      }
+      await page.setViewportSize({ width, height });
+      assert((await page.locator('.library-intro, .library-kicker').count()) === 0,
+        name + ': decorative private-library header returned');
+      assert(await page.getByRole('link', { name: 'Рекомендации друзей' }).isVisible(),
+        name + ': friend recommendations link is lost');
+      assert(await page.getByText('Ваша книжная полка пока пуста').isVisible(), name + ': empty library state missing');
       await inspect(page, name, 'library');
       // S007: a book can be saved before any progress or purchase is recorded.
-      await page.goto(base + '/books/1');
+      await timedGoto(page, base + '/books/1');
       await page.getByRole('link', { name: 'Добавить в библиотеку' }).click();
       await page.waitForURL('**/me/library/add/1');
       assert(await page.getByRole('button', { name: 'Сохранить книгу' }).isVisible(),
         name + ': bookmark confirmation missing');
       await page.getByRole('button', { name: 'Сохранить книгу' }).click();
       await page.waitForURL('**/me/library');
-      assert(await page.getByRole('link', { name: 'Книга для браузерной приёмки' }).isVisible(),
+      await page.getByRole('link', { name: 'Сохранено' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
         name + ': personal bookmark missing');
       await inspect(page, name, 'bookmarked');
+      // UI-04: authenticated, script-free library layouts use a native GET
+      // selector. Verify the same real bookmark and protected remove form.
+      const layoutNav = page.getByRole('navigation', { name: 'Вид личной библиотеки' });
+      for (const [title, mode] of [
+        ['Компактный', 'compact'], ['Карточки', 'cards'], ['Обычный', 'standard']
+      ]) {
+        const expected = base + '/me/library?view=saved&layout=' + mode;
+        const navigation = page.waitForResponse(response =>
+          response.url() === expected && response.status() === 200);
+        await layoutNav.getByRole('link', { name: title, exact: true }).click();
+        const response = await navigation;
+        assert((response.headers()['content-security-policy'] || '').includes("script-src 'none'"),
+          name + ': switching layout weakened private CSP');
+        assert((await page.locator('section.library-v2')
+          .getAttribute('data-tor-library-layout')) === mode,
+          name + ': selected layout is missing');
+        assert((await page.locator('.library-display-controls a[aria-current="true"]').count()) === 1,
+          name + ': layout navigation must expose one selected option');
+        assert(await page.locator('#saved-books').getByRole('link', { name: 'Книга для браузерной приёмки', exact: true }).isVisible(),
+          name + ': layout switch lost the saved book');
+        assert((await page.locator('form[action="/me/library/1/remove"] input[name="csrf_token"]').count()) === 1,
+          name + ': layout switch lost the protected remove form');
+        const preference = (await page.context().cookies(base))
+          .filter(cookie => cookie.name === 'tor-ui-library-v1');
+        assert(preference.length === 1 && preference[0].value === mode &&
+          preference[0].httpOnly === true,
+        name + ': invalid or non-HttpOnly layout preference');
+        const widths = await page.evaluate(() => ({
+          document: document.documentElement.scrollWidth,
+          viewport: document.documentElement.clientWidth
+        }));
+        assert(widths.document <= widths.viewport + 1,
+          name + ': library layout horizontal overflow ' + mode);
+      }
+      await timedGoto(page, base + '/me/library?view=saved');
+      assert((await page.locator('section.library-v2')
+        .getAttribute('data-tor-library-layout')) === 'standard',
+        name + ': library did not restore saved native layout');
+      checkpoint = reportPhase('library_bookmark', name, checkpoint);
       await page.getByRole('button', { name: 'Убрать из библиотеки' }).click();
       await page.waitForURL('**/me/library');
-      assert(await page.getByText('Пока нет сохранённых книг.').isVisible(),
+      await page.getByRole('link', { name: 'Сохранено' }).click();
+      await page.waitForURL('**/me/library?view=saved');
+      assert(await page.getByText('Ваша книжная полка пока пуста').isVisible(),
         name + ': bookmark removal failed');
+      // H-05/S006: an authenticated reader uses the existing PostgreSQL CAS
+      // cursor through the public, themed chapter view. A guest has no token.
+      await timedGoto(page, base + '/reader/101', { waitUntil: 'load' });
+      const progressArticle = page.locator('[data-free-progress-chapter="101"]');
+      assert(await progressArticle.count() === 1,
+        name + ': authenticated free reader has no progress metadata');
+      assert((await progressArticle.getAttribute('data-free-progress-csrf') || '').length === 43,
+        name + ': missing server-origin CSRF token');
+      await page.waitForFunction(() =>
+        document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressReady === '1');
+      // Merely opening a chapter and leaving must NOT create ChapterStarted.
+      await timedGoto(page, base + '/books/1', { waitUntil: 'load' });
+      const unopened = await page.request.get(base +
+        '/api/v1/me/progress/free?chapter_id=101');
+      const untouched = await unopened.json();
+      assert(unopened.status() === 200 && untouched.revision === 0 &&
+        untouched.block_id === null,
+        name + ': GET/pagehide created progress without reading');
+      await timedGoto(page, base + '/reader/101', { waitUntil: 'load' });
+      await page.waitForFunction(() =>
+        document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressReady === '1');
+      const progressPost = page.waitForResponse(response =>
+        response.url().endsWith('/api/v1/me/progress/free') &&
+        response.request().method() === 'PUT', { timeout: 12000 });
+      await page.evaluate(() =>
+        window.scrollTo(0, document.documentElement.scrollHeight));
+      const firstSaved = await progressPost;
+      assert(firstSaved.status() === 200,
+        name + ': free chapter auto-save failed HTTP ' + firstSaved.status());
+      const sent = firstSaved.request().postDataJSON();
+      const sourceBlocks = (await progressArticle.getAttribute('data-free-progress-blocks'))
+        .split(',').map(part => Number(part.split(':')[1]));
+      assert(sent.block_id >= 1 && sent.block_id <= sourceBlocks.length &&
+        sent.char_offset < sourceBlocks[sent.block_id - 1],
+        name + ': scroll must never silently mark chapter complete');
+      const storedState = await page.request.get(base +
+        '/api/v1/me/progress/free?chapter_id=101');
+      assert(storedState.status() === 200,
+        name + ': cannot read actor-scoped saved progress');
+      const cursor = await storedState.json();
+      assert(cursor.block_id === sent.block_id &&
+        cursor.char_offset === sent.char_offset && cursor.revision > 0,
+        name + ': PostgreSQL cursor does not match auto-save');
+      await timedReload(page, { waitUntil: 'load' });
+      await page.waitForFunction(() => {
+        const article = document.querySelector('[data-free-progress-chapter]');
+        return article && (article.dataset.freeProgressRestored === '1' ||
+          window.scrollY > 0);
+      });
+      const secondTab = await page.context().newPage();
+      await secondTab.goto(base + '/reader/101', { waitUntil: 'load' });
+      await secondTab.waitForFunction(() =>
+        document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressRestored === '1');
+      assert(await secondTab.evaluate(() => window.scrollY > 0),
+        name + ': second browser tab did not restore PostgreSQL cursor');
+      await secondTab.close();
+      await inspect(page, name, 'free-resume');
+      checkpoint = reportPhase('reader_resume', name, checkpoint);
+      // S047: a selected excerpt on the public themed page must bind to the
+      // exact current ChapterVersion and canonical UTF-16 block, not free text.
+      const selectIssueQuote = async () => page.evaluate(() => {
+        const span = [...document.querySelectorAll(
+          '[data-free-progress-chapter] span[data-md-start]'
+        )].find(node => node.firstChild?.nodeType === Node.TEXT_NODE &&
+          node.firstChild.textContent.includes('Первая строка'));
+        if (!span) throw new Error('S047 public selected source span unavailable');
+        const node = span.firstChild;
+        const offset = node.textContent.indexOf('Первая');
+        const range = document.createRange();
+        range.setStart(node, offset);
+        range.setEnd(node, offset + 6);
+        const selection = window.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        document.dispatchEvent(new Event('selectionchange'));
+        return selection.toString();
+      });
+      const selectedQuote = await selectIssueQuote();
+      await page.locator('[data-free-issues] > summary').click();
+      assert(await page.locator('[data-free-issue-quote]').inputValue() === selectedQuote,
+        name + ': S047 selected quotation does not match browser text');
+      assert(await page.locator('[data-free-issue-block]').inputValue() === '1',
+        name + ': S047 incorrect canonical source block');
+      const publicIssuePost = page.waitForResponse(response =>
+        response.url().endsWith('/read/101/text-issues') &&
+        response.request().method() === 'POST');
+      await page.locator('[data-free-issue-suggestion]').fill('Верная строка');
+      await page.locator('[data-free-issue-submit]').click();
+      assert((await publicIssuePost).status() === 303,
+        name + ': public reader report rejected by trusted E-12 handler');
+      await page.waitForURL(/\/reader\/101\?issue=sent#text-issues$/);
+      assert(await page.locator('[data-free-issues] .reader-issues__feedback')
+        .getByText('Сообщение об ошибке отправлено автору.').isVisible(),
+        name + ': report confirmation failed to return to modern public reader');
+      // A replay from the same author+quote+suggestion must not create a second issue.
+      await selectIssueQuote();
+      await page.locator('[data-free-issue-suggestion]').fill('Верная строка');
+      await page.locator('[data-free-issue-submit]').click();
+      await page.waitForURL(/\/reader\/101\?issue=repeat#text-issues$/);
+      assert(await page.locator('[data-free-issues] .reader-issues__feedback')
+        .getByText('Такое сообщение уже было отправлено автору.').isVisible(),
+        name + ': repeated report was not deduplicated');
+      // E/S011: no book-level comments are recycled as chapter comments.
+      // The selected quotation must have the immutable edition's UTF-16
+      // offset; submission and replies use real PostgreSQL + the same CSRF.
+      const chapterComments = page.locator('[data-chapter-comments]');
+      assert(await chapterComments.count() === 1 &&
+        await chapterComments.locator('[data-chapter-comment-form]').count() >= 1,
+        name + ': signed free reader missing chapter discussion form');
+      assert((await chapterComments.getAttribute('data-reader-comment-blocks') || '')
+        .startsWith('0:'), name + ': missing canonical source offset map');
+      await selectIssueQuote();
+      assert(await chapterComments.locator('[data-chapter-comment-block]').inputValue() === '1' &&
+        await chapterComments.locator('[data-chapter-comment-block]').getAttribute('name') === 'anchor_block',
+        name + ': selected quote did not bind to E-01 canonical chapter anchor');
+      const rootCommentBody = 'Сценарий ' + name + ': текст <script> ||секрет автора||';
+      await chapterComments.locator('textarea[name="body"]').first().fill(rootCommentBody);
+      const commentPost = page.waitForResponse(response =>
+        response.url().endsWith('/reader/101/comments') &&
+        response.request().method() === 'POST');
+      await chapterComments.getByRole('button', { name: 'Отправить комментарий' }).click();
+      const commentReply = await commentPost;
+      assert(commentReply.status() === 303,
+        name + ': real S011 chapter POST failed ' + commentReply.status());
+      const postedForm = commentReply.request().postData();
+      assert(postedForm.includes('anchor_block=1') && postedForm.includes('anchor_quote='),
+        name + ': source-bound chapter comment was sent without its anchor');
+      await page.waitForURL(/\/reader\/101\?comment=sent#chapter-comments$/);
+      assert(await chapterComments.getByText('Комментарий опубликован.').isVisible(),
+        name + ': S011 chapter submission did not return to public reader');
+      assert(await chapterComments.locator('.comment-card').filter({ hasText: 'Сценарий ' + name }).count() >= 1,
+        name + ': new chapter comment missing after redirect');
+      assert((await chapterComments.locator('.comment-card').first().innerHTML()).includes('&lt;script&gt;'),
+        name + ': comment body was not escaped');
+      assert(await chapterComments.locator('.comment-spoiler').count() >= 1,
+        name + ': chapter comment spoilers not masked');
+      assert(await chapterComments.locator('[data-chapter-comment-goto]').count() >= 1,
+        name + ': text-bound comment lacks source navigation');
+      await chapterComments.locator('[data-chapter-comment-goto]').first().click();
+      assert(await page.locator('span.reader-chapter-comments__source-highlight').count() > 0,
+        name + ': click to UTF-16 source fragment failed');
+      // Same command key+payload must not produce another row. Different
+      // version, quote and paid target must be denied without leaking text.
+      const sameOriginHeaders = {
+        Origin: base, 'Content-Type': 'application/x-www-form-urlencoded'
+      };
+      const replay = await page.request.post(base + '/reader/101/comments', {
+        data: postedForm, headers: sameOriginHeaders, maxRedirects: 0
+      });
+      assert(replay.status() === 303 &&
+        (replay.headers().location || '').includes('comment=repeat'),
+        name + ': chapter comment replay was not idempotent');
+      const wrongQuote = new URLSearchParams(postedForm);
+      wrongQuote.set('command_key', 'z'.repeat(43));
+      wrongQuote.set('anchor_quote', 'несуществующая цитата');
+      const rejectedQuote = await page.request.post(base + '/reader/101/comments', {
+        data: wrongQuote.toString(), headers: sameOriginHeaders, maxRedirects: 0
+      });
+      assert(rejectedQuote.status() === 422,
+        name + ': fabricated quote reached canonical chapter storage');
+      const wrongVersion = new URLSearchParams(postedForm);
+      wrongVersion.set('version_id', '99999999');
+      const rejectedVersion = await page.request.post(base + '/reader/101/comments', {
+        data: wrongVersion.toString(), headers: sameOriginHeaders, maxRedirects: 0
+      });
+      assert(rejectedVersion.status() === 404,
+        name + ': wrong chapter edition accepted for discussion');
+      const rejectedPaid = await page.request.post(base + '/reader/103/comments', {
+        data: postedForm, headers: sameOriginHeaders, maxRedirects: 0
+      });
+      assert(rejectedPaid.status() === 404,
+        name + ': paid chapter comment accepted from public free endpoint');
+      const rejectedOrigin = await page.request.post(base + '/reader/101/comments', {
+        data: postedForm,
+        headers: { Origin: 'https://evil.invalid',
+          'Content-Type': 'application/x-www-form-urlencoded' },
+        maxRedirects: 0
+      });
+      assert(rejectedOrigin.status() === 403,
+        name + ': cross-origin chapter comment forgery not blocked');
+      const replyDetails = chapterComments.locator('.comment-reply').first();
+      await replyDetails.locator('summary').click();
+      await replyDetails.locator('textarea[name="body"]').fill('Ответ ' + name);
+      const replyPost = page.waitForResponse(response =>
+        response.url().endsWith('/reader/101/comments') &&
+        response.request().method() === 'POST');
+      await replyDetails.getByRole('button', { name: 'Отправить ответ' }).click();
+      assert((await replyPost).status() === 303,
+        name + ': same-edition comment reply rejected');
+      await page.waitForURL(/\/reader\/101\?comment=sent#chapter-comments$/);
+      assert(await chapterComments.getByText('Ответ ' + name, { exact: true }).count() === 1,
+        name + ': chapter reply not visible after posting');
+      await inspect(page, name, 'chapter-discussion');
+      checkpoint = reportPhase('chapter_discussion', name, checkpoint);
       // Real browser: server-rendered chapter, CSRF POST, private library resume.
-      await page.goto(base + '/read/101');
+      await timedGoto(page, base + '/read/101');
       assert(await page.getByRole('heading', { name: 'Начало истории' }).isVisible(), name + ': private reader heading missing');
       assert(await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).isVisible(), name + ': save control missing');
       await inspect(page, name, 'private-reader');
       await page.getByRole('button', { name: 'Сохранить после фрагмента 1' }).click();
       await page.waitForURL('**/read/101#p-1');
-      await page.goto(base + '/me/library');
+      await timedGoto(page, base + '/me/library');
       assert(await page.getByRole('link', { name: 'Продолжить' }).isVisible(), name + ': resume card missing');
       assert(await page.getByText('Фрагмент 1').isVisible(), name + ': saved anchor missing');
+      // The fixture has no published cover slot: the server must not render an image.
+      assert(await page.locator('.library-reading-card .library-book-art img').count() === 0,
+        name + ': missing public cover slot must not emit a broken image');
+      assert(await page.locator('.library-reading-card .library-book-art__glyph').count() === 1,
+        name + ': missing cover must preserve the illustrated fallback');
       await inspect(page, name, 'library-saved');
+      checkpoint = reportPhase('private_library', name, checkpoint);
       await page.getByRole('link', { name: 'Продолжить' }).click();
       await page.waitForURL('**/read/101#p-1');
       assert(await page.getByRole('link', { name: 'Перейти к сохранённому месту' }).isVisible(), name + ': resume target missing');
 
       // F-05: real browser, no script required in the reader itself.
       // Saving an ordinary paragraph must not mint a completion or a ranking.
-      await page.goto(base + '/me/rankings');
+      await timedGoto(page, base + '/me/rankings');
       assert(await page.getByText('Пока нет книг для сравнения').isVisible(),
         name + ': saved position incorrectly counted as completed chapter');
-      await page.goto(base + '/read/101');
+      await timedGoto(page, base + '/read/101');
       const completeButton = page.getByRole('button', { name: 'Глава прочитана' });
       assert(await completeButton.isVisible(), name + ': explicit finish button missing');
       assert(await page.locator('form[action="/read/101/complete"]').count() === 1,
@@ -331,6 +815,14 @@ async function inspect(page, name, where) {
       );
       await completeButton.click();
       assert((await completionPost).status() === 303, name + ': authenticated finish must redirect');
+      await page.waitForURL('**/read/101#continuation');
+      assert(await page.getByText('Глава уже отмечена прочитанной').isVisible(),
+        name + ': completed reading must return to the same chapter');
+      // Rankings are still available, but completion must not force the
+      // reader away from the newly available continuation action.
+      const rankLink = page.getByRole('link', { name: 'Мои рейтинги' });
+      assert(await rankLink.isVisible(), name + ': explicit ranking link missing');
+      await rankLink.click();
       await page.waitForURL('**/me/rankings');
       assert(await page.getByRole('heading', { name: 'Мои книги' }).isVisible(),
         name + ': trusted completion was not immediately added to personal ranking');
@@ -339,19 +831,25 @@ async function inspect(page, name, where) {
       assert(await page.locator('.ranking-book__place').innerText() === 'Место 1',
         name + ': verified first book must occupy first rank');
       await inspect(page, name, 'completed-ranking');
-      await page.goto(base + '/read/101');
+      checkpoint = reportPhase('completion_ranking', name, checkpoint);
+      await timedGoto(page, base + '/read/101');
       assert(await page.getByText('Глава уже отмечена прочитанной').isVisible(),
         name + ': durable completed state missing after reload');
       assert(await page.getByRole('button', { name: 'Глава прочитана' }).count() === 0,
         name + ': repeat completion action must be hidden');
 
+      await require('./enot_reader_audit.cjs')(page.context(), base, out, name, width, height);
+      await require('./enot_private_fixture_audit.cjs')(page.context(), base, out, name, width, height);
       for (const denied of ['/read/102', '/read/103', '/read/104', '/read/105']) {
-        const response = await page.goto(base + denied);
+        const response = await timedGoto(page, base + denied);
         assert(response && response.status() === 404, name + ': private denied ' + denied);
       }
-      await page.goto(base + '/me');
-      await page.getByRole('button', { name: 'Выйти' }).click();
+      await page.emulateMedia({ colorScheme: 'dark' });
+      await chooseSiteTheme(page, base, 'light');
+      await timedGoto(page, base + '/me');
+      await page.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
       await page.waitForURL('**/login');
+      await assertSiteTheme(page, 'light', name + ': logout/login page');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
       await page.getByLabel('Пароль').fill('TestPassphrase2026');
       assert(await page.locator('.auth-card--newboo .auth-panda__svg').isVisible(),
@@ -359,10 +857,13 @@ async function inspect(page, name, where) {
       await inspect(page, name, 'login');
       await page.getByRole('button', { name: 'Войти', exact: true }).click();
       await page.waitForURL('**/me');
-      assert(await page.getByText('Читатель ' + name).isVisible(), name + ': login did not restore session');
+      assert(await page.locator('.me-role-card__value').innerText() === generatedName,
+        name + ': login did not restore session identity');
+      await assertSiteTheme(page, 'light', name + ': signed in again');
+      await chooseSiteTheme(page, base, 'system');
+      await page.emulateMedia({ colorScheme: 'light' });
       // Same address as an existing account: a proper styled 409 page, never raw text.
-      await page.goto(base + '/register');
-      await page.getByLabel('Отображаемое имя').fill('Читатель ' + name);
+      await timedGoto(page, base + '/register');
       await page.getByLabel('Электронная почта').fill('visual.' + name + '@example.test');
       await page.getByLabel('Пароль (12–128 символов)').fill('TestPassphrase2026');
       const duplicatePost = page.waitForResponse(response =>
@@ -389,11 +890,41 @@ async function inspect(page, name, where) {
       assert(errorStyle.text === 'rgb(248, 250, 252)',
         name + ': registration error has unreadable foreground in dark mode');
       await inspect(page, name + '-dark', 'registration-error');
-      await page.close();
+      await context.close();
+      reportPhase('login_and_errors', name, checkpoint);
     }
+    const spoilersStarted = performance.now();
     await require('./comment_spoilers_browser.cjs')(browser, base, out);
+    reportPhase('comment_spoilers', 'all', spoilersStarted);
+    // The mail and support suites use distinct accounts, browser contexts and
+    // screenshot paths. Run the complete journeys concurrently while keeping
+    // all assertions and DB fixtures intact. Wait for both suites to settle
+    // before closing their shared Chromium, even when one suite fails.
+    const auxiliary = [
+      ['mail_browser', './mail_browser_pg.cjs'],
+      ['support_browser', './support_browser_pg.cjs'],
+    ];
+    const auxiliaryStarted = performance.now();
+    const results = await Promise.allSettled(auxiliary.map(async ([name, modulePath]) => {
+      const started = performance.now();
+      try {
+        await require(modulePath)(browser, base, out);
+      } finally {
+        reportPhase(name, 'all', started);
+      }
+    }));
+    reportPhase('auxiliary_parallel_total', 'all', auxiliaryStarted);
+    const failures = results.filter(result => result.status === 'rejected');
+    if (failures.length) {
+      throw new AggregateError(failures.map(result => result.reason),
+        'Mail/support browser acceptance failed');
+    }
     console.log('TOR PG reader+auth browser PASS: 2 viewports, localized validation, full error pages, clean profile and real DB');
   } finally {
+    const closeStarted = performance.now();
     await browser.close();
+    reportPhase('chromium_close', 'all', closeStarted);
+    reportIoTotals();
+    reportPhase('total', 'all', suiteStarted);
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

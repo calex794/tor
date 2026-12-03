@@ -17,8 +17,8 @@
 .home-special-carousel .home-spotlight-card {
   flex: 0 0 100%;
   min-width: 100%;
-  height: 340px;
-  min-height: 340px;
+  height: 300px;
+  min-height: 300px;
   scroll-snap-align: start;
   isolation: isolate;
   background:
@@ -61,11 +61,11 @@
 .home-special-carousel .home-spotlight-card__inner {
   position: relative;
   z-index: 3;
-  grid-template-columns: minmax(0, 1fr) 230px;
+  grid-template-columns: minmax(0, 1fr) 190px;
   gap: 34px;
   height: 100%;
   min-height: 0;
-  padding: 38px 46px;
+  padding: 26px 34px;
 }
 .home-special-carousel .home-spotlight-card__content {
   max-width: 680px;
@@ -75,7 +75,7 @@
   display: -webkit-box;
   overflow: hidden;
   margin: 0;
-  font-size: clamp(26px, 4vw, 46px);
+  font-size: var(--tor-type-display);
   line-height: 1.04;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -91,22 +91,55 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
 }
-.home-special-carousel .home-spotlight-card__cover { width: 190px; max-width: 100%; }
+.home-special-carousel .home-spotlight-card__cover { width: 160px; max-width: 100%; }
 .home-special-carousel__hint {
   margin: 10px 2px 0;
   color: var(--text-muted);
   font-size: 12px;
 }
 @media (max-width: 640px) {
-  .home-special-carousel .home-spotlight-card { height: 260px; min-height: 260px; }
+  .home-special-carousel .home-spotlight-card { height: 240px; min-height: 240px; }
   .home-special-carousel .home-spotlight-card__inner {
-    grid-template-columns: minmax(0, 1fr) 100px;
+    grid-template-columns: minmax(0, 1fr) 88px;
     gap: 12px;
     padding: 20px;
   }
-  .home-special-carousel .home-spotlight-card__cover { width: 100px; }
+  .home-special-carousel .home-spotlight-card__cover { width: 88px; }
+  .home-special-carousel .home-spotlight-card__title { font-size: var(--tor-type-page); hyphens: auto; -webkit-line-clamp: 2; }
   .home-special-carousel .home-spotlight-card__text { margin-top: 12px; font-size: 13px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .home-special-carousel__viewport { scroll-behavior: auto; }
+}
+
+/* PROMO-P1: server-rendered home editorial strip. No floating overlays. */
+.tor-promo-strip {
+  padding: 10px 0;
+  background: #131828;
+  color: #f7f8ff;
+}
+.tor-promo-strip__inner {
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  justify-content: space-between;
+}
+.tor-promo-strip__copy { display: grid; gap: 4px; min-width: 0; }
+.tor-promo-strip__copy strong {
+  font-size: clamp(16px, 2.3vw, 24px);
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.tor-promo-strip__eyebrow {
+  color: #c4b5fd;
+  font-size: 12px;
+  font-weight: 700;
+}
+.tor-promo-strip__cta {
+  flex: 0 0 auto;
+  text-align: center;
+}
+@media (max-width: 640px) {
+  .tor-promo-strip__inner { align-items: stretch; flex-direction: column; gap: 10px; }
+  .tor-promo-strip__cta { width: 100%; }
 }

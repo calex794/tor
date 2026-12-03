@@ -1,5 +1,7 @@
 # TOR — HTTP API v1: выбранные маршруты, поля, статусы и контракты
 
+> **Planned AUTH-READ v1 (#1349):** [book-level guest excerpt contract](../contracts/auth-read-guest-preview-v1.md). Default-open existing reader API remains unchanged; restricted guest reader beyond the configured open chapter prefix returns a bounded excerpt instead of any full source or grant, with authenticated full FREE reading at the same chapter URL. New owner settings endpoint is proposed, not mounted.
+
 **Назначение:** исполнителям A–H не придумывать имена маршрутов, сериализацию, ограничения и семантику ошибок. Этот документ — **контракт для новой реализации TOR**, а не утверждение, что маршруты уже доступны. Сохраняемые из `bokarust` HTML URL указаны в [decisions-v1](decisions-v1.md); они вызывают те же службы, что JSON API. Поле `id` в новых JSON API — положительная десятичная строка, время — UTC RFC3339; деньги — целое число копеек.
 
 ## Общие договорённости
@@ -15,15 +17,18 @@
 
 | Метод+путь | Тело/выход | Право; успех | Отказ и тест |
 | --- | --- | --- | --- |
-| POST `/register`, POST `/login`, POST `/logout` | Уже существующие `application/x-www-form-urlencoded`: `email,display_name,password,csrf_token`; login без display; logout только csrf | Гость/владелец; серверная cookie, redirect/HTML. **Сохранить из bokarust** | duplicate email 409/форменный отказ; неверный Origin и cookie; лимит 4096 байт |
+| POST `/register`, POST `/login`, POST `/logout` | Уже существующие `application/x-www-form-urlencoded`: `email,password,csrf_token`; legacy display_name при регистрации необязателен, при отсутствии сервер создаёт нейтральное имя независимо от email; login без display; logout только csrf | Гость/владелец; серверная cookie, redirect/HTML. **Сохранить из bokarust** | duplicate email 409/форменный отказ; неверный Origin и cookie; лимит 4096 байт |
 | GET `/me` | HTML личный кабинет | Текущая сессия, no-store | Гость не видит данные |
 | GET `/api/v1/me` | `{id,display_name,handle,adult_enabled,delivery_settings}` | Только текущий Actor, 200 | 401 без cookie, никакого password_hash |
-| PATCH `/api/v1/me` | `{display_name?,handle?,adult_enabled?,delivery_settings?,expected_revision}` | Владелец, 200 + новая revision | 409 stale revision; невозможно выставить чужой UserId |
+| GET `/users/by-handle/{handle}` | HTML публичного профиля по закреплённому handle | 200 для активного аккаунта, регистр латиницы не важен; no-store, noindex | 404 для неизвестного, некорректного или неактивного аккаунта; без email и приватных настроек |
+| PATCH `/api/v1/me` | `{display_name?,handle?,adult_enabled?,delivery_settings?,expected_revision}` | Владелец, 200 + новая revision; первая успешная установка уникального handle бесплатна; существующие handle сохранены и считаются закреплёнными | 409 stale revision, HANDLE_UNAVAILABLE или HANDLE_LOCKED при попытке изменить/удалить закреплённый handle; 422 PRIVATE_EMAIL при использовании собственной почты в публичном имени; невозможно выставить чужой UserId |
 | POST `/api/v1/me/password` | `{current_password,new_password,csrf_token}` | Владелец; revoke previous sessions | 401/403, 422 weak password, старый token недействителен |
 | GET/POST `/auth/yandex/*` | `state,nonce,code` по OAuth; вход disabled до config | callback связывает только verified provider subject | неверный state/callback даёт отказ, matching email не proof |
 | GET `/api/v1/admin/auth-events` | bounded chronological page | Только admin | чужой 403, PII/tokens redacted |
 
 Никакой client-provided `actor_id` не принимается как право пользователя. В основе — `users.email_normalized`, `sessions.token_hash` и `auth_attempts.key_hash` из донорских SQL.
+
+> **D-001 supersedes the old every-edit-retained rule (21.11.2026):** repeated edits of an unpinned current chapter count as one *retained logical edition*, not permanently accumulating V2/V3/etc. Purchases, saved free editions and historical Layer grants pin exact bytes. Existing `version_id`, idempotency results, verified S3 receipts, and in-flight grants must remain referentially consistent; this table records the **target contract**, not an implemented change. See [#1178](https://github.com/calex794/tor/issues/1178) and [Notion decision](https://app.notion.com/p/41d32a84beec812d9e4ac80f08e6809). S3 versioning and physical GC remain disabled.
 
 ## B — книги, главы, команды (tor-books, tor-teams)
 
@@ -32,7 +37,7 @@
 | POST `/api/v1/books` | `{source_identity,target_language,title,visibility:"draft"}` → `{id,revision:1}` | Actor с правом авторства; одна каноническая книга | same identity/language 409; чужой не редактирует |
 | PATCH `/api/v1/books/{book_id}` | `{title?,description?,genre_ids?,visibility?,expected_revision}` → `{id,revision}` | Владелец/автор с разрешением | stale rev 409; blocked/draft не раскрывать гостю |
 | POST `/api/v1/books/{book_id}/chapters` | `{chapter_no,title,body_markdown,access_level:"free|paid",price_minor,expected_book_revision}` → `{chapter_id,version_id,edit_revision}` | Пользователь с правом редактирования, не использовать JSON-суммы в float | body>50000 chars/price mismatch 422; повтор same key даёт тот же ID |
-| PATCH `/api/v1/chapters/{id}` | `{title,body_markdown,expected_revision}` → `{version_id,edit_revision}` | Запись **новой** immutable версии | 409 concurrent editor; тело V1 никогда не меняется |
+| PATCH `/api/v1/chapters/{id}` | `{title,body_markdown,expected_revision}` → `{version_id,edit_revision}` | Verified immutable physical materialization; old unpinned head retires *logically* under D-001, pinned editions stay available | 409 stale editor; never mutate a pinned body/SHA/AAD or expose unfinished S3 upload |
 | POST `/api/v1/chapters/{id}/publish` | `{expected_revision,version_id}` → `{published_version_id,published_at}` | Владелец + атомарный outbox event | 2 одновременных publish ≠ 2 release events |
 | POST `/api/v1/chapters/{id}/schedule` | `{version_id,publish_at_utc,expected_revision}` → `{schedule_id,status:"scheduled"}` | Владелец, worker через G | отменённое расписание, отозванная роль, просроченный lease — не публиковать |
 | DELETE `/api/v1/chapters/{id}/schedule` | `{expected_revision}` → `204` | Только actor с правом управления | stale scheduler не выпускает |
@@ -67,7 +72,8 @@
 | GET `/api/v1/chapters/{id}/offer` | `{chapter_id,version_id,price_minor,currency:"RUB",can_purchase}` | опубликованная версия, нет paid body | mismatch version/price 409 |
 | POST `/api/v1/purchases` | `{chapter_id,expected_version_id,expected_price_minor}` → `{purchase_id,version_id,balance_minor}` | **один commit** wallet debit+ledger+fact+pointer/outbox | insufficient funds 409 без побочных записей |
 | POST `/api/v1/purchases/batch` | `{items:[{chapter_id,version_id,price_minor}]}` | все линии одним PG commit, уникальные главы | одна ошибка откатывает всю покупку |
-| POST `/api/v1/purchases/{id}/refund-request` | `{reason}` → `{request_id,state:"pending"}` | только владелец, не зачисляет сразу | чужой запрос 404, повтор один тикет |
+| GET `/support`; POST `/support/messages` | обращение покупателя в поддержку | нет пользовательской вкладки `/me/refunds` и самостоятельного `refund-request` | чужой диалог недоступен |
+| GET `/admin/finance/refunds`; POST `/admin/finance/refunds/prepare`; POST `/admin/finance/refunds/approve` | проверенная переписка, точный purchase ID, основание, CSRF и отдельное подтверждение паролем | только администратор, внутренний атомарный reversal и отзыв прав; финансовые POST выключены по умолчанию | повтор без второго зачисления, чужой ID/недействующий step-up — отказ |
 | POST `/api/v1/admin/refunds/{id}/decide` | `{decision:"approve|reject",expected_revision}` | только финансовая admin роль, reversal ledger если approved | 2 concurrent admin не возвращают дважды |
 | GET `/api/v1/me/wallet` | `{currency:"RUB",balance_minor,recent_entries}` | только владелец, no-store | не отдавать чужие записи |
 | POST `/api/v1/me/payout-requests` | `{amount_minor,expected_revision}` | verified available earnings, не вывод через неподтверждённого внешнего провайдера | race и duplicate не увеличивают сумму |
@@ -95,6 +101,12 @@
 Формы H вызывают именно эти операции. E владеет подписками и видимостью пользовательских данных; доставку запускает G из устойчивого outbox.
 
 ## F — каталог, рекомендации, SEO, реклама (tor-search,tor-recommendations,tor-referrals)
+
+Первый период собственных книг использует
+[редакционное продвижение FLOW-08](../contracts/editorial-promotion-v1.md):
+`GET/POST /admin/promotion/editorial`, только живой администратор, native form,
+CSRF/Origin, command key и CAS revision. Ниже платные advertising API остаются
+будущим контрактом и не включаются этим режимом.
 
 | Метод+путь | Данные | Правило |
 | --- | --- | --- |

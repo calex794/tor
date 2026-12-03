@@ -103,6 +103,35 @@ impl<S: PrivateObjectStore> PgPaidAuthorAssets<S> {
         mime: &str,
         object_id: &ObjectId,
     ) -> Result<ObjectId, AuthorError> {
+        self.upload_to_draft_with_id_mode(actor, request, ordinal, bytes, (mime, object_id), false)
+            .await
+    }
+
+    /// FND-00: reserve the illustration against a bodyless paid V1, never
+    /// writing the Markdown into PostgreSQL. No HTTP caller is switched here.
+    pub async fn upload_to_draft_with_id_bodyless(
+        &self,
+        actor: i64,
+        request: &SaveChapter,
+        ordinal: i16,
+        bytes: &[u8],
+        mime: &str,
+        object_id: &ObjectId,
+    ) -> Result<ObjectId, AuthorError> {
+        self.upload_to_draft_with_id_mode(actor, request, ordinal, bytes, (mime, object_id), true)
+            .await
+    }
+
+    async fn upload_to_draft_with_id_mode(
+        &self,
+        actor: i64,
+        request: &SaveChapter,
+        ordinal: i16,
+        bytes: &[u8],
+        image: (&str, &ObjectId),
+        bodyless: bool,
+    ) -> Result<ObjectId, AuthorError> {
+        let (mime, object_id) = image;
         if !(1..=64).contains(&ordinal) {
             return Err(AuthorError::Invalid);
         }
@@ -117,7 +146,13 @@ impl<S: PrivateObjectStore> PgPaidAuthorAssets<S> {
         if bytes.is_empty() || bytes.len() > 8 * 1024 * 1024 {
             return Err(AuthorError::Invalid);
         }
-        let pending = self.paid.prepare_new_paid_chapter(actor, request).await?;
+        let pending = if bodyless {
+            self.paid
+                .prepare_new_paid_chapter_bodyless(actor, request)
+                .await?
+        } else {
+            self.paid.prepare_new_paid_chapter(actor, request).await?
+        };
         if pending.published {
             return Err(AuthorError::Conflict);
         }
@@ -141,12 +176,20 @@ impl<S: PrivateObjectStore> PgPaidAuthorAssets<S> {
                 Err(AuthorError::Conflict)
             };
         }
-        let sealed =
-            seal_asset_with_keyring(pinned, object_id.clone(), bytes, media_type, &self.keyring)
-                .map_err(|error| match error {
-                    CryptoError::InvalidMaterial => AuthorError::Invalid,
-                    _ => AuthorError::Unavailable,
-                })?;
+        // Image encryption can consume up to 8 MiB per job. Keep its CPU
+        // cost off the HTTP executor and zeroize the private copy on drop.
+        let image = zeroize::Zeroizing::new(bytes.to_vec());
+        let object_for_seal = object_id.clone();
+        let keyring = Arc::clone(&self.keyring);
+        let sealed = crate::cpu_work::run(move || {
+            seal_asset_with_keyring(pinned, object_for_seal, &image, media_type, &keyring)
+        })
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .map_err(|error| match error {
+            CryptoError::InvalidMaterial => AuthorError::Invalid,
+            _ => AuthorError::Unavailable,
+        })?;
         let object = self
             .registry
             .reserve_pending_asset(&sealed, &self.keyring, &self.bucket)

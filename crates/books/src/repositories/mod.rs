@@ -1,8 +1,38 @@
 pub mod book_members;
+pub(crate) mod chapter_number;
+pub mod cover_private_cleanup;
+pub mod cover_publication_ops;
+pub mod cover_publications;
+pub mod cover_review;
 pub mod cover_slots;
-// B-09c sealed ownership-transfer transaction. Not exposed to HTTP.
-pub(crate) mod owner_transfer;
+pub mod cover_source_cleanup;
+pub mod free_expected_inventory;
+pub mod free_inventory_cycles;
+pub mod free_key_quarantine;
+pub mod free_observed_reconcile;
+pub mod free_pack_activation;
+pub mod free_pack_attach;
+pub mod free_pack_cutover;
+pub mod free_pack_jobs;
+pub mod free_pack_planner;
+pub mod free_pack_reader;
+pub mod free_pack_rollback;
+pub mod free_pack_sources;
+pub mod free_s3_publish;
+pub mod guest_prefix;
+pub mod personal_books;
+pub mod recommendation_policy;
+pub mod translation_team_analytics;
+pub mod translation_team_books;
+pub mod translation_team_invites;
+pub mod translation_teams;
+pub(crate) mod version_shape;
+// S030: only PgOwnerTransfer is public; sealed permit remains crate-private.
+pub mod owner_transfer;
 // B-09d canonical Book tier, locked under caller-owned transfer transaction.
+pub mod admin_paid_assets;
+pub mod admin_unsealed_text;
+pub(crate) mod book_step_up;
 pub(crate) mod owner_transfer_tier;
 pub mod paid_assets;
 pub mod paid_storage;
