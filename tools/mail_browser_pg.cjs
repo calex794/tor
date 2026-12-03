@@ -32,6 +32,11 @@ async function assertMessageLayout(page, width, own, route) {
   }
 }
 
+async function openThreadActions(page) {
+  const summary = page.locator('.mail-secondary-actions:not([open]) > summary');
+  if (await summary.count()) await summary.click();
+}
+
 function reportMailPhase(viewport, phase, started) {
   const finished = performance.now();
   console.log(`CI_BROWSER_MAIL_PHASE_SECONDS scenario=tools/mail_browser_pg.cjs viewport=${viewport} phase=${phase} seconds=${((finished - started) / 1000).toFixed(3)}`);
@@ -279,7 +284,8 @@ module.exports = async (browser, base, out) => {
         assert.equal(reply.status(), 303);
       }
       await a.page.reload();
-      assert.equal(await a.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).count(), 1, 'unblocked users can start a friendship');
+      assert.equal(await a.page.locator('.mail-secondary-actions form[action$="/friend"] button').textContent(),
+        'Добавить в друзья', 'unblocked users can start a friendship');
       assert.equal(await a.page.locator('[data-message-id]').count(), 50);
       const transcript = a.page.locator('#mail-messages');
       await a.page.waitForFunction(() => {
@@ -338,51 +344,68 @@ module.exports = async (browser, base, out) => {
         const bUrl = surface === 'profile'
           ? base + '/users/' + encodeURIComponent('Почта ' + name + ' a') : base + conversation;
         await a.page.goto(aUrl);
+        await openThreadActions(a.page);
         await a.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).click();
         await a.page.waitForURL(aUrl);
         await b.page.goto(bUrl);
+        await openThreadActions(b.page);
         assert.equal(await b.page.getByRole('button', { name: 'Принять в друзья', exact: true }).count(), 1);
         const cancelForm = a.page.locator('form[action="/users/' + b.id + '/unfriend"]');
         const cancelData = await cancelForm.evaluate(el => Object.fromEntries(new FormData(el)));
         assert.equal((await a.context.request.post(base + '/users/' + b.id + '/unfriend', {
           form: { csrf_token: 'invalid' }, headers: { Origin: base }, maxRedirects: 0,
         })).status(), 403, 'forged cancellation must not change pending friendship');
+        await openThreadActions(a.page);
         await a.page.getByRole('button', { name: 'Отменить заявку', exact: true }).click();
         await a.page.waitForURL(aUrl);
         assert.equal((await a.context.request.post(base + '/users/' + b.id + '/unfriend', {
           form: cancelData, headers: { Origin: base }, maxRedirects: 0,
         })).status(), 303, 'repeated cancellation is harmless');
         await b.page.reload();
+        await openThreadActions(b.page);
         assert.equal(await b.page.getByRole('button', { name: 'Принять в друзья', exact: true }).count(), 0);
+        await openThreadActions(b.page);
         assert.equal(await b.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).count(), 1);
+        await openThreadActions(a.page);
         await a.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).click();
         await a.page.waitForURL(aUrl);
         await b.page.reload();
+        await openThreadActions(b.page);
         await b.page.getByRole('button', { name: 'Отклонить заявку', exact: true }).click();
         await b.page.waitForURL(bUrl);
         await a.page.reload();
+        await openThreadActions(a.page);
         assert.equal(await a.page.getByRole('button', { name: 'Отменить заявку', exact: true }).count(), 0);
+        await openThreadActions(a.page);
         assert.equal(await a.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).count(), 1);
       }
       await a.page.goto(base + conversation);
       await b.page.goto(base + conversation);
+      await openThreadActions(a.page);
       await a.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).click();
       await a.page.waitForURL(base + conversation);
       await b.page.reload();
+      await openThreadActions(b.page);
       await b.page.getByRole('button', { name: 'Принять в друзья', exact: true }).click();
       await b.page.waitForURL(base + conversation);
       await a.page.reload();
+      await openThreadActions(a.page);
       assert.equal(await a.page.getByRole('button', { name: 'Удалить из друзей', exact: true }).count(), 1,
         'friendship is accepted only on reciprocal request');
+      await openThreadActions(a.page);
       await a.page.getByRole('button', { name: 'Удалить из друзей', exact: true }).click();
       await a.page.waitForURL(base + conversation);
       await b.page.reload();
+      await openThreadActions(b.page);
       assert.equal(await b.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).count(), 1);
+      await openThreadActions(a.page);
       await a.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).click();
       await a.page.waitForURL(base + conversation);
       await b.page.reload();
+      await openThreadActions(b.page);
       await b.page.getByRole('button', { name: 'Принять в друзья', exact: true }).click();
       await b.page.waitForURL(base + conversation);
+      await openThreadActions(b.page);
       await b.page.getByRole('button', { name: 'Заблокировать собеседника', exact: true }).click();
       await b.page.waitForURL(base + conversation);
       assert.equal(await b.page.getByLabel('Ваше сообщение', { exact: true }).count(), 0);
@@ -398,9 +421,12 @@ module.exports = async (browser, base, out) => {
         form: submitted, headers: { Origin: base }, maxRedirects: 0,
       })).status(), 403, 'only blocker can remove their block');
       await a.page.reload();
+      await openThreadActions(a.page);
       assert.equal(await a.page.getByRole('button', { name: /Добавить в друзья|Принять в друзья|Отменить заявку|Отклонить заявку|Удалить из друзей/ }).count(), 0, 'blocked account has no friendship controls');
       assert.equal(await a.page.locator('[data-message-id]').count(), 50, 'blocked participants retain the latest history page');
+      await a.page.locator('.mail-secondary-actions > summary').click();
       await a.page.screenshot({ path: path.join(out, `mail-blocked-${name}.png`), fullPage: true });
+      await openThreadActions(b.page);
       await b.page.getByRole('button', { name: 'Снять мою блокировку', exact: true }).click();
       await b.page.waitForURL(base + conversation);
       await a.page.reload();
@@ -429,6 +455,13 @@ module.exports = async (browser, base, out) => {
         await plain.getByRole('button', { name: 'Отправить сообщение', exact: true }).press('Enter');
         await plain.waitForURL(base + conversation);
         assert((await plain.locator('#mail-messages').innerText()).includes('Без JavaScript ' + name));
+        const summary = plain.locator('.mail-secondary-actions > summary');
+        const block = plain.locator('.mail-secondary-actions form[action$="/block"] button');
+        assert.equal(await block.isVisible(), false, 'secondary actions start collapsed');
+        await summary.press('Enter');
+        assert.equal(await block.isVisible(), true, 'keyboard opens actions without JavaScript');
+        await summary.press('Enter');
+        assert.equal(await block.isVisible(), false, 'keyboard closes actions without JavaScript');
       } finally { await noJs.close(); }
       checkpoint = reportMailPhase(name, 'no_js_fallback', checkpoint);
       // Exercise the actual group-mail UI rather than only compiling routes
@@ -518,6 +551,7 @@ module.exports = async (browser, base, out) => {
       const noGroupLeak = await d.context.request.get(base + groupPath);
       assert.equal(noGroupLeak.status(), 404);
       await b.page.goto(base + groupPath);
+      await openThreadActions(b.page);
       await b.page.locator('form[action="' + groupPath + '/leave"]')
         .getByRole('button', { name: 'Выйти из группы' }).click();
       await b.page.waitForURL('**/mail/groups');
@@ -530,6 +564,7 @@ module.exports = async (browser, base, out) => {
       // A creator's POST only proposes. Ownership stays put until the
       // addressed participant explicitly accepts from their own session.
       await a.page.goto(base + groupPath);
+      await openThreadActions(a.page);
       await a.page.locator('#group-new-creator').selectOption(String(c.id));
       await a.page.getByRole('button', { name: 'Предложить управление' }).click();
       await a.page.waitForURL('**/mail/group-transfers');
@@ -592,6 +627,7 @@ module.exports = async (browser, base, out) => {
       await a.page.goto(base + groupPath);
       assert.equal(await a.page.locator('#group-new-creator').count(), 0,
         'previous creator relinquishes ownership after acceptance');
+      await openThreadActions(a.page);
       await a.page.locator('form[action="' + groupPath + '/leave"]')
         .getByRole('button', { name: 'Выйти из группы' }).click();
       await a.page.waitForURL('**/mail/groups');
@@ -623,6 +659,7 @@ module.exports = async (browser, base, out) => {
       assert.equal(new URL(d.page.url()).pathname, groupPath);
       await d.page.locator('.mail-message-body').filter({ hasText: 'GROUP-MESSAGE-' + name })
         .waitFor({ timeout: 15000 });
+      await openThreadActions(d.page);
       await d.page.locator('form[action="' + groupPath + '/leave"]')
         .getByRole('button', { name: 'Выйти из группы' }).click();
       await d.page.waitForURL('**/mail/groups');
@@ -636,6 +673,7 @@ module.exports = async (browser, base, out) => {
       assert.equal((await d.context.request.get(base + groupPath)).status(), 404);
       // The sole remaining owner explicitly confirms the destructive action.
       await c.page.goto(base + groupPath);
+      await openThreadActions(c.page);
       await c.page.locator('#group-disband-confirm').fill('DELETE');
       await c.page.getByRole('button', { name: 'Удалить группу и историю' }).click();
       await c.page.waitForURL('**/mail/groups');

@@ -179,7 +179,7 @@ pub(super) fn render_detail(
     let csrf = escape_html(csrf);
     write!(
         body,
-        r#"</div><form class="comments-form mail-composer" method="post" action="/mail/groups/{id}/messages"><label for="group-message-body">Сообщение</label><textarea id="group-message-body" name="body" class="ui-textarea" rows="3" required></textarea><input type="hidden" name="command_key" value="{}"><input type="hidden" name="csrf_token" value="{csrf}"><button class="ui-button ui-button--primary" type="submit">Отправить сообщение</button></form><section class="mail-thread-actions" aria-label="Управление группой">"#,
+        r#"</div><form class="comments-form mail-composer" method="post" action="/mail/groups/{id}/messages"><label for="group-message-body">Сообщение</label><textarea id="group-message-body" name="body" class="ui-textarea" rows="3" required></textarea><input type="hidden" name="command_key" value="{}"><input type="hidden" name="csrf_token" value="{csrf}"><button class="ui-button ui-button--primary" type="submit">Отправить сообщение</button></form><details class="mail-secondary-actions"><summary class="ui-button ui-button--ghost">Управление группой</summary><div class="mail-thread-actions">"#,
         escape_html(command_key)
     )
     .expect("group send form");
@@ -228,7 +228,7 @@ pub(super) fn render_detail(
         )
         .expect("leave form");
     }
-    body.push_str(r#"</section><p id="group-live-status" role="status"></p></section></div><script defer src="/assets/mail.js"></script>"#);
+    body.push_str(r#"</div></details><p id="group-live-status" role="status"></p></section></div><script defer src="/assets/mail.js"></script>"#);
     shell(&body)
 }
 
