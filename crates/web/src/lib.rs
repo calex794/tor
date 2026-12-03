@@ -352,16 +352,31 @@ async fn reader_page(
     headers: axum::http::HeaderMap,
     method: axum::http::Method,
     observation: editorial_http::display::Issuer,
+    (OriginalUri(uri), source): (
+        OriginalUri,
+        Option<axum::Extension<author_chapter_http::FreeContent>>,
+    ),
 ) -> Response {
-    public_reader_http::reader_page(
+    let publication = seo_http::chapter_publication::ChapterPublication::configured(
+        &state,
+        source.map(|source| source.0),
+    )
+    .filter(|_| seo_http::chapter_publication::matches_reader(id, &uri));
+    let mut response = public_reader_http::reader_page(
         State(state),
         Path(id),
         Query(query),
         headers,
         method,
         observation,
+        publication,
     )
-    .await
+    .await;
+    response
+        .headers_mut()
+        .entry("x-robots-tag")
+        .or_insert(axum::http::HeaderValue::from_static("noindex, nofollow"));
+    response
 }
 async fn denied_reader_api(Path(_id): Path<u64>) -> Response {
     auth_cookies::private_response(StatusCode::NOT_FOUND, &[])
@@ -477,6 +492,7 @@ fn make_router_with_paid_checkout(
         .route("/robots.txt", get(seo_http::robots_txt))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
+        .route("/sitemaps/chapters/{bucket}", get(seo_http::sitemap_chapters))
         .merge(book_router)
         .route("/reader/{id}", get(reader_page));
     let mut app = Router::new()

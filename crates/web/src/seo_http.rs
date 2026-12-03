@@ -4,16 +4,18 @@
 pub mod chapter_checkpoint;
 pub mod chapter_delivery;
 pub mod chapter_page;
+pub(crate) mod chapter_publication;
 pub mod chapter_refresh;
 #[cfg(feature = "s3-free")]
 pub mod chapter_runtime;
 pub mod chapter_sitemap;
 
-use super::{pages, AppState};
+use super::{auth_cookies, author_chapter_http::FreeContent, pages, AppState};
 use axum::{
     extract::{Path, State},
     http::{header, StatusCode},
     response::{Html, IntoResponse, Response},
+    Extension,
 };
 use tor_search::{
     domain::seo::{SeoBookFacts, SeoBookView, SeoMode, SeoPage, SeoSite, SeoVisibility},
@@ -96,7 +98,10 @@ pub(super) async fn robots_txt() -> Response {
         .into_response()
 }
 
-pub(super) async fn sitemap_xml(State(state): State<AppState>) -> Response {
+pub(super) async fn sitemap_xml(
+    State(state): State<AppState>,
+    source: Option<Extension<FreeContent>>,
+) -> Response {
     let Some(origin) = trusted_origin().filter(|_| indexing_active()) else {
         return xml_response(xml_for_index("", 0, 0));
     };
@@ -110,6 +115,15 @@ pub(super) async fn sitemap_xml(State(state): State<AppState>) -> Response {
         },
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
+    if let Some(publication) = chapter_publication::ChapterPublication::configured(
+        &state,
+        source.map(|source| source.0),
+    ) {
+        return match publication.sitemap().prepare_index(search, parts).await {
+            Ok(xml) => xml_response(xml),
+            Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+        };
+    }
     xml_response(xml_for_index(&base_url(&origin), parts, 0))
 }
 
@@ -136,6 +150,29 @@ pub(super) async fn sitemap_books(
     match search.seo_public_book_ids_in_bucket(bucket).await {
         Ok(ids) => xml_response(xml_for_books(&base_url(&origin), &ids)),
         Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+pub(super) async fn sitemap_chapters(
+    State(state): State<AppState>,
+    Path(bucket): Path<u32>,
+    source: Option<Extension<FreeContent>>,
+) -> Response {
+    let Some(publication) = chapter_publication::ChapterPublication::configured(
+        &state,
+        source.map(|source| source.0),
+    ) else {
+        return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
+    };
+    if u64::from(bucket) >= MAX_SITEMAP_PARTS {
+        return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
+    }
+    let Some(search) = state.search.as_ref() else {
+        return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+    };
+    match publication.sitemap().prepare_shard(search, bucket).await {
+        Ok(xml) => xml_response(xml),
+        Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     }
 }
 

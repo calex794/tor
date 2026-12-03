@@ -792,3 +792,22 @@ lookup may examine stale metadata before finding a qualifying ID; measure
 its latency and shared-pool cost against the 100k and sparse catalog
 fixtures before mounting. Actual HTTP must couple the canonical guest SSR,
 chapter readiness barrier and sitemap, including noindex fallback.
+
+04d2 mounts the existing reader and chapter XML projection under one
+closed-by-default H publication gate. Global public mode and book HTTP
+readiness are insufficient: chapter HTTP readiness must be explicitly 1,
+the reviewed generation positive, origin trusted, and the router must
+actually have authenticated PostgreSQL and verified FREE source wiring.
+The new chapter shard is registered in the RIL taxonomy/guard manifest.
+An exact canonical anonymous reader GET/HEAD uses the verified full
+PG/SINGLE/PACK body, keeps the normal reader discussion and editorial
+rendering, and persists the live exact proof before returning matching
+robots/canonical metadata. If the guarded write fails, no stale prepared
+body is returned. Session-bound, query/alias, preview, paid and other
+normal reader decisions remain on their existing paths and are noindex.
+An evidence receipt does not guarantee future S3 availability; source
+failure must not synthesize an indexable response. XML uses the same
+generation and live predicate, never source reads, with no-store.
+No public operational opt-in is changed. Real isolated HTTP/SINGLE/PACK
+acceptance, restriction matrix, shared-pool and egress load, edge headers,
+and a separate operator-reviewed generation/activation remain mandatory.

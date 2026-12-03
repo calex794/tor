@@ -1,5 +1,5 @@
 //! Public chapter reading and the S005 paid metadata paywall.
-use super::{auth_cookies, pages, AppState};
+use super::{auth_cookies, pages, seo_http::chapter_publication::ChapterPublication, AppState};
 use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
@@ -122,6 +122,7 @@ pub(super) async fn reader_page(
     headers: HeaderMap,
     method: Method,
     observation: crate::editorial_http::display::Issuer,
+    publication: Option<ChapterPublication>,
 ) -> Response {
     // An error response keeps browsers from reusing a speculative response
     // on the real navigation, when the server can record the rendered edition.
@@ -132,10 +133,26 @@ pub(super) async fn reader_page(
         return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
     };
     let digest = reader_session_digest(&state, &headers);
-    let (chapter, requires_same_origin) = match reader
-        .public_chapter_with_transport_for_session(id, digest.as_ref())
-        .await
-    {
+    // SEO is an anonymous canonical rendering only. Never replace the
+    // session-bound reader, purchase, or excerpt decision with SEO evidence.
+    let publication = publication.filter(|_| digest.is_none());
+    let proof = match publication.as_ref() {
+        Some(config) => match config.prepare(&state, id).await {
+            Ok(proof) => proof,
+            Err(_) => {
+                return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[])
+            }
+        },
+        None => None,
+    };
+    let resolved = if let Some(proof) = &proof {
+        Ok(Some((proof.chapter().clone(), false)))
+    } else {
+        reader
+            .public_chapter_with_transport_for_session(id, digest.as_ref())
+            .await
+    };
+    let (chapter, requires_same_origin) = match resolved {
         Ok(Some(chapter)) => chapter,
         Ok(None) => {
             // Never render a restricted guest as a bodyless full-reader shell.
@@ -196,7 +213,7 @@ pub(super) async fn reader_page(
                 Some(control) => match control.verified_reader(&headers).await {
                     Ok(actor) => actor,
                     Err(_) => {
-                        if requires_same_origin {
+                        if requires_same_origin || proof.is_some() {
                             return auth_cookies::private_response(
                                 StatusCode::SERVICE_UNAVAILABLE,
                                 &[],
@@ -210,6 +227,9 @@ pub(super) async fn reader_page(
                 },
                 None => None,
             };
+            if proof.is_some() && actor.is_some() {
+                return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+            }
             verified_open_actor = actor;
             // Only verified sessions may receive a CSRF pair for the existing
             // actor-bound PUT /api/v1/me/progress/free endpoint.
@@ -297,6 +317,19 @@ pub(super) async fn reader_page(
     } else {
         html
     };
+    if let (Some(config), Some(proof)) = (publication, proof) {
+        // Persist only after the actual public reader, including discussion
+        // and editorial rendering. A changed live edition must not escape
+        // as a stale full body or an indexable response.
+        return match config.publish(&state, &proof, html).await {
+            Ok(response) => crate::recommendation_http::visits::book_response(
+                response,
+                chapter.book_id,
+                1,
+            ),
+            Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+        };
+    }
     let mut response = auth_cookies::private_response(html, &progress_cookies);
     let csp = match free_reader_csp(
         cfg!(feature = "s3-free") && chapter.body_markdown.is_empty() && !requires_same_origin,
