@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management"}
+POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
-PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management"}
+PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
 ADMIN_MAIL_HANDLERS = {
     ("GET", "/odmen/mail", "admin_mail::index"): "users",
     ("GET", "/odmen/mail/users/{user_id}", "admin_mail::user"): "mailbox",
@@ -1502,6 +1502,34 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and operation in body
                 and body.index("operator(&state, &headers).await") < body.index(operation)):
             errors.append(f"{label}: admin sessions lack live authority, exact target, password/CSRF or atomic audit")
+    # SEC-TRAFFIC: only the exact GET may expose fixed process aggregates.
+    traffic_route = (
+        entry["source"] == "crates/web/src/auth/admin_traffic.rs"
+        and admin_key == ("GET", "/odmen/security/traffic", "page")
+    )
+    audited_traffic = traffic_route and policy == "admin_traffic_readonly"
+    if traffic_route or policy == "admin_traffic_readonly":
+        required = (
+            "session_token(&headers)", "session_token_digest(&token)",
+            "session_actor(&digest)", "if !actor.administrator",
+            "return deny(StatusCode::UNAUTHORIZED)",
+            "return deny(StatusCode::FORBIDDEN)",
+            "return deny(StatusCode::SERVICE_UNAVAILABLE)",
+            "super::honeypot::counts()", "crate::observability::login_summary()",
+            "crate::observability::http_summary()", "private_response(",
+            '"x-robots-tag"', "noindex, nofollow",
+        )
+        guarded = (
+            audited_traffic and all(marker in body for marker in required)
+            and body.count("return deny(StatusCode::UNAUTHORIZED)") == 2
+            and body.index("session_token(&headers)") < body.index("session_actor(&digest)")
+            < body.index("if !actor.administrator")
+            < body.index("return deny(StatusCode::FORBIDDEN)")
+            < body.index("super::honeypot::counts()")
+            < body.index("private_response(")
+        )
+        if not guarded:
+            errors.append(f"{label}: operator-only read-only traffic aggregates lack live guard")
     audited_surprises = (
         policy == "admin_surprises"
         and entry["source"] == "crates/web/src/auth/surprise_admin.rs"
@@ -1572,7 +1600,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             or audited_s049 or audited_s049_book_admin or audited_s049_appeal_admin
             or audited_s049_paid_review or audited_s049_paid_appeal_admin
             or audited_s049_free_review or audited_s049_free_appeal_admin or audited_audience or audited_g09 or audited_surprises or audited_exposure or audited_editorial
-            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions):
+            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic):
         errors.append(f"{label}: admin/internal route requires separately reviewed role policy")
     if policy == "admin_free_comment_appeals":
         repo = _production((ROOT / "crates/social/src/repositories/free_comment_appeals.rs")

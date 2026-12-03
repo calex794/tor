@@ -86,7 +86,7 @@ mod tests {
             cfg!(feature = "s3-free")
         );
         assert!(!html.contains("csrf_token"));
-        assert!(!html.contains("security/traffic"));
+        assert!(html.contains(r#"href="/odmen/security/traffic""#));
     }
 
     #[tokio::test]
