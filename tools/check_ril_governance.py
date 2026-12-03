@@ -2779,6 +2779,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             )
     # Registration confirmation is an exact, limited bearer-proof exception.
     # It must never fall back to bearer-only consumption in automatic mode.
+    if entry["template"] == "/me/email-confirmation/resend":
+        required = (
+            'state.cookies.same_origin(&headers)',
+            'state.cookies.valid_csrf(&headers, &form.csrf_token)',
+            'match session_user(&state, &headers).await',
+            'login_limiter::limit(',
+            '"email-confirm-resend"',
+            'registration_email_state(actor)',
+            'RegistrationEmailState::Verified',
+            'if !resend_available(&state)',
+            'queue.reserve()',
+            'mailbox_candidate(actor)',
+            'login_limiter::verified_client_ip(',
+            'super::registration_mail::capture(candidate.transport_address(), ip)',
+            '.request_registration_resend(actor, &session_token_digest(&session), &candidate, source)',
+        )
+        if (entry["method"] != "POST" or policy != "session"
+                or entry["handler"] != "email_confirmation::resend"
+                or entry["source"] != "crates/web/src/auth/settings_routes.rs"
+                or not all(marker in body for marker in required)):
+            errors.append(f"{label}: email resend missing authenticated bounded source gate")
     if entry["template"] == "/confirm-email" and entry["method"] == "POST":
         required = (
             'if !state.cookies.same_origin(&headers)',

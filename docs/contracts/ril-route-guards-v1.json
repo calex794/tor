@@ -3307,6 +3307,13 @@
       "policy": "owner"
     },
     {
+      "method": "POST",
+      "template": "/me/email-confirmation/resend",
+      "source": "crates/web/src/auth/settings_routes.rs",
+      "handler": "email_confirmation::resend",
+      "policy": "session"
+    },
+    {
       "method": "GET",
       "template": "/odmen/security/traffic",
       "source": "crates/web/src/auth/admin_traffic.rs",

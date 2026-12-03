@@ -19,6 +19,10 @@ pub(super) fn router() -> Router<AuthState> {
             get(email_confirmation::page).post(email_confirmation::confirm),
         )
         .route(
+            "/me/email-confirmation/resend",
+            post(email_confirmation::resend),
+        )
+        .route(
             "/me/security/sessions",
             get(session_security::page).post(session_security::revoke),
         )

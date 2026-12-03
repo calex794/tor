@@ -382,6 +382,7 @@ POST	/me/layers/{layer_id}/offer	crates/web/src/auth/layer_routes/layer_offer_ma
 POST	/me/layers/{layer_id}/sales	crates/web/src/auth/layer_routes/layer_paid_sales.rs	save	action_review	
 POST	/me/library/{id}/remove	crates/web/src/auth.rs	library_actions::browser_remove	action_review	
 POST	/me/library/{id}/save	crates/web/src/auth.rs	library_actions::browser_add	action_review	
+POST	/me/email-confirmation/resend	crates/web/src/auth/settings_routes.rs	email_confirmation::resend	action_review	
 POST	/me/notification-email/confirm	crates/web/src/auth/settings_routes.rs	notification_settings::confirm_email_proof	action_review	
 POST	/me/notification-email/request	crates/web/src/auth/settings_routes.rs	notification_settings::request_email_proof	action_review	
 POST	/me/notification-email/revoke	crates/web/src/auth/settings_routes.rs	notification_settings::revoke_email_consent	action_review	

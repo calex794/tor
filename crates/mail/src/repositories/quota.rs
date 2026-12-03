@@ -81,6 +81,31 @@ impl PgMailQuota {
             return Ok(QuotaDecision::DispatchNotAuthorized);
         }
 
+        if grant.is_some() && claim.intent.purpose == MailPurpose::RegistrationConfirmation {
+            // The keyed source must still exist before charging a live
+            // attempt. Offline quota-only fixtures keep their legacy port.
+            let exact: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM account_registration_mail_ready s
+                 WHERE s.user_id=$1 AND s.event_id=$2
+                   AND s.recipient_key=$3 AND s.key_binding=$4
+                   AND s.registration_ip_key IS NOT DISTINCT FROM $5
+                   AND NOT EXISTS (SELECT 1 FROM account_email_ownership p
+                     WHERE p.user_id=s.user_id
+                       AND (p.verified_at IS NOT NULL OR p.expires_at>clock_timestamp())))",
+            )
+            .bind(claim.intent.recipient.get())
+            .bind(claim.intent.event_id.get())
+            .bind(keys.recipient().as_slice())
+            .bind(keys.key_binding().as_slice())
+            .bind(keys.registration_ip().map(|ip| ip.as_slice()))
+            .fetch_one(&mut *tx)
+            .await?;
+            if !exact {
+                tx.rollback().await?;
+                return Ok(QuotaDecision::RegistrationEvidenceRequired);
+            }
+        }
+
         if let Some(binding) = support {
             if !super::postbox_feedback::support_reply::eligible(&mut tx, &binding).await? {
                 tx.rollback().await?;
