@@ -5,6 +5,9 @@ use tor_mail::services::{
     postbox::test_loopback::{Fixture, ProbeFixture},
 };
 
+#[path = "visual.rs"]
+mod visual;
+
 pub(super) struct Scenario<'a> {
     pub app: &'a Router,
     pub url: &'a str,
@@ -71,7 +74,10 @@ pub(super) async fn exercise(s: Scenario<'_>) {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("class=\"admin-form\""));
+    assert!(html.contains("href=\"/odmen/system-mail\" aria-current=\"location\""));
     let challenge = challenge(&html);
+    let review_html = html;
     let confirmation = format!(
         "csrf_token={}&challenge={challenge}&evidence_sha256={}&reviewed=yes&current_password={PASSWORD}&mode=operator_test",
         s.csrf,
@@ -90,6 +96,7 @@ pub(super) async fn exercise(s: Scenario<'_>) {
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("SMTP принял письмо"));
     assert!(html.contains("Это не доказательство доставки"));
+    assert!(html.contains("href=\"/odmen/system-mail\" aria-current=\"location\""));
     assert!(!html.contains(PASSWORD));
     assert!(!html.contains("ci-only"));
     assert_eq!(
@@ -188,6 +195,7 @@ pub(super) async fn exercise(s: Scenario<'_>) {
              AND NOT EXISTS(SELECT 1 FROM mail_recipient_suppression)",
         );
     }
+    visual::capture(s.app, review_html, html).await;
 }
 
 // Complete the staged route using only the code captured from SMTP DATA.

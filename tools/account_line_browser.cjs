@@ -3,24 +3,24 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
-const {createHash}=require('node:crypto');
+const {createHash,randomBytes}=require('node:crypto');
 const base='http://127.0.0.1:3098';
 const honeypotBrowser=require('./a09_honeypot_browser.cjs');
 const emailConfirmationBrowser=require('./email_confirmation_browser.cjs');
 const {openAccountNavigation,closeAccountNavigation}=require('./workspace_navigation.cjs');
-const password='OriginalSecurePassword2026';
-const replacement='ReplacementSecurePassword2026';
+const password=randomBytes(24).toString('hex');
+const replacement=randomBytes(24).toString('hex');
 const nonce=Date.now().toString();
 const email=`a-browser-${nonce}@example.invalid`;
 const shots=process.env.TOR_COVER_BROWSER_SHOTS;
 
-async function register(browser,mail) {
+async function register(browser,mail,secret) {
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
   const page=await context.newPage();
   await page.goto(`${base}/register`);
   assert.equal(await page.locator('form[action="/register"] [name=display_name]').count(),0);
   await page.locator('[name=email]').fill(mail);
-  await page.locator('[name=password]').fill(password);
+  await page.locator('[name=password]').fill(secret);
   await Promise.all([page.waitForURL(`${base}/me`),page.locator('form[action="/register"] button').click()]);
   return {context,page};
 }
@@ -118,9 +118,10 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
   const browser=await chromium.launch({headless:true});
   try {
     await honeypotBrowser(browser,base,email,password);
-    const alice=await register(browser,email);
+    const alice=await register(browser,email,password);
     await honeypotBrowser.rejectedLogin(browser,base,email,password);
-    const bob=await register(browser,`b-browser-${nonce}@example.invalid`);
+    const bobPassword=randomBytes(24).toString('hex');
+    const bob=await register(browser,`b-browser-${nonce}@example.invalid`,bobPassword);
     await emailConfirmationBrowser(browser,base,alice,bob,email,`b-browser-${nonce}@example.invalid`);
     const bobName=await bob.page.locator('.me-role-card__value').innerText();
     assert.match(bobName,/^Читатель №[0-9a-f]{16}$/);
@@ -168,7 +169,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(await page.locator('[name=next]').inputValue(),'/me/library');
       await page.locator('.auth-card__footer a[href^="/login"]').click();
       await page.locator('[name=email]').fill(`b-browser-${nonce}@example.invalid`);
-      await page.locator('[name=password]').fill(password);
+      await page.locator('[name=password]').fill(bobPassword);
       await Promise.all([page.waitForURL(base+'/me/library'),
         page.locator('form[action="/login"] button').click()]);
       assert.equal(await page.locator('.site-header__auth a[href="/login"]').count(),0);
@@ -179,7 +180,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
       assert.equal(new URL(page.url()).pathname,'/login');
       assert.equal(await page.locator('[name=next]').inputValue(),'/me/books/new');
       await page.locator('[name=email]').fill(`b-browser-${nonce}@example.invalid`);
-      await page.locator('[name=password]').fill(password);
+      await page.locator('[name=password]').fill(bobPassword);
       await Promise.all([page.waitForURL(base+'/me/books/new'),
         page.locator('form[action="/login"] button').click()]);
       assert.equal(await page.locator('.site-header__auth a[href="/login"]').count(),0);
@@ -214,6 +215,7 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     for (const width of [1440,390]) {
       await inspectTeamWorkspace(alice.page,bob.context,width,`Browser team ${nonce}`);
     }
+    await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
     const guest=await browser.newContext();
     assert.equal((await guest.request.get(`${base}/api/v1/me`)).status(),401);
     await alice.page.goto(`${base}/me/settings`);
@@ -318,6 +320,16 @@ async function inspectTeamWorkspace(page, outsider, width, teamName) {
     const fresh=await login(browser,email,replacement);
     assert.equal((await (await fresh.context.request.get(`${base}/api/v1/me`)).json()).display_name,'Updated A reader');
     await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
+    // Blank auth forms only; no mail proof, password or reset fragment is captured.
+    for (const width of [1440,390]) {
+      await require('./enot_reader_audit.cjs')(guest, base, shots,
+        width === 1440 ? 'desktop' : 'mobile', width, width === 390 ? 844 : 900, [
+          ['/forgot-password','/forgot-password'],
+          ['/reset-password','/reset-password'],
+          ['/confirm-email','/confirm-email'],
+          ['/users/{display_name}','/users/'+encodeURIComponent('Updated A reader')],
+        ],'existing-guest');
+    }
     await guest.close();await alice.context.close();await bob.context.close();await second.context.close();await fresh.context.close();
     console.log('A: profile isolation, revisions, delivery preferences, one-time mail reset and revoked sessions PASS');
   } finally {await browser.close();}

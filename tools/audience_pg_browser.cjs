@@ -34,7 +34,7 @@ function scalar(statement) {
 async function register(page, email) {
   await page.goto(base+'/register');
   await page.getByLabel('Электронная почта').fill(email);
-  await page.getByLabel('Пароль (12–128 символов)').fill('AudienceBrowserPassword2026');
+  await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
   await page.getByRole('button', {name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
 }
@@ -229,6 +229,32 @@ async function periodBoundaries(page, days) {
       await periodBoundaries(adminPage, days);
       assert.equal(await adminPage.locator('select[name="days"]').inputValue(), String(days));
     }
+    for (const width of [1440,390]) {
+      await require('./enot_reader_audit.cjs')(adminContext, base, shots,
+        width === 1440 ? 'desktop' : 'mobile', width, width === 390 ? 844 : 900, [
+          ['/odmen', '/odmen'],
+          ['/odmen/audience/continuations', '/odmen/audience/continuations'],
+          ['/odmen/book-comment-appeals', '/odmen/book-comment-appeals'],
+          ['/odmen/book-reports', '/odmen/book-reports'],
+          ['/odmen/finance/refunds', '/odmen/finance/refunds'],
+          ['/odmen/free-comment-appeals', '/odmen/free-comment-appeals'],
+          ['/odmen/free-comment-reports', '/odmen/free-comment-reports'],
+          ['/odmen/mail', '/odmen/mail'],
+          ['/odmen/mail/book-rooms', '/odmen/mail/book-rooms'],
+          ['/odmen/mail/groups', '/odmen/mail/groups'],
+          ['/odmen/paid-comment-appeals', '/odmen/paid-comment-appeals'],
+          ['/odmen/paid-comment-reports', '/odmen/paid-comment-reports'],
+          ['/odmen/recommendation-reports', '/odmen/recommendation-reports'],
+          ['/odmen/recommendations/manage', '/odmen/recommendations/manage'],
+          ['/odmen/recommendations/shelf-preview', '/odmen/recommendations/shelf-preview'],
+          ['/odmen/security/sessions', '/odmen/security/sessions'],
+          ['/odmen/storage/g09', '/odmen/storage/g09'],
+          ['/odmen/storage/s3', '/odmen/storage/s3'],
+          ['/odmen/support', '/odmen/support'],
+          ['/odmen/surprises', '/odmen/surprises'],
+          ['/odmen/system-mail', '/odmen/system-mail'],
+        ], 'existing-admin');
+    }
     // Read-only fixtures for the shared admin table and record components.
     for (const width of [390,1440]) {
       await adminPage.setViewportSize({width,height:900});
@@ -239,10 +265,14 @@ async function periodBoundaries(page, days) {
       await require('./enot_admin_table.cjs').assertAdminTable(table,{numericLast:true});
       await adminPage.screenshot({path:path.join(shots,`admin-continuations-${width}.png`),fullPage:true});
       await privateResponse(await adminPage.goto(base+'/odmen/security/sessions?user_id='+reader),200);
-      const records = adminPage.locator('.admin-record');
+      const records = adminPage.locator('article.admin-record');
       assert.ok(await records.count() >= 1, 'reader session is missing');
-      const password = records.first().locator('input[name="current_password"]');
-      assert.ok(await password.isVisible());
+      const action = records.first().locator('details');
+      const password = action.locator('input[name="current_password"]');
+      assert.equal(await action.getAttribute('open'), null);
+      assert.equal(await password.isVisible(), false);
+      await action.locator('summary').press('Enter');
+      await password.waitFor({state:'visible'});
       assert.equal(await password.getAttribute('required'),'');
       assert.ok(await adminPage.evaluate(() => document.documentElement.scrollWidth<=innerWidth+1));
       await adminPage.screenshot({path:path.join(shots,`admin-session-records-${width}.png`),fullPage:true});

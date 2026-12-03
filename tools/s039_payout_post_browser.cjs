@@ -88,6 +88,13 @@ async function device(browser, label, width, height) {
     const queue = await adminPage.goto(base + '/odmen/finance/payouts');
     assert.equal(queue.status(), 200);
     assert.equal(queue.headers()['cache-control'], 'no-store');
+    // S039 owns its audited test accounts until disposable database teardown.
+    await require('./enot_reader_audit.cjs')(adminContext, base, shots, label, width, height, [
+      ['/odmen/finance/payouts', '/odmen/finance/payouts'],
+      ['/odmen/finance/payouts/{id}/quote', '/odmen/finance/payouts/' + first + '/quote'],
+    ], 'existing-admin');
+    assert.equal(balance(owner), '1000');
+    assert.equal(reserved(owner), '900');
     const action = '/odmen/finance/payouts/' + first + '/post';
     const form = adminPage.locator('form[action="' + action + '"]');
     assert.equal(await form.count(), 1);
@@ -173,6 +180,7 @@ async function device(browser, label, width, height) {
   const server = spawn('./target/debug/tor-web', [], {
     env: { ...process.env, DATABASE_URL: database, TOR_AUTH_ENABLED: '1',
       TOR_CREATOR_PAYOUT_REQUESTS_ENABLED: '1', TOR_S039_PAYOUT_POST_HTTP_ENABLED: '1',
+      TOR_S039_PAYOUT_QUOTE_HTTP_ENABLED: '1',
       TOR_PUBLIC_ORIGIN: base, TOR_LISTEN_ADDR: '127.0.0.1:3097' },
     stdio: ['ignore', fd, fd],
   });

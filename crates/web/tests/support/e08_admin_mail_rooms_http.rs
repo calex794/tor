@@ -148,6 +148,10 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
     let msg = call(&app, "GET", &group_path, &cookies[0], "", &[]).await;
     assert_eq!(msg.status(), StatusCode::OK);
     let html = text(msg).await;
+    assert!(html.contains("Сообщения группы</h1>"));
+    assert!(html.contains(&format!("Группа №{group_id}")));
+    assert!(html.contains(r#"href="/odmen/mail/groups">К списку групп</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
     assert!(!html.contains("<img src=x onerror=alert(1)>"));
     assert!(!html.contains("name=\"csrf_token\""));
@@ -155,6 +159,10 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
     let msg = call(&app, "GET", &room_path, &cookies[0], "", &[]).await;
     assert_eq!(msg.status(), StatusCode::OK);
     let html = text(msg).await;
+    assert!(html.contains("Сообщения книжного чата</h1>"));
+    assert!(html.contains(&format!("Книга №{book_id}")));
+    assert!(html.contains(r#"href="/odmen/mail/book-rooms">К списку книжных чатов</a>"#));
+    assert!(html.contains("Доступ регистрируется в журнале аудита."));
     assert!(html.contains("&lt;svg onload=alert(1)&gt;"));
     assert!(!html.contains("<svg onload=alert(1)>"));
     assert!(!html.contains("name=\"csrf_token\""));
@@ -230,6 +238,21 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
         );
     }
     assert_eq!(pg(&url, &base_audit).await, "4");
+    let expected_audit = if super::enot_visual_fixture::capture(
+        &app,
+        &cookies[0],
+        &[
+            ("/odmen/mail/groups/{id}", &group_path),
+            ("/odmen/mail/book-rooms/{id}", &room_path),
+        ],
+    )
+    .await
+    {
+        "6"
+    } else {
+        "4"
+    };
+    assert_eq!(pg(&url, &base_audit).await, expected_audit);
     pg(
         &url,
         &format!(
@@ -245,6 +268,6 @@ async fn e_08_admin_reads_group_and_book_rooms_without_membership_and_audits() {
             StatusCode::NOT_FOUND
         );
     }
-    assert_eq!(pg(&url, &base_audit).await, "4");
+    assert_eq!(pg(&url, &base_audit).await, expected_audit);
     // Never leave another active administrator for the A-04/A-05 PG tests.
 }

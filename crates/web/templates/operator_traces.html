@@ -20,12 +20,20 @@ dl{display:grid;grid-template-columns:minmax(7rem,12rem) minmax(0,1fr);gap:.7rem
 h2,dd,code,p{overflow-wrap:anywhere;word-break:break-word}
 dt{color:#536575}dd{margin:0;font-weight:550}li{margin:.55rem 0}
 pre{white-space:pre-wrap}
+nav a{color:#1b5780}
+@media(max-width:480px){
+main{margin:1.75rem auto;padding:0 .9rem}
+.card{padding:1rem}
+dl{grid-template-columns:minmax(0,1fr);gap:.25rem}
+dd+dt{margin-top:.55rem}
+}
 @media(prefers-color-scheme:dark){
 body{background:#151d24;color:#e7eff4}
 .card{background:#202b34;border-color:#4b5c68}
 small,.muted,dt{color:#b5c5d2}
 input{background:#151d24;border-color:#667785;color:#fff}
 button{background:#347ba7}
+nav a{color:#8fc8f2}
 }
 </style>
 </head>

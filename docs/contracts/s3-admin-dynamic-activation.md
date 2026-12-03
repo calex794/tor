@@ -169,3 +169,14 @@ must use a separately authorized durable CAS, crash/restart reconciliation
 and request/job lifetime policy. The existing pg+s3 acceptance now requires
 four additional named unit tests (eight total), and mock negative controls
 omit each new marker individually. No dependencies or migrations.
+
+## FND-02 alternative-write acceptance preparation
+
+The existing isolated Yandex probe now also exercises CopyObject and
+multipart completion via uploaded and copied parts against both synthetic
+PACK and sidecar. Explicit authorization/precondition denials and unchanged
+exact bytes are required; transport or malformed requests do not pass.
+The alternative-write marker is not an approval to use the target FREE
+credentials. External execution and separate policy, CORS, denied-delete
+and DR evidence remain required. No runtime consumer, approval admission,
+provider policy change or physical DELETE/GC introduced.

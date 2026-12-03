@@ -233,6 +233,57 @@ impl PgSearch {
         Ok(result.rows_affected() == 1)
     }
 
+    /// Prune only already-expired, rebuildable evidence, including old
+    /// renderer generations. The expiry index bounds each ordered batch;
+    /// SKIP LOCKED does not wait behind a concurrent receipt refresh.
+    /// No source bytes, chapters, checkpoints or reading rights are deleted.
+    pub async fn prune_expired_seo_evidence(&self) -> Result<u64, SearchError> {
+        if self.viewer_digest.is_some() {
+            return Err(SearchError::Invalid);
+        }
+        let result = sqlx::query(
+            "WITH expired AS MATERIALIZED (
+                 SELECT render_generation,chapter_id
+                 FROM seo_chapter_delivery_evidence
+                 WHERE verified_at<now()-interval '7 days'
+                 ORDER BY verified_at,render_generation,chapter_id
+                 LIMIT 128 FOR UPDATE SKIP LOCKED
+             )
+             DELETE FROM seo_chapter_delivery_evidence evidence
+             USING expired
+             WHERE evidence.render_generation=expired.render_generation
+               AND evidence.chapter_id=expired.chapter_id
+               AND evidence.verified_at<now()-interval '7 days'",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| SearchError::Unavailable)?;
+        Ok(result.rows_affected())
+    }
+
+    /// The sitemap index uses the exact same live evidence intersection as
+    /// individual shards. No chapter body or provider request participates.
+    /// The HTTP preparation caller bounds this lookup with a deadline.
+    pub async fn seo_max_verified_chapter_id(
+        &self,
+        render_generation: i64,
+    ) -> Result<u64, SearchError> {
+        if self.viewer_digest.is_some() || render_generation <= 0 {
+            return Err(SearchError::Invalid);
+        }
+        let sql = format!(
+            "SELECT COALESCE((SELECT evidence.chapter_id {}
+                ORDER BY evidence.chapter_id DESC LIMIT 1),0)",
+            live_verified_chapter_from()
+        );
+        let max: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(render_generation)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        u64::try_from(max).map_err(|_| SearchError::Unavailable)
+    }
+
     /// One metadata-only query per bounded shard. Even a previously verified
     /// generation cannot reintroduce a held/paid/restricted/stale edition.
     /// The caller must pass the reviewed active renderer generation, not a
@@ -248,22 +299,10 @@ impl PgSearch {
         }
         let first = i64::from(bucket) * 10_000 + 1;
         let last = first + 9_999;
-        let joins = format!(
-            "{SOURCE_JOINS}
-             JOIN seo_chapter_delivery_evidence evidence
-               ON evidence.chapter_id=c.id AND evidence.render_generation=$1
-              AND evidence.book_id=b.id AND evidence.version_id=v.id
-              AND evidence.policy_revision=b.guest_policy_revision"
-        );
         let sql = format!(
             "SELECT c.id,b.id,v.id,b.guest_policy_revision,evidence.fact_sha256
-             {}
-               AND c.id >= $2 AND c.id <= $3
-               AND evidence.fact_sha256={FACT_HASH}
-               AND evidence.verified_at>=now()-interval '7 days'
-               AND evidence.verified_at<=now()
-             ORDER BY c.id",
-            live_guest_chapter_from(&joins)
+             {} AND c.id >= $2 AND c.id <= $3 ORDER BY c.id",
+            live_verified_chapter_from()
         );
         let rows: Vec<IdentityRow> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .bind(render_generation)
@@ -276,4 +315,23 @@ impl PgSearch {
             .map(|row| decode(row).map(|identity| identity.candidate))
             .collect()
     }
+}
+
+// Shared live intersection for index discovery and individual shard reads.
+// All interpolated fragments are fixed; the renderer generation is bound.
+fn live_verified_chapter_from() -> String {
+    let joins = format!(
+        "{SOURCE_JOINS}
+         JOIN seo_chapter_delivery_evidence evidence
+           ON evidence.chapter_id=c.id AND evidence.render_generation=$1
+          AND evidence.book_id=b.id AND evidence.version_id=v.id
+          AND evidence.policy_revision=b.guest_policy_revision"
+    );
+    format!(
+        "{}
+           AND evidence.fact_sha256={FACT_HASH}
+           AND evidence.verified_at>=now()-interval '7 days'
+           AND evidence.verified_at<=now()",
+        live_guest_chapter_from(&joins)
+    )
 }

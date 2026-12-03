@@ -1,4 +1,5 @@
 // H-web-11: actual Chromium owner journey. No HTML fixture, bypassCSP or fake S3.
+const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // Runs only with the disposable PostgreSQL and private loopback MinIO in CI.
 const { chromium } = require('playwright');
@@ -271,7 +272,7 @@ async function readyCover(page, bookId, viewport, scheme) {
     const moderatorMail = 'cover.site.reviewer.' + process.env.GITHUB_RUN_ID + '@example.invalid';
     await moderator.goto(base + '/register');
     await moderator.getByLabel('Электронная почта').fill(moderatorMail);
-    await moderator.getByLabel('Пароль (12–128 символов)').fill('CoverBrowserStrongPassword2026');
+    await moderator.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
     await moderator.getByRole('button', { name: 'Создать учётную запись' }).click();
     await moderator.waitForURL('**/me');
     await setFixtureDisplayName(moderator, 'Независимый модератор обложек');
@@ -288,7 +289,7 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.goto(base + '/register');
         await page.getByLabel('Электронная почта')
           .fill('cover.browser.' + viewport + '.' + scheme + '@example.test');
-        await page.getByLabel('Пароль (12–128 символов)').fill('CoverBrowserStrongPassword2026');
+        await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
         await setFixtureDisplayName(page, 'Автор обложки ' + viewport + scheme);
@@ -506,6 +507,17 @@ async function readyCover(page, bookId, viewport, scheme) {
         await approveReadyCover(moderator, page, bookId, viewport, scheme);
         await readyCover(page, bookId, viewport, scheme);
         await shot(page, viewport, scheme, 'ready');
+        if (scheme === 'light') {
+          await require('./enot_reader_audit.cjs')(moderatorContext, base, output, viewport, width, height, [
+            ['/moderation/books/alerts', '/moderation/books/alerts'],
+            ['/moderation/books/control', '/moderation/books/control'],
+            ['/moderation/books/reviews', '/moderation/books/reviews'],
+            ['/moderation/layers/covers', '/moderation/layers/covers'],
+            ['/moderation/books/{id}/cover-history', '/moderation/books/' + bookId + '/cover-history'],
+            ['/moderation/books/{id}/history', '/moderation/books/' + bookId + '/history'],
+            ['/moderation/books/{id}/registration-history', '/moderation/books/' + bookId + '/registration-history'],
+          ], 'existing-moderator');
+        }
 
         // S019: published book appears as a hint before a duplicate is submitted.
         await page.goto(base + '/me/books/new');
