@@ -3,6 +3,8 @@ pub mod catalog_window;
 pub mod public_pages;
 pub mod seo_analytics;
 pub mod seo_chapter_candidates;
+pub mod seo_chapter_checkpoint;
+pub mod seo_chapter_evidence;
 pub mod seo_provider;
 pub mod showcases;
 

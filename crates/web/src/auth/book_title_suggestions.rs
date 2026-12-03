@@ -85,8 +85,13 @@ pub(super) async fn script() -> Response {
 }
 
 /// This page alone is permitted the first-party suggestion script and API.
-pub(super) fn registration_page(csrf: &str, key: &str, cookies: &[String]) -> Response {
-    let mut response = private_response(author_pages::new_book(csrf, key), cookies);
+pub(super) fn registration_page(
+    csrf: &str,
+    key: &str,
+    teams: &[(i64, String)],
+    cookies: &[String],
+) -> Response {
+    let mut response = private_response(author_pages::new_book(csrf, key, teams), cookies);
     response.headers_mut().insert(
         "content-security-policy",
         HeaderValue::from_static(

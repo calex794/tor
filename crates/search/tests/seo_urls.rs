@@ -1,4 +1,4 @@
-use tor_search::domain::seo_urls::{BookUrl, TrustedSeoOrigin};
+use tor_search::domain::seo_urls::{BookUrl, ChapterUrl, TrustedSeoOrigin};
 
 #[test]
 fn seo_03_numeric_book_url_is_independent_of_editable_metadata() {
@@ -66,5 +66,36 @@ fn seo_04_trusted_origin_never_comes_from_request_headers() {
         "https://-bad.example",
     ] {
         assert_eq!(TrustedSeoOrigin::from_config(invalid), None, "{invalid}");
+    }
+}
+
+#[test]
+fn auth_read_chapter_canonical_has_one_numeric_path_and_trusted_origin() {
+    let chapter = ChapterUrl::from_id(42).unwrap();
+    assert_eq!(chapter.id(), 42);
+    assert_eq!(chapter.path(), "/reader/42");
+    assert!(chapter.matches_path("/reader/42"));
+    assert_eq!(ChapterUrl::from_id(0), None);
+    assert_eq!(
+        TrustedSeoOrigin::from_config("https://pandaolate.ru/")
+            .unwrap()
+            .chapter_url(chapter),
+        "https://pandaolate.ru/reader/42"
+    );
+    for alias in [
+        "/reader/042",
+        "/reader/0",
+        "/reader/+42",
+        "/reader/42/",
+        "/reader/%34%32",
+        "/reader/42?comment=ok",
+        "/reader/42?",
+        "/reader/42#text",
+        "/reader/18446744073709551616",
+        "/read/42",
+        "/books/42",
+        "//reader/42",
+    ] {
+        assert_eq!(ChapterUrl::from_exact_path(alias), None, "{alias}");
     }
 }

@@ -113,20 +113,20 @@ pub(super) fn confirmation_page(intent: ReviewIntent<'_>) -> Response {
             "Подтверждение решения модератора",
             "Окончательное действие выполняется только после отдельного подтверждения.",
             &format!(
-                "<section class=\"me-page\"><div class=\"container\">\
+                "<section class=\"me-page moderation-workspace\"><div class=\"container author-width\"><div class=\"admin-record\">\
                  <h1>Подтверждение решения по {label}</h1>\
                  <p>Заявка/книга №{id}, ревизия {rev}.</p>\
                  <p>{consequence}</p>{preview}{reason_display}\
-                 <form method=\"post\" action=\"{post_path}\">\
+                 <form method=\"post\" action=\"{post_path}\" class=\"admin-form\">\
                    <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
                    <input type=\"hidden\" name=\"{revision_field}\" value=\"{rev}\">\
                    <input type=\"hidden\" name=\"{action_field}\" value=\"{action}\">\
                    <input type=\"hidden\" name=\"reason\" value=\"{reason}\">\
                    <input type=\"hidden\" name=\"confirmed\" value=\"yes\">\
-                   <button type=\"submit\">{verb}</button>\
+                   <button class=\"ui-button ui-button--ghost\" type=\"submit\">{verb}</button>\
                  </form>\
                  <p><a href=\"{back}\">Отмена — вернуться к очереди</a></p>\
-                 </div></section>",
+                 </div></div></section>",
                 id = intent.subject_id,
                 rev = intent.revision,
                 action = intent.action,

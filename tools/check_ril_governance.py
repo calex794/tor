@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management"}
+POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
-PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management"}
+PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
 ADMIN_MAIL_HANDLERS = {
     ("GET", "/odmen/mail", "admin_mail::index"): "users",
     ("GET", "/odmen/mail/users/{user_id}", "admin_mail::user"): "mailbox",
@@ -901,12 +901,17 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE)",
             "if !verified.administrator",
             "return deny(StatusCode::NOT_FOUND)",
-            "let mut response = private_response(body(), &[])",
+            "let mut response = private_response(body(pending_covers), &[])",
+            "covers.pending_count(&digest)",
+            "Ok(Some(actor)) if actor.administrator => {}",
             '"x-robots-tag"',
             "noindex, nofollow",
         ))
         and body.index("session_actor(&digest)") < body.index("if !verified.administrator")
-        < body.index("private_response(body(), &[])")
+        < body.index("covers.pending_count(&digest)")
+        < body.rindex("session_actor(&digest)")
+        < body.index("Ok(Some(actor)) if actor.administrator => {}")
+        < body.index("private_response(body(pending_covers), &[])")
     )
     contextual = (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
                   and entry["handler"] in {"admin::contextual::page", "admin::contextual::status",
@@ -1497,6 +1502,34 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and operation in body
                 and body.index("operator(&state, &headers).await") < body.index(operation)):
             errors.append(f"{label}: admin sessions lack live authority, exact target, password/CSRF or atomic audit")
+    # SEC-TRAFFIC: only the exact GET may expose fixed process aggregates.
+    traffic_route = (
+        entry["source"] == "crates/web/src/auth/admin_traffic.rs"
+        and admin_key == ("GET", "/odmen/security/traffic", "page")
+    )
+    audited_traffic = traffic_route and policy == "admin_traffic_readonly"
+    if traffic_route or policy == "admin_traffic_readonly":
+        required = (
+            "session_token(&headers)", "session_token_digest(&token)",
+            "session_actor(&digest)", "if !actor.administrator",
+            "return deny(StatusCode::UNAUTHORIZED)",
+            "return deny(StatusCode::FORBIDDEN)",
+            "return deny(StatusCode::SERVICE_UNAVAILABLE)",
+            "super::honeypot::counts()", "crate::observability::login_summary()",
+            "crate::observability::http_summary()", "private_response(",
+            '"x-robots-tag"', "noindex, nofollow",
+        )
+        guarded = (
+            audited_traffic and all(marker in body for marker in required)
+            and body.count("return deny(StatusCode::UNAUTHORIZED)") == 2
+            and body.index("session_token(&headers)") < body.index("session_actor(&digest)")
+            < body.index("if !actor.administrator")
+            < body.index("return deny(StatusCode::FORBIDDEN)")
+            < body.index("super::honeypot::counts()")
+            < body.index("private_response(")
+        )
+        if not guarded:
+            errors.append(f"{label}: operator-only read-only traffic aggregates lack live guard")
     audited_surprises = (
         policy == "admin_surprises"
         and entry["source"] == "crates/web/src/auth/surprise_admin.rs"
@@ -1567,7 +1600,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             or audited_s049 or audited_s049_book_admin or audited_s049_appeal_admin
             or audited_s049_paid_review or audited_s049_paid_appeal_admin
             or audited_s049_free_review or audited_s049_free_appeal_admin or audited_audience or audited_g09 or audited_surprises or audited_exposure or audited_editorial
-            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions):
+            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic):
         errors.append(f"{label}: admin/internal route requires separately reviewed role policy")
     if policy == "admin_free_comment_appeals":
         repo = _production((ROOT / "crates/social/src/repositories/free_comment_appeals.rs")
@@ -2139,6 +2172,17 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "book_rooms::leave": {"leave"},
         }
         proof = mail_calls.get(entry["handler"], proof)
+        if entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs":
+            proof = {
+                "page": {"get_book_delayed_schedule"},
+                "save": {"replace_book_delayed_schedule"},
+            }.get(entry["handler"], set())
+        if entry["source"] == "crates/web/src/auth/book_origin_metadata/guest_reading.rs":
+            proof = {"prepare_guest_reading"} if (
+                policy == "owner" and entry["method"] == "POST"
+                and entry["template"] == "/me/books/{id}/settings/guest-reading"
+                and entry["handler"] == "save"
+            ) else set()
         # E-12 is book-team triage, not owner-only chapter publishing.
         if policy == "scoped" and entry["handler"] == "text_issues::author_page":
             proof = {"author_page"}
@@ -2735,6 +2779,27 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             )
     # Registration confirmation is an exact, limited bearer-proof exception.
     # It must never fall back to bearer-only consumption in automatic mode.
+    if entry["template"] == "/me/email-confirmation/resend":
+        required = (
+            'state.cookies.same_origin(&headers)',
+            'state.cookies.valid_csrf(&headers, &form.csrf_token)',
+            'match session_user(&state, &headers).await',
+            'login_limiter::limit(',
+            '"email-confirm-resend"',
+            'registration_email_state(actor)',
+            'RegistrationEmailState::Verified',
+            'if !resend_available(&state)',
+            'queue.reserve()',
+            'mailbox_candidate(actor)',
+            'login_limiter::verified_client_ip(',
+            'super::registration_mail::capture(candidate.transport_address(), ip)',
+            '.request_registration_resend(actor, &session_token_digest(&session), &candidate, source)',
+        )
+        if (entry["method"] != "POST" or policy != "session"
+                or entry["handler"] != "email_confirmation::resend"
+                or entry["source"] != "crates/web/src/auth/settings_routes.rs"
+                or not all(marker in body for marker in required)):
+            errors.append(f"{label}: email resend missing authenticated bounded source gate")
     if entry["template"] == "/confirm-email" and entry["method"] == "POST":
         required = (
             'if !state.cookies.same_origin(&headers)',

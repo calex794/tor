@@ -10,11 +10,10 @@
         <span>Импорт глав</span>
       </nav>
 
-      <header class="ui-page-header author-import-page__header">
+      <header class="ui-page-header ui-page-header--stackable author-import-page__header">
         <div class="ui-page-header__content">
-          <p class="ui-page-header__kicker">Кабинет автора · книга №<!--BOOK_ID--></p>
           <h1 class="ui-page-header__title">Импорт глав из файла</h1>
-          <p class="ui-page-header__text">Сначала проверьте главы и их порядок. Импорт начнётся только после отдельного подтверждения; книга не публикуется автоматически.</p>
+          <p class="ui-page-header__text">Новые главы добавятся в конец черновика после подтверждения.</p>
         </div>
         <a class="ui-button ui-button--ghost" href="/me/books/<!--BOOK_ID-->">Вернуться к книге</a>
       </header>
@@ -32,18 +31,17 @@
         <section class="author-import-page__panel" aria-labelledby="author-import-file-heading">
           <div class="author-import-page__panel-heading">
             <div>
-              <p class="author-import-page__kicker">Шаг 1</p>
               <h2 id="author-import-file-heading">Файл для импорта</h2>
             </div>
           </div>
-          <p class="author-import-page__help" id="author-import-file-help">TXT или MD: UTF-8 и Windows-1251. DOCX или ZIP: исходный файл до 1,25 МБ. ZIP содержит до 100 файлов TXT, MD или DOCX. После извлечения — максимум 700 КБ UTF-8 и 500 глав. В каждом файле нужны явные заголовки «Глава 1: Название».</p>
+          <p class="author-import-page__help" id="author-import-file-help">Добавьте заголовок к каждой главе, например «Глава 1: Название».</p>
           <div class="author-import-page__fields">
             <div class="author-import-page__field">
               <label for="chapter-import-file">Выберите TXT, MD, DOCX или ZIP</label>
               <input id="chapter-import-file" type="file" aria-describedby="author-import-file-help" accept=".txt,.md,.docx,.zip,text/plain,text/markdown,application/zip,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
             </div>
             <div class="author-import-page__field">
-              <label for="chapter-import-encoding">Кодировка файла (TXT/MD, в том числе внутри ZIP; для DOCX не нужна)</label>
+              <label for="chapter-import-encoding">Кодировка файла (TXT и MD)</label>
               <select id="chapter-import-encoding">
                 <option value="utf-8">UTF-8</option>
                 <option value="windows-1251">Windows-1251 (старые файлы)</option>
@@ -58,27 +56,30 @@
               <p>После изменения текста проверьте главы заново. Старое подтверждение станет недействительным.</p>
             </div>
           </details>
+          <details class="author-workspace__more">
+            <summary>Форматы и ограничения</summary>
+            <p>Для TXT и MD поддерживаются UTF-8 и Windows-1251, включая файлы внутри ZIP. Для DOCX кодировка не требуется.</p>
+            <p>Исходный файл до 1,25 МБ. В ZIP до 100 файлов TXT, MD или DOCX. После извлечения до 700 КБ UTF-8 и 500 глав.</p>
+          </details>
           <div class="author-import-page__panel-actions">
-            <button id="chapter-import-preview" class="ui-button ui-button--ghost" type="button" disabled>Проверить главы</button>
+            <button id="chapter-import-preview" class="ui-button ui-button--primary" type="button" disabled>Проверить главы</button>
           </div>
         </section>
 
         <section class="author-import-page__panel" aria-labelledby="author-import-preview-heading">
           <div class="author-import-page__panel-heading">
             <div>
-              <p class="author-import-page__kicker">Шаг 2</p>
               <h2 id="author-import-preview-heading">Предварительный просмотр</h2>
             </div>
           </div>
-          <p class="author-import-page__help">Посмотрите список и число глав. Уже существующие главы не заменяются. Новые главы будут записаны в черновик книги только после подтверждения.</p>
+          <p class="author-import-page__help">Проверьте список и порядок. Существующие главы сохранятся.</p>
           <p id="chapter-import-status" class="author-import-page__status" role="status" aria-live="polite">Выберите файл для предварительного просмотра.</p>
           <ol id="chapter-import-results" class="author-import-page__results" aria-label="Найденные главы"></ol>
         </section>
 
         <section class="author-import-page__confirm" aria-labelledby="author-import-confirm-heading">
-          <p class="author-import-page__kicker">Шаг 3</p>
           <h2 id="author-import-confirm-heading">Подтверждение импорта</h2>
-          <p>После проверки весь пакет будет <strong>атомарно записан в черновик книги</strong>. Публикация книги и её глав выполняется отдельно.</p>
+          <p>Книга и главы публикуются отдельно.</p>
           <div class="author-import-page__confirm-actions">
             <button id="chapter-import-confirm" class="ui-button" type="button" disabled>Подтвердить и создать главы</button>
             <button id="chapter-import-cancel" class="ui-button ui-button--ghost" type="button" hidden>Отменить импорт</button>

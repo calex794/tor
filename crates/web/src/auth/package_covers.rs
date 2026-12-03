@@ -196,30 +196,33 @@ async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         let layer = item.candidate.layer_id;
         let title = pages::escape_html(&item.layer_title);
         html.push_str(&format!(
-            r#"<article class="me-now-card">
+            r#"<article class="admin-record">
                <h2>Пакет №{layer} · {title}</h2>
                <img src="/moderation/layers/covers/{id}/preview"
                  alt="Кандидат обложки пакета" width="150" height="220" loading="lazy">
-               <form action="/moderation/layers/covers/{id}/decision" method="post">
+               <form action="/moderation/layers/covers/{id}/decision" method="post" class="admin-form">
                  <input type="hidden" name="csrf_token" value="{csrf}">
                  <label for="package-cover-reason-{id}">Причина отклонения</label>
-                 <textarea id="package-cover-reason-{id}" maxlength="2000"
+                 <textarea class="ui-textarea" id="package-cover-reason-{id}" maxlength="2000"
                     name="reason" rows="2"></textarea>
                  <label><input type="checkbox" name="confirmed" value="yes" required>
                    Подтверждаю проверку изображения и решение</label>
-                 <button type="submit" name="action" value="approve">Одобрить</button>
-                 <button type="submit" name="action" value="reject">Отклонить</button>
+                 <div class="moderation-review-actions"><button class="ui-button" type="submit" name="action" value="approve">Одобрить</button>
+                 <button class="ui-button ui-button--ghost" type="submit" name="action" value="reject">Отклонить</button></div>
                </form>
                </article>"#,
             csrf = pages::escape_html(&csrf)
         ));
     }
     if html.is_empty() {
-        html.push_str("<p>Ожидающих проверки обложек пакетов нет.</p>");
+        html.push_str(
+            r#"<p class="admin-report-empty">Ожидающих проверки обложек пакетов нет.</p>"#,
+        );
     }
     let contents = format!(
-        r#"<section class="me-page"><div class="container">
+        r#"<section class="me-page moderation-workspace"><div class="container">
            <h1>Модерация обложек пакетов</h1>
+           <nav class="moderation-queues" aria-label="Очереди обложек"><a href="/moderation/covers">Обложки книг</a><a href="/moderation/layers/covers" aria-current="page">Обложки пакетов</a></nav>
            <p>После одобрения замены ранее опубликованная обложка перестанет выдаваться.</p>
            {html}
            <p><a href="/moderation/covers">Модерация обложек книг</a></p>
