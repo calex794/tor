@@ -1,4 +1,4 @@
-<section class="section">
+<section class="section security-sessions">
   <div class="container">
     <header class="ui-page-header">
       <div class="ui-page-header__content">
@@ -9,11 +9,11 @@
     <div class="ui-page-header__content">
       <h2>Завершить все остальные сеансы</h2>
       <p>Вы останетесь в системе на этом устройстве. Все другие действующие сеансы будут завершены, даже если они не показаны ниже.</p>
-      <form method="post" action="/me/security/sessions">
+      <form class="security-sessions__form" method="post" action="/me/security/sessions">
         <input type="hidden" name="csrf_token" value="<!--CSRF-->">
         <input type="hidden" name="session_id" value="others">
-        <label>Текущий пароль<input type="password" name="current_password" autocomplete="current-password" maxlength="512" required></label>
-        <button class="button" type="submit">Завершить все остальные сеансы</button>
+        <label>Текущий пароль<input class="ui-input" type="password" name="current_password" autocomplete="current-password" maxlength="512" required></label>
+        <button class="ui-button" type="submit">Завершить все остальные сеансы</button>
       </form>
     </div>
     <ul class="me-now-list" aria-label="Ваши действующие сеансы">
