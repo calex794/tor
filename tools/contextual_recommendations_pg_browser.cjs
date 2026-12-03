@@ -108,6 +108,10 @@ async function feed(context,seed){const response=await context.request.get(base+
    // Layout proof uses a separate JS-capable reader for DOM width measurements.
    const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});const vp=await visual.newPage();
    await privateResponse(await vp.goto(base+PAGE));assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+   const refresh=await vp.locator('[data-action="refresh"] button').boundingBox();
+   const hold=await vp.locator('[data-action="hold"] button').boundingBox();
+   assert.ok(refresh && hold && refresh.height>=44 && hold.height>=44);
+   assert.ok(hold.y-(refresh.y+refresh.height)>=8,'contextual actions need a visible gap');
    await vp.screenshot({path:path.join(shots,`contextual-admin-${width}.png`),fullPage:true,animations:'disabled'});
    await vp.locator(`[data-generation="${first}"]`).screenshot({path:path.join(shots,`contextual-version-${width}.png`)});
    await vp.goto(base+`/books/${seed}`);await assertNoControls(vp);

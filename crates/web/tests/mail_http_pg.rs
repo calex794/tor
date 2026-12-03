@@ -24,6 +24,8 @@ mod admin_mail_http;
 mod admin_mail_rooms_http;
 #[path = "support/e08_book_room_http.rs"]
 mod book_room_http;
+#[path = "support/enot_visual_fixture.rs"]
+mod enot_visual_fixture;
 #[path = "support/e08_group_mail_http.rs"]
 mod group_mail_http;
 #[path = "support/e08_group_transfer_http.rs"]

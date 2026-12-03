@@ -303,3 +303,61 @@ async fn auth_read_comment_pages_preserve_exact_free_edition_and_hard_denials() 
         .unwrap()
         .is_none());
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn auth_read_seo_evidence_pruning_is_bounded_and_preserves_fresh_delivery() {
+    let (url, catalog, owner, book) = fixture().await;
+    let pool = catalog.pool();
+    let author = PgAuthoring::new(pool.clone());
+    let search = PgSearch::new(pool.clone());
+    let reader = PgReader::new(pool);
+    let saved = publish(&author, owner, book, 1, 'p', "Fresh SEO evidence.").await;
+    let generation = saved.chapter_id;
+    let id = generation as u64;
+    let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
+    let proof = prepare_pg(&search, &reader, id).await.unwrap().unwrap();
+    let path = format!("/reader/{id}");
+    let page = prepare_page(&proof, SeoMode::Public, &origin, &path).unwrap();
+    assert!(page.persist_evidence(&search, generation).await.unwrap());
+    // Rebuildable evidence intentionally has no FK to retained content.
+    // Seed 130 expired metadata rows older than ordinary test receipts.
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO seo_chapter_delivery_evidence
+             (render_generation,chapter_id,book_id,version_id,policy_revision,
+              fact_sha256,body_sha256,body_bytes,verified_at)
+             SELECT e.render_generation,e.chapter_id+n,e.book_id,e.version_id,
+                    e.policy_revision,e.fact_sha256,e.body_sha256,e.body_bytes,
+                    TIMESTAMPTZ '2000-01-01 00:00:00+00'
+             FROM seo_chapter_delivery_evidence e CROSS JOIN generate_series(1,130) n
+             WHERE e.render_generation={generation} AND e.chapter_id={id}"
+        ),
+    );
+    let remaining = format!(
+        "SELECT count(*) FROM seo_chapter_delivery_evidence
+         WHERE render_generation={generation} AND chapter_id<>{id}"
+    );
+    assert_eq!(search.prune_expired_seo_evidence().await.unwrap(), 128);
+    assert_eq!(pg(&url, &remaining), "2");
+    let removed = search.prune_expired_seo_evidence().await.unwrap();
+    assert!((2..=128).contains(&removed));
+    assert_eq!(pg(&url, &remaining), "0");
+    let bucket = u32::try_from((id - 1) / 10_000).unwrap();
+    assert!(search
+        .seo_verified_chapters_in_bucket(generation, bucket)
+        .await
+        .unwrap()
+        .contains(&proof.candidate()));
+    pg(
+        &url,
+        &format!(
+            "DELETE FROM seo_chapter_delivery_evidence WHERE render_generation={generation};
+             UPDATE chapters SET admin_hold=TRUE WHERE id={id};
+             UPDATE outbox_events SET dead_at=clock_timestamp()
+             WHERE event_type='GuestPrefixPrepare' AND aggregate_id={id}
+               AND delivered_at IS NULL AND dead_at IS NULL"
+        ),
+    );
+}

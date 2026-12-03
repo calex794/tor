@@ -129,7 +129,7 @@ fn review_body(
         ),
     };
     let delivery = if scope == LaunchScope::Dispatch {
-        "<label>Код из полученного тестового письма <input name=\"delivery_code\" minlength=\"64\" maxlength=\"64\" required autocomplete=\"off\"></label>"
+        "<label>Код из полученного тестового письма <input class=\"ui-input\" name=\"delivery_code\" minlength=\"64\" maxlength=\"64\" required autocomplete=\"off\"></label>"
     } else {
         ""
     };
@@ -151,16 +151,16 @@ fn review_body(
          <p>Пороги: {}, {}, {}. SHA-256 сверки: <code>{evidence}</code>.</p>\
          <p>Независимо проверьте документ сверки и профиль. Подтверждение действует пять минут.\
          {explanation}</p>\
-         <form method=\"post\" action=\"/odmen/system-mail/activation/confirm\" autocomplete=\"off\">\
+         <form class=\"admin-form\" method=\"post\" action=\"/odmen/system-mail/activation/confirm\" autocomplete=\"off\">\
          <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
          <input type=\"hidden\" name=\"challenge\" value=\"{challenge}\">\
          <input type=\"hidden\" name=\"mode\" value=\"{mode}\">\
-         <label>SHA-256 проверенного документа <input name=\"evidence_sha256\" minlength=\"64\" maxlength=\"64\" required></label>\
-         <label><input type=\"checkbox\" name=\"reviewed\" value=\"yes\" required> Я проверил профиль, расходы и разрешаю отправку</label>\
+         <label>SHA-256 проверенного документа <input class=\"ui-input\" name=\"evidence_sha256\" minlength=\"64\" maxlength=\"64\" required></label>\
+         <label><span><input type=\"checkbox\" name=\"reviewed\" value=\"yes\" required> Я проверил профиль, расходы и разрешаю отправку</span></label>\
          {delivery}\
-         <label>Текущий пароль <input type=\"password\" name=\"current_password\" maxlength=\"512\" autocomplete=\"current-password\" required></label>\
-         <button type=\"submit\">{button}</button></form>\
-         <p><a href=\"/odmen/system-mail\">Отмена</a></p></div></section>",
+         <label>Текущий пароль <input class=\"ui-input\" type=\"password\" name=\"current_password\" maxlength=\"512\" autocomplete=\"current-password\" required></label>\
+         <button class=\"ui-button\" type=\"submit\">{button}</button></form>\
+         <p><a href=\"/odmen/system-mail\">Вернуться к системной почте</a></p></div></section>",
         snapshot.policy_revision(),
         usage.reserved_attempts,
         usage.free_allowance,
@@ -217,7 +217,11 @@ pub(super) async fn review(
         return deny(StatusCode::CONFLICT);
     };
     private_response(
-        pages::layout("Активация почты", "Подтверждение параметров", &body),
+        pages::layout(
+            "Активация почты",
+            "Подтверждение параметров",
+            &pages::admin_shell::render("/odmen/system-mail", &body),
+        ),
         &[],
     )
 }
@@ -402,7 +406,11 @@ fn test_result(result: OperatorTestResult) -> Response {
          <p><a href=\"/odmen/system-mail\">Вернуться к системной почте</a></p></div></section>"
     );
     private_response(
-        pages::layout("Тестовое письмо", "Результат попытки", &body),
+        pages::layout(
+            "Тестовое письмо",
+            "Результат попытки",
+            &pages::admin_shell::render("/odmen/system-mail", &body),
+        ),
         &[],
     )
 }
