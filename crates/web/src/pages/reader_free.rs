@@ -1,6 +1,8 @@
 //! H-05 / S006: keep published free reading HTML intact, expose only
 //! server-verified source offsets to the authenticated reader.
-use super::{escape_html, layout, reader_free_comments, reader_free_issues};
+use super::{
+    escape_html, layout, layout_with_seo, reader_free_comments, reader_free_issues, seo_head,
+};
 use axum::response::Html;
 use std::fmt::Write;
 use tor_discussions::services::chapter_comments::ChapterCommentPage;
@@ -217,16 +219,71 @@ pub(crate) fn reader_with_public_transport(
         .replace("<!--CONTINUATION_STATUS-->", &continuation_status)
         .replace("<!--CHAPTER_THANKS_LINK-->", &thanks_link)
         .replace("<!--CHAPTER_CONTENT-->", &progress.html);
-    layout(
+    if requires_same_origin {
+        return layout(
+            &chapter.chapter_title,
+            "Опубликованная бесплатная глава.",
+            &html,
+        );
+    }
+    let seo = seo_head::disabled_chapter_head(
+        &chapter.book_title,
+        &chapter.chapter_title,
+        chapter.version_no,
+    );
+    layout_with_seo(
         &chapter.chapter_title,
         "Опубликованная бесплатная глава.",
         &html,
+        &seo,
     )
 }
 
 #[cfg(test)]
 mod progress_tests {
     use super::progress_view;
+
+    #[test]
+    fn seo_05_public_metadata_does_not_extend_to_restricted_readers() {
+        let chapter = tor_reading::services::PublicChapterPage {
+            version_id: 7,
+            book_id: 9,
+            book_title: "<script>Book</script>".into(),
+            chapter_title: "\" onload=\"evil".into(),
+            version_no: 2,
+            body_markdown: "BODY_SENTINEL_NOT_METADATA".into(),
+            previous_chapter_id: None,
+            next_chapter_id: None,
+            next_chapter_is_paid: false,
+            book_completed: false,
+        };
+        let open =
+            super::reader_with_public_discussions(&chapter, Some(11), None, None, None, None);
+        let restricted = super::reader_with_public_transport(
+            &chapter,
+            Some(11),
+            Some("csrf"),
+            None,
+            None,
+            None,
+            true,
+        );
+        let open_head = open.0.split_once("</head>").unwrap().0;
+        let restricted_head = restricted.0.split_once("</head>").unwrap().0;
+        for head in [open_head, restricted_head] {
+            assert_eq!(head.matches("name=\"robots\"").count(), 1);
+            assert!(head.contains("noindex, nofollow"));
+            assert!(!head.contains("rel=\"canonical\""));
+            assert!(!head.contains("property=\"og:url\""));
+            assert!(!head.contains("BODY_SENTINEL_NOT_METADATA"));
+            assert!(!head.contains("<script>Book</script>"));
+        }
+        assert!(open_head.contains("property=\"og:type\" content=\"article\""));
+        assert!(open_head.contains("Версия 2"));
+        assert!(open_head.contains("&lt;script&gt;Book&lt;/script&gt;"));
+        assert!(!restricted_head.contains("property=\"og:type\""));
+        assert!(!restricted_head.contains("property=\"og:description\""));
+    }
 
     #[cfg(feature = "s3-free")]
     #[test]
