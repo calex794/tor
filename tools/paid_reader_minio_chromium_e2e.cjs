@@ -927,6 +927,24 @@ async function run() {
           });
           await page.keyboard.press("Escape");
           assert(await panel.isHidden(), "320px Escape failed to close modal");
+          for (const width of [390, 1440]) {
+            const height = width === 390 ? 844 : 900;
+            await page.setViewportSize({ width, height });
+            await page.screenshot({
+              path: path.join(screenshotRoot, `s065-reader-quick-theme-${width}.png`),
+              fullPage: true, mask, maskColor: "#e5e7eb",
+            });
+            await control.click();
+            const bounds = await dialog.boundingBox();
+            assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1 &&
+              bounds.height <= height, `${width}px settings extend outside the viewport`);
+            await page.screenshot({
+              path: path.join(screenshotRoot, `s065-reader-modal-${width}.png`),
+              fullPage: true, mask, maskColor: "#e5e7eb",
+            });
+            await page.keyboard.press("Escape");
+            assert(await panel.isHidden(), `${width}px Escape failed to close modal`);
+          }
         }
       } finally {
         await page.close();

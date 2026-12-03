@@ -1,13 +1,14 @@
 //! AUTH-05a: account-scoped security timeline, without tokens or private IPs.
 use super::PgAccounts;
+pub use crate::services::security_history::SecurityEvent;
 use std::time::Duration;
 
 #[derive(sqlx::FromRow)]
-pub struct SecurityEvent {
-    pub event_kind: String,
-    pub occurred_utc: String,
-    pub browser_family: Option<String>,
-    pub revoked_count: Option<i64>,
+struct SecurityEventRow {
+    event_kind: String,
+    occurred_utc: String,
+    browser_family: Option<String>,
+    revoked_count: Option<i64>,
 }
 
 impl PgAccounts {
@@ -40,7 +41,7 @@ impl PgAccounts {
         )
         .execute(&mut *tx)
         .await?;
-        let events = sqlx::query_as(
+        let events: Vec<SecurityEventRow> = sqlx::query_as(
             "WITH owner AS (
                 SELECT s.user_id FROM sessions s JOIN users u ON u.id=s.user_id
                 WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()
@@ -79,6 +80,14 @@ impl PgAccounts {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(events)
+        Ok(events
+            .into_iter()
+            .map(|event| SecurityEvent {
+                event_kind: event.event_kind,
+                occurred_utc: event.occurred_utc,
+                browser_family: event.browser_family,
+                revoked_count: event.revoked_count,
+            })
+            .collect())
     }
 }

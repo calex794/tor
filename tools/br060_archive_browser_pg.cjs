@@ -425,6 +425,9 @@ async function checkViewport(page, screen) {
       document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressReady === '1'
     );
     await checkViewport(reader, 'desktop-before-save');
+    await reader.setViewportSize({ width: 390, height: 844 });
+    await checkViewport(reader, 'mobile-before-save');
+    await reader.setViewportSize({ width: 1440, height: 900 });
     const archiveToc = reader.locator('[data-archive-toc]');
     assert.equal(await archiveToc.count(), 1, 'private archive TOC missing');
     assert.equal(await archiveToc.locator('.archive-toc__row--current').count(), 1);
@@ -516,6 +519,10 @@ async function checkViewport(page, screen) {
     const positionAfterToc = await fresh.evaluate(() => window.scrollY);
     assert(Math.abs(positionAfterToc - scroll) < 12,
       'opening archive TOC must not replace the pinned reading scroll position');
+    const archivedMobileViewport = fresh.viewportSize();
+    await fresh.setViewportSize({ width: 1440, height: 900 });
+    await checkViewport(fresh, 'desktop-after-login');
+    await fresh.setViewportSize(archivedMobileViewport);
     assert(!(await fresh.content()).includes('BR060_UNPINNED_FREE_V2'));
     const midChapter = id(pg('SELECT id FROM chapters WHERE book_id=' +
       book + ' AND chapter_no=80'));
