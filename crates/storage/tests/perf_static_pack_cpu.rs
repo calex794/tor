@@ -198,10 +198,16 @@ async fn trial(pack: Arc<PreparedFreePack>, frame: ValidatedPackReference, mode:
     })
 }
 
+// Keep debug all-targets compilation valid while rejecting explicit debug runs.
+fn require_release_build() {
+    #[cfg(debug_assertions)]
+    panic!("use a Release build");
+}
+
 #[test]
 #[ignore = "advisory Release benchmark; run explicitly in isolated CI"]
 fn perf_static_pack_cpu() {
-    assert!(!cfg!(debug_assertions), "use a Release build");
+    require_release_build();
     let (pack, frame, decoded) = fixture();
     println!(
         "\nPERF_PACK_FIXTURE {}",
