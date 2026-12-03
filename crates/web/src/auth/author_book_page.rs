@@ -193,13 +193,21 @@ fn render_registration_result(
     } else {
         String::new()
     };
+    let support_html = if outcome == "rejected" {
+        format!(
+            "<p>Чтобы уточнить решение, <a class=\"text-link\" href=\"/support\">напишите в поддержку</a> \
+             и укажите номер книги {book_id}.</p>"
+        )
+    } else {
+        String::new()
+    };
     crate::pages::layout(
         "Проверка регистрации книги",
         "Результат регистрации и отдельные ограничения видимости.",
         &format!(
             "<section class=\"section auth-section\"><div class=\"container\">\
              <h1>{label}</h1><p>{explanation}</p>\
-             <p>{visibility_note}</p>{hold_note}{reason_html}\
+             <p>{visibility_note}</p>{hold_note}{reason_html}{support_html}\
              <p><a class=\"ui-button\" href=\"/me/books/{book_id}\">Вернуться к книге</a> <a class=\"text-link\" href=\"/me/books\">Мои книги</a></p>\
              </div></section>"
         ),
@@ -226,9 +234,11 @@ mod tests {
         assert!(!html.contains("reviewer_user_id"));
         assert!(!html.contains("moderator_user_id"));
         assert!(html.contains("/me/books/51"));
+        assert!(html.contains("href=\"/support\">напишите в поддержку"));
         let pending = render_registration_result(51, "pending", None, "pending_moderation", false);
         assert!(pending.contains("Ожидает модерации"));
         assert!(!pending.contains("Причина отказа</h2>"));
+        assert!(!pending.contains("напишите в поддержку"));
         let hidden_approved = render_registration_result(51, "approved", None, "hidden", true);
         assert!(hidden_approved.contains("Регистрация одобрена"));
         assert!(hidden_approved.contains("Текущая видимость книги: скрыта"));

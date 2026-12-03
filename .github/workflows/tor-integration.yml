@@ -303,6 +303,8 @@ jobs:
           # Explicit IDs in CI fixtures do not advance PostgreSQL sequences.
           # Fix all seeded entities before running tests that INSERT default IDs.
           PGPASSWORD=tor-ci-migrate PGUSER=tor_migrator PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 < tools/ci_pg_runtime_fixtures/sequences.sql
+      - name: Set ENOT audit screenshot directory
+        run: printf '%s\n' "TOR_ENOT_AUDIT_SHOTS=$RUNNER_TEMP/enot-ui-special" >> "$GITHUB_ENV"
       - name: Database and HTTP integration
         run: bash tools/ci_pg_runtime_acceptance.sh
 
@@ -432,6 +434,14 @@ jobs:
         run: |
           tail -n 100 "$RUNNER_TEMP/tor-d04-disabled.log" 2>/dev/null || true
           tail -n 100 "$RUNNER_TEMP/tor-d04-enabled.log" 2>/dev/null || true
+      - name: Preserve special ENOT screen evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: enot-special-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/enot-ui-special/*.png
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Final PostgreSQL runner disk usage
         if: ${{ always() }}
         run: |

@@ -120,6 +120,21 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
         users[0]
     );
     assert_eq!(pg(&url, &audit).await, "3");
+    let expected_audit = if super::enot_visual_fixture::capture(
+        &app,
+        &cookies[0],
+        &[
+            ("/odmen/mail/users/{user_id}", &mailbox),
+            ("/odmen/mail/{id}", &detail),
+        ],
+    )
+    .await
+    {
+        "5"
+    } else {
+        "3"
+    };
+    assert_eq!(pg(&url, &audit).await, expected_audit);
     pg(
         &url,
         &format!(
@@ -156,7 +171,7 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
             .status(),
         StatusCode::UNAUTHORIZED
     );
-    assert_eq!(pg(&url, &audit).await, "3");
+    assert_eq!(pg(&url, &audit).await, expected_audit);
 
     // This disposable CI database is shared with the later A-04/A-05 role
     // regression. Do not leave a second active administrator behind: that
@@ -184,5 +199,5 @@ async fn e_08_admin_mail_html_requires_live_role_and_audits() {
         "0",
         "HTTP fixture must not leak an administrator into other CI suites"
     );
-    assert_eq!(pg(&url, &audit).await, "3");
+    assert_eq!(pg(&url, &audit).await, expected_audit);
 }

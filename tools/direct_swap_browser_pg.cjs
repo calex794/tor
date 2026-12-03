@@ -60,6 +60,7 @@ const { openAccountNavigation } = require('./workspace_navigation.cjs');
     }
     await page.setViewportSize({ width, height: 900 });
     await page.emulateMedia({ colorScheme: 'light' });
+    await require('./enot_special_get_audit.cjs')(page,'/me/refunds/swap','/me/refunds/swap',width,900);
     const preview = page.waitForResponse(r => r.url().endsWith('/me/refunds/swap') && r.request().method() === 'POST');
     await page.getByRole('button', { name: 'Проверить обмен и сумму' }).click();
     assert.equal((await preview).status(), 200);
