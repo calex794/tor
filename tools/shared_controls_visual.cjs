@@ -17,7 +17,8 @@ async function inspect(page, input, textarea) {
       if (!node) return null;
       const s = getComputedStyle(node);
       return { color: s.color, background: s.backgroundColor, border: s.borderTopColor,
-        radius: s.borderTopLeftRadius, outline: s.outlineWidth, outlineColor: s.outlineColor };
+        radius: s.borderTopLeftRadius, outline: s.outlineWidth, outlineColor: s.outlineColor,
+        height: node.getBoundingClientRect().height, font: parseFloat(s.fontSize) };
     };
     const token = name => {
       const probe = document.createElement('span');
@@ -74,10 +75,14 @@ async function checkSharedControls(browser, base, out) {
             assert.equal(state[field].background, state.surface, label + ': field surface');
             assert.equal(state[field].color, state.text, label + ': field text');
             assert.equal(state[field].border, state.border, label + ': field border');
+            assert.ok(state[field].height >= 43.9, label + ': field below 44px control height');
+            assert.equal(state[field].font,16,label + ': field typography');
           }
           assert.equal(state.footer.color, state.muted, label + ': legacy footer color leaked');
           assert.equal(state.button.background, state.action, label + ': action background');
           assert.equal(state.button.color, state.actionText, label + ': action text');
+          assert.ok(state.button.height >= 43.9,label + ': action below 44px control height');
+          assert.equal(state.button.font,14,label + ': action typography');
           assert.ok(contrast(state.button.color, state.button.background) >= 4.5,
             label + ': primary action has insufficient contrast');
           assert.ok(state.scroll <= state.width + 1, label + ': horizontal overflow');

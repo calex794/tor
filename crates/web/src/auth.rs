@@ -38,6 +38,7 @@ mod admin_mail_routes;
 mod admin_refund_review;
 #[cfg(feature = "s3-free")]
 mod admin_s3;
+mod admin_traffic;
 mod audience_http;
 pub(crate) mod auth_observation;
 mod author_book_page;
@@ -277,6 +278,7 @@ fn router_inner(
         .route("/users/{target_user_id}/block", post(friendship::block))
         .merge(admin_mail_routes::router())
         .merge(admin_jobs::router())
+        .merge(admin_traffic::router())
         .merge(admin_refund_review::router())
         .merge(admin_creator_payouts::router())
         .merge(moderation_books::router())
@@ -460,7 +462,21 @@ async fn create_book(
         Ok(request) => request,
         Err(_) => return deny(StatusCode::BAD_REQUEST),
     };
-    match state.authoring.create_owned_book(actor, &request).await {
+    let created = if request.creation_settings.guest_reading
+        != tor_contracts::guest_reading::GuestReadingPolicy::default()
+    {
+        let Some(token) = state.cookies.session_token(&headers) else {
+            return deny(StatusCode::UNAUTHORIZED);
+        };
+        let digest = tor_accounts::services::security::session_token_digest(&token);
+        state
+            .authoring
+            .create_owned_book_with_session(actor, &digest, &request)
+            .await
+    } else {
+        state.authoring.create_owned_book(actor, &request).await
+    };
+    match created {
         Ok(id) => private_response(Redirect::to(&format!("/me/books/{id}")), &[]),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),

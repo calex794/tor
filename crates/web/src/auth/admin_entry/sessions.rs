@@ -63,11 +63,14 @@ fn shell(body: &str, cookies: &[String]) -> Response {
         pages::layout(
             "Сеансы пользователей",
             "Управление сеансами через действующую роль администратора.",
-            &format!(
-                r#"<section class="section"><div class="container">
-                <h1>Сеансы пользователей</h1>{body}
-                <p><a href="/odmen">Администрирование</a></p>
-                </div></section>"#
+            &pages::admin_shell::render(
+                "/odmen/security/sessions",
+                &format!(
+                    r#"<header class="ui-page-header"><div class="ui-page-header__content">
+                    <h1 class="ui-page-header__title">Сеансы пользователей</h1>
+                    <p class="ui-page-header__text">Поиск активных устройств и отзыв сеансов.</p>
+                    </div></header>{body}"#
+                ),
             ),
         ),
         cookies,
@@ -81,14 +84,14 @@ fn shell(body: &str, cookies: &[String]) -> Response {
 
 fn form(target: i64, session_id: &str, csrf: &str, label: &str) -> String {
     format!(
-        r#"<form method="post" action="/odmen/security/sessions">
+        r#"<form class="admin-form ui-form-panel" method="post" action="/odmen/security/sessions">
         <input type="hidden" name="user_id" value="{target}">
         <input type="hidden" name="session_id" value="{}">
         <input type="hidden" name="csrf_token" value="{}">
         <label>Пароль администратора
-        <input type="password" name="current_password" autocomplete="current-password"
+        <input class="ui-input" type="password" name="current_password" autocomplete="current-password"
                maxlength="512" required></label>
-        <button type="submit">{}</button></form>"#,
+        <button class="ui-button" type="submit">{}</button></form>"#,
         pages::escape_html(session_id),
         pages::escape_html(csrf),
         pages::escape_html(label),
@@ -102,24 +105,29 @@ fn render_target(target: i64, overview: &AdminSessionOverview, csrf: &str) -> St
         pages::escape_html(&overview.account_state),
     );
     if overview.sessions.is_empty() {
-        body.push_str("<p>Действующих сеансов нет.</p>");
+        body.push_str(r#"<p class="admin-report-empty">Действующих сеансов нет.</p>"#);
         return body;
     }
     body.push_str("<p>Показано до 50 сеансов. Массовый отзыв охватывает все устройства. Новый вход остаётся возможен, если аккаунт не заблокирован.</p>");
+    body.push_str(r#"<details class="admin-record"><summary>Завершить все сеансы</summary>"#);
     body.push_str(&form(
         target,
         "all",
         csrf,
         "Завершить все сеансы пользователя",
     ));
+    body.push_str("</details>");
     for session in &overview.sessions {
         let _ = write!(
             body,
-            "<article class=\"me-now-card\"><h3>Браузер: {}</h3>
-             <p>Вход (UTC): {} · Действует до (UTC): {}</p>{}</article>",
+            "<article class=\"admin-record\"><h3>Браузер: {}</h3>
+             <div class=\"admin-record__meta\"><p>Вход (UTC): {}</p><p>Действует до (UTC): {}</p>
+             <p>ID сеанса: <code>{}</code></p></div>
+             <details><summary>Действия с сеансом</summary>{}</details></article>",
             pages::escape_html(&session.browser_family),
             pages::escape_html(&session.opened_utc),
             pages::escape_html(&session.expires_utc),
+            pages::escape_html(&session.id),
             form(target, &session.id, csrf, "Завершить этот сеанс"),
         );
     }
@@ -135,11 +143,14 @@ async fn page(
         Ok(value) => value,
         Err(status) => return deny(status),
     };
-    let mut body = String::from(
-        r#"<form method="get" action="/odmen/security/sessions">
+    let target_value = query
+        .user_id
+        .map_or_else(String::new, |target| target.to_string());
+    let mut body = format!(
+        r#"<form class="admin-form ui-form-panel" method="get" action="/odmen/security/sessions">
         <label>ID пользователя
-        <input type="number" name="user_id" min="1" required></label>
-        <button type="submit">Найти сеансы</button></form>
+        <input class="ui-input" type="number" name="user_id" value="{target_value}" min="1" required></label>
+        <button class="ui-button" type="submit">Найти сеансы</button></form>
         <p>Для собственных устройств используйте
         <a href="/me/security/sessions">настройки аккаунта</a>.</p>"#,
     );

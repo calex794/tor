@@ -294,3 +294,135 @@ async fn a_07_email_confirmation_http_automatic_and_manual_one_use_proof() {
         &format!("DELETE FROM users WHERE id IN ({alice_id},{bob_id})"),
     );
 }
+
+#[tokio::test]
+#[ignore = "requires isolated PostgreSQL 18 tor_ci; no mail sender"]
+async fn a_07_email_resend_http_is_bounded_and_disappears_after_confirmation() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:"));
+    assert_eq!(
+        url.rsplit_once('@').map(|(_, target)| target),
+        Some("127.0.0.1:5432/tor_ci")
+    );
+    let key = "4f".repeat(32);
+    let _env = super::reset_queue::Environment::set(&[
+        ("TOR_PASSWORD_RESET_ENABLED", "1"),
+        ("TOR_PASSWORD_RESET_QUEUE_ENABLED", "1"),
+        ("TOR_MAIL_DISPATCH_WORKER_ENABLED", "1"),
+        ("TOR_MAIL_CAPTURE_REGISTRATION", "1"),
+        ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", "1"),
+        ("TOR_MAIL_QUOTA_KEY", key.as_str()),
+    ]);
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog.clone(),
+        PgReader::new(catalog.pool().clone()),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let token = generate_session_token();
+    let email = format!("email-resend-{nonce}@example.invalid");
+    let id = accounts
+        .register_with_session(
+            &email,
+            "Email resend fixture",
+            &hash_password(OLD_PASSWORD).unwrap(),
+            &session_token_digest(&token),
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
+    let session = format!("tor-dev-session={token}");
+    let page = send(&app, request("GET", "/me", "", &session, ORIGIN)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let csrf_cookie = cookie(&page, "tor-dev-csrf=");
+    let markup = html(page).await;
+    let route = "/me/email-confirmation/resend";
+    assert!(markup.contains("action=\"/me/email-confirmation/resend\""));
+    let form = format!("csrf_token={}", csrf(&markup));
+    let cookies = format!("{session}; {csrf_cookie}");
+    for (bad_cookies, origin, expected) in [
+        (csrf_cookie.as_str(), ORIGIN, StatusCode::UNAUTHORIZED),
+        (
+            cookies.as_str(),
+            "https://evil.invalid",
+            StatusCode::FORBIDDEN,
+        ),
+        (session.as_str(), ORIGIN, StatusCode::FORBIDDEN),
+    ] {
+        let rejected = send(&app, request("POST", route, &form, bad_cookies, origin)).await;
+        assert_eq!(rejected.status(), expected);
+    }
+    let forged = format!("{form}&email=other%40example.invalid");
+    assert_eq!(
+        send(&app, request("POST", route, &forged, &cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    // Router construction does not start the handoff or a sender. Repeated
+    // valid HTTP commands must still admit only one durable reference.
+    let mut admitted = 0;
+    for _ in 0..50 {
+        let reply = send(&app, request("POST", route, &form, &cookies, ORIGIN)).await;
+        match reply.status() {
+            StatusCode::SEE_OTHER => admitted += 1,
+            StatusCode::TOO_MANY_REQUESTS | StatusCode::CONFLICT => {}
+            status => panic!("unexpected resend response: {status}"),
+        }
+        assert_eq!(reply.headers()[header::CACHE_CONTROL], "no-store");
+    }
+    assert_eq!(admitted, 1);
+    let count =
+        format!("SELECT count(*) FROM account_registration_resend_requests WHERE user_id={id}");
+    assert_eq!(pg(&url, &count), "1");
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM mail_outbox WHERE recipient_user_id={id}")
+        ),
+        "0"
+    );
+    let waiting = send(&app, request("GET", "/me", "", &cookies, ORIGIN)).await;
+    let waiting = html(waiting).await;
+    assert!(waiting.contains("Запрос принят. Отправка ещё не подтверждена."));
+    assert!(!waiting.contains("action=\"/me/email-confirmation/resend\""));
+
+    let proof = generate_session_token();
+    seed_proof(&url, id, &proof);
+    let confirm = format!("token={proof}&{form}&mode=automatic");
+    assert_eq!(
+        send(
+            &app,
+            request("POST", "/confirm-email", &confirm, &cookies, ORIGIN),
+        )
+        .await
+        .status(),
+        StatusCode::NO_CONTENT
+    );
+    let verified = send(&app, request("GET", "/me", "", &cookies, ORIGIN)).await;
+    let verified = html(verified).await;
+    assert!(verified.contains("Электронная почта подтверждена."));
+    assert!(!verified.contains("action=\"/me/email-confirmation/resend\""));
+    assert!(!verified.contains("Отправить письмо повторно"));
+    let stale = send(&app, request("POST", route, &form, &cookies, ORIGIN)).await;
+    assert!(matches!(
+        stale.status(),
+        StatusCode::TOO_MANY_REQUESTS | StatusCode::CONFLICT
+    ));
+    assert_eq!(pg(&url, &count), "1");
+    assert!(accounts
+        .pending_registration_resend_intents(100)
+        .await
+        .unwrap()
+        .iter()
+        .all(|request| request.recipient.get() != id));
+    pg(&url, &format!("DELETE FROM users WHERE id={id}"));
+}

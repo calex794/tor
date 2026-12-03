@@ -7,10 +7,10 @@ use tor_contracts::{
 };
 use tor_mail::{domain::quota::identity::QuotaKeySigner, repositories::PgMailQueue};
 
-struct Environment(Vec<(&'static str, Option<OsString>)>);
+pub(super) struct Environment(Vec<(&'static str, Option<OsString>)>);
 
 impl Environment {
-    fn set(values: &[(&'static str, &str)]) -> Self {
+    pub(super) fn set(values: &[(&'static str, &str)]) -> Self {
         let saved = values
             .iter()
             .map(|(key, value)| {

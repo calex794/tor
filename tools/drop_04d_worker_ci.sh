@@ -9,6 +9,8 @@ if [[ ${GITHUB_ACTIONS:-} != true || ${PGHOST:-} != 127.0.0.1 ||
   echo 'REFUSE: DROP worker requires disposable CI PostgreSQL and MinIO' >&2
   exit 2
 fi
+# Same authority as the receipt verifier; no caller-provided load override.
+load_chapters=$(python3 tools/verify_ci_gate.py import-load-chapters)
 psql -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tor_test OWNER tor_migrator'
 psql -X -v ON_ERROR_STOP=1 -d tor_test <<'SQL'
 REVOKE ALL ON DATABASE tor_test FROM PUBLIC;
@@ -27,4 +29,4 @@ features=s3-free,s3-chapter-import,s3-covers
 cargo test -p tor-books --test free_import_transport_pg -- --ignored --test-threads=1 --show-output
 cargo test -p tor-web --features "$features" --test drop_04d_worker_pg_minio -- --ignored --test-threads=1 --show-output --skip drop_04d_100k_bounded_worker_import
 cargo test -p tor-web --features "$features" --test drop_04e_worker_faults -- --ignored --test-threads=1 --show-output
-TOR_DROP_LOAD_CHAPTERS=100000 cargo test -p tor-web --features "$features" --test drop_04d_worker_pg_minio drop_04d_100k_bounded_worker_import -- --ignored --test-threads=1 --show-output
+TOR_DROP_LOAD_CHAPTERS="$load_chapters" cargo test -p tor-web --features "$features" --test drop_04d_worker_pg_minio drop_04d_100k_bounded_worker_import -- --ignored --test-threads=1 --show-output

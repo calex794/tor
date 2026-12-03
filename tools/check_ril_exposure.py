@@ -252,6 +252,11 @@ def check_repository(root: Path = ROOT) -> list[str]:
                 row["source"] == "crates/web/src/auth/postbox_feedback.rs"
                 and key == ("POST", "/internal/mail/postbox-feedback", "receive", "postbox_relay")
             )
+            # SEC-TRAFFIC: reviewed exact, read-only operator aggregates.
+            allow_admin_traffic = (
+                row["source"] == "crates/web/src/auth/admin_traffic.rs"
+                and key == ("GET", "/odmen/security/traffic", "page", "admin_traffic_readonly")
+            )
             allow_continuation_admin = (
                 row["source"] == "crates/web/src/auth.rs"
                 and key == ("GET", "/odmen/audience/continuations",
@@ -263,7 +268,7 @@ def check_repository(root: Path = ROOT) -> list[str]:
                     or allow_appeal or allow_paid or allow_paid_appeal or allow_free
                     or allow_audience or allow_free_appeal or allow_g09 or allow_surprise or allow_observations or allow_editorial
                     or allow_ratio_admin or allow_rec_admin_page or allow_continuation_admin or allow_s3_connection or allow_admin_sessions
-                    or allow_system_mail or allow_postbox_relay):
+                    or allow_system_mail or allow_postbox_relay or allow_admin_traffic):
                 problems.append(f"internal/admin route is not denied: {row['method']} {template}")
         if template == "/api/v1/chapters/{id}/read" and policy != "deny":
             problems.append("unconnected reader API must remain disabled")

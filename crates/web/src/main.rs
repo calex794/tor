@@ -1,5 +1,6 @@
 mod auth_startup;
 mod book_schedule_worker;
+mod chapter_seo_bootstrap;
 mod drop_pack_bootstrap;
 mod g09_bootstrap;
 mod guest_prefix_bootstrap;
@@ -53,6 +54,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let g09_operator_enabled = g09_bootstrap::enabled(demo)?;
     let guest_prefix_mode = guest_prefix_bootstrap::requested(demo)?;
     let mut pending_guest_prefix = None;
+    let seo_worker_config = chapter_seo_bootstrap::requested(demo)?;
+    let mut pending_seo_worker = None;
     // Optional numeric-only SQLx telemetry. Never enables raw SQL logs.
     if !demo && env::var("DATABASE_URL").is_ok() && !tor_web::activate_ril_sqlx_observation() {
         eprintln!("RIL SQLx completion telemetry disabled (subscriber unavailable)");
@@ -367,6 +370,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             storage,
                         ));
                 }
+                pending_seo_worker = chapter_seo_bootstrap::prepare(
+                    seo_worker_config,
+                    &catalog,
+                    #[cfg(feature = "s3-free")]
+                    free_author.as_ref(),
+                )
+                .await?;
                 pending_guest_prefix = guest_prefix_bootstrap::prepare(
                     guest_prefix_mode,
                     &catalog,
@@ -566,6 +576,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut backgrounds =
         tor_web::flow_runtime::Backgrounds::start(pending_security_retention.clone())?;
     backgrounds.extend(pending_guest_prefix.map(guest_prefix_bootstrap::start));
+    backgrounds.extend(pending_seo_worker.map(chapter_seo_bootstrap::start));
     let (app, observations) =
         tor_web::flow_exposure::start_managed(app, pending_security_retention.clone()).await;
     let account_retention =
@@ -575,6 +586,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
             .into_iter()
             .flatten(),
     );
+    // Current VPS releases replace the TOR binary, not Nginx configuration.
+    // Apply the cheap scanner guard after all routes and FLOW wrappers merge.
+    let app = tor_web::flow_runtime::scanner_guard::protect(app);
     tor_web::flow_runtime::serve(listener, app, html_collector, observations, backgrounds).await?;
     Ok(())
 }

@@ -58,8 +58,8 @@ class RilExposureTests(unittest.TestCase):
     def test_current_contract_is_loopback_and_off_by_default(self):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
-        self.assertEqual(report["route_bindings"], 469)  # Mail activation and confirmation.
-        self.assertEqual(report["route_pairs"], 466)  # Mail activation and confirmation.
+        self.assertEqual(report["route_bindings"], 474)  # Mail resend and administrator traffic.
+        self.assertEqual(report["route_pairs"], 471)
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)
         self.assertEqual(issues, [])
@@ -85,6 +85,24 @@ class RilExposureTests(unittest.TestCase):
                     path.write_text(json.dumps(data), encoding="utf-8")
                     self.assertTrue(any("internal/admin route is not denied" in issue
                                         for issue in check_repository(self.root)))
+
+    def test_traffic_admin_exception_is_exact_and_not_downgradable(self):
+        path = self.root / "docs/contracts/ril-route-guards-v1.json"
+        baseline = json.loads(path.read_text(encoding="utf-8"))
+        for field, replacement in (
+            ("template", "/odmen/security/traffic/export"),
+            ("policy", "session"),
+            ("method", "POST"),
+            ("handler", "export"),
+        ):
+            with self.subTest(field=field):
+                payload = json.loads(json.dumps(baseline))
+                row = next(row for row in payload["routes"]
+                           if row["template"] == "/odmen/security/traffic")
+                row[field] = replacement
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                self.assertTrue(any("internal/admin route is not denied" in issue
+                                    for issue in check_repository(self.root)))
 
     def test_continuation_admin_exception_is_exact_and_not_downgradable(self):
         path = self.root / "docs/contracts/ril-route-guards-v1.json"

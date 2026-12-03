@@ -41,7 +41,14 @@ async fn s026_team_creation_is_owner_only_and_never_grants_book_rights() {
         "noindex, nofollow, noarchive"
     );
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
-    let csrf = csrf_from_page(&body(page).await);
+    let html = body(page).await;
+    assert!(html.contains("class=\"account-main\""));
+    assert!(html.contains("href=\"/me/teams\" aria-current=\"page\""));
+    assert!(html.contains("У вас пока нет команд"));
+    assert!(html.contains("Вы пока не участвуете в других командах"));
+    assert!(html.contains("class=\"ui-input\" id=\"team-name\""));
+    assert!(html.contains("class=\"ui-textarea\" id=\"team-description\""));
+    let csrf = csrf_from_page(&html);
     let cookies = format!("{owner}; {csrf_cookie}");
 
     let request = format!("name=Team%3Cscript%3E&description=%3Csvg%3E&csrf_token={csrf}");
@@ -59,6 +66,9 @@ async fn s026_team_creation_is_owner_only_and_never_grants_book_rights() {
     assert_eq!(detail.status(), StatusCode::OK);
     assert_eq!(detail.headers()[header::CACHE_CONTROL], "no-store");
     let html = body(detail).await;
+    assert!(html.contains("class=\"account-main\""));
+    assert!(html.contains("href=\"/me/teams\" aria-current=\"location\""));
+    assert!(html.contains("В команде пока нет других участников"));
     assert!(html.contains("Team&lt;script&gt;"));
     assert!(html.contains("&lt;svg&gt;"));
     assert!(!html.contains("<script>"));

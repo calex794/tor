@@ -277,7 +277,7 @@ async function draftBook(page, viewport) {
 
   await page.goto(base + '/me/books/new');
   await page.getByLabel('Название книги').fill(title);
-  await page.getByText('Дополнительные сведения (необязательно)', { exact: true }).click();
+  assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
   await page.getByLabel('Автор произведения (необязательно)').fill('АвторПоиска');
   await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
   await page.getByLabel('Теги через запятую (до 8)').fill('f02tag-' + viewport);
