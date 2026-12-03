@@ -29,26 +29,43 @@ pub(super) fn selected() -> bool {
 }
 
 pub(super) async fn handoff_once(accounts: &PgAccounts, queue: &PgMailQueue) -> Result<(), ()> {
-    let pending = accounts
-        .pending_registration_mail_intents(100)
+    // Prioritize explicit user requests, without raising the existing
+    // total batch size or starting a second task.
+    let mut pending = accounts
+        .pending_registration_resend_intents(100)
         .await
         .map_err(|_| ())?;
-    for intent in pending {
-        if accounts
-            .resolve_registration_mail(intent)
+    let remaining = 100_u32.saturating_sub(pending.len() as u32);
+    pending.extend(
+        accounts
+            .pending_registration_mail_intents(remaining)
             .await
-            .map_err(|_| ())?
-            .is_none()
-        {
+            .map_err(|_| ())?,
+    );
+    for intent in pending {
+        let resend = intent.event_id.get() != intent.recipient.get();
+        let resolved = if resend {
+            accounts.resolve_registration_resend(intent).await
+        } else {
+            accounts.resolve_registration_mail(intent).await
+        };
+        if resolved.map_err(|_| ())?.is_none() {
             continue;
         }
         // The committed unique reference is authoritative, even if a
         // previous process lost its acknowledgement after enqueue.
         queue.enqueue(intent).await.map_err(|_| ())?;
-        accounts
-            .mark_registration_mail_enqueued(intent)
-            .await
-            .map_err(|_| ())?;
+        if resend {
+            accounts
+                .mark_registration_resend_enqueued(intent)
+                .await
+                .map_err(|_| ())?;
+        } else {
+            accounts
+                .mark_registration_mail_enqueued(intent)
+                .await
+                .map_err(|_| ())?;
+        }
     }
     Ok(())
 }
@@ -62,7 +79,12 @@ pub(super) async fn resolve(
     if claim.intent.purpose != MailPurpose::RegistrationConfirmation {
         return SourceDecision::Cancel;
     }
-    let (candidate, evidence) = match accounts.resolve_registration_mail(claim.intent).await {
+    let resolved = if claim.intent.event_id.get() == claim.intent.recipient.get() {
+        accounts.resolve_registration_mail(claim.intent).await
+    } else {
+        accounts.resolve_registration_resend(claim.intent).await
+    };
+    let (candidate, evidence) = match resolved {
         Ok(Some(value)) => value,
         Ok(None) => return SourceDecision::Cancel,
         Err(_) => return SourceDecision::Unavailable,
