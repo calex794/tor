@@ -8,11 +8,13 @@ use crate::{
 use axum::{
     extract::{rejection::FormRejection, ConnectInfo, Form, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{Html, IntoResponse, Response},
+    response::{Html, IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
 use std::net::SocketAddr;
-use tor_accounts::services::security::session_token_digest;
+use tor_accounts::{
+    repositories::RegistrationEmailState, services::security::session_token_digest,
+};
 use tor_contracts::auth::UserId;
 use zeroize::Zeroizing;
 
@@ -183,5 +185,154 @@ pub(super) async fn confirm(
         ),
         Ok(false) => invalid_proof(),
         Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+    }
+}
+
+// The account page and POST share the exact default-off runtime selections.
+// Availability is not proof that the operator has activated SMTP delivery.
+pub(super) fn resend_available(state: &AuthState) -> bool {
+    state.reset_queue.is_some()
+        && std::env::var("TOR_MAIL_DISPATCH_WORKER_ENABLED").as_deref() == Ok("1")
+        && std::env::var("TOR_MAIL_CAPTURE_REGISTRATION").as_deref() == Ok("1")
+        && std::env::var("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED").as_deref() == Ok("1")
+}
+
+pub(super) fn account_markup(
+    status: RegistrationEmailState,
+    available: bool,
+    csrf: &str,
+) -> String {
+    use RegistrationEmailState::*;
+    if status == Verified {
+        return "<p id=\"account-email-status\">Электронная почта подтверждена.</p>".to_owned();
+    }
+    let message = match status {
+        CodeActive => "Код уже создан. Проверьте входящие и спам. Повторный запрос доступен после истечения срока кода (30 минут).",
+        Waiting => "Запрос принят. Отправка ещё не подтверждена. Повторный запрос не ранее чем через 2 минуты.",
+        Ready if available => "Можно запросить письмо. Не более трёх отправок на адрес за 24 часа.",
+        Ready => "Отправка писем временно недоступна.",
+        Verified => unreachable!(),
+    };
+    let mut html = format!(
+        "<div id=\"account-email-status\"><p>Электронная почта не подтверждена.</p>\
+         <p role=\"status\">{message}</p><p><a href=\"/confirm-email\">Ввести код из письма</a></p>"
+    );
+    if status == Ready && available {
+        html.push_str(&format!(
+            "<form method=\"post\" action=\"/me/email-confirmation/resend\">\
+             <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
+             <button class=\"button button--small\" type=\"submit\">Отправить письмо повторно</button></form>",
+            escape_html(csrf),
+        ));
+    }
+    html.push_str("</div>");
+    html
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ResendForm {
+    csrf_token: String,
+}
+
+pub(super) async fn resend(
+    State(state): State<AuthState>,
+    peer: ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    form: Result<Form<ResendForm>, FormRejection>,
+) -> Response {
+    let Ok(Form(form)) = form else {
+        return response(StatusCode::UNPROCESSABLE_ENTITY, &[]);
+    };
+    if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
+    {
+        return response(StatusCode::FORBIDDEN, &[]);
+    }
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return response(StatusCode::UNAUTHORIZED, &[]),
+        Err(status) => return response(status, &[]),
+    };
+    let Ok(actor) = UserId::new(actor) else {
+        return response(StatusCode::UNAUTHORIZED, &[]);
+    };
+    let Some(session) = state.cookies.session_token(&headers) else {
+        return response(StatusCode::UNAUTHORIZED, &[]);
+    };
+    let ip = login_limiter::verified_client_ip(peer.0.ip(), &headers);
+    if let Err(status) = login_limiter::limit(
+        &state,
+        "email-confirm-resend",
+        &actor.get().to_string(),
+        &headers,
+        peer,
+    )
+    .await
+    {
+        return response(status, &[]);
+    }
+    match state.accounts.registration_email_state(actor).await {
+        Ok(Some(RegistrationEmailState::Ready)) => {}
+        Ok(Some(RegistrationEmailState::Verified)) => return response(StatusCode::CONFLICT, &[]),
+        Ok(Some(_)) => return response(StatusCode::TOO_MANY_REQUESTS, &[]),
+        Ok(None) => return response(StatusCode::UNAUTHORIZED, &[]),
+        Err(_) => return response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+    }
+    if !resend_available(&state) {
+        return response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+    }
+    let Some(queue) = state.reset_queue.as_ref() else {
+        return response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+    };
+    let Some(_permit) = queue.reserve() else {
+        return response(StatusCode::TOO_MANY_REQUESTS, &[]);
+    };
+    let candidate = match state.accounts.mailbox_candidate(actor).await {
+        Ok(Some(candidate)) => candidate,
+        Ok(None) => return response(StatusCode::UNPROCESSABLE_ENTITY, &[]),
+        Err(_) => return response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+    };
+    let Some(source) = super::registration_mail::capture(candidate.transport_address(), ip) else {
+        return response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+    };
+    // This transaction rechecks the live session, revision, proof and
+    // cooldown under account lock. A stale page cannot authorize a request.
+    match state
+        .accounts
+        .request_registration_resend(actor, &session_token_digest(&session), &candidate, source)
+        .await
+    {
+        Ok(Some(_)) => response(Redirect::to("/me"), &[]),
+        Ok(None) => response(StatusCode::CONFLICT, &[]),
+        Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+    }
+}
+
+#[cfg(test)]
+mod resend_markup_tests {
+    use super::*;
+    use RegistrationEmailState::*;
+
+    #[test]
+    fn only_ready_unverified_account_has_resend_form() {
+        for available in [false, true] {
+            for status in [Verified, CodeActive, Waiting, Ready] {
+                let html = account_markup(status, available, "fixture<&");
+                let enabled = status == Ready && available;
+                assert_eq!(
+                    html.contains("action=\"/me/email-confirmation/resend\""),
+                    enabled
+                );
+                assert_eq!(html.contains("Отправить письмо повторно"), enabled);
+                if status == Verified {
+                    assert!(!html.contains("/confirm-email"));
+                    assert!(html.contains("Электронная почта подтверждена."));
+                }
+                if enabled {
+                    assert!(html.contains("fixture&lt;&amp;"));
+                    assert!(!html.contains("fixture<&"));
+                }
+            }
+        }
     }
 }

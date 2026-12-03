@@ -95,7 +95,7 @@ fn form(
     revision: i64,
     csrf: &str,
 ) {
-    write!(out,r#"<form class="author-form" method="post" action="/odmen/recommendations/contextual" data-action="{action}"><input type="hidden" name="action" value="{action}"><input type="hidden" name="expected_revision" value="{revision}"><input type="hidden" name="csrf_token" value="{}">"#,escape_html(csrf)).expect("String");
+    write!(out,r#"<form class="admin-form" method="post" action="/odmen/recommendations/contextual" data-action="{action}"><input type="hidden" name="action" value="{action}"><input type="hidden" name="expected_revision" value="{revision}"><input type="hidden" name="csrf_token" value="{}">"#,escape_html(csrf)).expect("String");
     if let Some(id) = generation {
         write!(
             out,
@@ -106,7 +106,7 @@ fn form(
     }
     write!(
         out,
-        r#"<button class="button" type="submit">{label}</button></form>"#
+        r#"<button class="ui-button" type="submit">{label}</button></form>"#
     )
     .expect("String");
 }

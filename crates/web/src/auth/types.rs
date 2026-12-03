@@ -102,6 +102,9 @@ pub(super) struct NewBookForm {
     pub(super) schedule_count: Option<String>,
     pub(super) schedule_days: Option<String>,
     pub(super) schedule_time: Option<String>,
+    pub(super) guest_read_mode: Option<String>,
+    pub(super) guest_open_through_chapter_no: Option<String>,
+    pub(super) guest_preview_percent: Option<String>,
     pub(super) command_key: String,
     pub(super) csrf_token: Option<String>,
 }

@@ -1,4 +1,5 @@
 // Real desktop/mobile acceptance: draft-book release and immediate public free Save.
+const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
@@ -345,7 +346,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const page = await context.newPage();
       await page.goto(base + '/register');
       await page.getByLabel('Электронная почта').fill('author.chapter.' + viewport + '@example.test');
-      await page.getByLabel('Пароль (12–128 символов)').fill('TestAuthorPassword2026');
+      await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
       await setFixtureDisplayName(page, 'Автор ' + viewport);
@@ -683,9 +684,10 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
 
         const reader = await readerContext.newPage();
         const readerEmail = 'reader.chapter.' + viewport + '@example.test';
+        const readerPassword = randomBytes(24).toString('hex');
         await reader.goto(base + '/register');
         await reader.getByLabel('Электронная почта').fill(readerEmail);
-        await reader.getByLabel('Пароль (12–128 символов)').fill('ReaderChapterPassword2026');
+        await reader.getByLabel('Пароль (12–128 символов)').fill(readerPassword);
         await reader.getByRole('button', { name: 'Создать учётную запись' }).click();
         await reader.waitForURL('**/me');
         await setFixtureDisplayName(reader, 'Читатель новой книги ' + viewport);
@@ -834,7 +836,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(new URL(reader.url()).searchParams.get('next') === '/me/library',
           viewport + ': library login lost its return destination');
         await reader.getByLabel('Электронная почта').fill(readerEmail);
-        await reader.getByLabel('Пароль').fill('ReaderChapterPassword2026');
+        await reader.getByLabel('Пароль').fill(readerPassword);
         await reader.getByRole('button', { name: 'Войти', exact: true }).click();
         await reader.waitForURL(base + '/me/library');
         const resume = reader.locator('a[href="/read/' + chapterId + '#p-1"]');
@@ -963,6 +965,26 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': E-12 guest gained access to private author issues');
         await inspect(page, viewport, 'text-issue-fixed');
         phaseStarted = reportPhase('chapter_correction_issues', viewport, phaseStarted);
+        await require('./enot_reader_audit.cjs')(context, base, out, viewport, width, height, [
+          ['/me/books/{id}/settings', '/me/books/' + bookId + '/settings'],
+          ['/me/books/{id}/settings/access-level', '/me/books/' + bookId + '/settings/access-level'],
+          ['/me/books/{id}/settings/delete', '/me/books/' + bookId + '/settings/delete'],
+          ['/me/books/{id}/settings/lifecycle', '/me/books/' + bookId + '/settings/lifecycle'],
+          ['/me/books/{id}/settings/origin', '/me/books/' + bookId + '/settings/origin'],
+          ['/me/books/{id}/settings/ownership', '/me/books/' + bookId + '/settings/ownership'],
+          ['/me/books/{id}/settings/project-status', '/me/books/' + bookId + '/settings/project-status'],
+          ['/me/books/{id}/settings/related', '/me/books/' + bookId + '/settings/related'],
+          ['/me/books/{id}/settings/sources', '/me/books/' + bookId + '/settings/sources'],
+          ['/me/books/{id}/settings/titles', '/me/books/' + bookId + '/settings/titles'],
+          ['/me/books/{id}/preview', '/me/books/' + bookId + '/preview'],
+          ['/me/books/{id}/registration-status', '/me/books/' + bookId + '/registration-status'],
+          ['/me/books/{id}/recommendations', '/me/books/' + bookId + '/recommendations'],
+          ['/me/books/{id}/chapters/illustrated', '/me/books/' + bookId + '/chapters/illustrated'],
+          ['/books/{id}/stats', '/books/' + bookId + '/stats'],
+          ['/me/teams/{id}/books', '/me/teams/' + teamId + '/books'],
+          ['/me/teams/{id}/analytics', '/me/teams/' + teamId + '/analytics'],
+        ], 'existing-author');
+        await require('./enot_package_fixture_audit.cjs')(context,base,out,viewport,width,height);
         // Existing real owner session, GET-only: no package, offer or grant is created.
         for (const [route,next,name] of [
           ['/me/layers','section[aria-labelledby="author-layers-list-heading"]','package-list-header'],
