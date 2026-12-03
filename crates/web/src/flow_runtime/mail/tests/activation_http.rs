@@ -440,4 +440,5 @@ async fn managed_mail_activation_http_pg() {
 
 #[cfg(feature = "test-mail-loopback")]
 mod positive;
+#[cfg(feature = "test-mail-loopback")]
 mod resend;
