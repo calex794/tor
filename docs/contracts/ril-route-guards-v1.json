@@ -3314,6 +3314,13 @@
       "policy": "session"
     },
     {
+      "method": "GET",
+      "template": "/odmen/security/traffic",
+      "source": "crates/web/src/auth/admin_traffic.rs",
+      "handler": "page",
+      "policy": "admin_traffic_readonly"
+    },
+    {
       "method": "POST",
       "template": "/odmen/finance/refunds/reject",
       "source": "crates/web/src/auth/admin_refund_review.rs",

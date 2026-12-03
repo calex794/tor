@@ -21,6 +21,7 @@ const NAV: &str = r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria
 <div class="admin-shell__nav-group">
   <p class="admin-shell__nav-title">Безопасность и финансы</p>
   <a href="/odmen/security/sessions">Сеансы пользователей</a>
+  <a href="/odmen/security/traffic">Активность запросов</a>
   <a href="/odmen/finance/refunds">Возвраты</a>
   <!--S3_ADMIN_LINK-->
 </div>
@@ -52,6 +53,7 @@ const DASHBOARD_NAV: &str = r#"<nav class="admin-shell__nav admin-dashboard-nav"
   <h2 class="admin-shell__nav-title">Инфраструктура и безопасность</h2>
   <a href="/odmen/system-mail">Системная почта</a><p>Состояние и настройка доставки.</p>
   <a href="/odmen/security/sessions">Сеансы пользователей</a><p>Проверка и отзыв сеансов.</p>
+  <a href="/odmen/security/traffic">Активность запросов</a><p>Счётчики текущего процесса, без журналов посетителей.</p>
   <!--S3_ADMIN_LINK-->
 </div>
 <div class="admin-shell__nav-group admin-dashboard-navigation">
@@ -123,6 +125,7 @@ pub(crate) fn render(active: &str, content: &str) -> String {
         "/odmen/system-mail" => "Системная почта",
         "/odmen/support" => "Поддержка",
         "/odmen/security/sessions" => "Сеансы пользователей",
+        "/odmen/security/traffic" => "Активность запросов",
         "/odmen/finance/refunds" => "Возвраты",
         "/odmen/storage/s3" => "Хранилище S3",
         _ => "Администрирование",
@@ -160,6 +163,14 @@ mod tests {
         let nonzero = landing(Some(17));
         assert!(nonzero.contains(r#"data-attention-known="true">17</p>"#));
         assert!(unknown.contains("Требует внимания"));
+    }
+
+    #[test]
+    fn traffic_page_has_a_unique_current_section() {
+        let html = render("/odmen/security/traffic", "<h1>Fixture</h1>");
+        assert_eq!(html.matches("aria-current=").count(), 1);
+        assert!(html.contains(r#"href="/odmen/security/traffic" aria-current="location""#));
+        assert!(landing(None).contains(r#"href="/odmen/security/traffic""#));
     }
 
     #[test]
