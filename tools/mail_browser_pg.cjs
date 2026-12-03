@@ -443,13 +443,6 @@ module.exports = async (browser, base, out) => {
       try {
         const plain = await noJs.newPage();
         await plain.goto(base + conversation);
-        const summary = plain.locator('.mail-secondary-actions > summary');
-        const block = plain.locator('.mail-secondary-actions form[action$="/block"] button');
-        assert.equal(await block.isVisible(), false, 'secondary actions start collapsed');
-        await summary.press('Enter');
-        assert.equal(await block.isVisible(), true, 'keyboard opens actions without JavaScript');
-        await summary.press('Enter');
-        assert.equal(await block.isVisible(), false, 'keyboard closes actions without JavaScript');
         const history=plain.getByRole('region',{name:'История личной переписки'});
         assert.equal(await history.getAttribute('tabindex'),'0');
         await plain.getByRole('link',{name:'К последним сообщениям',exact:true}).click();
@@ -462,6 +455,13 @@ module.exports = async (browser, base, out) => {
         await plain.getByRole('button', { name: 'Отправить сообщение', exact: true }).press('Enter');
         await plain.waitForURL(base + conversation);
         assert((await plain.locator('#mail-messages').innerText()).includes('Без JavaScript ' + name));
+        const summary = plain.locator('.mail-secondary-actions > summary');
+        const block = plain.locator('.mail-secondary-actions form[action$="/block"] button');
+        assert.equal(await block.isVisible(), false, 'secondary actions start collapsed');
+        await summary.press('Enter');
+        assert.equal(await block.isVisible(), true, 'keyboard opens actions without JavaScript');
+        await summary.press('Enter');
+        assert.equal(await block.isVisible(), false, 'keyboard closes actions without JavaScript');
       } finally { await noJs.close(); }
       checkpoint = reportMailPhase(name, 'no_js_fallback', checkpoint);
       // Exercise the actual group-mail UI rather than only compiling routes
