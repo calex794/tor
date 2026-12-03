@@ -1,0 +1,344 @@
+"""REUSE-13F: exercise isolated shell control flow without real paid fixtures.
+
+These stub commands never call Cargo, Node, PostgreSQL, MinIO, or the real
+evidence writer. All mock output is confined to a temporary directory.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import unittest
+
+from ci_workflow_sources import PAID_E2E_SCRIPTS, expand_paid_e2e
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOWS = ROOT / ".github/workflows"
+FIXTURE_ENV = {
+    "GITHUB_ACTIONS": "true",
+    "PGHOST": "127.0.0.1",
+    "PGDATABASE": "postgres",
+    "TEST_DATABASE_URL": "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci",
+    "MIGRATOR_URL": "postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci",
+    "TOR_TEST_S3_ENDPOINT": "http://127.0.0.1:9000",
+    "TOR_PAID_E2E_LANE": "paid",
+}
+STUB = r'''#!/usr/bin/python3
+import json
+import os
+from pathlib import Path
+import sys
+import time
+
+name = Path(sys.argv[0]).name
+args = sys.argv[1:]
+label = name + " " + " ".join(args)
+with Path(os.environ["TRACE"]).open("a") as out:
+    out.write(json.dumps([name, args, os.environ.get("TOR_PAID_CHECKOUT_ENABLED"),
+                          os.environ.get("TOR_LAYER_READER_ENABLED")]) + "\n")
+if name in ("psql", "curl", "nohup"):
+    sys.exit(99)  # Negative controls must never touch PostgreSQL or the network.
+if os.environ["FAIL_MATCH"] and os.environ["FAIL_MATCH"] in label:
+    sys.exit(17)
+if name == "cargo" and "paid_grants_s3_pg" in args:
+    Path(os.environ["TOR_PAID_GRANT_FIXTURE_PATH"]).write_text("test fixture")
+if name == "node" and args[0] in (
+    "tools/layer_reader_minio_chromium_e2e.cjs",
+    "tools/paid_grant_webcrypto_e2e.mjs",
+    "tools/paid_reader_minio_chromium_e2e.cjs",
+    "tools/paid_reader_private_media_browser.cjs",
+):
+    assert Path(os.environ["TOR_PAID_GRANT_FIXTURE_PATH"]).is_file()
+if name == "node" and args == ["tools/paid_reader_minio_chromium_e2e.cjs"]:
+    if os.environ.get("MISSING_READY"):
+        sys.exit(0)
+    Path(os.environ["TOR_PAID_BROWSER_READY_PATH"]).write_text("ui-complete\n")
+    if os.environ.get("CHECK_OVERLAP"):
+        deadline = time.monotonic() + 5
+        while "paid_scheduled_author_pg" not in Path(os.environ["TRACE"]).read_text():
+            assert time.monotonic() < deadline, "author tests must overlap the expiry wait"
+            time.sleep(0.02)
+        time.sleep(0.1)
+        if os.environ.get("FAIL_AFTER_READY"):
+            sys.exit(19)
+        with Path(os.environ["TRACE"]).open("a") as out:
+            out.write(json.dumps(["mock-expiry-proof", [], None, None]) + "\n")
+# These are simulated results only, never actual provider/PG evidence.
+if name == "cargo" and "repositories::admin_s3_profiles::selection::free_snapshot" in args:
+    assert "pg,s3" in args
+    for test_name in (
+        "old_request_keeps_exact_credentials_after_new_snapshot_is_prepared",
+        "refuses_non_private_bucket_and_initial_review_revision",
+        "every_pack_capability_rejects_another_valid_bucket_before_io",
+        "all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped",
+        "slot_rejects_wrong_bucket_stale_and_nonmonotonic_identity",
+        "slot_concurrent_writers_only_one_cas_wins",
+        "slot_rotation_rollback_preserves_old_request_and_rejects_aba",
+        "slot_poison_fails_closed_without_recovery_or_fallback",
+    ):
+        if os.environ.get("OMIT_EVIDENCE") != test_name:
+            print("test repositories::admin_s3_profiles::selection::free_snapshot::"
+                  + test_name + " ... ok")
+if name == "cargo" and "free_author_s3_pg" in args:
+    for marker in ("S3_ADMIN_FREE_SNAPSHOT_PG_OK", "S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK",
+                   "S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK",
+                   "S3_ADMIN_STOPPED_FREE_PROCESS_RESTART_PG_OK"):
+        if os.environ.get("OMIT_EVIDENCE") != marker:
+            print(marker)
+if name == "cargo" and "free_inventory_operator_pg_minio" in args:
+    print("MOCK operator output")
+if name == "bash" and args == ["tools/drop_04d_worker_ci.sh"]:
+    print("MOCK worker output")
+if name == "python3" and args[:3] == [
+    "tools/verify_ci_gate.py", "record-foundation", "paid-private-e2e"
+]:
+    assert Path(args[3]).read_text() == "MOCK operator output\nMOCK worker output\n"
+    Path(os.environ["GITHUB_OUTPUT"]).write_text("MOCK_ONLY\n")
+if name == "python3" and args[:2] == ["tools/verify_ci_gate.py", "record-paid-lane"]:
+    assert args[2] == os.environ["TOR_PAID_E2E_LANE"]
+    if os.environ.get("CHECK_OVERLAP"):
+        assert "mock-expiry-proof" in Path(os.environ["TRACE"]).read_text()
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as out:
+        out.write("MOCK_LANE_" + args[2] + "\n")
+'''
+
+
+class SharedPaidE2EAcceptanceTests(unittest.TestCase):
+    def test_callers_keep_real_evidence_outputs_and_original_steps(self):
+        for filename in ("tor-integration.yml", "tor-paid-grant-e2e.yml"):
+            with self.subTest(filename=filename):
+                raw = (WORKFLOWS / filename).read_text()
+                job = re.split(r"\n  [a-z][a-z0-9-]+:\n",
+                               raw.split("\n  paid-private-e2e:\n", 1)[1],
+                               maxsplit=1)[0]
+                self.assertIn("foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}", job)
+                self.assertEqual(job.count("        id: foundation\n"), 1)
+                self.assertIn("image: postgres:18", job)
+                self.assertIn("    strategy:\n      fail-fast: false\n"
+                              "      matrix:\n        lane: [paid, free, import]\n", job)
+                self.assertIn("TOR_PAID_E2E_LANE: ${{ matrix.lane }}", job)
+                self.assertIn("key: paid-e2e-no-debug-v1-${{ matrix.lane }}", job)
+                self.assertIn("CARGO_PROFILE_DEV_DEBUG: '0'", job)
+                self.assertIn("CARGO_PROFILE_TEST_DEBUG: '0'", job)
+                self.assertNotIn("CARGO_PROFILE_TEST_OPT_LEVEL", job)
+                self.assertNotIn("CARGO_PROFILE_TEST_DEBUG_ASSERTIONS", job)
+                for lane in ("paid", "free", "import"):
+                    self.assertIn(f"{lane}_evidence: ", job)
+                self.assertIn("format('tor-paid-e2e-{0}-visual', matrix.lane)", job)
+                self.assertIn("    timeout-minutes: 35", job)
+                self.assertIn("persist-credentials: false", job)
+                for path in PAID_E2E_SCRIPTS:
+                    self.assertEqual(job.count(f"        run: bash {path}\n"), 1)
+                self.assertLess(job.index(PAID_E2E_SCRIPTS[0]), job.index(PAID_E2E_SCRIPTS[1]))
+                self.assertLess(job.index(PAID_E2E_SCRIPTS[1]),
+                                job.index("Install real Chromium before issuing short-lived S3 URLs"))
+                self.assertLess(job.index("Install real Chromium before issuing short-lived S3 URLs"),
+                                job.index("        id: foundation"))
+                self.assertLess(job.index("        id: foundation"), job.index(PAID_E2E_SCRIPTS[2]))
+                self.assertLess(job.index(PAID_E2E_SCRIPTS[2]), job.index("Save masked real NEwBOO"))
+                self.assertIn("        if: always()\n        uses: actions/upload-artifact@v4", job)
+                self.assertIn("path: ${{ runner.temp }}/tor-paid-reader-visual/*.png", job)
+                self.assertIn("        if: failure()\n        run: tail -n 80", job)
+                self.assertNotIn("continue-on-error:", job)
+                expanded = expand_paid_e2e(job)
+                for marker in (
+                    "REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;",
+                    'test "$actual" = "$expected"',
+                    "MINIO_API_CORS_ALLOW_ORIGIN=http://127.0.0.1:3098",
+                    "--address 127.0.0.1:9000 --console-address 127.0.0.1:9001",
+                    "cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg",
+                    "cargo test -p tor-web --features s3-free,s3-paid --test layer_free_private_s3_pg",
+                    'python3 tools/verify_ci_gate.py record-foundation paid-private-e2e "$foundation_log"',
+                ):
+                    self.assertIn(marker, expanded)
+        for path in PAID_E2E_SCRIPTS:
+            subprocess.run(["/bin/bash", "-n", str(ROOT / path)], check=True)
+
+    def invoke(self, path, fail="", override=None):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            trace, output = root / "trace", root / "mock-output"
+            for name in ("cargo", "node", "python3", "bash", "psql", "curl", "nohup"):
+                stub = root / name
+                stub.write_text(STUB)
+                stub.chmod(0o700)
+            env = dict(FIXTURE_ENV, PATH=tmp + ":/usr/bin:/bin", TRACE=str(trace),
+                       RUNNER_TEMP=tmp, GITHUB_OUTPUT=str(output), FAIL_MATCH=fail)
+            env.update(override or {})
+            result = subprocess.run(
+                ["/bin/bash", str(ROOT / path)], cwd=ROOT, env=env,
+                capture_output=True, text=True, check=False, timeout=20,
+            )
+            calls = [json.loads(line) for line in trace.read_text().splitlines()] if trace.exists() else []
+            receipt = output.read_text() if output.exists() else None
+            leftovers = (list(root.glob("tor-fnd07.*"))
+                         + list(root.glob("tor-s3-snapshot.*"))
+                         + list(root.glob("paid-grant-e2e.json"))
+                         + list(root.glob("tor-paid-browser.*")))
+            return result, calls, receipt, leftovers
+
+    def test_mock_paid_sequence_keeps_short_url_checks_and_cleanup(self):
+        result, calls, receipt, leftovers = self.invoke(PAID_E2E_SCRIPTS[2])
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(receipt, "MOCK_LANE_paid\n")
+        self.assertEqual(leftovers, [])
+        purchase = next(i for i, c in enumerate(calls) if "paid_grants_s3_pg" in c[1])
+        self.assertEqual(calls[purchase][2:], ["1", "1"])
+        self.assertEqual([c[:2] for c in calls[purchase + 1:purchase + 5]], [
+            ["node", ["tools/layer_reader_minio_chromium_e2e.cjs"]],
+            ["node", ["tools/paid_grant_webcrypto_e2e.mjs"]],
+            ["node", ["tools/paid_reader_minio_chromium_e2e.cjs"]],
+            ["node", ["tools/paid_reader_private_media_browser.cjs"]],
+        ])
+
+    def test_expiry_wait_overlaps_author_tests_but_must_finish_before_receipt(self):
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], override={"CHECK_OVERLAP": "1"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(receipt, "MOCK_LANE_paid\n")
+        self.assertEqual(leftovers, [])
+        self.assertEqual(calls[-2][0], "mock-expiry-proof")
+        self.assertEqual(calls[-1][1][-2:], ["record-paid-lane", "paid"])
+
+    def test_reader_failure_and_missing_phase_marker_never_pass(self):
+        for override, status in (
+            ({"CHECK_OVERLAP": "1", "FAIL_AFTER_READY": "1"}, 19),
+            ({"MISSING_READY": "1"}, 1),
+        ):
+            with self.subTest(override=override):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override=override)
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
+                self.assertFalse(any("record-paid-lane" in c[1] for c in calls))
+
+    def test_author_failure_cancels_pending_expiry_proof(self):
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], fail="paid_author_pg", override={"CHECK_OVERLAP": "1"})
+        self.assertEqual(result.returncode, 17, result.stderr)
+        self.assertIsNone(receipt)
+        self.assertEqual(leftovers, [])
+        self.assertFalse(any("record-paid-lane" in c[1] for c in calls))
+
+    def test_exact_partition_keeps_every_original_suite_and_import_receipt(self):
+        expected = {
+            "paid": ["g09_operator_http_pg", "paid_grants_s3_pg",
+                     "paid_author_pg", "paid_scheduled_author_pg"],
+            "free": ["free_author_s3_pg", "layer_free_private_s3_pg",
+                     "free_expected_inventory_pg", "free_inventory_cycles_pg",
+                     "free_expected_inventory_s3"],
+            "import": ["free_inventory_operator_pg_minio"],
+        }
+        for lane, targets in expected.items():
+            with self.subTest(lane=lane):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override={"TOR_PAID_E2E_LANE": lane})
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(leftovers, [])
+                self.assertEqual([c[1][c[1].index("--test") + 1] for c in calls
+                                  if c[0] == "cargo" and "--test" in c[1]], targets)
+                self.assertEqual(receipt, ("MOCK_ONLY\n" if lane == "import" else "")
+                                 + "MOCK_LANE_" + lane + "\n")
+                snapshot = [c for c in calls
+                            if "repositories::admin_s3_profiles::selection::free_snapshot" in c[1]]
+                self.assertEqual(len(snapshot), int(lane == "free"))
+                if snapshot:
+                    self.assertIn("pg,s3", snapshot[0][1])
+                    self.assertIn("--lib", snapshot[0][1])
+                browsers = [c[1][0] for c in calls if c[0] == "node" and c[1][0] != "--check"]
+                self.assertEqual(browsers, [
+                    "tools/drop_06b_pack_chromium.cjs", "tools/d05_layer_toc_chromium.cjs",
+                    "tools/layer_reader_minio_chromium_e2e.cjs",
+                    "tools/paid_grant_webcrypto_e2e.mjs",
+                    "tools/paid_reader_minio_chromium_e2e.cjs",
+                    "tools/paid_reader_private_media_browser.cjs",
+                ] if lane == "paid" else [])
+                self.assertEqual(calls[-1][:2],
+                                 ["python3", ["tools/verify_ci_gate.py", "record-paid-lane", lane]])
+                self.assertEqual(sum(c[:2] == ["bash", ["tools/drop_04d_worker_ci.sh"]]
+                                     for c in calls), int(lane == "import"))
+                if lane == "import":
+                    self.assertEqual(calls[-3][:2], ["bash", ["tools/drop_04d_worker_ci.sh"]])
+                    self.assertEqual(calls[-2][1][:3],
+                                     ["tools/verify_ci_gate.py", "record-foundation", "paid-private-e2e"])
+
+    def test_failures_in_cargo_browser_pipes_and_verifier_do_not_emit_receipt(self):
+        for lane, fail in (
+            ("paid", "paid_grants_s3_pg"),
+            ("paid", "node tools/paid_grant_webcrypto_e2e.mjs"),
+            ("paid", "node tools/paid_reader_minio_chromium_e2e.cjs"),
+            ("paid", "record-paid-lane paid"),
+            ("free", "repositories::admin_s3_profiles::selection::free_snapshot"),
+            ("free", "free_author_s3_pg"),
+            ("free", "record-paid-lane free"),
+            ("import", "free_inventory_operator_pg_minio"),
+            ("import", "bash tools/drop_04d_worker_ci.sh"),
+            ("import", "record-foundation paid-private-e2e"),
+        ):
+            with self.subTest(lane=lane, fail=fail):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], fail=fail, override={"TOR_PAID_E2E_LANE": lane})
+                self.assertEqual(result.returncode, 17, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
+                self.assertIn(fail, calls[-1][0] + " " + " ".join(calls[-1][1]))
+
+    def test_missing_snapshot_evidence_stops_even_successful_cargo(self):
+        for missing in (
+            "old_request_keeps_exact_credentials_after_new_snapshot_is_prepared",
+            "refuses_non_private_bucket_and_initial_review_revision",
+            "every_pack_capability_rejects_another_valid_bucket_before_io",
+            "all_pack_capabilities_pin_the_same_snapshot_until_they_are_dropped",
+            "slot_rejects_wrong_bucket_stale_and_nonmonotonic_identity",
+            "slot_concurrent_writers_only_one_cas_wins",
+            "slot_rotation_rollback_preserves_old_request_and_rejects_aba",
+            "slot_poison_fails_closed_without_recovery_or_fallback",
+            "S3_ADMIN_FREE_SNAPSHOT_PG_OK",
+            "S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK",
+            "S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK",
+            "S3_ADMIN_STOPPED_FREE_PROCESS_RESTART_PG_OK",
+        ):
+            with self.subTest(missing=missing):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override={"OMIT_EVIDENCE": missing,
+                                                "TOR_PAID_E2E_LANE": "free"})
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(missing, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
+                expected = ("free_author_s3_pg" if missing.startswith("S3_ADMIN_")
+                            else "repositories::admin_s3_profiles::selection::free_snapshot")
+                self.assertIn(expected, calls[-1][1])
+                self.assertFalse(any("record-paid-lane" in c[1] for c in calls))
+
+    def test_unknown_lane_refused_before_any_test(self):
+        for lane in ("", "all", "unknown"):
+            result, calls, receipt, leftovers = self.invoke(
+                PAID_E2E_SCRIPTS[2], override={"TOR_PAID_E2E_LANE": lane})
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(calls, [])
+            self.assertIsNone(receipt)
+            self.assertEqual(leftovers, [])
+
+    def test_all_scripts_refuse_nonisolated_env_before_any_command(self):
+        for path in PAID_E2E_SCRIPTS:
+            for override in ({"GITHUB_ACTIONS": "false"}, {"PGHOST": "external.invalid"},
+                             {"TEST_DATABASE_URL": "postgresql://external.invalid/production"}):
+                with self.subTest(path=path, override=override):
+                    result, calls, receipt, leftovers = self.invoke(path, override=override)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertEqual(calls, [])
+                    self.assertIsNone(receipt)
+                    self.assertEqual(leftovers, [])
+        result, calls, receipt, leftovers = self.invoke(
+            PAID_E2E_SCRIPTS[2], override={"TOR_TEST_S3_ENDPOINT": "https://external.invalid"})
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(calls, [])
+        self.assertIsNone(receipt)
+        self.assertEqual(leftovers, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

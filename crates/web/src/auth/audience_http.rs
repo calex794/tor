@@ -1,0 +1,292 @@
+//! FLOW: site-administrator access to reading, discovery and saved page views.
+//! No tracking identifier, collection switch, SQL or operator-password fallback.
+mod books;
+mod canonical;
+mod funnel;
+mod groups;
+mod public_pages;
+mod reading_hours;
+mod render;
+mod returns;
+mod seo;
+mod signals;
+mod visits;
+
+use crate::auth_cookies::{private_response, CookiePolicy};
+use axum::{
+    extract::{rejection::QueryRejection, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Router,
+};
+use serde::Deserialize;
+use std::time::Duration;
+use tokio::time::{timeout_at, Instant};
+use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
+use tor_reading::{
+    repositories::{audience::PgAudience, returns::PgReadingReturns},
+    services::audience::AudienceError,
+};
+use tor_recommendations::{
+    repositories::audience::PgDiscoveryAudience, services::audience::DiscoveryError,
+};
+use tor_traffic_behavior::{repositories::PgFlowAudience, services::audience::FlowHourlyError};
+
+#[derive(Clone)]
+struct AudienceState {
+    accounts: PgAccounts,
+    cookies: CookiePolicy,
+    store: PgAudience,
+    discovery: PgDiscoveryAudience,
+    traffic: PgFlowAudience,
+    returns: PgReadingReturns,
+    visits: tor_recommendations::repositories::visits::PgFlowVisits,
+    funnel: tor_recommendations::repositories::flow_funnel::PgFlowFunnel,
+    capture: tor_reading::repositories::flow_capture::PgFlowCapture,
+    public_pages: tor_search::repositories::public_pages::PgPublicPages,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AudienceQuery {
+    days: Option<i32>,
+    time_zone: Option<String>,
+    view: Option<String>,
+}
+
+impl AudienceQuery {
+    fn reading_hours(&self) -> Result<bool, StatusCode> {
+        match self.view.as_deref().unwrap_or("overview") {
+            "overview" => Ok(false),
+            "reading_hours" => Ok(true),
+            _ => Err(StatusCode::BAD_REQUEST),
+        }
+    }
+
+    fn days(&self) -> Result<i32, StatusCode> {
+        match self.days.unwrap_or(7) {
+            days @ (1 | 7 | 30 | 90) => Ok(days),
+            _ => Err(StatusCode::BAD_REQUEST),
+        }
+    }
+}
+
+pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
+    let store = PgAudience::new(accounts.pool().clone());
+    let discovery = PgDiscoveryAudience::new(accounts.pool().clone());
+    let traffic = PgFlowAudience::new(accounts.pool().clone());
+    let returns = PgReadingReturns::new(accounts.pool().clone());
+    let visits =
+        tor_recommendations::repositories::visits::PgFlowVisits::new(accounts.pool().clone());
+    let funnel =
+        tor_recommendations::repositories::flow_funnel::PgFlowFunnel::new(accounts.pool().clone());
+    let capture =
+        tor_reading::repositories::flow_capture::PgFlowCapture::new(accounts.pool().clone());
+    let public_pages =
+        tor_search::repositories::public_pages::PgPublicPages::new(accounts.pool().clone());
+    Router::new()
+        .route("/odmen/audience", get(page))
+        .route("/odmen/audience/signals", get(signals::page))
+        .route("/odmen/audience/pages", get(public_pages::page))
+        .route("/odmen/audience/seo", get(seo::page))
+        .route(
+            "/odmen/audience/seo/refresh",
+            axum::routing::post(seo::refresh).layer(axum::extract::DefaultBodyLimit::max(4096)),
+        )
+        .route("/odmen/audience/books", get(books::page))
+        .route("/odmen/audience/reading", get(canonical::page))
+        .route("/odmen/audience/groups", get(groups::page))
+        .route("/odmen/audience/returns", get(returns::page))
+        .route("/odmen/audience/visits", get(visits::page))
+        .route("/odmen/audience/funnel", get(funnel::page))
+        .with_state(AudienceState {
+            accounts,
+            cookies,
+            store,
+            discovery,
+            traffic,
+            returns,
+            visits,
+            funnel,
+            capture,
+            public_pages,
+        })
+}
+
+fn secure(body: impl IntoResponse) -> Response {
+    let mut response = private_response(body, &[]);
+    response.headers_mut().insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
+    response
+}
+
+async fn administrator(state: &AudienceState, headers: &HeaderMap) -> Result<(), StatusCode> {
+    let token = state
+        .cookies
+        .session_token(headers)
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    let actor = state
+        .accounts
+        .session_actor(&session_token_digest(&token))
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+    if !actor.administrator {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(())
+}
+
+async fn page(
+    State(state): State<AudienceState>,
+    headers: HeaderMap,
+    query: Result<Query<AudienceQuery>, QueryRejection>,
+) -> Response {
+    // One deadline covers fresh authorization and all independent aggregate reads.
+    let deadline = Instant::now() + Duration::from_millis(950);
+    match timeout_at(deadline, administrator(&state, &headers)).await {
+        Ok(Ok(())) => {}
+        Ok(Err(status)) => return secure(status),
+        Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
+    }
+    // Carry extractor errors through authorization, and secure error responses too.
+    let (days, zone, reading_hours) =
+        match query
+            .map_err(|_| StatusCode::BAD_REQUEST)
+            .and_then(|Query(query)| {
+                let zone = tor_traffic_behavior::services::observed_audience::validate_zone(
+                    query.time_zone.as_deref().unwrap_or("UTC"),
+                )
+                .map_err(|_| StatusCode::BAD_REQUEST)?;
+                Ok((query.days()?, zone, query.reading_hours()?))
+            }) {
+            Ok(selection) => selection,
+            Err(status) => return secure(status),
+        };
+    if reading_hours {
+        return reading_hours::page(&state, days, zone, deadline).await;
+    }
+    let hours_supported = matches!(days, 1 | 7);
+    let (reading, intents, sources, observed, hours) = tokio::join!(
+        timeout_at(deadline, state.store.report(days)),
+        timeout_at(deadline, state.store.intent_report(days)),
+        timeout_at(deadline, state.discovery.report(days)),
+        timeout_at(deadline, state.traffic.observed_health_report(days, zone)),
+        async {
+            if hours_supported {
+                timeout_at(deadline, state.traffic.report(days)).await.ok()
+            } else {
+                None
+            }
+        },
+    );
+    if matches!(reading, Ok(Err(AudienceError::Invalid)))
+        || matches!(intents, Ok(Err(AudienceError::Invalid)))
+        || matches!(sources, Ok(Err(DiscoveryError::Invalid)))
+        || matches!(hours, Some(Err(FlowHourlyError::Invalid)))
+    {
+        return secure(StatusCode::BAD_REQUEST);
+    }
+    let reading = reading.ok().and_then(Result::ok);
+    let intents = intents.ok().and_then(Result::ok);
+    let sources = sources.ok().and_then(Result::ok);
+    let hours = hours.and_then(Result::ok);
+    let observed = observed.ok().and_then(Result::ok);
+    let status = if reading.is_some()
+        && intents.is_some()
+        && sources.is_some()
+        && observed.is_some()
+        && (!hours_supported || hours.is_some())
+    {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    secure((
+        status,
+        render::page(
+            days,
+            (reading.as_ref(), intents.as_ref()),
+            sources.as_ref(),
+            hours.as_ref(),
+            crate::ril::flow_capture_counters(),
+            crate::ril::pump_health_snapshot(),
+            (
+                zone,
+                observed.as_ref().map(|value| &value.0),
+                observed.as_ref().and_then(|value| value.1.as_ref()),
+            ),
+        ),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::{header, Uri};
+
+    #[test]
+    fn only_bounded_periods_are_accepted() {
+        assert_eq!(AudienceQuery::default().days(), Ok(7));
+        for days in [1, 7, 30, 90] {
+            let uri: Uri = format!("/odmen/audience?days={days}").parse().unwrap();
+            let query = Query::<AudienceQuery>::try_from_uri(&uri).unwrap();
+            assert_eq!(query.days(), Ok(days));
+        }
+        for raw in [
+            "days=0",
+            "days=-1",
+            "days=8",
+            "days=91",
+            "days=abc",
+            "days=7&days=1",
+            "reader=8",
+        ] {
+            let uri: Uri = format!("/odmen/audience?{raw}").parse().unwrap();
+            let result = Query::<AudienceQuery>::try_from_uri(&uri)
+                .map_err(|_| StatusCode::BAD_REQUEST)
+                .and_then(|Query(query)| query.days());
+            assert_eq!(result, Err(StatusCode::BAD_REQUEST), "{raw}");
+        }
+    }
+
+    #[test]
+    fn time_view_is_explicit_and_unknown_values_are_rejected() {
+        assert_eq!(AudienceQuery::default().reading_hours(), Ok(false));
+        for (value, expected) in [("overview", false), ("reading_hours", true)] {
+            let uri: Uri = format!("/odmen/audience?view={value}").parse().unwrap();
+            let query = Query::<AudienceQuery>::try_from_uri(&uri).unwrap();
+            assert_eq!(query.reading_hours(), Ok(expected));
+        }
+        for value in ["", "reading", "HTML", "reading_hours&view=overview"] {
+            let uri: Uri = format!("/odmen/audience?view={value}").parse().unwrap();
+            assert!(Query::<AudienceQuery>::try_from_uri(&uri)
+                .map_err(|_| StatusCode::BAD_REQUEST)
+                .and_then(|Query(query)| query.reading_hours())
+                .is_err());
+        }
+    }
+
+    #[test]
+    fn success_and_errors_are_private_and_not_indexable() {
+        for status in [
+            StatusCode::OK,
+            StatusCode::BAD_REQUEST,
+            StatusCode::UNAUTHORIZED,
+            StatusCode::FORBIDDEN,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ] {
+            let response = secure(status);
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+            assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
+            assert!(response.headers()["content-security-policy"]
+                .to_str()
+                .unwrap()
+                .contains("script-src 'none'"));
+        }
+    }
+}

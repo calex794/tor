@@ -12,6 +12,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from checkout_lost_ack_proxy import committed_without_ack
+
 BASE = "http://127.0.0.1:3098"
 PATH = "/api/v1/purchases"
 DB = os.environ.get("TEST_DATABASE_URL", "")
@@ -59,7 +61,7 @@ class Client:
     def call(
         self, method: str, path: str, payload: object = None,
         origin: str | None = None, csrf: str | None = None,
-        key: str | None = None,
+        key: str | None = None, base_override: str | None = None,
     ) -> tuple[int, dict[str, str], str]:
         headers = {"Accept": "application/json, text/html"}
         data = None
@@ -75,7 +77,8 @@ class Client:
             headers["X-CSRF-Token"] = csrf
         if key is not None:
             headers["Idempotency-Key"] = key
-        req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+        req = urllib.request.Request((base_override or BASE) + path, data=data,
+                                     headers=headers, method=method)
         try:
             res = self.opener.open(req, timeout=15)
         except urllib.error.HTTPError as error:
@@ -124,6 +127,8 @@ def disabled() -> None:
            404, "Paid delivery must also be disabled by default")
     expect(buy_batch(Client(), {"chapters": []}, key="A" * 42 + "8"), 404,
            "S035 batch checkout must also be disabled by default")
+    expect(Client().call("GET", "/me/purchases"), 404,
+           "Checkout-off must not mount purchase recovery")
     print("D-04 default-off: PASS")
 
 
@@ -140,8 +145,8 @@ def enabled() -> None:
     require(buyer_id != author_id, "Accounts must not share a wallet")
     pg("INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency) "
        f"VALUES ({buyer_id},600,'RUB'),({author_id},600,'RUB')")
-    book = scalar("INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id) "
-                  f"VALUES ('ci:d04:http-smoke','ru','Книга с покупкой','public',{author_id}) RETURNING id")
+    book = scalar("INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level) "
+                  f"VALUES ('ci:d04:http-smoke','ru','Книга с покупкой','public',{author_id},'basic') RETURNING id")
     chapter = scalar("INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount) "
                      f"VALUES ({book},1,'Платная глава','public','paid',175) RETURNING id")
     version = scalar("INSERT INTO chapter_versions(chapter_id,version_no,body_markdown) "
@@ -184,18 +189,70 @@ def enabled() -> None:
             and "X-Amz-Signature" not in paywall_body,
             "Public paid paywall leaked text or private S3 credentials")
 
-    status, headers, body = buy(buyer, payload, csrf=csrf, key=key)
-    require(status == 200 and headers.get("cache-control") == "no-store", "First purchase failed")
-    require("SECRET-PAID" not in body, "Receipt leaked paid text")
-    receipt = json.loads(body)
+    # A live Axum/PG checkout commits; the proxy receives HTTP 200 but
+    # delivers zero acknowledgement bytes to the original buyer.
+    hidden = committed_without_ack(
+        lambda proxy: buyer.call("POST", PATH, payload, origin=BASE, csrf=csrf,
+                                 key=key, base_override=proxy))
+    require(hidden["cache_control"] == "no-store", "Hidden receipt must be private")
+    require(b"SECRET-PAID" not in hidden["receipt"], "Lost receipt leaked chapter text")
+    receipt = json.loads(hidden["receipt"])
     require(receipt["balance_minor"] == 425 and receipt["replayed"] is False,
-            "Initial purchase receipt incorrect")
+            "Lost-ACK purchase did not commit correctly")
     require(receipt["chapter_id"] == str(chapter)
-            and receipt["version_id"] == str(version), "Purchased version was not pinned")
+            and receipt["version_id"] == str(version), "Lost-ACK receipt did not pin V1")
     purchase_id = int(receipt["purchase_id"])
+    require(scalar("SELECT count(*) FROM chapter_purchase_facts "
+                   f"WHERE user_id={buyer_id}") == 1, "Lost-ACK purchase fact missing")
+    require(scalar("SELECT count(*) FROM reader_wallet_entries "
+                   f"WHERE user_id={buyer_id} AND kind='chapter_purchase'") == 1,
+            "Lost-ACK purchase must debit exactly once")
+    require(scalar("SELECT balance_minor FROM reader_wallet_accounts "
+                   f"WHERE user_id={buyer_id}") == 425,
+            "Lost-ACK purchase must debit exactly the accepted price")
+    require(scalar("SELECT count(*) FROM chapter_purchase_share_snapshots "
+                   f"WHERE purchase_id={purchase_id}") == 1,
+            "Lost-ACK checkout must pin one immutable revenue share snapshot")
+    require(scalar("SELECT count(*) FROM chapter_purchase_share_lines "
+                   f"WHERE purchase_id={purchase_id} AND user_id={author_id} "
+                   "AND share_percent=100") == 1,
+            "Lost-ACK checkout must freeze the owner's initial 100% share")
+    # Creator/platform finance posting remains OFF on this public route.
+    # Do not mistake an internal wallet purchase for a settled payout.
+    require(scalar("SELECT count(*) FROM finance_chapter_postings "
+                   f"WHERE purchase_id={purchase_id}") == 0,
+            "Disabled creator posting must not invent finance credits")
+    # A buyer who never saw the original HTTP receipt can recover through
+    # their existing authenticated library *before* attempting another POST.
+    paid_href = f'/read/paid/{chapter}?purchase_id={purchase_id}'
+    library_status, _, library_html = buyer.call("GET", "/me/purchases")
+    purchase_marker = f'data-chapter-id="{chapter}" data-purchase-id="{purchase_id}"'
+    require(library_status == 200 and purchase_marker in library_html,
+            f"Lost-ACK purchase not in buyer's library (HTTP {library_status})")
+    # This test deliberately runs checkout-only without a paid S3 reader:
+    # recovery metadata is visible, but there must be no unusable reader link.
+    require(f'href="{paid_href}"' not in library_html
+            and "Чтение временно недоступно" in library_html,
+            "Checkout-only recovery advertised a disabled paid reader")
+    other_status, _, other_html = stranger.call("GET", "/me/purchases")
+    require(other_status == 200 and purchase_marker not in other_html,
+            "Lost-ACK purchase must never appear in an unrelated library")
+    require("SECRET-PAID" not in library_html,
+            "Purchased-library recovery leaked paid chapter text")
+    status, headers, data = buy(buyer, payload, csrf=csrf, key=key)
+    require(status == 200 and headers.get("cache-control") == "no-store",
+            "Original-key recovery after lost acknowledgement failed")
+    recovered = json.loads(data)
+    require(recovered["replayed"] is True
+            and recovered["purchase_id"] == receipt["purchase_id"]
+            and recovered["chapter_id"] == receipt["chapter_id"]
+            and recovered["version_id"] == receipt["version_id"]
+            and recovered["balance_minor"] == receipt["balance_minor"],
+            "Recovered purchase differs from first committed receipt")
     status, _, data = buy(buyer, payload, csrf=csrf, key=key)
     require(status == 200 and json.loads(data)["replayed"] is True
-            and json.loads(data)["purchase_id"] == str(purchase_id), "Retry not idempotent")
+            and json.loads(data)["purchase_id"] == str(purchase_id),
+            "Repeated retry must not change owned purchase")
     expect(buy(buyer, {**payload, "expected_price_minor": 176}, csrf=csrf, key=key),
            409, "Changed price on same key")
     expect(buy(buyer, payload, csrf=csrf, key="B" * 42 + "8"),
@@ -212,6 +269,12 @@ def enabled() -> None:
     require(scalar("SELECT count(*) FROM library_purchased_chapters "
                    f"WHERE user_id={buyer_id} AND chapter_id={chapter}") == 1,
             "Purchased pinned entitlement missing")
+    require(scalar("SELECT count(*) FROM chapter_purchase_share_snapshots "
+                   f"WHERE purchase_id={purchase_id}") == 1,
+            "Same-key replay must not duplicate the economic share snapshot")
+    require(scalar("SELECT count(*) FROM chapter_purchase_share_lines "
+                   f"WHERE purchase_id={purchase_id}") == 1,
+            "Same-key replay must not multiply creator share lines")
 
     uri = ("/api/v1/me/progress/purchased?"
            f"purchase_id={purchase_id}&chapter_id={chapter}&version_id={version}")
@@ -251,8 +314,8 @@ def enabled() -> None:
     # S035: real HTTP and PG batch checkout; the two offers must share one
     # transaction and one command key but keep separate pinned purchases.
     batch_book = scalar(
-        "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id) "
-        f"VALUES ('ci:d04:batch-http','ru','Пакет глав','public',{author_id}) RETURNING id")
+        "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level) "
+        f"VALUES ('ci:d04:batch-http','ru','Пакет глав','public',{author_id},'basic') RETURNING id")
     batch_offers = []
     for number, price in ((1, 90), (2, 110)):
         part = scalar(
@@ -342,8 +405,8 @@ def enabled() -> None:
 
     # S035 native browser: real form selection -> explicit total -> wallet commit.
     browser_book = scalar(
-        "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id) "
-        f"VALUES ('ci:s035:native-form','ru','Пакет в браузере','public',{author_id}) RETURNING id")
+        "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level) "
+        f"VALUES ('ci:s035:native-form','ru','Пакет в браузере','public',{author_id},'basic') RETURNING id")
     browser_chapters = []
     for number, price in ((1, 50), (2, 75)):
         part = scalar(

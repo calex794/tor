@@ -44,7 +44,7 @@ impl PgReader {
              JOIN chapter_publications p ON p.chapter_id = c.id \
              JOIN chapter_versions v ON v.id = p.version_id AND v.chapter_id = c.id \
              JOIN books b ON b.id = c.book_id \
-             WHERE b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted \
+             WHERE b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted \
              AND c.visibility='public' AND c.access_level='free' \
              AND NOT c.admin_hold AND NOT c.is_deleted LIMIT 0",
         )
@@ -68,9 +68,18 @@ fn positive_id(value: i64) -> Result<u64, ReadingError> {
 impl PgReader {
     /// S005: metadata for an already-public, released paid chapter.
     /// Never select version data, body text, object keys or purchases here.
+    /// Anonymous callers see only basic books; eligibility is checked in SQL.
     pub async fn public_paid_chapter_preview(
         &self,
         id: u64,
+    ) -> Result<Option<PublicPaidChapterPreview>, ReadingError> {
+        self.public_paid_chapter_preview_for_session(id, None).await
+    }
+
+    pub async fn public_paid_chapter_preview_for_session(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<PublicPaidChapterPreview>, ReadingError> {
         let Ok(id) = i64::try_from(id) else {
             return Ok(None);
@@ -85,12 +94,23 @@ impl PgReader {
              JOIN books b ON b.id = c.book_id \
              JOIN chapter_publications p ON p.chapter_id = c.id \
              JOIN chapter_versions v ON v.id = p.version_id AND v.chapter_id = c.id \
-             WHERE c.id = $1 AND b.visibility = 'public' AND NOT b.admin_hold \
+             WHERE c.id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' \
                AND c.access_level = 'paid' AND NOT c.admin_hold AND NOT c.is_deleted \
-               AND (c.reader_released_at IS NULL OR c.reader_released_at <= now())",
+               AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
+             AND (b.access_level = 'basic' OR EXISTS ( \
+                 SELECT 1 FROM sessions sess JOIN users acct ON acct.id=sess.user_id \
+                 WHERE sess.token_hash=$2::bytea AND sess.revoked_at IS NULL \
+                   AND sess.expires_at>now() AND acct.account_state='active' \
+                   AND ((b.access_level='adult' AND acct.adult_enabled) \
+                     OR (b.access_level='pro_adult' AND EXISTS ( \
+                        SELECT 1 FROM user_level_grants ag \
+                        WHERE ag.user_id=acct.id AND ag.level='pro_adult' \
+                          AND ag.is_active))) \
+             ))",
         )
         .bind(id)
+        .bind(session_digest.map(|digest| digest.as_slice()))
         .fetch_optional(&self.pool)
         .await
         .map_err(map_db)?;
@@ -112,6 +132,17 @@ impl PgReader {
         limit: u16,
         after: Option<&str>,
     ) -> Result<Option<PublicBookPage>, ReadingError> {
+        self.public_book_page_for_session(id, limit, after, None)
+            .await
+    }
+
+    pub async fn public_book_page_for_session(
+        &self,
+        id: u64,
+        limit: u16,
+        after: Option<&str>,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<PublicBookPage>, ReadingError> {
         if limit == 0 || limit > MAX_PAGE_SIZE {
             return Err(ReadingError::InvalidPage);
         }
@@ -129,10 +160,21 @@ impl PgReader {
             return Ok(None);
         }
         let row = sqlx::query(
-            "SELECT id, title, target_language, author_name, genres, description FROM books \
-             WHERE id = $1 AND visibility = 'public' AND NOT admin_hold AND NOT is_deleted",
+            "SELECT b.id, b.title, b.target_language, b.author_name, b.genres, b.description FROM books b \
+             WHERE b.id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold AND NOT b.is_deleted \
+             AND (b.access_level = 'basic' OR EXISTS ( \
+                 SELECT 1 FROM sessions sess JOIN users acct ON acct.id=sess.user_id \
+                 WHERE sess.token_hash=$2::bytea AND sess.revoked_at IS NULL \
+                   AND sess.expires_at>now() AND acct.account_state='active' \
+                   AND ((b.access_level='adult' AND acct.adult_enabled) \
+                     OR (b.access_level='pro_adult' AND EXISTS ( \
+                        SELECT 1 FROM user_level_grants ag \
+                        WHERE ag.user_id=acct.id AND ag.level='pro_adult' \
+                          AND ag.is_active))) \
+             ))",
         )
         .bind(id)
+        .bind(session_digest.map(|digest| digest.as_slice()))
         .fetch_optional(&self.pool)
         .await
         .map_err(map_db)?;
@@ -145,17 +187,28 @@ impl PgReader {
              JOIN books AS b ON b.id = c.book_id \
              JOIN chapter_publications AS p ON p.chapter_id = c.id \
              JOIN chapter_versions AS v ON v.id = p.version_id AND v.chapter_id = c.id \
-             WHERE c.book_id = $1 AND b.visibility = 'public' AND NOT b.admin_hold \
+             WHERE c.book_id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' \
                AND NOT c.admin_hold AND NOT c.is_deleted \
                AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
                AND (c.chapter_no, c.id) > ($2, $3) \
+             AND (b.access_level = 'basic' OR EXISTS ( \
+                 SELECT 1 FROM sessions sess JOIN users acct ON acct.id=sess.user_id \
+                 WHERE sess.token_hash=$5::bytea AND sess.revoked_at IS NULL \
+                   AND sess.expires_at>now() AND acct.account_state='active' \
+                   AND ((b.access_level='adult' AND acct.adult_enabled) \
+                     OR (b.access_level='pro_adult' AND EXISTS ( \
+                        SELECT 1 FROM user_level_grants ag \
+                        WHERE ag.user_id=acct.id AND ag.level='pro_adult' \
+                          AND ag.is_active))) \
+             )) \
              ORDER BY c.chapter_no, c.id LIMIT $4",
         )
         .bind(id)
         .bind(cursor.chapter_no)
         .bind(cursor.chapter_id)
         .bind(i64::from(limit) + 1)
+        .bind(session_digest.map(|digest| digest.as_slice()))
         .fetch_all(&self.pool)
         .await
         .map_err(map_db)?;
@@ -193,13 +246,25 @@ impl PgReader {
     }
 }
 
-#[async_trait]
-impl PublicReadingRepository for PgReader {
-    async fn public_book(&self, id: u64) -> Result<Option<PublicBookPage>, ReadingError> {
-        self.public_book_page(id, 100, None).await
+impl PgReader {
+    pub async fn public_chapter_for_session(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<PublicChapterPage>, ReadingError> {
+        Ok(self
+            .public_chapter_with_transport_for_session(id, session_digest)
+            .await?
+            .map(|(chapter, _)| chapter))
     }
 
-    async fn public_chapter(&self, id: u64) -> Result<Option<PublicChapterPage>, ReadingError> {
+    /// The transport flag comes from the same authorized full-text snapshot.
+    /// No preflight query or client flag can grant full reading.
+    pub async fn public_chapter_with_transport_for_session(
+        &self,
+        id: u64,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<Option<(PublicChapterPage, bool)>, ReadingError> {
         let Ok(id) = i64::try_from(id) else {
             return Ok(None);
         };
@@ -209,8 +274,8 @@ impl PublicReadingRepository for PgReader {
         // Access predicates must be in the SAME SQL query that selects the text.
         // Never rely on filtering navigation links, the homepage or an earlier request.
         let row = sqlx::query(
-            "SELECT b.id AS book_id, b.title AS book_title, \
-                    c.title AS chapter_title, p.version_id, v.version_no, v.body_markdown, \
+            "SELECT b.id AS book_id, b.title AS book_title, (b.lifecycle_status='completed') AS book_completed, \
+                    c.title AS chapter_title, p.version_id, v.version_no, COALESCE(v.body_markdown,'') AS body_markdown, \
                     (SELECT prior.id FROM chapters prior \
                      JOIN chapter_publications pp ON pp.chapter_id = prior.id \
                      JOIN chapter_versions pv ON pv.id = pp.version_id AND pv.chapter_id = prior.id \
@@ -219,12 +284,20 @@ impl PublicReadingRepository for PgReader {
                        AND NOT prior.admin_hold AND NOT prior.is_deleted \
                        AND (prior.reader_released_at IS NULL OR prior.reader_released_at <= now()) \
                      ORDER BY prior.chapter_no DESC LIMIT 1) AS previous_chapter_id, \
+                    (acl.decision='full_restricted') AS requires_same_origin, \
                     next_public.id AS next_chapter_id, \
                     COALESCE(next_public.access_level = 'paid', FALSE) AS next_chapter_is_paid \
              FROM chapters AS c \
              JOIN books AS b ON b.id = c.book_id \
              JOIN chapter_publications AS p ON p.chapter_id = c.id \
              JOIN chapter_versions AS v ON v.id = p.version_id AND v.chapter_id = c.id \
+             CROSS JOIN LATERAL ( \
+                 SELECT auth_read_free_decision( \
+                   b.guest_read_mode,b.guest_open_through_chapter_no, \
+                   b.guest_preview_percent,b.guest_policy_revision, \
+                   c.chapter_no,b.access_level,$2::bytea \
+                 ) AS decision \
+             ) AS acl \
              LEFT JOIN LATERAL ( \
                 SELECT following.id, following.access_level FROM chapters following \
                 JOIN chapter_publications fp ON fp.chapter_id = following.id \
@@ -235,17 +308,20 @@ impl PublicReadingRepository for PgReader {
                   AND (following.reader_released_at IS NULL OR following.reader_released_at <= now()) \
                 ORDER BY following.chapter_no, following.id LIMIT 1 \
              ) AS next_public ON TRUE \
-             WHERE c.id = $1 AND b.visibility = 'public' AND NOT b.admin_hold \
+             WHERE c.id = $1 AND b.visibility = 'public' AND b.visibility_status = 'active' AND NOT b.admin_hold \
                AND NOT b.is_deleted AND c.visibility = 'public' AND c.access_level = 'free' \
                AND NOT c.admin_hold AND NOT c.is_deleted \
-               AND (c.reader_released_at IS NULL OR c.reader_released_at <= now())",
+               AND (c.reader_released_at IS NULL OR c.reader_released_at <= now()) \
+               AND c.price_amount=0 \
+               AND acl.decision IN ('full_open','full_authenticated','full_restricted')",
         )
         .bind(id)
+        .bind(session_digest.map(|digest| digest.as_slice()))
         .fetch_optional(&self.pool)
         .await
         .map_err(map_db)?;
         row.map(|row| {
-            Ok(PublicChapterPage {
+            let chapter = PublicChapterPage {
                 version_id: positive_id(row.try_get("version_id").map_err(map_db)?)?,
                 book_id: positive_id(row.try_get("book_id").map_err(map_db)?)?,
                 book_title: row.try_get("book_title").map_err(map_db)?,
@@ -263,8 +339,27 @@ impl PublicReadingRepository for PgReader {
                     .map(positive_id)
                     .transpose()?,
                 next_chapter_is_paid: row.try_get("next_chapter_is_paid").map_err(map_db)?,
-            })
+                book_completed: row.try_get("book_completed").map_err(map_db)?,
+            };
+            let requires_same_origin = row.try_get("requires_same_origin").map_err(map_db)?;
+            Ok((chapter, requires_same_origin))
         })
         .transpose()
     }
 }
+
+#[async_trait]
+impl PublicReadingRepository for PgReader {
+    async fn public_book(&self, id: u64) -> Result<Option<PublicBookPage>, ReadingError> {
+        self.public_book_page(id, 100, None).await
+    }
+
+    async fn public_chapter(&self, id: u64) -> Result<Option<PublicChapterPage>, ReadingError> {
+        self.public_chapter_for_session(id, None).await
+    }
+}
+
+mod guest_access;
+mod guest_excerpt;
+mod toc_window;
+pub use guest_access::{CurrentFreeDecision, CurrentFreeText};
