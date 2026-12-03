@@ -1,0 +1,79 @@
+name: PERF-STATIC isolated import A/B
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/perf-static-import-ab.yml'
+      - 'tools/perf_static_bench/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-static-import-ab-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: perf-ab-superuser
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: perf-ab-superuser
+      TEST_DATABASE_URL: postgresql://tor_app:perf-ab-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:perf-ab-migrator@127.0.0.1:5432/tor_ci
+      BASE_SHA: c3749cf51022653ec678d583ef28a0a15a29545d
+      FINAL_SHA: 67e54aecf9d45666d8c32080c47d5a0cf128a1ad
+      RESERVE_SHA: 59964a8702a424bf15cd788a8d9adf1cd9bb7312
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE_SHA }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FINAL_SHA }}
+          path: finalization
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RESERVE_SHA }}
+          path: reservation
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: PostgreSQL client
+        run: bash tools/ci_prepare_pg_client.sh
+      - name: Execute isolated release comparison
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash tools/perf_static_bench/run_import_ab.sh
+      - name: Retain evidence even on failure
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-static-import-ab
+          path: ${{ runner.temp }}/perf-static-ab/report/
+          if-no-files-found: warn
+          retention-days: 14

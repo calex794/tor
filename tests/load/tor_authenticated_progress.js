@@ -1,7 +1,7 @@
 import http from 'k6/http';
 import exec from 'k6/execution';
 import { check } from 'k6';
-import { Counter } from 'k6/metrics';
+import { Counter, Trend } from 'k6/metrics';
 
 const base = 'http://127.0.0.1:3089';
 const failures = new Counter('journey_failures');
@@ -11,24 +11,40 @@ const publicJourneys = new Counter('public_journeys');
 const publicFailures = new Counter('public_journey_failures');
 const purchased = new Counter('purchased_journeys');
 const purchaseFailures = new Counter('purchase_journey_failures');
-// 25 full journeys/s: 13 progress/comment, 10 public reading, 2 paid.
+const bookLatency = new Trend('perf252_public_book_ms', true);
+const progressLatency = new Trend('perf252_progress_save_ms', true);
+const purchaseLatency = new Trend('perf252_purchase_ms', true);
+
+// PERF-02h runs strictly sequenced profiles on ONE disposable database.
+// Each stage reserves rate * duration purchases plus one endpoint iteration.
+// Subsequent profiles log into existing users and own disjoint paid ranges:
+// 1..121, 122..182, 183..303. Unexpected exhaustion remains a failure.
+// A journey contains multiple HTTP requests; rate is NOT raw GET/s.
+const journeysPerSecond = Number(__ENV.TOR_PERF252_JOURNEYS_PER_SECOND || '25');
+const profiles = {
+  25: { scale: 1, seconds: 60, paidOffset: 0, paidCapacity: 121, loginExisting: false },
+  50: { scale: 2, seconds: 15, paidOffset: 121, paidCapacity: 61, loginExisting: true },
+  100: { scale: 4, seconds: 15, paidOffset: 182, paidCapacity: 121, loginExisting: true },
+};
+const profile = profiles[journeysPerSecond];
+if (!profile) throw new Error('Unsupported PERF-252 mixed journey rate');
 export const options = {
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
   scenarios: {
     writers: {
       executor: 'constant-arrival-rate', exec: 'authenticatedWriter',
-      rate: 13, timeUnit: '1s', duration: '60s',
-      preAllocatedVUs: 24, maxVUs: 32,
+      rate: 13 * profile.scale, timeUnit: '1s', duration: profile.seconds + 's',
+      preAllocatedVUs: 24 * profile.scale, maxVUs: 32 * profile.scale,
     },
     readers: {
       executor: 'constant-arrival-rate', exec: 'publicReader',
-      rate: 10, timeUnit: '1s', duration: '60s',
-      preAllocatedVUs: 16, maxVUs: 24,
+      rate: 10 * profile.scale, timeUnit: '1s', duration: profile.seconds + 's',
+      preAllocatedVUs: 16 * profile.scale, maxVUs: 24 * profile.scale,
     },
     buyers: {
       executor: 'constant-arrival-rate', exec: 'paidReader',
-      rate: 2, timeUnit: '1s', duration: '60s',
-      preAllocatedVUs: 4, maxVUs: 8,
+      rate: 2 * profile.scale, timeUnit: '1s', duration: profile.seconds + 's',
+      preAllocatedVUs: 4 * profile.scale, maxVUs: 8 * profile.scale,
     },
   },
   thresholds: {
@@ -69,6 +85,7 @@ export function publicReader() {
   })) { publicFailures.add(1); return; }
   for (const path of ['/books/1', '/reader/101', '/api/v1/books/1/toc']) {
     const response = http.get(base + path, { tags: { name: 'public_reading' }, timeout: '10s' });
+    if (path === '/books/1') bookLatency.add(response.timings.duration);
     if (!check(response, { 'public chapter 200': r => r.status === 200 })) {
       publicFailures.add(1); return;
     }
@@ -93,27 +110,26 @@ function csrf(html) {
 export function setup() {
   const users = [];
   for (let n = 1; n <= 32; n++) {
-    const page = http.get(base + '/register');
+    const endpoint = profile.loginExisting ? '/login' : '/register';
+    const page = http.get(base + endpoint);
     const csrfCookie = cookie(page, 'tor-dev-csrf');
-    const key = csrf(page.body);
-    if (!csrfCookie || !key) throw new Error('registration CSRF failed');
+    const key = csrf(page.body || '');
+    if (!csrfCookie || !key) throw new Error('reader CSRF missing');
     const form = {
       email: 'perf252-' + n + '@example.invalid',
-      display_name: 'Perf Reader ' + n,
       password: 'IsolatedStrongPassword2026',
       csrf_token: key,
     };
-    // k6's setup cookie jar already holds the CSRF cookie from GET /register.
-    // A second explicit Cookie header would cause TOR's duplicate-cookie guard
-    // to reject the registration with HTTP 403.
-    const registered = http.post(base + '/register', form, {
-      headers: { Origin: base },
-      redirects: 0,
+    if (!profile.loginExisting) form.display_name = 'Perf Reader ' + n;
+    // The setup VU already holds the issued CSRF cookie. Do not add a
+    // second explicit Cookie header: TOR rejects duplicated cookies.
+    const admitted = http.post(base + endpoint, form, {
+      headers: { Origin: base }, redirects: 0, timeout: '10s',
     });
-    const session = cookie(registered, 'tor-dev-session');
-    if (registered.status !== 303 || !session) throw new Error('registration failed ' + registered.status);
-    // The registration token remains valid after the session is issued.
-    // /me normally reuses the same token without setting another cookie.
+    const session = cookie(admitted, 'tor-dev-session');
+    if (admitted.status !== 303 || !session) {
+      throw new Error('disposable reader ' + endpoint + ' failed: ' + admitted.status);
+    }
     users.push({ session, csrfCookie, csrfValue: key });
   }
   const buyers = [];
@@ -134,15 +150,34 @@ export function setup() {
   }
   return { users, buyers };
 }
+// Every journey owns exactly one browser cookie jar. A successful progress
+// write may renew the session cookie; subsequent GETs must consume the
+// server's Set-Cookie without appending a duplicate manual Cookie header.
+function actorJar(actor) {
+  const jar = new http.CookieJar();
+  for (const [name, pair] of [
+    ['tor-dev-session', actor.session],
+    ['tor-dev-csrf', actor.csrfCookie],
+  ]) {
+    const prefix = name + '=';
+    if (!pair.startsWith(prefix)) throw new Error('invalid fixture cookie name');
+    jar.set(base, name, pair.slice(prefix.length), { path: '/' });
+  }
+  return jar;
+}
+
+let reportedVerifyFailure = false;
+
 export function paidReader(data) {
   // Unique across every VU, even when the scheduler reuses VUs under load.
-  const ordinal = exec.scenario.iterationInTest + 1;
-  if (ordinal > 300) { purchaseFailures.add(1); return; }
+  const iteration = exec.scenario.iterationInTest;
+  if (iteration >= profile.paidCapacity) { purchaseFailures.add(1); return; }
+  const ordinal = profile.paidOffset + iteration + 1;
   const actor = data.buyers[(ordinal - 1) % data.buyers.length];
   const chapter = (2000000 + ordinal).toString();
   const version = (3000000 + ordinal).toString();
+  const jar = actorJar(actor);
   const headers = {
-    Cookie: actor.session + '; ' + actor.csrfCookie,
     Origin: base,
     'x-csrf-token': actor.csrfValue,
     'Content-Type': 'application/json',
@@ -152,8 +187,9 @@ export function paidReader(data) {
     chapter_id: chapter, expected_version_id: version, expected_price_minor: 100,
   });
   const first = http.post(base + '/api/v1/purchases', body, {
-    headers, tags: { name: 'paid_checkout' }, timeout: '10s',
+    jar, headers, tags: { name: 'paid_checkout' }, timeout: '10s',
   });
+  purchaseLatency.add(first.timings.duration);
   if (!check(first, { 'paid checkout succeeds once': r => r.status === 200 })) {
     purchaseFailures.add(1); return;
   }
@@ -164,7 +200,7 @@ export function paidReader(data) {
   }
   if (ordinal % 10 === 0) {
     const replay = http.post(base + '/api/v1/purchases', body, {
-      headers, tags: { name: 'paid_idempotent_replay' }, timeout: '10s',
+      jar, headers, tags: { name: 'paid_idempotent_replay' }, timeout: '10s',
     });
     if (!check(replay, { 'retry does not charge again': r =>
       r.status === 200 && r.json().replayed === true &&
@@ -174,7 +210,7 @@ export function paidReader(data) {
   const uri = base + '/api/v1/me/progress/purchased?purchase_id=' +
     receipt.purchase_id + '&chapter_id=' + chapter + '&version_id=' + version;
   const access = http.get(uri, {
-    headers, tags: { name: 'paid_pinned_read' }, timeout: '10s',
+    jar, headers, tags: { name: 'paid_pinned_read' }, timeout: '10s',
   });
   if (!check(access, { 'pinned paid edition is accessible': r =>
     r.status === 200 && r.json().version_id === version,
@@ -183,23 +219,36 @@ export function paidReader(data) {
 }
 export function authenticatedWriter(data) {
   const user = data.users[(__VU - 1) % data.users.length];
-  const headers = {
-    Cookie: user.session + '; ' + user.csrfCookie,
-    Origin: base,
-  };
-  const lookup = http.get(base + '/api/v1/me/progress/free?chapter_id=401', { headers, tags: { name: 'progress_read' } });
+  const jar = actorJar(user);
+  const headers = { Origin: base };
+  const lookup = http.get(base + '/api/v1/me/progress/free?chapter_id=401', { jar, headers, tags: { name: 'progress_read' } });
   if (!check(lookup, { 'progress read': r => r.status === 200 })) { failures.add(1); return; }
   const prior = lookup.json();
   const position = Number(prior.revision) + 1;
   const saved = http.put(base + '/api/v1/me/progress/free', JSON.stringify({
     chapter_id: '401', version_id: '501', block_id: 1,
     char_offset: position, expected_revision: prior.revision,
-  }), { headers: Object.assign({}, headers, { 'x-csrf-token': user.csrfValue, 'Content-Type': 'application/json' }), tags: { name: 'progress_write' } });
+  }), { jar, headers: Object.assign({}, headers, { 'x-csrf-token': user.csrfValue, 'Content-Type': 'application/json' }), tags: { name: 'progress_write' } });
+  progressLatency.add(saved.timings.duration);
   if (!check(saved, { 'progress saved': r => r.status === 200 })) { failures.add(1); return; }
   const receipt = saved.json();
   if (receipt.revision !== position) { failures.add(1); return; }
-  const verify = http.get(base + '/api/v1/me/progress/free?chapter_id=401', { headers, tags: { name: 'progress_verify' } });
+  // The actual server renewal must leave exactly one cookie of each name,
+  // not two values for the same name or another actor's credentials.
+  const stored = jar.cookiesForURL(base + '/api/v1/me/progress/free');
+  const sessionCount = (stored['tor-dev-session'] || []).length;
+  const csrfCount = (stored['tor-dev-csrf'] || []).length;
+  if (!check(stored, { 'single session and csrf cookie after save': () =>
+    sessionCount === 1 && csrfCount === 1,
+  })) { failures.add(1); return; }
+  const verify = http.get(base + '/api/v1/me/progress/free?chapter_id=401', { jar, headers, tags: { name: 'progress_verify' } });
   if (!check(verify, { 'progress persisted': r => r.status === 200 })) {
+    if (!reportedVerifyFailure) {
+      // One bounded diagnostic per VU. Never emit response bodies or tokens.
+      console.warn('progress verify status=' + verify.status +
+        ' session_cookie_count=' + sessionCount + ' csrf_cookie_count=' + csrfCount);
+      reportedVerifyFailure = true;
+    }
     failures.add(1);
     return;
   }
@@ -211,6 +260,7 @@ export function authenticatedWriter(data) {
   // Isolated test book: every fifth journey reads and publishes a comment.
   if ((__ITER + __VU) % 5 === 0) {
     const discussion = http.get(base + '/books/1/comments', {
+      jar,
       headers,
       tags: { name: 'reader_discussion_list' },
     });
@@ -224,12 +274,14 @@ export function authenticatedWriter(data) {
       failures.add(1);
       return;
     }
-    const body = 'PERF252 LOAD reader ' + __VU + ' iteration ' + __ITER;
+    const body = 'PERF252 LOAD reader ' + __VU + ' iteration ' + __ITER +
+      ' stage ' + journeysPerSecond;
     const posted = http.post(base + '/books/1/comments', {
       body,
       command_key: issuedKey[1],
       csrf_token: user.csrfValue,
     }, {
+      jar,
       headers,
       redirects: 0,
       tags: { name: 'reader_comment_create' },
@@ -239,6 +291,7 @@ export function authenticatedWriter(data) {
       return;
     }
     const reloaded = http.get(base + '/books/1/comments', {
+      jar,
       headers,
       tags: { name: 'reader_comment_verify' },
     });

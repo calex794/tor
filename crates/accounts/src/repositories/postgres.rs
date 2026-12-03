@@ -48,6 +48,7 @@ pub struct PgAccounts {
     pool: PgPool,
 }
 
+#[derive(sqlx::FromRow)]
 pub struct StoredUser {
     pub id: i64,
     pub email_normalized: String,
@@ -77,13 +78,19 @@ impl PgAccounts {
         sqlx::query("SELECT id FROM users LIMIT 0")
             .execute(&self.pool)
             .await?;
-        sqlx::query("SELECT token_hash, session_id FROM sessions LIMIT 0")
+        sqlx::query("SELECT token_hash, session_id, step_up_proof_hash, step_up_scope FROM sessions LIMIT 0")
             .execute(&self.pool)
             .await?;
         sqlx::query("SELECT session_id FROM account_login_events LIMIT 0")
             .execute(&self.pool)
             .await?;
         sqlx::query("SELECT key_hash FROM auth_attempts LIMIT 0")
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("SELECT source_key FROM auth_spray_windows LIMIT 0")
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("SELECT scope FROM scoped_action_windows LIMIT 0")
             .execute(&self.pool)
             .await?;
         Ok(())
@@ -250,7 +257,36 @@ impl PgAccounts {
         ttl: NonZeroU32,
         context: RegistrationContext<'_>,
     ) -> Result<i64, AccountWriteError> {
+        self.register_with_audited_session_referral_mail(
+            email,
+            name,
+            password_hash,
+            digest,
+            ttl,
+            context,
+            None,
+        )
+        .await
+    }
+
+    /// Capture optional mail evidence with account, session and referral.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn register_with_audited_session_referral_mail(
+        &self,
+        email: &str,
+        name: &str,
+        password_hash: &str,
+        digest: &[u8; 32],
+        ttl: NonZeroU32,
+        context: RegistrationContext<'_>,
+        mail_source: Option<tor_contracts::mail::SignupMailSource>,
+    ) -> Result<i64, AccountWriteError> {
         let RegistrationContext { referral, audit } = context;
+        if mail_source.is_some()
+            && audit.event_kind != crate::domain::access_audit::LoginEventKind::Registration
+        {
+            return Err(AccountWriteError::Unavailable);
+        }
         let mut transaction = self.pool.begin().await?;
         let user_id: i64 = sqlx::query_scalar(
             "INSERT INTO users (email_normalized, display_name, password_hash) \
@@ -369,6 +405,9 @@ impl PgAccounts {
             .execute(&mut *transaction)
             .await?;
         }
+        if let Some(source) = mail_source {
+            super::registration_mail::capture(&mut transaction, user_id, source).await?;
+        }
         transaction.commit().await?;
         Ok(user_id)
     }
@@ -470,8 +509,13 @@ impl PgAccounts {
 
     pub async fn revoke_session(&self, digest: &[u8; 32]) -> Result<bool, sqlx::Error> {
         let result = sqlx::query(
-            "UPDATE sessions SET revoked_at = now() \
-             WHERE token_hash = $1 AND revoked_at IS NULL",
+            "WITH ended AS (
+                UPDATE sessions SET revoked_at=now()
+                WHERE token_hash=$1 AND revoked_at IS NULL
+                RETURNING user_id,session_id
+             )
+             INSERT INTO account_security_events(user_id,event_kind,session_id,revoked_count)
+             SELECT user_id,'session_ended',session_id,1 FROM ended",
         )
         .bind(digest.as_slice())
         .execute(&self.pool)

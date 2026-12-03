@@ -1,13 +1,15 @@
 //! Standalone account forms and error responses; browser-only, no SQL in HTTP.
-use super::{access_audit, auth_observation, login_limiter, AuthState};
+use super::{access_audit, auth_observation, honeypot, login_limiter, AuthState};
 use crate::{
-    auth_cookies::{private_response, SESSION_AGE},
+    auth_cookies::{private_response, CookiePolicy, SESSION_AGE},
     observability, pages,
 };
 use axum::{
-    extract::{ConnectInfo, Form, State},
+    extract::{ConnectInfo, Form, Query, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
-    response::{Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
+    routing::get,
+    Router,
 };
 use serde::Deserialize;
 use std::{net::SocketAddr, num::NonZeroU32};
@@ -16,34 +18,116 @@ use tor_accounts::{
     services::security::{
         generate_session_token, hash_password, session_token_digest, verify_password,
     },
-    services::validation as rules,
+    services::{login_identity::login_identity, validation as rules},
 };
 use tor_observability::services::auth::LoginOutcome;
+
+mod login_admission;
+mod return_target;
+use return_target::auth_return_target;
+
+pub(super) fn router() -> Router<AuthState> {
+    Router::new()
+        .route("/register", get(show_registration).post(register))
+        .route("/login", get(show_login).post(login))
+        .route("/assets/tor-auth-dialog.js", get(dialog_script))
+}
 
 #[derive(Deserialize)]
 pub(super) struct RegisterForm {
     email: String,
-    display_name: String,
+    display_name: Option<String>,
     password: String,
+    website: Option<String>,
     csrf_token: Option<String>,
     manual_invite_code: Option<String>,
+    next: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub(super) struct LoginForm {
     email: String,
     password: String,
+    website: Option<String>,
     csrf_token: Option<String>,
+    next: Option<String>,
 }
 
-pub(super) async fn show_registration(State(state): State<AuthState>) -> Response {
-    let (token, cookie) = state.cookies.csrf_token_cookie();
-    private_response(pages::registration_form(&token), &[cookie])
+/// A bounded local return target; the destination still verifies live access.
+#[derive(Deserialize)]
+pub(super) struct AuthReturnQuery {
+    next: Option<String>,
 }
 
-pub(super) async fn show_login(State(state): State<AuthState>) -> Response {
-    let (token, cookie) = state.cookies.csrf_token_cookie();
-    private_response(pages::login_form(&token), &[cookie])
+fn dialog_requested(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-tor-auth-dialog")
+        .is_some_and(|value| value == "1")
+}
+
+// Switching modal forms must not invalidate a valid CSRF token in another
+// tab. Standalone navigation retains its existing fresh-token behavior.
+fn form_csrf(policy: &CookiePolicy, headers: &HeaderMap) -> (String, Vec<String>) {
+    if dialog_requested(headers) {
+        policy.csrf_for_page(headers)
+    } else {
+        let (token, cookie) = policy.csrf_token_cookie();
+        (token, vec![cookie])
+    }
+}
+
+pub(super) async fn show_registration(
+    State(state): State<AuthState>,
+    Query(query): Query<AuthReturnQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let (token, cookies) = form_csrf(&state.cookies, &headers);
+    let next = auth_return_target(query.next.as_deref());
+    private_response(
+        pages::registration_form_with_next(&token, next.as_deref()),
+        &cookies,
+    )
+}
+
+pub(super) async fn show_login(
+    State(state): State<AuthState>,
+    Query(query): Query<AuthReturnQuery>,
+    headers: HeaderMap,
+) -> Response {
+    let (token, cookies) = form_csrf(&state.cookies, &headers);
+    let next = auth_return_target(query.next.as_deref());
+    private_response(
+        pages::login_form_with_next(&token, next.as_deref()),
+        &cookies,
+    )
+}
+
+/// The dialog uses the exact same POST endpoints and security checks as the
+/// standalone forms. Only the successful response representation differs.
+fn auth_success(headers: &HeaderMap, next: Option<&str>, cookies: &[String]) -> Response {
+    if dialog_requested(headers) {
+        let mut response = private_response(StatusCode::NO_CONTENT, cookies);
+        response
+            .headers_mut()
+            .insert("x-tor-auth-dialog", HeaderValue::from_static("success"));
+        response
+    } else {
+        private_response(Redirect::to(next.unwrap_or("/me")), cookies)
+    }
+}
+
+pub(super) async fn dialog_script() -> impl IntoResponse {
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        include_str!("../../assets/tor-auth-dialog.js"),
+    )
 }
 
 fn auth_problem(status: StatusCode, title: &str, message: &str, registration: bool) -> Response {
@@ -58,14 +142,16 @@ fn auth_problem(status: StatusCode, title: &str, message: &str, registration: bo
 
 fn invalid_invite(form: &RegisterForm, reason: &str) -> Response {
     // A failed manual code never changes the existing guest referral capture.
+    let next = auth_return_target(form.next.as_deref());
     private_response(
         (
             StatusCode::BAD_REQUEST,
-            pages::registration_form_with_error(
+            pages::registration_form_with_error_and_next(
                 form.csrf_token.as_deref().unwrap_or(""),
-                &form.display_name,
+                form.display_name.as_deref().unwrap_or(""),
                 &form.email,
                 Some(reason),
+                next.as_deref(),
             ),
         ),
         &[],
@@ -111,6 +197,20 @@ fn auth_limit_error(status: StatusCode, registration: bool) -> Response {
     }
 }
 
+fn spray_rate_error(seconds: u32) -> Response {
+    let mut reply = auth_problem(
+        StatusCode::TOO_MANY_REQUESTS,
+        "Слишком много попыток входа",
+        "Повторите попытку немного позже.",
+        false,
+    );
+    reply.headers_mut().insert(
+        header::RETRY_AFTER,
+        HeaderValue::from_str(&seconds.to_string()).expect("numeric retry-after"),
+    );
+    reply
+}
+
 fn login_storage_error(stage: LoginOutcome) -> Response {
     observability::record_login_outcome(stage);
     // Static label only: do not log email, password, cookie or password hash.
@@ -128,7 +228,7 @@ fn invalid_credentials() -> Response {
     auth_problem(
         StatusCode::UNAUTHORIZED,
         "Не удалось войти",
-        "Неверный адрес почты или пароль. Проверьте данные и попробуйте ещё раз.",
+        "Неверный логин, адрес почты или пароль. Проверьте данные и попробуйте ещё раз.",
         false,
     )
 }
@@ -139,6 +239,7 @@ pub(super) async fn register(
     peer: ConnectInfo<SocketAddr>,
     Form(form): Form<RegisterForm>,
 ) -> Response {
+    let next = auth_return_target(form.next.as_deref());
     if !state.cookies.same_origin(&headers)
         || !state
             .cookies
@@ -151,17 +252,32 @@ pub(super) async fn register(
             true,
         );
     }
-    let account = match rules::registration(&form.email, &form.display_name, &form.password) {
+    // Filled decoys are rejected before account lookup, Argon2 and any write.
+    if honeypot::filled(form.website.as_deref()) {
+        honeypot::record(honeypot::TrapKind::Register);
+        return auth_problem(
+            StatusCode::BAD_REQUEST,
+            "Не удалось завершить регистрацию",
+            "Откройте страницу регистрации заново и повторите отправку.",
+            true,
+        );
+    }
+    let account = match rules::registration_with_optional_name(
+        &form.email,
+        form.display_name.as_deref(),
+        &form.password,
+    ) {
         Ok(account) => account,
         Err(message) => {
             return private_response(
                 (
                     StatusCode::BAD_REQUEST,
-                    pages::registration_form_with_error(
+                    pages::registration_form_with_error_and_next(
                         form.csrf_token.as_deref().unwrap_or(""),
-                        &form.display_name,
+                        form.display_name.as_deref().unwrap_or(""),
                         &form.email,
                         Some(message),
+                        next.as_deref(),
                     ),
                 ),
                 &[],
@@ -236,9 +352,10 @@ pub(super) async fn register(
     let token = generate_session_token();
     let digest = session_token_digest(&token);
     let ttl = NonZeroU32::new(SESSION_AGE).expect("nonzero session lifetime");
+    let mail_source = super::registration_mail::capture(&account.email, audit.verified_ip);
     match state
         .accounts
-        .register_with_audited_session_referral(
+        .register_with_audited_session_referral_mail(
             &account.email,
             &account.display_name,
             &hashed,
@@ -251,6 +368,7 @@ pub(super) async fn register(
                 },
                 audit,
             },
+            mail_source,
         )
         .await
     {
@@ -261,8 +379,9 @@ pub(super) async fn register(
             tokio::spawn(async move {
                 let _ = referrals.finalize_one(user_id).await;
             });
-            private_response(
-                Redirect::to("/me"),
+            auth_success(
+                &headers,
+                next.as_deref(),
                 &[
                     state.cookies.session_cookie(&token),
                     state.cookies.cleared_guest_cookie(),
@@ -301,6 +420,7 @@ pub(super) async fn login(
     peer: ConnectInfo<SocketAddr>,
     Form(form): Form<LoginForm>,
 ) -> Response {
+    let next = auth_return_target(form.next.as_deref());
     let source = access_audit::context(&headers, peer.0, LoginEventKind::PasswordLogin);
     let mut observed = auth_observation::RequestObservation::new(&state, &form.email, source);
     if !state.cookies.same_origin(&headers)
@@ -316,43 +436,48 @@ pub(super) async fn login(
             false,
         );
     }
-    let email = match rules::login(&form.email, &form.password) {
-        Ok(email) => email,
+    // A filled hidden field is a signal, never evidence to ban an IP or user.
+    if honeypot::filled(form.website.as_deref()) {
+        honeypot::record(honeypot::TrapKind::Login);
+        observed.report(auth_observation::Outcome::InvalidForm, None);
+        return invalid_credentials();
+    }
+    let identity = match login_identity(&form.email, &form.password) {
+        Ok(identity) => identity,
         Err(_) => {
             observed.report(auth_observation::Outcome::InvalidForm, None);
             return invalid_credentials();
         }
     };
     let audit = source;
-    let identity_key = match login_limiter::limit(&state, "login", &email, &headers, peer).await {
-        Ok(key) => key,
-        Err(status) => {
-            observed.report(
-                if status == StatusCode::TOO_MANY_REQUESTS {
-                    auth_observation::Outcome::RateLimited
-                } else {
-                    auth_observation::Outcome::Unavailable
-                },
-                None,
-            );
-            return auth_limit_error(status, false);
-        }
+    observed.set_identity(identity.as_str());
+    // Charge the verified IP and submitted identifier before any account lookup.
+    if let Err(status) =
+        login_limiter::limit(&state, "login", identity.as_str(), &headers, peer).await
+    {
+        return login_admission::rate_error(status, &mut observed);
+    }
+    let admission = match login_admission::admit(&state, &identity, audit, &mut observed).await {
+        Ok(admission) => admission,
+        Err(response) => return *response,
     };
-    let stored = match state.accounts.find_user(&email).await {
-        Ok(stored) => stored,
-        Err(_) => {
-            observed.report(auth_observation::Outcome::Unavailable, None);
-            return login_storage_error(LoginOutcome::LookupUnavailable);
-        }
+    let login_admission::Admission {
+        stored,
+        spray,
+        account_allowed,
+    } = admission;
+    let known_hash = if account_allowed {
+        stored.as_ref().map(|u| u.password_hash.clone())
+    } else {
+        None
     };
-    let known_hash = stored.as_ref().map(|u| u.password_hash.clone());
     let password = form.password;
     let verified = match state
         .password_jobs
         .run(move || match known_hash {
             Some(hash) => verify_password(&password, &hash),
             None => {
-                // Unknown accounts still perform costly work to limit timing leaks.
+                // Unknown and privately throttled accounts use the same dummy work.
                 let _ = hash_password(&password);
                 false
             }
@@ -387,34 +512,43 @@ pub(super) async fn login(
     };
     if !verified {
         observed.report(
-            if stored.is_some() {
+            if !account_allowed {
+                auth_observation::Outcome::RateLimited
+            } else if stored.is_some() {
                 auth_observation::Outcome::BadPassword
             } else {
                 auth_observation::Outcome::UnknownAccount
             },
             stored.as_ref().map(|u| u.id),
         );
+        if let Some(ref guard) = spray {
+            if !login_limiter::spray_failure(&state, guard).await {
+                eprintln!("TOR_AUTH_UNAVAILABLE stage=spray_record");
+                if guard.enforcing() {
+                    return auth_limit_error(StatusCode::SERVICE_UNAVAILABLE, false);
+                }
+            }
+        }
         return invalid_credentials();
     }
     let Some(user) = stored else {
         observed.report(auth_observation::Outcome::UnknownAccount, None);
         return invalid_credentials();
     };
-    if state
-        .accounts
-        .clear_auth_attempt(&identity_key)
-        .await
-        .is_err()
-    {
-        observed.report(auth_observation::Outcome::Unavailable, Some(user.id));
-        return login_storage_error(LoginOutcome::AttemptResetUnavailable);
-    }
+    // Issuance rechecks the alias/hash and resets both proven budgets atomically.
     let token = generate_session_token();
     let digest = session_token_digest(&token);
     let ttl = NonZeroU32::new(SESSION_AGE).expect("nonzero session lifetime");
     match state
         .accounts
-        .insert_verified_session(user.id, &user.password_hash, &digest, ttl, audit)
+        .insert_verified_session_for_login(
+            user.id,
+            &user.password_hash,
+            &digest,
+            ttl,
+            audit,
+            &identity,
+        )
         .await
     {
         Ok(true) => {}
@@ -427,42 +561,15 @@ pub(super) async fn login(
             return login_storage_error(LoginOutcome::SessionUnavailable);
         }
     }
-    // No next parameter is accepted: redirects always stay on this site.
+    // Only an explicitly allowed local destination is accepted; otherwise /me.
     observed.report(auth_observation::Outcome::Success, Some(user.id));
     observability::record_login_outcome(LoginOutcome::Success);
-    private_response(Redirect::to("/me"), &[state.cookies.session_cookie(&token)])
+    auth_success(
+        &headers,
+        next.as_deref(),
+        &[state.cookies.session_cookie(&token)],
+    )
 }
 
 #[cfg(test)]
-mod login_error_tests {
-    use super::*;
-    use axum::body::to_bytes;
-
-    #[tokio::test]
-    async fn too_many_login_attempts_has_clear_429_and_retry_after() {
-        let reply = auth_limit_error(StatusCode::TOO_MANY_REQUESTS, false);
-        assert_eq!(reply.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(reply.headers()[header::RETRY_AFTER], "600");
-        let body = to_bytes(reply.into_body(), 65_536).await.expect("HTML");
-        let html = String::from_utf8(body.to_vec()).expect("UTF-8");
-        assert!(html.contains("Слишком много попыток входа"));
-        assert!(html.contains("10 минут"));
-        assert!(!html.contains("password_hash"));
-    }
-
-    #[tokio::test]
-    async fn registration_rate_limit_is_also_honest() {
-        let reply = auth_limit_error(StatusCode::TOO_MANY_REQUESTS, true);
-        assert_eq!(reply.status(), StatusCode::TOO_MANY_REQUESTS);
-        assert_eq!(reply.headers()[header::RETRY_AFTER], "600");
-    }
-
-    #[tokio::test]
-    async fn unavailable_storage_is_not_misreported_as_throttling() {
-        let reply = auth_limit_error(StatusCode::SERVICE_UNAVAILABLE, false);
-        assert_eq!(reply.status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert!(reply.headers().get(header::RETRY_AFTER).is_none());
-        let html = to_bytes(reply.into_body(), 65_536).await.expect("HTML");
-        assert!(String::from_utf8_lossy(&html).contains("Вход временно недоступен"));
-    }
-}
+mod tests;

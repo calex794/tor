@@ -3,21 +3,24 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
-const {createHash}=require('node:crypto');
+const {createHash,randomBytes}=require('node:crypto');
 const base='http://127.0.0.1:3098';
-const password='OriginalSecurePassword2026';
-const replacement='ReplacementSecurePassword2026';
+const honeypotBrowser=require('./a09_honeypot_browser.cjs');
+const emailConfirmationBrowser=require('./email_confirmation_browser.cjs');
+const {openAccountNavigation,closeAccountNavigation}=require('./workspace_navigation.cjs');
+const password=randomBytes(24).toString('hex');
+const replacement=randomBytes(24).toString('hex');
 const nonce=Date.now().toString();
 const email=`a-browser-${nonce}@example.invalid`;
 const shots=process.env.TOR_COVER_BROWSER_SHOTS;
 
-async function register(browser,mail,name) {
+async function register(browser,mail,secret) {
   const context=await browser.newContext({viewport:{width:1440,height:1000}});
   const page=await context.newPage();
   await page.goto(`${base}/register`);
-  await page.locator('[name=display_name]').fill(name);
+  assert.equal(await page.locator('form[action="/register"] [name=display_name]').count(),0);
   await page.locator('[name=email]').fill(mail);
-  await page.locator('[name=password]').fill(password);
+  await page.locator('[name=password]').fill(secret);
   await Promise.all([page.waitForURL(`${base}/me`),page.locator('form[action="/register"] button').click()]);
   return {context,page};
 }
@@ -31,28 +34,238 @@ async function login(browser,mail,secret) {
   return {context,page};
 }
 
+async function inspectAccountNavigation(page,width) {
+  const reading=await page.locator('#me-reading-title').boundingBox();
+  const achievements=await page.locator('#me-achievements-title').boundingBox();
+  assert(reading.y<achievements.y,'reading shortcuts must precede the achievement collection');
+  if(width>800)return;
+  const sidebar=page.locator('.account-sidebar');
+  assert((await sidebar.boundingBox()).height<=230,'mobile navigation obscures the account');
+  const resume=await page.locator('.me-now-item--reading').boundingBox();
+  assert(resume.y+resume.height<=844,'continue reading is below the first mobile viewport');
+  assert(await sidebar.locator('.dashboard-nav').isHidden(),'mobile menu must initially be compact');
+  assert.equal((await sidebar.locator('.workspace-nav-toggle__current').innerText()).trim(),'Обзор');
+  await openAccountNavigation(page);
+  const primary=page.locator('.account-nav-primary');
+  const last=primary.locator('a').last();
+  await last.focus();
+  const row=await primary.boundingBox(), link=await last.boundingBox();
+  assert(row&&link&&link.x>=row.x-1&&link.x+link.width<=row.x+row.width+1,
+    'keyboard focus must reveal every primary navigation link');
+  const author=sidebar.locator('.account-nav-group').first();
+  await author.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  assert(await author.getByRole('link',{name:'Финансы автора',exact:true}).isVisible(),
+    'author actions must remain accessible through the native menu');
+  await page.keyboard.press('Enter');
+  assert.equal(await author.getAttribute('open'),null);
+  await closeAccountNavigation(page);
+  await page.evaluate(()=>window.scrollTo(0,0));
+}
+
+async function inspectTeamWorkspace(page, outsider, width, teamName) {
+  await page.setViewportSize({width,height:width===390?844:1000});
+  await page.goto(base+'/me/teams');
+  const current=page.locator('.account-sidebar a[aria-current="page"]');
+  assert.equal(await current.getAttribute('href'),'/me/teams');
+  if(width<=800) {
+    assert.equal((await page.locator('.account-sidebar .workspace-nav-toggle__current').innerText()).trim(),'Мои команды');
+    await openAccountNavigation(page);
+  }
+  assert(await current.isVisible(),'active team navigation must be expanded within the menu');
+  await closeAccountNavigation(page);
+  const form=page.locator('form[action="/me/teams"]');
+  const name=form.locator('#team-name'), description=form.locator('#team-description');
+  assert(await name.evaluate(el=>el.getBoundingClientRect().height>=44));
+  assert(await description.evaluate(el=>el.getBoundingClientRect().top>
+    document.querySelector('#team-name').getBoundingClientRect().bottom),
+    'description must be below the name field');
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
+    'team index overflows at '+width);
+  await page.screenshot({path:path.join(shots,'teams-index-'+width+'.png'),fullPage:true});
+  if(width===1440) {
+    await name.fill(teamName);
+    await description.fill('Browser acceptance: shared projects');
+    await Promise.all([
+      page.waitForURL(/\/me\/teams\/\d+$/),
+      form.getByRole('button',{name:'Создать команду',exact:true}).click()
+    ]);
+    const teamPath=new URL(page.url()).pathname;
+    assert.equal((await outsider.request.get(base+teamPath)).status(),404);
+    await page.goto(base+'/me/teams');
+  }
+  const teamLink=page.getByRole('link',{name:teamName,exact:true});
+  const destination=await teamLink.getAttribute('href');
+  assert.match(destination,/^\/me\/teams\/\d+$/);
+  const target=base+destination;
+  const [detail]=await Promise.all([
+    page.waitForResponse(response=>response.url()===target&&response.request().isNavigationRequest()),
+    page.waitForURL(target,{waitUntil:'domcontentloaded'}),
+    teamLink.click(),
+  ]);
+  assert.equal(detail.status(),200,'team detail must be served successfully');
+  const heading=page.getByRole('heading',{name:teamName,exact:true});
+  await heading.waitFor({state:'visible'});
+  assert(await heading.isVisible());
+  assert.equal(await page.locator('.account-sidebar a[aria-current="location"]').getAttribute('href'),'/me/teams');
+  assert(await page.getByLabel('Электронная почта',{exact:true}).isVisible());
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),
+    'team detail overflows at '+width);
+  await page.screenshot({path:path.join(shots,'teams-detail-'+width+'.png'),fullPage:true});
+}
+
 (async()=>{
   const browser=await chromium.launch({headless:true});
   try {
-    const alice=await register(browser,email,'A browser reader');
-    const bob=await register(browser,`b-browser-${nonce}@example.invalid`,'B browser reader');
+    await honeypotBrowser(browser,base,email,password);
+    const alice=await register(browser,email,password);
+    await honeypotBrowser.rejectedLogin(browser,base,email,password);
+    const bobPassword=randomBytes(24).toString('hex');
+    const bob=await register(browser,`b-browser-${nonce}@example.invalid`,bobPassword);
+    await emailConfirmationBrowser(browser,base,alice,bob,email,`b-browser-${nonce}@example.invalid`);
+    const bobName=await bob.page.locator('.me-role-card__value').innerText();
+    assert.match(bobName,/^Читатель №[0-9a-f]{16}$/);
+    assert.notEqual(await alice.page.locator('.me-role-card__value').innerText(),bobName);
     const second=await login(browser,email,password);
+    for (const url of ['/me/library','/me/settings','/me/settings/password',
+      '/me/security/sessions','/me/books','/me/books/new']) {
+      await alice.page.goto(base+url);
+      const header=alice.page.locator('.site-header__auth');
+      assert.equal(await header.locator('a[href="/login"], a[href="/register"]').count(),0,
+        url+': private page must not show guest authentication');
+      assert.equal(await header.locator('a[href="/me"]').count(),1);
+      assert.equal(await alice.page.locator('.site-mobile-nav a[href="/register"]').count(),0);
+    }
+    const returning=await browser.newContext({viewport:{width:390,height:844}});
+    try {
+      const page=await returning.newPage();
+      // NEwBOO parity: personal navigation is absent in guest HTML and
+      // visible only after a verified session, at both viewport sizes.
+      for (const width of [1440,390]) {
+        for (const [visitor,signedIn] of [[page,false],[alice.page,true]]) {
+          await visitor.setViewportSize({width,height:width===390?844:1000});
+          await visitor.goto(base+'/');
+          const header=visitor.locator('.site-header');
+          for (const href of ['/me/books/new','/me/library','/me','/me/books']) {
+            assert.equal(await header.locator(`a[href="${href}"]`).count(),signedIn?2:0,
+              `header ${href}: session=${signedIn}, viewport=${width}`);
+          }
+          const mobile=width===390;
+          if(mobile)await visitor.locator('summary.site-mobile-menu__trigger').click();
+          const nav=header.locator(mobile?'.site-mobile-nav':'.site-nav');
+          assert(await nav.locator('a[href="/catalog"]').isVisible());
+          if(signedIn) {
+            assert(await nav.locator('a[href="/me/books/new"]').isVisible());
+            assert(await nav.locator('a[href="/me/library"]').isVisible());
+          }
+          if(mobile)await visitor.locator('summary.site-mobile-menu__trigger').click();
+        }
+      }
+      await page.goto(base+'/me/library');
+      assert.equal(new URL(page.url()).pathname,'/login');
+      assert.equal(await page.locator('[name=next]').inputValue(),'/me/library');
+      await page.locator('.auth-card__footer a[href^="/register"]').click();
+      await page.waitForURL('**/register?next=/me/library');
+      assert.equal(await page.locator('[name=next]').inputValue(),'/me/library');
+      await page.locator('.auth-card__footer a[href^="/login"]').click();
+      await page.locator('[name=email]').fill(`b-browser-${nonce}@example.invalid`);
+      await page.locator('[name=password]').fill(bobPassword);
+      await Promise.all([page.waitForURL(base+'/me/library'),
+        page.locator('form[action="/login"] button').click()]);
+      assert.equal(await page.locator('.site-header__auth a[href="/login"]').count(),0);
+      await fs.mkdir(shots,{recursive:true});
+      await page.screenshot({path:path.join(shots,'library-login-return-390.png'),fullPage:true});
+      await returning.clearCookies();
+      await page.goto(base+'/me/books/new');
+      assert.equal(new URL(page.url()).pathname,'/login');
+      assert.equal(await page.locator('[name=next]').inputValue(),'/me/books/new');
+      await page.locator('[name=email]').fill(`b-browser-${nonce}@example.invalid`);
+      await page.locator('[name=password]').fill(bobPassword);
+      await Promise.all([page.waitForURL(base+'/me/books/new'),
+        page.locator('form[action="/login"] button').click()]);
+      assert.equal(await page.locator('.site-header__auth a[href="/login"]').count(),0);
+      assert.equal(await page.locator('form[action="/me/books"]').count(),1);
+      await page.screenshot({path:path.join(shots,'new-book-login-return-390.png'),fullPage:true});
+    } finally {await returning.close();}
+    // Account and notification layout must remain readable at desktop/mobile widths.
+    await fs.mkdir(shots,{recursive:true});
+    for (const width of [1440,390]) {
+      await alice.page.setViewportSize({width,height:width===390?844:1000});
+      await alice.page.goto(base+'/me');
+      assert.equal(await alice.page.locator('.account-sidebar').count(),1);
+      assert.equal(await alice.page.locator('.account-main').count(),1);
+      assert.equal(await alice.page.locator('nav.dashboard-nav a[aria-current="page"]').count(),1);
+      assert.equal(await alice.page.locator('.account-sidebar form[action="/logout"]').count(),1);
+      const achievementCards=alice.page.locator('.achievement-card');
+      assert(await achievementCards.count()>=1,'achievement cards are visible');
+      assert.equal(await achievementCards.locator('progress').count(),await achievementCards.count());
+      assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'account overflows at '+width);
+      await inspectAccountNavigation(alice.page,width);
+      await alice.page.screenshot({path:path.join(shots,'account-overview-'+width+'.png'),fullPage:true});
+      await alice.page.goto(base+'/notifications');
+      assert.equal(await alice.page.locator('.account-sidebar').count(),1);
+      assert.equal(await alice.page.locator('nav.dashboard-nav a[aria-current="page"]').getAttribute('href'),'/notifications');
+      const preferences=alice.page.locator('.notifications-settings-card');
+      await preferences.locator('summary').click();
+      assert(await preferences.locator('.notifications-switch').count()>=1,'preferences rendered');
+      assert.equal(await preferences.locator('.notifications-switch').first().evaluate(el=>getComputedStyle(el).display),'flex');
+      assert(await alice.page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'notifications overflow at '+width);
+      await alice.page.screenshot({path:path.join(shots,'notifications-preferences-'+width+'.png'),fullPage:true});
+    }
+    for (const width of [1440,390]) {
+      await inspectTeamWorkspace(alice.page,bob.context,width,`Browser team ${nonce}`);
+    }
+    await require('./enot_team_invite_audit.cjs')(alice.context,bob.context,base,shots,new URL(alice.page.url()).pathname,`b-browser-${nonce}@example.invalid`);
     const guest=await browser.newContext();
     assert.equal((await guest.request.get(`${base}/api/v1/me`)).status(),401);
     await alice.page.goto(`${base}/me/settings`);
     await alice.page.locator('[name=display_name]').fill('Updated A reader');
-    await alice.page.locator('[name=handle]').fill(`reader_${nonce}`);
     await alice.page.locator('[name=adult_enabled]').selectOption('true');
-    await Promise.all([alice.page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===`${base}/me/settings`),alice.page.locator('form[action="/me/settings"] button').click()]);
+    const settingsPost=()=>alice.page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===`${base}/me/settings`);
+    await Promise.all([settingsPost(),alice.page.getByRole('button',{name:'Сохранить настройки',exact:true}).click()]);
     await alice.page.waitForLoadState('networkidle');
     let profile=await (await alice.context.request.get(`${base}/api/v1/me`)).json();
     assert.equal(profile.display_name,'Updated A reader');assert.equal(profile.adult_enabled,true);
     assert.equal(profile.revision,1);assert(!('password_hash' in profile));
+    assert(!('email' in profile));assert(!('email_normalized' in profile));
+    assert.equal(profile.handle,null);
+    const handle=`reader_${nonce}`;
+    await alice.page.locator('[name=handle]').fill(handle);
+    await Promise.all([settingsPost(),alice.page.getByRole('button',{name:'Закрепить логин',exact:true}).click()]);
+    await alice.page.waitForLoadState('networkidle');
+    profile=await (await alice.context.request.get(`${base}/api/v1/me`)).json();
+    assert.equal(profile.handle,handle);assert.equal(profile.revision,2);
+    assert.equal(await alice.page.locator('[name=handle]').count(),0);
+    assert(await alice.page.getByText('@'+handle,{exact:true}).isVisible());
+    const profilePath=`/users/by-handle/${handle}`;
+    const profileLink=alice.page.getByRole('link',{name:'Открыть публичный профиль'});
+    assert.equal(await profileLink.getAttribute('href'),profilePath);
+    await profileLink.click();
+    await alice.page.waitForURL(base+profilePath);
+    assert(await alice.page.getByRole('heading',{name:'Updated A reader',exact:true}).isVisible());
+    assert.equal(await alice.page.getByRole('button',{name:'Почта',exact:true}).count(),0);
+    const guestPage=await guest.newPage();
+    try {
+      const result=await guestPage.goto(base+profilePath);
+      assert.equal(result.status(),200);
+      assert.equal(result.headers()['cache-control'],'no-store');
+      assert(await guestPage.getByRole('heading',{name:'Updated A reader',exact:true}).isVisible());
+      assert.equal(await guestPage.getByRole('button',{name:'Почта',exact:true}).count(),0);
+      assert(!(await guestPage.content()).includes(email));
+    } finally {await guestPage.close();}
+    await bob.page.goto(base+profilePath);
+    assert(await bob.page.getByRole('button',{name:'Почта',exact:true}).isVisible());
+    await alice.page.goto(base+'/me/settings');
+    for(const replacement of ['',`other_${nonce}`]) {
+      const locked=await alice.context.request.patch(`${base}/api/v1/me`,{headers:{Origin:base},data:{expected_revision:profile.revision,handle:replacement,csrf_token:profile.csrf_token}});
+      assert.equal(locked.status(),409);
+      assert.equal((await locked.json()).error.code,'HANDLE_LOCKED');
+    }
     const stale={expected_revision:0,display_name:'Stale request',csrf_token:profile.csrf_token};
     assert.equal((await alice.context.request.patch(`${base}/api/v1/me`,{headers:{Origin:base},data:stale})).status(),409);
-    assert.equal((await alice.context.request.patch(`${base}/api/v1/me`,{headers:{Origin:'https://evil.invalid'},data:{...stale,expected_revision:1}})).status(),403);
+    assert.equal((await alice.context.request.patch(`${base}/api/v1/me`,{headers:{Origin:'https://evil.invalid'},data:{...stale,expected_revision:profile.revision}})).status(),403);
     assert.equal((await alice.context.request.patch(`${base}/api/v1/me`,{headers:{Origin:base},data:{...stale,user_id:'1'}})).status(),422);
-    assert.equal((await (await bob.context.request.get(`${base}/api/v1/me`)).json()).display_name,'B browser reader');
+    assert.equal((await (await bob.context.request.get(`${base}/api/v1/me`)).json()).display_name,bobName);
     await fs.mkdir(shots,{recursive:true});
     for(const width of [1440,390]) {
       await alice.page.setViewportSize({width,height:1000});
@@ -61,7 +274,7 @@ async function login(browser,mail,secret) {
     }
     await alice.page.goto(`${base}/me/notification-settings`);
     await alice.page.locator('[name=delivery_mode][value=daily_digest]').check();
-    await Promise.all([alice.page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===`${base}/me/notification-settings`),alice.page.locator('form button').click()]);
+    await Promise.all([alice.page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===`${base}/me/notification-settings`),alice.page.locator('form[action="/me/notification-settings"] button').click()]);
     await alice.page.waitForLoadState('networkidle');
     assert.equal((await (await alice.context.request.get(`${base}/api/v1/me`)).json()).delivery_settings,'daily_digest');
     await alice.page.goto(`${base}/me/security/sessions`);
@@ -76,7 +289,7 @@ async function login(browser,mail,secret) {
     assert.equal((await alice.context.request.get(`${base}/api/v1/me`)).status(),200);
     await alice.page.screenshot({path:path.join(shots,'account-active-sessions.png'),fullPage:true});
     await alice.page.goto(`${base}/forgot-password`);
-    const csrf=await alice.page.locator('[name=csrf_token]').inputValue();
+    const csrf=await alice.page.locator('#main [name=csrf_token]').inputValue();
     const known=await alice.context.request.post(`${base}/forgot-password`,{headers:{Origin:base},form:{email,csrf_token:csrf}});
     const unknown=await alice.context.request.post(`${base}/forgot-password`,{headers:{Origin:base},form:{email:`missing-${nonce}@example.invalid`,csrf_token:csrf}});
     assert.equal(known.status(),200);assert.equal(unknown.status(),200);assert.equal(await known.text(),await unknown.text());
@@ -102,11 +315,21 @@ async function login(browser,mail,secret) {
     await alice.page.locator('[name=token]').fill(code);
     await alice.page.locator('[name=new_password]').fill(replacement);
     await alice.page.locator('[name=confirm_password]').fill(replacement);
-    const [replay]=await Promise.all([alice.page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===`${base}/reset-password`),alice.page.locator('form button').click()]);
+    const [replay]=await Promise.all([alice.page.waitForResponse(r=>r.request().method()==='POST'&&r.url()===`${base}/reset-password`),alice.page.locator('form[action="/reset-password"] button').click()]);
     assert.equal(replay.status(),422);
     const fresh=await login(browser,email,replacement);
     assert.equal((await (await fresh.context.request.get(`${base}/api/v1/me`)).json()).display_name,'Updated A reader');
     await fresh.page.screenshot({path:path.join(shots,'account-reset-complete.png'),fullPage:true});
+    // Blank auth forms only; no mail proof, password or reset fragment is captured.
+    for (const width of [1440,390]) {
+      await require('./enot_reader_audit.cjs')(guest, base, shots,
+        width === 1440 ? 'desktop' : 'mobile', width, width === 390 ? 844 : 900, [
+          ['/forgot-password','/forgot-password'],
+          ['/reset-password','/reset-password'],
+          ['/confirm-email','/confirm-email'],
+          ['/users/{display_name}','/users/'+encodeURIComponent('Updated A reader')],
+        ],'existing-guest');
+    }
     await guest.close();await alice.context.close();await bob.context.close();await second.context.close();await fresh.context.close();
     console.log('A: profile isolation, revisions, delivery preferences, one-time mail reset and revoked sessions PASS');
   } finally {await browser.close();}

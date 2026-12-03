@@ -1,6 +1,6 @@
 //! E-05: creator subscriptions with separate historical periods.
-//! A creator is the current, B-verified owner of a public Book; a credit
-//! string on a cover is not proof of account identity.
+//! Book-derived follows verify the current B owner; profile follows
+//! target the active user account directly, never a cover credit.
 #![forbid(unsafe_code)]
 
 use sqlx::{PgPool, Row};
@@ -24,6 +24,16 @@ impl From<sqlx::Error> for CreatorFollowError {
     }
 }
 
+/// One HTTP book-detail read projection. B still authorizes the book itself
+/// before this query; mutation handlers re-check their own rights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookPageFollowState {
+    pub following_book: bool,
+    pub is_owner: bool,
+    pub creator_user_id: Option<i64>,
+    pub following_creator: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FollowedCreator {
     pub period_id: i64,
@@ -38,6 +48,112 @@ impl PgCreatorFollows {
         Self { pool }
     }
 
+    /// Read only: replace four separate HTTP projections with one consistent
+    /// PostgreSQL snapshot, without caching a session or changing POST guards.
+    /// Each predicate mirrors the previous book-follow, B-owned authoring and
+    /// creator-follow lookups. Never use this snapshot to authorize mutations.
+    pub async fn book_page_follow_state(
+        &self,
+        reader_user_id: i64,
+        book_id: i64,
+    ) -> Result<BookPageFollowState, CreatorFollowError> {
+        if reader_user_id <= 0 || book_id <= 0 {
+            return Err(CreatorFollowError::Invalid);
+        }
+        let row = sqlx::query(
+            "WITH creator AS MATERIALIZED (
+                SELECT b.owner_user_id FROM books AS b
+                WHERE b.id=$2 AND b.owner_user_id IS NOT NULL
+                  AND b.visibility='public' AND b.visibility_status='active'
+                  AND NOT b.admin_hold AND NOT b.is_deleted
+                  AND EXISTS (
+                      SELECT 1 FROM book_members AS m WHERE m.book_id=b.id
+                        AND m.user_id=b.owner_user_id AND m.role='owner' AND m.is_active
+                  )
+             )
+             SELECT
+               EXISTS (SELECT 1 FROM reader_book_follows AS f
+                       WHERE f.user_id=$1 AND f.book_id=$2) AS following_book,
+               EXISTS (SELECT 1 FROM books AS b
+                       WHERE b.id=$2 AND b.owner_user_id=$1
+                         AND NOT b.is_deleted AND NOT b.admin_hold) AS is_owner,
+               (SELECT owner_user_id FROM creator) AS creator_user_id,
+               EXISTS (SELECT 1 FROM creator_follow_periods AS p
+                       JOIN creator AS c ON c.owner_user_id=p.creator_user_id
+                       WHERE p.follower_user_id=$1 AND p.ended_at IS NULL)
+                     AS following_creator",
+        )
+        .bind(reader_user_id)
+        .bind(book_id)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(BookPageFollowState {
+            following_book: row.try_get("following_book")?,
+            is_owner: row.try_get("is_owner")?,
+            creator_user_id: row.try_get("creator_user_id")?,
+            following_creator: row.try_get("following_creator")?,
+        })
+    }
+
+    /// One live A-session lookup and all B-owned display predicates in a
+    /// single SQL statement. Unlike a previously verified HTTP actor, this
+    /// query observes revocation/expiry as of the follow-controls snapshot.
+    /// POST handlers still independently enforce live authority and CSRF.
+    pub async fn book_page_follow_state_for_session(
+        &self,
+        session_digest: &[u8; 32],
+        book_id: i64,
+    ) -> Result<Option<(i64, BookPageFollowState)>, CreatorFollowError> {
+        if book_id <= 0 {
+            return Err(CreatorFollowError::Invalid);
+        }
+        let row = sqlx::query(
+            "WITH viewer AS MATERIALIZED (
+                SELECT u.id FROM sessions AS s
+                JOIN users AS u ON u.id=s.user_id
+                WHERE s.token_hash=$1::bytea AND s.revoked_at IS NULL
+                  AND s.expires_at>now() AND u.account_state='active'
+             ), creator AS MATERIALIZED (
+                SELECT b.owner_user_id FROM books AS b
+                WHERE b.id=$2 AND b.owner_user_id IS NOT NULL
+                  AND b.visibility='public' AND b.visibility_status='active'
+                  AND NOT b.admin_hold AND NOT b.is_deleted
+                  AND EXISTS (
+                      SELECT 1 FROM book_members AS m WHERE m.book_id=b.id
+                        AND m.user_id=b.owner_user_id AND m.role='owner' AND m.is_active
+                  )
+             )
+             SELECT viewer.id AS reader_user_id,
+               EXISTS (SELECT 1 FROM reader_book_follows AS f
+                       WHERE f.user_id=viewer.id AND f.book_id=$2) AS following_book,
+               EXISTS (SELECT 1 FROM books AS b
+                       WHERE b.id=$2 AND b.owner_user_id=viewer.id
+                         AND NOT b.is_deleted AND NOT b.admin_hold) AS is_owner,
+               (SELECT owner_user_id FROM creator) AS creator_user_id,
+               EXISTS (SELECT 1 FROM creator_follow_periods AS p
+                       JOIN creator AS c ON c.owner_user_id=p.creator_user_id
+                       WHERE p.follower_user_id=viewer.id AND p.ended_at IS NULL)
+                     AS following_creator
+             FROM viewer",
+        )
+        .bind(session_digest.as_slice())
+        .bind(book_id)
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|row| {
+            Ok((
+                row.try_get("reader_user_id")?,
+                BookPageFollowState {
+                    following_book: row.try_get("following_book")?,
+                    is_owner: row.try_get("is_owner")?,
+                    creator_user_id: row.try_get("creator_user_id")?,
+                    following_creator: row.try_get("following_creator")?,
+                },
+            ))
+        })
+        .transpose()
+    }
+
     pub async fn creator_for_public_book(
         &self,
         book_id: i64,
@@ -48,7 +164,7 @@ impl PgCreatorFollows {
         Ok(sqlx::query_scalar(
             "SELECT b.owner_user_id FROM books AS b
              WHERE b.id=$1 AND b.owner_user_id IS NOT NULL
-               AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
                AND EXISTS (
                    SELECT 1 FROM book_members AS m WHERE m.book_id=b.id
                      AND m.user_id=b.owner_user_id AND m.role='owner' AND m.is_active
@@ -92,17 +208,30 @@ impl PgCreatorFollows {
         let mut tx = self.pool.begin().await?;
         // Serializing the reader's own follow commands also fences rapid
         // follow/unfollow/re-follow requests across browsers.
-        let actor: Option<i64> = sqlx::query_scalar("SELECT id FROM users WHERE id=$1 FOR UPDATE")
-            .bind(follower)
-            .fetch_optional(&mut *tx)
-            .await?;
+        let actor: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM users WHERE id=$1 AND account_state='active' FOR UPDATE",
+        )
+        .bind(follower)
+        .fetch_optional(&mut *tx)
+        .await?;
         if actor.is_none() {
             return Err(CreatorFollowError::Invalid);
         }
         let creator: Option<i64> = sqlx::query_scalar(
             "SELECT b.owner_user_id FROM books AS b
+             JOIN users viewer ON viewer.id=$2 AND viewer.account_state='active'
              WHERE b.id=$1 AND b.owner_user_id IS NOT NULL
-               AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND viewer.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                     SELECT 1 FROM user_level_grants age
+                     WHERE age.user_id=viewer.id AND age.level='pro_adult'
+                       AND age.is_active FOR SHARE OF age))
+                 OR EXISTS (
+                     SELECT 1 FROM account_roles role
+                     WHERE role.user_id=viewer.id AND role.role='administrator'
+                       AND role.is_active FOR SHARE OF role))
                AND EXISTS (
                    SELECT 1 FROM book_members AS m WHERE m.book_id=b.id
                      AND m.user_id=b.owner_user_id AND m.role='owner' AND m.is_active
@@ -110,6 +239,7 @@ impl PgCreatorFollows {
              FOR SHARE OF b",
         )
         .bind(book_id)
+        .bind(follower)
         .fetch_optional(&mut *tx)
         .await?;
         let Some(creator) = creator else {
@@ -128,6 +258,61 @@ impl PgCreatorFollows {
         .bind(follower)
         .bind(creator)
         .bind(book_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(creator)
+    }
+
+    /// NEwBOO S014: a public profile is an account relationship, not a
+    /// Book entitlement. Lock both user rows by id to serialize role changes
+    /// and opposite-direction follow operations without a lock-order cycle.
+    /// An existing active period retains its original source and start date.
+    pub async fn follow_profile(
+        &self,
+        follower: i64,
+        creator: i64,
+    ) -> Result<i64, CreatorFollowError> {
+        if follower <= 0 || creator <= 0 {
+            return Err(CreatorFollowError::Invalid);
+        }
+        if follower == creator {
+            return Err(CreatorFollowError::Invalid);
+        }
+        let mut tx = self.pool.begin().await?;
+        let rows = sqlx::query(
+            "SELECT id, account_state FROM users
+             WHERE id=ANY($1::bigint[]) ORDER BY id FOR UPDATE",
+        )
+        .bind(vec![follower, creator])
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut follower_active = false;
+        let mut creator_active = false;
+        for row in rows {
+            let id: i64 = row.try_get("id")?;
+            let state: String = row.try_get("account_state")?;
+            if id == follower {
+                follower_active = state == "active";
+            } else if id == creator {
+                creator_active = state == "active";
+            }
+        }
+        if !follower_active {
+            return Err(CreatorFollowError::Invalid);
+        }
+        if !creator_active {
+            return Err(CreatorFollowError::NotFound);
+        }
+        sqlx::query(
+            "INSERT INTO creator_follow_periods
+                (follower_user_id,creator_user_id,source_book_id,source_kind)
+             VALUES ($1,$2,NULL,'profile')
+             ON CONFLICT (follower_user_id,creator_user_id) WHERE ended_at IS NULL
+             DO NOTHING",
+        )
+        .bind(follower)
+        .bind(creator)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -161,8 +346,10 @@ impl PgCreatorFollows {
         Ok(())
     }
 
-    /// Keyset paged, actor-private list. The historical source Book is shown
-    /// only if it is still public; an old hidden Book never leaks its title.
+    /// Keyset paged, actor-private list. Creator follow periods remain visible
+    /// after Book age revocation, but source Book names require live B age rights
+    /// in the same SQL statement. Pending-deletion and legacy NULL tiers never leak.
+    /// Suspended accounts are excluded from the private listing.
     pub async fn list_active(
         &self,
         follower: i64,
@@ -178,8 +365,22 @@ impl PgCreatorFollows {
                     b.id AS source_book_id,b.title AS source_book_title
              FROM creator_follow_periods AS p
              JOIN users AS u ON u.id=p.creator_user_id
+             JOIN users AS viewer ON viewer.id=p.follower_user_id
+                  AND viewer.account_state='active'
              LEFT JOIN books AS b ON b.id=p.source_book_id
-                  AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
+                  AND b.visibility='public' AND b.visibility_status='active'
+                  AND b.lifecycle_status<>'pending_deletion'
+                  AND NOT b.admin_hold AND NOT b.is_deleted
+                  AND (b.access_level='basic'
+                    OR (b.access_level='adult' AND viewer.adult_enabled)
+                    OR (b.access_level='pro_adult' AND EXISTS (
+                        SELECT 1 FROM user_level_grants age
+                        WHERE age.user_id=viewer.id AND age.level='pro_adult'
+                          AND age.is_active))
+                    OR EXISTS (
+                        SELECT 1 FROM account_roles role
+                        WHERE role.user_id=viewer.id AND role.role='administrator'
+                          AND role.is_active))
              WHERE p.follower_user_id=$1 AND p.ended_at IS NULL
                  AND ($2::bigint IS NULL OR p.id<$2)
              ORDER BY p.id DESC LIMIT 21",

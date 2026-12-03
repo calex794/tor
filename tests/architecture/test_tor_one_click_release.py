@@ -103,7 +103,7 @@ class OneClickReleaseTests(unittest.TestCase):
             WORKFLOW.index("Установить SSH"),
         )
         self.assertLess(
-            WORKFLOW.index("Запретить установку устаревшего коммита"),
+            WORKFLOW.index("Повторно проверить CI и принадлежность выпуска main"),
             WORKFLOW.index("sudo -n /usr/local/sbin/tor-one-click-release"),
         )
         self.assertIn("StrictHostKeyChecking=yes", WORKFLOW)
@@ -124,10 +124,17 @@ class OneClickReleaseTests(unittest.TestCase):
         self.assertIn("flock -n 9", HELPER)
 
     def test_pinned_sha_and_hashes_before_go_live(self):
-        self.assertLess(HELPER.index("main_sha=$("), HELPER.index('bash "$runner" "$sha"'))
+        self.assertLess(HELPER.index('python3 -I "$guard" "$sha" --from-active'),
+                        HELPER.index('bash "$runner" "$sha"'))
+        self.assertEqual(WORKFLOW.count("--pinned-main"), 2)
+        self.assertNotIn("git ls-remote origin refs/heads/main", WORKFLOW)
+        self.assertIn('bash "$runner" "$sha" --forward', HELPER)
+        self.assertIn('bash "$runner" "$sha" --recover --forward', HELPER)
         self.assertLess(HELPER.index("sha256sum -c --status tor-web.sha256"), HELPER.index('bash "$runner" "$sha"'))
         self.assertLess(HELPER.index("sha256sum -c --status tor-migrate.sha256"), HELPER.index('bash "$runner" "$sha"'))
-        self.assertIn("https://api.github.com/repos/calex794/tor/git/ref/heads/main", HELPER)
+        self.assertIn("guard=/usr/local/sbin/tor-release-ancestry", HELPER)
+        self.assertIn('python3 -I "$guard" "$sha" --from-active', GO_LIVE)
+        self.assertIn('install -o root -g root -m 0755 "$guard_download" "$guard"', BOOTSTRAP)
         self.assertIn("/opt/tor/incoming/$sha", HELPER)
         self.assertIn("https://raw.githubusercontent.com/calex794/tor/$sha/ops/go-live-postgres-vps.sh", HELPER)
         self.assertIn("require_current_main_sha", GO_LIVE)
@@ -169,6 +176,29 @@ class OneClickReleaseTests(unittest.TestCase):
                 verify, input=b"modified manifest\n", capture_output=True,
             )
             self.assertNotEqual(altered.returncode, 0)
+
+    def test_signed_trace_writer_reaches_root_owned_release_without_auto_start(self):
+        # The exact same three hashes must be signed on Actions, checked in
+        # the inbox, and checked again after root-owned installation.
+        self.assertIn("cargo build --release -p tor-observability --bin tor-trace-store", WORKFLOW)
+        self.assertIn("sha256sum target/release/tor-trace-store", WORKFLOW)
+        self.assertIn('cat "$RUNNER_TEMP/tor-trace-store.sha256"', WORKFLOW)
+        self.assertIn('target/release/tor-trace-store "$destination:$inbox/tor-trace-store"', WORKFLOW)
+        self.assertIn('"$RUNNER_TEMP/tor-trace-store.sha256" "$destination:$inbox/tor-trace-store.sha256"', WORKFLOW)
+        self.assertIn("sha256sum -c --status tor-trace-store.sha256", WORKFLOW)
+        self.assertIn("tor-trace-store.sha256", WORKFLOW.split("Сохранить контрольные суммы выпуска", 1)[1])
+        self.assertIn("for f in tor-web tor-migrate tor-trace-store tor-web.sha256", HELPER)
+        self.assertIn('cat "$inbox/tor-trace-store.sha256"', HELPER)
+        self.assertIn("unexpected trace-store checksum format", HELPER)
+        self.assertEqual(HELPER.count("sha256sum -c --status tor-trace-store.sha256"), 3)
+        self.assertIn('for f in tor-web tor-migrate tor-trace-store; do', HELPER)
+        self.assertIn('for f in tor-web.sha256 tor-migrate.sha256 tor-trace-store.sha256', HELPER)
+        self.assertIn('$(stat -c \'%U:%G\' "$target/tor-trace-store") == root:root', HELPER)
+        self.assertLess(HELPER.index("ssh-keygen -Y verify"),
+                        HELPER.index('cat "$inbox/tor-trace-store.sha256"'))
+        for file in (WORKFLOW, HELPER, BOOTSTRAP):
+            self.assertNotIn("systemctl enable tor-trace-store", file)
+            self.assertNotIn("systemctl start tor-trace-store", file)
 
     def test_backup_and_rollback_are_real_and_not_ddl_rollback(self):
         self.assertIn("pg_dump -Fc --no-owner --no-privileges", MIGRATE)

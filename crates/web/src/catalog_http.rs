@@ -1,12 +1,13 @@
 //! TOR F-02 catalogue HTTP projection, kept separate from routing shell.
-use super::{cover_http, pages, public_cards, AppState};
+use super::{auth_cookies, cover_http, pages, public_cards, public_reader_http, AppState};
 use axum::{
     extract::{Query, State},
-    http::StatusCode,
-    response::Html,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
 };
 use serde::Deserialize;
 use tor_books::services::DEFAULT_PAGE_SIZE;
+use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 #[derive(Default, Deserialize)]
 pub(super) struct CatalogQuery {
@@ -41,8 +42,15 @@ fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
 pub(super) async fn catalog(
     State(state): State<AppState>,
     Query(query): Query<CatalogQuery>,
-) -> Result<Html<String>, StatusCode> {
+    headers: HeaderMap,
+    issuer: Option<axum::Extension<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>>,
+) -> Result<Response, StatusCode> {
     if let Some(search) = state.search.as_ref() {
+        // Tokens are obtained from the signed session cookie, never from
+        // a query parameter. The repository rechecks the live session and
+        // Book age on every SQL statement that emits metadata.
+        let digest = public_reader_http::reader_session_digest(&state, &headers);
+        let search = search.with_session_digest(digest);
         // Always page the real PG catalog, even without a text filter.
         // Demo mode remains a separate legacy-compatible path.
         let sort = query.sort.as_deref().unwrap_or("oldest");
@@ -83,12 +91,15 @@ pub(super) async fn catalog(
             None
         };
         let options = if page_number == 1 {
-            Some(
-                search
-                    .taxonomy_options()
-                    .await
-                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
-            )
+            let taxonomy = search
+                .taxonomy_options()
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            Some(CatalogTaxonomyView::new(
+                taxonomy.genres,
+                taxonomy.tags,
+                taxonomy.fandoms,
+            ))
         } else {
             None
         };
@@ -108,7 +119,7 @@ pub(super) async fn catalog(
             })
             .collect();
         let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cards).await?;
-        return Ok(pages::catalog_search_with_covers(
+        let html = pages::catalog_search_observed(
             &cards,
             pages::CatalogPageQuery {
                 query: query.q.as_deref().unwrap_or(""),
@@ -124,7 +135,17 @@ pub(super) async fn catalog(
                 options: options.as_ref(),
             },
             &covers,
-        ));
+            issuer.as_ref().map(|e| e.0.as_ref()),
+        );
+        let ids = cards.iter().map(|card| card.id).collect::<Vec<_>>();
+        let (html, origin) = cover_http::opt_in_cdn_html(state.covers.as_ref(), html, &ids).await?;
+        let response = if digest.is_some() {
+            // Personalized 18+/21+ metadata must never be cached for guests.
+            auth_cookies::private_response(html, &[])
+        } else {
+            html.into_response()
+        };
+        return Ok(cover_http::cdn_image_csp(response, origin.as_deref()));
     }
     if query.q.is_some()
         || query.after.is_some()
@@ -138,9 +159,10 @@ pub(super) async fn catalog(
     {
         return Err(StatusCode::BAD_REQUEST);
     }
-    Ok(pages::catalog(
-        &public_cards(state.books.as_ref(), DEFAULT_PAGE_SIZE).await?,
-    ))
+    Ok(
+        pages::catalog(&public_cards(state.books.as_ref(), DEFAULT_PAGE_SIZE).await?)
+            .into_response(),
+    )
 }
 
 #[cfg(test)]

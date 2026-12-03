@@ -23,6 +23,8 @@ async fn demo_serves_real_html_routes() {
         "/books/1",
         "/login",
         "/register",
+        "/robots.txt",
+        "/sitemap.xml",
         "/healthz",
         "/readyz",
         "/assets/site.css",
@@ -78,6 +80,21 @@ async fn demo_must_not_advertise_unimplemented_reader() {
     assert_eq!(reply.status(), StatusCode::NOT_FOUND);
 }
 #[tokio::test]
+async fn s025_direct_cover_grants_are_disabled_without_private_s3() {
+    for path in [
+        "/api/v1/covers/1/card.webp/direct-grant",
+        "/api/v1/covers/1/main.webp/direct-grant",
+        "/api/v1/covers/0/card.webp/direct-grant",
+        "/api/v1/covers/1/source.webp/direct-grant",
+    ] {
+        let (status, body) = get(path).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert!(!body.contains("staging/covers/"));
+        assert!(!body.contains("X-Amz-"));
+    }
+}
+
+#[tokio::test]
 async fn operator_summary_must_reject_site_account_cookie_without_staff_secret() {
     assert_eq!(get("/ops/overview").await.0, StatusCode::UNAUTHORIZED);
 }
@@ -112,4 +129,16 @@ async fn no_user_or_finance_write_routes() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED);
+}
+
+#[tokio::test]
+async fn seo_06_disabled_sitemap_never_discloses_demo_books() {
+    let (_, robots) = get("/robots.txt").await;
+    assert!(robots.contains("User-agent: *"));
+    assert!(!robots.contains("Sitemap:"));
+    let (_, map) = get("/sitemap.xml").await;
+    assert!(map.contains("<sitemapindex"));
+    assert!(!map.contains("<loc>"));
+    assert_eq!(get("/sitemaps/books/0").await.0, StatusCode::NOT_FOUND);
+    assert!(!map.contains("/books/"));
 }

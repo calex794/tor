@@ -26,6 +26,17 @@ pub(super) struct UpdateForm {
     csrf_token: Option<String>,
 }
 
+impl From<UpdateForm> for ProfileUpdate {
+    fn from(form: UpdateForm) -> Self {
+        Self {
+            display_name: form.display_name,
+            handle: form.handle,
+            adult_enabled: form.adult_enabled,
+            expected_revision: form.expected_revision,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct ProfileJson {
     id: String,
@@ -74,7 +85,10 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         _ => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(pages::profile_settings(&profile, &csrf, None), &cookies)
+    private_response(
+        pages::profile_settings(&profile, &csrf, None, None),
+        &cookies,
+    )
 }
 
 pub(super) async fn api_get(State(state): State<AuthState>, headers: HeaderMap) -> Response {
@@ -132,14 +146,8 @@ fn profile_json(p: Profile, delivery_settings: String, csrf_token: String) -> Pr
 async fn save(
     accounts: &PgAccounts,
     actor: i64,
-    form: UpdateForm,
+    mut update: ProfileUpdate,
 ) -> Result<i64, (StatusCode, &'static str, &'static str)> {
-    let mut update = ProfileUpdate {
-        display_name: form.display_name,
-        handle: form.handle,
-        adult_enabled: form.adult_enabled,
-        expected_revision: form.expected_revision,
-    };
     update
         .validate()
         .map_err(|message| (StatusCode::UNPROCESSABLE_ENTITY, "INVALID_PROFILE", message))?;
@@ -156,6 +164,16 @@ async fn save(
                 StatusCode::CONFLICT,
                 "HANDLE_UNAVAILABLE",
                 "Этот адрес профиля недоступен",
+            ),
+            ProfileError::HandleLocked => (
+                StatusCode::CONFLICT,
+                "HANDLE_LOCKED",
+                "Логин уже закреплён. Бесплатно изменить или удалить его нельзя",
+            ),
+            ProfileError::PrivateEmail => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "PRIVATE_EMAIL",
+                "Не используйте свою электронную почту в публичном имени",
             ),
             ProfileError::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -183,13 +201,14 @@ pub(super) async fn submit(
         Err(status) => return private_response(status, &[]),
     };
     let csrf = form.csrf_token.clone().unwrap_or_default();
-    match save(&state.accounts, actor, form).await {
+    let update = ProfileUpdate::from(form);
+    match save(&state.accounts, actor, update.clone()).await {
         Ok(_) => private_response(Redirect::to("/me/settings"), &[]),
         Err((status, _, message)) => match state.accounts.profile(actor).await {
             Ok(Some(profile)) => private_response(
                 (
                     status,
-                    pages::profile_settings(&profile, &csrf, Some(message)),
+                    pages::profile_settings(&profile, &csrf, Some(message), Some(&update)),
                 ),
                 &[],
             ),
@@ -229,7 +248,7 @@ pub(super) async fn api_patch(
         }
         Err(status) => return api_error(status, "UNAVAILABLE", "Повторите позже"),
     };
-    match save(&state.accounts, actor, form).await {
+    match save(&state.accounts, actor, form.into()).await {
         Ok(revision) => private_response(Json(RevisionJson { revision }), &[]),
         Err((status, code, message)) => api_error(status, code, message),
     }

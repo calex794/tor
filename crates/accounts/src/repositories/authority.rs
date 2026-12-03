@@ -1,4 +1,5 @@
 use super::PgAccounts;
+use std::time::Duration;
 use tor_contracts::auth::{AccountRole, Actor, SessionActor, UserId};
 
 #[derive(Debug)]
@@ -18,17 +19,38 @@ impl PgAccounts {
         &self,
         digest: &[u8; 32],
     ) -> Result<Option<SessionActor>, sqlx::Error> {
-        let row: Option<(i64,bool,bool)> = sqlx::query_as(
+        // Dropping a caller's future alone does not stop an in-flight SQL query.
+        // Bound the server work as well as pool acquisition so an authority lock
+        // cannot retain every connection shared with reader requests.
+        tokio::time::timeout(Duration::from_millis(300), self.read_session_actor(digest))
+            .await
+            .map_err(|_| sqlx::Error::PoolTimedOut)?
+    }
+
+    async fn read_session_actor(
+        &self,
+        digest: &[u8; 32],
+    ) -> Result<Option<SessionActor>, sqlx::Error> {
+        let mut tx = self.pool().begin().await?;
+        sqlx::query("SET TRANSACTION READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("SELECT set_config('statement_timeout','200ms',true),set_config('lock_timeout','25ms',true)")
+            .execute(&mut *tx).await?;
+        let row: Option<(i64,bool,bool,bool)> = sqlx::query_as(
             "SELECT u.id,
                EXISTS(SELECT 1 FROM account_roles r WHERE r.user_id=u.id AND r.role='author' AND r.is_active),
+               EXISTS(SELECT 1 FROM account_roles r WHERE r.user_id=u.id AND r.role='moderator' AND r.is_active),
                EXISTS(SELECT 1 FROM account_roles r WHERE r.user_id=u.id AND r.role='administrator' AND r.is_active)
              FROM users u JOIN sessions s ON s.user_id=u.id
              WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now() AND u.account_state='active'",
-        ).bind(digest.as_slice()).fetch_optional(self.pool()).await?;
-        Ok(row.and_then(|(id, author, administrator)| {
+        ).bind(digest.as_slice()).fetch_optional(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(row.and_then(|(id, author, moderator, administrator)| {
             UserId::new(id).ok().map(|user_id| SessionActor {
                 actor: Actor { user_id },
                 author,
+                moderator,
                 administrator,
             })
         }))
@@ -64,10 +86,32 @@ impl PgAccounts {
         }
         let live: Option<i64> = sqlx::query_scalar("SELECT user_id FROM sessions WHERE token_hash=$1 AND revoked_at IS NULL AND expires_at>now() FOR SHARE")
             .bind(session.as_slice()).fetch_optional(&mut *tx).await?;
-        let admin: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM account_roles WHERE user_id=$1 AND role='administrator' AND is_active)")
-            .bind(actor).fetch_one(&mut *tx).await?;
-        if live != Some(actor) || !admin {
+        // Lock the actor's active admin grant as well as the session.
+        // Revoking the role must not race with a new privileged grant.
+        let admin: Option<i64> = sqlx::query_scalar(
+            "SELECT user_id FROM account_roles
+             WHERE user_id=$1 AND role='administrator' AND is_active
+             FOR SHARE",
+        )
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if live != Some(actor) || admin != Some(actor) {
             return Err(AuthorityError::Denied);
+        }
+        // Never pre-grant privileges to suspended or closed accounts.
+        // FOR SHARE serializes this check with a concurrent state change.
+        // Revocations remain permitted even when a target is inactive.
+        if enabled {
+            let target_active: Option<i64> = sqlx::query_scalar(
+                "SELECT id FROM users WHERE id=$1 AND account_state='active' FOR SHARE",
+            )
+            .bind(target.get())
+            .fetch_optional(&mut *tx)
+            .await?;
+            if target_active.is_none() {
+                return Err(AuthorityError::Denied);
+            }
         }
         if role == AccountRole::Administrator && !enabled {
             let others: i64=sqlx::query_scalar("SELECT count(*) FROM account_roles r JOIN users u ON u.id=r.user_id WHERE r.role='administrator' AND r.is_active AND u.account_state='active' AND r.user_id<>$1")

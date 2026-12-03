@@ -4,35 +4,54 @@ use axum::{
     response::{Html, IntoResponse},
 };
 use std::fmt::Write;
-
 mod account;
+pub(crate) mod admin_shell;
+mod layer_storefront;
+pub use layer_storefront::{
+    offer_page as layer_offer_page, purchase_error as layer_purchase_error,
+    purchased_page as purchased_layers_page,
+};
 mod creators;
 pub use creators::creator_follows;
 mod referrals;
 mod session_security;
 #[allow(unused_imports)] // Old public renderer remains available for existing callers.
 pub use account::{
-    account_error_page, login_form, my_account, my_account_with_achievements,
-    my_account_with_follow_updates, password_change_form, registration_form,
-    registration_form_with_error,
+    account_error_page, account_navigation, account_resume_cards, login_form, login_form_with_next,
+    my_account, my_account_with_achievements, my_account_with_achievements_and_swap,
+    my_account_with_achievements_refunds_and_swap, my_account_with_follow_updates,
+    password_change_form, private_account_layout, registration_form, registration_form_with_error,
+    registration_form_with_error_and_next, registration_form_with_next,
 };
 pub use referrals::referrals_page;
 pub use session_security::active_sessions;
+mod reader_free;
+mod reader_free_comments;
+mod reader_free_issues;
+mod reader_guest;
+pub(crate) use reader_free::reader_with_public_transport;
+pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
+pub(crate) use reader_guest::guest_chapter;
 mod reader_private;
 #[allow(unused_imports)]
 pub use reader_private::private_reader;
-pub use reader_private::private_reader_with_demand;
+pub(crate) use reader_private::private_reader_with_transport;
+pub use reader_private::{private_reader_with_options, PrivateReaderOptions};
 mod paywall;
-pub use paywall::paid_chapter_paywall;
+pub use paywall::{paid_chapter_paywall, paid_chapter_paywall_checkout};
+mod checkout_page;
+pub use checkout_page::{chapter_purchase_form, chapter_purchase_problem, package_only_notice};
 mod reader_paid;
-pub use reader_paid::{paid_reader_shell, purchased_chapters_page};
+pub use reader_paid::{
+    paid_reader_shell, purchased_chapters_page, purchased_chapters_page_with_reader,
+};
+pub(crate) mod book_card_parts;
 mod public_catalog;
+pub(crate) mod reader_toc_assets;
 mod seo_head;
 pub use public_catalog::{
-    catalog, catalog_search_with_covers, home, home_recent_with_covers, CatalogPageQuery,
-    PublicBookCard,
+    catalog, catalog_search_observed, home, home_observed, CatalogPageQuery, PublicBookCard,
 };
-
 pub fn escape_html(value: &str) -> String {
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {
@@ -47,31 +66,49 @@ pub fn escape_html(value: &str) -> String {
     }
     escaped
 }
-
 pub fn layout(title: &str, description: &str, content: &str) -> Html<String> {
     layout_with_seo(title, description, content, seo_head::default_head())
 }
-
+/// Public homepage widget; all private page CSP rules remain unchanged.
+pub(super) fn layout_with_support_widget(
+    title: &str,
+    description: &str,
+    content: &str,
+) -> Html<String> {
+    let html = layout(title, description, content);
+    Html(html.0.replace(
+        "</body>",
+        "<script src=\"/assets/newboo-support-widget.js\" defer></script>\n</body>",
+    ))
+}
 fn layout_with_seo(
     title: &str,
     description: &str,
     content: &str,
     seo_markup: &str,
 ) -> Html<String> {
-    Html(
-        include_str!("../templates/layout.html")
-            .replace("<!--PAGE_TITLE-->", &escape_html(title))
-            .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
-            .replace("<!--PAGE_SEO_HEAD-->", seo_markup)
-            .replace("<!--PAGE_CONTENT-->", content),
-    )
+    let mut html = include_str!("../templates/layout.html")
+        .replace("<!--PAGE_TITLE-->", &escape_html(title))
+        .replace("<!--PAGE_DESCRIPTION-->", &escape_html(description))
+        .replace("<!--PAGE_SEO_HEAD-->", seo_markup)
+        .replace("<!--PAGE_CONTENT-->", content);
+    if crate::auth::surprise_http::enabled() {
+        html = html
+            .replace(
+                "</head>",
+                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\n</head>",
+            )
+            .replace(
+                "</body>",
+                "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
+            );
+    }
+    Html(site_theme::render(crate::header_nav::render(html)))
 }
-
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {
     book_detail_body(book, None, None, false, None, false)
 }
-
 /// Public TOC: paid metadata can be listed but paid bodies are never fetched.
 pub fn book_detail_with_chapters_cover(
     book: &tor_reading::services::PublicBookPage,
@@ -80,7 +117,6 @@ pub fn book_detail_with_chapters_cover(
 ) -> Html<String> {
     book_detail_with_chapters_cover_internal(book, limit, has_cover, false)
 }
-
 fn book_detail_with_chapters_cover_internal(
     book: &tor_reading::services::PublicBookPage,
     limit: u16,
@@ -193,27 +229,33 @@ pub fn book_likes_strip(book_id: u64, count: i64) -> String {
 
 fn book_star_strip(book_id: u64, stars: &tor_recommendations::repositories::BookStars) -> String {
     use tor_recommendations::repositories::StarTotal;
+    // Empty aggregates must not occupy two large cards above the chapter list.
+    // Keep the action discoverable and render the actual aggregate when voted.
     fn value(score: StarTotal, kind: &str, label: &str) -> String {
-        let (number, details) = if let Some(average) = score.display_average() {
-            (average, format!("Голосов: {}", score.votes))
-        } else {
-            ("—".to_owned(), "Пока нет оценок".to_owned())
+        let Some(number) = score.display_average() else {
+            return String::new();
         };
         format!(
             "<div class=\"book-rating-summary__item book-rating-summary__item--{kind}\">
              <span class=\"book-rating-summary__glyph\" aria-hidden=\"true\">☆</span>
              <span class=\"book-rating-summary__name\">{label}</span>
              <strong class=\"book-rating-summary__value\" aria-label=\"{label}: {number} из 5\">{number}</strong>
-             <span class=\"book-rating-summary__votes\">{details}</span></div>"
+             <span class=\"book-rating-summary__votes\">Голосов: {}</span></div>",
+            score.votes
         )
     }
+    let work = value(stars.work, "work", "Произведение");
+    let translation = value(stars.translation, "translation", "Перевод");
+    let empty_class = if work.is_empty() && translation.is_empty() {
+        " book-rating-summary--empty"
+    } else {
+        ""
+    };
     format!(
-        "<section class=\"book-rating-summary\" aria-label=\"Оценки книги\">
+        "<section class=\"book-rating-summary{empty_class}\" aria-label=\"Оценки книги\">
          {work}{translation}
          <a class=\"book-rating-summary__action\" href=\"/me/books/{book_id}/rate\">
           Оценить произведение и перевод</a></section>",
-        work = value(stars.work, "work", "Произведение"),
-        translation = value(stars.translation, "translation", "Перевод"),
     )
 }
 
@@ -226,7 +268,15 @@ fn book_detail_body(
     batch_enabled: bool,
 ) -> Html<String> {
     let title = escape_html(&book.title);
-    let language = escape_html(&book.language);
+    let language = escape_html(match book.language.as_str() {
+        "ru" => "Русский",
+        "en" => "Английский",
+        "zh" => "Китайский",
+        "ko" => "Корейский",
+        "ja" => "Японский",
+        "vi" => "Вьетнамский",
+        other => other,
+    });
     let (description_html, meta_description) = match published_description {
         Some(raw) if !raw.trim().is_empty() => {
             let clean = raw.trim();
@@ -302,8 +352,8 @@ fn book_detail_body(
     };
     let discussion = if toc.is_some() {
         format!(
-            "<section class=\"book-section-card\" aria-label=\"Комментарии\"><h2>Обсуждение книги</h2><a class=\"text-link\" href=\"/books/{}/comments\">Читать и оставить комментарий</a></section>",
-            book.id
+            "<section class=\"book-section-card\" aria-label=\"Комментарии\"><h2>Обсуждение книги</h2><a class=\"text-link\" href=\"/books/{}/comments\">Читать и оставить комментарий</a> · <a class=\"text-link\" href=\"/books/{}/room\">Книжный чат</a></section>",
+            book.id, book.id
         )
     } else {
         String::new()
@@ -316,6 +366,13 @@ fn book_detail_body(
         .replace("<!--BOOK_CREDITS-->", &credits)
         .replace("<!--PRIMARY_ACTION-->", &action)
         .replace("<!--LIBRARY_ACTION-->", &library_action)
+        .replace(
+            "<!--BOOK_SHARE_ACTION-->",
+            &format!(
+                "<a class=\"ui-button ui-button--ghost\" href=\"/books/{}/share\">Посоветовать другу</a><a class=\"ui-button ui-button--ghost\" href=\"/books/{}/report\">Пожаловаться</a>",
+                book.id, book.id
+            ),
+        )
         .replace(
             "<!--BOOK_REFERRAL_ACTION-->",
             &format!(
@@ -352,73 +409,6 @@ pub fn reader(chapter: &tor_reading::services::PublicChapterPage) -> Html<String
     reader_with_login_link(chapter, None)
 }
 
-/// The public reader can link to the existing authenticated completion route.
-/// A link never creates demand, grants access, or assumes that an open was read.
-pub fn reader_with_login_link(
-    chapter: &tor_reading::services::PublicChapterPage,
-    chapter_id: Option<u64>,
-) -> Html<String> {
-    let previous = chapter
-        .previous_chapter_id
-        .map(|id| format!("<a rel=\"prev\" href=\"/reader/{id}\">Предыдущая глава</a>"))
-        .unwrap_or_default();
-    use tor_reading::services::PublicContinuation;
-    let (next, continuation_status) = match chapter.continuation() {
-        PublicContinuation::ReadNow(id) => (
-            format!("<a rel=\"next\" href=\"/reader/{id}\">Следующая глава</a>"),
-            "",
-        ),
-        PublicContinuation::NeedsAccess(id) => (
-            format!("<a rel=\"next\" href=\"/reader/{id}\">Следующая глава — платная</a>"),
-            "<p class=\"reader-next-state\">Следующая глава опубликована. Для чтения может потребоваться покупка.</p>",
-        ),
-        PublicContinuation::WaitingForRelease => (
-            String::new(),
-            "<p class=\"reader-next-state\">Следующих опубликованных глав пока нет.</p>",
-        ),
-    };
-    let return_to_reading = if matches!(
-        chapter.continuation(),
-        PublicContinuation::WaitingForRelease
-    ) {
-        chapter_id
-            .map(|id| {
-                format!(
-                    "<p class=\"reader-next-state\"><a class=\"text-link\" href=\"/read/{id}\">Отметить главу прочитанной и попросить продолжение</a></p>"
-                )
-            })
-            .unwrap_or_default()
-    } else {
-        String::new()
-    };
-    let continuation_status = format!("{continuation_status}{return_to_reading}");
-    let navigation = if previous.is_empty() && next.is_empty() {
-        String::new()
-    } else {
-        format!("<nav class=\"chapter-navigation\" aria-label=\"Переход между главами\">{previous}{next}</nav>")
-    };
-    let thanks_link = chapter_id
-        .map(|id| format!("<p class=\"reader-page__thanks\"><a class=\"text-link\" href=\"/reader/{id}/thanks\">Сказать «Спасибо» за главу</a></p>"))
-        .unwrap_or_default();
-    let html = include_str!("../templates/reader.html")
-        .replace("<!--BOOK_ID-->", &chapter.book_id.to_string())
-        .replace("<!--BOOK_TITLE-->", &escape_html(&chapter.book_title))
-        .replace("<!--CHAPTER_TITLE-->", &escape_html(&chapter.chapter_title))
-        .replace("<!--CHAPTER_VERSION-->", &chapter.version_no.to_string())
-        .replace("<!--CHAPTER_NAVIGATION-->", &navigation)
-        .replace("<!--CONTINUATION_STATUS-->", &continuation_status)
-        .replace("<!--CHAPTER_THANKS_LINK-->", &thanks_link)
-        .replace(
-            "<!--CHAPTER_CONTENT-->",
-            &tor_reading::domain::renderer::render(&chapter.body_markdown),
-        );
-    layout(
-        &chapter.chapter_title,
-        "Опубликованная бесплатная глава.",
-        &html,
-    )
-}
-
 pub fn bookmark_prompt(book: &tor_reading::services::PublicBookPage, csrf: &str) -> Html<String> {
     let title = escape_html(&book.title);
     let token = escape_html(csrf);
@@ -434,7 +424,12 @@ pub fn bookmark_prompt(book: &tor_reading::services::PublicBookPage, csrf: &str)
 }
 
 mod library;
-pub use library::my_library_with_updates;
+pub use library::library_revision_cards;
+pub use library::my_library_with_updates_and_layers_and_purchased_only_selected;
+mod library_saved_free;
+pub use library_saved_free::{
+    saved_archive_list, saved_free_reader, saved_free_reader_with_paginated_toc,
+};
 
 pub async fn stylesheet() -> impl IntoResponse {
     (
@@ -446,29 +441,53 @@ pub async fn stylesheet() -> impl IntoResponse {
     )
 }
 
-/// NEwBOO public design tokens, components and layout, kept separate from
-/// the functioning reader/author styles until their port is independently tested.
+mod appearance;
+pub(crate) mod site_theme;
+/// Reviewed public asset handlers stay in this module for RIL guard auditing.
 pub async fn newboo_stylesheet() -> impl IntoResponse {
-    static CSS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let mut css = String::from(include_str!("../assets/newboo-port.css"));
-        css.push('\n');
-        css.push_str(include_str!("../assets/newboo-home-carousel.css"));
-        css.push('\n');
-        css.push_str(include_str!("../assets/newboo-book-detail.css"));
-        css.push('\n');
-        css.push_str(include_str!("../assets/newboo-comments.css"));
-        css.push('\n');
-        css.push_str(include_str!("../assets/newboo-reader.css"));
-        css.push('\n');
-        css.push_str(include_str!("../assets/newboo-cover-picker.css"));
-        css
-    });
+    appearance::newboo_stylesheet().await
+}
+pub async fn appearance_script() -> impl IntoResponse {
+    appearance::appearance_script().await
+}
+
+pub async fn home_order_script() -> impl IntoResponse {
+    appearance::home_order_script().await
+}
+
+/// Public free-reader display settings only.
+mod free_s3_assets;
+pub async fn free_s3_progress_script() -> impl IntoResponse {
+    free_s3_assets::free_s3_progress_script().await
+}
+pub async fn free_s3_reader_script() -> impl IntoResponse {
+    free_s3_assets::free_s3_reader_script().await
+}
+
+pub async fn free_reader_script() -> impl IntoResponse {
     (
         [
-            (header::CONTENT_TYPE, "text/css; charset=utf-8"),
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        CSS.as_str(),
+        {
+            static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+                let mut js = String::from(include_str!("../assets/newboo-free-reader.js"));
+                js.push('\n');
+                js.push_str(include_str!("../assets/newboo-free-progress.js"));
+                js.push('\n');
+                reader_toc_assets::append(&mut js, include_str!("../assets/newboo-free-toc.js"));
+                js.push('\n');
+                js.push_str(include_str!("../assets/newboo-free-issues.js"));
+                js.push('\n');
+                js.push_str(include_str!("../assets/newboo-free-comments.js"));
+                js
+            });
+            JS.as_str()
+        },
     )
 }
 
@@ -482,7 +501,29 @@ pub async fn paid_reader_script() -> impl IntoResponse {
             ),
             (header::CACHE_CONTROL, "public, max-age=3600"),
         ],
-        include_str!("../assets/newboo-paid-reader.mjs"),
+        {
+            static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+                let mut js = String::from(include_str!("../assets/newboo-paid-reader.mjs"));
+                js.push('\n');
+                reader_toc_assets::append(&mut js, include_str!("../assets/newboo-paid-toc.js"));
+                js
+            });
+            JS.as_str()
+        },
+    )
+}
+
+/// Same-origin safe UI for D-authorized immutable paid discussions.
+pub async fn paid_comments_script() -> impl IntoResponse {
+    (
+        [
+            (
+                header::CONTENT_TYPE,
+                "application/javascript; charset=utf-8",
+            ),
+            (header::CACHE_CONTROL, "public, max-age=3600"),
+        ],
+        include_str!("../assets/newboo-paid-comments.mjs"),
     )
 }
 
@@ -538,6 +579,9 @@ pub fn book_detail_with_chapters(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+#[path = "pages/ui12_book_secondary_tests.rs"]
+mod ui12_book_secondary_tests;
 
 mod profile_settings;
 pub use profile_settings::profile_settings;

@@ -5,9 +5,12 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
-use tor_accounts::services::security::generate_session_token;
+use tor_accounts::{
+    repositories::PgAccounts,
+    services::security::{generate_session_token, session_token_digest},
+};
 
-pub(crate) const SESSION_AGE: u32 = 7 * 24 * 60 * 60;
+pub(crate) use tor_accounts::services::security::SESSION_AGE_SECONDS as SESSION_AGE;
 const CSRF_AGE: u32 = 60 * 60;
 
 #[derive(Clone)]
@@ -17,7 +20,7 @@ pub(crate) struct CookiePolicy {
 }
 
 impl CookiePolicy {
-    fn session_name(&self) -> &'static str {
+    pub(crate) fn session_name(&self) -> &'static str {
         if self.secure {
             "__Host-tor-session"
         } else {
@@ -51,7 +54,7 @@ impl CookiePolicy {
         self.cookie(self.guest_name(), "", 0, "Lax")
     }
 
-    fn csrf_name(&self) -> &'static str {
+    pub(crate) fn csrf_name(&self) -> &'static str {
         if self.secure {
             "__Host-tor-csrf"
         } else {
@@ -80,7 +83,26 @@ impl CookiePolicy {
     }
 
     pub(crate) fn session_cookie(&self, token: &str) -> String {
-        self.cookie(self.session_name(), token, SESSION_AGE, "Strict")
+        self.session_cookie_with_age(token, SESSION_AGE)
+    }
+
+    /// Never advertise a lifetime beyond the current server-side session.
+    pub(crate) fn session_cookie_with_age(&self, token: &str, age: u32) -> String {
+        self.cookie(self.session_name(), token, age.min(SESSION_AGE), "Strict")
+    }
+
+    /// Best effort after accepted activity; a failed renewal never changes
+    /// the result of a reading command that has already committed.
+    pub(crate) async fn activity_cookie(
+        &self,
+        accounts: &PgAccounts,
+        token: &str,
+    ) -> Option<String> {
+        let age = accounts
+            .renew_session_on_activity(&session_token_digest(token))
+            .await
+            .ok()??;
+        Some(self.session_cookie_with_age(token, age))
     }
 
     pub(crate) fn cleared_cookies(&self) -> [String; 2] {
@@ -117,7 +139,7 @@ impl CookiePolicy {
 }
 
 /// Reject duplicate cookie names rather than choosing an attacker-selected one.
-fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     let mut result = None;
     for line in headers.get_all(header::COOKIE) {
         let value = line.to_str().ok()?;
@@ -136,7 +158,7 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
     result
 }
 
-fn valid_token(token: &str) -> bool {
+pub(crate) fn valid_token(token: &str) -> bool {
     token.len() == 43
         && token
             .bytes()

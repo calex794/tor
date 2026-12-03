@@ -1,7 +1,11 @@
 //! D-02: buyer wallet, immutable purchase and ledger in one PostgreSQL commit.
 //! No public funding route or payment provider. Only the owner can request a buy.
+mod age;
 mod batch;
-mod revenue;
+mod offer_locks;
+mod offers;
+pub use offers::PublishedChapterOffer;
+pub(crate) mod revenue;
 pub use batch::SelectableBatchOffer;
 
 use crate::domain::money::{
@@ -18,8 +22,17 @@ pub struct PgCheckout {
     creator_posting_enabled: bool,
 }
 
-fn unavailable(_: sqlx::Error) -> CheckoutError {
-    CheckoutError::Unavailable
+fn unavailable(error: sqlx::Error) -> CheckoutError {
+    if error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .as_deref()
+        == Some("P0R38")
+    {
+        CheckoutError::InsufficientBalance
+    } else {
+        CheckoutError::Unavailable
+    }
 }
 
 impl PgCheckout {
@@ -58,6 +71,14 @@ impl CheckoutRepository for PgCheckout {
         }
 
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
+
+        // B-owned publishing takes the Book lock before Chapter/version
+        // locks. The command INSERT itself takes FK KEY SHARE locks on both
+        // Chapter and expected version, so fencing after the claim is too late.
+        // A separate statement also gives the offer read a post-wait snapshot.
+        offer_locks::lock_books(&mut tx, &[chapter])
+            .await
+            .map_err(unavailable)?;
 
         // The unique (actor, key) claim serializes concurrent retries on every
         // replica. A failed checkout rolls the claim back with the wallet.
@@ -135,6 +156,7 @@ impl CheckoutRepository for PgCheckout {
         // moderation state while the money transaction is in progress.
         let offer = sqlx::query(
             "SELECT p.version_id, c.price_amount, b.id AS book_id,
+                    b.access_level AS book_age_tier,
                     st.current_revision AS share_revision
              FROM chapters c
              JOIN books b ON b.id=c.book_id
@@ -144,8 +166,10 @@ impl CheckoutRepository for PgCheckout {
              WHERE c.id=$1 AND c.visibility='public' AND c.access_level='paid'
                AND c.price_amount>0 AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.access_level IS NOT NULL
                AND (b.owner_user_id IS NULL OR b.owner_user_id<>$2)
+               AND NOT tor_package_chapter_locked(b.package_only_layer_id, b.package_only_until, b.package_only_days, c.registered_at)
              FOR SHARE OF c, p, b",
         )
         .bind(chapter)
@@ -162,6 +186,12 @@ impl CheckoutRepository for PgCheckout {
         {
             return Err(CheckoutError::StaleOffer);
         }
+
+        // Keep the Book age tier from the locked offer. The A-owned user/grant
+        // rows are locked AFTER the wallet to preserve D-06/S038 lock order:
+        // wallet UPDATE -> users SHARE -> active pro grant SHARE -> debit.
+        // A successful historic idempotency replay has already returned above.
+        let age_tier: String = offer.try_get("book_age_tier").map_err(unavailable)?;
 
         // B-10 economics is authoritative ONLY through immutable revisions.
         // The FOR SHARE Book lock above fences B-owned schedule CAS until
@@ -196,6 +226,11 @@ impl CheckoutRepository for PgCheckout {
         .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
+
+        // Existing swaps lock the wallet before the S038 reservation trigger
+        // locks users. Taking users first caused a PostgreSQL deadlock against
+        // D-06's swap-vs-checkout race. Keep the age fence through COMMIT.
+        age::require_purchase_tier(&mut tx, actor, &age_tier).await?;
 
         let owned = sqlx::query(
             "SELECT l.purchase_id,

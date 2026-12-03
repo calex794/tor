@@ -123,6 +123,8 @@ mod tests {
 
 /// Owner-scoped authoring validation (B-01/B-03).
 pub mod authoring;
+pub mod book_delayed_schedule;
+pub mod personal_books;
 
 /// B-09/S030: deny unsafe ownership transfers until verified A/B/D/B-10 guards exist.
 pub mod owner_transfer_policy;
@@ -140,3 +142,7 @@ pub mod chapter_file_import;
 pub mod docx_import;
 /// Bounded ZIP of numbered chapter files (TXT, MD or DOCX).
 pub mod zip_import;
+
+pub mod book_registration;
+pub mod title_suggestions;
+pub mod translation_teams;

@@ -3,14 +3,20 @@
 //! No entitlement is created here; D remains the sole rights authority.
 use crate::services::authoring::{valid_command_key, AuthorError, ChapterAccess, SaveChapter};
 use crate::services::paid_asset_markers::referenced_private_image_ids;
-use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
-use tor_contracts::paid_delivery::{
-    ChapterVersionPort, ChapterVersionRef, ContentCodec, DeliveryError, EncryptedObjectKind,
-    EncryptedObjectRef, ObjectId, ObjectRef,
-};
+use tor_contracts::paid_delivery::{ChapterVersionRef, ObjectId};
 use tor_contracts::reader_manifest::{ReaderVersionManifestV1, READER_PARSER_SCHEMA_V1};
+
+mod admin_delivery;
+mod delivery;
+mod edit;
+mod owner;
+mod ports;
+pub use owner::OwnedPaidBodylessMetadata;
+pub(crate) mod scheduled;
+pub use admin_delivery::PgAdminPaidStorage;
+pub use edit::PreparedPaidEdit;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PaidPublication {
@@ -18,6 +24,12 @@ pub enum PaidPublication {
     KeepCurrent,
     /// B-owned compare-and-swap of the published pointer. None = first release.
     Publish { expected_current: Option<i64> },
+    /// Published paid text revision: V1 stays pinned to existing purchases.
+    /// A successful pointer swap also advances the optimistic edit revision.
+    PublishEdit {
+        expected_current: i64,
+        expected_revision: i64,
+    },
 }
 
 /// Durable B-owned draft, not visible until G verifies the ciphertext
@@ -29,6 +41,9 @@ pub struct PreparedPaidChapter {
     pub version_id: i64,
     pub published: bool,
 }
+
+// Object identity, optional legacy text, and immutable B digest.
+type PaidStoredEdition = (Option<String>, Option<String>, Option<Vec<u8>>);
 
 fn map_write(error: sqlx::Error) -> AuthorError {
     if let sqlx::Error::Database(ref db) = error {
@@ -49,20 +64,18 @@ impl PgPaidStorage {
         Self { pool }
     }
 
-    /// First half of author Save: reserve a paid chapter/version, still
-    /// hidden from readers. S3 encryption MUST happen only after this commit
-    /// because AAD needs the server-issued chapter and version identifiers.
-    /// Idempotency is owned by the same B command table as free authoring.
-    pub async fn prepare_new_paid_chapter(
+    async fn prepare_new_paid_chapter_with_mode(
         &self,
         actor: i64,
         request: &SaveChapter,
+        delayed: bool,
+        bodyless: bool,
     ) -> Result<PreparedPaidChapter, AuthorError> {
         if actor <= 0
             || request.book_id <= 0
             || request.chapter_id.is_some()
             || request.expected_revision != 0
-            || request.number <= 0
+            || request.number < 0
             || request.access != ChapterAccess::Paid
             || request.price_amount <= 0
             || !valid_command_key(&request.command_key)
@@ -85,6 +98,14 @@ impl PgPaidStorage {
         ] {
             hasher.update((field.len() as u64).to_be_bytes());
             hasher.update(field.as_bytes());
+        }
+        // Keep the immediate-mode hash unchanged for old idempotent retries.
+        // The same browser command cannot turn a queued paid edition into
+        // an immediate publication by toggling the delayed checkbox.
+        if delayed {
+            let marker = "book-scheduled-paid-chapter-v1";
+            hasher.update((marker.len() as u64).to_be_bytes());
+            hasher.update(marker.as_bytes());
         }
         let payload_hash: [u8; 32] = hasher.finalize().into();
         let content_hash: [u8; 32] = Sha256::digest(request.body.as_bytes()).into();
@@ -161,13 +182,15 @@ impl PgPaidStorage {
 
         // The chapter must not enter catalog/reader until B verifies an
         // attached G object. Failed S3 leaves only an owner-visible draft.
+        let number =
+            super::chapter_number::assign(&mut tx, request.book_id, request.number).await?;
         let chapter_id: i64 = sqlx::query_scalar(
             "INSERT INTO chapters(
                  book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision
              ) VALUES($1,$2,$3,'draft','paid',$4,1) RETURNING id",
         )
         .bind(request.book_id)
-        .bind(request.number)
+        .bind(number)
         .bind(&request.title)
         .bind(request.price_amount)
         .fetch_one(&mut *tx)
@@ -178,7 +201,11 @@ impl PgPaidStorage {
              VALUES($1,1,$2,$3) RETURNING id",
         )
         .bind(chapter_id)
-        .bind(&request.body)
+        .bind(if bodyless {
+            None
+        } else {
+            Some(request.body.as_str())
+        })
         .bind(content_hash.as_slice())
         .fetch_one(&mut *tx)
         .await
@@ -203,30 +230,37 @@ impl PgPaidStorage {
         })
     }
 
-    /// The only B-owned path from a verified G ready object to a paid version.
-    /// Locks B book/chapter, checks actor, then locks/attaches the G object and
-    /// moves publication CAS + release fact in one PostgreSQL transaction.
-    /// A failed or stale publication leaves the object un-attached (rollback).
-    pub async fn attach_verified_and_publish(
+    async fn attach_verified_internal(
         &self,
         actor: i64,
         book_id: i64,
         version: ChapterVersionRef,
         object_id: &ObjectId,
         publication: PaidPublication,
+        bodyless_markdown: Option<&str>,
     ) -> Result<(), AuthorError> {
         let chapter_id = version.chapter_id.get();
         let version_id = version.version_id.get();
         if actor <= 0 || book_id <= 0 {
             return Err(AuthorError::Invalid);
         }
-        if let PaidPublication::Publish {
-            expected_current: Some(expected),
-        } = publication
-        {
-            if expected <= 0 || expected == version_id {
+        match publication {
+            PaidPublication::Publish {
+                expected_current: Some(expected),
+            } if expected <= 0 || expected == version_id => {
                 return Err(AuthorError::Invalid);
             }
+            PaidPublication::PublishEdit {
+                expected_current,
+                expected_revision,
+            } if expected_current <= 0
+                || expected_current == version_id
+                || expected_revision < 0
+                || expected_revision == i64::MAX =>
+            {
+                return Err(AuthorError::Invalid);
+            }
+            _ => {}
         }
 
         let mut tx = self.pool.begin().await.map_err(map_write)?;
@@ -247,8 +281,8 @@ impl PgPaidStorage {
         }
 
         // Prevent a free chapter from being linked to paid-only ciphertext.
-        let chapter_visibility: Option<String> = sqlx::query_scalar(
-            "SELECT visibility FROM chapters
+        let chapter_data: Option<(String, i64)> = sqlx::query_as(
+            "SELECT visibility,edit_revision FROM chapters
              WHERE id=$1 AND book_id=$2 AND access_level='paid'
                AND price_amount>0 AND NOT admin_hold AND NOT is_deleted
                AND (reader_released_at IS NULL OR reader_released_at<=now())
@@ -259,22 +293,39 @@ impl PgPaidStorage {
         .fetch_optional(&mut *tx)
         .await
         .map_err(map_write)?;
-        let Some(chapter_visibility) = chapter_visibility else {
+        let Some((chapter_visibility, chapter_revision)) = chapter_data else {
             return Err(AuthorError::Missing);
         };
 
         // For historical V1, allow attachment without moving a newer V2.
-        let existing: Option<Option<String>> = sqlx::query_scalar(
-            "SELECT storage_object_id::text FROM chapter_versions
-             WHERE id=$1 AND chapter_id=$2 FOR UPDATE",
+        let existing: Option<PaidStoredEdition> = sqlx::query_as(
+            "SELECT storage_object_id::text,body_markdown,content_sha256
+                 FROM chapter_versions
+                 WHERE id=$1 AND chapter_id=$2 FOR UPDATE",
         )
         .bind(version_id)
         .bind(chapter_id)
         .fetch_optional(&mut *tx)
         .await
         .map_err(map_write)?;
-        let Some(previous_object) = existing else {
+        let Some((previous_object, persisted_body, persisted_digest)) = existing else {
             return Err(AuthorError::Missing);
+        };
+        let body = match (persisted_body, bodyless_markdown) {
+            (Some(legacy_body), None) => legacy_body,
+            (None, Some(markdown)) => {
+                if markdown.is_empty() || markdown.contains('\r') || markdown.contains('\0') {
+                    return Err(AuthorError::Invalid);
+                }
+                let digest: [u8; 32] = Sha256::digest(markdown.as_bytes()).into();
+                if persisted_digest.as_deref() != Some(digest.as_slice()) {
+                    return Err(AuthorError::Conflict);
+                }
+                markdown.to_owned()
+            }
+            // No PG plaintext fallback. A legacy attach cannot process a
+            // bodyless edition, and a bodyless attach must not use PG content.
+            _ => return Err(AuthorError::Conflict),
         };
         if previous_object
             .as_deref()
@@ -290,10 +341,26 @@ impl PgPaidStorage {
         .await
         .map_err(map_write)?;
 
-        if let PaidPublication::Publish { expected_current } = publication {
-            // Exactly replayed publish is safe, but a stale caller cannot move
-            // a newer published version backwards.
-            if current != Some(version_id) && current != expected_current {
+        let expected_current = match publication {
+            PaidPublication::KeepCurrent => None,
+            PaidPublication::Publish { expected_current } => Some(expected_current),
+            PaidPublication::PublishEdit {
+                expected_current,
+                expected_revision,
+            } => {
+                if chapter_visibility != "public"
+                    || (current != Some(version_id) && chapter_revision != expected_revision)
+                    || (current == Some(version_id) && chapter_revision != expected_revision + 1)
+                {
+                    return Err(AuthorError::Conflict);
+                }
+                Some(Some(expected_current))
+            }
+        };
+        if let Some(expected) = expected_current {
+            // Exact replay may succeed, but the previous published edition
+            // may never be overwritten by a stale or differently pinned tab.
+            if current != Some(version_id) && current != expected {
                 return Err(AuthorError::Conflict);
             }
             if current == Some(version_id) && chapter_visibility != "public" {
@@ -352,15 +419,8 @@ impl PgPaidStorage {
         // the already-verified object attachment. C can later validate a
         // paid cursor without fetching or decrypting the S3 ciphertext.
         // Never copy plaintext, signed URLs or user data to this table.
-        let body: String = sqlx::query_scalar(
-            "SELECT body_markdown FROM chapter_versions
-             WHERE chapter_id=$1 AND id=$2",
-        )
-        .bind(chapter_id)
-        .bind(version_id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(map_write)?;
+        // The exact body was validated against the immutable B SHA above;
+        // no bodyless Markdown is ever read back from or persisted in PG.
         // A stored Markdown reference is not itself permission to read media.
         // At B's publication boundary, every H-renderable asset marker must
         // belong to this exact immutable version and be G-attached. A V2
@@ -434,135 +494,83 @@ impl PgPaidStorage {
             return Err(AuthorError::Conflict);
         }
 
-        if let PaidPublication::Publish { .. } = publication {
-            if current != Some(version_id) {
-                match current {
-                    Some(old_version) => {
-                        let changed = sqlx::query(
-                            "UPDATE chapter_publications
-                             SET version_id=$3,published_at=now()
-                             WHERE chapter_id=$1 AND version_id=$2",
-                        )
-                        .bind(chapter_id)
-                        .bind(old_version)
-                        .bind(version_id)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(map_write)?;
-                        if changed.rows_affected() != 1 {
-                            return Err(AuthorError::Conflict);
-                        }
-                    }
-                    None => {
-                        sqlx::query(
-                            "INSERT INTO chapter_publications(chapter_id,version_id)
-                             VALUES($1,$2)",
-                        )
-                        .bind(chapter_id)
-                        .bind(version_id)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(map_write)?;
-                        sqlx::query(
-                            "INSERT INTO chapter_first_release_events
-                             (chapter_id,version_id,creator_user_id)
-                             VALUES($1,$2,$3) ON CONFLICT(chapter_id) DO NOTHING",
-                        )
-                        .bind(chapter_id)
-                        .bind(version_id)
-                        .bind(actor)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(map_write)?;
+        if !matches!(publication, PaidPublication::KeepCurrent) && current != Some(version_id) {
+            match current {
+                Some(old_version) => {
+                    let changed = sqlx::query(
+                        "UPDATE chapter_publications
+                         SET version_id=$3,published_at=now()
+                         WHERE chapter_id=$1 AND version_id=$2",
+                    )
+                    .bind(chapter_id)
+                    .bind(old_version)
+                    .bind(version_id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_write)?;
+                    if changed.rows_affected() != 1 {
+                        return Err(AuthorError::Conflict);
                     }
                 }
+                None => {
+                    sqlx::query(
+                        "INSERT INTO chapter_publications(chapter_id,version_id)
+                         VALUES($1,$2)",
+                    )
+                    .bind(chapter_id)
+                    .bind(version_id)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_write)?;
+                    sqlx::query(
+                        "INSERT INTO chapter_first_release_events
+                         (chapter_id,version_id,creator_user_id)
+                         VALUES($1,$2,$3) ON CONFLICT(chapter_id) DO NOTHING",
+                    )
+                    .bind(chapter_id)
+                    .bind(version_id)
+                    .bind(actor)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(map_write)?;
+                }
+            }
+            if let PaidPublication::PublishEdit {
+                expected_revision, ..
+            } = publication
+            {
+                let changed = sqlx::query(
+                    "UPDATE chapters SET edit_revision=edit_revision+1
+                     WHERE id=$1 AND edit_revision=$2 AND visibility='public'",
+                )
+                .bind(chapter_id)
+                .bind(expected_revision)
+                .execute(&mut *tx)
+                .await
+                .map_err(map_write)?;
+                if changed.rows_affected() != 1 {
+                    return Err(AuthorError::Conflict);
+                }
+            } else {
                 sqlx::query("UPDATE chapters SET visibility='public' WHERE id=$1")
                     .bind(chapter_id)
                     .execute(&mut *tx)
                     .await
                     .map_err(map_write)?;
-                sqlx::query(
-                    "INSERT INTO chapter_encrypted_release_events
-                       (chapter_id,version_id,storage_object_id)
-                     VALUES($1,$2,$3::uuid) ON CONFLICT(chapter_id,version_id) DO NOTHING",
-                )
-                .bind(chapter_id)
-                .bind(version_id)
-                .bind(object_id.as_str())
-                .execute(&mut *tx)
-                .await
-                .map_err(map_write)?;
             }
+            sqlx::query(
+                "INSERT INTO chapter_encrypted_release_events
+                   (chapter_id,version_id,storage_object_id)
+                 VALUES($1,$2,$3::uuid) ON CONFLICT(chapter_id,version_id) DO NOTHING",
+            )
+            .bind(chapter_id)
+            .bind(version_id)
+            .bind(object_id.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(map_write)?;
         }
         tx.commit().await.map_err(map_write)?;
         Ok(())
-    }
-}
-
-/// B resolves historical versions only after D returns an Allowed pinned
-/// edition. No query joins the current-publication pointer: V1 is retained
-/// after a later V2. Creator-hide is not refund; holds and hard deletion
-/// always deny. The D port must independently authorize exact V1 first.
-#[async_trait]
-impl ChapterVersionPort for PgPaidStorage {
-    async fn encrypted_chapter(
-        &self,
-        pinned: ChapterVersionRef,
-    ) -> Result<Option<EncryptedObjectRef>, DeliveryError> {
-        let row = sqlx::query(
-            "SELECT o.id::text AS object_id, o.sha256_ciphertext, o.size_bytes,
-                    o.object_nonce, o.object_aad, o.kek_id
-             FROM chapter_versions v
-             JOIN chapters c ON c.id=v.chapter_id
-             JOIN books b ON b.id=c.book_id
-             JOIN storage_objects o ON o.id=v.storage_object_id
-             WHERE v.chapter_id=$1 AND v.id=$2
-               AND c.access_level='paid'
-               AND NOT c.admin_hold AND NOT c.is_deleted
-               AND NOT b.admin_hold AND NOT b.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND o.state='attached' AND o.object_kind='chapter' AND o.codec='gzip'",
-        )
-        .bind(pinned.chapter_id.get())
-        .bind(pinned.version_id.get())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| DeliveryError::Unavailable)?;
-        let Some(row) = row else {
-            return Ok(None);
-        };
-        let uuid: String = row
-            .try_get("object_id")
-            .map_err(|_| DeliveryError::Unavailable)?;
-        let size: i64 = row
-            .try_get("size_bytes")
-            .map_err(|_| DeliveryError::Unavailable)?;
-        let digest: Vec<u8> = row
-            .try_get("sha256_ciphertext")
-            .map_err(|_| DeliveryError::Unavailable)?;
-        let nonce: Vec<u8> = row
-            .try_get("object_nonce")
-            .map_err(|_| DeliveryError::Unavailable)?;
-        let aad: Vec<u8> = row
-            .try_get("object_aad")
-            .map_err(|_| DeliveryError::Unavailable)?;
-        let kek_id: String = row
-            .try_get("kek_id")
-            .map_err(|_| DeliveryError::Unavailable)?;
-        let object_id = ObjectId::parse(&uuid).map_err(|_| DeliveryError::Unavailable)?;
-        let object = ObjectRef::new(
-            object_id,
-            EncryptedObjectKind::Chapter,
-            digest.try_into().map_err(|_| DeliveryError::Unavailable)?,
-            size.try_into().map_err(|_| DeliveryError::Unavailable)?,
-        )
-        .map_err(|_| DeliveryError::Unavailable)?;
-        Ok(Some(EncryptedObjectRef {
-            object,
-            nonce: nonce.try_into().map_err(|_| DeliveryError::Unavailable)?,
-            aad,
-            wrapped_key_id: kek_id,
-            codec: ContentCodec::Gzip,
-        }))
     }
 }

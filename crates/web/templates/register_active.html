@@ -10,8 +10,11 @@
       <form class="auth-form" method="post" action="/register" autocomplete="on" novalidate>
         <!--FORM_ERROR-->
         <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
-        <label for="register-name">Отображаемое имя</label>
-        <input id="register-name" name="display_name" type="text" autocomplete="nickname" required maxlength="80" value="<!--DISPLAY_NAME-->">
+        <div class="auth-form__website-trap" aria-hidden="true">
+          <label for="register-website">Сайт</label>
+          <input id="register-website" name="website" type="text" autocomplete="off" tabindex="-1" value="">
+        </div>
+        <!--AUTH_RETURN_FIELD-->
         <label for="register-email">Электронная почта</label>
         <input id="register-email" name="email" type="email" autocomplete="email" required maxlength="254" value="<!--EMAIL-->">
         <label for="register-password">Пароль (12–128 символов)</label>
@@ -21,7 +24,7 @@
         <input id="register-invite" name="manual_invite_code" type="text" autocomplete="off" maxlength="64" value="">
         <button class="button" type="submit">Создать учётную запись</button>
       </form>
-      <p class="auth-card__footer">Уже есть учётная запись? <a href="/login">Войти</a></p>
+      <p class="auth-card__footer">Уже есть учётная запись? <a href="/login<!--AUTH_LOGIN_NEXT-->">Войти</a></p>
     </div>
   </div>
 </section>

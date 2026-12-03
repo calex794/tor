@@ -1,28 +1,15 @@
 <!-- NEwBOO templates/me/index.html — only working TOR actions and routes. -->
 <section class="me-page">
-  <div class="container">
-    <nav class="dashboard-nav" aria-label="Разделы кабинета">
-      <a class="dashboard-nav__item is-active" href="/me" aria-current="page">Обзор</a>
-      <a class="dashboard-nav__item" href="/me/inbox">Обсуждения</a>
-      <a class="dashboard-nav__item" href="/me/referrals">Приглашения</a>
-      <a class="dashboard-nav__item" href="/me/library">Библиотека</a>
-      <a class="dashboard-nav__item" href="/me/creators">Подписки на авторов</a>
-      <a class="dashboard-nav__item" href="/me/notification-settings">Уведомления</a>
-      <a class="dashboard-nav__item" href="/me/rankings">Мой рейтинг</a>
-      <a class="dashboard-nav__item" href="/me/settings/password">Сменить пароль</a>
-      <a class="dashboard-nav__item" href="/me/books">Книги автора</a>
-          <a class="dashboard-nav__item" href="/me/security/sessions">Устройства и сеансы</a>
-</nav>
+  <div class="container account-layout">
+    <!--ACCOUNT_NAVIGATION-->
+    <div class="account-main">
+
     <header class="ui-page-header me-page-header">
       <div class="ui-page-header__content">
         <p class="ui-page-header__kicker">Личный кабинет</p>
         <h1 class="ui-page-header__title">Кабинет</h1>
         <p class="ui-page-header__text">Чтение, библиотека и работа с книгами — в одном месте.</p>
       </div>
-      <form class="me-page__logout" method="post" action="/logout">
-        <input type="hidden" name="csrf_token" value="<!--CSRF_TOKEN-->">
-        <button class="ui-button ui-button--ghost ui-button--small" type="submit">Выйти</button>
-      </form>
     </header>
 
     <section class="me-overview" aria-label="Сводка кабинета">
@@ -31,6 +18,7 @@
           <div class="me-role-card__label">Вы вошли как</div>
           <div class="me-role-card__value"><!--DISPLAY_NAME--></div>
           <p class="me-role-card__status">Учётная запись активна</p>
+          <!--ACCOUNT_EMAIL_CONFIRMATION-->
         </div>
       </article>
       <section class="me-now-card" aria-labelledby="me-now-title">
@@ -48,7 +36,9 @@
             </span>
             <span class="me-now-item__arrow" aria-hidden="true">→</span>
           </a>
+          <!--RET_RESUME_CARDS-->
           <!--FOLLOWED_RELEASE_NOTICE-->
+          <!--FOLLOWED_REVISION_NOTICE-->
         </div>
       </section>
     </section>
@@ -60,14 +50,6 @@
       </header>
       <p><a class="button button--small" href="/me/inbox">Все обсуждения</a></p>
       <!--RECEIVED_REPLIES-->
-    </section>
-
-    <section class="me-section" aria-labelledby="me-achievements-title">
-      <header class="ui-section-header">
-        <h2 class="ui-section-header__title" id="me-achievements-title">Достижения</h2>
-        <p class="ui-section-header__text">Личные награды за подтверждённое чтение. Видны только вам.</p>
-      </header>
-      <!--READER_ACHIEVEMENTS-->
     </section>
 
     <section class="me-section" aria-labelledby="me-reading-title">
@@ -97,6 +79,14 @@
       </div>
     </section>
 
+    <section class="me-section" aria-labelledby="me-achievements-title">
+      <header class="ui-section-header">
+        <h2 class="ui-section-header__title" id="me-achievements-title">Достижения</h2>
+        <p class="ui-section-header__text">Личные награды за подтверждённое чтение. Видны только вам.</p>
+      </header>
+      <!--READER_ACHIEVEMENTS-->
+    </section>
+
     <section class="me-section" aria-labelledby="me-work-title">
       <header class="ui-section-header">
         <h2 class="ui-section-header__title" id="me-work-title">Работа с книгами</h2>
@@ -115,7 +105,14 @@
             <p class="dashboard-tile__text">Начать новую историю в кабинете автора.</p>
           </a>
         </article>
+        <article class="dashboard-tile dashboard-tile--translator">
+          <a class="dashboard-tile__link" href="/me/teams">
+            <h3 class="dashboard-tile__title">Мои команды</h3>
+            <p class="dashboard-tile__text">Создание и просмотр переводческих команд.</p>
+          </a>
+        </article>
       </div>
     </section>
+    </div>
   </div>
 </section>

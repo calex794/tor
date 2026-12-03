@@ -19,6 +19,8 @@ CANDIDATE = ipaddress.ip_network("10.88.0.0/30")
 WG_UDP_PORT = 51820
 CORE_TCP_PORTS = {3000, 5432, 18081}
 REPORT_SCHEMA = "tor.home_local_observation.v1"
+LOCAL_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+MAX_OUTPUT_CHARS = 2_000_000
 COMMANDS = {
     "addresses": ["ip", "-j", "-4", "address", "show"],
     "routes": ["ip", "-j", "-4", "route", "show", "table", "all"],
@@ -36,13 +38,15 @@ def run_readonly_commands() -> tuple[object, object, str]:
         try:
             response = subprocess.run(
                 command, capture_output=True, text=True, timeout=8,
-                check=True, env={"PATH": os.defpath, "LC_ALL": "C"},
+                check=True, env={"PATH": LOCAL_PATH, "LC_ALL": "C"},
             )
-        except (OSError, subprocess.SubprocessError):
+        except (OSError, UnicodeError, subprocess.SubprocessError):
             # Exceptions may contain raw private IPs; never print them.
             raise ObservationError("One required read-only command failed.") from None
-        if len(response.stdout) > 2_000_000:
-            raise ObservationError("The local result exceeds the memory limit.")
+        if response.stderr:
+            raise ObservationError("A local command reported an incomplete observation.")
+        if len(response.stdout) > MAX_OUTPUT_CHARS:
+            raise ObservationError("The local result exceeds the output limit.")
         try:
             results[label] = (
                 response.stdout
@@ -68,8 +72,11 @@ def local_ipv4_networks(addresses: object, routes: object) -> list[ipaddress.IPv
             for item in address_info:
                 if not isinstance(item, dict):
                     raise ValueError
-                if item.get("family") != "inet":
+                family = item.get("family")
+                if family == "inet6":
                     continue
+                if family != "inet":
+                    raise ValueError
                 address = item["local"]
                 prefix = item["prefixlen"]
                 if not isinstance(address, str) or type(prefix) is not int:
@@ -81,7 +88,7 @@ def local_ipv4_networks(addresses: object, routes: object) -> list[ipaddress.IPv
         for route in routes:
             if not isinstance(route, dict):
                 raise ValueError
-            destination = route.get("dst", "default")
+            destination = route["dst"]
             if destination == "default":
                 continue
             if not isinstance(destination, str):
@@ -110,17 +117,20 @@ def parse_listeners(raw: object) -> list[tuple[str, int, str]]:
         if ":" not in endpoint:
             raise ObservationError("Socket address does not include a port.")
         host, raw_port = endpoint.rsplit(":", 1)
-        if not raw_port.isdigit():
+        if not raw_port.isascii() or not raw_port.isdecimal():
             raise ObservationError("Socket listener port is not numeric.")
         number = int(raw_port)
-        if not 0 <= number <= 65535:
+        if not 1 <= number <= 65535:
             raise ObservationError("Socket listener port is out of range.")
         if host.startswith("[") and host.endswith("]"):
             host = host[1:-1]
-        if host.startswith("::ffff:"):
-            host = host[7:]
-        if not host:
-            raise ObservationError("Socket listener address is missing.")
+        if host != "*":
+            try:
+                address = ipaddress.ip_address(host)
+            except ValueError:
+                raise ObservationError("Socket listener address cannot be parsed.") from None
+            if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped:
+                host = str(address.ipv4_mapped)
         listeners.append((protocol, number, host))
     return listeners
 
@@ -184,6 +194,7 @@ def classify(role: str, addresses: object, routes: object, raw_ss: object) -> di
             "process ownership, WireGuard peer authentication or keys",
             "actual connectivity, route to S3, and ISP throughput",
             "remote host interfaces and firewalls",
+            "IPv6 route overlap and policy rules; this candidate subnet is IPv4",
         ],
     }
 

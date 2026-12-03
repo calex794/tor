@@ -1,14 +1,43 @@
 //! D-06: private PostgreSQL-only approval for an unopened direct chapter.
 //! This is internal wallet reversal, NOT an external banking settlement.
-//! No public route is mounted. Approval must additionally require moderator
-//! step-up before HTTP wiring. All money and right changes commit together.
+//! No public route is mounted. Approval requires a fresh, one-time moderator
+//! step-up bound to this session, request revision and decision reason.
+//! The proof is consumed in the same transaction as all money and right changes.
 
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
+
+const REFUND_APPROVAL_STEP_UP_SCOPE: &str = "finance.refund.approve.v1";
+
+fn valid_step_up_token(value: &str) -> bool {
+    value.len() == 43
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+}
+
+pub fn approval_step_up_payload_digest(
+    actor: i64,
+    request_id: i64,
+    revision: i64,
+    reason: &str,
+) -> [u8; 32] {
+    let mut digest = Sha256::new();
+    digest.update(REFUND_APPROVAL_STEP_UP_SCOPE.as_bytes());
+    digest.update(actor.to_be_bytes());
+    digest.update(request_id.to_be_bytes());
+    digest.update(revision.to_be_bytes());
+    digest.update((reason.len() as u64).to_be_bytes());
+    digest.update(reason.as_bytes());
+    digest.finalize().into()
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DirectRefundApproveError {
     InvalidRequest,
     Forbidden,
+    StepUpRequired,
+    InvalidStepUp,
     NotFound,
     RevisionConflict,
     Conflict,
@@ -40,14 +69,17 @@ impl PgDirectRefundApprovals {
         Self { pool }
     }
 
-    /// Writer lock order: active moderator -> buyer wallet -> purchase ->
-    /// refund request. The purchase's FOR UPDATE lock serializes approval
-    /// against C-06's first protected grant and prevents the open/refund race.
-    /// Identical successful retries return the same receipt without any new
-    /// wallet movement. A different decision, actor or reason is a conflict.
+    /// Writer lock order: active moderator -> current session -> buyer wallet
+    /// -> purchase -> refund request. The one-time step-up proof is consumed
+    /// inside this transaction. The purchase lock serializes approval against
+    /// C-06's first protected grant and prevents the open/refund race.
+    /// Identical successful retries return the original receipt without a
+    /// second wallet movement; replay does not create a new decision.
     pub async fn approve_once(
         &self,
         actor: i64,
+        session_digest: &[u8; 32],
+        step_up_token: &str,
         request_id: i64,
         expected_revision: i64,
         reason: &str,
@@ -58,9 +90,13 @@ impl PgDirectRefundApprovals {
             || expected_revision <= 0
             || reason.is_empty()
             || reason.chars().count() > 1000
+            || !valid_step_up_token(step_up_token)
         {
             return Err(DirectRefundApproveError::InvalidRequest);
         }
+        let proof_hash = Sha256::digest(step_up_token.as_bytes());
+        let payload_digest =
+            approval_step_up_payload_digest(actor, request_id, expected_revision, reason);
 
         let mut tx = self
             .pool
@@ -84,6 +120,23 @@ impl PgDirectRefundApprovals {
             return Err(DirectRefundApproveError::Forbidden);
         }
 
+        // The proof lives on the existing opaque session row: revoking or
+        // rotating that session automatically invalidates this authorization.
+        let live_session: Option<i64> = sqlx::query_scalar(
+            "SELECT user_id FROM sessions
+             WHERE user_id=$1 AND token_hash=$2
+               AND revoked_at IS NULL AND expires_at>clock_timestamp()
+             FOR UPDATE",
+        )
+        .bind(actor)
+        .bind(session_digest.as_slice())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| DirectRefundApproveError::Unavailable)?;
+        if live_session.is_none() {
+            return Err(DirectRefundApproveError::StepUpRequired);
+        }
+
         let meta = sqlx::query(
             "SELECT purchase_id,user_id
              FROM finance_direct_refund_requests WHERE id=$1",
@@ -99,6 +152,27 @@ impl PgDirectRefundApprovals {
         let buyer: i64 = meta
             .try_get("user_id")
             .map_err(|_| DirectRefundApproveError::Unavailable)?;
+
+        // A manual support exception is tied to this exact purchase, buyer,
+        // support conversation and the administrator who initiated it.
+        let support_basis: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM finance_support_refund_intents si
+               JOIN support_conversations c
+                 ON c.id=si.support_conversation_id
+                AND c.requester_user_id=si.buyer_user_id
+               WHERE si.request_id=$1 AND si.purchase_id=$2
+                 AND si.buyer_user_id=$3 AND si.admin_user_id=$4
+                 AND si.basis='support_discretion'
+             )",
+        )
+        .bind(request_id)
+        .bind(purchase_id)
+        .bind(buyer)
+        .bind(actor)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| DirectRefundApproveError::Unavailable)?;
 
         // Match the checkout lock order. A concurrent checkout must never
         // overwrite the refunded buyer balance or reverse a non-owned fact.
@@ -191,6 +265,52 @@ impl PgDirectRefundApprovals {
         if revision != expected_revision {
             return Err(DirectRefundApproveError::RevisionConflict);
         }
+
+        // A fresh proof must match this administrator, active session, request,
+        // revision and normalized reason. It is consumed in this same PG tx.
+        let proof_valid: Option<bool> = sqlx::query_scalar(
+            "SELECT COALESCE(
+                step_up_proof_hash=$1
+                AND step_up_scope=$2
+                AND step_up_resource_id=$3
+                AND step_up_revision=$4
+                AND step_up_payload_digest=$5
+                AND step_up_issued_at<=clock_timestamp()
+                AND step_up_expires_at>clock_timestamp()
+                AND step_up_used_at IS NULL,
+                FALSE
+             )
+             FROM sessions WHERE token_hash=$6 AND user_id=$7",
+        )
+        .bind(proof_hash.as_slice())
+        .bind(REFUND_APPROVAL_STEP_UP_SCOPE)
+        .bind(request_id)
+        .bind(expected_revision)
+        .bind(payload_digest.as_slice())
+        .bind(session_digest.as_slice())
+        .bind(actor)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| DirectRefundApproveError::Unavailable)?;
+        if !proof_valid.unwrap_or(false) {
+            return Err(DirectRefundApproveError::InvalidStepUp);
+        }
+        let consumed = sqlx::query(
+            "UPDATE sessions SET step_up_used_at=clock_timestamp()
+             WHERE token_hash=$1 AND user_id=$2
+               AND step_up_proof_hash=$3 AND step_up_used_at IS NULL
+               AND step_up_expires_at>clock_timestamp()",
+        )
+        .bind(session_digest.as_slice())
+        .bind(actor)
+        .bind(proof_hash.as_slice())
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| DirectRefundApproveError::Unavailable)?;
+        if consumed.rows_affected() != 1 {
+            return Err(DirectRefundApproveError::InvalidStepUp);
+        }
+
         if decision
             .try_get::<i64, _>("purchase_id")
             .map_err(|_| DirectRefundApproveError::Unavailable)?
@@ -211,21 +331,21 @@ impl PgDirectRefundApprovals {
         let approved: bool = purchase
             .try_get("approved_policy")
             .map_err(|_| DirectRefundApproveError::Unavailable)?;
-        if policy.is_none() || !approved {
+        if !support_basis && (policy.is_none() || !approved) {
             return Err(DirectRefundApproveError::PolicyUnavailable);
         }
-        if tracking.as_deref() != Some("c06-first-issue-v1") {
+        if !support_basis && tracking.as_deref() != Some("c06-first-issue-v1") {
             return Err(DirectRefundApproveError::UnverifiedPurchase);
         }
         let within_deadline: bool = sqlx::query_scalar(
-            "SELECT clock_timestamp() <= refund_deadline_at
+            "SELECT COALESCE(clock_timestamp() <= refund_deadline_at,FALSE)
              FROM chapter_purchase_facts WHERE id=$1",
         )
         .bind(purchase_id)
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| DirectRefundApproveError::Unavailable)?;
-        if !within_deadline {
+        if !support_basis && !within_deadline {
             return Err(DirectRefundApproveError::WindowExpired);
         }
         // After acquiring the purchase lock, re-read exposed/revoked state
@@ -248,9 +368,10 @@ impl PgDirectRefundApprovals {
         {
             return Err(DirectRefundApproveError::Revoked);
         }
-        if evidence
-            .try_get::<bool, _>("opened")
-            .map_err(|_| DirectRefundApproveError::Unavailable)?
+        if !support_basis
+            && evidence
+                .try_get::<bool, _>("opened")
+                .map_err(|_| DirectRefundApproveError::Unavailable)?
         {
             return Err(DirectRefundApproveError::AlreadyOpened);
         }
@@ -264,11 +385,11 @@ impl PgDirectRefundApprovals {
         let creator: i64 = purchase
             .try_get("creator_pool_minor")
             .map_err(|_| DirectRefundApproveError::Unavailable)?;
-        let finance_policy: String = purchase
+        let finance_policy: Option<String> = purchase
             .try_get("finance_refund_policy")
             .map_err(|_| DirectRefundApproveError::Unavailable)?;
         let deadline_matches: bool = sqlx::query_scalar(
-            "SELECT p.refund_deadline_at=fp.refund_deadline_at
+            "SELECT p.refund_deadline_at IS NOT DISTINCT FROM fp.refund_deadline_at
              FROM chapter_purchase_facts p
              JOIN finance_chapter_postings fp ON fp.purchase_id=p.id
              WHERE p.id=$1",
@@ -278,7 +399,7 @@ impl PgDirectRefundApprovals {
         .await
         .map_err(|_| DirectRefundApproveError::Unavailable)?;
         if !deadline_matches
-            || policy.as_deref() != Some(finance_policy.as_str())
+            || policy != finance_policy
             || amount <= 0
             || platform < 0
             || creator < 0
@@ -408,6 +529,19 @@ impl PgDirectRefundApprovals {
         .await
         .map_err(|_| DirectRefundApproveError::Unavailable)?
         .ok_or(DirectRefundApproveError::RevisionConflict)?;
+        if support_basis {
+            sqlx::query(
+                "INSERT INTO admin_action_audit
+                 (actor_id,action,resource_type,resource_id,request_id,outcome)
+                 VALUES($1,'finance.refund.approve','chapter_purchase',$2,$3,'approved')",
+            )
+            .bind(actor)
+            .bind(purchase_id)
+            .bind(request_id.to_string())
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| DirectRefundApproveError::Unavailable)?;
+        }
         tx.commit()
             .await
             .map_err(|_| DirectRefundApproveError::Unavailable)?;

@@ -74,12 +74,47 @@ impl PgBookStars {
         Self { pool }
     }
 
-    /// Public aggregates only for a currently discoverable book. Each kind
-    /// is independent; no hidden votes, private user ids or pairwise tiers.
+    /// Anonymous public aggregates are indexable for basic books only.
+    /// Authenticated rating pages resolve their own live Book entitlement.
     pub async fn visible_summary(
         &self,
         book_id: i64,
     ) -> Result<Option<BookStars>, StarRatingError> {
+        self.visible_summary_for_actor(book_id, None).await
+    }
+
+    /// Book title and both vote totals are returned in the SAME query that
+    /// checks the current actor, 18+/21+ tier and active site-admin role.
+    /// A historic completion/rating never grants reading eligibility.
+    pub async fn visible_summary_for_actor(
+        &self,
+        book_id: i64,
+        actor: Option<i64>,
+    ) -> Result<Option<BookStars>, StarRatingError> {
+        Ok(self
+            .summary_for_actor_with_likes(book_id, actor, false)
+            .await?
+            .map(|(summary, _)| summary))
+    }
+
+    /// Book-detail projection: star votes and likes share a single read-only
+    /// book/age entitlement snapshot. Other rating routes skip the like count.
+    /// A page snapshot never authorizes POST like/rating mutations.
+    pub async fn book_page_summary_for_actor(
+        &self,
+        book_id: i64,
+        actor: Option<i64>,
+    ) -> Result<Option<(BookStars, i64)>, StarRatingError> {
+        self.summary_for_actor_with_likes(book_id, actor, true)
+            .await
+    }
+
+    async fn summary_for_actor_with_likes(
+        &self,
+        book_id: i64,
+        actor: Option<i64>,
+        include_likes: bool,
+    ) -> Result<Option<(BookStars, i64)>, StarRatingError> {
         if book_id <= 0 {
             return Err(StarRatingError::Invalid);
         }
@@ -95,14 +130,36 @@ impl PgBookStars {
                 COALESCE(SUM(r.rating::bigint) FILTER
                     (WHERE r.rating_kind='translation'),0)::bigint AS translation_sum,
                 COUNT(*) FILTER
-                    (WHERE r.rating_kind='translation')::bigint AS translation_votes
+                    (WHERE r.rating_kind='translation')::bigint AS translation_votes,
+                CASE WHEN $3::boolean
+                    THEN (SELECT COUNT(*) FROM book_likes l WHERE l.book_id=b.id)::bigint
+                    ELSE 0::bigint END AS book_likes_count
              FROM books b
              LEFT JOIN user_book_star_ratings r ON r.book_id=b.id
-             WHERE b.id=$1 AND b.visibility='public'
+             WHERE b.id=$1 AND b.visibility='public' AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted
+               AND (
+                 ($2::BIGINT IS NULL AND b.access_level='basic')
+                 OR EXISTS (
+                   SELECT 1 FROM users viewer
+                   WHERE viewer.id=$2 AND viewer.account_state='active'
+                     AND (b.access_level='basic'
+                       OR (b.access_level='adult' AND viewer.adult_enabled)
+                       OR (b.access_level='pro_adult' AND EXISTS (
+                         SELECT 1 FROM user_level_grants age
+                         WHERE age.user_id=viewer.id AND age.level='pro_adult'
+                           AND age.is_active))
+                       OR EXISTS (
+                         SELECT 1 FROM account_roles role
+                         WHERE role.user_id=viewer.id AND role.role='administrator'
+                           AND role.is_active))
+                 )
+               )
              GROUP BY b.id,b.title",
         )
         .bind(book_id)
+        .bind(actor)
+        .bind(include_likes)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| StarRatingError::Unavailable)?;
@@ -135,7 +192,10 @@ impl PgBookStars {
         {
             return Err(StarRatingError::Unavailable);
         }
-        Ok(Some(summary))
+        let likes: i64 = row
+            .try_get("book_likes_count")
+            .map_err(|_| StarRatingError::Unavailable)?;
+        Ok(Some((summary, likes)))
     }
 
     /// Only the session user may read these two choices. The actor is never
@@ -152,8 +212,20 @@ impl PgBookStars {
             "SELECT r.rating_kind, r.rating
              FROM user_book_star_ratings r
              JOIN books b ON b.id=r.book_id
+             JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
              WHERE r.user_id=$1 AND r.book_id=$2
-               AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted",
+               AND b.visibility='public' AND b.visibility_status='active'
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND (b.access_level='basic'
+                 OR (b.access_level='adult' AND viewer.adult_enabled)
+                 OR (b.access_level='pro_adult' AND EXISTS (
+                     SELECT 1 FROM user_level_grants age
+                     WHERE age.user_id=viewer.id AND age.level='pro_adult'
+                       AND age.is_active))
+                 OR EXISTS (
+                     SELECT 1 FROM account_roles role
+                     WHERE role.user_id=viewer.id AND role.role='administrator'
+                       AND role.is_active))",
         )
         .bind(actor)
         .bind(book_id)
@@ -188,8 +260,19 @@ impl PgBookStars {
         sqlx::query_scalar(
             "SELECT EXISTS(
                 SELECT 1 FROM books b
-                WHERE b.id=$2 AND b.visibility='public'
+                JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
+                WHERE b.id=$2 AND b.visibility='public' AND b.visibility_status='active'
                   AND NOT b.admin_hold AND NOT b.is_deleted
+                  AND (b.access_level='basic'
+                    OR (b.access_level='adult' AND viewer.adult_enabled)
+                    OR (b.access_level='pro_adult' AND EXISTS (
+                        SELECT 1 FROM user_level_grants age
+                        WHERE age.user_id=viewer.id AND age.level='pro_adult'
+                          AND age.is_active))
+                    OR EXISTS (
+                        SELECT 1 FROM account_roles role
+                        WHERE role.user_id=viewer.id AND role.role='administrator'
+                          AND role.is_active))
                   AND EXISTS(
                     SELECT 1 FROM reader_chapter_completions c
                     WHERE c.user_id=$1 AND c.book_id=$2
@@ -221,9 +304,20 @@ impl PgBookStars {
                 (user_id,book_id,rating_kind,rating)
              SELECT $1,$2,$3,$4
              WHERE EXISTS (
-                 SELECT 1 FROM books b WHERE b.id=$2
-                   AND b.visibility='public' AND NOT b.admin_hold
-                   AND NOT b.is_deleted
+                 SELECT 1 FROM books b
+                 JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
+                 WHERE b.id=$2 AND b.visibility='public' AND b.visibility_status='active'
+                   AND NOT b.admin_hold AND NOT b.is_deleted
+                   AND (b.access_level='basic'
+                     OR (b.access_level='adult' AND viewer.adult_enabled)
+                     OR (b.access_level='pro_adult' AND EXISTS (
+                       SELECT 1 FROM user_level_grants age
+                       WHERE age.user_id=viewer.id AND age.level='pro_adult'
+                         AND age.is_active))
+                     OR EXISTS (
+                       SELECT 1 FROM account_roles role
+                       WHERE role.user_id=viewer.id AND role.role='administrator'
+                         AND role.is_active))
              ) AND EXISTS (
                  SELECT 1 FROM reader_chapter_completions c
                  WHERE c.user_id=$1 AND c.book_id=$2

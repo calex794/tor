@@ -3,7 +3,7 @@
 use super::{escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_commerce::repositories::entitlements::{
+use tor_commerce::services::reader_views::{
     MixedBookToc, MixedTocAccess, MixedTocChapter, ReadablePurchase, ReadablePurchasesPage,
 };
 
@@ -29,6 +29,10 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
             "<span class=\"reader-paid__toc-title\">Глава {}. {title}</span>",
             chapter.chapter_no
         );
+        let position_attributes = format!(
+            "data-toc-id=\"{}\" data-toc-no=\"{}\"",
+            chapter.chapter_id, chapter.chapter_no
+        );
         match chapter.access {
             MixedTocAccess::Purchased {
                 purchase_id,
@@ -37,7 +41,7 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
             } if chapter.chapter_id == edition.chapter_id && purchase_id == edition.purchase_id => {
                 write!(
                     entries,
-                    "<li class=\"reader-paid__toc-row reader-paid__toc-row--current\" data-toc-state=\"current\">
+                    "<li class=\"reader-paid__toc-row reader-paid__toc-row--current\" data-toc-state=\"current\" {position_attributes}>
                        <span aria-current=\"page\">{label}<span class=\"reader-paid__toc-badge reader-paid__toc-badge--owned\">Читаю · редакция {version_no}</span></span>
                      </li>"
                 )
@@ -50,7 +54,7 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
             } => {
                 write!(
                     entries,
-                    "<li class=\"reader-paid__toc-row reader-paid__toc-row--owned\" data-toc-state=\"owned\">
+                    "<li class=\"reader-paid__toc-row reader-paid__toc-row--owned\" data-toc-state=\"owned\" {position_attributes}>
                        <a data-paid-toc-link href=\"/read/paid/{}?purchase_id={purchase_id}\">{label}
                          <span class=\"reader-paid__toc-badge reader-paid__toc-badge--owned\">Куплено · редакция {version_no}</span>
                        </a>
@@ -62,7 +66,7 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
             MixedTocAccess::PublicFree => {
                 write!(
                     entries,
-                    "<li class=\"reader-paid__toc-row reader-paid__toc-row--free\" data-toc-state=\"free\">
+                    "<li class=\"reader-paid__toc-row reader-paid__toc-row--free\" data-toc-state=\"free\" {position_attributes}>
                        <a data-free-toc-link href=\"/reader/{}\">{label}
                          <span class=\"reader-paid__toc-badge reader-paid__toc-badge--free\">Бесплатно</span>
                        </a>
@@ -77,7 +81,7 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
                 });
                 write!(
                     entries,
-                    "<li class=\"reader-paid__toc-row reader-paid__toc-row--locked\" data-toc-state=\"locked\">
+                    "<li class=\"reader-paid__toc-row reader-paid__toc-row--locked\" data-toc-state=\"locked\" {position_attributes}>
                        <span class=\"reader-paid__toc-locked\" aria-disabled=\"true\">{label}
                          <span class=\"reader-paid__toc-badge reader-paid__toc-badge--locked\">Не куплено{price}</span>
                        </span>
@@ -105,12 +109,20 @@ fn paid_book_toc_for(edition: &ReadablePurchase, toc: &MixedBookToc, bottom: boo
     format!(
         "<details class=\"reader-topbar__toc {position}\" {toc_attr}>
           <summary aria-label=\"Оглавление книги\">Оглавление</summary>
-          <div class=\"reader-paid__toc-menu\" role=\"group\" aria-label=\"Оглавление книги\">
+          <button type=\"button\" class=\"reader-paid__toc-backdrop\" data-paid-toc-backdrop
+            tabindex=\"-1\" aria-label=\"Закрыть оглавление\"></button>
+          <div class=\"reader-paid__toc-menu\" data-paid-toc-modal
+            role=\"dialog\" aria-modal=\"true\" aria-label=\"Оглавление книги\">
             <div class=\"reader-paid__toc-head\">
-              <strong>Главы книги</strong>
-              <span>Бесплатные, купленные и закрытые</span>
+              <div><strong>Главы книги</strong>
+                <span>Бесплатные, купленные и закрытые</span></div>
+              <button type=\"button\" class=\"reader-paid__toc-close\" data-paid-toc-close
+                aria-label=\"Закрыть оглавление\">×</button>
             </div>
-            <ol class=\"reader-paid__toc-list\">{entries}</ol>
+            <div class=\"reader-paid__toc-scroll\" data-paid-toc-scroll
+              tabindex=\"0\" aria-label=\"Прокрутка оглавления\">
+              <ol class=\"reader-paid__toc-list\">{entries}</ol>
+            </div>
             {overflow}
           </div>
          </details>"
@@ -317,6 +329,13 @@ pub fn paid_reader_shell(
 /// A paid library entry exists only for a row already authorized by D.
 /// Never interpolate chapter contents, S3 keys, DEKs or bearer links.
 pub fn purchased_chapters_page(page: &ReadablePurchasesPage) -> Html<String> {
+    purchased_chapters_page_with_reader(page, true)
+}
+
+pub fn purchased_chapters_page_with_reader(
+    page: &ReadablePurchasesPage,
+    reader_available: bool,
+) -> Html<String> {
     let mut cards = String::new();
     if page.items.is_empty() {
         cards.push_str("<div class=\"library-empty\"><h2>Доступных покупок пока нет</h2><p>Здесь появятся купленные главы, на которые сохраняется право чтения.</p><a class=\"button\" href=\"/catalog\">К каталогу</a></div>");
@@ -324,9 +343,17 @@ pub fn purchased_chapters_page(page: &ReadablePurchasesPage) -> Html<String> {
     for item in &page.items {
         let book = escape_html(&item.book_title);
         let chapter = escape_html(&item.chapter_title);
+        let action = if reader_available {
+            format!(
+                "<a class=\"button\" href=\"/read/paid/{}?purchase_id={}\">Читать купленную редакцию</a>",
+                item.chapter_id, item.purchase_id
+            )
+        } else {
+            "<span class=\"paid-library__unavailable\">Чтение временно недоступно</span>".to_owned()
+        };
         write!(
             cards,
-            "<article class=\"library-card paid-library__item\"><div><p class=\"eyebrow\">Купленная редакция {version_no}</p><h2>{book}</h2><p>Глава {chapter_no}. {chapter}</p></div><a class=\"button\" href=\"/read/paid/{chapter_id}?purchase_id={purchase_id}\">Читать купленную редакцию</a></article>",
+            "<article class=\"library-card paid-library__item\" data-chapter-id=\"{chapter_id}\" data-purchase-id=\"{purchase_id}\"><div><p class=\"eyebrow\">Купленная редакция {version_no}</p><h2>{book}</h2><p>Глава {chapter_no}. {chapter}</p></div>{action}</article>",
             version_no = item.version_no,
             chapter_no = item.chapter_no,
             chapter_id = item.chapter_id,
@@ -353,9 +380,10 @@ mod tests {
 
     #[test]
     fn paid_library_links_to_exact_purchased_edition_and_escapes_titles() {
-        use tor_commerce::repositories::entitlements::ReadablePurchase;
+        use tor_commerce::services::reader_views::ReadablePurchase;
         let page = ReadablePurchasesPage {
             items: vec![ReadablePurchase {
+                book_id: 7,
                 purchase_id: 31,
                 chapter_id: 23,
                 version_id: 40,
@@ -374,12 +402,19 @@ mod tests {
         assert!(!html.contains("<script>опасно</script>"));
         assert!(!html.contains("dek_b64u"));
         assert!(!html.contains("ciphertext_url"));
+
+        let checkout_only = purchased_chapters_page_with_reader(&page, false).0;
+        assert!(checkout_only.contains("data-chapter-id=\"23\" data-purchase-id=\"31\""));
+        assert!(checkout_only.contains("Чтение временно недоступно"));
+        assert!(!checkout_only.contains("href=\"/read/paid/23?purchase_id=31\""));
+        assert!(!checkout_only.contains("ciphertext_url"));
     }
 
     #[test]
     fn mixed_book_toc_displays_nevboo_states_without_granting_closed_pages() {
-        use tor_commerce::repositories::entitlements::MixedTocChapter;
+        use tor_commerce::services::reader_views::MixedTocChapter;
         let edition = ReadablePurchase {
+            book_id: 7,
             purchase_id: 31,
             chapter_id: 23,
             version_id: 40,
@@ -428,6 +463,10 @@ mod tests {
             truncated: true,
         };
         let html = paid_book_toc(&edition, &toc);
+        assert!(html.contains("data-paid-toc-modal"));
+        assert!(html.contains("data-paid-toc-close"));
+        assert!(html.contains("data-paid-toc-scroll"));
+        assert!(html.contains("data-toc-id=\"23\""));
         assert!(html.contains("aria-current=\"page\""));
         assert!(html.contains("href=\"/read/paid/24?purchase_id=32\""));
         assert!(html.contains("href=\"/reader/21\""));
@@ -451,6 +490,7 @@ mod tests {
         assert!(!nav.contains("href=\"/reader/25\""));
         // Chapter 3 is followed by unpurchased 4: show lock, no link.
         let next_edition = ReadablePurchase {
+            book_id: 7,
             purchase_id: 32,
             chapter_id: 24,
             version_id: 42,
@@ -477,6 +517,7 @@ mod tests {
     #[test]
     fn h_paid_shell_contains_no_grant_or_plaintext_but_a_real_reader() {
         let edition = ReadablePurchase {
+            book_id: 7,
             purchase_id: 31,
             chapter_id: 23,
             version_id: 40,
@@ -486,7 +527,7 @@ mod tests {
             chapter_title: "Вторая \"глава\"".to_owned(),
         };
         let toc = MixedBookToc {
-            chapters: vec![tor_commerce::repositories::entitlements::MixedTocChapter {
+            chapters: vec![tor_commerce::services::reader_views::MixedTocChapter {
                 chapter_id: 23,
                 chapter_no: 2,
                 title: "Вторая \"глава\"".to_owned(),
