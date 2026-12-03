@@ -1,6 +1,42 @@
 // E-08/S057: three real accounts, private mail, polling and blocking.
+const { randomBytes } = require('node:crypto');
+const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { performance } = require('node:perf_hooks');
+const { openAccountNavigation } = require('./workspace_navigation.cjs');
+
+async function assertMessageLayout(page, width, own, route) {
+  const thread = page.locator('#mail-messages,#group-messages');
+  const message = thread.locator('[data-message-id]').first();
+  assert.ok(await message.isVisible());
+  assert.equal(await message.evaluate(node => node.classList.contains('mail-message--outgoing')), own);
+  assert.equal(await message.evaluate(node => node.classList.contains('mail-message--incoming')), !own);
+  const geometry = await message.evaluate(node => {
+    const box = node.getBoundingClientRect();
+    const row = node.parentElement.getBoundingClientRect();
+    const style = getComputedStyle(node.parentElement);
+    return {
+      left:box.left-row.left-node.parentElement.clientLeft-parseFloat(style.paddingLeft),
+      right:row.left+node.parentElement.clientLeft+node.parentElement.clientWidth-box.right-parseFloat(style.paddingRight),
+      viewport:innerWidth,doc:document.documentElement.scrollWidth,
+    };
+  });
+  assert.ok(geometry.doc <= geometry.viewport + 1, 'thread overflows viewport');
+  assert.ok(own ? geometry.right <= 2 : geometry.left <= 2, 'message direction is not aligned');
+  if (route) {
+    const sidebar = page.locator('.mail-workspace--thread > .mail-conversation-list');
+    assert.equal(await sidebar.locator('[aria-current="page"]').getAttribute('href'), route);
+    assert.equal(await sidebar.isVisible(), width > 800);
+    assert.ok(await page.locator('.mail-thread-back').isVisible(), 'mobile return to list lost');
+  }
+}
+
+function reportMailPhase(viewport, phase, started) {
+  const finished = performance.now();
+  console.log(`CI_BROWSER_MAIL_PHASE_SECONDS scenario=tools/mail_browser_pg.cjs viewport=${viewport} phase=${phase} seconds=${((finished - started) / 1000).toFixed(3)}`);
+  return finished;
+}
 const { execFileSync } = require('node:child_process');
 // Fixture-only identity lookup for participant ACL checks; start uses real profile click.
 function fixtureUser(email) {
@@ -32,21 +68,25 @@ module.exports = async (browser, base, out) => {
   // notifications and book fixtures. Run both complete journeys concurrently.
   await Promise.all([['desktop', 1440], ['mobile', 390]].map(async ([name, width]) => {
     const clients = [];
+    let checkpoint = performance.now();
     try {
       for (const suffix of ['a', 'b', 'c', 'd']) {
         const context = await browser.newContext({ viewport: { width, height: 900 } });
         const page = await context.newPage();
         await page.goto(base + '/register');
-        await page.getByLabel('Отображаемое имя').fill('Почта ' + name + ' ' + suffix);
         await page.getByLabel('Электронная почта').fill(`mail.${name}.${suffix}@example.test`);
-        await page.getByLabel('Пароль (12–128 символов)').fill('MailOnlyTestingPassword2026');
+        await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
         await page.getByRole('button', { name: 'Создать учётную запись' }).click();
         await page.waitForURL('**/me');
-        await page.getByRole('link', { name: 'Личная почта', exact: true }).click();
+        await setFixtureDisplayName(page, 'Почта ' + name + ' ' + suffix);
+        const navigation = await openAccountNavigation(page);
+        await navigation.getByRole('link', { name: 'Личная почта', exact: true }).click();
+        await page.waitForURL('**/mail');
         assert.equal(await page.getByLabel('Номер получателя').count(), 0);
         const id = fixtureUser(`mail.${name}.${suffix}@example.test`);
         clients.push({ context, page, id });
       }
+      checkpoint = reportMailPhase(name, 'registration_4_accounts', checkpoint);
       const [a, b, c, d] = clients;
       // S038: creator financial statement is private even for accounts
       // with zero earnings, and external cash-out stays default OFF.
@@ -75,6 +115,7 @@ module.exports = async (browser, base, out) => {
       assert.equal(deniedPayout.status(), 404, 'default-off creator payout POST');
       const financeSize = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(financeSize[0] <= financeSize[1] + 1, 'creator finance has no horizontal overflow');
+      checkpoint = reportMailPhase(name, 'finance_and_access', checkpoint);
       // E2E profile entry: no fixture POST or invented recipient picker.
       await a.page.goto(base + '/users/' + encodeURIComponent('Почта ' + name + ' b'));
       await a.page.getByRole('button', { name: 'Почта', exact: true }).click();
@@ -103,6 +144,9 @@ module.exports = async (browser, base, out) => {
       assert.equal(replay.status(), 303);
       await b.page.locator('.mail-message-body').filter({ hasText: marker }).waitFor({ timeout: 15000 });
       assert.equal(await b.page.locator('[data-message-id]').count(), 1, 'polling and retry deliver one canonical message');
+      await assertMessageLayout(a.page, width, true, conversation);
+      await assertMessageLayout(b.page, width, false, conversation);
+      checkpoint = reportMailPhase(name, 'mail_send_and_replay', checkpoint);
       // An actual browser recipient gets one in-app notification. This is
       // separate from the NEwBOO mail read state; retries create no duplicates.
       await b.page.goto(base + '/notifications');
@@ -140,6 +184,7 @@ module.exports = async (browser, base, out) => {
       await b.page.waitForURL('**' + conversation);
       await b.page.goto(base + '/notifications');
       assert((await b.page.locator('[data-notification-id="' + notificationId + '"]').innerText()).includes('Прочитано'));
+      checkpoint = reportMailPhase(name, 'notification_delivery_and_acl', checkpoint);
       // S018: yesterday's on-site release digest must never borrow private mail
       // text, current-day events, or another reader's notification projection.
       await b.page.goto(base + '/notifications?tab=digest');
@@ -161,12 +206,21 @@ module.exports = async (browser, base, out) => {
       assert.equal(await b.page.locator('#mail-messages a[href="/books/2"]').count(), 0, 'no hidden-book preview');
       assert.equal((await c.context.request.get(base + conversation)).status(), 404, 'third account denied');
       const conversationId = conversation.split('/').at(-1);
+      checkpoint = reportMailPhase(name, 'digest_and_acl', checkpoint);
       // CI simulates a real signed BIGINT ID beyond Number.MAX_SAFE_INTEGER.
       // Never truncate the cursor in JS: first poll returns this synthetic ID,
       // the next GET must carry exactly the same decimal digits. The fixture
       // stays entirely within this browser page; no DB sequences are changed.
       const largeId = '9007199254740993';
-      const probe = await b.context.newPage();
+      // Clock emulation is BrowserContext-scoped. This synthetic cursor check
+      // must never affect the real mail/notification polling in b.context.
+      const probeContext = await browser.newContext({
+        storageState: await b.context.storageState(),
+        viewport: { width, height: 900 }
+      });
+      const probe = await probeContext.newPage();
+      // Install before loading the real production polling script.
+      await probe.clock.install();
       const seenCursors = [];
       let firstProbe = true;
       try {
@@ -196,11 +250,16 @@ module.exports = async (browser, base, out) => {
             url.searchParams.get('after_id') === largeId;
         }, { timeout: 12000 });
         await probe.goto(base + conversation);
+        // Exercise both real 3s polling timers without sleeping for 6s.
+        // The initial GET installs the huge ID; the next GET must return it
+        // byte-for-byte as after_id (no Number.MAX_SAFE_INTEGER rounding).
+        await probe.clock.fastForward(3000);
         await probe.locator('[data-message-id="' + largeId + '"]').waitFor({ timeout: 8000 });
+        await probe.clock.fastForward(3000);
         await nextPoll;
         assert(seenCursors.includes(largeId), 'BIGINT polling cursor was rounded');
       } finally {
-        await probe.close();
+        await probeContext.close();
       }
       assert.equal((await c.context.request.get(base + '/api/v1/me/messages?conversation_id=' + conversationId)).status(), 404);
       assert.equal(await b.page.getByRole('button', { name: /прочитанными/ }).count(), 0,
@@ -209,6 +268,7 @@ module.exports = async (browser, base, out) => {
       await b.page.getByRole('button', { name: 'Отправить сообщение', exact: true }).click();
       await b.page.locator('.mail-message-body').filter({ hasText: 'Ответ ' + marker }).waitFor({ timeout: 15000 });
       await a.page.locator('.mail-message-body').filter({ hasText: 'Ответ ' + marker }).waitFor({ timeout: 15000 });
+      checkpoint = reportMailPhase(name, 'cursor_and_reply', checkpoint);
       // A transcript longer than the initial 50-message page: older AJAX prepends
       // into the current transcript without losing recent messages or duplicating IDs.
       for (let n = 0; n < 53; n++) {
@@ -221,12 +281,32 @@ module.exports = async (browser, base, out) => {
       await a.page.reload();
       assert.equal(await a.page.getByRole('button', { name: 'Добавить в друзья', exact: true }).count(), 1, 'unblocked users can start a friendship');
       assert.equal(await a.page.locator('[data-message-id]').count(), 50);
+      const transcript = a.page.locator('#mail-messages');
+      await a.page.waitForFunction(() => {
+        const node=document.getElementById('mail-messages');
+        return node.scrollHeight>node.clientHeight &&
+          node.scrollHeight-node.clientHeight-node.scrollTop<=2;
+      });
+      const historyGeometry = await transcript.evaluate(node=>({
+        height:node.clientHeight,scrollHeight:node.scrollHeight,
+        firstId:node.querySelector('[data-message-id]').dataset.messageId,
+        firstTop:node.querySelector('[data-message-id]').getBoundingClientRect().top-node.getBoundingClientRect().top,
+        gap:node.closest('.mail-thread').querySelector('.mail-composer').getBoundingClientRect().top-node.getBoundingClientRect().bottom
+      }));
+      assert.ok(historyGeometry.height<=514 && historyGeometry.scrollHeight>historyGeometry.height,
+        'long history must be a bounded scrollable region');
+      assert.ok(historyGeometry.gap<110,'composer must remain immediately below the history');
       await a.page.getByRole('link', {name: 'Предыдущие сообщения', exact: true}).click();
       await a.page.waitForFunction(() => document.querySelectorAll('[data-message-id]').length === 55);
       assert.equal(await a.page.locator('[data-message-id]').count(), 55);
       assert.equal(await a.page.locator('.mail-message-body').filter({hasText: marker}).count(), 2);
       const messageIds = await a.page.locator('[data-message-id]').evaluateAll(els => els.map(e => e.dataset.messageId));
       assert.equal(new Set(messageIds).size, 55);
+      const retainedTop=await transcript.evaluate((node,id)=>
+        node.querySelector('[data-message-id="'+id+'"]').getBoundingClientRect().top-node.getBoundingClientRect().top,
+        historyGeometry.firstId);
+      assert.ok(Math.abs(retainedTop-historyGeometry.firstTop)<=3,'prepend must preserve the viewed history');
+      checkpoint = reportMailPhase(name, 'history_pagination_53', checkpoint);
       // Public numeric links become cards via the same ACL in AJAX, polling and SSR.
       const publicBook = fixtureBook('public');
       const hiddenBook = fixtureBook('draft');
@@ -250,6 +330,7 @@ module.exports = async (browser, base, out) => {
       assert.equal(bookMessage.book_previews[0].cover_url, '');
       assert(bookMessage.body_without_book_links.includes('/books/' + hiddenBook));
       assert.equal((await c.context.request.get(base + conversation)).status(), 404, 'third user is still denied');
+      checkpoint = reportMailPhase(name, 'book_preview_acl', checkpoint);
       // S015: both pending-request exits must be usable from each HTML surface.
       for (const surface of ['profile', 'mail']) {
         const aUrl = surface === 'profile'
@@ -327,19 +408,29 @@ module.exports = async (browser, base, out) => {
       await a.page.screenshot({ path: path.join(out, `mail-conversation-${name}.png`), fullPage: true });
       const sizes = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(sizes[0] <= sizes[1] + 1, 'mail page has no horizontal overflow');
+      checkpoint = reportMailPhase(name, 'friendship_blocking', checkpoint);
       console.log(`S015 ${name}: profile/mail request/cancel/reject/accept/block with PG and CSRF PASS`);
       await require('./s015_notification_privacy_browser_pg.cjs')(a, b, c, base, out, name, conversation);
+      checkpoint = reportMailPhase(name, 'notification_privacy', checkpoint);
       // HTML remains usable with scripting disabled.
       const noJs = await browser.newContext({ javaScriptEnabled: false, storageState: await a.context.storageState(), viewport: { width, height: 900 } });
       try {
         const plain = await noJs.newPage();
         await plain.goto(base + conversation);
+        const history=plain.getByRole('region',{name:'История личной переписки'});
+        assert.equal(await history.getAttribute('tabindex'),'0');
+        await plain.getByRole('link',{name:'К последним сообщениям',exact:true}).click();
+        await plain.waitForFunction(()=> {
+          const node=document.getElementById('mail-messages');
+          return node.scrollHeight-node.scrollTop-node.clientHeight<=2;
+        });
         await plain.getByLabel('Ваше сообщение', { exact: true }).fill('Без JavaScript ' + name);
-        // Native keyboard submit avoids smooth-scroll animation on a long transcript.
+        // Native keyboard submit retains no-script send behavior.
         await plain.getByRole('button', { name: 'Отправить сообщение', exact: true }).press('Enter');
         await plain.waitForURL(base + conversation);
         assert((await plain.locator('#mail-messages').innerText()).includes('Без JavaScript ' + name));
       } finally { await noJs.close(); }
+      checkpoint = reportMailPhase(name, 'no_js_fallback', checkpoint);
       // Exercise the actual group-mail UI rather than only compiling routes
       // and testing HTTP forms. d remains a nonmember for negative checks.
       await a.page.goto(base + '/users/' + encodeURIComponent('Почта ' + name + ' c'));
@@ -357,6 +448,18 @@ module.exports = async (browser, base, out) => {
       assert.equal(await a.page.locator('встреча').count(), 0, 'group title is escaped');
       assert.equal((await d.context.request.get(base + groupPath)).status(), 404,
         'uninvited account cannot view group title or transcript');
+
+      const groupSidebar = a.page.locator('.mail-workspace--thread > .mail-conversation-list');
+      assert.equal(await groupSidebar.locator('[aria-current="page"]').getAttribute('href'), groupPath);
+      assert.equal(await groupSidebar.isVisible(), width > 800);
+      await a.page.getByRole('link', {name:'Все группы',exact:true}).click();
+      await a.page.waitForURL(base + '/mail/groups');
+      const groupLink = a.page.locator('.mail-conversation-list a[href="' + groupPath + '"]');
+      assert.ok(await groupLink.isVisible(), 'group list must remain accessible on mobile');
+      await groupLink.click();
+      await a.page.waitForURL(base + groupPath);
+      assert.ok(!(await (await d.context.request.get(base + '/mail/groups')).text()).includes('href="' + groupPath + '"'),
+        'nonmember group does not appear in sidebar index');
 
       await b.page.goto(base + groupPath);
       assert.equal(await b.page.locator('#group-messages').getAttribute('data-last-id'), '0');
@@ -387,6 +490,9 @@ module.exports = async (browser, base, out) => {
       assert.equal(await b.page.locator('.mail-message-body').count(), 1,
         'recipient receives group mail without a page reload');
       assert.equal(await c.page.locator('.mail-message-body').count(), 1);
+      await assertMessageLayout(a.page, width, true, groupPath);
+      await assertMessageLayout(b.page, width, false, groupPath);
+      await assertMessageLayout(c.page, width, false, groupPath);
       assert.equal(await b.page.locator('.mail-message-body img').count(), 0,
         'HTML in group message never becomes an element');
       assert((await b.page.locator('.mail-message-body').innerText()).includes('<img src=x onerror=alert(1)>'));
@@ -394,6 +500,7 @@ module.exports = async (browser, base, out) => {
       const groupSizes = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(groupSizes[0] <= groupSizes[1] + 1, 'group page has no horizontal overflow');
 
+      checkpoint = reportMailPhase(name, 'group_create_and_message', checkpoint);
       // C is a real member and must receive an on-site group notification,
       // whereas the fourth account never gets any private group notification.
       await c.page.goto(base + '/notifications');
@@ -419,6 +526,7 @@ module.exports = async (browser, base, out) => {
       assert.equal((await c.context.request.get(base + groupPath)).status(), 200,
         'other members retain access when someone exits');
 
+      checkpoint = reportMailPhase(name, 'group_notice_and_leave', checkpoint);
       // A creator's POST only proposes. Ownership stays put until the
       // addressed participant explicitly accepts from their own session.
       await a.page.goto(base + groupPath);
@@ -496,11 +604,14 @@ module.exports = async (browser, base, out) => {
         .filter({ hasText: 'Предложение управлять группой' }).count(), 0,
         'accepted transfer must disappear from the recipient notification inbox');
 
+      checkpoint = reportMailPhase(name, 'group_transfer', checkpoint);
       // A pending invitation is not membership: D cannot read until accepting.
       await c.page.goto(base + '/users/' + encodeURIComponent('Почта ' + name + ' d'));
       await c.page.getByRole('button', { name: 'Почта', exact: true }).click();
       await c.page.waitForURL('**/mail/*');
       await c.page.goto(base + groupPath + '/invite');
+      await require('./enot_reader_audit.cjs')(c.context, base, out, name, width,
+        width === 390 ? 844 : 900, [['/mail/groups/{id}/invite',groupPath+'/invite']], 'existing-reader');
       await c.page.locator('#group-invite-user').selectOption(String(d.id));
       await c.page.getByRole('button', { name: 'Отправить приглашение' }).click();
       await c.page.waitForURL('**/mail/groups/*/invite');
@@ -530,9 +641,14 @@ module.exports = async (browser, base, out) => {
       await c.page.waitForURL('**/mail/groups');
       assert.equal((await c.context.request.get(base + groupPath)).status(), 404,
         'explicit disband permanently removes the group');
+      checkpoint = reportMailPhase(name, 'group_invite_disband', checkpoint);
       console.log('E-08/S057 group mail UI ' + name + ': create/read/send/replay/CSRF/third-user/notifications/leave/transfer/invite/accept/decline/disband PASS');
       console.log(`E-08/S057 mail profile-to-send transport ${name}: PG/HTML/polling/replay/third-user/block/no-JS PASS`);
-    } finally { for (const client of clients) await client.context.close(); }
+    } finally {
+      // Preserve original failure propagation and serial context cleanup.
+      for (const client of clients) await client.context.close();
+      reportMailPhase(name, 'context_cleanup', checkpoint);
+    }
   }));
 };
 

@@ -1,14 +1,36 @@
 //! D-05: real PostgreSQL contract; isolated tor_ci database only.
 #[path = "layers_pg/layer_allocation.rs"]
 mod layer_allocation;
+#[path = "layers_pg/layer_commit_failure.rs"]
+mod layer_commit_failure;
+#[path = "layers_pg/layer_composition.rs"]
+mod layer_composition;
+#[path = "layers_pg/layer_cover_choice.rs"]
+mod layer_cover_choice;
+#[path = "layers_pg/layer_covers.rs"]
+mod layer_covers;
 #[path = "layers_pg/layer_create.rs"]
 mod layer_create;
+#[path = "layers_pg/layer_deleted_checkout.rs"]
+mod layer_deleted_checkout;
 #[path = "layers_pg/layer_delivery.rs"]
 mod layer_delivery;
+#[path = "layers_pg/layer_free_archive.rs"]
+mod layer_free_archive;
+#[path = "layers_pg/layer_full_archive_matrix.rs"]
+mod layer_full_archive_matrix;
+#[path = "layers_pg/layer_lost_ack.rs"]
+mod layer_lost_ack;
 #[path = "layers_pg/layer_offer.rs"]
 mod layer_offer;
+#[path = "layers_pg/layer_paid_sales.rs"]
+mod layer_paid_sales;
+#[path = "layers_pg/layer_pg_outage.rs"]
+mod layer_pg_outage;
 #[path = "layers_pg/layer_picker.rs"]
 mod layer_picker;
+#[path = "layers_pg/layer_sales_link.rs"]
+mod layer_sales_link;
 #[path = "layers_pg/layer_toc.rs"]
 mod layer_toc;
 #[path = "layers_pg/layer_wallet_evidence.rs"]

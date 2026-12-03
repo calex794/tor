@@ -7,69 +7,26 @@ use crate::services::library::{
 };
 use crate::services::progress::ReadingPlace;
 use sqlx::{PgPool, Row};
+mod add_book;
 mod toc_window;
 
 #[derive(Clone)]
 pub struct PgLibrary {
     pool: PgPool,
+    flow_collection: bool,
 }
 
 impl PgLibrary {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            flow_collection: false,
+        }
     }
 
-    pub async fn add_book(&self, user_id: i64, book_id: i64) -> Result<(), LibraryError> {
-        if user_id <= 0 || book_id <= 0 {
-            return Err(LibraryError::Invalid);
-        }
-        // One SQL statement atomically saves the Book link AND every currently
-        // released free edition, exactly as NEwBOO's add-to-library action.
-        // Pin by immutable version ID. Existing pins are never upgraded to V2
-        // and paid/unreleased/draft/held chapters are never granted.
-        // Lock the Book row to serialize a simultaneous deletion decision.
-        let saved: Option<i64> = sqlx::query_scalar(
-            "WITH eligible AS MATERIALIZED ( \
-                SELECT b.id FROM books AS b \
-                JOIN users AS u ON u.id=$1 AND u.account_state='active' \
-                WHERE b.id=$2 AND b.visibility='public' \
-                  AND b.visibility_status='active' \
-                  AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted') \
-                  AND NOT b.admin_hold AND NOT b.is_deleted \
-                  AND (b.access_level='basic' \
-                       OR (b.access_level='adult' AND u.adult_enabled) \
-                       OR (b.access_level='pro_adult' AND EXISTS ( \
-                           SELECT 1 FROM user_level_grants AS g \
-                           WHERE g.user_id=u.id AND g.level='pro_adult' AND g.is_active \
-                       ))) \
-                FOR SHARE OF b \
-             ), saved_book AS ( \
-                INSERT INTO reader_library_items (user_id, book_id) \
-                SELECT $1, e.id FROM eligible AS e \
-                ON CONFLICT (user_id, book_id) DO UPDATE SET book_id=EXCLUDED.book_id \
-                RETURNING book_id \
-             ), saved_free AS ( \
-                INSERT INTO reader_saved_free_chapters (user_id, chapter_id, version_id) \
-                SELECT $1, c.id, p.version_id \
-                FROM saved_book AS li \
-                JOIN chapters AS c ON c.book_id=li.book_id \
-                JOIN chapter_publications AS p ON p.chapter_id=c.id \
-                JOIN chapter_versions AS v ON v.chapter_id=c.id AND v.id=p.version_id \
-                WHERE c.visibility='public' AND c.access_level='free' \
-                  AND NOT c.admin_hold AND NOT c.is_deleted \
-                  AND (c.reader_released_at IS NULL OR c.reader_released_at<=now()) \
-                ON CONFLICT (user_id, chapter_id) DO NOTHING \
-                RETURNING chapter_id \
-             ) \
-             SELECT li.book_id FROM saved_book AS li \
-             CROSS JOIN (SELECT COUNT(*) FROM saved_free) AS pins",
-        )
-        .bind(user_id)
-        .bind(book_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| LibraryError::Unavailable)?;
-        saved.map(|_| ()).ok_or(LibraryError::NotFound)
+    pub fn with_flow_collection(mut self, enabled: bool) -> Self {
+        self.flow_collection = enabled;
+        self
     }
 
     pub async fn remove_book(&self, user_id: i64, book_id: i64) -> Result<(), LibraryError> {
@@ -82,6 +39,9 @@ impl PgLibrary {
         let mut tx = self
             .pool
             .begin()
+            .await
+            .map_err(|_| LibraryError::Unavailable)?;
+        crate::repositories::free_open_capture::lock_actor_book(&mut tx, user_id, book_id)
             .await
             .map_err(|_| LibraryError::Unavailable)?;
         let _locked: Option<i64> = sqlx::query_scalar(
@@ -289,7 +249,7 @@ impl PgLibrary {
         let row = sqlx::query(
             "SELECT b.id AS book_id, b.title AS book_title, \
                     c.id AS chapter_id, c.chapter_no, c.title AS chapter_title, \
-                    saved.version_id, v.version_no, v.body_markdown, \
+                    saved.version_id, v.version_no, COALESCE(v.body_markdown,'') AS body_markdown, \
                     (b.lifecycle_status='ordinary_deleted') AS ordinary_deleted, \
                     progress.block_index AS saved_block_index, \
                     progress.char_offset AS saved_char_offset \

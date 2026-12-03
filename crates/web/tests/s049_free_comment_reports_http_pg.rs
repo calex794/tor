@@ -18,6 +18,11 @@ use tor_accounts::{
 use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
+#[path = "support/enot_visual_fixture.rs"]
+mod enot_visual_fixture;
+
+#[path = "support/s049_free_comment_appeals.rs"]
+mod free_appeals;
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, sql: &str) -> String {
@@ -222,6 +227,15 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
     .unwrap();
     assert!(html.contains("Жалоба на комментарий"));
     assert!(!html.contains("S049_FREE_CHAPTER_BODY_NOT_REPORT"));
+    enot_visual_fixture::capture(
+        &app,
+        &cookie,
+        &[(
+            "/reader/{chapter_id}/comments/{comment_id}/report",
+            &form_path,
+        )],
+    )
+    .await;
     let reader = request(
         &app,
         "GET",
@@ -311,7 +325,7 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
         StatusCode::CONFLICT,
     );
     eprintln!("S049_FREE_ADMIN report accepted, opening admin queue");
-    let admin_queue = "/admin/free-comment-reports";
+    let admin_queue = "/odmen/free-comment-reports";
     assert_eq!(
         request(&app, "GET", admin_queue, "", ORIGIN, "")
             .await
@@ -336,6 +350,7 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
     )
     .unwrap();
     assert!(admin_html.contains("E public free comment"));
+    assert!(admin_html.contains("value=\"hide_comment\""));
     assert!(!admin_html.contains("S049_FREE_CHAPTER_BODY_NOT_REPORT"));
 
     let report_id: i64 = pg(
@@ -384,12 +399,12 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
             &review_route,
             &admin_cookie,
             ORIGIN,
-            &review_form.replace("decision=reviewed", "decision=hide_comment")
+            &review_form.replace("decision=reviewed", "decision=remove_chapter")
         )
         .await
         .status(),
         StatusCode::BAD_REQUEST,
-        "a review is not permission to hide a chapter comment",
+        "an unknown decision cannot change a chapter or a comment",
     );
     assert_eq!(
         request(
@@ -436,6 +451,85 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
         .status(),
         StatusCode::CONFLICT,
     );
+    // A second, independently submitted complaint can result in a separate
+    // explicit hide. Ordinary "reviewed" above had no moderation side effect.
+    let hide_report_id: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO social_free_comment_reports
+             (chapter_id,version_id,comment_id,reporter_user_id,reason,details,command_key)
+             SELECT chapter_id,version_id,comment_id,reporter_user_id,
+                    'abuse','S049 manually reviewed hide','{}'
+             FROM social_free_comment_reports WHERE id={report_id}
+             RETURNING id",
+            "H".repeat(43)
+        ),
+    )
+    .parse()
+    .unwrap();
+    let hide_route = format!("{admin_queue}/{hide_report_id}/decision");
+    let hide_form = review_form.replace("decision=reviewed", "decision=hide_comment");
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &hide_route,
+            &moderator_cookie,
+            ORIGIN,
+            &hide_form
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN,
+    );
+    assert_eq!(
+        request(&app, "POST", &hide_route, &admin_cookie, ORIGIN, &hide_form)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER,
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT visibility FROM discussion_comments WHERE id={comment}")
+        ),
+        "hidden",
+        "the explicitly sanctioned exact E comment becomes hidden",
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM social_free_comment_review_events
+             WHERE report_id={hide_report_id} AND reviewer_user_id={admin}
+               AND decision='reviewed' AND moderation_action='hide_free_comment'"
+            )
+        ),
+        "1",
+    );
+    assert_eq!(
+        request(&app, "POST", &hide_route, &admin_cookie, ORIGIN, &hide_form)
+            .await
+            .status(),
+        StatusCode::CONFLICT,
+    );
+    let history_page = request(&app, "GET", admin_queue, &admin_cookie, ORIGIN, "").await;
+    let history_html = String::from_utf8(
+        to_bytes(history_page.into_body(), 256 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(history_html.contains("hide_free_comment"));
+    assert!(!history_html.contains("S049_FREE_CHAPTER_BODY_NOT_REPORT"));
+    pg_rejected(
+        &url,
+        &format!(
+            "UPDATE social_free_comment_review_events
+         SET moderation_action='none' WHERE report_id={hide_report_id}"
+        ),
+    );
     eprintln!("S049_FREE_ADMIN administrator review and idempotency passed");
     pg_rejected(
         &url,
@@ -444,6 +538,18 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
          SET decision='dismissed' WHERE report_id={report_id}"
         ),
     );
+    eprintln!("S049_FREE_APPEAL testing independent author appeal");
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        free_appeals::check(
+            &url,
+            &app,
+            (comment, hide_report_id, admin),
+            (&cookie, &admin_cookie, &moderator_cookie, &csrf),
+        ),
+    )
+    .await
+    .expect("S049 free comment independent appeal acceptance exceeded 60s");
     pg(
         &url,
         &format!(

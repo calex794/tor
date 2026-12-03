@@ -43,7 +43,10 @@ async fn progress_script() -> impl IntoResponse {
             static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
                 let mut js = String::from(include_str!("../../assets/newboo-free-progress.js"));
                 js.push('\n');
-                js.push_str(include_str!("../../assets/newboo-archive-toc.js"));
+                pages::reader_toc_assets::append(
+                    &mut js,
+                    include_str!("../../assets/newboo-archive-toc.js"),
+                );
                 js
             });
             JS.as_str()
@@ -193,7 +196,16 @@ pub(super) async fn read(
     response
         .headers_mut()
         .insert("content-security-policy", csp.parse().expect("static CSP"));
-    response
+    if cfg!(feature = "s3-free") && saved.body_markdown.is_empty() {
+        let csp = match crate::public_reader_http::free_reader_csp(true) {
+            Ok(value) => value,
+            Err(error) => return deny(error),
+        };
+        response
+            .headers_mut()
+            .insert("content-security-policy", csp);
+    }
+    crate::recommendation_http::visits::book_response(response, saved.book_id, 1)
 }
 
 #[derive(Deserialize)]

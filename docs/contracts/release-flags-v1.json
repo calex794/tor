@@ -82,8 +82,8 @@
       "requires": []
     },
     "recommendations_enabled": {
-      "default_enabled": false,
-      "gate": "REC-13 exact SHA PG/HTTP/browser; env TOR_RECOMMENDATIONS_ENABLED",
+      "default_enabled": true,
+      "gate": "REC/FLOW v2 safe catalog/contextual product surface; TOR_RECOMMENDATIONS_ENABLED=0 remains an emergency stop; no individual collection",
       "requires": []
     },
     "recommendation_attribution_enabled": {

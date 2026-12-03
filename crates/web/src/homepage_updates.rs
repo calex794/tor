@@ -1,7 +1,10 @@
 //! F-04 homepage orchestration: new additions and real free chapter releases.
 //! This is a read-only public projection. B remains the only publisher.
 use super::{cover_http, pages, public_cards, AppState};
-use axum::{http::StatusCode, response::Html};
+use axum::{
+    http::{header, HeaderValue, StatusCode},
+    response::{Html, IntoResponse, Response},
+};
 use std::collections::HashSet;
 use tor_search::{
     domain::SearchBook,
@@ -9,6 +12,63 @@ use tor_search::{
     services::showcases::{RecentShowcases, ReleaseShowcases, RisingShowcases},
     SearchError,
 };
+
+pub(super) async fn page(
+    axum::extract::State(state): axum::extract::State<AppState>,
+    headers: axum::http::HeaderMap,
+    observation: crate::editorial_http::display::Issuer,
+) -> Result<Response, StatusCode> {
+    let html = homepage(
+        state.clone(),
+        observation.as_ref().map(|value| value.0.clone()),
+    )
+    .await?;
+    let html = if let Some(editorial) = &state.editorial {
+        // Both alternative positions share one 400 ms budget, rather than
+        // independently waiting 400 ms for each failed PostgreSQL selection.
+        let without_promotion = Html(
+            html.0
+                .replace(crate::editorial_http::display::HOME_STRIP_MARKER, "")
+                .replace(crate::editorial_http::display::MARKER, ""),
+        );
+        let select = async {
+            let html = editorial
+                .attach(
+                    &headers,
+                    tor_contracts::exposure::PromotionSlot::HomePromoStrip,
+                    None,
+                    html,
+                    crate::editorial_http::display::issuer(&observation),
+                )
+                .await;
+            // At most one prominent editorial home promotion.
+            if html.0.contains("data-promo-strip") {
+                Html(html.0.replace(crate::editorial_http::display::MARKER, ""))
+            } else {
+                editorial
+                    .attach(
+                        &headers,
+                        tor_contracts::exposure::PromotionSlot::HomeFeatured,
+                        None,
+                        html,
+                        crate::editorial_http::display::issuer(&observation),
+                    )
+                    .await
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_millis(400), select)
+            .await
+            .unwrap_or(without_promotion)
+    } else {
+        html
+    };
+    // Age and explicit Hide are response-specific, even if observation is unavailable.
+    let mut response = html.into_response();
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
 
 fn status(error: SearchError) -> StatusCode {
     match error {
@@ -27,7 +87,10 @@ fn card(book: SearchBook) -> pages::PublicBookCard {
     }
 }
 
-pub(super) async fn homepage(state: AppState) -> Result<Html<String>, StatusCode> {
+pub(super) async fn homepage(
+    state: AppState,
+    issuer: Option<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>,
+) -> Result<Html<String>, StatusCode> {
     let Some(catalog) = state.postgres.as_ref() else {
         return Ok(pages::home(&public_cards(state.books.as_ref(), 6).await?));
     };
@@ -76,7 +139,15 @@ pub(super) async fn homepage(state: AppState) -> Result<Html<String>, StatusCode
         }
     }
     let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates).await?;
-    cover_http::homepage_with_cdn(&state, &latest, &releases, &rising, &covers).await
+    cover_http::homepage_with_cdn(
+        &state,
+        &latest,
+        &releases,
+        &rising,
+        &covers,
+        issuer.as_deref(),
+    )
+    .await
 }
 
 #[cfg(test)]

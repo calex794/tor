@@ -40,6 +40,8 @@ use tor_contracts::paid_delivery::{
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
+#[path = "paid_grants_http_pg/s005_pg_outage.rs"]
+mod s005_pg_outage;
 #[path = "paid_grants_http_pg/s034_toc_window.rs"]
 mod s034_toc_window;
 #[path = "paid_grants_http_pg/s049_paid_comment_reports.rs"]
@@ -106,6 +108,7 @@ async fn account(accounts: &PgAccounts, email: &str) -> (i64, String) {
 #[derive(Default)]
 struct FakeG {
     signed: AtomicUsize,
+    fail_next: AtomicUsize,
     // Test-only barrier allows a refund to commit after G begins signing.
     pause_next: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
 }
@@ -118,6 +121,9 @@ impl PrivateObjectDeliveryPort for FakeG {
     ) -> Result<GrantedContent, DeliveryError> {
         assert_eq!(ttl, Duration::from_secs(90));
         self.signed.fetch_add(1, Ordering::SeqCst);
+        if self.fail_next.swap(0, Ordering::SeqCst) > 0 {
+            return Err(DeliveryError::Unavailable);
+        }
         let barrier = { self.pause_next.lock().unwrap().take() };
         if let Some((entered, release)) = barrier {
             let _ = entered.send(());
@@ -571,6 +577,7 @@ async fn s034_real_http_pinned_v1_sessions_csrf_refund_and_creator_hide() {
         .await
         .unwrap();
     let purchase_id = receipt.purchase_id.get();
+    s005_pg_outage::verify(&url, &path, &buyer_cookie, &csrf, purchase_id, buyer, &fake).await;
     let reader_path = format!("/read/paid/{chapter}?purchase_id={purchase_id}");
     let stranger = read_page(&browser, &reader_path, Some(&author_cookie)).await;
     assert_eq!(stranger.status(), StatusCode::FORBIDDEN);

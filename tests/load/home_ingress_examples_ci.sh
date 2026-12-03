@@ -66,7 +66,7 @@ for role in ("edge", "home"):
         f"pid {tmp}/{role}.pid;\n"
         f"error_log {tmp}/{role}.error.log info;\n"
         "events { worker_connections 128; }\n"
-        f"http {{ include {tmp}/{role}-site.conf; }}\n"
+        f"http {{ access_log {tmp}/{role}.access.log; include {tmp}/{role}-site.conf; }}\n"
     )
     (tmp / f"{role}.nginx.conf").write_text(config, encoding="utf-8")
 PY
@@ -184,6 +184,13 @@ ip netns exec "$CLIENT" curl --noproxy '*' -sS --max-time 3 \
   "http://10.77.0.1:18080/catalog?q=test"
 grep -q 'HTTP/1.1 308' "$REPORT/redirect.txt"
 grep -q 'Location: https://pandaolate.ru/catalog?q=test' "$REPORT/redirect.txt"
+# Synthetic legacy address must redirect unchanged without becoming an
+# inherited access-log entry. The root-owned lab logs stay outside artifacts.
+ip netns exec "$CLIENT" curl --noproxy '*' -sS --max-time 3 \
+  -H 'Host: pandaolate.ru' -o /dev/null -w '%{http_code}' \
+  'http://10.77.0.1:18080/users/legacy%40example.invalid' \
+  > "$REPORT/legacy-redirect-status.txt"
+[[ "$(cat "$REPORT/legacy-redirect-status.txt")" == 308 ]]
 if ip netns exec "$CLIENT" curl --noproxy '*' -sS --max-time 3 \
   -H 'Host: evil.example' "http://10.77.0.1:18080/4k" \
   -o /dev/null > /dev/null 2>&1; then
@@ -220,8 +227,16 @@ ip -n "$HOME" link set wg-home up
 ip netns exec "$HOME" ping -n -c 2 -W 3 10.88.0.1 > "$REPORT/reconnected.txt"
 probe 4k
 
+for role in edge home; do
+  if [[ -s "$TMP/$role.access.log" ]]; then
+    echo "UNSAFE: $role inherited access log received requests" >&2
+    exit 1
+  fi
+done
+
 {
   echo 'Both future Nginx examples passed nginx -t.'
+  echo 'All example hosts suppressed inherited HTTP access logging.'
   echo 'Two-hop HTTPS and real client IP survived; spoofed headers were rejected.'
   echo 'Public diagnostics and unknown hosts/SNI were rejected.'
   echo 'WAN cannot reach home app, Nginx gateway or PostgreSQL.'

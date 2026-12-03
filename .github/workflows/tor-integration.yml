@@ -3,10 +3,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_call:
   workflow_dispatch:
     inputs:
       s061_previous_sha:
-        description: 'Optional 40-char old TOR SHA for real two-binary rollback test'
+        description: 'Optional previous TOR SHA for the populated-schema upgrade and rollback drill'
         required: false
         type: string
 permissions:
@@ -20,7 +21,7 @@ jobs:
     with:
       caller: all
   preflight:
-    # Cheap fail-fast checks must pass before any of the 14 expensive suites.
+    # Cheap fail-fast checks must pass before any of the selected expensive suites.
     # Failure of the selector still triggers full fallback, but a malformed
     # tree or rustfmt error must never start a costly build.
     runs-on: ubuntu-24.04
@@ -36,12 +37,24 @@ jobs:
         run: python3 tools/check_feature_layout.py
       - name: S025 staging verifier offline unit tests (no network)
         run: python3 -m unittest discover -s tools -p test_s025_cdn_staging_probe.py
+      - name: DROP-08b historical FREE pinned receipts (offline negative controls)
+        run: python3 -m unittest discover -s tests/architecture -p test_drop08_historical_free_pins.py
+      - name: S006 free reader lost-ack reconciliation (offline Node)
+        run: node --test tools/s006_free_progress_reconcile.test.mjs
+      - name: S006 paid reader lost-ack reconciliation (offline Node)
+        run: node --test tools/s006_paid_progress_reconcile.test.mjs
+      - name: MAIL-01g2b relay protocol offline tests (no network)
+        run: python3 -m unittest discover -s tests/architecture -p test_postbox_relay.py
       - name: Rust formatting
         run: cargo fmt --all -- --check
   demo:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"rust":true}').rust) }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [tests, release]
     timeout-minutes: 25
     env:
       CARGO_INCREMENTAL: '0'
@@ -56,12 +69,16 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Architecture boundaries
+        if: ${{ matrix.lane == 'tests' }}
         run: python3 tools/check_feature_layout.py
       - name: Rust formatting
+        if: ${{ matrix.lane == 'tests' }}
         run: cargo fmt --all -- --check
       - name: Rust unit and HTTP integration
+        if: ${{ matrix.lane == 'tests' }}
         run: cargo test --workspace --all-targets
       - name: Repeat trace writer crash recovery with CPU contention
+        if: ${{ matrix.lane == 'tests' }}
         run: |
           python3 -c 'while True: pass' &
           load_pid=$!
@@ -73,15 +90,18 @@ jobs:
               -- --exact --test-threads=1
           done
       - name: Rust lints
+        if: ${{ matrix.lane == 'tests' }}
         run: cargo clippy --workspace --all-targets -- -D warnings
       # The short S3 cover job owns this lint if its suite is selected.
       # Fall back to Rust when cover_s3 is not selected alongside PostgreSQL.
       - name: Combined S3 feature Clippy (PG selected without cover_s3)
-        if: ${{ github.workflow == 'TOR integration CI' && needs.select.result == 'success' && fromJSON(needs.select.outputs.suites || '{"postgres":false}').postgres && !fromJSON(needs.select.outputs.suites || '{"cover_s3":false}').cover_s3 }}
-        run: cargo clippy -p tor-web --all-targets --features 's3-covers,s3-paid,s3-chapter-import' -- -D warnings
+        if: ${{ github.workflow == 'TOR integration CI' && needs.select.result == 'success' && fromJSON(needs.select.outputs.suites || '{"postgres":false}').postgres && !fromJSON(needs.select.outputs.suites || '{"cover_s3":false}').cover_s3 && matrix.lane == 'tests' }}
+        run: cargo clippy -p tor-web --all-targets --features 's3-covers,s3-paid,s3-free,s3-chapter-import' -- -D warnings
       - name: Build release outside VPS
+        if: ${{ matrix.lane == 'release' }}
         run: cargo build --release -p tor-web
       - name: Real HTTP smoke (loopback only)
+        if: ${{ matrix.lane == 'release' }}
         run: |
           TOR_DEMO_MODE=1 TOR_LISTEN_ADDR=127.0.0.1:3099 ./target/release/tor-web > "$RUNNER_TEMP/tor-demo.log" 2>&1 &
           pid=$!
@@ -97,6 +117,7 @@ jobs:
           if grep -q 'Закрытый черновик' "$RUNNER_TEMP/tor-books.json"; then exit 1; fi
           ! curl --fail --silent http://127.0.0.1:3099/books/3
       - name: Upload server binary
+        if: ${{ matrix.lane == 'release' }}
         uses: actions/upload-artifact@v4
         with:
           name: tor-demo-${{ github.sha }}
@@ -107,6 +128,10 @@ jobs:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"postgres":true}').postgres) }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [foundation, reading, commerce]
     timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '' && 75 || 30 }}
     services:
       postgres:
@@ -122,6 +147,7 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      CI_PG_SHARD: ${{ matrix.shard }}
       # CI-only: full SQLx integration links many tor-web test binaries.
       # Avoid debug DWARF and incremental artifacts exhausting runner disk.
       CARGO_INCREMENTAL: '0'
@@ -133,6 +159,12 @@ jobs:
       PGPASSWORD: tor-ci-postgres
       TEST_DATABASE_URL: postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci
       MIGRATOR_URL: postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci
+      LEGACY_ANALYTICS_DATABASE_URL: postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci_legacy_analytics
+      LEGACY_ANALYTICS_MIGRATOR_URL: postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci_legacy_analytics
+      COLLECTION_RETIREMENT_UPGRADE_DATABASE_URL: postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci_collection_retirement_upgrade
+      COLLECTION_RETIREMENT_APP_DATABASE_URL: postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci_collection_retirement_upgrade
+      COLLECTION_RETIREMENT_STARTUP_MIGRATOR_URL: postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci_collection_retirement_startup
+      COLLECTION_RETIREMENT_STARTUP_APP_DATABASE_URL: postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci_collection_retirement_startup
     steps:
       - uses: actions/checkout@v4
         with:
@@ -141,27 +173,26 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: postgres-runtime-no-debug-v1
+      - name: Disk usage after cache restore
+        run: |
+          df -h . "$RUNNER_TEMP"
+          du -sh target target/debug/deps target/debug/incremental 2>/dev/null || true
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Chromium for S037 swap acceptance
         run: |
-          npm install --no-save playwright@1.56.1
           # PG jobs use the default headless browser; unlike pixel-layout jobs,
           # they do not install headed Chromium or fetch optional font packs.
           # The full PostgreSQL/HTTP/Chromium regression still runs below.
-          npx playwright install --only-shell chromium
+          bash tools/ci_prepare_chromium.sh install
       - name: PostgreSQL client
         run: |
           # GitHub ubuntu-24.04 typically includes psql and pg_isready already.
           # Fall back to apt if a future runner image removes either binary.
-          if command -v psql >/dev/null 2>&1 && command -v pg_isready >/dev/null 2>&1; then
-            psql --version
-            echo "Using preinstalled PostgreSQL client"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
+          bash tools/ci_prepare_pg_client.sh
       - name: Create isolated roles and database
         run: |
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
@@ -184,7 +215,7 @@ jobs:
       # The Rust S0 suite owns automatic workspace fmt/test/Clippy for every main SHA.
       # Preserve the full workspace baseline for standalone manual dispatches.
       - name: Standalone manual workspace baseline
-        if: ${{ github.event_name == 'workflow_dispatch' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && matrix.shard == 'foundation' }}
         run: |
           cargo fmt --all -- --check
           cargo test --workspace --all-targets
@@ -192,263 +223,97 @@ jobs:
       # Keep the same lint in standalone PostgreSQL and PG-only runs.
       # When Rust and PostgreSQL both run, Rust owns the single lint invocation.
       - name: Combined S3 feature Clippy
-        if: ${{ github.workflow != 'TOR integration CI' || needs.select.result != 'success' || !fromJSON(needs.select.outputs.suites || '{"rust":false}').rust }}
-        run: cargo clippy -p tor-web --all-targets --features 's3-covers,s3-paid,s3-chapter-import' -- -D warnings
+        if: ${{ (github.workflow != 'TOR integration CI' || needs.select.result != 'success' || !fromJSON(needs.select.outputs.suites || '{"rust":false}').rust) && matrix.shard == 'foundation' }}
+        run: cargo clippy -p tor-web --all-targets --features 's3-covers,s3-paid,s3-free,s3-chapter-import' -- -D warnings
       - name: Apply SQLx migrations twice
         run: |
           DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
           DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
+      - name: DROP-08b compile restored-PG historical pin export and refuse empty evidence
+        if: ${{ matrix.shard == 'foundation' }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/drop08-pins.csv"
+          psql -Xq --no-password --dbname "$TEST_DATABASE_URL" \
+            -f tools/drop08_export_historical_free_pins.sql > "$out"
+          test ! -s "$out"
+          set +e
+          python3 tools/drop08_verify_historical_free_pins.py < "$out" > "$RUNNER_TEMP/drop08-result" 2>&1
+          code=$?
+          set -e
+          test "$code" -eq 2
+          grep -q 'requires exercised saved and Layer' "$RUNNER_TEMP/drop08-result"
+          bash tools/drop08_pg_fixture_ci.sh
+      - name: Native HTML quality on the fresh schema
+        if: ${{ matrix.shard == 'foundation' }}
+        env:
+          TOR_AUDIENCE_SHOTS: ${{ runner.temp }}/rec13-browser/shots
+          TOR_HTML_HEALTH_LOG: ${{ runner.temp }}/rec13-browser/server-html-health.log
+          TOR_FLOW_EMIT_SCREENSHOTS: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/rec13-browser"
+          cargo build -p tor-web
+          bash tools/flow_html_health_browser_acceptance.sh
+      - name: FLOW catalogue index migration and recovery (disposable databases)
+        if: ${{ matrix.shard == 'foundation' }}
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -d postgres <<'SQL'
+          CREATE DATABASE tor_ci_flow_index_fresh OWNER tor_migrator;
+          CREATE DATABASE tor_ci_flow_index_upgrade OWNER tor_migrator;
+          CREATE DATABASE tor_ci_flow_index_invalid OWNER tor_migrator;
+          CREATE DATABASE tor_ci_flow_index_unrecorded OWNER tor_migrator;
+          SQL
+          FLOW_BOOK_INDEX_MIGRATOR_URL="${MIGRATOR_URL%/tor_ci}/tor_ci_flow_index_fresh" \
+            cargo test -p tor-migrations --test flow_book_indexes_pg -- --ignored --test-threads=1 --nocapture
       - name: E-08 baseline-to-Draft installed SQLx ledger upgrade (disposable database)
+        if: ${{ matrix.shard == 'foundation' }}
         run: |
           psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE tor_ci_e08_upgrade OWNER tor_migrator'
           E08_UPGRADE_DATABASE_URL='postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci_e08_upgrade' \
             cargo test -p tor-migrations --test e08_installed_upgrade_pg -- --ignored --test-threads=1
+      - name: REC explicit preferences installed upgrade (disposable database)
+        if: ${{ matrix.shard == 'foundation' }}
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE tor_ci_rec_preferences_upgrade OWNER tor_migrator'
+          REC_PREFERENCES_UPGRADE_DATABASE_URL='postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci_rec_preferences_upgrade' \
+            cargo test -p tor-migrations --test rec_preferences_installed_upgrade_pg -- --ignored --test-threads=1
+      - name: Prepare explicit legacy and installed-upgrade analytics databases
+        run: |
+          bash tools/ci_prepare_legacy_analytics.sh
+          cargo test -p tor-migrations --test legacy_analytics_baseline_pg -- --ignored --test-threads=1
+          cargo test -p tor-migrations --test collection_retirement_startup_baseline_pg -- --ignored --test-threads=1
+      - name: Installed 190 to current analytics retirement with canonical and preference preservation
+        run: cargo test -p tor-migrations --test collection_retirement_installed_upgrade_pg -- --ignored --test-threads=1 --nocapture
       - name: Reject app role as migrator and DDL writer
+        if: ${{ matrix.shard == 'foundation' }}
         run: |
           if DATABASE_URL="$TEST_DATABASE_URL" cargo run -p tor-migrations --bin tor-migrate; then exit 1; fi
           if PGPASSWORD=tor-ci-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 -c 'CREATE TABLE forbidden (x int)'; then exit 1; fi
       - name: Seed visible and hidden rows
         run: |
-          PGPASSWORD=tor-ci-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          INSERT INTO books(id,source_identity,target_language,title,visibility,access_level)
-          VALUES (1,'ci:1','ru','TOR CI public','public','basic'),
-                 (2,'ci:2','ru','TOR CI hidden','draft','basic'),
-                 (3,'ci:3','ru','TOR CI held','public','basic');
-          UPDATE books SET admin_hold=true WHERE id=3;
-          -- Author/genre fixtures cover public, hidden and held rows with identical metadata.
-          UPDATE books SET author_name='Жюль', genres=ARRAY['фэнтези','приключения']
-          WHERE id IN (1,2,3);
-          SQL
+          PGPASSWORD=tor-ci-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 < tools/ci_pg_runtime_fixtures/books.sql
       - name: Seed G-07/G-09 owned cover job fixtures
         run: |
-          PGPASSWORD=tor-ci-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          INSERT INTO users(id,email_normalized,display_name,password_hash)
-          OVERRIDING SYSTEM VALUE
-          SELECT id,'cover-'||id||'@example.invalid','CI Cover Owner','$argon2id$test'
-            FROM generate_series(901,905) AS id;
-          INSERT INTO books(id,source_identity,target_language,title,visibility,owner_user_id,access_level)
-          SELECT id,'ci:cover:'||id,'ru','CI owned cover book','public',id,'basic'
-            FROM generate_series(901,905) AS id;
-          SQL
+          PGPASSWORD=tor-ci-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 < tools/ci_pg_runtime_fixtures/cover_jobs.sql
       - name: Seed published free and protected chapters
         run: |
-          PGPASSWORD=tor-ci-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          INSERT INTO chapters (id, book_id, chapter_no, title, visibility, access_level, price_amount, reader_released_at)
-          VALUES
-            (101, 1, 1, 'Начало истории', 'public', 'free', 0, NULL),
-            (102, 1, 2, 'Секретный черновик', 'draft', 'free', 0, NULL),
-            (103, 1, 3, 'Платная глава', 'public', 'paid', 250, NULL),
-            (104, 2, 1, 'Глава скрытой книги', 'public', 'free', 0, NULL),
-            (105, 3, 1, 'Глава заблокированной книги', 'public', 'free', 0, NULL),
-            (106, 1, 4, 'Запланированная глава', 'public', 'free', 0, now() + INTERVAL '1 day'),
-            (107, 1, 5, 'Глава на модерации', 'public', 'free', 0, NULL),
-            (108, 1, 6, 'Продолжение', 'public', 'free', 0, NULL);
-          UPDATE chapters SET admin_hold=true WHERE id=107;
-          INSERT INTO chapter_versions (id, chapter_id, version_no, body_markdown)
-          VALUES
-            (201, 101, 1, '**Первая строка** и <script>alert(1)</script>'),
-            (202, 102, 1, 'PRIVATE-DRAFT-MARKER'),
-            (203, 103, 1, 'PRIVATE-PAID-MARKER'),
-            (204, 104, 1, 'PRIVATE-BOOK-MARKER'),
-            (205, 105, 1, 'PRIVATE-HOLD-MARKER'),
-            (206, 106, 1, 'PRIVATE-FUTURE-MARKER'),
-            (207, 107, 1, 'PRIVATE-MODERATED-MARKER'),
-            (208, 108, 1, 'Текст следующей опубликованной главы');
-          INSERT INTO chapter_publications(chapter_id, version_id)
-          VALUES (101,201),(102,202),(103,203),(104,204),
-                 (105,205),(106,206),(107,207),(108,208);
-          SQL
+          PGPASSWORD=tor-ci-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 < tools/ci_pg_runtime_fixtures/chapters.sql
       - name: Advance explicit-ID fixture sequences as schema owner
         run: |
           # Explicit IDs in CI fixtures do not advance PostgreSQL sequences.
           # Fix all seeded entities before running tests that INSERT default IDs.
-          PGPASSWORD=tor-ci-migrate PGUSER=tor_migrator PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          SELECT setval(pg_get_serial_sequence('books','id'), GREATEST((SELECT max(id) FROM books),1), true);
-          SELECT setval(pg_get_serial_sequence('chapters','id'), GREATEST((SELECT max(id) FROM chapters),1), true);
-          SELECT setval(pg_get_serial_sequence('chapter_versions','id'), GREATEST((SELECT max(id) FROM chapter_versions),1), true);
-          SQL
+          PGPASSWORD=tor-ci-migrate PGUSER=tor_migrator PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 < tools/ci_pg_runtime_fixtures/sequences.sql
+      - name: Set ENOT audit screenshot directory
+        run: printf '%s\n' "TOR_ENOT_AUDIT_SHOTS=$RUNNER_TEMP/enot-ui-special" >> "$GITHUB_ENV"
       - name: Database and HTTP integration
-        run: |
-          # Timing only; all original commands and ordering remain unchanged.
-          ci_pg_started=$SECONDS
-          ci_pg_phase_done() {
-            local phase="$1"
-            echo "CI_PG_PHASE_SECONDS phase=$phase seconds=$((SECONDS-ci_pg_started))"
-            ci_pg_started=$SECONDS
-          }
-          # Diagnose compilation versus test execution without changing any Cargo command.
-          # The env -u executions and nested REC13 shell have their own boundaries.
-          ci_pg_cargo_index=0
-          cargo() {
-            local start_us=${EPOCHREALTIME/./}
-            local status=0
-            local package=unknown target=lib prev= arg
-            for arg in "$@"; do
-              case "$prev" in
-                -p) package="$arg" ;;
-                --test) target="$arg" ;;
-              esac
-              case "$arg" in
-                -p|--test) prev="$arg" ;;
-                *) prev= ;;
-              esac
-            done
-            command cargo "$@" || status=$?
-            local end_us=${EPOCHREALTIME/./}
-            ci_pg_cargo_index=$((ci_pg_cargo_index + 1))
-            printf 'CI_PG_CARGO_MS seq=%d package=%s target=%s elapsed_ms=%d status=%d\n' \
-              "$ci_pg_cargo_index" "$package" "$target" "$(((end_us-start_us)/1000))" "$status"
-            return "$status"
-          }
-          cargo test -p tor-traffic_behavior --test ril_rollups_pg -- --ignored --test-threads=1
-          cargo test -p tor-traffic_behavior --test ril_costs_pg -- --ignored --test-threads=1
-          cargo test -p tor-traffic_behavior --test ril_sql_costs_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test ril_sqlx_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-storage --features pg --test storage_registry_pg -- --ignored --test-threads=1
-          cargo test -p tor-storage --features pg --test keyring_rotation_pg -- --ignored --test-threads=1
-          cargo test -p tor-storage --features pg --test storage_gc_pg -- --ignored --test-threads=1
-          cargo test -p tor-storage --features pg --test storage_paid_grant_pg -- --ignored --test-threads=1
-          cargo test -p tor-storage --features pg --test storage_paid_asset_pg -- --ignored --test-threads=1
-          cargo test -p tor-ingest --test cover_jobs_pg -- --ignored
-          cargo test -p tor-web --test cover_worker_pg -- --ignored
-          cargo test -p tor-books --test postgres_catalog -- --ignored
-          cargo test -p tor-books --test shadow_age_visibility_pg -- --ignored --test-threads=1
-          ci_pg_phase_done "traffic_storage_catalog"
-          cargo test -p tor-search --test search_pg -- --ignored
-          cargo test -p tor-search --test f04_rising_pg -- --ignored --test-threads=1
-          cargo test -p tor-search --test catalog_window_pg -- --ignored --test-threads=1
-          cargo test -p tor-search --test actor_catalog_age_pg -- --ignored --test-threads=1
-          cargo test -p tor-search --test perf233_projection_pg -- --ignored --test-threads=1
-          cargo test -p tor-search --test seo_pg -- --ignored --test-threads=1
-          cargo test -p tor-search --test f03_unicode_pg -- --ignored
-          cargo test -p tor-books --test authoring_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test book_lifecycle_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test origin_metadata_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test chapter_file_import_pg -- --ignored --test-threads=1
-          cargo test -p tor-imports --test chapter_import_jobs_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test chapter_import_job_finalize_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test chapter_import_queue_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test book_members_pg b_09_ -- --ignored --test-threads=1
-          cargo test -p tor-books --test book_related_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test public_related_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test title_suggestions_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test revenue_shares_pg b_10_ -- --ignored --test-threads=1
-          cargo test -p tor-books --lib b_09_pg_owner_swap -- --ignored --test-threads=1
-          cargo test -p tor-accounts --lib a_b09_pg_user_tier -- --ignored --test-threads=1
-          cargo test -p tor-books --lib b_09_pg_book_tier -- --ignored --test-threads=1
-          cargo test -p tor-books --lib s020_pg_access_level_monotonic_live_grant_membership_and_cas -- --ignored --test-threads=1
-          cargo test -p tor-web --test s020_age_editor_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test s020_age_editor_browser_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test seo_description_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test free_immediate_publish_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test free_published_edit_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test chapter_release_pg -- --ignored
-          cargo test -p tor-books --test scheduled_release_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test book_delayed_schedule_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test book_slot_occurrences_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test book_slot_frontier_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test book_slot_release_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test book_slot_paid_release_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test scheduled_release_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test paid_storage_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test paid_published_edit_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test paid_assets_pg -- --ignored --test-threads=1
-          ci_pg_phase_done "books_import_authoring"
-          cargo test -p tor-reading --test postgres_reading -- --ignored
-          cargo test -p tor-reading --test age_tier_reader_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test seo_public_book_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test progress_postgres -- --ignored
-          cargo test -p tor-reading --test age_tier_progress_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test slices_pg c_09_ -- --ignored --test-threads=1
-          cargo test -p tor-reading --test completion_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test chapter_thanks_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test book_stats_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test book_likes_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test continuation_demand_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test follow_updates_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test continuation_demand_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test paid_completion_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test paid_tier_entitlement_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test slices_pg c_10_ -- --ignored --test-threads=1
-          cargo test -p tor-reading --test library_postgres -- --ignored
-          cargo test -p tor-reading --test library_age_pg -- --ignored --test-threads=1
-          cargo test -p tor-reading --test library_saved_free_pg -- --ignored --nocapture --test-threads=1
-          cargo test -p tor-web --test c08_saved_free_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-books --test ordinary_deletion_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test c08_pending_library_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test book_follow_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test chapter_file_import_http_pg -- --ignored --test-threads=1
-          ci_pg_phase_done "reading_library"
-          cargo test -p tor-referrals --test slices_pg f_09_pg_ -- --ignored --test-threads=1
-          cargo test -p tor-accounts --test referral_signup_decision_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test auth_postgres f_09_http_ -- --ignored --test-threads=1
-          cargo test -p tor-recommendations --test slices_pg f_05_ -- --ignored --test-threads=1
-          cargo test -p tor-recommendations --test feedback_pg -- --ignored --test-threads=1
-          cargo test -p tor-recommendations --test generations_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test recommendation_feedback_http_pg -- --ignored --test-threads=1
-          TOR_REC_REUSE_PLAYWRIGHT=1 bash tools/rec13_browser_acceptance.sh
-          cargo test -p tor-recommendations --test book_stars_pg -- --ignored --test-threads=1
-          cargo test -p tor-recommendations --test completion_consumer_pg -- --ignored --test-threads=1
-          cargo test -p tor-recommendations --test achievements_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test s046_achievements_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-social --test slices_pg e_05_ -- --ignored --test-threads=1
-          cargo test -p tor-discussions --test slices_pg e_01_ -- --ignored --test-threads=1
-          cargo test -p tor-discussions --test public_book_comments_pg e_02_ -- --ignored --test-threads=1
-          cargo test -p tor-discussions --test paid_chapter_comments_pg s011_ -- --ignored --test-threads=1
-          cargo test -p tor-discussions --test text_issues_pg e_12_ -- --ignored --test-threads=1
-          ci_pg_phase_done "referrals_recommendations_social"
-          cargo test -p tor-commerce --test slices_pg d_02_ -- --ignored --test-threads=1
-          cargo test -p tor-commerce --test batch_checkout_pg d_s035_ -- --ignored --test-threads=1
-          cargo test -p tor-commerce --test slices_pg d_03_ -- --ignored --test-threads=1
-          cargo test -p tor-commerce --test reader_follow_links_pg -- --ignored --test-threads=1
-          cargo test -p tor-commerce --test slices_pg b_10_ -- --ignored --test-threads=1
-           cargo test -p tor-commerce --test slices_pg d_06_ -- --ignored --test-threads=1
-          cargo test -p tor-commerce --test layers_pg d_05_ -- --ignored --test-threads=1
-          # Enable owner Layer management for exactly this isolated PG/HTTP suite.
-          # All other tests and the actual application retain the default OFF gate.
-          TOR_LAYER_MANAGEMENT_ENABLED=1 cargo test -p tor-web --test layer_picker_http_pg d_05_ -- --ignored --test-threads=1
-          # S031 Layer wallet + browser-form acceptance: explicit flags per disposable suite.
-          TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_PAGES_ENABLED=1 TOR_LAYER_CHECKOUT_ENABLED=1 cargo test -p tor-web --test layer_checkout_http_pg d_05_ -- --ignored --test-threads=1
-          TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_PAGES_ENABLED=1 TOR_LAYER_CHECKOUT_ENABLED=1 cargo test -p tor-web --test layer_storefront_http_pg d_05_ -- --ignored --test-threads=1
-          cargo test -p tor-commerce --test direct_swap_pg d_06_swap_ -- --ignored --test-threads=1
-           cargo test -p tor-commerce --test d08_finance_pg d_08_ -- --ignored --test-threads=1
-          cargo test -p tor-commerce --test d08_finance_pg s038_ -- --ignored --test-threads=1
-          cargo test -p tor-support --test slices_pg e_11_ -- --ignored --test-threads=1
-          cargo test -p tor-web --test support_http_pg e_11_ -- --ignored --test-threads=1
-          ci_pg_phase_done "commerce_support"
-          cargo test -p tor-web --test postgres_http -- --ignored
-          cargo test -p tor-web --test catalog_pagination_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test s033_personal_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-social --test book_shares_pg -- --ignored --test-threads=1
-          cargo test -p tor-social --test book_collections_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test s016_book_shares_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test s049_book_share_reports_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test s049_book_content_reports_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test s049_comment_appeals_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test s049_free_comment_reports_http_pg -- --ignored --nocapture --test-threads=1
-          cargo test -p tor-web --test s009_collections_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test s030_owner_transfer_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test auth_postgres -- --ignored
-          env -u TOR_DIRECT_SWAP_BROWSER_ENABLED -u TOR_PAID_CHECKOUT_ENABLED cargo test -p tor-web --test direct_swap_browser_http_pg d_06_swap_http_disabled_by_default -- --ignored --test-threads=1
-          TOR_PAID_CHECKOUT_ENABLED=1 TOR_DIRECT_SWAP_BROWSER_ENABLED=1 cargo test -p tor-web --test direct_swap_browser_http_pg d_06_swap_http_preview_csrf_actor_stale_quote_commit_and_replay -- --ignored --test-threads=1
-          env -u TOR_PAID_CHECKOUT_ENABLED -u TOR_DIRECT_REFUND_REQUESTS_ENABLED cargo test -p tor-web --test direct_refund_browser_http_pg s036_refund_browser_disabled_by_default -- --ignored --test-threads=1
-          TOR_PAID_CHECKOUT_ENABLED=1 TOR_DIRECT_REFUND_REQUESTS_ENABLED=1 cargo test -p tor-web --test direct_refund_browser_http_pg s036_buyer_http_owner_csrf_policy_submit_replay_and_history -- --ignored --test-threads=1
-          TOR_PAID_CHECKOUT_ENABLED=1 TOR_DIRECT_REFUND_REQUESTS_ENABLED=1 TOR_REFUND_APPROVAL_HTTP_ENABLED=1 cargo test -p tor-web --test direct_refund_browser_http_pg s036_buyer_http_owner_csrf_policy_submit_replay_and_history -- --ignored --test-threads=1
-          TOR_PAID_CHECKOUT_ENABLED=1 TOR_DIRECT_REFUND_REQUESTS_ENABLED=1 TOR_REFUND_REJECTION_HTTP_ENABLED=1 cargo test -p tor-web --test direct_refund_browser_http_pg s036_buyer_http_owner_csrf_policy_submit_replay_and_history -- --ignored --test-threads=1
-          cargo test -p tor-commerce --test slices_pg d_06_refund_reject -- --ignored --test-threads=1
-          cargo test -p tor-web --test free_save_browser_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test book_stars_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test chapter_thanks_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test book_stats_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test book_likes_http_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --test book_comments_http_pg e_02_ -- --ignored --test-threads=1
-          cargo test -p tor-web --test paid_grants_http_pg -- --ignored --nocapture --test-threads=1
-          TOR_RIL_SINGLE_INSTANCE=1 TOR_FLOW_PUBLIC_OPT_IN_ENABLED=1 \
-            TOR_RIL_HMAC_KEY="$(printf '4f%.0s' {1..32})" \
-            cargo test -p tor-web --test ril_behavior_consent_pg -- --ignored --test-threads=1
-          ci_pg_phase_done "http_security"
+        run: bash tools/ci_pg_runtime_acceptance.sh
 
+      - name: Disk usage after database and HTTP integration
+        run: |
+          df -h . "$RUNNER_TEMP"
+          du -sh target target/debug/deps target/debug/incremental 2>/dev/null || true
       - name: D-04 real HTTP and PostgreSQL sessions (flag off then on)
+        if: ${{ matrix.shard == 'foundation' }}
         env:
           DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
           TOR_LISTEN_ADDR: 127.0.0.1:3098
@@ -456,7 +321,7 @@ jobs:
           TOR_PUBLIC_ORIGIN: http://127.0.0.1:3098
         run: |
           set -euo pipefail
-          cargo build -p tor-web
+          test -x ./target/debug/tor-web
           TOR_PAID_CHECKOUT_ENABLED=0 ./target/debug/tor-web > "$RUNNER_TEMP/tor-d04-disabled.log" 2>&1 &
           disabled_pid=$!
           enabled_pid=""
@@ -482,21 +347,26 @@ jobs:
           if [ "$ready" != 1 ]; then cat "$RUNNER_TEMP/tor-d04-enabled.log"; exit 1; fi
           python3 tools/checkout_http_pg_smoke.py --mode enabled
       - name: I-11 PostgreSQL outage, restart and durable public data
+        if: ${{ matrix.shard == 'foundation' }}
         env:
           GITHUB_ACTIONS: 'true'
         run: |
-          # The D-04 step already built this exact debug binary in this job.
+          # Fresh-schema HTML acceptance already built this exact debug binary.
           test -x ./target/debug/tor-web
           bash tools/tor_pg_restart_smoke.sh
       - name: I-11 PostgreSQL 18 backup and clean restore drill
+        if: ${{ matrix.shard == 'foundation' }}
         env:
           GITHUB_ACTIONS: 'true'
         run: |
-          # Reuse the verified binary without two additional Cargo invocations.
+          # Reuse the already-built real web and migrator. Build the remaining
+          # real payload executable; never start the optional trace writer.
           test -x ./target/debug/tor-web
+          test -x ./target/debug/tor-migrate
+          cargo build -p tor-observability --bin tor-trace-store
           bash tools/tor_pg_backup_restore_smoke.sh
       - name: S061 build previous binary (manual opt-in only)
-        if: ${{ github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '' }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '' && matrix.shard == 'foundation' }}
         env:
           PREVIOUS_SHA: ${{ inputs.s061_previous_sha }}
         run: |
@@ -513,19 +383,29 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/s061-previous-source" "$PREVIOUS_SHA"
           CARGO_TARGET_DIR="$RUNNER_TEMP/s061-previous-target" \
             cargo build --manifest-path "$RUNNER_TEMP/s061-previous-source/Cargo.toml" \
-            -p tor-web --bin tor-web
+            -p tor-web --bin tor-web --features s3-free -p tor-migrations --bin tor-migrate
           install -m 700 "$RUNNER_TEMP/s061-previous-target/debug/tor-web" \
             "$RUNNER_TEMP/s061-previous-tor-web"
+          install -m 700 "$RUNNER_TEMP/s061-previous-target/debug/tor-migrate" \
+            "$RUNNER_TEMP/s061-previous-tor-migrate"
+          test -x ./target/debug/tor-migrate
+          cargo build -p tor-web --bin tor-web --features s3-free
+      - name: S061 start private loopback MinIO for the saved reader
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '' && matrix.shard == 'foundation' }}
+        run: bash tools/s061_start_minio.sh
       - name: S061 real candidate cutover, rejection and rollback (disposable PostgreSQL)
+        if: ${{ matrix.shard == 'foundation' }}
         env:
           GITHUB_ACTIONS: 'true'
           TOR_S061_PREVIOUS_BINARY: ${{ github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '' && format('{0}/s061-previous-tor-web', runner.temp) || '' }}
+          TOR_S061_PREVIOUS_SHA: ${{ github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha || '' }}
+          TOR_S061_S3_ENDPOINT: ${{ github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '' && 'http://127.0.0.1:9012' || '' }}
         run: |
-          # Use the existing D-04 binary; build a second only for manual two-SHA tests.
+          # Reuse this job's accepted binary; build a second only for manual two-SHA tests.
           test -x ./target/debug/tor-web
           python3 tools/s061_cutover_pg_smoke.py
       - name: Preserve S061 real cutover evidence
-        if: always()
+        if: ${{ always() && matrix.shard == 'foundation' }}
         uses: actions/upload-artifact@v4
         with:
           name: s061-real-cutover-pg
@@ -533,24 +413,152 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
       - name: Line A credential and login audit PostgreSQL checks
+        if: ${{ matrix.shard == 'foundation' }}
         run: |
           cargo test -p tor-web --test password_change_http_pg a_07_ -- --ignored --test-threads=1
           cargo test -p tor-social --test slices_pg e_08_ -- --ignored --test-threads=1
+          cargo test -p tor-social --example notification_privacy_audit -- --include-ignored --test-threads=1
+          cargo test -p tor-social --example notification_privacy_repair -- --include-ignored --test-threads=1
           cargo test -p tor-social --test chapter_release_notifications_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test mail_http_pg e_08_ -- --ignored --test-threads=1
           # All four test targets share the same crate and test flags;
           # Cargo still executes each complete target, with one frontend invocation.
-          cargo test -p tor-accounts --test access_audit_pg --test auth_observation_pg --test credentials_pg --test slices_pg -- --ignored --test-threads=1
+          cargo test -p tor-accounts --test access_audit_pg --test auth_observation_pg --test credentials_pg --test slices_pg -- --ignored --test-threads=1 --show-output
           cargo test -p tor-web --test moderation_books_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_settings_http_pg -- --ignored --test-threads=1
           cargo test -p tor-reading --test notification_preferences_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_access_audit_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_sessions_http_pg a_03_ -- --ignored --test-threads=1
       - name: D-04 diagnostic HTTP logs
-        if: failure()
+        if: ${{ failure() && matrix.shard == 'foundation' }}
         run: |
           tail -n 100 "$RUNNER_TEMP/tor-d04-disabled.log" 2>/dev/null || true
           tail -n 100 "$RUNNER_TEMP/tor-d04-enabled.log" 2>/dev/null || true
+      - name: Preserve special ENOT screen evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: enot-special-pg-${{ matrix.shard }}
+          path: ${{ runner.temp }}/enot-ui-special/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Final PostgreSQL runner disk usage
+        if: ${{ always() }}
+        run: |
+          df -h . "$RUNNER_TEMP"
+          du -sh target target/debug/deps target/debug/incremental 2>/dev/null || true
+  pg-rec-browser:
+    needs: [select, preflight]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"rec_browser":true}').rec_browser) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    # Each matrix child runs on a separate runner with its own PostgreSQL service.
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [current, historical]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated-ci-only
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: isolated-ci-only
+      TEST_DATABASE_URL: postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci
+      LEGACY_ANALYTICS_DATABASE_URL: postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci_legacy_analytics
+      LEGACY_ANALYTICS_MIGRATOR_URL: postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci_legacy_analytics
+      COLLECTION_RETIREMENT_UPGRADE_DATABASE_URL: postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci_collection_retirement_upgrade
+      COLLECTION_RETIREMENT_APP_DATABASE_URL: postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci_collection_retirement_upgrade
+      COLLECTION_RETIREMENT_STARTUP_MIGRATOR_URL: postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci_collection_retirement_startup
+      COLLECTION_RETIREMENT_STARTUP_APP_DATABASE_URL: postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci_collection_retirement_startup
+      # Reuse the compact profiles already required by tor-integration.yml.
+      # REC runs several full workspace builds and otherwise exhausts runner disk.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: postgres-runtime-no-debug-v1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run shared PostgreSQL REC13 browser acceptance
+        uses: ./.github/actions/pg-rec-browser
+        with:
+          lane: ${{ matrix.lane }}
+      - name: Confirm committed source was tested
+        if: always()
+        run: git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pg-rec-browser-${{ github.sha }}-${{ matrix.lane }}
+          path: |
+            ${{ runner.temp }}/rec13-browser/*.log
+            ${{ runner.temp }}/rec13-browser/shots/*.png
+          retention-days: 3
+  pg-reading-analytics:
+    needs: [select, preflight]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"reading_analytics":true}').reading_analytics) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated-ci-only
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: isolated-ci-only
+      TEST_DATABASE_URL: postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci
+      LEGACY_ANALYTICS_DATABASE_URL: postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci_legacy_analytics
+      LEGACY_ANALYTICS_MIGRATOR_URL: postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci_legacy_analytics
+      COLLECTION_RETIREMENT_UPGRADE_DATABASE_URL: postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci_collection_retirement_upgrade
+      COLLECTION_RETIREMENT_APP_DATABASE_URL: postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci_collection_retirement_upgrade
+      COLLECTION_RETIREMENT_STARTUP_MIGRATOR_URL: postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci_collection_retirement_startup
+      COLLECTION_RETIREMENT_STARTUP_APP_DATABASE_URL: postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci_collection_retirement_startup
+      # Reuse the compact profiles already required by tor-integration.yml.
+      # Analytics runs many Cargo targets, so retain compact disk settings.
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: postgres-runtime-no-debug-v1
+      - name: Run shared PostgreSQL reading analytics acceptance
+        uses: ./.github/actions/pg-reading-analytics
+      - name: Confirm committed source was tested
+        if: always()
+        run: git diff --exit-code
   migrations:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"migrations":true}').migrations) }}
@@ -620,6 +628,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Prepare authenticated Ubuntu mirror fallback
+        run: bash tools/ci_prepare_ubuntu_mirror.sh
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
@@ -627,13 +637,7 @@ jobs:
           node-version: '22'
       - name: PostgreSQL client and disposable roles
         run: |
-          if command -v psql >/dev/null 2>&1 && command -v pg_isready >/dev/null 2>&1; then
-            psql --version
-            echo "Using preinstalled PostgreSQL client"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
+          bash tools/ci_prepare_pg_client.sh
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-reader-ci-migrator';
           CREATE ROLE tor_app LOGIN PASSWORD 'tor-reader-ci-app';
@@ -678,13 +682,25 @@ jobs:
           cargo build -p tor-observability --bin tor-trace-store
       - name: Install Chromium
         run: |
-          npm install --no-save playwright@1.56.1
-          npx playwright install --with-deps --only-shell chromium
+          ci_chromium_setup_started=$SECONDS
+          # Prefer the same lean headless-shell installation as REC13.
+          # Validate a real Chromium launch; missing OS libraries trigger the
+          # existing dependency-install path rather than a skipped browser test.
+          bash tools/ci_prepare_chromium.sh install
+          chromium_probe() {
+            node -e 'const p=require("playwright"); if(require("playwright/package.json").version !== "1.56.1") process.exit(1); p.chromium.launch({headless:true}).then(browser=>browser.close()).catch(error=>{console.error(error);process.exit(1)})'
+          }
+          if ! chromium_probe; then
+            echo "Headless Chromium needs OS libraries; use verified Ubuntu fallback"
+            npx playwright install --with-deps --only-shell chromium
+          fi
+          chromium_probe
+          echo "CI_BROWSER_CHROMIUM_SETUP_SECONDS seconds=$((SECONDS-ci_chromium_setup_started))"
       - name: Browse chapter, TOC, mobile layout and locked URLs
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/reader-shots"
-          TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=1 TOR_PUBLIC_ORIGIN=http://127.0.0.1:3098 DATABASE_URL="$APP_URL" TOR_LISTEN_ADDR=127.0.0.1:3098 ./target/debug/tor-web > "$RUNNER_TEMP/tor-reader.log" 2>&1 &
+          TOR_AUTH_ENABLED=1 TOR_PAID_CHECKOUT_ENABLED=1 TOR_EDITORIAL_PROMOTION_ENABLED=1 TOR_PUBLIC_ORIGIN=http://127.0.0.1:3098 DATABASE_URL="$APP_URL" TOR_LISTEN_ADDR=127.0.0.1:3098 ./target/debug/tor-web > "$RUNNER_TEMP/tor-reader.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
@@ -710,6 +726,7 @@ jobs:
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/loop_01_browser_smoke.cjs
           TOR_AUTHOR_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/chapter_file_import_browser.cjs
           TOR_HOME_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/home_spotlight_visual_smoke.cjs
+          TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/auth_dialog_browser.cjs
           TOR_SEARCH_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/search_visual_smoke.cjs
           TOR_RANKING_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/ranking_visual_smoke.cjs
           TOR_PAID_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/paid_reader_browser_smoke.cjs
@@ -719,6 +736,10 @@ jobs:
           node --check tools/referral_share_browser_smoke.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/batch_checkout_chromium_pg.cjs
           TOR_REFERRAL_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/referral_share_browser_smoke.cjs
+          node --check tools/editorial_pg_browser.cjs
+          TOR_EDITORIAL_BASE=http://127.0.0.1:3098 TOR_EDITORIAL_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/editorial_pg_browser.cjs
+          node --check tools/s039_payout_post_browser.cjs
+          TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/s039_payout_post_browser.cjs
       - name: S059 real SQL delay, operator diagnostics and writer recovery
         run: python3 tools/operator_trace_pg_smoke.py
       - name: Preserve S059 measured acceptance
@@ -748,6 +769,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Prepare authenticated Ubuntu mirror fallback
+        run: bash tools/ci_prepare_ubuntu_mirror.sh
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Build HTTP and isolated trace-store binaries
@@ -756,8 +779,9 @@ jobs:
           cargo build -p tor-observability --bin tor-trace-store
       - name: Install headless browser
         run: |
-          npm install --no-save playwright@1.56.1
-          npx playwright install --with-deps --only-shell chromium
+          # Ubuntu 24.04 already has the runtime libraries. Optional fonts can
+          # disappear from apt mirrors and are not a browser acceptance test.
+          bash tools/ci_prepare_chromium.sh install-and-probe
       - name: Browser layout checks and screenshots
         run: |
           set -euo pipefail
@@ -822,123 +846,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Prepare authenticated Ubuntu mirror fallback
+        run: bash tools/ci_prepare_ubuntu_mirror.sh
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Create disposable PostgreSQL roles and apply canonical migrations
-        run: |
-          if command -v psql >/dev/null 2>&1 && command -v pg_isready >/dev/null 2>&1; then
-            psql --version
-            echo "Using preinstalled PostgreSQL client"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
-          psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-cover-browser-ci-migrator';
-          CREATE ROLE tor_app LOGIN PASSWORD 'tor-cover-browser-ci-app';
-          CREATE DATABASE tor_ci OWNER tor_migrator;
-          SQL
-          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
-          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
-          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
-          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-          GRANT USAGE ON SCHEMA public TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
-          SQL
-          DATABASE_URL="$MIGRATION_URL" cargo run -p tor-migrations --bin tor-migrate
-      - name: Start checksum-verified MinIO on loopback
-        run: |
-          set -euo pipefail
-          release=minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
-          url=https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z
-          curl --fail --location --silent --show-error --retry 3 \
-            "$url/$release" --output "$RUNNER_TEMP/$release"
-          curl --fail --location --silent --show-error --retry 3 \
-            "$url/$release.sha256sum" --output "$RUNNER_TEMP/$release.sha256sum"
-          expected=$(grep -Eo '[0-9a-f]{64}' "$RUNNER_TEMP/$release.sha256sum" | head -n 1)
-          test "$expected" = "$(sha256sum "$RUNNER_TEMP/$release" | cut -d ' ' -f1)"
-          chmod 700 "$RUNNER_TEMP/$release"
-          mkdir -p "$RUNNER_TEMP/tor-cover-minio"
-          MINIO_ROOT_USER="$TOR_TEST_S3_ACCESS_KEY" MINIO_ROOT_PASSWORD="$TOR_TEST_S3_SECRET_KEY" \
-            nohup "$RUNNER_TEMP/$release" server "$RUNNER_TEMP/tor-cover-minio" \
-              --address 127.0.0.1:9000 --console-address 127.0.0.1:9001 \
-              > "$RUNNER_TEMP/minio.log" 2>&1 &
-          ready=0
-          for i in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:9000/minio/health/ready >/dev/null; then
-              ready=1
-              break
-            fi
-            sleep 1
-          done
-          test "$ready" = 1
-      - name: Prepare isolated reset test mailbox
-        run: |
-          mkdir -m 700 -p "$RUNNER_TEMP/account-reset-mail"
-          cat > "$RUNNER_TEMP/account-reset-sendmail" <<'PYMAIL'
-          #!/usr/bin/env python3
-          import hashlib, os, pathlib, sys
-          message = sys.stdin.read()
-          recipient = next(line[4:].strip() for line in message.splitlines() if line.startswith('To: '))
-          if not recipient.endswith('@example.invalid'):
-              sys.exit(2)
-          dest = pathlib.Path(os.environ['TOR_RESET_TEST_MAIL_DIR']) / hashlib.sha256(recipient.encode()).hexdigest()
-          fd = os.open(dest, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-          with os.fdopen(fd, 'w') as output:
-              output.write(message)
-          PYMAIL
-          chmod 700 "$RUNNER_TEMP/account-reset-sendmail"
-      - name: Create private test bucket using existing verified S3 provider test
-        run: |
-          cargo test -p tor-ingest --features s3 --test s3_provider -- --ignored --test-threads=1
-      - name: Build real Rust server with private S3 enabled
-        run: cargo build -p tor-web --features s3-covers
-      - name: Install Chromium
-        run: |
-          npm install --no-save playwright@1.56.1
-          npx playwright install --with-deps --only-shell chromium
-      - name: Real owner session, S3 upload, PostgreSQL worker, browser layout and public WebP
-        env:
-          TOR_COVER_S3_BUCKET: tor-private-cover-ci
-          TOR_COVER_WORKER_ENABLED: '1'
-          TOR_AUTH_ENABLED: '1'
-          TOR_PUBLIC_ORIGIN: http://127.0.0.1:3098
-          TOR_LISTEN_ADDR: 127.0.0.1:3098
-          DATABASE_URL: ${{ env.APP_URL }}
-          AWS_REGION: us-east-1
-          AWS_ACCESS_KEY_ID: tor-cover-ci-user
-          AWS_SECRET_ACCESS_KEY: tor-cover-ci-secret-only
-          AWS_ENDPOINT_URL_S3: http://127.0.0.1:9000
-          AWS_EC2_METADATA_DISABLED: 'true'
-          TOR_COVER_BROWSER_SHOTS: ${{ runner.temp }}/cover-browser-shots
-          TOR_PASSWORD_RESET_ENABLED: '1'
-          TOR_RESET_SENDMAIL: ${{ runner.temp }}/account-reset-sendmail
-          TOR_RESET_MAIL_FROM: no-reply@example.invalid
-          TOR_RESET_TEST_MAIL_DIR: ${{ runner.temp }}/account-reset-mail
-        run: |
-          set -euo pipefail
-          mkdir -p "$TOR_COVER_BROWSER_SHOTS"
-          ./target/debug/tor-web > "$RUNNER_TEMP/cover-web.log" 2>&1 &
-          server=$!
-          trap 'kill "$server" 2>/dev/null || true' EXIT
-          ready=0
-          for i in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:3098/readyz >/dev/null; then ready=1; break; fi
-            sleep 1
-          done
-          if [ "$ready" != 1 ]; then cat "$RUNNER_TEMP/cover-web.log"; exit 1; fi
-          node tools/author_cover_pg_visual_smoke.cjs
-          node tools/account_line_browser.cjs
-          # The private bucket must stay inaccessible to anonymous browsers.
-          code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            http://127.0.0.1:9000/tor-private-cover-ci/staging/covers/variants/provider-card.webp)
-          test "$code" = 403
+      - name: Run shared PostgreSQL cover browser acceptance
+        uses: ./.github/actions/pg-cover-browser
       - name: Diagnostic logs if the browser journey fails
         if: failure()
         run: |
@@ -1011,19 +927,15 @@ jobs:
         run: |
           python3 tools/check_feature_layout.py
           cargo fmt -p tor-storage -- --check
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.8'
+          cache: false
+      - name: Build verified upstream MinIO response fix
+        run: bash tools/g09_build_minio_ci.sh
       - name: Start verified upstream MinIO on 127.0.0.1
         run: |
-          release=minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
-          url=https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z
-          curl --fail --location --silent --show-error --retry 3 \
-            "$url/$release" --output "$RUNNER_TEMP/$release"
-          curl --fail --location --silent --show-error --retry 3 \
-            "$url/$release.sha256sum" --output "$RUNNER_TEMP/$release.sha256sum"
-          expected=$(grep -Eo '[0-9a-f]{64}' "$RUNNER_TEMP/$release.sha256sum" | head -n 1)
-          test "${#expected}" -eq 64
-          actual=$(sha256sum "$RUNNER_TEMP/$release" | cut -d ' ' -f1)
-          test "$actual" = "$expected"
-          chmod 700 "$RUNNER_TEMP/$release"
+          release=minio-g09-fixed
           mkdir -p "$RUNNER_TEMP/tor-chapter-minio"
           MINIO_ROOT_USER=tor-chapter-ci-user MINIO_ROOT_PASSWORD=tor-chapter-ci-secret-only \
             nohup "$RUNNER_TEMP/$release" server "$RUNNER_TEMP/tor-chapter-minio" \
@@ -1047,7 +959,10 @@ jobs:
           TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
           TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
         run: |
-          cargo test -p tor-storage --features s3 --test s3_private_provider -- --ignored --test-threads=1
+          bash tools/g09_minio_tcp_metadata_ci.sh
+          cargo test -p tor-storage --features s3 --test free_chapter_s3 -- --ignored --test-threads=1
+          cargo test -p tor-storage --features s3 --test free_pack_range_s3 -- --ignored --test-threads=1
+          cargo test -p tor-storage --features s3 --test drop_yandex_unversioned fnd02_yandex_scope_rejects_ci_and_unsafe_targets
           cargo test -p tor-storage --features s3 --lib g_s3_12_delete_claimed_private_object_and_repeat_safely -- --ignored --test-threads=1
           cargo test -p tor-imports --features s3 repositories::s3::tests::s023_private_source_put_get_conflict_and_delete -- --ignored --test-threads=1
           cargo fmt -p tor-imports -- --check
@@ -1060,7 +975,7 @@ jobs:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"cover_s3":true}').cover_s3) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 55
     services:
       postgres:
         image: postgres:18
@@ -1087,114 +1002,17 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Compile private S3 cover adapter without provider credentials
-        run: cargo check -p tor-web --features s3-covers
-      - name: Start upstream release of MinIO on loopback with SHA-256 verification
-        run: |
-          release=minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
-          url=https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z
-          curl --fail --location --silent --show-error --retry 3 \
-            "$url/$release" --output "$RUNNER_TEMP/$release"
-          curl --fail --location --silent --show-error --retry 3 \
-            "$url/$release.sha256sum" --output "$RUNNER_TEMP/$release.sha256sum"
-          expected=$(grep -Eo '[0-9a-f]{64}' "$RUNNER_TEMP/$release.sha256sum" | head -n 1)
-          test "${#expected}" -eq 64
-          actual=$(sha256sum "$RUNNER_TEMP/$release" | cut -d ' ' -f1)
-          test "$actual" = "$expected"
-          chmod 700 "$RUNNER_TEMP/$release"
-          mkdir -p "$RUNNER_TEMP/tor-minio-data"
-          MINIO_ROOT_USER=tor-cover-ci-user MINIO_ROOT_PASSWORD=tor-cover-ci-secret-only \
-            nohup "$RUNNER_TEMP/$release" server "$RUNNER_TEMP/tor-minio-data" \
-              --address 127.0.0.1:9000 --console-address 127.0.0.1:9001 \
-              > "$RUNNER_TEMP/tor-cover-minio.log" 2>&1 &
-          ready=0
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:9000/minio/health/ready > /dev/null; then
-              ready=1
-              break
-            fi
-            sleep 1
-          done
-          if [ "$ready" != 1 ]; then
-            tail -n 80 "$RUNNER_TEMP/tor-cover-minio.log"
-            exit 1
-          fi
-      - name: Test signed S3 PUT HEAD GET, integrity and strict size bounds
-        env:
-          TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000
-          TOR_TEST_S3_ACCESS_KEY: tor-cover-ci-user
-          TOR_TEST_S3_SECRET_KEY: tor-cover-ci-secret-only
-        run: |
-          cargo fmt --all -- --check
-          cargo test -p tor-ingest --features s3 --test s3_provider -- --ignored --test-threads=1
-          cargo clippy -p tor-ingest --features s3 --test s3_provider -- -D warnings
-          cargo test -p tor-imports --features s3 \
-            repositories::s3::tests::s023_private_source_put_get_conflict_and_delete \
-            -- --ignored --test-threads=1
-      - name: Prepare isolated PostgreSQL schema and owner 950 for OBS-09
-        run: |
-          set -euo pipefail
-          if command -v psql >/dev/null 2>&1 && command -v pg_isready >/dev/null 2>&1; then
-            psql --version
-            echo "Using preinstalled PostgreSQL client"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
-          psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-obs09-migrator';
-          CREATE ROLE tor_app LOGIN PASSWORD 'tor-obs09-app';
-          CREATE DATABASE tor_ci OWNER tor_migrator;
-          SQL
-          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
-          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
-          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
-          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-          GRANT USAGE ON SCHEMA public TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
-          SQL
-          DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
-          PGPASSWORD=tor-obs09-app PGUSER=tor_app PGDATABASE=tor_ci \
-            psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          INSERT INTO users(id,email_normalized,display_name,password_hash)
-          OVERRIDING SYSTEM VALUE VALUES
-          (950,'obs09-owner@example.invalid','Test cover owner','$argon2id$test');
-          INSERT INTO books(id,source_identity,target_language,title,visibility,owner_user_id,access_level)
-          VALUES (950,'ci:obs09:950','ru','CI signed private cover','public',950,'basic');
-          SQL
-      - name: Run signed MinIO and restricted PG whole-cover user scenario
-        env:
-          TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000
-          TOR_TEST_S3_ACCESS_KEY: tor-cover-ci-user
-          TOR_TEST_S3_SECRET_KEY: tor-cover-ci-secret-only
-        run: |
-          cargo test -p tor-web --features s3-covers,test-cdn-loopback --test cover_s3_pg -- --ignored --test-threads=1
-          cargo clippy -p tor-web --features s3-covers,test-cdn-loopback --test cover_s3_pg -- -D warnings
-      - name: Deny anonymous S3 access to actual PG-attached WebP cover
-        run: |
-          set -euo pipefail
-          key="$(PGPASSWORD=tor-obs09-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -A -t \
-            -c "SELECT v.storage_key FROM cover_variants v \
-                JOIN cover_variant_jobs j ON j.id=v.job_id \
-                JOIN book_cover_slots s ON s.job_id=j.id AND s.book_id=j.book_id \
-                WHERE j.book_id=950 AND j.status='done' AND v.variant_name='card'")"
-          [[ "$key" =~ ^staging/covers/variants/[A-Za-z0-9._/-]+$ ]]
-          status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            "http://127.0.0.1:9000/tor-private-obs09-ci/$key")"
-          test "$status" = 403
-      - name: Assert direct anonymous URL cannot read the private cover
-        run: |
-          code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-            http://127.0.0.1:9000/tor-private-cover-ci/staging/covers/variants/provider-card.webp)
-          test "$code" = 403
+      - name: Run shared private S3 cover acceptance
+        uses: ./.github/actions/pg-cover-s3
       # This parallel S3 runner has spare time after real MinIO/PG acceptance.
       # Required CI only: run the shared lint here when both Rust and PG run.
       - name: Combined S3 feature Clippy (paired Rust and PostgreSQL)
         if: ${{ github.workflow == 'TOR integration CI' && needs.select.result == 'success' && fromJSON(needs.select.outputs.suites || '{"rust":false}').rust && fromJSON(needs.select.outputs.suites || '{"postgres":false}').postgres }}
-        run: cargo clippy -p tor-web --all-targets --features 's3-covers,s3-paid,s3-chapter-import' -- -D warnings
+        run: cargo clippy -p tor-web --all-targets --features 's3-covers,s3-paid,s3-free,s3-chapter-import' -- -D warnings
+      - name: Build the exact production profile and prove actual startup with S3 configured
+        run: |
+          bash tools/build_tor_production_web.sh
+          bash tools/test_tor_production_web_startup.sh
       - name: MinIO diagnostics on failure
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-cover-minio.log" || true
@@ -1286,6 +1104,15 @@ jobs:
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [paid, free, import]
+    outputs:
+      foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
+      paid_evidence: ${{ steps.foundation.outputs.paid_evidence }}
+      free_evidence: ${{ steps.foundation.outputs.free_evidence }}
+      import_evidence: ${{ steps.foundation.outputs.import_evidence }}
     services:
       postgres:
         image: postgres:18
@@ -1300,6 +1127,8 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
       PGHOST: 127.0.0.1
       PGUSER: postgres
       PGDATABASE: postgres
@@ -1314,106 +1143,38 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: paid-e2e-no-debug-v1-${{ matrix.lane }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
       - name: Install PostgreSQL client
         run: |
-          if command -v psql >/dev/null 2>&1 && command -v pg_isready >/dev/null 2>&1; then
-            psql --version
-            echo "Using preinstalled PostgreSQL client"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
+          bash tools/ci_prepare_pg_client.sh
       - name: Prepare disposable tor_ci with separate app/migrator privileges
-        run: |
-          set -euo pipefail
-          psql -X -v ON_ERROR_STOP=1 <<'SQL'
-          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-ci-migrate';
-          CREATE ROLE tor_app LOGIN PASSWORD 'tor-ci-app';
-          CREATE DATABASE tor_ci OWNER tor_migrator;
-          SQL
-          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
-          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
-          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
-          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-          GRANT USAGE ON SCHEMA public TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
-          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
-            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
-          SQL
-          DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
+        run: bash tools/ci_paid_e2e_prepare_pg.sh
       - name: Start checksum-verified upstream MinIO on loopback
-        run: |
-          set -euo pipefail
-          release=minio.linux-amd64.RELEASE.2025-09-07T16-13-09Z
-          url=https://github.com/minio/minio/releases/download/RELEASE.2025-09-07T16-13-09Z
-          curl --fail --location --silent --show-error --retry 3 \
-            "$url/$release" --output "$RUNNER_TEMP/$release"
-          curl --fail --location --silent --show-error --retry 3 \
-            "$url/$release.sha256sum" --output "$RUNNER_TEMP/$release.sha256sum"
-          expected=$(grep -Eo '[0-9a-f]{64}' "$RUNNER_TEMP/$release.sha256sum" | head -n 1)
-          test "$(printf '%s' "$expected" | wc -c)" -eq 64
-          actual=$(sha256sum "$RUNNER_TEMP/$release" | cut -d ' ' -f1)
-          test "$actual" = "$expected"
-          chmod 700 "$RUNNER_TEMP/$release"
-          mkdir -p "$RUNNER_TEMP/tor-paid-minio"
-          MINIO_API_CORS_ALLOW_ORIGIN=http://127.0.0.1:3098 \
-          MINIO_ROOT_USER=tor-chapter-ci-user MINIO_ROOT_PASSWORD=tor-chapter-ci-secret-only \
-            nohup "$RUNNER_TEMP/$release" server "$RUNNER_TEMP/tor-paid-minio" \
-              --address 127.0.0.1:9000 --console-address 127.0.0.1:9001 \
-              > "$RUNNER_TEMP/tor-paid-minio.log" 2>&1 &
-          ready=0
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:9000/minio/health/ready > /dev/null; then
-              ready=1
-              break
-            fi
-            sleep 1
-          done
-          if [ "$ready" != 1 ]; then
-            tail -n 80 "$RUNNER_TEMP/tor-paid-minio.log"
-            exit 1
-          fi
+        run: bash tools/ci_paid_e2e_start_minio.sh
       - name: Install real Chromium before issuing short-lived S3 URLs
         run: |
-          npm install --no-save playwright@1.56.1
           # ubuntu-24.04 has the shared libraries required by default headless
           # Chromium. Avoid retrying optional fonts over apt mirrors.
-          npx playwright install --only-shell chromium
           # Fail closed if the real browser cannot launch on this runner.
-          node -e "require('playwright').chromium.launch({headless:true}).then(b=>b.close()).catch(e=>{console.error(e);process.exit(1)})"
+          bash tools/ci_prepare_chromium.sh install-and-probe
       - name: Actual purchase, authenticated grant, private S3 and WebCrypto
+        id: foundation
         env:
           TOR_TEST_S3_ENDPOINT: http://127.0.0.1:9000
           TOR_TEST_S3_ACCESS_KEY: tor-chapter-ci-user
           TOR_TEST_S3_SECRET_KEY: tor-chapter-ci-secret-only
+          TOR_PAID_E2E_LANE: ${{ matrix.lane }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
-        run: |
-          set -euo pipefail
-          export TOR_PAID_GRANT_FIXTURE_PATH="$RUNNER_TEMP/paid-grant-e2e.json"
-          trap 'rm -f "$TOR_PAID_GRANT_FIXTURE_PATH"' EXIT
-          python3 tools/check_feature_layout.py
-          cargo fmt -p tor-web -- --check
-          node --check tools/paid_grant_webcrypto_e2e.mjs
-          node --check tools/layer_reader_minio_chromium_e2e.cjs
-          node --check tools/paid_reader_minio_chromium_e2e.cjs
-          node --check tools/s035_contiguous_paid_browser.cjs
-          node --check tools/paid_reader_private_media_browser.cjs
-          TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg -- --ignored --test-threads=1
-          node tools/layer_reader_minio_chromium_e2e.cjs
-          cargo test -p tor-web --features s3-paid --test paid_author_pg -- --ignored --test-threads=1
-          cargo test -p tor-web --features s3-paid --test paid_scheduled_author_pg -- --ignored --test-threads=1
-          node tools/paid_grant_webcrypto_e2e.mjs
-          node tools/paid_reader_minio_chromium_e2e.cjs
-          node tools/paid_reader_private_media_browser.cjs
+        run: bash tools/ci_paid_e2e_acceptance.sh
       - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-s034-real-rust-reader-newboo-1440-390
+          name: ${{ matrix.lane == 'paid' && 'tor-s034-real-rust-reader-newboo-1440-390' || format('tor-paid-e2e-{0}-visual', matrix.lane) }}
           path: ${{ runner.temp }}/tor-paid-reader-visual/*.png
           if-no-files-found: warn
           retention-days: 14
@@ -1425,6 +1186,8 @@ jobs:
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"backup_recovery":true}').backup_recovery) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     services:
       postgres:
         image: postgres:18
@@ -1494,13 +1257,7 @@ jobs:
       - name: Create disposable PostgreSQL roles, database and SQLx schema
         run: |
           set -euo pipefail
-          if command -v psql >/dev/null 2>&1 && command -v pg_isready >/dev/null 2>&1; then
-            psql --version
-            echo "Using preinstalled PostgreSQL client"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
+          bash tools/ci_prepare_pg_client.sh
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-ci-migrate';
           CREATE ROLE tor_app LOGIN PASSWORD 'tor-ci-app';
@@ -1520,7 +1277,13 @@ jobs:
       - name: Build real TOR binary off VPS
         run: cargo build -p tor-web
       - name: Encrypted archive to independent MinIO, destroy local copy and restore
-        run: bash tools/tor_dr_s3_backup_smoke.sh
+        id: foundation
+        run: |
+          set -euo pipefail
+          foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
+          trap 'rm -f "$foundation_log"' EXIT
+          bash tools/tor_dr_s3_backup_smoke.sh | tee "$foundation_log"
+          python3 tools/verify_ci_gate.py record-foundation sealed-remote-copy "$foundation_log"
       - name: Diagnostic service state without backup contents or keys
         if: failure()
         run: |
@@ -1531,6 +1294,8 @@ jobs:
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"purchased_recovery":true}').purchased_recovery) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    outputs:
+      foundation_evidence: ${{ steps.foundation.outputs.foundation_evidence }}
     services:
       postgres:
         image: postgres:18
@@ -1578,13 +1343,7 @@ jobs:
       - name: Prepare isolated PostgreSQL roles and SQLx schema
         run: |
           set -euo pipefail
-          if command -v psql >/dev/null 2>&1 && command -v pg_isready >/dev/null 2>&1; then
-            psql --version
-            echo "Using preinstalled PostgreSQL client"
-          else
-            sudo apt-get update -qq
-            sudo apt-get install -y postgresql-client
-          fi
+          bash tools/ci_prepare_pg_client.sh
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
           CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-ci-migrate';
           CREATE ROLE tor_app LOGIN PASSWORD 'tor-ci-app';
@@ -1635,19 +1394,26 @@ jobs:
         run: |
           set -euo pipefail
           openssl rand -out "$RUNNER_TEMP/s334-content-kek.bin" 32
-          chmod 600 "$RUNNER_TEMP/s334-content-kek.bin"
+          openssl rand -out "$RUNNER_TEMP/s334-content-kek-v2.bin" 32
+          chmod 600 "$RUNNER_TEMP/s334-content-kek.bin" "$RUNNER_TEMP/s334-content-kek-v2.bin"
           cargo test -p tor-web --features s3-paid \
             --test s334_paid_restore_pg_s3 s3_34_seed_paid_v1_and_publish_v2 \
             -- --ignored --exact --test-threads=1
       - name: Restore PostgreSQL, V1 ciphertext and KEK; decrypt through WebCrypto
+        id: foundation
         run: |
           set -euo pipefail
-          bash tools/tor_s334_paid_restore_smoke.sh
+          foundation_log="$(mktemp "$RUNNER_TEMP/tor-fnd07.XXXXXXXX")"
+          trap 'rm -f "$foundation_log"' EXIT
+          bash tools/tor_s334_paid_restore_smoke.sh | tee "$foundation_log"
+          python3 tools/verify_ci_gate.py record-foundation purchased-v1-recovery "$foundation_log"
       - name: Remove ephemeral recovery KEK and bearer grants
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/s334-content-kek.bin" \
-                "$RUNNER_TEMP/s334-state.json" "$RUNNER_TEMP/s334-webcrypto.json"
+                "$RUNNER_TEMP/s334-content-kek-v2.bin" \
+                "$RUNNER_TEMP/s334-state.json" "$RUNNER_TEMP/s334-webcrypto.json" \
+                "$RUNNER_TEMP/s334-webcrypto-v2.json"
       - name: MinIO health only on failure
         if: failure()
         run: curl -fsS --max-time 3 http://127.0.0.1:9000/minio/health/ready || true
@@ -1657,6 +1423,8 @@ jobs:
       - preflight
       - demo
       - postgres-runtime
+      - pg-rec-browser
+      - pg-reading-analytics
       - migrations
       - reader-browser
       - visual

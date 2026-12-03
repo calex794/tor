@@ -1,5 +1,5 @@
 //! S049: administrator queue for reports about free-chapter edition comments.
-use super::{deny, page, status, ShareState};
+use super::{deny, page, session_user, status, ShareState};
 use axum::{
     extract::{Form, Path, Query, State},
     http::{HeaderMap, StatusCode},
@@ -7,7 +7,6 @@ use axum::{
 };
 use serde::Deserialize;
 use std::fmt::Write;
-use tor_accounts::services::security::session_token_digest;
 use tor_social::repositories::free_comment_reviews::PgFreeCommentReviews;
 
 #[derive(Default, Deserialize)]
@@ -22,20 +21,6 @@ pub(super) struct DecisionForm {
     csrf_token: String,
     decision: String,
     note: String,
-}
-
-async fn session_user(s: &ShareState, headers: &HeaderMap) -> Result<[u8; 32], StatusCode> {
-    let token = s
-        .cookies
-        .session_token(headers)
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    let digest = session_token_digest(&token);
-    s.accounts
-        .active_session_user(&digest)
-        .await
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-    Ok(digest)
 }
 
 fn store(s: &ShareState) -> PgFreeCommentReviews {
@@ -63,8 +48,10 @@ pub(super) async fn queue(
     let mut body = String::from(
         r#"<section class="section"><div class="container">
         <h1>Жалобы на комментарии бесплатных глав</h1>
-        <p>Доступно только администратору. Рассмотрение не скрывает комментарии,
-        главы или книги и не затрагивает доступ читателей.</p>"#,
+        <p>Доступно только администратору. Признание жалобы обоснованной
+        не скрывает комментарий. Отдельное действие «Скрыть комментарий»
+        затрагивает только точную редакцию, не главу или права чтения.</p>
+        <p><a href="/odmen/free-comment-appeals">Апелляции на скрытие комментариев</a></p>"#,
     );
     if pending.is_empty() {
         body.push_str("<p>Ожидающих жалоб нет.</p>");
@@ -77,11 +64,12 @@ pub(super) async fn queue(
             <p>Глава #{} · редакция #{} · комментарий #{} · заявитель #{}</p>
             <p>Причина: {}</p><p>Описание: {}</p>
             <blockquote>{}</blockquote>
-            <form method="post" action="/admin/free-comment-reports/{}/decision">
+            <form method="post" action="/odmen/free-comment-reports/{}/decision">
             <input type="hidden" name="csrf_token" value="{}">
             <label>Мотивировка решения <input name="note" maxlength="500" required></label>
             <button type="submit" name="decision" value="reviewed">Признать обоснованной</button>
             <button type="submit" name="decision" value="dismissed">Отклонить</button>
+            <button type="submit" name="decision" value="hide_comment">Скрыть комментарий</button>
             </form></article>"#,
             item.id,
             item.chapter_id,
@@ -105,11 +93,12 @@ pub(super) async fn queue(
             body,
             r#"<article class="me-now-card"><h3>Жалоба #{}</h3>
             <p>Комментарий #{} · администратор #{}</p>
-            <p>Решение: {} · UTC {}</p><p>Мотивировка: {}</p></article>"#,
+            <p>Решение: {} · действие: {} · UTC {}</p><p>Мотивировка: {}</p></article>"#,
             item.report_id,
             item.comment_id,
             item.reviewer_id,
             super::escape_html(&item.decision),
+            super::escape_html(&item.moderation_action),
             super::escape_html(&item.decided_at),
             super::escape_html(&item.note),
         )
@@ -118,7 +107,7 @@ pub(super) async fn queue(
     if let Some(cursor) = history.before {
         write!(
             body,
-            r#"<p><a href="/admin/free-comment-reports?history_before={cursor}">
+            r#"<p><a href="/odmen/free-comment-reports?history_before={cursor}">
             Более ранние решения</a></p>"#
         )
         .expect("bounded S049 free review cursor");
@@ -144,7 +133,7 @@ pub(super) async fn decide(
         .decide(&digest, report_id, &form.decision, &form.note)
         .await
     {
-        Ok(()) => super::private_response(Redirect::to("/admin/free-comment-reports"), &[]),
+        Ok(()) => super::private_response(Redirect::to("/odmen/free-comment-reports"), &[]),
         Err(error) => deny(status(error)),
     }
 }

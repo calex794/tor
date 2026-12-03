@@ -271,10 +271,14 @@ impl PgAuthoring {
     }
 
     pub async fn probe_scheduled_releases(&self) -> Result<(), AuthorError> {
-        sqlx::query("SELECT chapter_id FROM chapter_scheduled_releases LIMIT 0")
-            .execute(&self.pool)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query(
+            "SELECT chapter_id,book_id,owner_user_id,version_id,expected_revision,
+                    scheduled_at,status,claim_generation,lease_until,published_at,updated_at
+             FROM chapter_scheduled_releases LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
         Ok(())
     }
 }

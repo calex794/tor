@@ -1,5 +1,21 @@
 //! S058: author form -> scheduled release -> private reader -> first public release.
 //! All DB writes are confined to disposable /tor_ci.
+#[path = "scheduled_release_http_pg/guest_access_decision.rs"]
+mod guest_access_decision;
+#[path = "scheduled_release_http_pg/guest_access_text.rs"]
+mod guest_access_text;
+#[path = "scheduled_release_http_pg/guest_prefix_checkpoint.rs"]
+mod guest_prefix_checkpoint;
+#[path = "scheduled_release_http_pg/guest_prefix_outbox.rs"]
+mod guest_prefix_outbox;
+#[path = "scheduled_release_http_pg/guest_prefix_publication.rs"]
+mod guest_prefix_publication;
+#[path = "scheduled_release_http_pg/guest_prefix_scheduler.rs"]
+mod guest_prefix_scheduler;
+#[path = "scheduled_release_http_pg/seo_chapter_checkpoint.rs"]
+mod seo_chapter_checkpoint;
+#[path = "scheduled_release_http_pg/seo_chapter_sitemap.rs"]
+mod seo_chapter_sitemap;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -312,7 +328,9 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     );
     let (_, scheduled_page) = send(&app, "GET", &release_url, "", &cookie, ORIGIN).await;
     assert!(scheduled_page.contains(&utc));
-    assert!(scheduled_page.contains("pending"));
+    assert!(scheduled_page.contains("Ожидает выпуска"));
+    assert!(scheduled_page.contains("account-sidebar"));
+    assert!(scheduled_page.contains("/cancel-schedule"));
     let reader_path = format!("/reader/{}", chapter.id);
     assert_eq!(
         send(&app, "GET", &reader_path, "", "", ORIGIN).await.0,
@@ -350,7 +368,8 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
         StatusCode::SEE_OTHER
     );
     let (_, cancelled_page) = send(&app, "GET", &release_url, "", &cookie, ORIGIN).await;
-    assert!(cancelled_page.contains("cancelled"));
+    assert!(cancelled_page.contains("Отменено"));
+    assert!(!cancelled_page.contains("/cancel-schedule"));
     assert_eq!(
         author.process_one_due_scheduled_release().await.unwrap(),
         None

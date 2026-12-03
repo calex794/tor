@@ -1,17 +1,35 @@
 """I-12: reject stale, partial, skipped or cross-SHA suite evidence."""
 from pathlib import Path
+import re
 import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from ci_test_map import CI_REQUIRED_JOB, CI_WORKFLOW, SUITE_JOB_IDS
+from ci_test_map import (
+    CI_REQUIRED_JOB, CI_WORKFLOW, SUITE_JOB_IDS, SUITE_JOB_MATRICES,
+    suite_api_job_names,
+)
 from audit_release_candidate import (
     EvidenceError, collect, evaluate_ci, latest_push_runs, workflow_names,
 )
 
 SHA = "a" * 40
 OTHER = "b" * 40
+
+# Independent fixture: the actual Jobs API shape of successful main run
+# 45645215690 plus the three explicitly reviewed PAID lanes, NOT generated
+# from the production registry under test.
+INTEGRATION_JOBS = (
+    "preflight", "select / select", "visual", "pg-reading-analytics",
+    "pg-rec-browser (current)", "migrations", "postgres-runtime (reading)",
+    "postgres-runtime (foundation)", "crypto", "demo (tests)", "reader-browser",
+    "sealed-remote-copy", "pg-rec-browser (historical)", "paid-private-e2e (paid)",
+    "paid-private-e2e (free)", "paid-private-e2e (import)",
+    "purchased-v1-recovery", "author-cover", "demo (release)",
+    "postgres-runtime (commerce)", "image", "s3-cover-build", "s3-provider",
+    "f02-100k", "ci-required",
+)
 
 
 def fixtures():
@@ -24,8 +42,10 @@ def fixtures():
             "status": "completed", "conclusion": "success",
             "created_at": "2026-10-29T00:00:00Z", "run_attempt": 1,
         })
-        names = (["select / select", *SUITE_JOB_IDS.values(), CI_REQUIRED_JOB]
-                 if filename == CI_WORKFLOW else ["rules"])
+        names = (["select / select", "preflight", *(
+            name for name in INTEGRATION_JOBS
+            if name not in {"select / select", "preflight", CI_REQUIRED_JOB}
+        ), CI_REQUIRED_JOB] if filename == CI_WORKFLOW else ["rules"])
         jobs[number] = [
             {"name": name, "status": "completed", "conclusion": "success"}
             for name in names
@@ -62,17 +82,81 @@ class ReleaseCandidateAuditTests(unittest.TestCase):
         expected, _, jobs = fixtures()
         self.assertEqual(set(expected.values()), {"rules.yml", CI_WORKFLOW})
         self.assertEqual(len(expected), 2)
-        self.assertEqual(len(jobs[2]), len(SUITE_JOB_IDS) + 2)
+        self.assertEqual(len(jobs[2]), len(INTEGRATION_JOBS))
 
     def test_every_real_suite_and_rules_is_required(self):
         expected, runs, jobs = fixtures()
         receipt = evaluate_ci(runs, jobs, SHA, expected)
         self.assertTrue(receipt["ci_complete"])
         self.assertEqual(receipt["verified_workflows"], 2)
-        self.assertEqual(receipt["verified_suites"], 14)
-        self.assertEqual(receipt["required_suites"], 14)
+        self.assertEqual(receipt["verified_suites"], len(SUITE_JOB_IDS))
+        self.assertEqual(receipt["required_suites"], len(SUITE_JOB_IDS))
         self.assertFalse(receipt["release_approved"])
         self.assertEqual(receipt["scope"], "CI-only, not a production or product-parity approval")
+
+    def test_release_registry_matches_actual_workflow_matrix(self):
+        workflow = (ROOT / ".github" / "workflows" / CI_WORKFLOW).read_text()
+        body = workflow.split("\njobs:\n", 1)[1]
+        entries = re.split(r"(?m)^  ([A-Za-z0-9_-]+):\n", body)
+        sections = dict(zip(entries[1::2], entries[2::2]))
+        self.assertEqual(set(sections),
+                         {"select", "preflight", CI_REQUIRED_JOB} | set(SUITE_JOB_IDS.values()))
+        for suite, job_id in SUITE_JOB_IDS.items():
+            with self.subTest(suite=suite):
+                section = sections[job_id]
+                self.assertNotRegex(section, r"(?m)^    name:")
+                strategy = re.search(r"(?m)^    strategy:\n(?:^ {6,}[^\n]*\n)+", section)
+                if suite in SUITE_JOB_MATRICES:
+                    axis, values = SUITE_JOB_MATRICES[suite]
+                    self.assertIsNotNone(strategy)
+                    self.assertEqual(strategy.group(0),
+                                     "    strategy:\n      fail-fast: false\n"
+                                     f"      matrix:\n        {axis}: [{', '.join(values)}]\n")
+                else:
+                    self.assertIsNone(strategy)
+        api_names = {name for names in suite_api_job_names().values() for name in names}
+        self.assertEqual(api_names | {"select / select", "preflight", CI_REQUIRED_JOB},
+                         set(INTEGRATION_JOBS))
+
+    def test_each_matrix_child_is_independently_mandatory(self):
+        children = {
+            "rust": ("demo (tests)", "demo (release)"),
+            "postgres": ("postgres-runtime (foundation)", "postgres-runtime (reading)",
+                         "postgres-runtime (commerce)"),
+            "rec_browser": ("pg-rec-browser (current)", "pg-rec-browser (historical)"),
+            "paid_e2e": ("paid-private-e2e (paid)", "paid-private-e2e (free)",
+                         "paid-private-e2e (import)"),
+        }
+        for suite, names in children.items():
+            for name in names:
+                for action in ("missing", "failed", "skipped", "pending", "old-name"):
+                    with self.subTest(suite=suite, name=name, action=action):
+                        expected, runs, jobs = fixtures()
+                        job = next(row for row in jobs[2] if row["name"] == name)
+                        if action == "missing":
+                            jobs[2].remove(job)
+                        elif action == "old-name":
+                            job["name"] = SUITE_JOB_IDS[suite]
+                        elif action == "pending":
+                            job.update(status="in_progress", conclusion=None)
+                        else:
+                            job["conclusion"] = {"failed": "failure", "skipped": "skipped"}[action]
+                        report = evaluate_ci(runs, jobs, SHA, expected)
+                        self.assertFalse(report["ci_complete"])
+                        self.assertEqual(report["verified_suites"], len(SUITE_JOB_IDS) - 1)
+                        self.assertNotEqual(report["suite_checks"][suite]["state"], "verified")
+
+    def test_matrix_suite_receipt_preserves_all_children(self):
+        expected, runs, jobs = fixtures()
+        report = collect(MockAPI(runs, jobs), SHA, ROOT)
+        self.assertTrue(report["ci_complete"])
+        self.assertEqual(report["suite_checks"]["postgres"]["jobs"], {
+            "postgres-runtime (foundation)": "verified",
+            "postgres-runtime (reading)": "verified",
+            "postgres-runtime (commerce)": "verified",
+        })
+        self.assertEqual(report["verified_suites"], 16)
+        self.assertEqual(len(jobs[2]), 25)
 
     def test_missing_workflow_or_stale_sha_fails(self):
         expected, runs, jobs = fixtures()
@@ -185,6 +269,44 @@ class ReleaseCandidateAuditTests(unittest.TestCase):
             collect(api, SHA, ROOT)
         self.assertEqual(api.main_reads, 2)
 
+    def test_pinned_main_can_advance_during_exact_ci_collection(self):
+        _, runs, jobs = fixtures()
+        for row in runs:
+            row["head_branch"] = "main"
+
+        class ForwardAPI(MockAPI):
+            def get(self, path, params=None):
+                if "/compare/" in path:
+                    self.assert_compare(path, params)
+                    return {
+                        "status": "ahead", "base_commit": {"sha": SHA},
+                        "merge_base_commit": {"sha": SHA},
+                        "ahead_by": 1, "behind_by": 0,
+                    }
+                if path.endswith("/actions/runs"):
+                    if params.get("branch") != "main":
+                        raise AssertionError("expected main push scope")
+                value = super().get(path, params)
+                if path.endswith("/git/ref/heads/main"):
+                    value["object"]["type"] = "commit"
+                return value
+
+            @staticmethod
+            def assert_compare(path, params):
+                if not path.endswith(f"/compare/{SHA}...{OTHER}") or params != {"per_page": 1}:
+                    raise AssertionError("comparison must use immutable full SHAs")
+
+        api = ForwardAPI(runs, jobs, main=SHA, main_after=OTHER)
+        self.assertTrue(collect(api, SHA, ROOT, pinned_main=True)["ci_complete"])
+        self.assertEqual(api.main_reads, 2)
+        runs[0]["head_branch"] = "feature"
+        with self.assertRaises(EvidenceError):
+            collect(ForwardAPI(runs, jobs), SHA, ROOT, pinned_main=True)
+        runs[0]["head_branch"] = "main"
+        jobs[2][-1]["conclusion"] = "failure"
+        self.assertFalse(collect(ForwardAPI(runs, jobs), SHA, ROOT,
+                                 pinned_main=True)["ci_complete"])
+
     def test_incomplete_workflow_or_job_pagination_fails_closed(self):
         _, runs, jobs = fixtures()
         with self.assertRaises(EvidenceError):
@@ -196,6 +318,48 @@ class ReleaseCandidateAuditTests(unittest.TestCase):
         _, runs, jobs = fixtures()
         report = collect(MockAPI(runs, jobs), SHA, ROOT)
         self.assertTrue(report["ci_complete"])
+        self.assertFalse(report["release_approved"])
+
+    def test_old_sixteen_job_receipt_without_preflight_is_rejected(self):
+        expected, runs, jobs = fixtures()
+        jobs[2] = [job for job in jobs[2] if job["name"] != "preflight"]
+        report = evaluate_ci(runs, jobs, SHA, expected)
+        self.assertFalse(report["ci_complete"])
+        self.assertIn("preflight", " ".join(report["blockers"]))
+        self.assertFalse(report["release_approved"])
+
+    def test_bad_preflight_cannot_be_hidden_by_green_wrapper(self):
+        states = (("completed", "failure"), ("completed", "skipped"),
+                  ("completed", "cancelled"), ("completed", "neutral"),
+                  ("completed", "timed_out"), ("in_progress", None), ("queued", None))
+        for status, conclusion in states:
+            with self.subTest(status=status, conclusion=conclusion):
+                expected, runs, jobs = fixtures()
+                preflight = next(job for job in jobs[2] if job["name"] == "preflight")
+                preflight.update(status=status, conclusion=conclusion)
+                report = evaluate_ci(runs, jobs, SHA, expected)
+                self.assertFalse(report["ci_complete"])
+                self.assertFalse(report["release_approved"])
+
+    def test_duplicate_or_renamed_preflight_fails(self):
+        for action in ("duplicate", "rename"):
+            with self.subTest(action=action):
+                expected, runs, jobs = fixtures()
+                preflight = next(job for job in jobs[2] if job["name"] == "preflight")
+                if action == "duplicate":
+                    jobs[2].append(dict(preflight))
+                else:
+                    preflight["name"] = "preflight-untrusted"
+                self.assertFalse(evaluate_ci(runs, jobs, SHA, expected)["ci_complete"])
+
+    def test_preflight_is_not_counted_as_an_additional_suite(self):
+        expected, runs, jobs = fixtures()
+        jobs[2].reverse()
+        report = collect(MockAPI(runs, jobs), SHA, ROOT)
+        integration_title = next(title for title, path in expected.items() if path == CI_WORKFLOW)
+        self.assertTrue(report["ci_complete"])
+        self.assertEqual(report["checks"][integration_title]["jobs"], len(INTEGRATION_JOBS))
+        self.assertEqual(report["required_suites"], len(SUITE_JOB_IDS))
         self.assertFalse(report["release_approved"])
 
 

@@ -15,7 +15,7 @@ use tor_commerce::{
         },
         money::{CheckoutError, IdempotencyKey, MoneyMinor, WalletId},
     },
-    repositories::checkout::SelectableBatchOffer,
+    repositories::{checkout::SelectableBatchOffer, layer_storefront::ExclusivePackageLink},
 };
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
@@ -37,11 +37,38 @@ fn shell(title: &str, book_id: i64, contents: &str) -> axum::response::Html<Stri
     )
 }
 
+async fn package_alternative(state: &AuthState, book_id: i64, actor: i64) -> Option<Response> {
+    if !state.layer_checkout_enabled {
+        return None;
+    }
+    let link = tor_commerce::repositories::layer_storefront::exclusive_package_link(
+        state.accounts.pool(),
+        book_id,
+        None,
+        Some(actor),
+    )
+    .await
+    .ok()
+    .flatten()?;
+    Some(private_response(
+        shell(
+            "Главы доступны через пакет", book_id,
+            &format!(
+                "<h2>Доступно через пакет</h2><p>Новые платные главы сейчас нельзя купить напрямую.</p>
+                 <p>Пакет: <strong>{}</strong>. Условия и стоимость указаны на странице пакета.</p>
+                 <a class=\"ui-button ui-button--primary\" href=\"/layers/{}\">Посмотреть пакет</a>",
+                pages::escape_html(&link.title), link.layer_id
+            ),
+        ), &[],
+    ))
+}
+
 fn select_page(
     book_id: i64,
     title: &str,
     csrf: &str,
     offers: &[SelectableBatchOffer],
+    exclusive: Option<&ExclusivePackageLink>,
 ) -> axum::response::Html<String> {
     let mut rows = String::new();
     for item in offers.iter().take(100) {
@@ -74,10 +101,20 @@ fn select_page(
     } else {
         ""
     };
+    let package_help = exclusive.map_or_else(String::new, |link| {
+        format!(
+            "<p role=\"status\">Некоторые главы ещё доступны только через пакет «{}».
+             <a href=\"/layers/{}\">Посмотреть пакет</a>. Открытые главы можно покупать отдельно.</p>",
+            pages::escape_html(&link.title), link.layer_id
+        )
+    });
     shell(
         "Купить несколько глав",
         book_id,
-        &format!("<h2>{}</h2>{action}{overflow}", pages::escape_html(title)),
+        &format!(
+            "<h2>{}</h2>{action}{overflow}{package_help}",
+            pages::escape_html(title)
+        ),
     )
 }
 
@@ -270,8 +307,29 @@ pub(super) async fn page(
         Ok(offers) => offers,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    if offers.is_empty() {
+        if let Some(alternative) = package_alternative(&state, book_id, actor).await {
+            return alternative;
+        }
+    }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(select_page(book_id, &book.title, &csrf, &offers), &cookies)
+    let exclusive = if state.layer_checkout_enabled {
+        tor_commerce::repositories::layer_storefront::exclusive_package_link(
+            state.accounts.pool(),
+            book_id,
+            None,
+            Some(actor),
+        )
+        .await
+        .ok()
+        .flatten()
+    } else {
+        None
+    };
+    private_response(
+        select_page(book_id, &book.title, &csrf, &offers, exclusive.as_ref()),
+        &cookies,
+    )
 }
 
 pub(super) async fn submit(
@@ -319,6 +377,9 @@ pub(super) async fn submit(
                 })
                 .collect::<Option<Vec<_>>>();
             let Some(picked) = picked else {
+                if let Some(alternative) = package_alternative(&state, book_id, actor).await {
+                    return alternative;
+                }
                 return failure(
                     book_id,
                     BatchCheckoutError::Checkout(CheckoutError::StaleOffer),
@@ -379,7 +440,15 @@ pub(super) async fn submit(
                         &[],
                     )
                 }
-                Err(error) => failure(book_id, error),
+                Err(error) => {
+                    if error == BatchCheckoutError::Checkout(CheckoutError::Inaccessible) {
+                        if let Some(alternative) = package_alternative(&state, book_id, actor).await
+                        {
+                            return alternative;
+                        }
+                    }
+                    failure(book_id, error)
+                }
             }
         }
         _ => deny(StatusCode::UNPROCESSABLE_ENTITY),
@@ -442,7 +511,7 @@ mod tests {
                 price_minor: 225,
             },
         ];
-        let html = select_page(3, "Книга", "csrf", &offers).0;
+        let html = select_page(3, "Книга", "csrf", &offers, None).0;
         assert!(html.contains("&lt;script&gt;bad&lt;/script&gt;"));
         assert!(!html.contains("<script>bad</script>"));
         assert!(!html.contains("name=\"version_ids\""));

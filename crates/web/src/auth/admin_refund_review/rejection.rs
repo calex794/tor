@@ -1,8 +1,8 @@
 //! S036: explicit opt-in rejection of a buyer refund request.
 //! A fresh password and session-bound one-use rejection proof are required.
 //! Rejection mutates only the request state, never wallets, purchases or rights.
-use super::super::{deny, session_user, AuthState};
-use super::{page_shell, AdminRefundRequest};
+use super::super::{deny, AuthState};
+use super::page_shell;
 use axum::{
     extract::{rejection::FormRejection, Form, State},
     http::{HeaderMap, StatusCode},
@@ -28,31 +28,27 @@ pub(super) struct RejectionForm {
 /// it can never issue a credit or simulate payment settlement.
 pub(super) fn enabled(state: &AuthState) -> bool {
     state.paid_checkout_enabled
-        && state.refund_browser_enabled
+        && std::env::var("TOR_ADMIN_SUPPORT_REFUNDS_ENABLED").as_deref() == Ok("1")
         && std::env::var("TOR_REFUND_REJECTION_HTTP_ENABLED").as_deref() == Ok("1")
 }
 
-pub(super) fn form(row: &AdminRefundRequest, csrf: &str) -> String {
-    if row.state != "pending" {
-        return String::new();
-    }
+pub(super) fn form(request: i64, revision: i64, csrf: &str) -> String {
     format!(
-        r#"<form method="post" action="/admin/finance/refunds/reject" autocomplete="off">
-           <input type="hidden" name="request_id" value="{}">
-           <input type="hidden" name="expected_revision" value="{}">
+        r#"<form class="admin-form ui-form-panel" method="post" action="/odmen/finance/refunds/reject" autocomplete="off">
+           <h3>Отклонение заявки №{request}</h3>
+           <input type="hidden" name="request_id" value="{request}">
+           <input type="hidden" name="expected_revision" value="{revision}">
            <input type="hidden" name="csrf_token" value="{}">
            <label>Причина отказа в возврате
-             <textarea name="reason" maxlength="1000" required></textarea>
+             <textarea class="ui-textarea" name="reason" maxlength="1000" required></textarea>
            </label>
            <label>Подтверждение текущим паролем администратора
-             <input type="password" name="current_password"
+             <input class="ui-input" type="password" name="current_password"
                     autocomplete="current-password" required>
            </label>
            <p>Отказ в заявке не меняет баланс, покупку или право чтения.
            Сервер проверит роль, сессию, номер версии и одноразовое подтверждение.</p>
-           <button type="submit">Отклонить заявку</button></form>"#,
-        row.id,
-        row.revision,
+           <button class="ui-button" type="submit">Отклонить заявку</button></form>"#,
         crate::pages::escape_html(csrf)
     )
 }
@@ -105,11 +101,19 @@ pub(super) async fn submit(
     if !enabled(&state) {
         return deny(StatusCode::NOT_FOUND);
     }
-    let actor = match session_user(&state, &headers).await {
+    let Some(session) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let session_digest = session_token_digest(&session);
+    let verified = match state.accounts.session_actor(&session_digest).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
-        Err(status) => return deny(status),
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    if !verified.administrator {
+        return deny(StatusCode::FORBIDDEN);
+    }
+    let actor = verified.actor.user_id.get();
     let Form(form) = match submitted {
         Ok(form) => form,
         Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
@@ -138,12 +142,8 @@ pub(super) async fn submit(
             "Заполните причину и пароль.",
         );
     }
-    let Some(session) = state.cookies.session_token(&headers) else {
-        return deny(StatusCode::UNAUTHORIZED);
-    };
-    let session_digest = session_token_digest(&session);
-    // Shared per-administrator attempt budget; no unbounded Argon2 worker queue.
-    let attempt_key = session_token_digest(&format!("finance:refund:reject-stepup:{actor}"));
+    // Same per-administrator attempt budget as approval; no second Argon2 queue.
+    let attempt_key = session_token_digest(&format!("finance:refund:stepup:{actor}"));
     match state
         .accounts
         .permit_auth_attempt(&attempt_key, 6, 600)
@@ -215,7 +215,7 @@ pub(super) async fn submit(
                 &format!(
                     r#"<p role="status">Заявка №{} отклонена.
                        {}. Финансовые операции не выполнялись.</p>
-                       <p><a href="/admin/finance/refunds">К заявкам</a></p>"#,
+                       <p><a href="/odmen/finance/refunds">К заявкам</a></p>"#,
                     receipt.request_id,
                     if receipt.replayed {
                         "Повтор решения"
@@ -238,32 +238,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn s036_rejection_only_pending_and_requires_password() {
-        let row = AdminRefundRequest {
-            id: 7,
-            purchase_id: 9,
-            buyer_user_id: 12,
-            buyer_name: "Name".into(),
-            book_title: "Book".into(),
-            chapter_title: "Chapter".into(),
-            amount_minor: 300,
-            reason: "Buyer reason".into(),
-            state: "pending".into(),
-            revision: 3,
-            policy_version: None,
-            deadline_utc: None,
-            created_utc: "2026-11-03".into(),
-            first_exposed: true,
-            revoked: false,
-        };
-        let markup = form(&row, "csrf");
-        assert!(markup.contains("action=\"/admin/finance/refunds/reject\""));
+    fn s036_rejection_form_binds_request_revision_and_requires_password() {
+        let markup = form(7, 3, "csrf");
+        assert!(markup.contains("action=\"/odmen/finance/refunds/reject\""));
         assert!(markup.contains("name=\"current_password\""));
+        assert!(markup.contains("name=\"request_id\" value=\"7\""));
+        assert!(markup.contains("name=\"expected_revision\" value=\"3\""));
         assert!(!markup.contains("name=\"buyer_user_id\""));
         assert!(!markup.contains("name=\"amount_minor\""));
-        let mut terminal = row;
-        terminal.state = "approved".into();
-        assert!(form(&terminal, "csrf").is_empty());
         assert!(positive("0").is_none());
         assert_eq!(positive("0008"), Some(8));
     }

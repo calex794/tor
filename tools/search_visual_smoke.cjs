@@ -60,13 +60,18 @@ async function setTaxonomy(page, label, value) {
 async function search(page, { q = '', genre = '', language = '', tag = '', fandom = '' }) {
   const res = await page.goto(base + '/catalog', { waitUntil: 'load' });
   assert(res && res.status() === 200, 'catalog HTTP failed');
+  assert(!(await page.locator('.catalog-filters__advanced').evaluate(el => el.open)),
+    'initial catalog must keep extra filters collapsed');
+  const form = await page.locator('.catalog-filters').boundingBox();
+  assert(form && form.height <= 300, 'initial search panel pushes books below a long form');
   await page.getByLabel('Название или автор').fill(q);
+  await page.locator('.catalog-filters__advanced > summary').click();
   const available = [
     await setTaxonomy(page, 'Жанр', genre),
     await setTaxonomy(page, 'Тег', tag),
     await setTaxonomy(page, 'Фэндом', fandom),
+    await setTaxonomy(page, 'Язык перевода', language),
   ];
-  await page.getByLabel('Язык перевода').fill(language);
   if (available.every(Boolean)) {
     await page.getByRole('button', { name: 'Найти' }).click();
     await page.waitForLoadState('load');
@@ -207,7 +212,6 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
     });
     const email = 'loop2.reader.' + viewport + '.' + Date.now() + '@example.test';
     const password = 'DiscoveryReader2026Pass';
-    await reader.getByLabel('Отображаемое имя').fill('Читатель поиска');
     await reader.getByLabel('Электронная почта').fill(email);
     await reader.getByLabel('Пароль (12–128 символов)').fill(password);
     await reader.getByRole('button', { name: 'Создать учётную запись' }).click();
@@ -237,7 +241,7 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
 
     // An existing account also retains the exact same chapter after login.
     await reader.goto(base + '/me');
-    await reader.getByRole('button', { name: 'Выйти' }).click();
+    await reader.getByLabel('Меню личного кабинета').getByRole('button', { name: 'Выйти' }).click();
     await reader.waitForURL(base + '/login');
     await reader.goto(base + href);
     await reader.getByRole('link', {
@@ -266,7 +270,6 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
 async function draftBook(page, viewport) {
   const title = 'Книга поиска F03 ' + viewport;
   await page.goto(base + '/register');
-  await page.getByLabel('Отображаемое имя').fill('Автор поиска ' + viewport);
   await page.getByLabel('Электронная почта').fill('f03.browser.' + viewport + '@example.test');
   await page.getByLabel('Пароль (12–128 символов)').fill('SearchBrowserPassword2026');
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
@@ -274,6 +277,7 @@ async function draftBook(page, viewport) {
 
   await page.goto(base + '/me/books/new');
   await page.getByLabel('Название книги').fill(title);
+  assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
   await page.getByLabel('Автор произведения (необязательно)').fill('АвторПоиска');
   await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
   await page.getByLabel('Теги через запятую (до 8)').fill('f02tag-' + viewport);
@@ -322,7 +326,9 @@ async function draftBook(page, viewport) {
           viewport + ': private tag leaked to public options');
 
         await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/books/' + id);
+        await page.waitForURL(base + '/me/books/' + id + '/registration-status');
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+          viewport + ': publication did not return review status');
         const beforeApproval = await page.goto(base + '/books/' + id);
         assert(beforeApproval && beforeApproval.status() === 404,
           viewport + ': author release bypassed mandatory site review');
@@ -336,6 +342,22 @@ async function draftBook(page, viewport) {
         await search(guest, filters);
         assert(await bookLink(guest, id).isVisible(), viewport + ': public book not found');
         await verifyOriginalBookCard(guest, id, viewport);
+        const native = await browser.newContext({
+          viewport: { width, height }, javaScriptEnabled: false,
+        });
+        try {
+          const nativePage = await native.newPage();
+          await search(nativePage, filters);
+          assert(await bookLink(nativePage, id).isVisible(), 'native filters failed without JS');
+          const disclosure = nativePage.locator('.catalog-filters__advanced');
+          await disclosure.locator('summary').press('Enter');
+          assert(!(await disclosure.evaluate(el => el.open)), 'keyboard did not collapse filters');
+          assert(await nativePage.getByLabel('Язык перевода').inputValue() === 'ru',
+            'collapsing native filters discarded the selected language');
+          await snapshot(nativePage, viewport + '-native-filters-collapsed');
+        } finally {
+          await native.close();
+        }
         await discoveryToMeaningfulRead(browser, viewport, width, height, id, filters);
         assert(await apiHas(guest, id, filters), viewport + ': public JSON not found');
         assert(await guest.locator('#book-tag option[value="f02tag-' + viewport + '"]').count() === 1,

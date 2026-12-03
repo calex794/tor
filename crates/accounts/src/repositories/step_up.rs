@@ -4,9 +4,14 @@
 use super::postgres::PgAccounts;
 use crate::services::security::{generate_session_token, session_token_digest, VerifiedPassword};
 use sqlx::Row;
+use tor_contracts::auth::{
+    MAIL_ACTIVATION_STEP_UP_SCOPE, POSTBOX_PROFILE_STEP_UP_SCOPE, S3_CONNECTION_STEP_UP_SCOPE,
+    S3_FREE_ACTIVATION_STEP_UP_SCOPE, S3_GENERATION_SELECTION_STEP_UP_SCOPE,
+};
 
-const REFUND_APPROVE_SCOPE: &str = "finance.refund.approve.v1";
+const REFUND_SCOPE: &str = "finance.refund.approve.v1";
 const REFUND_REJECT_SCOPE: &str = "finance.refund.reject.v1";
+const PAYOUT_SCOPE: &str = "finance.payout.post.v1";
 const MAX_STEP_UP_SECONDS: f64 = 300.0;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -17,8 +22,15 @@ pub enum StepUpIssueError {
     Unavailable,
 }
 
+struct StepUpBinding<'a> {
+    request_id: i64,
+    revision: i64,
+    digest: &'a [u8; 32],
+}
+
 impl PgAccounts {
-    /// An approval proof can never authorize a rejection.
+    /// A one-use proof tied to a fresh password, active admin session and
+    /// exact request+revision+reason digest. Existing refund callers unchanged.
     pub async fn issue_administrator_refund_step_up(
         &self,
         actor: i64,
@@ -28,19 +40,21 @@ impl PgAccounts {
         expected_revision: i64,
         decision_digest: &[u8; 32],
     ) -> Result<String, StepUpIssueError> {
-        self.issue_refund_decision_step_up(
-            REFUND_APPROVE_SCOPE,
+        self.issue_administrator_step_up(
+            REFUND_SCOPE,
             actor,
             session_digest,
             verified_password,
-            request_id,
-            expected_revision,
-            decision_digest,
+            StepUpBinding {
+                request_id,
+                revision: expected_revision,
+                digest: decision_digest,
+            },
         )
         .await
     }
 
-    /// A separately scoped, one-use token for an administrative rejection.
+    /// Rejection is deliberately not interchangeable with approval.
     pub async fn issue_administrator_refund_rejection_step_up(
         &self,
         actor: i64,
@@ -50,31 +64,175 @@ impl PgAccounts {
         expected_revision: i64,
         decision_digest: &[u8; 32],
     ) -> Result<String, StepUpIssueError> {
-        self.issue_refund_decision_step_up(
+        self.issue_administrator_step_up(
             REFUND_REJECT_SCOPE,
             actor,
             session_digest,
             verified_password,
-            request_id,
-            expected_revision,
-            decision_digest,
+            StepUpBinding {
+                request_id,
+                revision: expected_revision,
+                digest: decision_digest,
+            },
+        )
+        .await
+    }
+
+    /// No public payout approval route. Bind the proof's revision slot to
+    /// the immutable request amount: a different amount cannot reuse it.
+    pub async fn issue_administrator_payout_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        request_id: i64,
+        amount_minor: i64,
+        decision_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            PAYOUT_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id,
+                revision: amount_minor,
+                digest: decision_digest,
+            },
+        )
+        .await
+    }
+
+    /// One-use proof for the exact submitted encrypted-profile intent.
+    pub async fn issue_administrator_s3_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            S3_CONNECTION_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: 1,
+                digest: intent_digest,
+            },
+        )
+        .await
+    }
+
+    /// Bind the proof to the exact sealed candidate and observed revision.
+    pub async fn issue_administrator_postbox_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        expected_revision: i64,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            POSTBOX_PROFILE_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: expected_revision,
+                digest: intent_digest,
+            },
+        )
+        .await
+    }
+
+    /// Separate scope for exact stopped launch review.
+    pub async fn issue_administrator_mail_activation_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        expected_revision: i64,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            MAIL_ACTIVATION_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: expected_revision,
+                digest: intent_digest,
+            },
+        )
+        .await
+    }
+
+    /// Separate one-use proof for a stopped exact-generation selection.
+    pub async fn issue_administrator_s3_selection_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        expected_revision: i64,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            S3_GENERATION_SELECTION_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: expected_revision,
+                digest: intent_digest,
+            },
+        )
+        .await
+    }
+
+    /// Bind a fresh password to the exact approved FREE activation intent.
+    pub async fn issue_administrator_s3_free_activation_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        expected_revision: i64,
+        intent_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            S3_FREE_ACTIVATION_STEP_UP_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id: 1,
+                revision: expected_revision,
+                digest: intent_digest,
+            },
         )
         .await
     }
 
     /// Authorizes only the specified decision digest. The caller must
-    /// construct this digest from the exact pending financial operation.
+    /// construct this digest from the exact pending protected operation.
     /// A one-time proof is stored only as SHA-256 on the active session.
-    async fn issue_refund_decision_step_up(
+    async fn issue_administrator_step_up(
         &self,
-        scope: &str,
+        scope: &'static str,
         actor: i64,
         session_digest: &[u8; 32],
         verified_password: &VerifiedPassword,
-        request_id: i64,
-        expected_revision: i64,
-        decision_digest: &[u8; 32],
+        binding: StepUpBinding<'_>,
     ) -> Result<String, StepUpIssueError> {
+        let StepUpBinding {
+            request_id,
+            revision: expected_revision,
+            digest: decision_digest,
+        } = binding;
         if actor <= 0 || request_id <= 0 || expected_revision <= 0 {
             return Err(StepUpIssueError::InvalidIntent);
         }
@@ -119,7 +277,7 @@ impl PgAccounts {
         let stored_hash: String = session
             .try_get("password_hash")
             .map_err(|_| StepUpIssueError::Unavailable)?;
-        if !verified_password.matches_hash(&stored_hash) {
+        if !verified_password.is_fresh() || !verified_password.matches_hash(&stored_hash) {
             return Err(StepUpIssueError::StepUpRequired);
         }
 

@@ -15,6 +15,8 @@ jobs:
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Enforce required initial files
         run: |
           test -s README.md
@@ -36,6 +38,11 @@ jobs:
             --sha "${{ github.sha }}" --policy-only
       - name: Block duplicate SQLx migration versions in merged checkout
         run: python3 tools/check_sqlx_checkout_tree.py migrations
+      - name: Freeze SQLx migrations already present on PR base or previous main
+        if: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
+        env:
+          FND_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: python3 tools/check_frozen_migrations.py --base-ref "$FND_BASE_SHA"
       - name: Enforce TOR feature-first boundaries
         run: python3 tools/check_feature_layout.py
       - name: Enforce executable TOR roadmap coverage
@@ -56,8 +63,14 @@ jobs:
         run: python3 tests/architecture/test_s020_age_editor_survival.py
       - name: Require S020 cross-workstream live age acceptance coverage
         run: python3 tests/architecture/test_s020_cross_surface_acceptance.py
+      - name: UI-01 appearance preferences and first-paint safety
+        run: node --test tools/tor_appearance.test.cjs
+      - name: Safe private appearance cookie contracts
+        run: node --test tools/tor_private_theme_cookie.test.cjs
       - name: S013 paid-comment spoiler and safe DOM policy
         run: node --test tools/s013_paid_comment_spoilers.test.mjs
+      - name: REUSE-04A shared TOC dialog keyboard behavior
+        run: node --test tools/reuse_toc_dialog.test.cjs
       - name: Syntax-check S020 real Chromium journey
         run: node --check tools/s020_age_editor_chromium.cjs
       - name: Syntax-check read-only TOR RIL-09 VPS audit

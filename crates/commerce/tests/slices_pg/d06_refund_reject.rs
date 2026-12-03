@@ -7,7 +7,7 @@ use tor_commerce::repositories::{
     },
 };
 
-async fn rejection_proof(
+pub(super) async fn rejection_proof(
     f: &d06_refund_approval::RefundFixture,
     reason: &str,
     scope: &str,
@@ -114,6 +114,19 @@ async fn d_06_refund_reject_once_no_wallet_change_and_no_approval_replay() {
         .unwrap();
     assert!(replay.replayed);
     assert_eq!(replay.revision, 2);
+    assert_eq!(
+        service
+            .reject_once(
+                f.moderator,
+                &session,
+                &"X".repeat(43),
+                f.request,
+                1,
+                "policy conditions not met"
+            )
+            .await,
+        Err(DirectRefundRejectError::InvalidStepUp)
+    );
     assert_eq!(
         service
             .reject_once(

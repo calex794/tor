@@ -1,4 +1,3 @@
-//! Routing shell only: book business logic remains in tor-books.
 use axum::{
     extract::{OriginalUri, Path, Query, State},
     http::StatusCode,
@@ -37,30 +36,63 @@ pub mod cover_cdn_purge;
 pub mod cover_delivery;
 mod cover_http;
 pub mod cover_private_cleanup;
+pub mod cover_private_gc_ops;
 pub mod cover_private_source_cleanup;
+mod cpu_work;
+mod editorial_http;
+pub mod flow_exposure;
+mod flow_navigation;
+pub mod flow_runtime;
+pub mod flow_signal_worker;
+pub mod guest_prefix_worker;
+mod header_nav;
 mod homepage_updates;
 mod layer_reader_assets;
 mod layer_reader_pages;
+pub mod package_cover_cleanup;
+mod product_defaults;
 mod recommendation_http;
 pub mod recommendation_worker;
 mod referral_book_http;
+pub mod seo_analytics_worker;
+pub mod seo_http;
 pub use cover_http::{
     router_with_postgres_reading_auth_cover_uploads, router_with_postgres_reading_auth_covers,
     router_with_postgres_reading_covers,
 };
 mod admin_reader_router;
 pub mod cover_worker;
+#[cfg(feature = "s3-free")]
+pub mod free_author_publish;
+#[cfg(feature = "s3-free")]
+pub mod free_pack_gateway;
+#[cfg(feature = "s3-free")]
+pub mod free_pack_http;
+#[cfg(feature = "s3-free")]
+pub mod free_pack_planner;
+#[cfg(feature = "s3-free")]
+pub mod free_pack_worker;
+#[cfg(feature = "s3-free")]
+pub mod free_reader_http;
+#[cfg(feature = "s3-free")]
+mod free_s3_router;
+#[cfg(feature = "s3-paid")]
+pub mod g09_operator;
 mod observability;
 mod operator_overview;
 mod operator_traces;
+mod package_purchase_link;
 mod pages;
 #[cfg(feature = "s3-paid")]
 pub mod paid_author_assets;
 #[cfg(feature = "s3-paid")]
 pub mod paid_author_publish;
+#[cfg(feature = "s3-free")]
+pub use free_s3_router::router_with_postgres_reading_auth_free_s3;
 mod paid_grants_http;
 mod paid_reader_router;
 mod public_reader_http;
+mod site_icons;
 mod toc_window_http;
 pub mod yandex_cdn_purge;
 #[cfg(feature = "s3-paid")]
@@ -69,6 +101,10 @@ pub use paid_author_assets::PgPaidAuthorAssets;
 pub use paid_author_publish::PgPaidAuthorPublisher;
 #[cfg(feature = "s3-paid")]
 pub use paid_reader_router::router_with_postgres_reading_auth_paid_grants_browser_author;
+#[cfg(all(feature = "s3-paid", feature = "s3-free"))]
+pub use paid_reader_router::router_with_postgres_reading_auth_paid_grants_browser_author_free;
+#[cfg(feature = "s3-free")]
+pub use paid_reader_router::router_with_postgres_reading_auth_paid_grants_browser_free_author;
 pub use paid_reader_router::{
     router_with_postgres_reading_auth_paid_grants,
     router_with_postgres_reading_auth_paid_grants_browser,
@@ -77,7 +113,12 @@ mod password_jobs;
 pub mod ranking_consumer;
 pub mod referral_consumer;
 mod ril;
+mod runtime_diagnostics;
 mod worker_health;
+pub use runtime_diagnostics::{
+    ril_cost_map_for_diagnostics, ril_path_report_for_diagnostics, trace_snapshots_for_diagnostics,
+    worker_runtime,
+};
 #[derive(Clone)]
 struct AppState {
     books: Arc<dyn PublicBookRepository>,
@@ -90,6 +131,7 @@ struct AppState {
     private_admin_sealed_reader_enabled: bool,
     follow_control: Option<book_follow_page::FollowBookControl>,
     covers: Option<cover_delivery::CoverDelivery>,
+    editorial: Option<editorial_http::display::DisplayRuntime>,
 }
 /// Wiring mode is explicit; availability of a private admin shell does not
 /// enable wallet checkout, encrypted S3 grants or Layer reading.
@@ -98,7 +140,6 @@ struct ReaderModes {
     paid_browser: bool,
     admin_reader: bool,
 }
-
 async fn text_issue_script() -> Response {
     (
         [(
@@ -147,15 +188,11 @@ async fn public_cards(
         })
         .collect())
 }
-async fn homepage(State(state): State<AppState>) -> Result<Html<String>, StatusCode> {
-    homepage_updates::homepage(state).await
-}
 #[derive(Default, Deserialize)]
 struct TocQuery {
     limit: Option<u16>,
     after: Option<String>,
 }
-
 #[derive(Serialize)]
 struct TocItem {
     chapter_id: String,
@@ -163,13 +200,11 @@ struct TocItem {
     title: String,
     access_level: &'static str,
 }
-
 #[derive(Serialize)]
 struct TocResponse {
     items: Vec<TocItem>,
     next_cursor: Option<String>,
 }
-
 fn reading_status(error: ReadingError) -> StatusCode {
     match error {
         ReadingError::InvalidPage => StatusCode::BAD_REQUEST,
@@ -221,13 +256,13 @@ async fn book_toc(
 async fn book_error(state: &AppState, status: StatusCode) -> Response {
     book_error_pages::public_book_error(state, status).await
 }
-
 async fn book_detail(
     State(state): State<AppState>,
     Path(id): Path<u64>,
     OriginalUri(uri): OriginalUri,
     Query(query): Query<TocQuery>,
     headers: axum::http::HeaderMap,
+    observation: editorial_http::display::Issuer,
 ) -> Response {
     // Require the canonical numeric spelling before consulting public book data.
     if !tor_search::domain::seo_urls::BookUrl::from_id(id)
@@ -272,14 +307,22 @@ async fn book_detail(
             } else {
                 pages::book_detail_with_chapters_cover_stars(&book, limit, has_cover, &stars)
             };
+            let html =
+                match package_purchase_link::attach(&state, &headers, catalog, id, html).await {
+                    Ok(html) => html,
+                    Err(status) => return book_error(&state, status).await,
+                };
             let html = match book_related_public::attach(catalog, book.id, count, html).await {
                 Ok(html) => html,
                 Err(status) => return book_error(&state, status).await,
             };
+            let html = editorial_http::display::book(&state, &headers, id, html, observation).await;
+            let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
             return cover_http::book_html(&state, &headers, book.id, html).await;
         }
         let html = pages::book_detail_with_chapters_cover(&book, limit, has_cover);
         let html = Html(html.0.replace("<!--BOOK_LIKES-->", ""));
+        let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
         return cover_http::book_html(&state, &headers, book.id, html).await;
     }
     let repo = state.books.as_ref();
@@ -308,10 +351,18 @@ async fn reader_page(
     Query(query): Query<public_reader_http::PublicIssueQuery>,
     headers: axum::http::HeaderMap,
     method: axum::http::Method,
+    observation: editorial_http::display::Issuer,
 ) -> Response {
-    public_reader_http::reader_page(State(state), Path(id), Query(query), headers, method).await
+    public_reader_http::reader_page(
+        State(state),
+        Path(id),
+        Query(query),
+        headers,
+        method,
+        observation,
+    )
+    .await
 }
-
 async fn denied_reader_api(Path(_id): Path<u64>) -> Response {
     auth_cookies::private_response(StatusCode::NOT_FOUND, &[])
 }
@@ -321,74 +372,19 @@ async fn login() -> impl axum::response::IntoResponse {
 async fn register() -> impl axum::response::IntoResponse {
     pages::inactive_account_page("Регистрация")
 }
-
-pub fn ril_path_report_for_diagnostics() -> Option<tor_traffic_behavior::PathReport> {
-    ril::path_report_for_diagnostics()
-}
-
-pub async fn ril_cost_map_for_diagnostics(
-    catalog: &PgCatalog,
-    days: u16,
-    limit: usize,
-) -> Option<Vec<tor_route_intelligence::RouteCostRanking>> {
-    use tor_route_intelligence::{rank_route_costs, RouteCostBucket};
-    use tor_traffic_behavior::repositories::PgRilRollups;
-
-    let rows = PgRilRollups::new(catalog.pool())
-        .read_cost_buckets(days)
-        .await
-        .ok()?;
-    let buckets: Vec<RouteCostBucket> = rows
-        .into_iter()
-        .map(|row| RouteCostBucket {
-            route_code: row.route,
-            status_group: row.status,
-            latency_group: row.latency,
-            request_count: row.count,
-        })
-        .collect();
-    // Read SQLx evidence independently; if missing, keep the latency map
-    // but leave query fields explicitly unmeasured.
-    let mut ranked = rank_route_costs(&buckets, limit).ok()?;
-    if let Ok(measured) = PgRilRollups::new(catalog.pool()).read_sql_costs(days).await {
-        let evidence: Vec<tor_route_intelligence::RouteSqlEvidence> = measured
-            .into_iter()
-            .map(|row| tor_route_intelligence::RouteSqlEvidence {
-                route_code: row.route,
-                observed_requests: row.observed_requests,
-                observed_queries: row.observed_queries,
-                sqlx_elapsed_us: row.sqlx_elapsed_us,
-            })
-            .collect();
-        if tor_route_intelligence::attach_sql_evidence(&mut ranked, &evidence).is_err() {
-            return None; // Inconsistent PG evidence: no misleading report.
-        }
-    }
-    Some(ranked)
-}
-
-/// Bounded process-local diagnostic traces, without user IDs or raw SQL.
-/// This is an internal Rust API, not an unauthenticated HTTP endpoint.
-pub fn trace_snapshots_for_diagnostics() -> Vec<tor_observability::services::trace::RequestTrace> {
-    observability::snapshot_traces()
-}
-
-/// Activates numeric-only SQLx route metrics; must run once before opening PG.
-/// If the process already uses another subscriber, RIL SQL metrics stay OFF.
+/// Enable numeric-only SQLx metrics before PG; stays OFF if a subscriber exists.
 pub fn activate_ril_sqlx_observation() -> bool {
     ril::activate_sqlx_observation()
 }
-
 pub fn start_ril_pg_background(catalog: &PgCatalog) {
     ril::start_pg_background(tor_traffic_behavior::repositories::PgRilRollups::new(
         catalog.pool(),
     ));
 }
-
 /// Instrument late-bound S023 routes without adding another fallback or
 /// duplicating observations from the already-instrumented base router.
 pub fn instrument_additional_routes(router: Router) -> Router {
-    ril::instrument_additional(router)
+    pages::site_theme::instrument(ril::instrument_additional(router))
 }
 pub fn router(repo: Arc<dyn PublicBookRepository>) -> Router {
     ril::instrument(make_router(repo, None, None, false, None, None))
@@ -413,7 +409,6 @@ pub fn router_with_postgres_reading(catalog: PgCatalog, reader: PgReader) -> Rou
         None,
     ))
 }
-
 pub fn router_with_postgres_reading_auth(
     catalog: PgCatalog,
     reader: PgReader,
@@ -431,7 +426,6 @@ pub fn router_with_postgres_reading_auth(
         false,
     )
 }
-
 fn make_router(
     repo: Arc<dyn PublicBookRepository>,
     postgres: Option<PgCatalog>,
@@ -440,7 +434,7 @@ fn make_router(
     objects: Option<Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>>,
     follow_control: Option<book_follow_page::FollowBookControl>,
 ) -> Router {
-    make_router_with_paid_checkout(
+    pages::site_theme::instrument(make_router_with_paid_checkout(
         repo,
         postgres,
         reader,
@@ -451,7 +445,7 @@ fn make_router(
             paid_browser: false,
             admin_reader: false,
         },
-    )
+    ))
 }
 
 fn make_router_with_paid_checkout(
@@ -475,31 +469,16 @@ fn make_router_with_paid_checkout(
     } else {
         book_router
     };
-    // Only the four public HTML routes get A-owned optional consent
-    // verification. The account/session lookup is disabled by default and
-    // shares the same signer, opt-in and single-instance safety gates as RIL.
+    // Public pages carry no per-account analytics identity. RIL still records
+    // finite anonymous route, status, latency and HTML request counters.
     let public_pages = Router::new()
-        .route("/", get(homepage))
+        .route("/", get(homepage_updates::page))
         .route("/catalog", get(catalog_http::catalog))
+        .route("/robots.txt", get(seo_http::robots_txt))
+        .route("/sitemap.xml", get(seo_http::sitemap_xml))
+        .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
         .merge(book_router)
         .route("/reader/{id}", get(reader_page));
-    let public_pages = if let Some(control) = follow_control.as_ref() {
-        let (accounts, cookies) = control.browser_context();
-        let context = auth::behavior_consent::PublicFlowConsentContext::new(
-            accounts.clone(),
-            cookies.clone(),
-        );
-        if context.enabled() {
-            public_pages.layer(axum::middleware::from_fn_with_state(
-                context,
-                auth::behavior_consent::annotate_public_flow,
-            ))
-        } else {
-            public_pages
-        }
-    } else {
-        public_pages
-    };
     let mut app = Router::new()
         .merge(public_pages)
         .route("/covers/{id}/{variant}", get(cover_http::cover_image))
@@ -518,7 +497,23 @@ fn make_router_with_paid_checkout(
             "/assets/newboo-free-reader.js",
             get(pages::free_reader_script),
         )
+        .route("/favicon.ico", get(site_icons::favicon_ico))
+        .route("/favicon.svg", get(site_icons::favicon_svg))
+        .route("/favicon-32x32.png", get(site_icons::favicon_png))
+        .route("/apple-touch-icon.png", get(site_icons::apple_touch_icon))
+        .route("/icon-192.png", get(site_icons::android_icon))
+        .route("/site.webmanifest", get(site_icons::manifest))
+        .route(
+            "/assets/newboo-free-s3-reader.js",
+            get(pages::free_s3_reader_script),
+        )
+        .route(
+            "/assets/newboo-free-progress-s3.js",
+            get(pages::free_s3_progress_script),
+        )
         .route("/assets/site.css", get(pages::stylesheet))
+        .route("/assets/tor-appearance.js", get(pages::appearance_script))
+        .route("/assets/tor-home-order.js", get(pages::home_order_script))
         .route("/assets/newboo.css", get(pages::newboo_stylesheet))
         .route(
             "/assets/newboo-paid-reader.mjs",
@@ -573,6 +568,7 @@ fn make_router_with_paid_checkout(
         let (accounts, cookies) = control.browser_context();
         recommendation_http::Runtime::new(accounts.clone(), cookies.clone())
     });
+    let editorial = editorial_http::display::configured(postgres.as_ref(), follow_control.as_ref());
     let app = app
         .with_state(AppState {
             books: repo,
@@ -590,6 +586,7 @@ fn make_router_with_paid_checkout(
             paid_batch_browser_enabled: active_auth
                 && std::env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref() == Ok("1"),
             covers,
+            editorial,
             follow_control,
         })
         .merge(api)

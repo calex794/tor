@@ -1,5 +1,5 @@
-//! S036: buyer refund request browser against disposable PostgreSQL only.
-//! No approval endpoint, payouts, production policy or retained database.
+//! S036: full administrator support refund, no buyer self-service.
+//! Integration tests run only on disposable PostgreSQL tor_ci.
 #![forbid(unsafe_code)]
 use axum::{
     body::{to_bytes, Body},
@@ -25,8 +25,10 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
+#[path = "support/enot_visual_fixture.rs"]
+mod enot_visual_fixture;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
-const PATH: &str = "/me/refunds";
 
 fn pg(url: &str, sql: &str) -> String {
     assert!(url.ends_with("/tor_ci"), "never use a retained database");
@@ -57,48 +59,21 @@ fn pg(url: &str, sql: &str) -> String {
     String::from_utf8(result.stdout).unwrap().trim().to_owned()
 }
 
-async fn send(app: &Router, method: &str, cookie: &str, origin: &str, form: &str) -> Response {
-    let req = Request::builder()
-        .uri(PATH)
+async fn request(
+    app: &Router,
+    method: &str,
+    path: &str,
+    cookie: &str,
+    origin: &str,
+    form: &str,
+) -> Response {
+    let request = Request::builder()
+        .uri(path)
         .method(method)
         .header(header::COOKIE, cookie)
         .header(header::ORIGIN, origin)
         .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
         .body(Body::from(form.to_owned()))
-        .unwrap();
-    app.clone().oneshot(req).await.unwrap()
-}
-
-async fn admin_get(app: &Router, cookie: &str, path: &str) -> Response {
-    let request = Request::builder()
-        .uri(path)
-        .method("GET")
-        .header(header::COOKIE, cookie)
-        .body(Body::empty())
-        .unwrap();
-    app.clone().oneshot(request).await.unwrap()
-}
-
-async fn admin_post(app: &Router, cookie: &str, origin: &str, body: &str) -> Response {
-    let request = Request::builder()
-        .uri("/admin/finance/refunds/approve")
-        .method("POST")
-        .header(header::COOKIE, cookie)
-        .header(header::ORIGIN, origin)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body.to_owned()))
-        .unwrap();
-    app.clone().oneshot(request).await.unwrap()
-}
-
-async fn admin_reject(app: &Router, cookie: &str, origin: &str, body: &str) -> Response {
-    let request = Request::builder()
-        .uri("/admin/finance/refunds/reject")
-        .method("POST")
-        .header(header::COOKIE, cookie)
-        .header(header::ORIGIN, origin)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(body.to_owned()))
         .unwrap();
     app.clone().oneshot(request).await.unwrap()
 }
@@ -109,13 +84,13 @@ async fn html(response: Response) -> String {
 }
 
 fn hidden(markup: &str, name: &str) -> String {
-    let prefix = format!("name=\"{name}\" value=\"");
+    let marker = format!("name=\"{name}\" value=\"");
     markup
-        .split_once(&prefix)
-        .expect("server must issue a buyer-bound form field")
+        .split_once(&marker)
+        .expect("expected hidden form field")
         .1
         .split_once('"')
-        .expect("form field must be quoted")
+        .expect("quoted field")
         .0
         .to_owned()
 }
@@ -126,55 +101,38 @@ fn app(accounts: PgAccounts, catalog: PgCatalog) -> Router {
 }
 
 #[tokio::test]
-#[ignore = "requires disposable PostgreSQL tor_ci with refund feature disabled"]
-async fn s036_refund_browser_disabled_by_default() {
-    assert_ne!(
-        std::env::var("TOR_DIRECT_REFUND_REQUESTS_ENABLED").as_deref(),
-        Ok("1")
-    );
+#[ignore = "requires disposable PostgreSQL tor_ci"]
+async fn s036_refunds_not_routed_to_buyer() {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.ends_with("/tor_ci"));
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
     let site = app(accounts, catalog);
     assert_eq!(
-        send(&site, "GET", "", ORIGIN, "").await.status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        send(&site, "POST", "", ORIGIN, "purchase_id=1")
+        request(&site, "POST", "/odmen/finance/refunds/reject", "", ORIGIN, "")
             .await
             .status(),
         StatusCode::NOT_FOUND
     );
-    assert_ne!(
-        std::env::var("TOR_REFUND_APPROVAL_HTTP_ENABLED").as_deref(),
-        Ok("1")
-    );
-    assert_eq!(
-        admin_post(&site, "", ORIGIN, "invalid=form").await.status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_ne!(
-        std::env::var("TOR_REFUND_REJECTION_HTTP_ENABLED").as_deref(),
-        Ok("1")
-    );
-    assert_eq!(
-        admin_reject(&site, "", ORIGIN, "invalid=form")
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
-    );
+    for method in ["GET", "POST"] {
+        assert_eq!(
+            request(&site, method, "/me/refunds", "", ORIGIN, "purchase_id=1")
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires disposable PostgreSQL tor_ci and explicit refund opt-in"]
-async fn s036_buyer_http_owner_csrf_policy_submit_replay_and_history() {
+#[ignore = "requires isolated PostgreSQL, explicit support refund administrator opt-in"]
+async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     assert_eq!(
         std::env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref(),
         Ok("1")
     );
     assert_eq!(
-        std::env::var("TOR_DIRECT_REFUND_REQUESTS_ENABLED").as_deref(),
+        std::env::var("TOR_ADMIN_SUPPORT_REFUNDS_ENABLED").as_deref(),
         Ok("1")
     );
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
@@ -189,11 +147,14 @@ async fn s036_buyer_http_owner_csrf_policy_submit_replay_and_history() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
+    let buyer_password = generate_session_token();
+    let outsider_password = generate_session_token();
+    let wrong_password = generate_session_token();
     let buyer = accounts
         .register_with_session(
             &format!("s036-buyer-{nonce}@example.invalid"),
             "Refund buyer",
-            &hash_password("S036RefundBuyerPassword2026").unwrap(),
+            &hash_password(&buyer_password).unwrap(),
             &session_token_digest(&token),
             NonZeroU32::new(3600).unwrap(),
         )
@@ -203,7 +164,7 @@ async fn s036_buyer_http_owner_csrf_policy_submit_replay_and_history() {
         .register_with_session(
             &format!("s036-other-{nonce}@example.invalid"),
             "Other buyer",
-            &hash_password("S036RefundOtherPassword2026").unwrap(),
+            &hash_password(&outsider_password).unwrap(),
             &session_token_digest(&outsider_token),
             NonZeroU32::new(3600).unwrap(),
         )
@@ -225,8 +186,8 @@ async fn s036_buyer_http_owner_csrf_policy_submit_replay_and_history() {
     let book: i64 = pg(
         &url,
         &format!(
-            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id)
-             VALUES('ci:s036:book:{nonce}','ru','Книга <script>x</script>','public',{owner})
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:s036:book:{nonce}','ru','Книга <script>x</script>','public',{owner},'basic')
              RETURNING id"
         ),
     )
@@ -256,18 +217,10 @@ async fn s036_buyer_http_owner_csrf_policy_submit_replay_and_history() {
             "INSERT INTO chapter_publications(chapter_id,version_id) VALUES({chapter},{version})"
         ),
     );
-    // This policy is a test-only fixture. It is never installed for actual users.
-    let legal = format!("ci:s036:legal:{nonce}");
+    // No approved consumer refund policy: only the support-linked,
+    // administrator-authorized exception can reverse this exact purchase.
+    let legal = format!("ci:s036:unapproved:{nonce}");
     let terms = format!("ci:s036:terms:{nonce}");
-    pg(
-        &url,
-        &format!(
-            "INSERT INTO finance_direct_refund_policy_catalog
-             (version,approval_reference,approved_by_user_id,approved_at,effective_at,window_seconds)
-             VALUES('{legal}','ci:s036:approval:{nonce}',{owner},
-                    now()-INTERVAL '2 days',now()-INTERVAL '1 day',86400)"
-        ),
-    );
     pg(
         &url,
         &format!(
@@ -302,418 +255,402 @@ async fn s036_buyer_http_owner_csrf_policy_submit_replay_and_history() {
         .unwrap()
         .purchase_id
         .get();
+
     let site = app(accounts, catalog);
     let buyer_cookie = format!("tor-dev-session={token}; tor-dev-csrf={csrf}");
-    let outsider_cookie = format!("tor-dev-session={outsider_token}; tor-dev-csrf={csrf}");
+    let admin_cookie = format!("tor-dev-session={outsider_token}; tor-dev-csrf={csrf}");
     assert_ne!(buyer, outsider);
-    assert_eq!(
-        send(&site, "GET", "", ORIGIN, "").await.status(),
-        StatusCode::SEE_OTHER
+    for method in ["GET", "POST"] {
+        assert_eq!(
+            request(
+                &site,
+                method,
+                "/me/refunds",
+                &buyer_cookie,
+                ORIGIN,
+                "purchase_id=1"
+            )
+            .await
+            .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
+    let chat: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO support_conversations(requester_user_id)
+             VALUES({buyer}) RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO support_messages
+             (conversation_id,sender_kind,sender_scope,sender_user_id,body)
+             VALUES({chat},'user','user:{buyer}',{buyer},'Прошу рассмотреть возврат')"
+        ),
     );
-    let response = send(&site, "GET", &buyer_cookie, ORIGIN, "").await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
-    let listing = html(response).await;
-    assert!(listing.contains(&format!("name=\"purchase_id\" value=\"{purchase}\"")));
-    assert!(listing.contains("&lt;script&gt;"));
-    assert!(!listing.contains("<script>x</script>"));
-    let foreign = html(send(&site, "GET", &outsider_cookie, ORIGIN, "").await).await;
-    assert!(!foreign.contains(&format!("value=\"{purchase}\"")));
-    let post = format!(
-        "csrf_token={csrf}&purchase_id={purchase}&command_key={}&reason=Buyer+request",
-        hidden(&listing, "command_key")
-    );
+    let detail_path = format!("/odmen/finance/refunds/user/{buyer}");
     assert_eq!(
-        send(&site, "POST", "", ORIGIN, &post).await.status(),
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        send(&site, "POST", &buyer_cookie, "https://evil.invalid", &post)
+        request(&site, "GET", &detail_path, &buyer_cookie, ORIGIN, "")
             .await
             .status(),
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        send(
-            &site,
-            "POST",
-            &buyer_cookie,
-            ORIGIN,
-            &post.replace(&csrf, "invalid")
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        send(
-            &site,
-            "POST",
-            &buyer_cookie,
-            ORIGIN,
-            &format!("{post}&user_id={outsider}")
-        )
-        .await
-        .status(),
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(
-        send(&site, "POST", &outsider_cookie, ORIGIN, &post)
+        request(&site, "GET", &detail_path, "", ORIGIN, "")
             .await
             .status(),
-        StatusCode::NOT_FOUND
-    );
-    let created = send(&site, "POST", &buyer_cookie, ORIGIN, &post).await;
-    assert_eq!(created.status(), StatusCode::CREATED);
-    assert!(html(created).await.contains("Заявка создана"));
-    let replay = send(&site, "POST", &buyer_cookie, ORIGIN, &post).await;
-    assert_eq!(replay.status(), StatusCode::OK);
-    assert!(html(replay).await.contains("Заявка уже существовала"));
-    assert_eq!(
-        send(
-            &site,
-            "POST",
-            &buyer_cookie,
-            ORIGIN,
-            &post.replace("Buyer+request", "Changed+reason")
-        )
-        .await
-        .status(),
-        StatusCode::CONFLICT
-    );
-    let after = html(send(&site, "GET", &buyer_cookie, ORIGIN, "").await).await;
-    assert!(after.contains("На рассмотрении"));
-    assert!(!after.contains(&format!("name=\"purchase_id\" value=\"{purchase}\"")));
-    assert_eq!(
-        pg(
-            &url,
-            &format!(
-                "SELECT count(*) FROM finance_direct_refund_requests WHERE purchase_id={purchase} AND state='pending'"
-            ),
-        ),
-        "1"
-    );
-    assert_eq!(
-        pg(
-            &url,
-            &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}"),
-        ),
-        "700"
-    );
-    assert_eq!(
-        pg(
-            &url,
-            &format!(
-                "SELECT count(*) FROM chapter_purchase_revocations WHERE purchase_id={purchase}"
-            ),
-        ),
-        "0"
-    );
-
-    // Read-only S036 moderator queue: no PII or request reason for a
-    // non-admin session, even when the purchase belongs to the caller.
-    let admin_path = "/admin/finance/refunds";
-    assert_eq!(
-        admin_get(&site, "", admin_path).await.status(),
         StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        admin_get(&site, &buyer_cookie, admin_path).await.status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        admin_get(&site, &outsider_cookie, admin_path)
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        pg(
-            &url,
-            &format!("SELECT count(*) FROM finance_direct_refund_admin_access_audit WHERE admin_user_id={outsider}"),
-        ),
-        "0"
     );
     pg(
         &url,
         &format!(
             "INSERT INTO account_roles(user_id,role,is_active)
              VALUES({outsider},'administrator',true)
-             ON CONFLICT (user_id,role) DO UPDATE SET is_active=EXCLUDED.is_active"
+             ON CONFLICT(user_id,role) DO UPDATE SET is_active=true"
         ),
     );
-    let response = admin_get(&site, &outsider_cookie, admin_path).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    assert_eq!(response.headers()["x-robots-tag"], "noindex, nofollow");
-    let admin_html = html(response).await;
-    let refund_id = pg(
-        &url,
-        &format!("SELECT id FROM finance_direct_refund_requests WHERE purchase_id={purchase}"),
+    let search = request(
+        &site,
+        "GET",
+        "/odmen/finance/refunds?q=Refund",
+        &admin_cookie,
+        ORIGIN,
+        "",
+    )
+    .await;
+    assert_eq!(search.status(), StatusCode::OK);
+    assert_eq!(search.headers()[header::CACHE_CONTROL], "no-store");
+    let search_html = html(search).await;
+    assert!(search_html.contains(&format!("user/{buyer}")));
+    assert!(search_html.contains("admin-table--users"));
+    assert!(search_html.contains(r#"aria-label="Результаты поиска покупателей""#));
+    let detail = request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await;
+    assert_eq!(detail.status(), StatusCode::OK);
+    assert_eq!(detail.headers()["x-robots-tag"], "noindex, nofollow");
+    let markup = html(detail).await;
+    assert!(markup.contains(&format!("Покупка №{purchase}")));
+    assert!(markup.contains("&lt;script&gt;"));
+    assert!(!markup.contains("<script>x</script>"));
+    assert!(markup.contains(&format!("/odmen/support/{chat}")));
+    assert!(markup.contains("action=\"/odmen/finance/refunds/prepare\""));
+    enot_visual_fixture::capture(
+        &site,
+        &admin_cookie,
+        &[("/odmen/finance/refunds/user/{id}", &detail_path)],
+    )
+    .await;
+    let command_key = hidden(&markup, "command_key");
+    let body = format!(
+        "buyer_id={buyer}&purchase_id={purchase}&conversation_id={chat}&command_key={command_key}&csrf_token={csrf}&reason=Support+goodwill"
     );
-    assert!(admin_html.contains(&format!("Заявка №{refund_id}")));
-    assert!(admin_html.contains("Buyer request"));
-    assert!(admin_html.contains("&lt;script&gt;"));
-    assert!(!admin_html.contains("<script>x</script>"));
-    // The global site header has its own forms. The refund review section
-    // must never provide a financial decision form or endpoint.
-    assert!(!admin_html.contains("action=\"/admin/finance/refunds\""));
-    assert!(!admin_html.contains("name=\"decision\""));
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/prepare",
+            &buyer_cookie,
+            ORIGIN,
+            &body
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/prepare",
+            &admin_cookie,
+            "https://evil.invalid",
+            &body
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/prepare",
+            &admin_cookie,
+            ORIGIN,
+            &body.replace(&csrf, "invalid")
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/prepare",
+            &admin_cookie,
+            ORIGIN,
+            &body.replace(
+                &format!("conversation_id={chat}"),
+                "conversation_id=9999999999"
+            )
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/prepare",
+            &admin_cookie,
+            ORIGIN,
+            &body
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/prepare",
+            &admin_cookie,
+            ORIGIN,
+            &body
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
     assert_eq!(
         pg(
             &url,
-            &format!("SELECT count(*) FROM finance_direct_refund_admin_access_audit WHERE admin_user_id={outsider}"),
+            &format!(
+                "SELECT count(*) FROM finance_support_refund_intents WHERE purchase_id={purchase}"
+            )
         ),
         "1"
     );
-    let approval_enabled = std::env::var("TOR_REFUND_APPROVAL_HTTP_ENABLED").as_deref() == Ok("1");
-    let rejection_enabled =
-        std::env::var("TOR_REFUND_REJECTION_HTTP_ENABLED").as_deref() == Ok("1");
-    assert!(
-        !(approval_enabled && rejection_enabled),
-        "run dedicated acceptance fixtures for each exclusive decision"
-    );
-    if approval_enabled {
-        assert!(admin_html.contains("action=\"/admin/finance/refunds/approve\""));
-        let request_form = format!(
-            "csrf_token={csrf}&request_id={refund_id}&expected_revision=1&reason=Admin+approved&current_password=S036RefundOtherPassword2026"
-        );
-        let wrong = request_form.replace("S036RefundOtherPassword2026", "IncorrectPassword");
-        assert_eq!(
-            admin_post(&site, &outsider_cookie, ORIGIN, &wrong)
-                .await
-                .status(),
-            StatusCode::UNAUTHORIZED
-        );
-        assert_eq!(
-            admin_post(
-                &site,
-                &outsider_cookie,
-                "https://evil.invalid",
-                &request_form
-            )
-            .await
-            .status(),
-            StatusCode::FORBIDDEN
-        );
-        let buyer_claim =
-            request_form.replace("S036RefundOtherPassword2026", "S036RefundBuyerPassword2026");
-        assert_eq!(
-            admin_post(&site, &buyer_cookie, ORIGIN, &buyer_claim)
-                .await
-                .status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            admin_post(
-                &site,
-                &outsider_cookie,
-                ORIGIN,
-                &format!("{request_form}&user_id={buyer}")
-            )
-            .await
-            .status(),
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            pg(
-                &url,
-                &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
-            ),
-            "700"
-        );
-        let approved = admin_post(&site, &outsider_cookie, ORIGIN, &request_form).await;
-        assert_eq!(approved.status(), StatusCode::OK);
-        assert!(html(approved).await.contains("Внутренний возврат"));
-        assert_eq!(
-            pg(
-                &url,
-                &format!("SELECT state FROM finance_direct_refund_requests WHERE id={refund_id}")
-            ),
-            "approved"
-        );
-        assert_eq!(
-            pg(
-                &url,
-                &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
-            ),
-            "1000"
-        );
-        assert_eq!(
-            pg(&url, &format!("SELECT count(*) FROM chapter_purchase_revocations WHERE purchase_id={purchase}")),
-            "1"
-        );
-        let replay = admin_post(&site, &outsider_cookie, ORIGIN, &request_form).await;
-        assert_eq!(replay.status(), StatusCode::OK);
-        assert!(html(replay).await.contains("Повторное подтверждение"));
-        assert_eq!(
-            pg(&url, &format!("SELECT count(*) FROM finance_direct_refund_postings WHERE purchase_id={purchase}")),
-            "1"
-        );
-        assert_eq!(
-            pg(
-                &url,
-                &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
-            ),
-            "1000"
-        );
-    } else {
-        assert!(!admin_html.contains("action=\"/admin/finance/refunds/approve\""));
-        assert_eq!(
-            admin_post(&site, &outsider_cookie, ORIGIN, "invalid=form")
-                .await
-                .status(),
-            StatusCode::NOT_FOUND
-        );
-    }
-    if rejection_enabled {
-        assert!(admin_html.contains("action=\"/admin/finance/refunds/reject\""));
-        let reject_form = format!(
-            "csrf_token={csrf}&request_id={refund_id}&expected_revision=1&reason=Admin+rejected&current_password=S036RefundOtherPassword2026"
-        );
-        let bad_password = reject_form.replace("S036RefundOtherPassword2026", "IncorrectPassword");
-        assert_eq!(
-            admin_reject(&site, &outsider_cookie, ORIGIN, &bad_password)
-                .await
-                .status(),
-            StatusCode::UNAUTHORIZED
-        );
-        assert_eq!(
-            admin_reject(
-                &site,
-                &outsider_cookie,
-                "https://evil.invalid",
-                &reject_form
-            )
-            .await
-            .status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            admin_reject(
-                &site,
-                &outsider_cookie,
-                ORIGIN,
-                &reject_form.replace(&csrf, "invalid")
-            )
-            .await
-            .status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            admin_reject(&site, &buyer_cookie, ORIGIN, &reject_form)
-                .await
-                .status(),
-            StatusCode::FORBIDDEN
-        );
-        assert_eq!(
-            admin_reject(
-                &site,
-                &outsider_cookie,
-                ORIGIN,
-                &format!("{reject_form}&user_id={buyer}")
-            )
-            .await
-            .status(),
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            admin_reject(
-                &site,
-                &outsider_cookie,
-                ORIGIN,
-                &reject_form.replace("expected_revision=1", "expected_revision=2")
-            )
-            .await
-            .status(),
-            StatusCode::CONFLICT
-        );
-        let rejected = admin_reject(&site, &outsider_cookie, ORIGIN, &reject_form).await;
-        assert_eq!(rejected.status(), StatusCode::OK);
-        assert!(html(rejected).await.contains("Заявка"));
-        assert_eq!(
-            pg(
-                &url,
-                &format!("SELECT state FROM finance_direct_refund_requests WHERE id={refund_id}")
-            ),
-            "rejected"
-        );
-        assert_eq!(
-            pg(
-                &url,
-                &format!(
-                    "SELECT revision FROM finance_direct_refund_requests WHERE id={refund_id}"
-                )
-            ),
-            "2"
-        );
-        let replay = admin_reject(&site, &outsider_cookie, ORIGIN, &reject_form).await;
-        assert_eq!(replay.status(), StatusCode::OK);
-        assert!(html(replay).await.contains("Повтор решения"));
-        assert_eq!(
-            pg(
-                &url,
-                &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
-            ),
-            "700"
-        );
-        assert_eq!(
-            pg(&url, &format!("SELECT count(*) FROM chapter_purchase_revocations WHERE purchase_id={purchase}")),
-            "0"
-        );
-        assert_eq!(
-            pg(&url, &format!("SELECT count(*) FROM finance_direct_refund_postings WHERE purchase_id={purchase}")),
-            "0"
-        );
-    } else {
-        assert!(!admin_html.contains("action=\"/admin/finance/refunds/reject\""));
-        assert_eq!(
-            admin_reject(&site, &outsider_cookie, ORIGIN, "invalid=form")
-                .await
-                .status(),
-            StatusCode::NOT_FOUND
-        );
-    }
-    let older = html(
-        admin_get(
-            &site,
-            &outsider_cookie,
-            &format!("/admin/finance/refunds?before={refund_id}"),
-        )
-        .await,
-    )
-    .await;
-    assert!(!older.contains(&format!("Заявка №{refund_id}")));
     assert_eq!(
         pg(
             &url,
-            &format!("SELECT count(*) FROM finance_direct_refund_admin_access_audit WHERE admin_user_id={outsider}"),
+            &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
         ),
-        "2"
+        "700"
     );
-    pg(
+    let request_id = pg(
         &url,
-        &format!("UPDATE account_roles SET is_active=false WHERE user_id={outsider} AND role='administrator'"),
+        &format!(
+            "SELECT request_id FROM finance_support_refund_intents WHERE purchase_id={purchase}"
+        ),
     );
+    let ready = html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
+    assert!(ready.contains("action=\"/odmen/finance/refunds/approve\""));
+    let rejection_enabled =
+        std::env::var("TOR_REFUND_REJECTION_HTTP_ENABLED").as_deref() == Ok("1");
     assert_eq!(
-        admin_get(&site, &outsider_cookie, admin_path)
+        ready.contains("action=\"/odmen/finance/refunds/reject\""),
+        rejection_enabled
+    );
+    let rejection = format!(
+        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Denied+support+request&current_password={outsider_password}"
+    );
+    if rejection_enabled {
+        for (cookie, origin, form, status) in [
+            ("", ORIGIN, rejection.clone(), StatusCode::UNAUTHORIZED),
+            (
+                buyer_cookie.as_str(),
+                ORIGIN,
+                rejection.clone(),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                admin_cookie.as_str(),
+                "https://evil.invalid",
+                rejection.clone(),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                admin_cookie.as_str(),
+                ORIGIN,
+                rejection.replace(&csrf, "invalid"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                admin_cookie.as_str(),
+                ORIGIN,
+                rejection.replace(&outsider_password, &wrong_password),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                admin_cookie.as_str(),
+                ORIGIN,
+                rejection.replace("expected_revision=1", "expected_revision=2"),
+                StatusCode::CONFLICT,
+            ),
+        ] {
+            assert_eq!(
+                request(&site, "POST", "/odmen/finance/refunds/reject", cookie, origin, &form)
+                    .await
+                    .status(),
+                status
+            );
+        }
+        let denied = request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            &admin_cookie,
+            ORIGIN,
+            &rejection,
+        )
+        .await;
+        assert_eq!(denied.status(), StatusCode::OK);
+        assert!(html(denied).await.contains("Финансовые операции не выполнялись"));
+        let replay = request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            &admin_cookie,
+            ORIGIN,
+            &rejection,
+        )
+        .await;
+        assert_eq!(replay.status(), StatusCode::OK);
+        assert!(html(replay).await.contains("Повтор решения"));
+        assert_eq!(
+            pg(&url, &format!("SELECT state || '/' || revision FROM finance_direct_refund_requests WHERE id={request_id}")),
+            "rejected/2"
+        );
+        assert_eq!(
+            pg(&url, &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")),
+            "700"
+        );
+        for table in ["finance_direct_refund_postings", "chapter_purchase_revocations"] {
+            assert_eq!(
+                pg(&url, &format!("SELECT count(*) FROM {table} WHERE purchase_id={purchase}")),
+                "0"
+            );
+        }
+        let after = html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
+        assert!(!after.contains("action=\"/odmen/finance/refunds/reject\""));
+        let approval = rejection.replace("Denied+support+request", "Approved+support+goodwill");
+        assert_eq!(
+            request(&site, "POST", "/odmen/finance/refunds/approve", &admin_cookie, ORIGIN, &approval)
+                .await
+                .status(),
+            StatusCode::CONFLICT
+        );
+        pg(&url, &format!("UPDATE account_roles SET is_active=false WHERE user_id={outsider} AND role='administrator'"));
+        assert_eq!(
+            request(&site, "POST", "/odmen/finance/refunds/reject", &admin_cookie, ORIGIN, &rejection)
+                .await
+                .status(),
+            StatusCode::FORBIDDEN
+        );
+        return;
+    }
+    assert_eq!(
+        request(&site, "POST", "/odmen/finance/refunds/reject", &admin_cookie, ORIGIN, &rejection)
             .await
             .status(),
         StatusCode::NOT_FOUND
     );
+    let approval = format!(
+        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Approved+support+goodwill&current_password={outsider_password}"
+    );
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/approve",
+            &admin_cookie,
+            "https://evil.invalid",
+            &approval
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/approve",
+            &admin_cookie,
+            ORIGIN,
+            &approval.replace(&outsider_password, &wrong_password)
+        )
+        .await
+        .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    let accepted = request(
+        &site,
+        "POST",
+        "/odmen/finance/refunds/approve",
+        &admin_cookie,
+        ORIGIN,
+        &approval,
+    )
+    .await;
+    assert_eq!(accepted.status(), StatusCode::OK);
+    assert!(html(accepted).await.contains("Внутренний возврат"));
     assert_eq!(
         pg(
             &url,
-            &format!("SELECT count(*) FROM finance_direct_refund_admin_access_audit WHERE admin_user_id={outsider}"),
+            &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
         ),
-        "2"
+        "1000"
     );
     assert_eq!(
         pg(
             &url,
-            &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}"),
+            &format!(
+                "SELECT count(*) FROM chapter_purchase_revocations WHERE purchase_id={purchase}"
+            )
         ),
-        if approval_enabled { "1000" } else { "700" }
+        "1"
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT count(*) FROM finance_direct_refund_postings WHERE purchase_id={purchase}"
+            )
+        ),
+        "1"
+    );
+    let replay = request(
+        &site,
+        "POST",
+        "/odmen/finance/refunds/approve",
+        &admin_cookie,
+        ORIGIN,
+        &approval,
+    )
+    .await;
+    assert_eq!(replay.status(), StatusCode::OK);
+    assert!(html(replay).await.contains("Повторное подтверждение"));
+    assert_eq!(
+        pg(&url,&format!("SELECT count(*) FROM reader_wallet_entries WHERE purchase_id={purchase} AND kind='chapter_refund'")),
+        "1"
+    );
+    assert_eq!(
+        pg(&url,&format!("SELECT count(*) FROM admin_action_audit WHERE action='finance.refund.approve' AND resource_id={purchase}")),
+        "1"
+    );
+    pg(&url,&format!("UPDATE account_roles SET is_active=false WHERE user_id={outsider} AND role='administrator'"));
+    assert_eq!(
+        request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
     );
 }

@@ -16,6 +16,8 @@ Environment=TOR_LISTEN_ADDR=127.0.0.1:3000
 ExecStart=/opt/tor/current/tor-web
 Restart=on-failure
 RestartSec=2
+# Leave time for the bounded mail attempt and graceful collector drain.
+TimeoutStopSec=150s
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes

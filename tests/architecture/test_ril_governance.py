@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -47,6 +48,531 @@ class RilGovernanceTests(unittest.TestCase):
 
     def test_current_registration_and_guards_are_consistent(self):
         self.assertEqual([], check(self.root))
+
+    def test_refund_rejection_requires_live_role(self):
+        self.mutate("crates/web/src/auth/admin_refund_review/rejection.rs",
+                    "if !verified.administrator", "if false")
+        self.assert_detected("S036 rejection lacks separate opt-in")
+
+    def test_refund_rejection_requires_separate_proof(self):
+        self.mutate("crates/web/src/auth/admin_refund_review/rejection.rs",
+                    ".issue_administrator_refund_rejection_step_up(",
+                    ".issue_administrator_refund_step_up(")
+        self.assert_detected("S036 rejection lacks separate opt-in")
+
+    def test_refund_rejection_requires_proof_consumption(self):
+        self.mutate("crates/commerce/src/repositories/refund_decisions.rs",
+                    "($8 OR step_up_used_at IS NULL)", "TRUE")
+        self.assert_detected("S036 rejection lacks separate opt-in")
+
+    def test_system_mail_admin_role_and_csrf_are_required(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            "if !actor.administrator",
+            "if false",
+        )
+        self.assert_detected("system mail missing live role")
+
+    def test_system_mail_post_cannot_skip_csrf(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            "if !valid_csrf(&state, &headers, &form.csrf_token)",
+            "if false",
+            start="async fn save(",
+        )
+        self.assert_detected("POST /odmen/system-mail [save]")
+
+    def test_system_mail_reconciliation_cannot_skip_csrf(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            "if !valid_csrf(&state, &headers, &form.csrf_token)",
+            "if false",
+            start="async fn reconcile(",
+        )
+        self.assert_detected("POST /odmen/system-mail/reconcile [reconcile]")
+
+    def test_system_mail_reconciliation_requires_stopped_budget(self):
+        self.mutate(
+            "crates/mail/src/repositories/cost/admin/reconciliation.rs",
+            "snapshot.limits.enabled || snapshot.boundary_pause",
+            "false",
+        )
+        self.assert_detected("POST /odmen/system-mail/reconcile [reconcile]")
+
+    def test_postbox_profile_requires_password_step_up(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            ".issue_administrator_postbox_step_up(",
+            ".skip_administrator_postbox_step_up(",
+        )
+        self.assert_detected("POST /odmen/system-mail/profile [save_profile]")
+
+    def test_mail_activation_rejects_missing_confirmation_guards(self):
+        path = "crates/web/src/auth/admin_mail_cost/activation.rs"
+        target = self.root / path
+        original = target.read_text(encoding="utf-8")
+        for before, after in (
+            ("!valid_csrf(&state, &headers, &form.csrf_token)", "false"),
+            (".precheck_review(", ".skip_precheck("),
+            ("scope_for(&launch, &control, &digest, form.mode)", "unchecked_scope(&launch, &control, &digest, form.mode)"),
+            ("control.run_operator_test(&active, actor, &digest)", "unchecked_send(&active, actor, &digest)"),
+            ("verify_password_for_step_up(&password, &hash)", "unchecked_password(&password, &hash)"),
+            ("profile::probe_candidate(&master, &candidate)", "profile::skip_probe(&master, &candidate)"),
+            (".issue_administrator_mail_activation_step_up(", ".unchecked_step_up("),
+            (".admin_check_dispatch_delivery(", ".unchecked_delivery("),
+            (".admin_activate_with_delivery(", ".unchecked_activate("),
+            (".complete_activation(intent, &active)", ".unchecked_activation(intent, &active)"),
+        ):
+            with self.subTest(before=before):
+                try:
+                    self.mutate(path, before, after, start="pub(super) async fn confirm(")
+                    self.assert_detected("POST /odmen/system-mail/activation/confirm")
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_mail_dispatch_requires_transactional_delivery_gate(self):
+        for path, before, after in (
+            (
+                "crates/mail/src/repositories/launch/activation.rs",
+                "!super::delivery::verified(&mut tx, actor, &current, code).await?",
+                "false",
+            ),
+            (
+                "crates/mail/src/repositories/launch/delivery.rs",
+                "a.profile_digest=$3",
+                "true",
+            ),
+            (
+                "crates/mail/src/repositories/launch/delivery.rs",
+                "m.status='accepted'",
+                "true",
+            ),
+            (
+                "crates/mail/src/repositories/launch/delivery.rs",
+                "c.evidence_sha256<>a.evidence_sha256",
+                "true",
+            ),
+            (
+                "crates/mail/src/domain/quota/identity/mod.rs",
+                "mac.verify_slice(&bytes[..]).is_ok()",
+                "true",
+            ),
+        ):
+            target = self.root / path
+            original = target.read_text(encoding="utf-8")
+            with self.subTest(path=path, before=before):
+                try:
+                    self.mutate(path, before, after)
+                    self.assert_detected("POST /odmen/system-mail/activation/confirm")
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_operator_mail_test_requires_exact_configured_recipient(self):
+        self.mutate(
+            "crates/mail/src/repositories/launch/operator_test.rs",
+            "|| recipient != allowlisted_recipient",
+            "|| false",
+        )
+        self.assert_detected("POST /odmen/system-mail/activation/review")
+        self.assert_detected("POST /odmen/system-mail/activation/confirm")
+
+    def test_operator_mail_test_cannot_skip_process_authorization(self):
+        self.mutate(
+            "crates/web/src/flow_runtime/mail.rs",
+            ".authorize_operator_test(snapshot, actor, session)",
+            ".unchecked_test(snapshot, actor, session)",
+        )
+        self.assert_detected("POST /odmen/system-mail/activation/confirm")
+
+    def test_shared_postbox_probe_cannot_skip_authentication(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/profile.rs",
+            ".probe(&credentials)", ".unchecked_probe(&credentials)",
+        )
+        self.assert_detected("POST /odmen/system-mail/probe [probe_profile]")
+        self.assert_detected("POST /odmen/system-mail/activation/confirm")
+
+    def test_postbox_probe_requires_exact_candidate_after_network(self):
+        self.mutate(
+            "crates/web/src/auth/admin_mail_cost/mod.rs",
+            "admin_confirm_probe(&digest, &candidate)",
+            "skip_confirm_probe(&digest, &candidate)",
+        )
+        self.assert_detected("POST /odmen/system-mail/probe [probe_profile]")
+
+    def test_postbox_relay_must_verify_actual_mac(self):
+        self.mutate(
+            "crates/mail/src/domain/postbox/relay.rs",
+            "mac.verify_slice(&provided)",
+            "mac.skip_verification(&provided)",
+        )
+        self.assert_detected("Postbox relay missing signature")
+
+    def test_system_mail_repository_requires_live_role_lock(self):
+        self.mutate(
+            "crates/mail/src/repositories/cost/admin.rs",
+            "FOR SHARE OF s,u,r",
+            "FOR SHARE OF s",
+        )
+        self.assert_detected("system mail missing live role")
+
+    def test_registration_automatic_mode_cannot_skip_owner_session(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            "if form.mode == ConfirmationMode::Automatic && actor.is_none()",
+            "if false",
+        )
+        self.assert_detected("email confirmation missing automatic-owner")
+
+    def test_registration_resend_cannot_skip_rate_limit(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            '"email-confirm-resend"',
+            '"unreviewed-action"',
+        )
+        self.assert_detected("email resend missing authenticated bounded source gate")
+
+    def test_registration_resend_cannot_skip_verified_state(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            "Ok(Some(RegistrationEmailState::Verified))",
+            "Ok(Some(RegistrationEmailState::CodeActive))",
+        )
+        self.assert_detected("email resend missing authenticated bounded source gate")
+
+    def test_registration_manual_mode_cannot_skip_explicit_mode(self):
+        self.mutate(
+            "crates/web/src/auth/email_confirmation.rs",
+            "if form.mode != ConfirmationMode::Manual",
+            "if false",
+        )
+        self.assert_detected("email confirmation missing automatic-owner")
+
+    def test_registration_manual_mode_cannot_skip_rate_limit(self):
+        self.mutate(
+            "crates/web/src/auth/login_limiter.rs",
+            ".permit_auth_attempt(&key, 300, 600)",
+            ".permit_auth_attempt(&key, 30000, 600)",
+        )
+        self.assert_detected("email confirmation missing bounded anonymous rate limit")
+
+    def test_s018_email_proof_routes_require_actor_scope_and_csrf(self):
+        self.mutate(
+            "crates/web/src/auth/notification_settings.rs",
+            ".confirm_opt_in(actor, &digest)",
+            ".confirm_opt_in(0, &digest)",
+        )
+        self.assert_detected("/me/notification-email/confirm")
+
+    def test_s018_email_proof_request_cannot_skip_csrf(self):
+        # Disable only this handler's Origin call; unrelated routes must not
+        # camouflage missing request authorization.
+        self.mutate(
+            "crates/web/src/auth/notification_settings.rs",
+            "state.cookies.same_origin(&headers)",
+            "state.cookies.unchecked_origin(&headers)",
+            start="pub(super) async fn request_email_proof(",
+        )
+        self.assert_detected("/me/notification-email/request")
+
+    def test_audience_rejects_removed_administrator_check(self):
+        self.mutate("crates/web/src/auth/audience_http.rs", "!actor.administrator", "false")
+        self.assert_detected("missing independent administrator role guard")
+
+    def test_audience_cannot_downgrade_to_a_normal_session(self):
+        path = self.root / INVENTORY
+        original = path.read_text(encoding="utf-8")
+        for route in ("/odmen/audience", "/odmen/audience/books", "/odmen/audience/groups",
+                      "/odmen/audience/returns", "/odmen/audience/visits", "/odmen/audience/funnel"):
+            with self.subTest(route=route):
+                inventory = json.loads(original)
+                row = next(row for row in inventory["routes"] if row["template"] == route)
+                row["policy"] = "session"
+                path.write_text(json.dumps(inventory), encoding="utf-8")
+                self.assert_detected("FLOW audience must remain administrator-only")
+
+    def test_audience_visits_cannot_ignore_authorization_failure(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/visits.rs",
+            "Ok(Err(status)) => return secure(status)", "Ok(Err(_)) => {}",
+        )
+        self.assert_detected("FLOW visits must reject failed authorization before reading")
+
+    def test_audience_visits_cannot_ignore_authorization_timeout(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/visits.rs",
+            "Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE)", "Err(_) => {}",
+        )
+        self.assert_detected("FLOW visits must reject failed authorization before reading")
+
+    def test_audience_funnel_cannot_skip_live_parent_authorization(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/funnel.rs",
+            "administrator(&state, &headers)", "unverified_administrator(&state, &headers)",
+        )
+        self.assert_detected("FLOW funnel must keep its secure report behind live authorization and one deadline")
+
+    def test_audience_funnel_cannot_ignore_authorization_failure_or_timeout(self):
+        path = self.root / "crates/web/src/auth/audience_http/funnel.rs"
+        original = path.read_text(encoding="utf-8")
+        for before, after in (
+            ("Ok(Err(status)) => return secure(status)", "Ok(Err(_)) => {}"),
+            ("Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE)", "Err(_) => {}"),
+        ):
+            with self.subTest(before=before):
+                self.assertIn(before, original)
+                path.write_text(original.replace(before, after, 1), encoding="utf-8")
+                self.assert_detected("FLOW funnel must keep its secure report behind live authorization and one deadline")
+
+    def test_audience_funnel_cannot_read_without_shared_deadline(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/funnel.rs",
+            "timeout_at(deadline, state.funnel.report(days)).await",
+            "state.funnel.report(days).await",
+        )
+        self.assert_detected("FLOW funnel must keep its secure report behind live authorization and one deadline")
+
+    def test_audience_funnel_cannot_restart_shared_deadline(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/funnel.rs",
+            "    let report = match timeout_at(deadline, state.funnel.report(days)).await {",
+            "    let deadline = Instant::now() + Duration::from_millis(950);\n"
+            "    let report = match timeout_at(deadline, state.funnel.report(days)).await {",
+        )
+        self.assert_detected("FLOW funnel must keep its secure report behind live authorization and one deadline")
+
+    def test_audience_funnel_cannot_conditionally_authorize(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/funnel.rs",
+            "    match timeout_at(deadline, administrator(&state, &headers)).await {",
+            "    if headers.contains_key(\"x-require-auth\") {\n"
+            "    match timeout_at(deadline, administrator(&state, &headers)).await {",
+        )
+        self.mutate(
+            "crates/web/src/auth/audience_http/funnel.rs",
+            "    }\n    let days = match query",
+            "    }\n    }\n    let days = match query",
+        )
+        self.assert_detected("FLOW funnel must keep its secure report behind live authorization and one deadline")
+
+    def test_audience_funnel_cannot_return_unsecured_report(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/funnel.rs",
+            "    secure((", "    public_response((",
+        )
+        self.assert_detected("FLOW funnel must keep its secure report behind live authorization and one deadline")
+
+    def test_audience_funnel_cannot_return_unsecured_invalid_query(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/funnel.rs",
+            "Err(status) => return secure(status)", "Err(status) => return public_response(status)",
+        )
+        self.assert_detected("FLOW funnel must keep its secure report behind live authorization and one deadline")
+
+    def test_retired_flow_consent_cannot_write_for_any_actor(self):
+        self.mutate(
+            "crates/web/src/recommendation_http/pages.rs",
+            "    api::retired()\n}",
+            '    let _ = state.store.set_flow_consent(0, true, 0, "test").await;\n'
+            '    api::retired()\n}',
+            start="pub(super) async fn consent(",
+        )
+        self.assert_detected("retired collection route must terminate in private 410 without analytics work")
+
+    def test_canonical_reading_cannot_skip_live_authority(self):
+        self.mutate("crates/web/src/auth/audience_http/canonical.rs",
+                    "administrator(&state, &headers)", "unverified(&state, &headers)")
+        self.assert_detected("FLOW canonical must reject failed authorization before reading")
+
+    def test_canonical_reading_cannot_ignore_authority_failure(self):
+        self.mutate("crates/web/src/auth/audience_http/canonical.rs",
+                    "Ok(Err(status)) => return secure(status)", "Ok(Err(_)) => {}")
+        self.assert_detected("FLOW canonical must reject failed authorization before reading")
+
+    def test_audience_books_cannot_skip_parent_authorization(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/books.rs",
+            "administrator(&state, &headers)", "unverified_administrator(&state, &headers)",
+        )
+        self.assert_detected("FLOW books must reject failed authorization before reading")
+
+    def test_audience_books_cannot_ignore_authorization_failure(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/books.rs",
+            "Ok(Err(status)) => return secure(status)", "Ok(Err(_)) => {}",
+        )
+        self.assert_detected("FLOW books must reject failed authorization before reading")
+
+    def test_audience_books_checks_the_live_parent_role_guard(self):
+        self.mutate("crates/web/src/auth/audience_http.rs", "!actor.administrator", "false")
+        findings = check(self.root)
+        self.assertTrue(any(
+            "/odmen/audience/books" in finding
+            and "missing independent administrator role guard" in finding
+            for finding in findings
+        ), findings)
+
+    def test_audience_groups_cannot_skip_parent_authorization(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/groups.rs",
+            "administrator(&state, &headers)", "unverified_administrator(&state, &headers)",
+        )
+        self.assert_detected("FLOW groups must reject failed authorization before reading")
+
+    def test_audience_groups_cannot_ignore_authorization_failure(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/groups.rs",
+            "Ok(Err(status)) => return secure(status)", "Ok(Err(_)) => {}",
+        )
+        self.assert_detected("FLOW groups must reject failed authorization before reading")
+
+    def test_audience_groups_checks_the_live_parent_role_guard(self):
+        self.mutate("crates/web/src/auth/audience_http.rs", "!actor.administrator", "false")
+        findings = check(self.root)
+        self.assertTrue(any(
+            "/odmen/audience/groups" in finding
+            and "missing independent administrator role guard" in finding
+            for finding in findings
+        ), findings)
+
+    def test_audience_returns_cannot_skip_parent_authorization(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/returns.rs",
+            "administrator(&state, &headers)", "unverified_administrator(&state, &headers)",
+        )
+        self.assert_detected("FLOW returns must reject failed authorization before reading")
+
+    def test_audience_returns_cannot_ignore_authorization_failure(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/returns.rs",
+            "Ok(Err(status)) => return secure(status)", "Ok(Err(_)) => {}",
+        )
+        self.assert_detected("FLOW returns must reject failed authorization before reading")
+
+    def test_audience_returns_cannot_ignore_authorization_timeout(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/returns.rs",
+            "Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE)", "Err(_) => {}",
+        )
+        self.assert_detected("FLOW returns must reject failed authorization before reading")
+
+    def test_audience_returns_checks_the_live_parent_role_guard(self):
+        self.mutate("crates/web/src/auth/audience_http.rs", "!actor.administrator", "false")
+        findings = check(self.root)
+        self.assertTrue(any(
+            "/odmen/audience/returns" in finding
+            and "missing independent administrator role guard" in finding
+            for finding in findings
+        ), findings)
+
+    def test_audience_book_returns_cannot_read_before_authorization(self):
+        path = "crates/web/src/auth/audience_http/returns.rs"
+        guard = (
+            "    match timeout_at(deadline, administrator(&state, &headers)).await {\n"
+            "        Ok(Ok(())) => {}\n"
+            "        Ok(Err(status)) => return secure(status),\n"
+            "        Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),\n"
+            "    }\n"
+        )
+        global_read = (
+            "    let report = match timeout_at(deadline, state.returns.returns_report(days)).await {"
+        )
+        self.mutate(path, guard, "")
+        self.mutate(
+            path, global_read, guard + global_read,
+        )
+        self.assert_detected(
+            "FLOW returns must keep all three report reads behind live authorization and its deadline"
+        )
+
+    def test_audience_group_returns_cannot_read_before_authorization(self):
+        path = "crates/web/src/auth/audience_http/returns.rs"
+        guard = (
+            "    match timeout_at(deadline, administrator(&state, &headers)).await {\n"
+            "        Ok(Ok(())) => {}\n"
+            "        Ok(Err(status)) => return secure(status),\n"
+            "        Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),\n"
+            "    }\n"
+        )
+        # Keep the book and global reads guarded, but let a group return first.
+        self.mutate(path, guard, "")
+        self.mutate(
+            path,
+            "    if let Some(book) = query.book_id {",
+            guard + "    if let Some(book) = query.book_id {",
+        )
+        self.assert_detected(
+            "FLOW returns must keep all three report reads behind live authorization and its deadline"
+        )
+
+    def test_audience_returns_no_branch_can_drop_the_shared_timeout(self):
+        path = "crates/web/src/auth/audience_http/returns.rs"
+        target = self.root / path
+        original = target.read_text(encoding="utf-8")
+        for operation in (
+            "returns_report(days)", "book_returns_report(book, days)",
+            "group_book_returns_report(&group_query)",
+        ):
+            with self.subTest(operation=operation):
+                target.write_text(original, encoding="utf-8")
+                bounded = re.search(
+                    rf"timeout_at\(\s*deadline,\s*state\.returns\."
+                    rf"{re.escape(operation)}\s*,?\s*\)\s*\.await",
+                    original,
+                )
+                self.assertIsNotNone(bounded, operation)
+                self.mutate(
+                    path,
+                    bounded.group(0),
+                    f"Ok::<_, tokio::time::error::Elapsed>(state.returns.{operation}.await)",
+                )
+                self.assert_detected(
+                    "FLOW returns must keep all three report reads behind live authorization and its deadline"
+                )
+
+    def test_audience_book_returns_cannot_ignore_denied_authorization(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/returns.rs",
+            "Ok(Err(status)) => return secure(status),",
+            "Ok(Err(status)) if query.as_ref().is_ok_and(|Query(query)| query.book_id.is_none())"
+            " => return secure(status),\n        Ok(Err(_)) => {},",
+        )
+        self.assert_detected(
+            "FLOW returns must keep all three report reads behind live authorization and its deadline"
+        )
+
+    def test_audience_group_returns_cannot_ignore_denied_authorization(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/returns.rs",
+            "Ok(Err(status)) => return secure(status),",
+            "Ok(Err(status)) if query.as_ref().is_ok_and(|Query(query)| query.kind.is_none())"
+            " => return secure(status),\n        Ok(Err(_)) => {},",
+        )
+        self.assert_detected(
+            "FLOW returns must keep all three report reads behind live authorization and its deadline"
+        )
+
+    def test_audience_returns_cannot_restart_the_request_deadline_for_a_book(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/returns.rs",
+            "if let Some(book) = query.book_id {",
+            "if let Some(book) = query.book_id {\n"
+            "        let deadline = Instant::now() + Duration::from_millis(950);",
+        )
+        self.assert_detected(
+            "FLOW returns must keep all three report reads behind live authorization and its deadline"
+        )
+
+    def test_audience_returns_cannot_restart_the_request_deadline_for_a_group(self):
+        self.mutate(
+            "crates/web/src/auth/audience_http/returns.rs",
+            "if let Some(group_query) = group_query {",
+            "if let Some(group_query) = group_query {\n"
+            "        let deadline = Instant::now() + Duration::from_millis(950);",
+        )
+        self.assert_detected(
+            "FLOW returns must keep all three report reads behind live authorization and its deadline"
+        )
 
     def test_admin_mail_cannot_read_with_unverified_digest(self):
         self.mutate(
@@ -136,6 +662,15 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("missing verified PG session guard")
 
+    def test_book_create_return_must_remain_a_fixed_local_route(self):
+        self.mutate(
+            "crates/web/src/auth/book_registration_http.rs",
+            'Redirect::to("/login?next=/me/books/new")',
+            'Redirect::to("/login?next=//evil.example")',
+            start="pub(super) async fn new_page(",
+        )
+        self.assert_detected("session failure does not explicitly deny/redirect")
+
     def test_private_reader_return_must_remain_a_fixed_local_route(self):
         self.mutate(
             "crates/web/src/auth/private_reader.rs",
@@ -151,6 +686,24 @@ class RilGovernanceTests(unittest.TestCase):
             "return private_response(Redirect::to(&destination), &[])",
             'return private_response(Redirect::to("/other"), &[])',
             start="pub(super) async fn page(",
+        )
+        self.assert_detected("session failure does not explicitly deny/redirect")
+
+    def test_library_return_must_remain_a_fixed_local_route(self):
+        self.mutate(
+            "crates/web/src/auth/library_page.rs",
+            'Redirect::to("/login?next=/me/library")',
+            'Redirect::to("/login?next=/odmen")',
+            start="pub(super) async fn my_library(",
+        )
+        self.assert_detected("session failure does not explicitly deny/redirect")
+
+    def test_library_return_cannot_skip_the_missing_session_redirect(self):
+        self.mutate(
+            "crates/web/src/auth/library_page.rs",
+            'return private_response(Redirect::to("/login?next=/me/library"), &[])',
+            'return private_response(StatusCode::OK, &[])',
+            start="pub(super) async fn my_library(",
         )
         self.assert_detected("session failure does not explicitly deny/redirect")
 
@@ -210,8 +763,8 @@ class RilGovernanceTests(unittest.TestCase):
     def test_continuation_demand_cannot_ignore_actor_scope(self):
         self.mutate(
             "crates/web/src/auth/continuation_demand.rs",
-            "record_verified_continuation(actor, book, chapter_id)",
-            "record_verified_continuation(book, chapter_id)",
+            "record_verified_continuation_for_session(actor, book, chapter_id, Some(&digest))",
+            "record_verified_continuation_for_session(book, chapter_id, Some(&digest))",
             start="pub(super) async fn submit(",
         )
         self.assert_detected("missing actor-bound scoped repository call")
@@ -219,10 +772,40 @@ class RilGovernanceTests(unittest.TestCase):
     def test_complete_chapter_never_loses_authenticated_actor(self):
         self.mutate(
             "crates/web/src/auth/complete_chapter.rs",
-            ".save_free(actor, chapter_id, version_id, place, form.expected_revision)",
-            ".save_free_unscoped(chapter_id, version_id, place, form.expected_revision)",
+            ".save_free_for_session(\n            actor,",
+            ".save_free_for_session(\n            0,",
         )
         self.assert_detected("missing actor-bound scoped repository call")
+
+    def test_current_free_mutations_require_live_session(self):
+        for path, handler, route in (
+            ("crates/web/src/auth.rs", "async fn save_place(", "POST /read/{id}/place"),
+            ("crates/web/src/auth/complete_chapter.rs", "pub(super) async fn complete(", "POST /read/{id}/complete"),
+            ("crates/web/src/auth/sync_actions.rs", "pub(super) async fn put_free(", "PUT /api/v1/me/progress/free"),
+        ):
+            target = self.root / path
+            original = target.read_text(encoding="utf-8")
+            with self.subTest(route=route):
+                try:
+                    # Replacing every occurrence after the handler start also
+                    # removes the digest from the new mutation, not just its
+                    # earlier display/metadata lookup.
+                    begin = original.index(handler)
+                    target.write_text(
+                        original[:begin] + original[begin:].replace("Some(&digest)", "None"),
+                        encoding="utf-8",
+                    )
+                    self.assert_detected(route)
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_current_free_mutations_cannot_drop_session_row_lock(self):
+        self.mutate(
+            "crates/reading/src/repositories/free_session.rs",
+            "expires_at>clock_timestamp() FOR SHARE",
+            "expires_at>clock_timestamp()",
+        )
+        self.assert_detected("POST /read/{id}/complete")
 
     def test_csrf_rejection_removal_fails(self):
         self.mutate(
@@ -265,6 +848,22 @@ class RilGovernanceTests(unittest.TestCase):
             "crates/web/src/auth/login_limiter.rs",
             "permit_auth_attempt(",
             "unlimited_auth_attempt(",
+        )
+        self.assert_detected("missing distributed authentication rate limit")
+
+    def test_distributed_identity_rate_limiter_removal_fails(self):
+        self.mutate(
+            "crates/web/src/auth/login_limiter.rs",
+            ".permit_auth_attempt(&identity_key, 8, 600)",
+            ".unlimited_auth_attempt(&identity_key, 8, 600)",
+        )
+        self.assert_detected("missing distributed authentication rate limit")
+
+    def test_distributed_identity_delegation_removal_fails(self):
+        self.mutate(
+            "crates/web/src/auth/login_limiter.rs",
+            "limit_identity(state, action, email).await",
+            "unlimited_identity(state, action, email).await",
         )
         self.assert_detected("missing distributed authentication rate limit")
 
@@ -460,6 +1059,38 @@ class RilGovernanceTests(unittest.TestCase):
         )
         self.assert_detected("missing actor-bound scoped repository call")
 
+    def test_s049_shared_session_gate_cannot_be_bypassed(self):
+        path = "crates/web/src/auth/book_shares.rs"
+        target = self.root / path
+        original = target.read_text(encoding="utf-8")
+        for before, after in (
+            (".active_session_user(&digest)", ".unchecked_session_user(&digest)"),
+            (".ok_or(StatusCode::UNAUTHORIZED)?;", ".unwrap_or_default();"),
+            (".map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?", ".unwrap_or(None)"),
+        ):
+            with self.subTest(before=before):
+                try:
+                    self.mutate(path, before, after, start="async fn session_user(")
+                    self.assert_detected("S049 must reject failed shared session gate")
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_s049_shared_session_requires_live_import_and_denial(self):
+        path = "crates/web/src/auth/book_free_comment_appeals.rs"
+        target = self.root / path
+        original = target.read_text(encoding="utf-8")
+        for before, after in (
+            ("page, session_user, status", "page, unchecked_session_user, status"),
+            ("Err(error) => return deny(error),", "Err(_) => [0; 32],"),
+            ("!s.cookies.same_origin(&headers)", "false"),
+        ):
+            with self.subTest(before=before):
+                try:
+                    self.mutate(path, before, after)
+                    self.assert_detected("S049 must reject failed shared session gate")
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
     def test_notification_preferences_save_is_actor_scoped(self):
         self.mutate(
             "crates/web/src/auth/notifications.rs",
@@ -486,6 +1117,117 @@ class RilGovernanceTests(unittest.TestCase):
             start="fn csrf(",
         )
         self.assert_detected("missing Origin+CSRF rejection")
+
+    def test_paid_grant_cannot_skip_shared_gate(self):
+        for filename in ("chapter_grants.rs", "asset_grants.rs"):
+            with self.subTest(filename=filename):
+                path = "crates/web/src/paid_grants_http/" + filename
+                target = self.root / path
+                original = target.read_text(encoding="utf-8")
+                try:
+                    self.mutate(path, "super::request_auth::authenticate_grant",
+                                "super::request_auth::unchecked_grant")
+                    self.assert_detected("paid grant must reject failed shared session/Origin/CSRF gate")
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_paid_grant_cannot_ignore_shared_denial(self):
+        self.mutate(
+            "crates/web/src/paid_grants_http/asset_grants.rs",
+            "Err(status) => return deny(status),",
+            "Err(_) => (String::new(), 1),",
+        )
+        self.assert_detected("paid grant must reject failed shared session/Origin/CSRF gate")
+
+    def test_paid_grant_shared_gate_retains_all_auth_checks(self):
+        path = "crates/web/src/paid_grants_http/request_auth.rs"
+        target = self.root / path
+        original = target.read_text(encoding="utf-8")
+        for before, after in (
+            (".active_session_user(", ".unchecked_session_user("),
+            ("Ok(None) => return Err(StatusCode::UNAUTHORIZED)", "Ok(None) => 1"),
+            ("Err(_) => return Err(StatusCode::SERVICE_UNAVAILABLE)", "Err(_) => 1"),
+            ("!= Some(state.cookies.origin.as_str())", "== Some(state.cookies.origin.as_str())"),
+            ("!state.cookies.same_origin(headers)", "false"),
+            ("state.cookies.valid_csrf(headers, csrf)", "true"),
+        ):
+            with self.subTest(before=before):
+                try:
+                    self.mutate(path, before, after)
+                    self.assert_detected("paid grant must reject failed shared session/Origin/CSRF gate")
+                finally:
+                    target.write_text(original, encoding="utf-8")
+
+    def test_admin_sessions_require_live_role(self):
+        self.mutate(
+            "crates/web/src/auth/admin_entry/sessions.rs",
+            "if !actor.administrator", "if false",
+        )
+        self.assert_detected("admin sessions lack live authority")
+
+    def test_admin_sessions_require_csrf_on_write(self):
+        self.mutate(
+            "crates/web/src/auth/admin_entry/sessions.rs",
+            "state.cookies.valid_csrf(&headers, &form.csrf_token)", "true",
+        )
+        self.assert_detected("admin sessions lack live authority")
+
+    def test_admin_session_revoke_requires_password_proof(self):
+        self.mutate(
+            "crates/web/src/auth/admin_entry/sessions.rs",
+            "verify_password_for_step_up(&password, &hash)", "unchecked_proof(&password, &hash)",
+        )
+        self.assert_detected("admin sessions lack live authority")
+
+    def test_admin_session_lookup_revalidates_database_role(self):
+        self.mutate(
+            "crates/accounts/src/repositories/admin_sessions.rs",
+            "role.role='administrator'", "role.role='author'",
+        )
+        self.assert_detected("admin sessions lack live authority")
+
+    def test_admin_session_mutation_requires_atomic_audit(self):
+        self.mutate(
+            "crates/accounts/src/repositories/admin_sessions.rs",
+            "INSERT INTO account_admin_session_revocation_events", "SELECT 1",
+        )
+        self.assert_detected("admin sessions lack live authority")
+
+    def test_s3_connection_requires_password_before_network(self):
+        self.mutate(
+            "crates/web/src/auth/admin_s3.rs",
+            "verify_password_for_step_up(&password, &hash)", "unchecked_proof(&password, &hash)",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_requires_one_use_consumption(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles/step_up.rs",
+            "step_up_used_at IS NULL", "TRUE",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_must_call_reviewed_proof_consumer(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles.rs",
+            "let actor = step_up::consume(", "let actor = unchecked_consume(",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_consumer_requires_live_role(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles/step_up.rs",
+            "r.role='administrator' AND r.is_active", "TRUE",
+        )
+        self.assert_detected("S3 connection missing live role")
+
+    def test_s3_connection_must_bind_exact_save_scope(self):
+        self.mutate(
+            "crates/storage/src/repositories/admin_s3_profiles.rs",
+            "S3_CONNECTION_STEP_UP_SCOPE,\n            1,", "\"wrong.scope\",\n            1,",
+            start="pub async fn save_verified(",
+        )
+        self.assert_detected("S3 connection missing live role")
 
 if __name__ == "__main__":
     unittest.main()

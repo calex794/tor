@@ -27,7 +27,10 @@ impl PgLayerChapterEntitlements {
             EntitlementDecision::Denied { .. } => return Err(DeliveryError::Denied),
         }
         let row = sqlx::query(
-            "SELECT c.chapter_no, c.title AS chapter_title, b.title AS book_title
+            "SELECT c.book_id, c.chapter_no, c.title AS chapter_title,
+                    b.title AS book_title,
+                    (b.lifecycle_status='ordinary_deleted'
+                     AND b.ordinary_deleted_at IS NOT NULL) AS ordinary_deleted
              FROM chapters c JOIN books b ON b.id=c.book_id WHERE c.id=$1",
         )
         .bind(chapter_id.get())
@@ -36,6 +39,9 @@ impl PgLayerChapterEntitlements {
         .map_err(|_| DeliveryError::Unavailable)?
         .ok_or(DeliveryError::Unavailable)?;
         Ok(LayerTocAnchor {
+            book_id: row
+                .try_get("book_id")
+                .map_err(|_| DeliveryError::Unavailable)?,
             chapter_id: chapter_id.get(),
             chapter_no: row
                 .try_get("chapter_no")
@@ -45,6 +51,9 @@ impl PgLayerChapterEntitlements {
                 .map_err(|_| DeliveryError::Unavailable)?,
             book_title: row
                 .try_get("book_title")
+                .map_err(|_| DeliveryError::Unavailable)?,
+            ordinary_deleted: row
+                .try_get("ordinary_deleted")
                 .map_err(|_| DeliveryError::Unavailable)?,
         })
     }
@@ -87,13 +96,18 @@ impl PgLayerChapterEntitlements {
         // B publication/age/visibility guards; no preview or unpublished text.
         // All paid rows below receive a second independent D CURRENT check.
         let sql = format!(
-            "SELECT c.id AS chapter_id, c.chapter_no, c.title, c.access_level
+            "SELECT c.id AS chapter_id, c.chapter_no, c.title, c.access_level,
+                    (b.visibility<>'public' AND
+                     b.lifecycle_status IN ('pending_deletion','ordinary_deleted')) AS archived_free
              FROM chapters anchor
              JOIN chapters c ON c.book_id=anchor.book_id
              JOIN books b ON b.id=c.book_id
              JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
-             WHERE anchor.id=$2 AND b.visibility='public'
-               AND b.visibility_status<>'blocked'
+             WHERE anchor.id=$2
+               AND (b.visibility='public' OR b.lifecycle_status='pending_deletion' OR
+                    (b.lifecycle_status='ordinary_deleted'
+                     AND b.ordinary_deleted_at IS NOT NULL))
+               AND b.visibility_status='active'
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND (b.access_level='basic'
                  OR (b.access_level='adult' AND viewer.adult_enabled)
@@ -105,16 +119,39 @@ impl PgLayerChapterEntitlements {
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
                AND (c.access_level='free' OR
                     (c.access_level='paid' AND c.price_amount>0))
-               AND EXISTS (
-                   SELECT 1 FROM chapter_publications publication
-                   JOIN chapter_versions v ON v.id=publication.version_id
-                       AND v.chapter_id=c.id
-                   WHERE publication.chapter_id=c.id
+               AND (
+                   EXISTS (
+                       SELECT 1 FROM chapter_publications publication
+                       JOIN chapter_versions v ON v.id=publication.version_id
+                           AND v.chapter_id=c.id
+                       WHERE publication.chapter_id=c.id
+                         AND (c.access_level='paid' OR b.visibility='public')
+                   )
+                   OR (
+                       c.access_level='free' AND b.visibility<>'public'
+                       AND b.lifecycle_status IN ('pending_deletion','ordinary_deleted')
+                       AND EXISTS (
+                           SELECT 1 FROM book_layer_free_archive_versions frozen
+                           JOIN book_ordinary_deletion_requests request
+                             ON request.book_id=frozen.book_id
+                            AND request.request_revision=frozen.request_revision
+                           WHERE frozen.book_id=b.id AND frozen.chapter_id=c.id
+                             AND (
+                                 (b.lifecycle_status='pending_deletion'
+                                  AND b.lifecycle_revision=frozen.request_revision)
+                                 OR
+                                 (b.lifecycle_status='ordinary_deleted'
+                                  AND b.ordinary_deleted_at IS NOT NULL
+                                  AND b.lifecycle_revision=frozen.request_revision+1)
+                             )
+                       )
+                   )
                )
                AND (c.chapter_no,c.id) {comparison} ($3,$4)
              ORDER BY c.chapter_no {order},c.id {order} LIMIT $5"
         );
-        let rows = sqlx::query(&sql)
+        // Comparison and order are fixed enum-selected SQL fragments, not input text.
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(actor.get())
             .bind(chapter_id.get())
             .bind(cursor.chapter_no)
@@ -138,7 +175,18 @@ impl PgLayerChapterEntitlements {
             let kind: String = row
                 .try_get("access_level")
                 .map_err(|_| DeliveryError::Unavailable)?;
-            let access = if kind == "free" {
+            let archived_free: bool = row
+                .try_get("archived_free")
+                .map_err(|_| DeliveryError::Unavailable)?;
+            let access = if kind == "free" && archived_free {
+                let chapter = PositiveId::new(id).map_err(|_| DeliveryError::Unavailable)?;
+                // A stored publication snapshot alone does not grant access.
+                // Reuse the exact historic term authority of the FREE signer.
+                match self.archived_free_version(actor, chapter).await? {
+                    Some(_) => LayerTocAccess::ArchivedFree,
+                    None => return Err(DeliveryError::Denied),
+                }
+            } else if kind == "free" {
                 LayerTocAccess::PublicFree
             } else if kind == "paid" {
                 let chapter = PositiveId::new(id).map_err(|_| DeliveryError::Unavailable)?;
