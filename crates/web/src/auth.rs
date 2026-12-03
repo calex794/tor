@@ -36,9 +36,9 @@ mod admin_jobs;
 mod admin_mail;
 mod admin_mail_routes;
 mod admin_refund_review;
-mod admin_traffic;
 #[cfg(feature = "s3-free")]
 mod admin_s3;
+mod admin_traffic;
 mod audience_http;
 pub(crate) mod auth_observation;
 mod author_book_page;

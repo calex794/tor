@@ -200,7 +200,10 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
 
     eprintln!("G07_RETRY_STAGE identity and outbox fixture created");
     // No session and ordinary members never receive operator rights.
-    assert_eq!(traffic_page(&app, None).await.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        traffic_page(&app, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
     assert_eq!(
         traffic_page(&app, Some(&session)).await.status(),
         StatusCode::FORBIDDEN
@@ -229,7 +232,10 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
     assert_eq!(traffic.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(traffic.headers()["x-robots-tag"], "noindex, nofollow");
     let markup = String::from_utf8(
-        to_bytes(traffic.into_body(), 128 * 1024).await.unwrap().to_vec(),
+        to_bytes(traffic.into_body(), 128 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
     )
     .unwrap();
     assert!(markup.contains("Счётчики текущего процесса TOR."));
