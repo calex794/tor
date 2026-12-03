@@ -496,9 +496,16 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
             ),
         ] {
             assert_eq!(
-                request(&site, "POST", "/odmen/finance/refunds/reject", cookie, origin, &form)
-                    .await
-                    .status(),
+                request(
+                    &site,
+                    "POST",
+                    "/odmen/finance/refunds/reject",
+                    cookie,
+                    origin,
+                    &form
+                )
+                .await
+                .status(),
                 status
             );
         }
@@ -532,34 +539,62 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
             pg(&url, &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")),
             "700"
         );
-        for table in ["finance_direct_refund_postings", "chapter_purchase_revocations"] {
+        for table in [
+            "finance_direct_refund_postings",
+            "chapter_purchase_revocations",
+        ] {
             assert_eq!(
-                pg(&url, &format!("SELECT count(*) FROM {table} WHERE purchase_id={purchase}")),
+                pg(
+                    &url,
+                    &format!("SELECT count(*) FROM {table} WHERE purchase_id={purchase}")
+                ),
                 "0"
             );
         }
-        let after = html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
+        let after =
+            html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
         assert!(!after.contains("action=\"/odmen/finance/refunds/reject\""));
         let approval = rejection.replace("Denied+support+request", "Approved+support+goodwill");
         assert_eq!(
-            request(&site, "POST", "/odmen/finance/refunds/approve", &admin_cookie, ORIGIN, &approval)
-                .await
-                .status(),
+            request(
+                &site,
+                "POST",
+                "/odmen/finance/refunds/approve",
+                &admin_cookie,
+                ORIGIN,
+                &approval
+            )
+            .await
+            .status(),
             StatusCode::CONFLICT
         );
         pg(&url, &format!("UPDATE account_roles SET is_active=false WHERE user_id={outsider} AND role='administrator'"));
         assert_eq!(
-            request(&site, "POST", "/odmen/finance/refunds/reject", &admin_cookie, ORIGIN, &rejection)
-                .await
-                .status(),
+            request(
+                &site,
+                "POST",
+                "/odmen/finance/refunds/reject",
+                &admin_cookie,
+                ORIGIN,
+                &rejection
+            )
+            .await
+            .status(),
             StatusCode::FORBIDDEN
         );
         return;
     }
     assert_eq!(
-        request(&site, "POST", "/odmen/finance/refunds/reject", &admin_cookie, ORIGIN, &rejection)
-            .await
-            .status(),
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            &admin_cookie,
+            ORIGIN,
+            &rejection
+        )
+        .await
+        .status(),
         StatusCode::NOT_FOUND
     );
     let approval = format!(

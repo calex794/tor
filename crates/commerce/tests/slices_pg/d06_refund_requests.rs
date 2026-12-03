@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "d06_refund_reject.rs"]
+mod d06_refund_reject;
+
 /// The only approved policy below is a test fixture, not a real product
 /// policy. It must never be inserted by a production migration.
 #[tokio::test]
@@ -138,7 +141,14 @@ async fn d_06_future_policy_refund_request_idempotent_without_money_reversal() {
     let decisions = PgDirectRefundDecisions::new(pool.clone());
     assert_eq!(
         decisions
-            .reject_once(buyer, &[0; 32], &"X".repeat(43), first.request_id, 1, "not eligible")
+            .reject_once(
+                buyer,
+                &[0; 32],
+                &"X".repeat(43),
+                first.request_id,
+                1,
+                "not eligible"
+            )
             .await,
         Err(DirectRefundRejectError::Forbidden)
     );

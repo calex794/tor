@@ -235,10 +235,14 @@ fn render_purchase(
             _ => {}
         }
     }
-    if rejection_enabled && !p.revoked && p.request_state.as_deref() == Some("pending") {
-        if let (Some(request), Some(revision)) = (p.request_id, p.request_revision) {
-            body.push_str(&rejection::form(request, revision, csrf));
-        }
+    if let (true, false, Some("pending"), Some(request), Some(revision)) = (
+        rejection_enabled,
+        p.revoked,
+        p.request_state.as_deref(),
+        p.request_id,
+        p.request_revision,
+    ) {
+        body.push_str(&rejection::form(request, revision, csrf));
     }
     body.push_str("</article>");
     body
@@ -365,7 +369,9 @@ mod tests {
         let on = render_purchase(&pending, 12, Some(7), "csrf", true, true);
         assert!(on.contains("/odmen/finance/refunds/reject"));
         pending.request_state = Some("rejected".into());
-        assert!(!render_purchase(&pending, 12, Some(7), "csrf", true, true)
-            .contains("/odmen/finance/refunds/reject"));
+        assert!(
+            !render_purchase(&pending, 12, Some(7), "csrf", true, true)
+                .contains("/odmen/finance/refunds/reject")
+        );
     }
 }
