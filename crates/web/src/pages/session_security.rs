@@ -2,7 +2,7 @@
 use super::{escape_html, private_account_layout as layout};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_accounts::repositories::{security_history::SecurityEvent, sessions::ActiveSession};
+use tor_accounts::services::{active_sessions::ActiveSession, security_history::SecurityEvent};
 
 fn browser_label(family: &str) -> &'static str {
     match family {

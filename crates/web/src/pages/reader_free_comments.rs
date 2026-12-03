@@ -210,9 +210,7 @@ pub(super) fn panel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tor_discussions::repositories::public_chapter_comments::{
-        ChapterCommentAnchor, ChapterCommentPage,
-    };
+    use tor_discussions::services::chapter_comments::{ChapterCommentAnchor, ChapterCommentPage};
 
     fn page() -> ChapterCommentPage {
         ChapterCommentPage {
