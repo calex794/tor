@@ -2,7 +2,10 @@
 use super::PgAuthoring;
 use crate::services::{
     authoring::{valid_command_key, AuthorError},
-    chapter_file_import::{fingerprint, ImportedChapter, MAX_IMPORT_CHAPTERS},
+    chapter_file_import::{
+        fingerprint, fingerprint_for_mode, is_append_after, ChapterImportMode, ImportedChapter,
+        MAX_IMPORT_CHAPTERS,
+    },
 };
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, Row};
@@ -45,8 +48,9 @@ async fn import_batch_in_transaction(
     book_id: i64,
     command_key: &str,
     chapters: &[ImportedChapter],
+    mode: ChapterImportMode,
 ) -> Result<usize, AuthorError> {
-    let digest = fingerprint(book_id, chapters);
+    let digest = fingerprint_for_mode(mode, book_id, chapters);
     // A single book lock excludes concurrent publication and other writers.
     // A missing or unowned book is identically hidden from this caller.
     let visibility: Option<String> = sqlx::query_scalar(
@@ -89,9 +93,23 @@ async fn import_batch_in_transaction(
         }
         return Ok(chapters.len());
     }
-    if visibility != "draft" {
-        // In particular, never auto-release a hundred new chapters on a public book.
-        return Err(AuthorError::Conflict);
+    match mode {
+        ChapterImportMode::DraftBook if visibility == "draft" => (),
+        ChapterImportMode::PublishedAppend if visibility == "public" => {
+            // Include tombstones and pending chapters: chapter_no is never
+            // reusable merely because a chapter is hidden from the TOC.
+            let last: i32 = sqlx::query_scalar(
+                "SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1",
+            )
+            .bind(book_id)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if !is_append_after(last, chapters) {
+                return Err(AuthorError::Conflict);
+            }
+        }
+        _ => return Err(AuthorError::Conflict),
     }
 
     sqlx::query(
@@ -108,15 +126,20 @@ async fn import_batch_in_transaction(
     .await
     .map_err(|_| AuthorError::Unavailable)?;
 
+    let chapter_visibility = match mode {
+        ChapterImportMode::DraftBook => "public",
+        ChapterImportMode::PublishedAppend => "draft",
+    };
     for chapter in chapters {
         let chapter_id: i64 = sqlx::query_scalar(
             "INSERT INTO chapters
              (book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision)
-             VALUES ($1,$2,$3,'public','free',0,1) RETURNING id",
+             VALUES ($1,$2,$3,$4,'free',0,1) RETURNING id",
         )
         .bind(book_id)
         .bind(chapter.number)
         .bind(&chapter.title)
+        .bind(chapter_visibility)
         .fetch_one(&mut *connection)
         .await
         .map_err(|error| match error {
@@ -136,10 +159,17 @@ async fn import_batch_in_transaction(
         .fetch_one(&mut *connection)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        sqlx::query(
-            "INSERT INTO chapter_publications(chapter_id,version_id)
-             VALUES ($1,$2)",
-        )
+        // A public append creates working drafts, not publication pointers
+        // or release events. A separate existing owner release is required.
+        let pointer_sql = match mode {
+            ChapterImportMode::DraftBook => {
+                "INSERT INTO chapter_publications(chapter_id,version_id) VALUES ($1,$2)"
+            }
+            ChapterImportMode::PublishedAppend => {
+                "INSERT INTO chapter_working_drafts(chapter_id,version_id) VALUES ($1,$2)"
+            }
+        };
+        sqlx::query(pointer_sql)
         .bind(chapter_id)
         .bind(version_id)
         .execute(&mut *connection)
@@ -163,8 +193,44 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        let saved =
-            import_batch_in_transaction(&mut tx, actor, book_id, command_key, chapters).await?;
+        let saved = import_batch_in_transaction(
+            &mut tx,
+            actor,
+            book_id,
+            command_key,
+            chapters,
+            ChapterImportMode::DraftBook,
+        )
+        .await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(saved)
+    }
+
+    /// Explicit PostgreSQL-only append primitive. S3 deployments must use
+    /// their verified bodyless writer instead; this does not enable HTTP or
+    /// queued imports into public books.
+    pub async fn append_public_chapter_batch(
+        &self,
+        actor: i64,
+        book_id: i64,
+        command_key: &str,
+        chapters: &[ImportedChapter],
+    ) -> Result<usize, AuthorError> {
+        validate_batch(actor, book_id, command_key, chapters)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        let saved = import_batch_in_transaction(
+            &mut tx,
+            actor,
+            book_id,
+            command_key,
+            chapters,
+            ChapterImportMode::PublishedAppend,
+        )
+        .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(saved)
     }
@@ -233,8 +299,15 @@ impl PgAuthoring {
             return Err(AuthorError::Conflict);
         }
 
-        let saved =
-            import_batch_in_transaction(&mut tx, actor, book, &command_key, chapters).await?;
+        let saved = import_batch_in_transaction(
+            &mut tx,
+            actor,
+            book,
+            &command_key,
+            chapters,
+            ChapterImportMode::DraftBook,
+        )
+        .await?;
         let updated = sqlx::query(
             "UPDATE chapter_import_jobs SET status='succeeded',locked_until=NULL,
                     saved_count=$3,last_error_code=NULL,updated_at=now(),finished_at=now()
