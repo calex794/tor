@@ -48,6 +48,12 @@ function cookies(session) {
         assert.equal(response.status(), 200, device + ': owner book page unavailable');
         assert.equal(await page.locator(editSelector).count(), 1,
           device + ': owner paid edit link missing or duplicated');
+        assert.equal(await page.getByRole('link', {name:'Настройки', exact:true}).count(), 1,
+          device + ': book settings link missing');
+        assert.equal(await page.getByRole('link', {name:'Публичное оглавление', exact:true}).count(), 1,
+          device + ': owner TOC missing');
+        assert.equal(await stranger.getByRole('link', {name:'Публичное оглавление', exact:true}).count(), 0,
+          device + ': owner TOC leaked to reader');
         assert(!(await page.content()).includes(previous),
           device + ': book page should contain only paid metadata');
         await page.locator(editSelector).click();

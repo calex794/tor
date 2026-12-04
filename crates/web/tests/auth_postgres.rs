@@ -522,7 +522,6 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     // BKR-96: normal Save in a published book is an immediate release; the
     // historical B-06 explicit release API remains available for old drafts.
     b06_cases::publish_second_chapter(&app, book_id, &book_path, &session, &author_cookies).await;
-    b06_cases::owner_toc_view(&app, book_id, &author_cookies).await;
     assert_eq!(
         send(
             &app,
@@ -954,6 +953,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     .await
     .expect("C06 paid HTTP journey exceeded 90 seconds");
 
+    b06_cases::owner_toc_view(&app, book_id, &author_cookies, lookup.pool()).await;
     let logout_csrf = csrf_token(&private_html);
     let combined_cookies = format!("{session}; {new_csrf_cookie}");
     let logout = format!("csrf_token={logout_csrf}");

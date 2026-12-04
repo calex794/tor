@@ -1,7 +1,10 @@
 //! Private owner TOC on the existing public book page, without another route.
 use super::FollowBookControl;
 use crate::pages::escape_html;
-use axum::{extract::Query, http::{StatusCode, Uri}};
+use axum::{
+    extract::Query,
+    http::{StatusCode, Uri},
+};
 use serde::Deserialize;
 use std::fmt::Write;
 use tor_books::{
@@ -35,7 +38,8 @@ impl OwnerQuery {
         };
         let invalid = StatusCode::BAD_REQUEST;
         let (number, id) = raw.split_once(':').ok_or(invalid)?;
-        if number.is_empty() || id.is_empty()
+        if number.is_empty()
+            || id.is_empty()
             || !number.bytes().all(|b| b.is_ascii_digit())
             || !id.bytes().all(|b| b.is_ascii_digit())
         {
@@ -69,14 +73,16 @@ pub(super) async fn attach(
     mut html: String,
 ) -> Result<String, StatusCode> {
     let query = Query::<OwnerQuery>::try_from_uri(uri)
-        .map_err(|_| StatusCode::BAD_REQUEST)?.0;
+        .map_err(|_| StatusCode::BAD_REQUEST)?
+        .0;
     if !query.enabled() {
         return Ok(html);
     }
     let Some(start) = html.find(BEGIN) else {
         return Ok(html);
     };
-    let end = html[start..].find(END)
+    let end = html[start..]
+        .find(END)
         .map(|offset| start + offset + END.len())
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let cursor = query.cursor()?;
@@ -87,10 +93,20 @@ pub(super) async fn attach(
         .await
         .map_err(author_error)?;
     let ids: Vec<_> = page.chapters.iter().map(|chapter| chapter.id).collect();
-    let schedules = repository.owned_toc_schedules(actor, book, &ids)
+    let schedules = repository
+        .owned_toc_schedules(actor, book, &ids)
         .await
         .map_err(author_error)?;
-    html.replace_range(start..end, &render(book, &page, &schedules, cursor.is_some(), control.paid_author_available));
+    html.replace_range(
+        start..end,
+        &render(
+            book,
+            &page,
+            &schedules,
+            cursor.is_some(),
+            control.paid_author_available,
+        ),
+    );
     Ok(html)
 }
 
@@ -120,11 +136,13 @@ fn render(
             let access = if paid { "Платная" } else { "Бесплатная" };
             html.push_str("<li class=\"chapter-toc__item\">");
             if chapter.published {
-                write!(html, "<a href=\"/reader/{id}\">Глава {number}. {title}</a>").expect("write String");
+                write!(html, "<a href=\"/reader/{id}\">Глава {number}. {title}</a>")
+                    .expect("write String");
             } else {
                 write!(html, "<span>Глава {number}. {title}</span>").expect("write String");
             }
-            write!(html, "<span class=\"chapter-toc__badge\">{access}</span>").expect("write String");
+            write!(html, "<span class=\"chapter-toc__badge\">{access}</span>")
+                .expect("write String");
             if chapter.published {
                 html.push_str("<span class=\"chapter-toc__badge\">Опубликована</span>");
             } else if let Some((_, utc)) = schedules.iter().find(|(chapter_id, _)| *chapter_id == id) {
@@ -165,8 +183,20 @@ mod tests {
     fn private_toc_escapes_titles_and_only_links_published_chapters_to_reader() {
         let page = OwnedChapterPage {
             chapters: vec![
-                OwnedChapterSummary { id: 1, number: 1, title: "Public".into(), access: ChapterAccess::Paid, published: true },
-                OwnedChapterSummary { id: 2, number: 2, title: "<private>".into(), access: ChapterAccess::Free, published: false },
+                OwnedChapterSummary {
+                    id: 1,
+                    number: 1,
+                    title: "Public".into(),
+                    access: ChapterAccess::Paid,
+                    published: true,
+                },
+                OwnedChapterSummary {
+                    id: 2,
+                    number: 2,
+                    title: "<private>".into(),
+                    access: ChapterAccess::Free,
+                    published: false,
+                },
             ],
             next: Some(OwnedChapterCursor { number: 2, id: 2 }),
         };
