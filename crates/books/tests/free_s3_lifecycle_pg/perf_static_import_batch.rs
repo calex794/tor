@@ -170,3 +170,97 @@ async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
     assert_eq!(visibility, "draft");
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL18 /tor_ci"]
+async fn book_01_single_public_append_remains_bodyless_and_private() {
+    let (pool, actor, book, store) = fixture("public-append-single", "public").await;
+    let sources = vec![
+        ImportedChapter {
+            number: 1,
+            title: "Append A".to_owned(),
+            body: "Private A".to_owned(),
+        },
+        ImportedChapter {
+            number: 2,
+            title: "Append B".to_owned(),
+            body: "Private B".to_owned(),
+        },
+    ];
+    let key = "a".repeat(43);
+    let reserved = store
+        .prepare_public_append(actor, book, &key, &sources)
+        .await
+        .unwrap();
+    let editions: Vec<_> = sources
+        .iter()
+        .zip(reserved)
+        .map(|(source, pending)| {
+            let (_, sha256, size_bytes) = metadata(&source.body);
+            VerifiedFreeImportEdition {
+                chapter_id: pending.chapter_id,
+                version_id: pending.version_id,
+                sha256,
+                size_bytes,
+            }
+        })
+        .collect();
+    let bucket = "tor-private-s349-ci";
+    assert_eq!(
+        store
+            .finish_public_append(actor, book, &key, &sources, bucket, &editions)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    for edition in &editions {
+        store
+            .mark_import_verified(actor, &key, bucket, edition)
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        store
+            .finish_import(actor, book, &key, &sources, bucket, &editions)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            store
+                .finish_public_append(actor, book, &key, &sources, bucket, &editions)
+                .await,
+            Ok(2)
+        );
+    }
+    assert!(matches!(
+        store
+            .prepare_public_append(actor, book, &"b".repeat(43), &sources)
+            .await,
+        Err(AuthorError::Conflict)
+    ));
+    let exact: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM chapters c
+         JOIN chapter_working_drafts d ON d.chapter_id=c.id
+         JOIN chapter_versions v ON v.id=d.version_id AND v.chapter_id=c.id
+         JOIN free_chapter_storage_objects f ON f.chapter_id=c.id AND f.version_id=v.id
+         WHERE c.book_id=$1 AND c.visibility='draft' AND v.body_markdown IS NULL
+           AND NOT EXISTS(SELECT 1 FROM chapter_publications p WHERE p.chapter_id=c.id)
+           AND NOT EXISTS(SELECT 1 FROM chapter_first_release_events e WHERE e.chapter_id=c.id)",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(exact, 2);
+    for edition in &editions {
+        let owned = store
+            .owned(actor, book, edition.chapter_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(owned.version_id, edition.version_id);
+        assert!(!owned.published);
+        assert!(!owned.stored_in_pack);
+    }
+    pool.close().await;
+}

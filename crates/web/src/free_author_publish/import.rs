@@ -4,7 +4,7 @@ use tor_books::{
     repositories::free_s3_publish::{
         FreeImportTransport, ImportTransportRequest, VerifiedFreeImportEdition,
     },
-    services::chapter_file_import::{ImportedChapter, MAX_IMPORT_CHAPTERS},
+    services::chapter_file_import::{ChapterImportMode, ImportedChapter, MAX_IMPORT_CHAPTERS},
 };
 
 impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
@@ -15,9 +15,28 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         key: &str,
         chapters: &[ImportedChapter],
     ) -> Result<usize, AuthorError> {
-        let editions = self.prepare_import(actor, book, key, chapters).await?;
+        let editions = self
+            .prepare_import(actor, book, key, chapters, ChapterImportMode::DraftBook)
+            .await?;
         self.repository
             .finish_import(actor, book, key, chapters, &self.bucket, &editions)
+            .await
+    }
+
+    /// Append to a public book as private working drafts after verified SINGLE
+    /// uploads. The caller must explicitly select this mode.
+    pub async fn append_public_free_batch(
+        &self,
+        actor: i64,
+        book: i64,
+        key: &str,
+        chapters: &[ImportedChapter],
+    ) -> Result<usize, AuthorError> {
+        let editions = self
+            .prepare_import(actor, book, key, chapters, ChapterImportMode::PublishedAppend)
+            .await?;
+        self.repository
+            .finish_public_append(actor, book, key, chapters, &self.bucket, &editions)
             .await
     }
 
@@ -42,7 +61,13 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             return Err(AuthorError::Conflict);
         }
         let editions = self
-            .prepare_import(claim.actor_id, claim.book_id, &claim.command_key, chapters)
+            .prepare_import(
+                claim.actor_id,
+                claim.book_id,
+                &claim.command_key,
+                chapters,
+                ChapterImportMode::DraftBook,
+            )
             .await?;
         self.repository
             .finish_import_job(
@@ -60,6 +85,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         book: i64,
         key: &str,
         chapters: &[ImportedChapter],
+        mode: ChapterImportMode,
     ) -> Result<Vec<VerifiedFreeImportEdition>, AuthorError> {
         if chapters.is_empty()
             || chapters.len() > MAX_IMPORT_CHAPTERS
@@ -67,10 +93,14 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         {
             return Err(AuthorError::Invalid);
         }
-        let pending = self
-            .repository
-            .prepare_import(actor, book, key, chapters)
-            .await?;
+        let pending = match mode {
+            ChapterImportMode::DraftBook => {
+                self.repository.prepare_import(actor, book, key, chapters).await?
+            }
+            ChapterImportMode::PublishedAppend => {
+                self.repository.prepare_public_append(actor, book, key, chapters).await?
+            }
+        };
         let destinations = chapters
             .iter()
             .zip(pending)
