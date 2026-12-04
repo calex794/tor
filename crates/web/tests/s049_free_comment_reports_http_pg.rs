@@ -228,7 +228,9 @@ async fn s049_free_comment_exact_published_version_live_age_csrf_idempotency() {
     assert!(html.contains("Жалоба на комментарий</h1>"));
     assert!(html.contains(r#"class="auth-card""#));
     assert!(html.contains(r#"class="ui-select" id="report-reason" name="reason" required"#));
-    assert!(html.contains(r#"class="ui-textarea" id="report-details" name="details" maxlength="500""#));
+    assert!(
+        html.contains(r#"class="ui-textarea" id="report-details" name="details" maxlength="500""#)
+    );
     assert!(html.contains(r#"class="ui-button" type="submit">Отправить жалобу"#));
     assert!(html.contains(&format!("/reader/{chapter}#chapter-comments")));
     assert!(!html.contains("S049_FREE_CHAPTER_BODY_NOT_REPORT"));
