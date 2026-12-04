@@ -87,7 +87,7 @@ SCOPE_CALLS = {
     "issue_proof", "confirm_opt_in", "revoke",
     "active_role", "create_free", "create_free_with_source", "create_paid",
     "manageable_related_books", "find_related_candidates", "add_related_book", "remove_related_book",
-    "manageable_project_status", "update_project_status",
+    "manageable_project_status", "update_project_status", "update_project_details",
     "owned_book_titles", "update_book_titles",
     "manageable_origin_metadata", "update_origin_metadata",
     "manageable_book_description", "update_book_description",

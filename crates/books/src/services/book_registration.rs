@@ -22,6 +22,55 @@ pub struct CreationSettings {
     pub team_id: Option<i64>,
     pub schedule: Option<CreationSchedule>,
     pub guest_reading: GuestReadingPolicy,
+    pub project: ProjectDetails,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ProjectDetails {
+    vk_url: String,
+    telegram_url: String,
+    comment: String,
+}
+
+impl ProjectDetails {
+    pub fn parse(vk_url: &str, telegram_url: &str, comment: &str) -> Result<Self, AuthorError> {
+        let comment = comment.trim().replace("\r\n", "\n");
+        if comment.chars().count() > 500
+            || comment
+                .chars()
+                .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+        {
+            return Err(AuthorError::Invalid);
+        }
+        Ok(Self {
+            vk_url: project_link(vk_url, &["vk.com", "vk.ru"])?,
+            telegram_url: project_link(telegram_url, &["t.me", "telegram.me"])?,
+            comment,
+        })
+    }
+
+    pub fn values(&self) -> [&str; 3] {
+        [&self.vk_url, &self.telegram_url, &self.comment]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.values().iter().all(|value| value.is_empty())
+    }
+}
+
+fn project_link(raw: &str, allowed_hosts: &[&str]) -> Result<String, AuthorError> {
+    if raw.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let url = normalized_source_url(raw)?;
+    let uri: Uri = url.parse().map_err(|_| AuthorError::Invalid)?;
+    if url.len() > 512
+        || uri.path() == "/"
+        || !uri.host().is_some_and(|host| allowed_hosts.contains(&host))
+    {
+        return Err(AuthorError::Invalid);
+    }
+    Ok(url)
 }
 
 #[derive(Debug)]
@@ -280,6 +329,48 @@ mod tests {
     use crate::services::authoring::new_book;
 
     const KEY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    #[test]
+    fn project_details_accept_platform_links_and_normalize_multiline_comments() {
+        let project = ProjectDetails::parse(
+            "http://www.VK.com/club1/",
+            "https://t.me/+project_invite",
+            "Строка 1\r\nСтрока 2",
+        )
+        .unwrap();
+        assert_eq!(
+            project.values(),
+            [
+                "https://vk.com/club1",
+                "https://t.me/+project_invite",
+                "Строка 1\nСтрока 2",
+            ]
+        );
+        assert!(ProjectDetails::parse("", "", "").unwrap().is_empty());
+        for invalid in [
+            "https://vk.com/",
+            "https://vk.com@other.test/club1",
+            "https://vk.com.other.test/club1",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(
+                ProjectDetails::parse(invalid, "", ""),
+                Err(AuthorError::Invalid)
+            );
+        }
+        assert_eq!(
+            ProjectDetails::parse("", "https://vk.com/club1", ""),
+            Err(AuthorError::Invalid)
+        );
+        assert_eq!(
+            ProjectDetails::parse("", "", &"я".repeat(501)),
+            Err(AuthorError::Invalid)
+        );
+        assert_eq!(
+            ProjectDetails::parse("", "", "Строка\0текст"),
+            Err(AuthorError::Invalid)
+        );
+    }
 
     #[test]
     fn b_02_source_identity_uses_work_not_form_token() {

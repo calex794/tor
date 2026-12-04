@@ -375,7 +375,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await createForm.locator('details').count() === 0,
         viewport + ': metadata must not be hidden behind a disclosure');
       const orderedFields = ['title', 'alt_title_1', 'original_title', 'description',
-        'genres', 'tags', 'fandoms', 'source_url', 'project_status'];
+        'genres', 'tags', 'fandoms', 'source_url', 'project_status',
+        'project_vk_url', 'project_telegram_url', 'project_comment'];
       assert(await createForm.evaluate((form, names) => {
         const controls = [...form.elements];
         let last = -1;
@@ -402,6 +403,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByLabel('Теги через запятую (до 8)').fill('Магия');
       await page.getByLabel('Фэндомы через запятую (до 8)').fill('Наруто');
       await createForm.locator('[name="team_id"]').selectOption(teamId);
+      await createForm.locator('[name="project_status"]').selectOption('ongoing');
+      await page.getByLabel('Ссылка на проект ВК').fill('https://vk.com/club123');
+      await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project');
+      const projectComment = 'Комментарий ' + viewport + ' </textarea><script>window.projectInjected=true</script>';
+      await page.getByLabel('Комментарий к состоянию проекта').fill(projectComment);
       await createForm.locator('[name="schedule_count"]').fill('5');
       await createForm.locator('[name="schedule_days"]').fill('1');
       await createForm.locator('[name="schedule_time"]').fill('06:00');
@@ -410,6 +416,28 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(/\/me\/books\/\d+$/);
 
       const bookId = page.url().split('/').pop();
+      const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
+      await page.goto(projectSettings);
+      assert(await page.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
+        viewport + ': VK project link was not saved');
+      assert(await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project',
+        viewport + ': Telegram project link was not saved');
+      assert(await page.getByLabel('Комментарий к состоянию проекта').inputValue() === projectComment
+        && await page.evaluate(() => window.projectInjected === undefined),
+        viewport + ': project comment was lost or rendered as markup');
+      await inspect(page, viewport, 'book-project-settings');
+      await page.getByLabel('Состояние работы').selectOption('paused');
+      await page.getByLabel('Ссылка на проект ВК').fill('');
+      await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
+      await page.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+      await page.waitForURL(base + '/me/books/' + bookId + '/settings');
+      await page.goto(projectSettings);
+      assert(await page.getByLabel('Состояние работы').inputValue() === 'paused'
+        && await page.getByLabel('Ссылка на проект ВК').inputValue() === ''
+        && await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project_updated'
+        && await page.getByLabel('Комментарий к состоянию проекта').inputValue() === 'Выпуск приостановлен',
+        viewport + ': project changes did not survive reload');
       await page.goto(base + '/me/teams/' + teamId + '/books');
       assert(await page.getByText('Новая книга ' + viewport, { exact: false }).count() >= 1,
         viewport + ': team association was not saved');
