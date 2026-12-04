@@ -13,7 +13,7 @@ use tor_books::{
     repositories::postgres::PgAuthoring,
     services::{
         authoring::{valid_command_key, AuthorError},
-        chapter_file_import::{fingerprint, parse_text},
+        chapter_file_import::{fingerprint_for_mode, is_append_after, parse_text, ChapterImportMode},
     },
 };
 use tor_imports::{
@@ -172,21 +172,20 @@ async fn enqueue(
         Ok(None) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
         Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
     }
-    match state
+    let published = match state
         .authoring
         .owned_book_is_public(actor_id, book_id)
         .await
     {
-        Ok(false) => {}
-        Ok(true) => {
-            return fail(
-                StatusCode::CONFLICT,
-                "Импорт доступен только для черновика.",
-            )
-        }
+        Ok(value) => value,
         Err(AuthorError::Missing) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
         Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
-    }
+    };
+    let mode = if published {
+        ChapterImportMode::PublishedAppend
+    } else {
+        ChapterImportMode::DraftBook
+    };
 
     // The browser has already shown this exact canonical UTF-8 text to the
     // author. Archives are converted to the same editable text before enqueue.
@@ -195,7 +194,7 @@ async fn enqueue(
     // actor, owner and publication checks; do not copy its full text.
     let parsed = crate::cpu_work::run(move || {
         let chapters = parse_text(&input.filename, &input.text)?;
-        let approved = fingerprint(book_id, &chapters);
+        let approved = fingerprint_for_mode(mode, book_id, &chapters);
         let source_hash: [u8; 32] = Sha256::digest(input.text.as_bytes()).into();
         Ok::<_, tor_books::services::chapter_file_import::ImportError>((
             input,
@@ -293,6 +292,26 @@ async fn enqueue(
         };
     }
 
+    // Exact successful retries above must not fail just because their chapter
+    // numbers are now occupied. For new jobs, reject stale append previews.
+    if published {
+        let last = match state
+            .authoring
+            .public_append_last_number(actor_id, book_id)
+            .await
+        {
+            Ok(value) => value,
+            Err(AuthorError::Missing) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
+            Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
+        };
+        if !is_append_after(last, &chapters) {
+            return fail(
+                StatusCode::CONFLICT,
+                "Новые номера должны идти после всех сохранённых глав по возрастанию.",
+            );
+        }
+    }
+
     // Reject an already-busy book before writing another 700 KB staging object.
     // The database's unique partial index remains the final race guard.
     match state.jobs.latest_active_for_owner(actor_id, book_id).await {
@@ -332,7 +351,7 @@ async fn enqueue(
 
     let (job_id, newly_created) = match state
         .jobs
-        .enqueue_verified_traced(
+        .enqueue_verified_traced_mode(
             actor_id,
             book_id,
             &input.command_key,
@@ -343,6 +362,7 @@ async fn enqueue(
             &approved,
             chapters.len() as i32,
             trace.as_ref().map(|Extension(id)| id.0),
+            published,
         )
         .await
     {

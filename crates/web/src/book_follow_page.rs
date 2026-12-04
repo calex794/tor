@@ -111,6 +111,7 @@ fn personalize_book_detail(html: &str, book_id: u64, follow: &str, is_owner: boo
         format!(
             "<nav class=\"book-owner-actions\" aria-label=\"Управление книгой\">\
              <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/description\">Аннотация</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}\">Управление книгой</a>\
              </nav>"

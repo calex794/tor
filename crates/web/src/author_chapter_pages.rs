@@ -129,15 +129,29 @@ pub fn cover_settings(
         );
     layout("Обложки книги", "Изменение обложки своей книги.", &html)
 }
-/// H-09: only the author sees a private, unpublished-book import preview.
+/// H-09: private owner-only import preview (legacy draft view).
 pub fn import_chapters(book_id: i64, csrf: &str, command_key: &str) -> Html<String> {
+    import_chapters_for_book(book_id, csrf, command_key, false)
+}
+
+pub fn import_chapters_for_book(
+    book_id: i64,
+    csrf: &str,
+    command_key: &str,
+    published: bool,
+) -> Html<String> {
     let nav_path = format!("/me/books/{book_id}/chapters/import");
     let navigation = crate::pages::account_navigation(&nav_path, csrf);
     let html = include_str!("../templates/author_import_chapters.html")
         .replace("<!--ACCOUNT_NAVIGATION-->", &navigation)
         .replace("<!--BOOK_ID-->", &book_id.to_string())
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
-        .replace("<!--COMMAND_KEY-->", &escape_html(command_key));
+        .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
+        .replace("<!--IMPORT_MODE_HINT-->", if published {
+            "Новые главы будут добавлены в конец книги как черновики. Номера должны быть больше всех сохранённых номеров. Публикация выполняется отдельно."
+        } else {
+            "Новые главы добавятся в конец черновика после подтверждения."
+        });
     layout(
         "Импорт глав из файла",
         "Проверка файла и явное подтверждение без автоматической публикации.",

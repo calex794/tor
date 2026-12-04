@@ -125,7 +125,11 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             claim.book_id,
             claim.actor_id,
             &claim.command_key,
-            claim.approved_fingerprint.as_slice().try_into().map_err(|_| AuthorError::Conflict)?,
+            claim
+                .approved_fingerprint
+                .as_slice()
+                .try_into()
+                .map_err(|_| AuthorError::Conflict)?,
         );
         let bucket = self.bucket.clone();
         let packed =

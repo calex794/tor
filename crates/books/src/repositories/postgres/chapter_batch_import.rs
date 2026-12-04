@@ -180,6 +180,25 @@ async fn import_batch_in_transaction(
 }
 
 impl PgAuthoring {
+    /// Read-only preview hint. Final writers recheck under the book lock.
+    pub async fn public_append_last_number(
+        &self,
+        actor: i64,
+        book: i64,
+    ) -> Result<i32, AuthorError> {
+        sqlx::query_scalar(
+            "SELECT COALESCE((SELECT MAX(c.chapter_no) FROM chapters c WHERE c.book_id=b.id),0)
+             FROM books b WHERE b.id=$1 AND b.owner_user_id=$2 AND b.visibility='public'
+               AND NOT b.admin_hold AND NOT b.is_deleted",
+        )
+        .bind(book)
+        .bind(actor)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .ok_or(AuthorError::Missing)
+    }
+
     pub async fn import_draft_chapter_batch(
         &self,
         actor: i64,
@@ -207,8 +226,7 @@ impl PgAuthoring {
     }
 
     /// Explicit PostgreSQL-only append primitive. S3 deployments must use
-    /// their verified bodyless writer instead; this does not enable HTTP or
-    /// queued imports into public books.
+    /// their verified bodyless writer instead.
     pub async fn append_public_chapter_batch(
         &self,
         actor: i64,
