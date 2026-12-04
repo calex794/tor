@@ -127,30 +127,26 @@ pub(super) async fn publish_second_chapter(
 
 /// BOOK-01: use the existing isolated PG fixture only after its reader and
 /// account assertions. No HTTP write or S3 fallback is enabled by this test.
-pub(super) async fn verify_public_import_append(app: &Router, pool: &sqlx::PgPool, book: i64) {
+pub(super) async fn verify_public_import_append(app: &Router, accounts: &PgAccounts, book: i64) {
     use tor_accounts::services::security::generate_session_token;
     use tor_books::{
         repositories::postgres::PgAuthoring,
         services::{authoring::AuthorError, chapter_file_import::ImportedChapter},
     };
 
-    let owner: i64 = sqlx::query_scalar("SELECT owner_user_id FROM books WHERE id=$1")
-        .bind(book)
-        .fetch_one(pool)
-        .await
+    let owner: i64 = fixture_sql(&format!("SELECT owner_user_id FROM books WHERE id={book}"))
+        .parse()
         .unwrap();
-    let last: i32 =
-        sqlx::query_scalar("SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1")
-            .bind(book)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-    let old: Vec<(i64, i32, String)> =
-        sqlx::query_as("SELECT id,chapter_no,title FROM chapters WHERE book_id=$1 ORDER BY id")
-            .bind(book)
-            .fetch_all(pool)
-            .await
-            .unwrap();
+    let authoring = PgAuthoring::new(accounts.pool().clone());
+    let last = authoring
+        .next_owned_chapter_number(owner, book)
+        .await
+        .unwrap()
+        - 1;
+    let old = fixture_sql(&format!(
+        "SELECT coalesce(json_agg(json_build_array(id,chapter_no,title) ORDER BY id),'[]')
+         FROM chapters WHERE book_id={book}"
+    ));
     let batch = vec![
         ImportedChapter {
             number: last + 1,
@@ -163,7 +159,6 @@ pub(super) async fn verify_public_import_append(app: &Router, pool: &sqlx::PgPoo
             body: "BOOK-01 PRIVATE B".into(),
         },
     ];
-    let authoring = PgAuthoring::new(pool.clone());
     let key = generate_session_token();
     let other_key = generate_session_token();
     assert!(matches!(
@@ -216,26 +211,21 @@ pub(super) async fn verify_public_import_append(app: &Router, pool: &sqlx::PgPoo
             .await,
         Err(AuthorError::Conflict)
     ));
-    let unchanged: Vec<(i64, i32, String)> = sqlx::query_as(
-        "SELECT id,chapter_no,title FROM chapters WHERE book_id=$1 AND chapter_no<=$2 ORDER BY id",
-    )
-    .bind(book)
-    .bind(last)
-    .fetch_all(pool)
-    .await
-    .unwrap();
+    let unchanged = fixture_sql(&format!(
+        "SELECT coalesce(json_agg(json_build_array(id,chapter_no,title) ORDER BY id),'[]')
+         FROM chapters WHERE book_id={book} AND chapter_no<={last}"
+    ));
     assert_eq!(old, unchanged);
-    let new_rows: Vec<(i64, i32, String, bool, bool, bool)> = sqlx::query_as(
-        "SELECT c.id,c.chapter_no,c.visibility,
+    let new_rows: Vec<(i64, i32, String, bool, bool, bool)> = serde_json::from_str(&fixture_sql(
+        &format!(
+            "SELECT coalesce(json_agg(json_build_array(c.id,c.chapter_no,c.visibility,
                 EXISTS(SELECT 1 FROM chapter_working_drafts d WHERE d.chapter_id=c.id),
                 EXISTS(SELECT 1 FROM chapter_publications p WHERE p.chapter_id=c.id),
-                EXISTS(SELECT 1 FROM chapter_first_release_events e WHERE e.chapter_id=c.id)
-         FROM chapters c WHERE c.book_id=$1 AND c.chapter_no>$2 ORDER BY c.chapter_no",
-    )
-    .bind(book)
-    .bind(last)
-    .fetch_all(pool)
-    .await
+                EXISTS(SELECT 1 FROM chapter_first_release_events e WHERE e.chapter_id=c.id))
+                ORDER BY c.chapter_no),'[]')
+             FROM chapters c WHERE c.book_id={book} AND c.chapter_no>{last}"
+        ),
+    ))
     .unwrap();
     assert_eq!(new_rows.len(), 2);
     for (row, input) in new_rows.iter().zip(&batch) {
@@ -260,4 +250,32 @@ pub(super) async fn verify_public_import_append(app: &Router, pool: &sqlx::PgPoo
     let html = body_of(public).await;
     assert!(!html.contains("BOOK-01 hidden append"));
     assert!(!html.contains("BOOK-01 PRIVATE"));
+}
+
+// Same disposable test guard and psql path as B-04. The web crate does not
+// depend directly on SQLx; read-only evidence must not add that dependency.
+fn fixture_sql(sql: &str) -> String {
+    let url = std::env::var("TEST_DATABASE_URL").expect("isolated PostgreSQL test URL");
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("/tor_ci"));
+    let result = std::process::Command::new("psql")
+        .args([
+            "-X",
+            "-A",
+            "-t",
+            "-q",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "--dbname",
+            &url,
+            "--command",
+            sql,
+        ])
+        .output()
+        .expect("psql installed on disposable CI");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    String::from_utf8(result.stdout).unwrap().trim().to_owned()
 }

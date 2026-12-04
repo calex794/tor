@@ -404,16 +404,23 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
             2
         );
     }
-    let pending: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM chapters c JOIN chapter_working_drafts d ON d.chapter_id=c.id
-         WHERE c.book_id=$1 AND c.chapter_no>=3 AND c.visibility='draft'
-           AND NOT EXISTS(SELECT 1 FROM chapter_publications p WHERE p.chapter_id=c.id)",
-    )
-    .bind(id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    assert_eq!(pending, 2);
+    let chapters = author.list_owned_chapters(owner, id).await.unwrap();
+    assert_eq!(chapters.len(), 4);
+    for (chapter, number) in chapters.iter().skip(2).zip([3, 4]) {
+        assert_eq!(chapter.number, number);
+        assert!(!chapter.published);
+        let pending = author
+            .pending_free_chapter(owner, id, chapter.id)
+            .await
+            .unwrap()
+            .expect("exact private working edition");
+        assert_eq!(pending.number, number);
+        assert!(author
+            .owned_published_free_chapter(owner, id, chapter.id)
+            .await
+            .unwrap()
+            .is_none());
+    }
     pool.close().await;
 }
 

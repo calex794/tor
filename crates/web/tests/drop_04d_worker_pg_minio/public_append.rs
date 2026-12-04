@@ -85,17 +85,18 @@ pub(super) async fn verify(packed: bool) {
         f.count("free_chapter_storage_objects"),
         if packed { 0 } else { 3 }
     );
-    let rows: Vec<(i64, i64, i32)> = sqlx::query_as(
-        "SELECT c.id,d.version_id,c.chapter_no FROM chapters c
-         JOIN chapter_working_drafts d ON d.chapter_id=c.id
-         JOIN chapter_versions v ON v.id=d.version_id AND v.chapter_id=c.id
-         WHERE c.book_id=$1 AND c.visibility='draft' AND v.body_markdown IS NULL
-           AND NOT EXISTS(SELECT 1 FROM chapter_first_release_events e WHERE e.chapter_id=c.id)
-         ORDER BY c.chapter_no",
-    )
-    .bind(f.book)
-    .fetch_all(f.catalog.pool())
-    .await
+    let rows: Vec<(i64, i64, i32)> = serde_json::from_str(&pg(
+        &f.url,
+        &format!(
+            "SELECT coalesce(json_agg(json_build_array(c.id,d.version_id,c.chapter_no)
+                ORDER BY c.chapter_no),'[]') FROM chapters c
+             JOIN chapter_working_drafts d ON d.chapter_id=c.id
+             JOIN chapter_versions v ON v.id=d.version_id AND v.chapter_id=c.id
+             WHERE c.book_id={} AND c.visibility='draft' AND v.body_markdown IS NULL
+               AND NOT EXISTS(SELECT 1 FROM chapter_first_release_events e WHERE e.chapter_id=c.id)",
+            f.book
+        ),
+    ))
     .unwrap();
     assert_eq!(rows.len(), 2);
     let store = PgFreeS3Publication::new(f.catalog.pool().clone());
