@@ -8,15 +8,17 @@ pub enum Worker {
     Import,
     Schedule,
     GuestPrefix,
+    ChapterSeo,
 }
 
 impl Worker {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Moderation,
         Self::Covers,
         Self::Import,
         Self::Schedule,
         Self::GuestPrefix,
+        Self::ChapterSeo,
     ];
 }
 
@@ -97,7 +99,7 @@ impl Observation {
     }
 }
 
-static OBSERVATIONS: Mutex<[Observation; 5]> = Mutex::new([Observation::EMPTY; 5]);
+static OBSERVATIONS: Mutex<[Observation; Worker::ALL.len()]> = Mutex::new([Observation::EMPTY; Worker::ALL.len()]);
 
 fn with(worker: Worker, update: impl FnOnce(&mut Observation)) {
     let mut data = OBSERVATIONS
@@ -150,7 +152,7 @@ impl Cycle {
     }
 }
 
-pub(crate) fn snapshot() -> [Observation; 5] {
+pub(crate) fn snapshot() -> [Observation; Worker::ALL.len()] {
     *OBSERVATIONS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

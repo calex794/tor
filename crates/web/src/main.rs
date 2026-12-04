@@ -55,6 +55,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let guest_prefix_mode = guest_prefix_bootstrap::requested(demo)?;
     let mut pending_guest_prefix = None;
     let seo_worker_config = chapter_seo_bootstrap::requested(demo)?;
+    let seo_worker_requested = seo_worker_config.is_some();
     let mut pending_seo_worker = None;
     // Optional numeric-only SQLx telemetry. Never enables raw SQL logs.
     if !demo && env::var("DATABASE_URL").is_ok() && !tor_web::activate_ril_sqlx_observation() {
@@ -512,6 +513,12 @@ async fn main() -> Result<(), Box<dyn Error>> {
         env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("0"),
         guest_prefix_mode.0,
         pending_guest_prefix.is_some(),
+    );
+    worker_runtime::record_startup(
+        Worker::ChapterSeo,
+        !seo_worker_requested,
+        seo_worker_requested,
+        pending_seo_worker.is_some(),
     );
     let listener = tokio::net::TcpListener::bind(address).await?;
     // Bounded background task, fenced by PostgreSQL SKIP LOCKED and lease_epoch.

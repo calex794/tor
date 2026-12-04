@@ -2,7 +2,10 @@
 use super::{
     chapter_checkpoint, chapter_checkpoint::SweepOutcome, chapter_refresh::RefreshOutcome,
 };
-use crate::free_author_publish::S3FreeAuthor;
+use crate::{
+    free_author_publish::S3FreeAuthor,
+    worker_runtime::{self, Outcome, Worker},
+};
 use std::time::Duration;
 use tokio::{task::JoinHandle, time::Instant};
 use tor_reading::repositories::PgReader;
@@ -29,11 +32,13 @@ pub fn start(
     origin: TrustedSeoOrigin,
     generation: i64,
 ) -> JoinHandle<()> {
+    worker_runtime::started(Worker::ChapterSeo);
     tokio::spawn(async move {
         tracing::info!("chapter SEO preparation worker started");
         let mut last_cleanup = None::<Instant>;
         let mut counts = Counts::default();
         loop {
+            let cycle = worker_runtime::cycle(Worker::ChapterSeo);
             let result = tokio::time::timeout(
                 Duration::from_secs(45),
                 chapter_checkpoint::advance_with_store(
@@ -47,19 +52,33 @@ pub fn start(
             )
             .await;
             counts.cycles += 1;
-            let delay = match result {
+            let (delay, mut outcome) = match result {
                 Ok(Ok(SweepOutcome::Advanced(step))) => {
-                    match step.outcome {
-                        RefreshOutcome::Stored => counts.stored += 1,
-                        RefreshOutcome::RetryNextSweep => counts.retries += 1,
-                        RefreshOutcome::NoCandidate => {}
-                    }
-                    Duration::from_secs(1)
+                    let outcome = match step.outcome {
+                        RefreshOutcome::Stored => {
+                            counts.stored += 1;
+                            Outcome::Progress
+                        }
+                        RefreshOutcome::RetryNextSweep => {
+                            counts.retries += 1;
+                            Outcome::Retry
+                        }
+                        RefreshOutcome::NoCandidate => Outcome::Progress,
+                    };
+                    (Duration::from_secs(1), outcome)
                 }
-                Ok(Ok(SweepOutcome::Idle | SweepOutcome::LeaseLost)) => Duration::from_secs(2),
-                _ => {
+                Ok(Ok(SweepOutcome::Idle)) => (Duration::from_secs(2), Outcome::Idle),
+                Ok(Ok(SweepOutcome::LeaseLost)) => {
+                    counts.retries += 1;
+                    (Duration::from_secs(2), Outcome::Retry)
+                }
+                Ok(Err(_)) => {
                     counts.failures += 1;
-                    Duration::from_secs(5)
+                    (Duration::from_secs(5), Outcome::Failure)
+                }
+                Err(_) => {
+                    counts.failures += 1;
+                    (Duration::from_secs(5), Outcome::Timeout)
                 }
             };
             if last_cleanup.is_none_or(|at| at.elapsed() >= Duration::from_secs(60)) {
@@ -70,7 +89,16 @@ pub fn start(
                 .await
                 {
                     Ok(Ok(removed)) => counts.pruned += removed,
-                    _ => counts.failures += 1,
+                    Ok(Err(_)) => {
+                        counts.failures += 1;
+                        if outcome != Outcome::Timeout {
+                            outcome = Outcome::Failure;
+                        }
+                    }
+                    Err(_) => {
+                        counts.failures += 1;
+                        outcome = Outcome::Timeout;
+                    }
                 }
                 tracing::info!(
                     cycles = counts.cycles,
@@ -83,6 +111,7 @@ pub fn start(
                 counts = Counts::default();
                 last_cleanup = Some(Instant::now());
             }
+            cycle.finish(outcome);
             tokio::time::sleep(delay).await;
         }
     })
