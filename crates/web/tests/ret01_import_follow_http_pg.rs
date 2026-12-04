@@ -156,20 +156,20 @@ async fn ret01_historical_import_then_follow_sees_only_future_first_release_once
     let import_key = "b".repeat(43);
     assert_eq!(
         author
-            .import_draft_chapter_batch(owner, book, &import_key, &source)
+            .import_chapter_batch(owner, book, &import_key, &source)
             .await,
         Ok(2)
     );
     assert_eq!(
         author
-            .import_draft_chapter_batch(owner, book, &import_key, &source)
+            .import_chapter_batch(owner, book, &import_key, &source)
             .await,
         Ok(2),
         "idempotent import must not create another edition"
     );
     assert_eq!(
         author
-            .import_draft_chapter_batch(reader, book, &"z".repeat(43), &source)
+            .import_chapter_batch(reader, book, &"z".repeat(43), &source)
             .await,
         Err(AuthorError::Missing),
         "reader cannot import chapters into the owner's Book"

@@ -37,8 +37,35 @@ pub(crate) fn validate_batch(
     Ok(())
 }
 
-/// Caller owns the transaction. This is the only code path that creates the batch
-/// tombstone and every chapter/version/publication pointer.
+/// Writers recheck the book's complete chapter range under their book lock.
+/// A preflight check may report conflicts earlier, before uploading the file.
+pub(crate) async fn require_append(
+    connection: &mut PgConnection,
+    book_id: i64,
+    chapters: &[ImportedChapter],
+) -> Result<(), AuthorError> {
+    let last: Option<i32> =
+        sqlx::query_scalar("SELECT max(chapter_no) FROM chapters WHERE book_id=$1")
+            .bind(book_id)
+            .fetch_one(connection)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+    check_append_range(last, chapters)
+}
+
+fn check_append_range(last: Option<i32>, chapters: &[ImportedChapter]) -> Result<(), AuthorError> {
+    let first = chapters
+        .iter()
+        .map(|chapter| chapter.number)
+        .min()
+        .ok_or(AuthorError::Invalid)?;
+    if last.is_some_and(|last| first <= last) {
+        return Err(AuthorError::Conflict);
+    }
+    Ok(())
+}
+
+/// The caller owns the transaction for the batch command and all new editions.
 async fn import_batch_in_transaction(
     connection: &mut PgConnection,
     actor: i64,
@@ -89,10 +116,8 @@ async fn import_batch_in_transaction(
         }
         return Ok(chapters.len());
     }
-    if visibility != "draft" {
-        // In particular, never auto-release a hundred new chapters on a public book.
-        return Err(AuthorError::Conflict);
-    }
+    require_append(connection, book_id, chapters).await?;
+    let pending = visibility == "public";
 
     sqlx::query(
         "INSERT INTO chapter_import_batches
@@ -112,11 +137,12 @@ async fn import_batch_in_transaction(
         let chapter_id: i64 = sqlx::query_scalar(
             "INSERT INTO chapters
              (book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision)
-             VALUES ($1,$2,$3,'public','free',0,1) RETURNING id",
+             VALUES ($1,$2,$3,$4,'free',0,1) RETURNING id",
         )
         .bind(book_id)
         .bind(chapter.number)
         .bind(&chapter.title)
+        .bind(if pending { "draft" } else { "public" })
         .fetch_one(&mut *connection)
         .await
         .map_err(|error| match error {
@@ -136,21 +162,43 @@ async fn import_batch_in_transaction(
         .fetch_one(&mut *connection)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        sqlx::query(
+        let pointer = if pending {
+            "INSERT INTO chapter_working_drafts(chapter_id,version_id) VALUES ($1,$2)"
+        } else {
             "INSERT INTO chapter_publications(chapter_id,version_id)
-             VALUES ($1,$2)",
-        )
-        .bind(chapter_id)
-        .bind(version_id)
-        .execute(&mut *connection)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+             VALUES ($1,$2)"
+        };
+        sqlx::query(pointer)
+            .bind(chapter_id)
+            .bind(version_id)
+            .execute(&mut *connection)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
     }
     Ok(chapters.len())
 }
 
 impl PgAuthoring {
-    pub async fn import_draft_chapter_batch(
+    pub async fn check_chapter_import_append(
+        &self,
+        actor: i64,
+        book_id: i64,
+        chapters: &[ImportedChapter],
+    ) -> Result<(), AuthorError> {
+        let last: Option<i32> = sqlx::query_scalar(
+            "SELECT (SELECT max(chapter_no) FROM chapters WHERE book_id=b.id)
+             FROM books b WHERE id=$1 AND owner_user_id=$2 AND NOT admin_hold AND NOT is_deleted",
+        )
+        .bind(book_id)
+        .bind(actor)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .ok_or(AuthorError::Missing)?;
+        check_append_range(last, chapters)
+    }
+
+    pub async fn import_chapter_batch(
         &self,
         actor: i64,
         book_id: i64,

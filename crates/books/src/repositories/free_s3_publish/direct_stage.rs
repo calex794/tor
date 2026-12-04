@@ -124,7 +124,7 @@ impl PgFreeS3Publication {
         }
         let owner: Option<i64> = sqlx::query_scalar(
             "SELECT b.id FROM books b JOIN users u ON u.id=b.owner_user_id
-             WHERE b.id=$1 AND b.owner_user_id=$2 AND b.visibility='draft'
+             WHERE b.id=$1 AND b.owner_user_id=$2
                AND u.account_state='active' AND NOT b.is_deleted AND NOT b.admin_hold
              FOR NO KEY UPDATE OF b,u",
         )

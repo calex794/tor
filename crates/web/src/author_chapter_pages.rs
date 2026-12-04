@@ -129,7 +129,7 @@ pub fn cover_settings(
         );
     layout("Обложки книги", "Изменение обложки своей книги.", &html)
 }
-/// H-09: only the author sees a private, unpublished-book import preview.
+/// H-09: only the author sees the private import preview.
 pub fn import_chapters(book_id: i64, csrf: &str, command_key: &str) -> Html<String> {
     let nav_path = format!("/me/books/{book_id}/chapters/import");
     let navigation = crate::pages::account_navigation(&nav_path, csrf);

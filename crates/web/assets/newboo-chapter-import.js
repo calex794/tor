@@ -95,7 +95,7 @@
       case 'import_conflict':
         return 'Проверьте номера уже сохранённых глав и состояние книги.';
       case 'book_not_importable':
-        return 'Проверьте, осталась ли книга черновиком и доступна ли она для изменения.';
+        return 'Проверьте, доступна ли книга для изменения.';
       case 'source_encoding_invalid':
       case 'source_structure_invalid':
       case 'invalid_source_hash':

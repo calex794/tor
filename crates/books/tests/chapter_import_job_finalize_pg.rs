@@ -90,7 +90,7 @@ async fn s023_b_finalizer_fences_lease_and_cancel_atomically() {
         Ok(1)
     );
     assert_eq!(
-        repo.import_draft_chapter_batch(actor, book_id, &first_key, &first_chapters)
+        repo.import_chapter_batch(actor, book_id, &first_key, &first_chapters)
             .await,
         Ok(1),
         "replaying the batch command cannot create a duplicate chapter"

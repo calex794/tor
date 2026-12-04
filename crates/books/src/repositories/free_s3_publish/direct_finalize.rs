@@ -3,6 +3,7 @@
 //! private S3 PACK and sidecar before invoking this internal-only method.
 //! No HTTP route or normal S023 worker invokes this until C/G active-PACK
 //! reading and rollback acceptance have been completed.
+use super::super::postgres::chapter_batch_import::require_append;
 use super::{write_error, PgFreeS3Publication};
 use crate::services::{
     authoring::{valid_command_key, AuthorError},
@@ -175,9 +176,12 @@ impl PgFreeS3Publication {
                   AND a.generation=g.generation
                  JOIN free_storage_packs pack ON pack.id=g.pack_id
                  JOIN chapters c ON c.id=g.chapter_id AND c.book_id=$2
-                 JOIN chapter_publications pub
+                 LEFT JOIN chapter_publications pub
                    ON pub.chapter_id=g.chapter_id AND pub.version_id=g.version_id
-                 WHERE pack.object_key=$1 AND g.placement_kind='pack'",
+                 LEFT JOIN chapter_working_drafts draft
+                   ON draft.chapter_id=g.chapter_id AND draft.version_id=g.version_id
+                 WHERE pack.object_key=$1 AND g.placement_kind='pack'
+                   AND (pub.version_id IS NOT NULL OR draft.version_id IS NOT NULL)",
             )
             .bind(&target.pack_key)
             .bind(book)
@@ -206,9 +210,9 @@ impl PgFreeS3Publication {
         if status != "running" || !job.try_get::<bool, _>("lease_valid").map_err(write_error)? {
             return Err(AuthorError::Conflict);
         }
-        let owner: Option<i64> = sqlx::query_scalar(
-            "SELECT b.id FROM books b JOIN users u ON u.id=b.owner_user_id
-             WHERE b.id=$1 AND b.owner_user_id=$2 AND b.visibility='draft'
+        let visibility: Option<String> = sqlx::query_scalar(
+            "SELECT b.visibility FROM books b JOIN users u ON u.id=b.owner_user_id
+             WHERE b.id=$1 AND b.owner_user_id=$2
                AND u.account_state='active' AND NOT b.admin_hold AND NOT b.is_deleted
              FOR NO KEY UPDATE OF b,u",
         )
@@ -217,9 +221,8 @@ impl PgFreeS3Publication {
         .fetch_optional(&mut *tx)
         .await
         .map_err(write_error)?;
-        if owner.is_none() {
-            return Err(AuthorError::Conflict);
-        }
+        let pending = visibility.ok_or(AuthorError::Conflict)? == "public";
+        require_append(&mut tx, book, chapters).await?;
         let rows = sqlx::query(
             "SELECT chapter_index,chapter_id,version_id,chapter_no,title,
                     batch_sha256,content_sha256,size_bytes
@@ -236,7 +239,6 @@ impl PgFreeS3Publication {
         if rows.len() != chapters.len() {
             return Err(AuthorError::Conflict);
         }
-        let mut numbers = Vec::with_capacity(chapters.len());
         let mut versions = Vec::with_capacity(chapters.len());
         for (i, ((row, chapter), frame)) in
             rows.iter().zip(chapters).zip(&receipt.frames).enumerate()
@@ -264,7 +266,6 @@ impl PgFreeS3Publication {
             {
                 return Err(AuthorError::Conflict);
             }
-            numbers.push(chapter.number);
             versions.push(frame.version_id);
         }
         let mixed: bool = sqlx::query_scalar(
@@ -275,16 +276,7 @@ impl PgFreeS3Publication {
         .fetch_one(&mut *tx)
         .await
         .map_err(write_error)?;
-        let reused: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM chapters
-             WHERE book_id=$1 AND chapter_no=ANY($2::int[]))",
-        )
-        .bind(book)
-        .bind(&numbers)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(write_error)?;
-        if mixed || reused {
+        if mixed {
             return Err(AuthorError::Conflict);
         }
         let pack_id: i64 = sqlx::query_scalar(
@@ -368,8 +360,18 @@ impl PgFreeS3Publication {
             if !promoted {
                 return Err(AuthorError::Conflict);
             }
-            // S349 publication trigger is preserved: it validates the exact
-            // staged PACK active pointer in this same uncommitted transaction.
+            if pending {
+                sqlx::query(
+                    "INSERT INTO chapter_working_drafts(chapter_id,version_id) VALUES($1,$2)",
+                )
+                .bind(frame.chapter_id)
+                .bind(frame.version_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(write_error)?;
+                continue;
+            }
+            // The publication trigger validates the staged PACK active pointer.
             sqlx::query(
                 "INSERT INTO chapter_publications(chapter_id,version_id)
                  VALUES($1,$2)",

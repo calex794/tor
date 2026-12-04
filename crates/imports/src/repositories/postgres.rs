@@ -171,7 +171,7 @@ impl PgImportJobs {
               parent_trace_id)
              SELECT b.id,$2,$3,$4,$5,$6,$7,$8,$9,$10
                FROM books b WHERE b.id=$1 AND b.owner_user_id=$2
-               AND b.visibility='draft' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND NOT b.admin_hold AND NOT b.is_deleted
              ON CONFLICT (actor_user_id,command_key) DO NOTHING
              RETURNING id",
         )

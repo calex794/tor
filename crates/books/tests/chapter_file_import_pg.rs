@@ -51,24 +51,24 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
     .unwrap();
     let key = "c".repeat(43);
     assert_eq!(
-        repo.import_draft_chapter_batch(stranger, book_id, &key, &chapters)
+        repo.import_chapter_batch(stranger, book_id, &key, &chapters)
             .await,
         Err(AuthorError::Missing),
     );
     assert_eq!(
-        repo.import_draft_chapter_batch(actor, book_id, &key, &chapters)
+        repo.import_chapter_batch(actor, book_id, &key, &chapters)
             .await,
         Ok(2)
     );
     assert_eq!(
-        repo.import_draft_chapter_batch(actor, book_id, &key, &chapters)
+        repo.import_chapter_batch(actor, book_id, &key, &chapters)
             .await,
         Ok(2),
         "same command replays without duplicating any chapter/version"
     );
     let changed = parse_text("chapters.txt", "Глава 1: Другое\nТекст").unwrap();
     assert_eq!(
-        repo.import_draft_chapter_batch(actor, book_id, &key, &changed)
+        repo.import_chapter_batch(actor, book_id, &key, &changed)
             .await,
         Err(AuthorError::Conflict),
         "same key but different content must not replay"
@@ -124,7 +124,7 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
     .unwrap();
     let bad_key = "d".repeat(43);
     assert_eq!(
-        repo.import_draft_chapter_batch(actor, book_id, &bad_key, &with_conflict)
+        repo.import_chapter_batch(actor, book_id, &bad_key, &with_conflict)
             .await,
         Err(AuthorError::Conflict),
     );
@@ -145,12 +145,66 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
     assert_eq!(failed_batch, 0, "the failed command never commits");
 
     repo.release_book(actor, book_id).await.unwrap();
-    let future = parse_text("more.txt", "Глава 3: Новая\nТекст").unwrap();
+    let future = parse_text(
+        "more.txt",
+        "Глава 3: Новая\nТекст\nГлава 5: Ещё одна\nПродолжение",
+    )
+    .unwrap();
+    let future_key = "e".repeat(43);
+    for _ in 0..2 {
+        assert_eq!(
+            repo.import_chapter_batch(actor, book_id, &future_key, &future)
+                .await,
+            Ok(2)
+        );
+    }
+    let editions: Vec<(i64, i32, bool)> = sqlx::query_as(
+        "SELECT c.id,c.chapter_no,p.version_id IS NOT NULL
+         FROM chapters c LEFT JOIN chapter_publications p ON p.chapter_id=c.id
+         WHERE c.book_id=$1 ORDER BY c.chapter_no",
+    )
+    .bind(book_id)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
     assert_eq!(
-        repo.import_draft_chapter_batch(actor, book_id, &"e".repeat(43), &future)
-            .await,
-        Err(AuthorError::Conflict),
-        "a public book must never auto-publish a file"
+        editions
+            .iter()
+            .map(|&(_, number, live)| (number, live))
+            .collect::<Vec<_>>(),
+        [(1, true), (2, true), (3, false), (5, false)]
     );
+    let gap = parse_text("gap.txt", "Глава 4: В середине\nТекст").unwrap();
+    assert_eq!(
+        repo.import_chapter_batch(actor, book_id, &"f".repeat(43), &gap)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+
+    let chapter = editions[2].0;
+    let pending = repo
+        .pending_free_chapter(actor, book_id, chapter)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(pending.body, "Текст");
+    repo.release_pending_free_chapter(
+        actor,
+        book_id,
+        chapter,
+        pending.revision,
+        pending.version_id,
+    )
+    .await
+    .unwrap();
+    let releases: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM chapter_first_release_events WHERE chapter_id=$1 AND version_id=$2",
+    )
+    .bind(chapter)
+    .bind(pending.version_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(releases, 1);
     pool.close().await;
 }

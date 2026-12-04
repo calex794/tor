@@ -498,7 +498,7 @@ fn author_book_published_state_does_not_show_draft_checklist() {
     .0;
     assert!(html.contains("Публикация включена"));
     assert!(!html.contains("Подготовка к публикации"));
-    assert!(!html.contains("href=\"/me/books/42/chapters/import\""));
+    assert!(html.contains("href=\"/me/books/42/chapters/import\""));
     assert!(html.contains("Читатели ждут продолжения"));
     assert!(html.contains("href=\"/books/42\""));
 }

@@ -457,7 +457,7 @@ async fn drop_04b_direct_pack_finalizer_is_atomic_replayable_and_stays_private()
     assert_no_publication();
     pg(
         &url,
-        &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
+        &format!("UPDATE books SET admin_hold=false,visibility='public',access_level='basic' WHERE id={book}"),
     );
     assert_eq!(
         author
@@ -478,7 +478,7 @@ async fn drop_04b_direct_pack_finalizer_is_atomic_replayable_and_stays_private()
             &url,
             &format!(
                 "SELECT count(*) FROM chapters c
-         JOIN chapter_publications p ON p.chapter_id=c.id
+         JOIN chapter_working_drafts p ON p.chapter_id=c.id
          JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
          JOIN chapter_version_content_shapes sh ON sh.version_id=v.id
          JOIN free_edition_active_storage a ON a.chapter_id=c.id
@@ -547,10 +547,10 @@ async fn drop_04b_direct_pack_finalizer_is_atomic_replayable_and_stays_private()
             .is_err(),
         "even after success a forged receipt is never an ACK"
     );
-    // The entire book remains private. No free SINGLE grant can reveal PACK.
+    // The book is public, but the imported additions still need a release.
     let c = tor_reading::repositories::free_s3_ref::PgFreeS3Ref::new(pool.clone());
     assert!(c
-        .for_session(receipt.frames[0].chapter_id, None)
+        .for_active_pack_session(receipt.frames[0].chapter_id, None)
         .await
         .unwrap()
         .is_none());
@@ -592,15 +592,12 @@ async fn drop_04b_direct_pack_finalizer_is_atomic_replayable_and_stays_private()
             && String::from_utf8_lossy(&invalid.stderr).contains("S349/DROP:"),
         "the S349/DROP guard must reject bodyless free editions without proof"
     );
-    // DROP-06a: only the independently mounted HTTP router is under test.
-    // A PACK-direct edition has no SINGLE grant; C authorizes the exact
-    // active generation after the book is explicitly made public/basic.
-    pg(
-        &url,
-        &format!("UPDATE books SET visibility='public',access_level='basic' WHERE id={book}"),
-    );
-    let c = tor_reading::repositories::free_s3_ref::PgFreeS3Ref::new(pool.clone());
+    let authoring = tor_books::repositories::postgres::PgAuthoring::new(pool.clone());
     for frame in &receipt.frames {
+        authoring
+            .release_pending_free_chapter(actor, book, frame.chapter_id, 1, frame.version_id)
+            .await
+            .unwrap();
         let authorized = c
             .for_active_pack_session(frame.chapter_id, None)
             .await

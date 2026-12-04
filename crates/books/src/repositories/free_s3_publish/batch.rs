@@ -1,4 +1,5 @@
 //! Uploads precede one atomic B import transaction. No connection is held during S3.
+use super::super::postgres::chapter_batch_import::require_append;
 use super::{write_error, PgFreeS3Publication};
 use crate::services::{
     authoring::{valid_command_key, AuthorError},
@@ -163,21 +164,7 @@ async fn finish_transaction(
         }
         return Ok(chapters.len());
     }
-    if visibility != "draft" {
-        return Err(AuthorError::Conflict);
-    }
-    let numbers: Vec<i32> = chapters.iter().map(|c| c.number).collect();
-    let used: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM chapters WHERE book_id=$1 AND chapter_no=ANY($2::int[]))",
-    )
-    .bind(book)
-    .bind(&numbers)
-    .fetch_one(&mut *connection)
-    .await
-    .map_err(write_error)?;
-    if used {
-        return Err(AuthorError::Conflict);
-    }
+    require_append(connection, book, chapters).await?;
     verify_and_materialize(
         connection,
         ImportBatch {
@@ -189,6 +176,7 @@ async fn finish_transaction(
             editions,
         },
         &digest,
+        visibility == "public",
     )
     .await?;
     sqlx::query(
@@ -224,6 +212,7 @@ async fn verify_and_materialize(
     connection: &mut PgConnection,
     batch: ImportBatch<'_>,
     digest: &[u8; 32],
+    pending: bool,
 ) -> Result<(), AuthorError> {
     let ImportBatch {
         actor,
@@ -284,11 +273,12 @@ async fn verify_and_materialize(
     let inserted = sqlx::query(
         "INSERT INTO chapters
          (id,book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision)
-         SELECT chapter_id,book_id,chapter_no,title,'public','free',0,1
+         SELECT chapter_id,book_id,chapter_no,title,$2,'free',0,1
          FROM free_chapter_import_reservations WHERE version_id=ANY($1::bigint[])
          ORDER BY chapter_index",
     )
     .bind(&versions)
+    .bind(if pending { "draft" } else { "public" })
     .execute(&mut *connection)
     .await
     .map_err(write_error)?;
@@ -334,6 +324,19 @@ async fn verify_and_materialize(
     .await
     .map_err(write_error)?;
     require_batch_count(inserted, count)?;
+
+    if pending {
+        let drafts = sqlx::query(
+            "INSERT INTO chapter_working_drafts(chapter_id,version_id)
+             SELECT chapter_id,version_id FROM free_chapter_import_reservations
+             WHERE version_id=ANY($1::bigint[]) ORDER BY chapter_index",
+        )
+        .bind(&versions)
+        .execute(&mut *connection)
+        .await
+        .map_err(write_error)?;
+        return require_batch_count(drafts, count);
+    }
 
     let inserted = sqlx::query(
         "INSERT INTO chapter_publications(chapter_id,version_id)

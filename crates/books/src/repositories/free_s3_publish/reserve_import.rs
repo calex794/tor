@@ -1,4 +1,5 @@
 //! Reserve sequence identities and bounded source metadata, never live chapters.
+use super::super::postgres::chapter_batch_import::{require_append, validate_batch};
 use super::{write_error, PgFreeS3Publication, VerifiedFreeImportEdition};
 use crate::services::{
     authoring::AuthorError,
@@ -21,11 +22,11 @@ impl PgFreeS3Publication {
         key: &str,
         chapters: &[ImportedChapter],
     ) -> Result<Vec<PreparedFreeImportEdition>, AuthorError> {
-        super::super::postgres::chapter_batch_import::validate_batch(actor, book, key, chapters)?;
+        validate_batch(actor, book, key, chapters)?;
         let digest = fingerprint(book, chapters);
         let mut tx = self.pool.begin().await.map_err(write_error)?;
-        let visibility: Option<String> = sqlx::query_scalar(
-            "SELECT visibility FROM books
+        let owned: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM books
             WHERE id=$1 AND owner_user_id=$2 AND NOT admin_hold AND NOT is_deleted FOR UPDATE",
         )
         .bind(book)
@@ -33,7 +34,7 @@ impl PgFreeS3Publication {
         .fetch_optional(&mut *tx)
         .await
         .map_err(write_error)?;
-        let visibility = visibility.ok_or(AuthorError::Missing)?;
+        owned.ok_or(AuthorError::Missing)?;
         let old=sqlx::query("SELECT r.chapter_id,r.version_id,r.book_id,r.batch_sha256,
             EXISTS(SELECT 1 FROM free_chapter_import_uploads f
                 WHERE f.version_id=r.version_id AND f.content_sha256=r.content_sha256
@@ -60,21 +61,7 @@ impl PgFreeS3Publication {
             tx.commit().await.map_err(write_error)?;
             return Ok(result);
         }
-        if visibility != "draft" {
-            return Err(AuthorError::Conflict);
-        }
-        let numbers: Vec<i32> = chapters.iter().map(|c| c.number).collect();
-        let used: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM chapters WHERE book_id=$1 AND chapter_no=ANY($2::int[]))",
-        )
-        .bind(book)
-        .bind(&numbers)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(write_error)?;
-        if used {
-            return Err(AuthorError::Conflict);
-        }
+        require_append(&mut tx, book, chapters).await?;
         // Only bounded metadata crosses into PostgreSQL, never chapter bodies.
         // JSON preserves the individual variable-length UTF-16 block arrays.
         let mut input = Vec::with_capacity(chapters.len());

@@ -172,27 +172,11 @@ async fn enqueue(
         Ok(None) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
         Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
     }
-    match state
-        .authoring
-        .owned_book_is_public(actor_id, book_id)
-        .await
-    {
-        Ok(false) => {}
-        Ok(true) => {
-            return fail(
-                StatusCode::CONFLICT,
-                "Импорт доступен только для черновика.",
-            )
-        }
-        Err(AuthorError::Missing) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
-        Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
-    }
-
     // The browser has already shown this exact canonical UTF-8 text to the
     // author. Archives are converted to the same editable text before enqueue.
     // Parsing, fingerprinting and SHA-256 of up to 700 KiB are CPU-bound.
     // Move the owned command into the same bounded executor as preview, after
-    // actor, owner and publication checks; do not copy its full text.
+    // actor and owner checks; do not copy its full text.
     let parsed = crate::cpu_work::run(move || {
         let chapters = parse_text(&input.filename, &input.text)?;
         let approved = fingerprint(book_id, &chapters);
@@ -291,6 +275,22 @@ async fn enqueue(
                 "Не удалось прочитать состояние задания.",
             ),
         };
+    }
+
+    match state
+        .authoring
+        .check_chapter_import_append(actor_id, book_id, &chapters)
+        .await
+    {
+        Ok(()) => {}
+        Err(AuthorError::Conflict) => {
+            return fail(
+                StatusCode::CONFLICT,
+                "Номера новых глав должны быть больше номера последней главы книги.",
+            )
+        }
+        Err(AuthorError::Missing) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
+        Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
     }
 
     // Reject an already-busy book before writing another 700 KB staging object.
