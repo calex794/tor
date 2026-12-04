@@ -127,11 +127,7 @@ pub(super) async fn publish_second_chapter(
 
 /// BOOK-01: use the existing isolated PG fixture only after its reader and
 /// account assertions. No HTTP write or S3 fallback is enabled by this test.
-pub(super) async fn verify_public_import_append(
-    app: &Router,
-    pool: &sqlx::PgPool,
-    book: i64,
-) {
+pub(super) async fn verify_public_import_append(app: &Router, pool: &sqlx::PgPool, book: i64) {
     use tor_accounts::services::security::generate_session_token;
     use tor_books::{
         repositories::postgres::PgAuthoring,
@@ -176,6 +172,12 @@ pub(super) async fn verify_public_import_append(
             .await,
         Err(AuthorError::Invalid)
     ));
+    assert!(matches!(
+        authoring
+            .append_public_chapter_batch(owner + 1, book, &key, &batch)
+            .await,
+        Err(AuthorError::Missing)
+    ));
     let mut invalid = batch.clone();
     invalid[1].number = last;
     assert!(matches!(
@@ -200,6 +202,12 @@ pub(super) async fn verify_public_import_append(
             .unwrap(),
         2
     );
+    assert!(matches!(
+        authoring
+            .import_draft_chapter_batch(owner, book, winner, &batch)
+            .await,
+        Err(AuthorError::Conflict)
+    ));
     let mut altered = batch.clone();
     altered[0].body.push('!');
     assert!(matches!(
