@@ -1156,10 +1156,31 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("perf-static-pilot.yml",
                          (WORKFLOWS / CI_WORKFLOW).read_text())
 
+    def test_pack_cpu_benchmark_is_independent_and_read_only(self):
+        text = (WORKFLOWS / "perf-static-pack-cpu.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"compare"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "cargo test --release --locked",
+            "perf_static_pack_cpu", "pack_cpu_report.py",
+            "always() && !cancelled()", "actions/upload-artifact@v4",
+        ):
+            self.assertIn(required, text)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "ssh ", "BASE_URL", "DATABASE_URL",
+            "continue-on-error:", "sudo systemctl",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertNotIn("perf-static-pack-cpu.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
-                    "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml"}
+                    "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
+                    "perf-static-pack-cpu.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))
