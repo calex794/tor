@@ -5,12 +5,47 @@ use std::fmt::Write;
 /// A single tokenizer emits either the historical HTML or visible prose.
 /// Markup writes are ignored in visible mode; only actual text segments,
 /// spaces between joined lines, and explicit block boundaries contribute.
-struct RenderOutput {
+struct RenderOutput<'a> {
     text: String,
     visible: bool,
+    encoder: Option<&'a dyn Fn(char) -> Option<char>>,
+    error: Option<ProtectedRenderError>,
 }
 
-impl RenderOutput {
+/// Protected rendering never falls back to delivering unencoded prose.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ProtectedRenderError {
+    SourceTooLong,
+    UnsupportedCodepoint(u32),
+    InvalidMapping,
+}
+
+impl RenderOutput<'_> {
+    fn encoded_segment(&mut self, text: &str) {
+        let Some(encode) = self.encoder else {
+            return;
+        };
+        for ch in text.chars() {
+            if ch.is_whitespace() && (!ch.is_control() || matches!(ch, '\t' | '\n' | '\r')) {
+                self.text.push(ch);
+                continue;
+            }
+            match encode(ch) {
+                Some(encoded) if ('\u{e000}'..='\u{f8ff}').contains(&encoded) => {
+                    self.text.push(encoded);
+                }
+                Some(_) => {
+                    self.error = Some(ProtectedRenderError::InvalidMapping);
+                    return;
+                }
+                None => {
+                    self.error = Some(ProtectedRenderError::UnsupportedCodepoint(ch as u32));
+                    return;
+                }
+            }
+        }
+    }
+
     fn push_str(&mut self, markup: &str) {
         if !self.visible {
             self.text.push_str(markup);
@@ -28,7 +63,7 @@ impl RenderOutput {
     }
 }
 
-impl Write for RenderOutput {
+impl Write for RenderOutput<'_> {
     fn write_str(&mut self, markup: &str) -> std::fmt::Result {
         self.push_str(markup);
         Ok(())
@@ -75,7 +110,7 @@ fn utf16_offsets(source: &str) -> Vec<usize> {
 /// reading block. The reader can restore older bookmarks after formatting.
 fn text_segment(
     offsets: &[usize],
-    out: &mut RenderOutput,
+    out: &mut RenderOutput<'_>,
     _block: &str,
     byte_start: usize,
     text: &str,
@@ -88,6 +123,14 @@ fn text_segment(
         return;
     }
     let start = offsets[byte_start];
+    if out.encoder.is_some() {
+        if out.error.is_none() {
+            write!(out.text, "<span data-md-start=\"{start}\">").expect("String formatting");
+            out.encoded_segment(text);
+            out.text.push_str("</span>");
+        }
+        return;
+    }
     write!(
         out.text,
         "<span data-md-start=\"{start}\">{}</span>",
@@ -129,7 +172,7 @@ fn short_prefix(text: &str) -> &str {
 /// Limited depth and no raw HTML keep the parser bounded and non-executable.
 fn inline(
     offsets: &[usize],
-    out: &mut RenderOutput,
+    out: &mut RenderOutput<'_>,
     block: &str,
     line: &str,
     base: usize,
@@ -149,14 +192,20 @@ fn inline(
                         let href = &rest[label_end + 2..label_end + 2 + end];
                         if !label.is_empty() && safe_link(href) {
                             text_segment(offsets, out, block, base + plain, &line[plain..i]);
-                            write!(
-                                out,
-                                "<a href=\"{}\" rel=\"nofollow noopener noreferrer\">",
-                                escape_html(href)
-                            )
-                            .expect("writing into String");
+                            // A link destination is an uncontrolled plaintext side channel.
+                            // Protected output retains the label and its source offsets only.
+                            if out.encoder.is_none() {
+                                write!(
+                                    out,
+                                    "<a href=\"{}\" rel=\"nofollow noopener noreferrer\">",
+                                    escape_html(href)
+                                )
+                                .expect("writing into String");
+                            }
                             inline(offsets, out, block, label, base + i + 1, depth + 1);
-                            out.push_str("</a>");
+                            if out.encoder.is_none() {
+                                out.push_str("</a>");
+                            }
                             i += label_end + 3 + end;
                             plain = i;
                             continue;
@@ -250,13 +299,26 @@ fn special(line: &str) -> bool {
 /// Render a published chapter using a fixed set of non-executable HTML tags.
 /// Raw HTML, images, embedded CSS, scripts and unsafe URL schemes stay escaped.
 pub fn render(source: &str) -> String {
-    render_into(source, false)
+    render_into(source, false, None).expect("plain rendering is infallible")
+}
+
+/// Render only after entitlement checks, with a matching private font profile.
+/// No href values, raw source, or plaintext fallback are returned. This is a
+/// display transformation, not an access grant, encryption or DRM.
+pub fn render_protected(
+    source: &str,
+    encode: &dyn Fn(char) -> Option<char>,
+) -> Result<String, ProtectedRenderError> {
+    if !valid_reader_length(source) {
+        return Err(ProtectedRenderError::SourceTooLong);
+    }
+    render_into(source, false, Some(encode))
 }
 
 /// Internal projection input; callers must enforce the existing source limit.
 /// No link targets or generated attributes are emitted by this path.
 pub(crate) fn visible_text(source: &str) -> String {
-    let raw = render_into(source, true);
+    let raw = render_into(source, true, None).expect("visible rendering is infallible");
     let mut normalized = String::with_capacity(raw.len());
     for block in raw.split("\n\n") {
         let mut words = block.split_whitespace();
@@ -275,7 +337,11 @@ pub(crate) fn visible_text(source: &str) -> String {
     normalized
 }
 
-fn render_into(source: &str, visible: bool) -> String {
+fn render_into(
+    source: &str,
+    visible: bool,
+    encoder: Option<&dyn Fn(char) -> Option<char>>,
+) -> Result<String, ProtectedRenderError> {
     let offset_map = if visible {
         Vec::new()
     } else {
@@ -291,6 +357,8 @@ fn render_into(source: &str, visible: bool) -> String {
     let mut out = RenderOutput {
         text: String::with_capacity(source.len() + 256),
         visible,
+        encoder,
+        error: None,
     };
     let mut i = 0;
     while i < lines.len() {
@@ -382,5 +450,8 @@ fn render_into(source: &str, visible: bool) -> String {
         out.push_str("</p>");
         out.end_block();
     }
-    out.text
+    match out.error {
+        Some(error) => Err(error),
+        None => Ok(out.text),
+    }
 }
