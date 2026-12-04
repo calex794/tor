@@ -1,12 +1,19 @@
 //! RET-01b: disposable PostgreSQL V2 root -> version-scoped reader bell.
-use sqlx::PgPool;
+use sqlx::{Connection, PgPool};
 use tor_social::repositories::notifications::PgNotifications;
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
 async fn ret01b_free_revision_fanout_is_version_aware_and_not_retroactive() {
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
     assert!(url.ends_with("/tor_ci"), "production forbidden");
+    // Same database-wide fixture lock as the first-release fanout tests.
+    let mut lock = sqlx::PgConnection::connect(&url).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(580058)")
+        .execute(&mut lock)
+        .await
+        .unwrap();
     let pool = PgPool::connect(&url).await.unwrap();
+    super::drain_prior_fixture_notifications(&pool).await;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

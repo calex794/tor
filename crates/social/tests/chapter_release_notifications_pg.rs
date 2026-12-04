@@ -4,6 +4,21 @@ use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgPool};
 use tor_social::repositories::notifications::PgNotifications;
 
+// Earlier suites share the disposable CI database and can publish chapters.
+// Drain their ready work through the actual consumers before creating a new
+// fixture, so exact worker counts below refer to that fixture, not old roots.
+async fn drain_prior_fixture_notifications(pool: &PgPool) {
+    let repo = PgNotifications::new(pool.clone());
+    for _ in 0..100 {
+        let releases = repo.fanout_chapter_releases(100).await.unwrap();
+        let notices = repo.deliver_pending(100).await.unwrap();
+        if releases == 0 && notices == 0 {
+            return;
+        }
+    }
+    panic!("prior fixture notification backlog did not drain within the bound");
+}
+
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL ending in /tor_ci"]
 async fn s058_release_fanout_is_bounded_idempotent_and_respects_preferences() {
@@ -16,6 +31,7 @@ async fn s058_release_fanout_is_bounded_idempotent_and_respects_preferences() {
         .unwrap();
     // Disposable high fixture IDs do not advance or mutate protected sequence ownership.
     let pool = PgPool::connect(&url).await.unwrap();
+    drain_prior_fixture_notifications(&pool).await;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -572,6 +588,7 @@ async fn g_08_501_recipients_resume_without_duplicates_and_respect_leases() {
     // Fixture IDs use a disposable high range rather than setval(), which
     // the least-privileged tor_app role is correctly forbidden to call.
     let pool = PgPool::connect(&url).await.unwrap();
+    drain_prior_fixture_notifications(&pool).await;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

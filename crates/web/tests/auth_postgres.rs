@@ -955,6 +955,11 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     .await
     .expect("C06 paid HTTP journey exceeded 90 seconds");
 
+    // C06 logged out the second session; the original is still active here.
+    b06_cases::verify_public_import_append(&app, &lookup, book_id).await;
+    owner_toc_cases::verify_shared_owner_toc(&app, &lookup, book_id, &session, &second_session)
+        .await;
+
     let logout_csrf = csrf_token(&private_html);
     let combined_cookies = format!("{session}; {new_csrf_cookie}");
     let logout = format!("csrf_token={logout_csrf}");
@@ -987,7 +992,4 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     let revoked = send(&app, request("GET", "/me", "", &session, ORIGIN)).await;
     assert_eq!(revoked.status(), StatusCode::SEE_OTHER);
     assert_eq!(revoked.headers()[header::LOCATION], "/login");
-    b06_cases::verify_public_import_append(&app, &lookup, book_id).await;
-    owner_toc_cases::verify_shared_owner_toc(&app, &lookup, book_id, &second_session, &session)
-        .await;
 }
