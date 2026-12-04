@@ -6,6 +6,9 @@ use axum::http::{HeaderMap, StatusCode};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_social::services::follow::PgCreatorFollows;
 
+#[path = "book_follow_page/owner_toc.rs"]
+mod owner_toc;
+
 #[derive(Clone)]
 pub(super) struct FollowBookControl {
     accounts: PgAccounts,
@@ -57,13 +60,13 @@ impl FollowBookControl {
         &self,
         headers: &HeaderMap,
         book_id: u64,
-    ) -> Result<(String, Vec<String>, bool), StatusCode> {
+    ) -> Result<(String, Vec<String>, Option<i64>), StatusCode> {
         let login = || {
             (
                 "<a class=\"ui-button ui-button--ghost\" href=\"/login\">Следить за книгой</a>"
                     .to_owned(),
                 Vec::new(),
-                false,
+                None,
             )
         };
         let Some(token) = self.cookies.session_token(headers) else {
@@ -108,7 +111,7 @@ impl FollowBookControl {
                 "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
             ));
         }
-        Ok((html, cookies, state.is_owner))
+        Ok((html, cookies, state.is_owner.then_some(user_id)))
     }
 }
 
@@ -126,6 +129,8 @@ fn personalize_book_detail(
             "<nav class=\"book-owner-actions\" aria-label=\"Управление книгой\">\
              <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/description\">Аннотация</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/settings\">Настройки</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/books/{book_id}?view=author#chapters\">Все главы</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}\">Управление книгой</a>\
              </nav>"
         )
@@ -134,7 +139,9 @@ fn personalize_book_detail(
     };
     let content = html
         .replace("<!--BOOK_FOLLOW_ACTION-->", follow)
-        .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions);
+        .replace("<!--BOOK_OWNER_ACTIONS-->", &owner_actions)
+        .replace(owner_toc::BEGIN, "")
+        .replace(owner_toc::END, "");
 
     // Remove all owner-only per-chapter markers for guests and other users.
     // Do not put owner controls into an otherwise public cacheable page.
@@ -180,6 +187,7 @@ fn personalize_book_detail(
 pub(super) async fn attach(
     control: &Option<FollowBookControl>,
     headers: &HeaderMap,
+    uri: &axum::http::Uri,
     book_id: u64,
     html: axum::response::Html<String>,
 ) -> axum::response::Response {
@@ -189,16 +197,26 @@ pub(super) async fn attach(
             .into_response();
     };
     match control.render(headers, book_id).await {
-        Ok((action, cookies, is_owner)) => crate::auth_cookies::private_response(
-            axum::response::Html(personalize_book_detail(
-                &html.0,
-                book_id,
-                &action,
-                is_owner,
-                control.paid_author_available,
-            )),
-            &cookies,
-        ),
+        Ok((action, cookies, owner)) => {
+            let html = if let Some(actor) = owner {
+                match owner_toc::attach(control, actor, book_id, uri, html.0).await {
+                    Ok(html) => html,
+                    Err(status) => return crate::auth_cookies::private_response(status, &[]),
+                }
+            } else {
+                html.0
+            };
+            crate::auth_cookies::private_response(
+                axum::response::Html(personalize_book_detail(
+                    &html,
+                    book_id,
+                    &action,
+                    owner.is_some(),
+                    control.paid_author_available,
+                )),
+                &cookies,
+            )
+        }
         Err(status) => crate::auth_cookies::private_response(status, &[]),
     }
 }

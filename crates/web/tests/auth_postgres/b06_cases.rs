@@ -124,3 +124,42 @@ pub(super) async fn publish_second_chapter(
         );
     }
 }
+
+/// BOOK-03/04: shared book URL, owner-only metadata, private response and
+/// separate public reader TOC. Use the actual authenticated PG HTTP fixture.
+pub(super) async fn owner_toc_view(app: &Router, book: i64, cookies: &str) {
+    let path = format!("/books/{book}");
+    let owner = send(app, request("GET", &path, "", cookies, ORIGIN)).await;
+    assert_eq!(owner.status(), StatusCode::OK);
+    let cache = owner.headers()[header::CACHE_CONTROL].to_str().unwrap();
+    assert!(cache.contains("no-store"));
+    let html = body_of(owner).await;
+    assert!(html.contains("Управление главами"));
+    assert!(html.contains(&format!("/me/books/{book}/settings")));
+    assert!(html.contains("view=reader#chapters"));
+    let public = send(app, request("GET", &path, "", "", ORIGIN)).await;
+    assert_eq!(public.status(), StatusCode::OK);
+    let html = body_of(public).await;
+    assert!(!html.contains("Управление главами"));
+    assert!(!html.contains("<!--BOOK_TOC_"));
+    let reader = send(
+        app,
+        request("GET", &format!("{path}?view=reader"), "", cookies, ORIGIN),
+    )
+    .await;
+    assert_eq!(reader.status(), StatusCode::OK);
+    assert!(!body_of(reader).await.contains("Показаны все доступные вам главы"));
+    let malformed = send(
+        app,
+        request("GET", &format!("{path}?author_after=0:1"), "", cookies, ORIGIN),
+    )
+    .await;
+    assert_eq!(malformed.status(), StatusCode::BAD_REQUEST);
+    let forced = send(
+        app,
+        request("GET", &format!("{path}?view=author"), "", "", ORIGIN),
+    )
+    .await;
+    assert_eq!(forced.status(), StatusCode::OK);
+    assert!(!body_of(forced).await.contains("Управление главами"));
+}

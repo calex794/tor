@@ -51,6 +51,39 @@ impl PgAuthoring {
             .await
     }
 
+    /// Fetch only live schedules for the already bounded owner TOC page.
+    /// A stale scheduled version/revision is not represented as a live schedule.
+    pub async fn owned_toc_schedules(
+        &self,
+        actor: i64,
+        book: i64,
+        ids: &[i64],
+    ) -> Result<Vec<(i64, String)>, AuthorError> {
+        if actor <= 0 || book <= 0 || ids.len() > 100 {
+            return Err(AuthorError::Invalid);
+        }
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        sqlx::query_as(
+            "SELECT c.id,to_char(s.scheduled_at AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI')
+             FROM chapter_scheduled_releases s
+             JOIN chapters c ON c.id=s.chapter_id AND c.book_id=s.book_id
+             JOIN chapter_working_drafts d ON d.chapter_id=c.id AND d.version_id=s.version_id
+             JOIN books b ON b.id=c.book_id
+             WHERE b.id=$1 AND b.owner_user_id=$2 AND s.owner_user_id=$2
+               AND c.id=ANY($3) AND s.status IN ('pending','claimed')
+               AND c.visibility='draft' AND c.edit_revision=s.expected_revision
+               AND NOT b.is_deleted AND NOT b.admin_hold AND NOT c.is_deleted AND NOT c.admin_hold",
+        )
+        .bind(book)
+        .bind(actor)
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)
+    }
+
     /// The old internal list API retains its 200-row bound for compatibility.
     pub(super) async fn list_owned_chapters_page_with_limit(
         &self,
