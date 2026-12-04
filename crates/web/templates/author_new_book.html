@@ -109,6 +109,18 @@
               <select class="ui-select" id="book-project-status" name="project_status"><option value="">Не указано</option><option value="ongoing">В процессе</option><option value="completed">Завершено</option><option value="paused">Приостановлено</option><option value="planned">Запланировано</option></select>
             </div>
             <!--PROJECT_DETAILS_FIELDS-->
+            <div class="author-editor__field is-wide">
+              <label for="related-title-search">Другие переводы — поиск по названию</label>
+              <input class="ui-input" id="related-title-search" type="text" maxlength="200" placeholder="Название публичной книги">
+              <label for="related-language-search">Язык поиска (необязательно)</label>
+              <input class="ui-input" id="related-language-search" type="text" maxlength="32" placeholder="ru, en…">
+              <p>Если язык не указан, используется язык новой книги. Выберите нужные из результатов. Связь не передаёт права на чужую книгу.</p>
+              <button class="ui-button ui-button--ghost" id="related-search-button" type="button">Найти переводы</button>
+              <div id="related-search-results" role="status" aria-live="polite"></div>
+              <label for="related-book-ids">Выбранные книги (номера через запятую)</label>
+              <input class="ui-input" id="related-book-ids" name="related_book_ids" type="text" maxlength="420" placeholder="Например, 12, 35">
+              <p>До 20 публичных книг. Номера можно также ввести вручную. Связи сохраняются вместе с книгой и видны читателям только после её публикации.</p>
+            </div>
           </div>
         </fieldset>
         <fieldset class="author-editor__panel" id="book-schedule-panel"><legend>Отложенная публикация</legend>

@@ -91,6 +91,7 @@ pub(super) struct NewBookForm {
     pub(super) project_vk_url: Option<String>,
     pub(super) project_telegram_url: Option<String>,
     pub(super) project_comment: Option<String>,
+    pub(super) related_book_ids: Option<String>,
     pub(super) catalog_section: Option<String>,
     pub(super) alt_title_1: Option<String>,
     pub(super) alt_title_2: Option<String>,
