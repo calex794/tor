@@ -4,9 +4,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgPool};
 use tor_social::repositories::notifications::PgNotifications;
 
-#[path = "support/notification_fixtures.rs"]
-mod notification_fixtures;
-use notification_fixtures::drain_prior_fixture_notifications;
+use ret01b_revision_notifications_pg::drain_prior_fixture_notifications;
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL ending in /tor_ci"]

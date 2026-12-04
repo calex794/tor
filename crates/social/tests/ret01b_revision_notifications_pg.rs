@@ -4,7 +4,7 @@ use tor_social::repositories::notifications::PgNotifications;
 
 #[path = "support/notification_fixtures.rs"]
 mod notification_fixtures;
-use notification_fixtures::drain_prior_fixture_notifications;
+pub(crate) use notification_fixtures::drain_prior_fixture_notifications;
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
