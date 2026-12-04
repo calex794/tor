@@ -1,8 +1,12 @@
 //! H-09/S023: real PostgreSQL all-or-nothing owner-only chapter import.
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tor_books::{
-    repositories::postgres::PgAuthoring,
+    repositories::{
+        free_s3_publish::{PgFreeS3Publication, VerifiedFreeImportEdition},
+        postgres::PgAuthoring,
+    },
     services::{
         authoring::{new_book, AuthorError},
         chapter_file_import::parse_text,
@@ -206,5 +210,54 @@ async fn h_09_batch_import_is_atomic_private_and_idempotent() {
     .await
     .unwrap();
     assert_eq!(releases, 1);
+
+    // At the repository boundary, use a verified SINGLE receipt fixture.
+    // Its bytes never enter PostgreSQL and it uses the same release command.
+    let s3 = PgFreeS3Publication::new(pool.clone());
+    let bucket = "tor-ci-s023-import";
+    let key = "g".repeat(43);
+    let chapters = parse_text("single.txt", "Глава 6: Из хранилища\nЗакрытый текст").unwrap();
+    let ids = s3
+        .prepare_import(actor, book_id, &key, &chapters)
+        .await
+        .unwrap();
+    let edition = VerifiedFreeImportEdition {
+        chapter_id: ids[0].chapter_id,
+        version_id: ids[0].version_id,
+        sha256: Sha256::digest(chapters[0].body.as_bytes()).into(),
+        size_bytes: chapters[0].body.len() as u64,
+    };
+    s3.mark_import_verified(actor, &key, bucket, &edition)
+        .await
+        .unwrap();
+    let (chapter, version) = (edition.chapter_id, edition.version_id);
+    let editions = [edition];
+    for _ in 0..2 {
+        assert_eq!(
+            s3.finish_import(actor, book_id, &key, &chapters, bucket, &editions)
+                .await,
+            Ok(1)
+        );
+    }
+    let draft: (bool, bool) = sqlx::query_as(
+        "SELECT v.body_markdown IS NULL,p.version_id IS NULL
+         FROM chapter_working_drafts d JOIN chapter_versions v ON v.id=d.version_id
+         LEFT JOIN chapter_publications p ON p.chapter_id=d.chapter_id
+         WHERE d.chapter_id=$1 AND d.version_id=$2",
+    )
+    .bind(chapter)
+    .bind(version)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(draft, (true, true));
+    repo.release_pending_free_chapter(actor, book_id, chapter, 1, version)
+        .await
+        .unwrap();
+    assert!(repo
+        .pending_free_chapter(actor, book_id, chapter)
+        .await
+        .unwrap()
+        .is_none());
     pool.close().await;
 }
