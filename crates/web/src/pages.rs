@@ -168,7 +168,7 @@ fn book_detail_with_chapters_cover_internal(
         .expect("writing String");
     }
     let section = format!(
-        "<section class=\"book-section-card chapter-toc\" id=\"chapters\" aria-labelledby=\"toc-title\"><p class=\"book-section-card__kicker\">Оглавление</p><h2 class=\"book-section-card__title\" id=\"toc-title\">Главы книги</h2>{items}</section>"
+        "<section class=\"book-section-card chapter-toc\" id=\"chapters\" aria-labelledby=\"toc-title\"><p class=\"book-section-card__kicker\">Оглавление</p><h2 class=\"book-section-card__title\" id=\"toc-title\">Главы книги</h2><!--BOOK_TOC_ITEMS_START-->{items}<!--BOOK_TOC_ITEMS_END--></section>"
     );
     // The CTA is only a chapter already verified as public and free by PgReader.
     // A paid TOC link only opens a public metadata paywall, never a grant.

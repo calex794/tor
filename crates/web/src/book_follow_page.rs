@@ -6,6 +6,8 @@ use axum::http::{HeaderMap, StatusCode};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_social::services::follow::PgCreatorFollows;
 
+mod owner_toc;
+
 #[derive(Clone)]
 pub(super) struct FollowBookControl {
     accounts: PgAccounts,
@@ -57,13 +59,13 @@ impl FollowBookControl {
         &self,
         headers: &HeaderMap,
         book_id: u64,
-    ) -> Result<(String, Vec<String>, bool), StatusCode> {
+    ) -> Result<(String, Vec<String>, Option<i64>), StatusCode> {
         let login = || {
             (
                 "<a class=\"ui-button ui-button--ghost\" href=\"/login\">Следить за книгой</a>"
                     .to_owned(),
                 Vec::new(),
-                false,
+                None,
             )
         };
         let Some(token) = self.cookies.session_token(headers) else {
@@ -108,7 +110,7 @@ impl FollowBookControl {
                 "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
             ));
         }
-        Ok((html, cookies, state.is_owner))
+        Ok((html, cookies, state.is_owner.then_some(user_id)))
     }
 }
 
@@ -126,6 +128,7 @@ fn personalize_book_detail(
             "<nav class=\"book-owner-actions\" aria-label=\"Управление книгой\">\
              <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/description\">Аннотация</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/settings\">Настройки книги</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}\">Управление книгой</a>\
              </nav>"
         )
@@ -182,23 +185,36 @@ pub(super) async fn attach(
     headers: &HeaderMap,
     book_id: u64,
     html: axum::response::Html<String>,
+    query: &super::TocQuery,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(control) = control else {
-        return axum::response::Html(personalize_book_detail(&html.0, book_id, "", false, false))
+        let body = owner_toc::strip_markers(html.0);
+        return axum::response::Html(personalize_book_detail(&body, book_id, "", false, false))
             .into_response();
     };
     match control.render(headers, book_id).await {
-        Ok((action, cookies, is_owner)) => crate::auth_cookies::private_response(
-            axum::response::Html(personalize_book_detail(
-                &html.0,
-                book_id,
-                &action,
-                is_owner,
-                control.paid_author_available,
-            )),
-            &cookies,
-        ),
+        Ok((action, cookies, owner)) => {
+            let body = match owner {
+                Some(actor) => {
+                    match owner_toc::decorate(control, headers, book_id, actor, query, html.0).await {
+                        Ok(body) => body,
+                        Err(status) => return crate::auth_cookies::private_response(status, &[]),
+                    }
+                }
+                None => owner_toc::strip_markers(html.0),
+            };
+            crate::auth_cookies::private_response(
+                axum::response::Html(personalize_book_detail(
+                    &body,
+                    book_id,
+                    &action,
+                    owner.is_some() && query.view.as_deref() != Some("reader"),
+                    control.paid_author_available,
+                )),
+                &cookies,
+            )
+        }
         Err(status) => crate::auth_cookies::private_response(status, &[]),
     }
 }
