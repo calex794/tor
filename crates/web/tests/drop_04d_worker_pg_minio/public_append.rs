@@ -100,7 +100,8 @@ pub(super) async fn verify(packed: bool) {
     .unwrap();
     assert_eq!(rows.len(), 2);
     let store = PgFreeS3Publication::new(f.catalog.pool().clone());
-    let reading = tor_reading::repositories::free_s3_ref::PgFreeS3Ref::new(f.catalog.pool().clone());
+    let reading =
+        tor_reading::repositories::free_s3_ref::PgFreeS3Ref::new(f.catalog.pool().clone());
     for (row, input) in rows.iter().zip(&chapters) {
         assert!(reading.for_session(row.0, None).await.unwrap().is_none());
         assert!(reading

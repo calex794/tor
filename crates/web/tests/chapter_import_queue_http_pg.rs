@@ -538,8 +538,11 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
     // A conflicting number must fail before staging, even on a public book.
     let published_text = "Глава 2: Занятый номер\nЭта глава не должна замениться";
     let published_chapters = parse_text("published.txt", published_text).unwrap();
-    let published_fp =
-        fingerprint_for_mode(ChapterImportMode::PublishedAppend, book_id, &published_chapters);
+    let published_fp = fingerprint_for_mode(
+        ChapterImportMode::PublishedAppend,
+        book_id,
+        &published_chapters,
+    );
     let published_response = call(
         &app,
         &queue_path,
