@@ -359,6 +359,25 @@ async fn fnd00_paid_bodyless_owner_http_get_edit_v2_retains_purchased_v1() {
     assert!(image_editor.contains(&format!("asset:{}", object_id.as_str())));
 
     let edit_path = format!("/me/books/{book}/chapters/{chapter}/edit");
+    // BOOK-02: the same public URL resolves owner-only paid edit controls.
+    let book_path = format!("/books/{book}");
+    let edit_link = format!("href=\"{edit_path}\"");
+    let (owner_status, owner_toc) = browse(&app, &book_path, &session, &csrf).await;
+    assert_eq!(owner_status, StatusCode::OK);
+    assert!(owner_toc.contains(&edit_link));
+    assert!(!owner_toc.contains(initial_body));
+    let (buyer_status, buyer_toc) = browse(&app, &book_path, &buyer_session, &csrf).await;
+    assert_eq!(buyer_status, StatusCode::OK);
+    assert!(buyer_toc.contains("Immutable paid editor"));
+    assert!(!buyer_toc.contains(&edit_link));
+    assert!(!buyer_toc.contains(initial_body));
+    let (guest_status, guest_toc) = browse(&app, &book_path, "", &csrf).await;
+    assert_eq!(guest_status, StatusCode::OK);
+    assert!(!guest_toc.contains(&edit_link));
+    assert!(!guest_toc.contains(initial_body));
+    for toc in [&owner_toc, &buyer_toc, &guest_toc] {
+        assert!(!toc.contains("<!--BOOK_OWNER_"));
+    }
     let (denied, denied_page) = browse(&app, &edit_path, &buyer_session, &csrf).await;
     assert_eq!(denied, StatusCode::NOT_FOUND);
     assert!(!denied_page.contains(initial_body));

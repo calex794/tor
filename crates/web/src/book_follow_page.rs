@@ -11,6 +11,7 @@ pub(super) struct FollowBookControl {
     accounts: PgAccounts,
     creator_follows: PgCreatorFollows,
     cookies: CookiePolicy,
+    paid_author_available: bool,
 }
 
 impl FollowBookControl {
@@ -20,7 +21,14 @@ impl FollowBookControl {
             accounts,
             creator_follows,
             cookies: CookiePolicy { secure, origin },
+            paid_author_available: false,
         }
+    }
+
+    /// Only the router that mounts the real paid publisher may enable links.
+    pub(super) fn with_paid_author(mut self, available: bool) -> Self {
+        self.paid_author_available = available;
+        self
     }
 
     /// Reuse the verified account session and cookie origin for public book capture.
@@ -106,7 +114,13 @@ impl FollowBookControl {
 
 /// Inject controls only after the real PostgreSQL owner check. Markers are
 /// generated from public TOC numeric IDs, never from submitted HTML.
-fn personalize_book_detail(html: &str, book_id: u64, follow: &str, is_owner: bool) -> String {
+fn personalize_book_detail(
+    html: &str,
+    book_id: u64,
+    follow: &str,
+    is_owner: bool,
+    paid_author_available: bool,
+) -> String {
     let owner_actions = if is_owner {
         format!(
             "<nav class=\"book-owner-actions\" aria-label=\"Управление книгой\">\
@@ -136,7 +150,12 @@ fn personalize_book_detail(html: &str, book_id: u64, follow: &str, is_owner: boo
             return output;
         };
         let raw = &input[..end];
+        let (raw, editable) = match raw.strip_prefix("paid:") {
+            Some(id) => (id, paid_author_available),
+            None => (raw, true),
+        };
         if is_owner
+            && editable
             && raw.len() <= 20
             && !raw.is_empty()
             && raw.bytes().all(|value| value.is_ascii_digit())
@@ -166,12 +185,18 @@ pub(super) async fn attach(
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(control) = control else {
-        return axum::response::Html(personalize_book_detail(&html.0, book_id, "", false))
+        return axum::response::Html(personalize_book_detail(&html.0, book_id, "", false, false))
             .into_response();
     };
     match control.render(headers, book_id).await {
         Ok((action, cookies, is_owner)) => crate::auth_cookies::private_response(
-            axum::response::Html(personalize_book_detail(&html.0, book_id, &action, is_owner)),
+            axum::response::Html(personalize_book_detail(
+                &html.0,
+                book_id,
+                &action,
+                is_owner,
+                control.paid_author_available,
+            )),
             &cookies,
         ),
         Err(status) => crate::auth_cookies::private_response(status, &[]),
@@ -184,32 +209,49 @@ mod tests {
 
     const DETAIL: &str = "<!--BOOK_FOLLOW_ACTION--><!--BOOK_OWNER_ACTIONS-->\
          <ol><li>Бесплатная<!--BOOK_OWNER_EDIT:12--></li>\
-         <li>Платная</li></ol>";
+         <li>Платная<!--BOOK_OWNER_EDIT:paid:13--></li></ol>";
 
     #[test]
     fn owner_can_edit_public_free_chapters_directly_from_the_book() {
-        let html = personalize_book_detail(DETAIL, 77, "Следить", true);
+        let html = personalize_book_detail(DETAIL, 77, "Следить", true, false);
         assert!(html.contains("Следить"));
         assert!(html.contains("/me/books/77/chapters/new"));
         assert!(html.contains("/me/books/77/chapters/12/edit"));
+        assert!(!html.contains("/me/books/77/chapters/13/edit"));
         assert!(html.contains("/me/books/77/description"));
         assert!(!html.contains("<!--BOOK_OWNER_"));
     }
 
     #[test]
-    fn guest_and_non_owner_never_receive_authoring_links() {
-        let html = personalize_book_detail(DETAIL, 77, "Следить", false);
-        assert!(html.contains("Следить"));
-        assert!(!html.contains("/me/books/77"));
-        assert!(!html.contains("Редактировать"));
+    fn owner_can_edit_paid_chapters_only_with_the_real_publisher() {
+        let html = personalize_book_detail(DETAIL, 77, "Следить", true, true);
+        assert!(html.contains("/me/books/77/chapters/12/edit"));
+        assert!(html.contains("/me/books/77/chapters/13/edit"));
         assert!(!html.contains("<!--BOOK_OWNER_"));
     }
 
     #[test]
+    fn guest_and_non_owner_never_receive_authoring_links() {
+        for available in [false, true] {
+            let html = personalize_book_detail(DETAIL, 77, "Следить", false, available);
+            assert!(html.contains("Следить"));
+            assert!(!html.contains("/me/books/77"));
+            assert!(!html.contains("Редактировать"));
+            assert!(!html.contains("<!--BOOK_OWNER_"));
+        }
+    }
+
+    #[test]
     fn malformed_internal_chapter_marker_is_not_an_author_link() {
-        let html =
-            personalize_book_detail("<!--BOOK_OWNER_EDIT:12%22onclick=alert(1)-->", 77, "", true);
-        assert!(!html.contains("/edit"));
-        assert!(!html.contains("onclick"));
+        for marker in [
+            "<!--BOOK_OWNER_EDIT:12%22onclick=alert(1)-->",
+            "<!--BOOK_OWNER_EDIT:paid:12%22onclick=alert(1)-->",
+            "<!--BOOK_OWNER_EDIT:paid:0-->",
+        ] {
+            let html = personalize_book_detail(marker, 77, "", true, true);
+            assert!(!html.contains("/edit"));
+            assert!(!html.contains("onclick"));
+            assert!(!html.contains("<!--BOOK_OWNER_"));
+        }
     }
 }
