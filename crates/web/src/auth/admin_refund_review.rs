@@ -1,8 +1,8 @@
-//! S036: site-administrator-only, audited and read-only refund review.
-//! Never expose an approve/reject operation until the separate step-up and
-//! approved commercial refund policy requirements are implemented.
+//! S036: audited administrator refund review and independently gated decisions.
+//! A rejection records the terminal request state without moving money.
 mod approval;
 mod prepare;
+mod rejection;
 use super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
@@ -38,6 +38,10 @@ pub(super) fn router() -> Router<AuthState> {
         .route(
             "/odmen/finance/refunds/approve",
             post(approval::submit).layer(DefaultBodyLimit::max(4096)),
+        )
+        .route(
+            "/odmen/finance/refunds/reject",
+            post(rejection::submit).layer(DefaultBodyLimit::max(4096)),
         )
 }
 
@@ -160,6 +164,7 @@ fn render_purchase(
     support: Option<i64>,
     csrf: &str,
     enabled: bool,
+    rejection_enabled: bool,
 ) -> String {
     let mut body = format!(
         "<article class=\"admin-record\"><h2>{} / {}</h2>
@@ -230,6 +235,15 @@ fn render_purchase(
             _ => {}
         }
     }
+    if let (true, false, Some("pending"), Some(request), Some(revision)) = (
+        rejection_enabled,
+        p.revoked,
+        p.request_state.as_deref(),
+        p.request_id,
+        p.request_revision,
+    ) {
+        body.push_str(&rejection::form(request, revision, csrf));
+    }
     body.push_str("</article>");
     body
 }
@@ -262,7 +276,8 @@ pub(super) async fn buyer(
         Err(err) => return response_error(err),
     };
     let enabled = approval::enabled(&state);
-    let (csrf, cookies) = if enabled {
+    let rejection_enabled = rejection::enabled(&state);
+    let (csrf, cookies) = if enabled || rejection_enabled {
         state.cookies.csrf_for_page(&headers)
     } else {
         (String::new(), Vec::new())
@@ -299,6 +314,7 @@ pub(super) async fn buyer(
             detail.support_conversation_id,
             &csrf,
             enabled,
+            rejection_enabled,
         ));
     }
     if count == 30 {
@@ -334,7 +350,7 @@ mod tests {
             request_revision: None,
             support_intent: false,
         };
-        let html = render_purchase(&row, 12, Some(7), "csrf", true);
+        let html = render_purchase(&row, 12, Some(7), "csrf", true, false);
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("&lt;img src=x&gt;"));
         assert!(!html.contains("<script>"));
@@ -344,5 +360,16 @@ mod tests {
         assert!(!html.contains("name=\"amount_minor\""));
         assert!(html.contains("Позиция 2"));
         assert!(html.contains("action=\"/odmen/finance/refunds/prepare\""));
+        let mut pending = row;
+        pending.request_id = Some(31);
+        pending.request_revision = Some(1);
+        pending.request_state = Some("pending".into());
+        let off = render_purchase(&pending, 12, Some(7), "csrf", true, false);
+        assert!(!off.contains("/odmen/finance/refunds/reject"));
+        let on = render_purchase(&pending, 12, Some(7), "csrf", true, true);
+        assert!(on.contains("/odmen/finance/refunds/reject"));
+        pending.request_state = Some("rejected".into());
+        assert!(!render_purchase(&pending, 12, Some(7), "csrf", true, true)
+            .contains("/odmen/finance/refunds/reject"));
     }
 }
