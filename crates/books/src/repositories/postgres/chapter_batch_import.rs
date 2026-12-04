@@ -3,7 +3,7 @@ use super::PgAuthoring;
 use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
-        fingerprint, fingerprint_for_mode, is_append_after, ChapterImportMode, ImportedChapter,
+        fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode, ImportedChapter,
         MAX_IMPORT_CHAPTERS,
     },
 };
@@ -289,10 +289,9 @@ impl PgAuthoring {
             .try_get("lease_valid")
             .map_err(|_| AuthorError::Unavailable)?;
         validate_batch(actor, book, &command_key, chapters)?;
-        let digest = fingerprint(book, chapters);
+        let mode = mode_for_fingerprint(book, chapters, &approved).ok_or(AuthorError::Conflict)?;
         if status != "running"
             || current_epoch != epoch
-            || approved.as_slice() != digest.as_slice()
             || usize::try_from(count).ok() != Some(chapters.len())
             || !lease_valid
         {
@@ -305,7 +304,7 @@ impl PgAuthoring {
             book,
             &command_key,
             chapters,
-            ChapterImportMode::DraftBook,
+            mode,
         )
         .await?;
         let updated = sqlx::query(

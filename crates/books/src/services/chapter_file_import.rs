@@ -237,6 +237,18 @@ pub fn fingerprint_for_mode(
     }
 }
 
+/// Recover the explicit mode from the immutable, book-bound approved digest.
+/// Never infer it from the book's *current* visibility after a job is queued.
+pub fn mode_for_fingerprint(
+    book_id: i64,
+    chapters: &[ImportedChapter],
+    approved: &[u8],
+) -> Option<ChapterImportMode> {
+    [ChapterImportMode::DraftBook, ChapterImportMode::PublishedAppend]
+        .into_iter()
+        .find(|mode| fingerprint_for_mode(*mode, book_id, chapters).as_slice() == approved)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +342,15 @@ mod tests {
         let append = fingerprint_for_mode(ChapterImportMode::PublishedAppend, 1, &chapters);
         assert_eq!(draft, fingerprint(1, &chapters));
         assert_ne!(draft, append);
+        assert_eq!(
+            mode_for_fingerprint(1, &chapters, &draft),
+            Some(ChapterImportMode::DraftBook)
+        );
+        assert_eq!(
+            mode_for_fingerprint(1, &chapters, &append),
+            Some(ChapterImportMode::PublishedAppend)
+        );
+        assert_eq!(mode_for_fingerprint(2, &chapters, &append), None);
         assert_ne!(
             append,
             fingerprint_for_mode(ChapterImportMode::PublishedAppend, 2, &chapters)

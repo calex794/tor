@@ -3,7 +3,7 @@ use super::{write_error, PgFreeS3Publication};
 use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
-        fingerprint, fingerprint_for_mode, is_append_after, ChapterImportMode, ImportedChapter,
+        fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode, ImportedChapter,
         MAX_IMPORT_CHAPTERS,
     },
 };
@@ -42,11 +42,11 @@ impl PgFreeS3Publication {
         let hash: Vec<u8> = row.try_get("approved_fingerprint").map_err(write_error)?;
         let count: i32 = row.try_get("expected_chapter_count").map_err(write_error)?;
         let valid: bool = row.try_get("lease_valid").map_err(write_error)?;
+        let mode = mode_for_fingerprint(book, chapters, &hash).ok_or(AuthorError::Conflict)?;
         if status != "running"
             || current != epoch
             || !valid
             || count as usize != chapters.len()
-            || hash != fingerprint(book, chapters)
         {
             return Err(AuthorError::Conflict);
         }
@@ -59,7 +59,7 @@ impl PgFreeS3Publication {
                 chapters,
                 bucket,
                 editions,
-                mode: ChapterImportMode::DraftBook,
+                mode,
             },
         )
         .await?;

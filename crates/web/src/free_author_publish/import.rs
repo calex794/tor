@@ -4,7 +4,9 @@ use tor_books::{
     repositories::free_s3_publish::{
         FreeImportTransport, ImportTransportRequest, VerifiedFreeImportEdition,
     },
-    services::chapter_file_import::{ChapterImportMode, ImportedChapter, MAX_IMPORT_CHAPTERS},
+    services::chapter_file_import::{
+        mode_for_fingerprint, ChapterImportMode, ImportedChapter, MAX_IMPORT_CHAPTERS,
+    },
 };
 
 impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
@@ -60,13 +62,15 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         {
             return Err(AuthorError::Conflict);
         }
+        let mode = mode_for_fingerprint(claim.book_id, chapters, &claim.approved_fingerprint)
+            .ok_or(AuthorError::Conflict)?;
         let editions = self
             .prepare_import(
                 claim.actor_id,
                 claim.book_id,
                 &claim.command_key,
                 chapters,
-                ChapterImportMode::DraftBook,
+                mode,
             )
             .await?;
         self.repository
