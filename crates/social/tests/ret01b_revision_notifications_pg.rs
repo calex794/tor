@@ -1,6 +1,11 @@
 //! RET-01b: disposable PostgreSQL V2 root -> version-scoped reader bell.
 use sqlx::{Connection, PgPool};
 use tor_social::repositories::notifications::PgNotifications;
+
+#[path = "support/notification_fixtures.rs"]
+mod notification_fixtures;
+use notification_fixtures::drain_prior_fixture_notifications;
+
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
 async fn ret01b_free_revision_fanout_is_version_aware_and_not_retroactive() {
@@ -13,7 +18,7 @@ async fn ret01b_free_revision_fanout_is_version_aware_and_not_retroactive() {
         .await
         .unwrap();
     let pool = PgPool::connect(&url).await.unwrap();
-    super::drain_prior_fixture_notifications(&pool).await;
+    drain_prior_fixture_notifications(&pool).await;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

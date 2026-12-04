@@ -4,20 +4,9 @@ use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgPool};
 use tor_social::repositories::notifications::PgNotifications;
 
-// Earlier suites share the disposable CI database and can publish chapters.
-// Drain their ready work through the actual consumers before creating a new
-// fixture, so exact worker counts below refer to that fixture, not old roots.
-async fn drain_prior_fixture_notifications(pool: &PgPool) {
-    let repo = PgNotifications::new(pool.clone());
-    for _ in 0..100 {
-        let releases = repo.fanout_chapter_releases(100).await.unwrap();
-        let notices = repo.deliver_pending(100).await.unwrap();
-        if releases == 0 && notices == 0 {
-            return;
-        }
-    }
-    panic!("prior fixture notification backlog did not drain within the bound");
-}
+#[path = "support/notification_fixtures.rs"]
+mod notification_fixtures;
+use notification_fixtures::drain_prior_fixture_notifications;
 
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL ending in /tor_ci"]
