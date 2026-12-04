@@ -304,7 +304,11 @@ mod tests {
 
     #[test]
     fn public_append_is_strictly_after_all_reserved_numbers() {
-        let chapters = parse_text("append.txt", "Глава 851: A\nbody\nГлава 853: B\nbody").unwrap();
+        let chapters = parse_text(
+            "append.txt",
+            "Глава 851: A\nbody\nГлава 853: B\nbody",
+        )
+        .unwrap();
         assert!(is_append_after(850, &chapters));
         assert!(!is_append_after(851, &chapters));
         assert!(!is_append_after(900, &chapters));
