@@ -14,6 +14,30 @@ pub struct ImportedChapter {
     pub body: String,
 }
 
+/// The original draft-book command must remain distinct from an explicit
+/// append into a public book, even if the source text is identical.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ChapterImportMode {
+    DraftBook,
+    PublishedAppend,
+}
+
+/// The caller supplies the maximum number including deleted and draft rows,
+/// while holding the book writer lock. Preserve explicit source numbering;
+/// never fill old gaps or silently reorder a file.
+pub fn is_append_after(last_number: i32, chapters: &[ImportedChapter]) -> bool {
+    last_number >= 0
+        && !chapters.is_empty()
+        && chapters.len() <= MAX_IMPORT_CHAPTERS
+        && chapters[0].number > last_number
+        && chapters
+            .iter()
+            .all(|chapter| (1..=1_000_000).contains(&chapter.number))
+        && chapters
+            .windows(2)
+            .all(|pair| pair[0].number < pair[1].number)
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ImportError {
     Empty,
@@ -193,6 +217,26 @@ pub fn fingerprint(book_id: i64, chapters: &[ImportedChapter]) -> [u8; 32] {
     hash.finalize().into()
 }
 
+/// Existing draft fingerprints stay byte-for-byte compatible. A public
+/// append has a separate command/preview identity and cannot replay a draft
+/// batch after the book has changed visibility.
+pub fn fingerprint_for_mode(
+    mode: ChapterImportMode,
+    book_id: i64,
+    chapters: &[ImportedChapter],
+) -> [u8; 32] {
+    let digest = fingerprint(book_id, chapters);
+    match mode {
+        ChapterImportMode::DraftBook => digest,
+        ChapterImportMode::PublishedAppend => {
+            let mut hash = Sha256::new();
+            hash.update(b"tor-public-chapter-append-v1");
+            hash.update(digest);
+            hash.finalize().into()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -255,6 +299,36 @@ mod tests {
         assert_eq!(
             parse_text("empty.txt", "текст без заголовка"),
             Err(ImportError::UnexpectedPreamble)
+        );
+    }
+
+    #[test]
+    fn public_append_is_strictly_after_all_reserved_numbers() {
+        let chapters = parse_text("append.txt", "Глава 851: A\nbody\nГлава 853: B\nbody").unwrap();
+        assert!(is_append_after(850, &chapters));
+        assert!(!is_append_after(851, &chapters));
+        assert!(!is_append_after(900, &chapters));
+        assert!(!is_append_after(-1, &chapters));
+        assert!(!is_append_after(850, &[]));
+        let mut reversed = chapters.clone();
+        reversed.reverse();
+        assert!(!is_append_after(850, &reversed));
+        reversed[0].number = reversed[1].number;
+        assert!(!is_append_after(850, &reversed));
+        reversed[1].number = 1_000_001;
+        assert!(!is_append_after(850, &reversed));
+    }
+
+    #[test]
+    fn public_append_fingerprint_is_separate_from_draft_and_book_bound() {
+        let chapters = parse_text("append.txt", "Глава 851: A\nbody").unwrap();
+        let draft = fingerprint_for_mode(ChapterImportMode::DraftBook, 1, &chapters);
+        let append = fingerprint_for_mode(ChapterImportMode::PublishedAppend, 1, &chapters);
+        assert_eq!(draft, fingerprint(1, &chapters));
+        assert_ne!(draft, append);
+        assert_ne!(
+            append,
+            fingerprint_for_mode(ChapterImportMode::PublishedAppend, 2, &chapters)
         );
     }
 
