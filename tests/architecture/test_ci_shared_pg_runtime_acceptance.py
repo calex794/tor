@@ -13,7 +13,7 @@ from ci_workflow_sources import (
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 FAKE_CARGO = """#!/bin/bash
-printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$*" "${TOR_PAID_CHECKOUT_ENABLED-unset}" "${TOR_DIRECT_SWAP_BROWSER_ENABLED-unset}" "${TOR_RIL_HMAC_KEY-unset}" "${TOR_ADMIN_SUPPORT_REFUNDS_ENABLED-unset}" "${TOR_REFUND_REJECTION_HTTP_ENABLED-unset}" >> "$TRACE"
+printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$*" "${TOR_PAID_CHECKOUT_ENABLED-unset}" "${TOR_DIRECT_SWAP_BROWSER_ENABLED-unset}" "${TOR_RIL_HMAC_KEY-unset}" "${TOR_ADMIN_SUPPORT_REFUNDS_ENABLED-unset}" "${TOR_REFUND_REJECTION_HTTP_ENABLED-unset}" "${TOR_MAIL_CAPTURE_REGISTRATION-unset}" "${TOR_MAIL_QUOTA_KEY-unset}" >> "$TRACE"
 if [[ -n "$FAIL_MATCH" && "$*" == *"$FAIL_MATCH"* ]]; then
   exit 17
 fi
@@ -87,7 +87,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 self.assertEqual(len(support), int(shard == "commerce"))
                 if support:
                     self.assertEqual(support[0][0], "test -p tor-support --test slices_pg -- --ignored --test-threads=1")
-                self.assertTrue(all(len(row) == 6 for row in rows))
+                self.assertTrue(all(len(row) == 8 for row in rows))
                 self.assertIn(first, rows[0][0])
                 self.assertIn(last, rows[-1][0])
                 self.assertEqual(tuple(re.findall(r"CI_PG_PHASE_SECONDS phase=(\w+)", result.stdout)), phases)
@@ -97,10 +97,14 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(
                         sum("--test admin_s3_step_up_pg " in row[0] for row in rows), 1
                     )
-                    self.assertEqual(
-                        sum(row[0] == "test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1"
-                            for row in rows), 1
-                    )
+                activation = "test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1 --show-output"
+                self.assertEqual(
+                    [row[6:] for row in rows if row[0] == activation],
+                    [["1", "4f" * 32]] if shard == "foundation" else [],
+                )
+                for row in rows:
+                    if row[0] != activation:
+                        self.assertEqual(row[6:], ["unset", "unset"])
                 handoff = "test -p tor-web --lib mail_06_support_handoff_pg -- --ignored --test-threads=1"
                 self.assertEqual(sum(row[0] == handoff for row in rows), int(shard == "commerce"))
                 if shard == "commerce":
@@ -119,10 +123,10 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     refund_decisions = [row for row in rows if "s036_admin_support_search_exact_purchase_prepare_approve_and_replay" in row[0]]
                     self.assertEqual(len(refund_disabled), 1)
                     self.assertEqual(refund_disabled[0][1], "unset")
-                    self.assertEqual(refund_disabled[0][4:], ["unset", "unset"])
+                    self.assertEqual(refund_disabled[0][4:6], ["unset", "unset"])
                     self.assertEqual(len(refund_decisions), 2)
                     self.assertEqual([row[1] for row in refund_decisions], ["1", "1"])
-                    self.assertEqual([row[4:] for row in refund_decisions], [["1", "0"], ["1", "1"]])
+                    self.assertEqual([row[4:6] for row in refund_decisions], [["1", "0"], ["1", "1"]])
                     self.assertEqual(rows[-1][3], "4f" * 32)
 
     def test_rebalanced_fixtures_run_exactly_once_and_after_reading(self):
