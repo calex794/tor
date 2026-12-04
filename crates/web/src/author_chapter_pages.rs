@@ -142,16 +142,17 @@ pub fn import_chapters_for_book(
 ) -> Html<String> {
     let nav_path = format!("/me/books/{book_id}/chapters/import");
     let navigation = crate::pages::account_navigation(&nav_path, csrf);
+    let hint = if published {
+        "Новые главы будут добавлены в конец книги как черновики. Номера должны быть больше всех сохранённых номеров. Публикация выполняется отдельно."
+    } else {
+        "Новые главы добавятся в конец черновика после подтверждения."
+    };
     let html = include_str!("../templates/author_import_chapters.html")
         .replace("<!--ACCOUNT_NAVIGATION-->", &navigation)
         .replace("<!--BOOK_ID-->", &book_id.to_string())
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
         .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
-        .replace("<!--IMPORT_MODE_HINT-->", if published {
-            "Новые главы будут добавлены в конец книги как черновики. Номера должны быть больше всех сохранённых номеров. Публикация выполняется отдельно."
-        } else {
-            "Новые главы добавятся в конец черновика после подтверждения."
-        });
+        .replace("<!--IMPORT_MODE_HINT-->", hint);
     layout(
         "Импорт глав из файла",
         "Проверка файла и явное подтверждение без автоматической публикации.",

@@ -177,10 +177,12 @@ pub(super) async fn page(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let key = generate_session_token();
-    let mut response = private_response(
-        author_chapter_pages::import_chapters_for_book(id, &csrf, &key, published),
-        &cookies,
-    );
+    let page = if published {
+        author_chapter_pages::import_chapters_for_book(id, &csrf, &key, true)
+    } else {
+        author_chapter_pages::import_chapters(id, &csrf, &key)
+    };
+    let mut response = private_response(page, &cookies);
     // Script is an external, static, same-origin file; no inline JavaScript.
     response.headers_mut().insert(
         "content-security-policy",
@@ -344,7 +346,9 @@ pub(super) async fn confirm(
                 publisher.import_batch(actor, id, &key, &chapters).await
             }
             ChapterImportMode::PublishedAppend => {
-                publisher.append_public_batch(actor, id, &key, &chapters).await
+                publisher
+                    .append_public_batch(actor, id, &key, &chapters)
+                    .await
             }
         }
     } else if cfg!(feature = "s3-free") {
@@ -352,10 +356,16 @@ pub(super) async fn confirm(
     } else {
         match mode {
             ChapterImportMode::DraftBook => {
-                state.authoring.import_draft_chapter_batch(actor, id, &key, &chapters).await
+                state
+                    .authoring
+                    .import_draft_chapter_batch(actor, id, &key, &chapters)
+                    .await
             }
             ChapterImportMode::PublishedAppend => {
-                state.authoring.append_public_chapter_batch(actor, id, &key, &chapters).await
+                state
+                    .authoring
+                    .append_public_chapter_batch(actor, id, &key, &chapters)
+                    .await
             }
         }
     };

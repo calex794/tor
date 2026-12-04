@@ -336,6 +336,81 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
         .0,
         StatusCode::CONFLICT,
     );
+    // BOOK-01: publishing invalidates the old draft-mode preview, but a
+    // new append preview allows only numbers beyond the existing chapters.
+    author.release_book(owner, id).await.unwrap();
+    let page = call(&app, &root, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(page.0, StatusCode::OK);
+    assert!(page.1.contains("как черновики"));
+    assert_eq!(
+        call(
+            &app,
+            &preview_url,
+            "POST",
+            &owner_cookie,
+            ORIGIN,
+            Some(another)
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    let append = json!({
+        "filename":"append.txt",
+        "text":"Глава 3: Новая\nПриватный текст\nГлава 4: Далее\nВторой приватный текст",
+        "csrf_token":csrf,
+    });
+    let preview = call(
+        &app,
+        &preview_url,
+        "POST",
+        &owner_cookie,
+        ORIGIN,
+        Some(append.clone()),
+    )
+    .await;
+    assert_eq!(preview.0, StatusCode::OK);
+    let approved: Value = serde_json::from_str(&preview.1).unwrap();
+    let mut payload = append.as_object().unwrap().clone();
+    payload.insert("command_key".into(), json!(generate_session_token()));
+    payload.insert("fingerprint".into(), approved["fingerprint"].clone());
+    let payload = Value::Object(payload);
+    assert_eq!(
+        call(
+            &app,
+            &confirm_url,
+            "POST",
+            &other_cookie,
+            ORIGIN,
+            Some(payload.clone())
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    for _ in 0..2 {
+        let result = call(
+            &app,
+            &confirm_url,
+            "POST",
+            &owner_cookie,
+            ORIGIN,
+            Some(payload.clone()),
+        )
+        .await;
+        assert_eq!(result.0, StatusCode::OK, "{}", result.1);
+        assert_eq!(serde_json::from_str::<Value>(&result.1).unwrap()["saved"], 2);
+    }
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM chapters c JOIN chapter_working_drafts d ON d.chapter_id=c.id
+         WHERE c.book_id=$1 AND c.chapter_no>=3 AND c.visibility='draft'
+           AND NOT EXISTS(SELECT 1 FROM chapter_publications p WHERE p.chapter_id=c.id)",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pending, 2);
     pool.close().await;
 }
 
