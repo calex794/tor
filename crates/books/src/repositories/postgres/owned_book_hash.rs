@@ -93,6 +93,13 @@ pub(super) fn payload_hash(book: &NewBook) -> [u8; 32] {
             hasher.update(value.as_bytes());
         }
     }
+    if !settings.related_book_ids.is_empty() {
+        hasher.update(b"book-creation-related-books-v1");
+        hasher.update((settings.related_book_ids.len() as u64).to_be_bytes());
+        for id in &settings.related_book_ids {
+            hasher.update(id.to_be_bytes());
+        }
+    }
     let digest: [u8; 32] = hasher.finalize().into();
 
     digest

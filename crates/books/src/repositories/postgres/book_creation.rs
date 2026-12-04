@@ -1,6 +1,6 @@
 //! B-owned S019/S028/S058 atomic creation, including optional initial settings.
 use super::{
-    book_delayed_schedule, book_guest_reading, legacy_title_guard, owned_book_hash,
+    book_delayed_schedule, book_guest_reading, book_related, legacy_title_guard, owned_book_hash,
     registration_links, ManagedGuestReading, PgAuthoring,
 };
 use crate::{
@@ -109,6 +109,8 @@ impl PgAuthoring {
         if legacy_title_guard::exists(&mut tx, &book.target_language, &title_claims).await? {
             return Err(AuthorError::Conflict);
         }
+        let related = &book.creation_settings.related_book_ids;
+        book_related::lock_creation_targets(&mut tx, related).await?;
         let [vk_url, telegram_url, comment] = book.creation_settings.project.values();
         let book_id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO books (source_identity, target_language, title, visibility, visibility_status, registration_requires_review, owner_user_id, author_name, genres, tags, fandoms, description, access_level,
@@ -145,6 +147,9 @@ impl PgAuthoring {
             _ => AuthorError::Unavailable,
         })?;
         registration_links::claim(&mut tx, book_id, &book.target_language, &source_claims).await?;
+        for &target_id in related {
+            book_related::insert_link(&mut tx, book_id, target_id).await?;
+        }
         for normalized in &title_claims {
             let claim = sqlx::query(
                 "INSERT INTO book_registration_titles (book_id, target_language, normalized_title)
