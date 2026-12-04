@@ -549,7 +549,8 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     let confirm_step = page.find("id=\"author-import-confirm-heading\"").unwrap();
     assert!(file_step < preview_step && preview_step < confirm_step);
     assert!(page.contains("Исправить текст и ошибочные границы глав перед импортом"));
-    assert!(page.contains("Новые главы добавятся в конец черновика после подтверждения."));
+    assert!(page.contains("После подтверждения новые главы добавятся в конец книги"));
+    assert!(page.contains("будут доступны для отдельного выпуска"));
     assert!(page.contains("Существующие главы сохранятся."));
     assert!(page.contains("Книга и главы публикуются отдельно."));
     assert!(!page.contains("action=\"/me/books/42/publish\""));

@@ -300,11 +300,29 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
             .0,
         StatusCode::NOT_FOUND,
     );
-    // A different command with a conflicting chapter number cannot leave
-    // partially written chapters behind. The repository test covers 2 items.
+    // Conflicting numbers are rejected during preview. A fresh range can
+    // preview, but changing the payload cannot reuse a committed command.
     let another = json!({
         "filename":"batch.txt",
         "text":"Глава 1: Повтор\nДругой текст",
+        "csrf_token":csrf,
+    });
+    let conflicting_preview = call(
+        &app,
+        &preview_url,
+        "POST",
+        &owner_cookie,
+        ORIGIN,
+        Some(another),
+    )
+    .await;
+    assert_eq!(conflicting_preview.0, StatusCode::CONFLICT);
+    assert!(conflicting_preview
+        .1
+        .contains("больше номера последней главы"));
+    let another = json!({
+        "filename":"batch.txt",
+        "text":"Глава 3: Продолжение\nНовый текст",
         "csrf_token":csrf,
     });
     let changed_preview = call(
@@ -335,6 +353,58 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
         .await
         .0,
         StatusCode::CONFLICT,
+    );
+    assert_eq!(
+        author.list_owned_chapters(owner, id).await.unwrap().len(),
+        2
+    );
+
+    author.release_book(owner, id).await.unwrap();
+    let published_import_page = call(&app, &root, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(published_import_page.0, StatusCode::OK);
+    let published_preview = call(
+        &app,
+        &preview_url,
+        "POST",
+        &owner_cookie,
+        ORIGIN,
+        Some(another.clone()),
+    )
+    .await;
+    assert_eq!(
+        published_preview.0,
+        StatusCode::OK,
+        "{}",
+        published_preview.1
+    );
+    let published_preview: Value = serde_json::from_str(&published_preview.1).unwrap();
+    let mut append = another.as_object().unwrap().clone();
+    append.insert("command_key".into(), json!(generate_session_token()));
+    append.insert(
+        "fingerprint".into(),
+        published_preview["fingerprint"].clone(),
+    );
+    let appended = call(
+        &app,
+        &confirm_url,
+        "POST",
+        &owner_cookie,
+        ORIGIN,
+        Some(Value::Object(append)),
+    )
+    .await;
+    assert_eq!(appended.0, StatusCode::OK, "{}", appended.1);
+    assert_eq!(
+        serde_json::from_str::<Value>(&appended.1).unwrap()["saved"],
+        1
+    );
+    let chapters = author.list_owned_chapters(owner, id).await.unwrap();
+    assert_eq!(
+        chapters
+            .iter()
+            .map(|chapter| (chapter.number, chapter.published))
+            .collect::<Vec<_>>(),
+        [(1, true), (2, true), (3, false)],
     );
     pool.close().await;
 }
