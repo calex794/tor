@@ -108,6 +108,19 @@ async fn s036_refunds_not_routed_to_buyer() {
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
     let site = app(accounts, catalog);
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            "",
+            ORIGIN,
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     for method in ["GET", "POST"] {
         assert_eq!(
             request(&site, method, "/me/refunds", "", ORIGIN, "purchase_id=1")
@@ -446,6 +459,156 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     );
     let ready = html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
     assert!(ready.contains("action=\"/odmen/finance/refunds/approve\""));
+    let rejection_enabled =
+        std::env::var("TOR_REFUND_REJECTION_HTTP_ENABLED").as_deref() == Ok("1");
+    assert_eq!(
+        ready.contains("action=\"/odmen/finance/refunds/reject\""),
+        rejection_enabled
+    );
+    let rejection = format!(
+        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Denied+support+request&current_password={outsider_password}"
+    );
+    if rejection_enabled {
+        for (cookie, origin, form, status) in [
+            ("", ORIGIN, rejection.clone(), StatusCode::UNAUTHORIZED),
+            (
+                buyer_cookie.as_str(),
+                ORIGIN,
+                rejection.clone(),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                admin_cookie.as_str(),
+                "https://evil.invalid",
+                rejection.clone(),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                admin_cookie.as_str(),
+                ORIGIN,
+                rejection.replace(&csrf, "invalid"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                admin_cookie.as_str(),
+                ORIGIN,
+                rejection.replace(&outsider_password, &wrong_password),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                admin_cookie.as_str(),
+                ORIGIN,
+                rejection.replace("expected_revision=1", "expected_revision=2"),
+                StatusCode::CONFLICT,
+            ),
+        ] {
+            assert_eq!(
+                request(
+                    &site,
+                    "POST",
+                    "/odmen/finance/refunds/reject",
+                    cookie,
+                    origin,
+                    &form
+                )
+                .await
+                .status(),
+                status
+            );
+        }
+        let denied = request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            &admin_cookie,
+            ORIGIN,
+            &rejection,
+        )
+        .await;
+        assert_eq!(denied.status(), StatusCode::OK);
+        assert!(html(denied)
+            .await
+            .contains("Финансовые операции не выполнялись"));
+        let replay = request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            &admin_cookie,
+            ORIGIN,
+            &rejection,
+        )
+        .await;
+        assert_eq!(replay.status(), StatusCode::OK);
+        assert!(html(replay).await.contains("Повтор решения"));
+        assert_eq!(
+            pg(&url, &format!("SELECT state || '/' || revision FROM finance_direct_refund_requests WHERE id={request_id}")),
+            "rejected/2"
+        );
+        assert_eq!(
+            pg(
+                &url,
+                &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+            ),
+            "700"
+        );
+        for table in [
+            "finance_direct_refund_postings",
+            "chapter_purchase_revocations",
+        ] {
+            assert_eq!(
+                pg(
+                    &url,
+                    &format!("SELECT count(*) FROM {table} WHERE purchase_id={purchase}")
+                ),
+                "0"
+            );
+        }
+        let after =
+            html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
+        assert!(!after.contains("action=\"/odmen/finance/refunds/reject\""));
+        let approval = rejection.replace("Denied+support+request", "Approved+support+goodwill");
+        assert_eq!(
+            request(
+                &site,
+                "POST",
+                "/odmen/finance/refunds/approve",
+                &admin_cookie,
+                ORIGIN,
+                &approval
+            )
+            .await
+            .status(),
+            StatusCode::CONFLICT
+        );
+        pg(&url, &format!("UPDATE account_roles SET is_active=false WHERE user_id={outsider} AND role='administrator'"));
+        assert_eq!(
+            request(
+                &site,
+                "POST",
+                "/odmen/finance/refunds/reject",
+                &admin_cookie,
+                ORIGIN,
+                &rejection
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+        return;
+    }
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            &admin_cookie,
+            ORIGIN,
+            &rejection
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     let approval = format!(
         "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Approved+support+goodwill&current_password={outsider_password}"
     );
