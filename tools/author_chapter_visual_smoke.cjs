@@ -611,6 +611,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.locator('.author-release__status').filter({ hasText: 'Ожидает выпуска' }).isVisible(),
         viewport + ': scheduled release not shown as pending');
       await inspect(page, viewport, 's058-scheduled');
+      await require('./author_shared_toc_visual.cjs').verifyOwnerToc(page, base, bookId, scheduledDraftId, scheduledUtc, viewport, inspect);
       const rescheduledUtc = new Date(Date.now() + 2 * 60 * 60 * 1000)
         .toISOString().slice(0, 16);
       await page.getByLabel('Дата и время (UTC)').fill(rescheduledUtc);
@@ -675,6 +676,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': author publication is not discoverable by a guest');
         await bookCard.click();
         await guest.waitForURL(base + '/books/' + bookId);
+        await require('./author_shared_toc_visual.cjs').verifyReaderToc(guest, viewport);
         const freeLink = guest.locator('a[href="' + href + '"]');
         assert(await freeLink.isVisible(), viewport + ': published free chapter missing in guest TOC');
         await freeLink.click();
@@ -695,6 +697,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const bookResponse = await reader.goto(base + '/books/' + bookId);
         assert(bookResponse && bookResponse.status() === 200,
           viewport + ': distinct reader cannot open the book');
+        await require('./author_shared_toc_visual.cjs').verifyReaderToc(reader, viewport);
         await reader.getByRole('link', { name: 'Добавить в библиотеку' }).click();
         await reader.waitForURL(base + '/me/library/add/' + bookId);
         await reader.getByRole('button', { name: 'Сохранить книгу' }).click();

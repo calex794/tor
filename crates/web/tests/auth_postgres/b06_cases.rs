@@ -205,7 +205,10 @@ pub(super) async fn verify_shared_owner_toc(
     assert!(html.contains("Черновик (не виден читателям)"));
     assert!(html.contains("Отложена:"));
     assert!(html.contains("Управлять отложкой"));
-    assert!(html.contains(&format!("/me/books/{book}/chapters/{}/edit", saved[0].chapter_id)));
+    assert!(html.contains(&format!(
+        "/me/books/{book}/chapters/{}/edit",
+        saved[0].chapter_id
+    )));
     assert!(html.contains(&format!("/me/books/{book}/settings")));
     assert!(!html.contains("OWNER_TOC_PRIVATE_BODY"));
     for chapter in &saved {

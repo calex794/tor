@@ -101,14 +101,22 @@ fn render(book: u64, page: OwnerTocPage, limit: u16, has_previous: bool, paid_ed
             write!(out, "<li class=\"{row_class}\"><div class=\"owner-toc-title\">")
                 .expect("write String");
             if entry.reader_visible {
-                write!(out, "<a href=\"/reader/{id}\">Глава {}. {title}</a>", chapter.number)
-                    .expect("write String");
+                write!(
+                    out,
+                    "<a href=\"/reader/{id}\">Глава {}. {title}</a>",
+                    chapter.number
+                )
+                .expect("write String");
             } else {
                 write!(out, "<strong>Глава {}. {title}</strong>", chapter.number)
                     .expect("write String");
             }
-            write!(out, "<span class=\"chapter-toc__badge\">{access}</span>")
-                .expect("write String");
+            let badge_class = if paid {
+                "chapter-toc__badge"
+            } else {
+                "chapter-toc__badge chapter-toc__badge--free"
+            };
+            write!(out, "<span class=\"{badge_class}\">{access}</span>").expect("write String");
             if let Some(utc) = &entry.scheduled_utc {
                 let status = if entry.schedule_claimed {
                     "Выпускается"
