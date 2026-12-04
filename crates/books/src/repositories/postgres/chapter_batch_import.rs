@@ -170,11 +170,11 @@ async fn import_batch_in_transaction(
             }
         };
         sqlx::query(pointer_sql)
-        .bind(chapter_id)
-        .bind(version_id)
-        .execute(&mut *connection)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+            .bind(chapter_id)
+            .bind(version_id)
+            .execute(&mut *connection)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
     }
     Ok(chapters.len())
 }
