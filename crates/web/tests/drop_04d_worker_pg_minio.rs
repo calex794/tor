@@ -9,6 +9,8 @@ mod catalog_concurrency;
 mod catalog_import;
 #[path = "drop_04d_worker_pg_minio/guest_prefix.rs"]
 mod guest_prefix;
+#[path = "drop_04d_worker_pg_minio/seo_chapter_http.rs"]
+mod seo_chapter_http;
 #[path = "drop_04d_worker_pg_minio/support.rs"]
 mod support;
 use std::time::Instant;

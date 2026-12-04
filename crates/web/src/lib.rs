@@ -345,24 +345,6 @@ async fn book_detail(
     )
     .into_response()
 }
-async fn reader_page(
-    State(state): State<AppState>,
-    Path(id): Path<u64>,
-    Query(query): Query<public_reader_http::PublicIssueQuery>,
-    headers: axum::http::HeaderMap,
-    method: axum::http::Method,
-    observation: editorial_http::display::Issuer,
-) -> Response {
-    public_reader_http::reader_page(
-        State(state),
-        Path(id),
-        Query(query),
-        headers,
-        method,
-        observation,
-    )
-    .await
-}
 async fn denied_reader_api(Path(_id): Path<u64>) -> Response {
     auth_cookies::private_response(StatusCode::NOT_FOUND, &[])
 }
@@ -477,8 +459,12 @@ fn make_router_with_paid_checkout(
         .route("/robots.txt", get(seo_http::robots_txt))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
+        .route(
+            "/sitemaps/chapters/{bucket}",
+            get(seo_http::sitemap_chapters),
+        )
         .merge(book_router)
-        .route("/reader/{id}", get(reader_page));
+        .route("/reader/{id}", get(public_reader_http::routed_reader_page));
     let mut app = Router::new()
         .merge(public_pages)
         .route("/covers/{id}/{variant}", get(cover_http::cover_image))

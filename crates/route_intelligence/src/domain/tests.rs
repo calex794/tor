@@ -25,8 +25,8 @@ fn registry_is_finite_and_classifies_each_declared_method() {
     // AUTH-04b adds two reviewed administrator session routes.
     // AUTH-UI-01 adds the integrity-pinned dialog asset; MAIL-01 adds four routes.
     // AUTH-PROFILE-04a plus two reviewed mail activation routes.
-    // Includes guest preference, mail resend and administrator traffic routes.
-    assert_eq!(unique.len(), 471);
+    // Includes administrator traffic and chapter sitemap routes.
+    assert_eq!(unique.len(), 472);
 }
 #[path = "tests/route_guardrails.rs"]
 mod route_guardrails;
