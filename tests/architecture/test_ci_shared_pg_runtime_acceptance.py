@@ -13,7 +13,7 @@ from ci_workflow_sources import (
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 FAKE_CARGO = """#!/bin/bash
-printf '%s\\t%s\\t%s\\t%s\\n' "$*" "${TOR_PAID_CHECKOUT_ENABLED-unset}" "${TOR_DIRECT_SWAP_BROWSER_ENABLED-unset}" "${TOR_RIL_HMAC_KEY-unset}" >> "$TRACE"
+printf '%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' "$*" "${TOR_PAID_CHECKOUT_ENABLED-unset}" "${TOR_DIRECT_SWAP_BROWSER_ENABLED-unset}" "${TOR_RIL_HMAC_KEY-unset}" "${TOR_ADMIN_SUPPORT_REFUNDS_ENABLED-unset}" "${TOR_REFUND_REJECTION_HTTP_ENABLED-unset}" >> "$TRACE"
 if [[ -n "$FAIL_MATCH" && "$*" == *"$FAIL_MATCH"* ]]; then
   exit 17
 fi
@@ -57,7 +57,9 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 env={"PATH": tmp + ":/usr/bin:/bin", "TRACE": str(trace),
                      "CI_PG_SHARD": shard, "FAIL_MATCH": fail,
                      "TOR_PAID_CHECKOUT_ENABLED": "sentinel",
-                     "TOR_DIRECT_SWAP_BROWSER_ENABLED": "sentinel"},
+                     "TOR_DIRECT_SWAP_BROWSER_ENABLED": "sentinel",
+                     "TOR_ADMIN_SUPPORT_REFUNDS_ENABLED": "sentinel",
+                     "TOR_REFUND_REJECTION_HTTP_ENABLED": "sentinel"},
                 capture_output=True, text=True, check=False,
             )
             rows = [line.split("\t") for line in trace.read_text().splitlines()] if trace.exists() else []
@@ -69,7 +71,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 57, 57, "postgres_reading", "book_comments_http_pg",
              ("reading_library", "referrals_recommendations_social")),
-            ("commerce", 57, 52, "slices_pg d_02_", "ril_behavior_consent_pg",
+            ("commerce", 58, 53, "slices_pg d_02_", "ril_behavior_consent_pg",
              ("commerce_support", "http_security")),
         )
         for shard, count, timed, first, last, phases in cases:
@@ -85,7 +87,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 self.assertEqual(len(support), int(shard == "commerce"))
                 if support:
                     self.assertEqual(support[0][0], "test -p tor-support --test slices_pg -- --ignored --test-threads=1")
-                self.assertTrue(all(len(row) == 4 for row in rows))
+                self.assertTrue(all(len(row) == 6 for row in rows))
                 self.assertIn(first, rows[0][0])
                 self.assertIn(last, rows[-1][0])
                 self.assertEqual(tuple(re.findall(r"CI_PG_PHASE_SECONDS phase=(\w+)", result.stdout)), phases)
@@ -113,6 +115,14 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     enabled = next(row for row in rows if "d_06_swap_http_preview_csrf_actor" in row[0])
                     self.assertEqual(disabled[1:3], ["unset", "unset"])
                     self.assertEqual(enabled[1:3], ["1", "1"])
+                    refund_disabled = [row for row in rows if "s036_refunds_not_routed_to_buyer" in row[0]]
+                    refund_decisions = [row for row in rows if "s036_admin_support_search_exact_purchase_prepare_approve_and_replay" in row[0]]
+                    self.assertEqual(len(refund_disabled), 1)
+                    self.assertEqual(refund_disabled[0][1], "unset")
+                    self.assertEqual(refund_disabled[0][4:], ["unset", "unset"])
+                    self.assertEqual(len(refund_decisions), 2)
+                    self.assertEqual([row[1] for row in refund_decisions], ["1", "1"])
+                    self.assertEqual([row[4:] for row in refund_decisions], [["1", "0"], ["1", "1"]])
                     self.assertEqual(rows[-1][3], "4f" * 32)
 
     def test_rebalanced_fixtures_run_exactly_once_and_after_reading(self):
@@ -136,7 +146,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(tuple(actual[-len(commands):]), commands)
                     self.assertIn("test -p tor-discussions --test text_issues_pg", actual[-len(commands) - 1])
         self.assertEqual(sum(len(self.invoke(shard)[1])
-                             for shard in ("foundation", "reading", "commerce")), 174)
+                             for shard in ("foundation", "reading", "commerce")), 175)
 
     def test_failed_command_stops_each_path_and_invalid_shard_runs_nothing(self):
         for shard, match in (("foundation", "ril_rollups_pg"),
