@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
+POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
-PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
+PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
 ADMIN_MAIL_HANDLERS = {
     ("GET", "/odmen/mail", "admin_mail::index"): "users",
     ("GET", "/odmen/mail/users/{user_id}", "admin_mail::user"): "mailbox",
@@ -1202,6 +1202,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and entry["source"] == "crates/web/src/auth/admin_refund_review.rs"
         and admin_key == ("POST", "/odmen/finance/refunds/approve", "approval::submit")
     )
+    rejection_route = (
+        entry["source"] == "crates/web/src/auth/admin_refund_review.rs"
+        and admin_key == ("POST", "/odmen/finance/refunds/reject", "rejection::submit")
+    )
+    rejected_refund = rejection_route and policy == "admin_refund_reject"
     payout_admin_ops = {
         ("GET", "/odmen/finance/payouts", "queue"): "list",
         ("POST", "/odmen/finance/payouts/{id}/reject", "reject"): "reject_once",
@@ -1596,7 +1601,7 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and body.index("if !verified.administrator") < body.index(".stats_report(None, cursor)")
     )
     if entry["template"].startswith(("/odmen", "/internal")) and policy != "deny" and not (
-            audited_admin or audited_support or audited_refund or prepared_refund or approved_refund or audited_payout
+            audited_admin or audited_support or audited_refund or prepared_refund or approved_refund or rejected_refund or audited_payout
             or audited_s049 or audited_s049_book_admin or audited_s049_appeal_admin
             or audited_s049_paid_review or audited_s049_paid_appeal_admin
             or audited_s049_free_review or audited_s049_free_appeal_admin or audited_audience or audited_g09 or audited_surprises or audited_exposure or audited_editorial
@@ -1980,6 +1985,45 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                    "INSERT INTO admin_action_audit" in repo)
         if not guarded:
             errors.append(f"{label}: S036 prepare must bind support, live administrator, CSRF and immutable audit")
+    if rejection_route or policy == "admin_refund_reject":
+        required = (
+            "!enabled(&state)", "return deny(StatusCode::NOT_FOUND)",
+            "session_token(&headers)", "session_actor(&session_digest)",
+            "if !verified.administrator", "return deny(StatusCode::FORBIDDEN)",
+            "state.cookies.same_origin(&headers)", "state.cookies.valid_csrf(&headers",
+            "permit_auth_attempt(&attempt_key, 6, 600)",
+            "verify_password_for_step_up(&password, &password_hash)",
+            "rejection_step_up_payload_digest(actor, request, revision, reason)",
+            ".issue_administrator_refund_rejection_step_up(",
+        )
+        enabled = functions.get("enabled", "")
+        repo_path = root / "crates/commerce/src/repositories/refund_decisions.rs"
+        repo = _strip_comments(_production(repo_path.read_text(encoding="utf-8")))
+        repo_required = (
+            "finance.refund.reject.v1", "r.role='administrator' AND r.is_active",
+            "u.account_state='active'", "FOR SHARE OF r,u", "FOR UPDATE",
+            "step_up_scope=$4", "step_up_resource_id=$5", "step_up_revision=$6",
+            "step_up_payload_digest=$7", "step_up_expires_at>clock_timestamp()",
+            "($8 OR step_up_used_at IS NULL)", ".bind(replayed)",
+            "SET state='rejected'", "WHERE id=$1 AND state='pending' AND revision=$5",
+            "tx.commit()",
+        )
+        rejection_call = re.search(
+            r"\.reject_once\s*\(\s*actor,\s*&session_digest,\s*&proof_token,\s*request,\s*revision,\s*reason,?\s*\)",
+            body,
+        )
+        if not (
+            rejected_refund and all(marker in body for marker in required)
+            and all(marker in enabled for marker in (
+                "state.paid_checkout_enabled", "TOR_ADMIN_SUPPORT_REFUNDS_ENABLED",
+                "TOR_REFUND_REJECTION_HTTP_ENABLED",
+            ))
+            and all(marker in repo for marker in repo_required)
+            and body.index("if !verified.administrator") < body.index("permit_auth_attempt(")
+            and body.index("verify_password_for_step_up(") < body.index(".issue_administrator_refund_rejection_step_up(")
+            and rejection_call
+        ):
+            errors.append(f"{label}: S036 rejection lacks separate opt-in, live role, CSRF, fresh scoped proof or atomic transition")
     if policy == "admin_refund_approve":
         required = (
             "!enabled(&state)",

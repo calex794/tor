@@ -425,6 +425,7 @@ POST	/odmen/finance/payouts/{id}/post	crates/web/src/auth/admin_creator_payouts.
 POST	/odmen/finance/payouts/{id}/reject	crates/web/src/auth/admin_creator_payouts.rs	reject	action_review	
 POST	/odmen/finance/refunds/approve	crates/web/src/auth/admin_refund_review.rs	approval::submit	action_review	
 POST	/odmen/finance/refunds/prepare	crates/web/src/auth/admin_refund_review.rs	prepare::submit	action_review	
+POST	/odmen/finance/refunds/reject	crates/web/src/auth/admin_refund_review.rs	rejection::submit	action_review	
 POST	/odmen/free-comment-appeals/{appeal_id}/decision	crates/web/src/auth/book_shares.rs	free_comment_appeals::decide	action_review	
 POST	/odmen/free-comment-reports/{report_id}/decision	crates/web/src/auth/book_shares.rs	free_comment_reviews::decide	action_review	
 POST	/odmen/paid-comment-appeals/{appeal_id}/decision	crates/web/src/auth/book_shares.rs	paid_comment_appeals::decide	action_review	
