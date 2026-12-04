@@ -399,7 +399,10 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
         )
         .await;
         assert_eq!(result.0, StatusCode::OK, "{}", result.1);
-        assert_eq!(serde_json::from_str::<Value>(&result.1).unwrap()["saved"], 2);
+        assert_eq!(
+            serde_json::from_str::<Value>(&result.1).unwrap()["saved"],
+            2
+        );
     }
     let pending: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM chapters c JOIN chapter_working_drafts d ON d.chapter_id=c.id

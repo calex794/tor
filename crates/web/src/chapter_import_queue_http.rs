@@ -13,7 +13,9 @@ use tor_books::{
     repositories::postgres::PgAuthoring,
     services::{
         authoring::{valid_command_key, AuthorError},
-        chapter_file_import::{fingerprint_for_mode, is_append_after, parse_text, ChapterImportMode},
+        chapter_file_import::{
+            fingerprint_for_mode, is_append_after, parse_text, ChapterImportMode,
+        },
     },
 };
 use tor_imports::{

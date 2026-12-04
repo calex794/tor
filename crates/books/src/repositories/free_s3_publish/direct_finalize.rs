@@ -7,7 +7,8 @@ use super::{write_error, PgFreeS3Publication};
 use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
-        is_append_after, mode_for_fingerprint, ChapterImportMode, ImportedChapter, MAX_IMPORT_CHAPTERS,
+        is_append_after, mode_for_fingerprint, ChapterImportMode, ImportedChapter,
+        MAX_IMPORT_CHAPTERS,
     },
 };
 use sha2::{Digest, Sha256};

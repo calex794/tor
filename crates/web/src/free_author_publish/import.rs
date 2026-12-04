@@ -35,7 +35,13 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         chapters: &[ImportedChapter],
     ) -> Result<usize, AuthorError> {
         let editions = self
-            .prepare_import(actor, book, key, chapters, ChapterImportMode::PublishedAppend)
+            .prepare_import(
+                actor,
+                book,
+                key,
+                chapters,
+                ChapterImportMode::PublishedAppend,
+            )
             .await?;
         self.repository
             .finish_public_append(actor, book, key, chapters, &self.bucket, &editions)
@@ -99,10 +105,14 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         }
         let pending = match mode {
             ChapterImportMode::DraftBook => {
-                self.repository.prepare_import(actor, book, key, chapters).await?
+                self.repository
+                    .prepare_import(actor, book, key, chapters)
+                    .await?
             }
             ChapterImportMode::PublishedAppend => {
-                self.repository.prepare_public_append(actor, book, key, chapters).await?
+                self.repository
+                    .prepare_public_append(actor, book, key, chapters)
+                    .await?
             }
         };
         let destinations = chapters

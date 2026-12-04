@@ -34,8 +34,14 @@ impl PgFreeS3Publication {
         key: &str,
         chapters: &[ImportedChapter],
     ) -> Result<Vec<PreparedFreeImportEdition>, AuthorError> {
-        self.prepare_import_mode(actor, book, key, chapters, ChapterImportMode::PublishedAppend)
-            .await
+        self.prepare_import_mode(
+            actor,
+            book,
+            key,
+            chapters,
+            ChapterImportMode::PublishedAppend,
+        )
+        .await
     }
 
     async fn prepare_import_mode(

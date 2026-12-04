@@ -101,11 +101,7 @@ pub(super) async fn verify(packed: bool) {
     let store = PgFreeS3Publication::new(f.catalog.pool().clone());
     for (row, input) in rows.iter().zip(&chapters) {
         assert_eq!(row.2, input.number);
-        let owned = store
-            .owned(f.actor, f.book, row.0)
-            .await
-            .unwrap()
-            .unwrap();
+        let owned = store.owned(f.actor, f.book, row.0).await.unwrap().unwrap();
         assert_eq!(owned.version_id, row.1);
         assert_eq!(owned.stored_in_pack, packed);
         assert!(!owned.published);

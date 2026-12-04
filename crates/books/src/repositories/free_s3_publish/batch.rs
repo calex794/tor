@@ -3,8 +3,8 @@ use super::{write_error, PgFreeS3Publication};
 use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
-        fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode, ImportedChapter,
-        MAX_IMPORT_CHAPTERS,
+        fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode,
+        ImportedChapter, MAX_IMPORT_CHAPTERS,
     },
 };
 use sqlx::{PgConnection, Row};
@@ -43,11 +43,7 @@ impl PgFreeS3Publication {
         let count: i32 = row.try_get("expected_chapter_count").map_err(write_error)?;
         let valid: bool = row.try_get("lease_valid").map_err(write_error)?;
         let mode = mode_for_fingerprint(book, chapters, &hash).ok_or(AuthorError::Conflict)?;
-        if status != "running"
-            || current != epoch
-            || !valid
-            || count as usize != chapters.len()
-        {
+        if status != "running" || current != epoch || !valid || count as usize != chapters.len() {
             return Err(AuthorError::Conflict);
         }
         let saved = finish_transaction(
@@ -398,10 +394,10 @@ async fn verify_and_materialize(
         }
     };
     let inserted = sqlx::query(pointer_sql)
-    .bind(&versions)
-    .execute(&mut *connection)
-    .await
-    .map_err(write_error)?;
+        .bind(&versions)
+        .execute(&mut *connection)
+        .await
+        .map_err(write_error)?;
     require_batch_count(inserted, count)?;
 
     if mode == ChapterImportMode::PublishedAppend {

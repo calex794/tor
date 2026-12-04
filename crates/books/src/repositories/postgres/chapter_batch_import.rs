@@ -3,8 +3,8 @@ use super::PgAuthoring;
 use crate::services::{
     authoring::{valid_command_key, AuthorError},
     chapter_file_import::{
-        fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode, ImportedChapter,
-        MAX_IMPORT_CHAPTERS,
+        fingerprint_for_mode, is_append_after, mode_for_fingerprint, ChapterImportMode,
+        ImportedChapter, MAX_IMPORT_CHAPTERS,
     },
 };
 use sha2::{Digest, Sha256};
@@ -316,15 +316,8 @@ impl PgAuthoring {
             return Err(AuthorError::Conflict);
         }
 
-        let saved = import_batch_in_transaction(
-            &mut tx,
-            actor,
-            book,
-            &command_key,
-            chapters,
-            mode,
-        )
-        .await?;
+        let saved =
+            import_batch_in_transaction(&mut tx, actor, book, &command_key, chapters, mode).await?;
         let updated = sqlx::query(
             "UPDATE chapter_import_jobs SET status='succeeded',locked_until=NULL,
                     saved_count=$3,last_error_code=NULL,updated_at=now(),finished_at=now()

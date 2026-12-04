@@ -103,7 +103,12 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             }
             ChapterImportMode::PublishedAppend => {
                 self.repository
-                    .prepare_public_append(claim.actor_id, claim.book_id, &claim.command_key, chapters)
+                    .prepare_public_append(
+                        claim.actor_id,
+                        claim.book_id,
+                        &claim.command_key,
+                        chapters,
+                    )
                     .await?
             }
         };
