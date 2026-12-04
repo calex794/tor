@@ -124,3 +124,132 @@ pub(super) async fn publish_second_chapter(
         );
     }
 }
+
+/// BOOK-01: use the existing isolated PG fixture only after its reader and
+/// account assertions. No HTTP write or S3 fallback is enabled by this test.
+pub(super) async fn verify_public_import_append(
+    app: &Router,
+    pool: &sqlx::PgPool,
+    book: i64,
+) {
+    use tor_accounts::services::security::generate_session_token;
+    use tor_books::{
+        repositories::postgres::PgAuthoring,
+        services::{authoring::AuthorError, chapter_file_import::ImportedChapter},
+    };
+
+    let owner: i64 = sqlx::query_scalar("SELECT owner_user_id FROM books WHERE id=$1")
+        .bind(book)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let last: i32 =
+        sqlx::query_scalar("SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1")
+            .bind(book)
+            .fetch_one(pool)
+            .await
+            .unwrap();
+    let old: Vec<(i64, i32, String)> =
+        sqlx::query_as("SELECT id,chapter_no,title FROM chapters WHERE book_id=$1 ORDER BY id")
+            .bind(book)
+            .fetch_all(pool)
+            .await
+            .unwrap();
+    let batch = vec![
+        ImportedChapter {
+            number: last + 1,
+            title: "BOOK-01 hidden append A".into(),
+            body: "BOOK-01 PRIVATE A".into(),
+        },
+        ImportedChapter {
+            number: last + 3,
+            title: "BOOK-01 hidden append B".into(),
+            body: "BOOK-01 PRIVATE B".into(),
+        },
+    ];
+    let authoring = PgAuthoring::new(pool.clone());
+    let key = generate_session_token();
+    let other_key = generate_session_token();
+    assert!(matches!(
+        authoring
+            .append_public_chapter_batch(-1, book, &key, &batch)
+            .await,
+        Err(AuthorError::Invalid)
+    ));
+    let mut invalid = batch.clone();
+    invalid[1].number = last;
+    assert!(matches!(
+        authoring
+            .append_public_chapter_batch(owner, book, &key, &invalid)
+            .await,
+        Err(AuthorError::Conflict)
+    ));
+    let (a, b) = tokio::join!(
+        authoring.append_public_chapter_batch(owner, book, &key, &batch),
+        authoring.append_public_chapter_batch(owner, book, &other_key, &batch),
+    );
+    let winner = match (a, b) {
+        (Ok(2), Err(AuthorError::Conflict)) => &key,
+        (Err(AuthorError::Conflict), Ok(2)) => &other_key,
+        _ => panic!("exactly one concurrent append must succeed"),
+    };
+    assert_eq!(
+        authoring
+            .append_public_chapter_batch(owner, book, winner, &batch)
+            .await
+            .unwrap(),
+        2
+    );
+    let mut altered = batch.clone();
+    altered[0].body.push('!');
+    assert!(matches!(
+        authoring
+            .append_public_chapter_batch(owner, book, winner, &altered)
+            .await,
+        Err(AuthorError::Conflict)
+    ));
+    let unchanged: Vec<(i64, i32, String)> = sqlx::query_as(
+        "SELECT id,chapter_no,title FROM chapters WHERE book_id=$1 AND chapter_no<=$2 ORDER BY id",
+    )
+    .bind(book)
+    .bind(last)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(old, unchanged);
+    let new_rows: Vec<(i64, i32, String, bool, bool, bool)> = sqlx::query_as(
+        "SELECT c.id,c.chapter_no,c.visibility,
+                EXISTS(SELECT 1 FROM chapter_working_drafts d WHERE d.chapter_id=c.id),
+                EXISTS(SELECT 1 FROM chapter_publications p WHERE p.chapter_id=c.id),
+                EXISTS(SELECT 1 FROM chapter_first_release_events e WHERE e.chapter_id=c.id)
+         FROM chapters c WHERE c.book_id=$1 AND c.chapter_no>$2 ORDER BY c.chapter_no",
+    )
+    .bind(book)
+    .bind(last)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(new_rows.len(), 2);
+    for (row, input) in new_rows.iter().zip(&batch) {
+        assert_eq!(row.1, input.number);
+        assert_eq!(row.2, "draft");
+        assert!(row.3);
+        assert!(!row.4);
+        assert!(!row.5);
+        let response = send(
+            app,
+            request("GET", &format!("/reader/{}", row.0), "", "", ORIGIN),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+    let public = send(
+        app,
+        request("GET", &format!("/books/{book}"), "", "", ORIGIN),
+    )
+    .await;
+    assert_eq!(public.status(), StatusCode::OK);
+    let html = body_of(public).await;
+    assert!(!html.contains("BOOK-01 hidden append"));
+    assert!(!html.contains("BOOK-01 PRIVATE"));
+}
