@@ -9,12 +9,18 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use tor_books::{repositories::postgres::OwnedProjectStatus, services::authoring::AuthorError};
+use tor_books::{
+    repositories::postgres::OwnedProjectStatus,
+    services::{authoring::AuthorError, book_registration::ProjectDetails},
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct StatusForm {
     project_status: String,
+    project_vk_url: Option<String>,
+    project_telegram_url: Option<String>,
+    project_comment: Option<String>,
     expected_revision: i64,
     csrf_token: Option<String>,
 }
@@ -44,30 +50,41 @@ fn render(id: i64, book: &OwnedProjectStatus, csrf: &str) -> Html<String> {
             "<option value=\"{value}\"{selected}>{label}</option>"
         ));
     }
+    let title = pages::escape_html(&book.title);
+    let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);
+    let details = crate::author_pages::project_details_fields(&book.details);
+    let csrf = pages::escape_html(csrf);
+    let revision = book.revision;
     let content = format!(
-        r#"<section class="section auth-section"><div class="container">
-        <div class="auth-card author-card">
-        <h1>Состояние работы над книгой «{}»</h1>
-        <p>Это редакционное состояние произведения. Оно не публикует черновик,
-        не скрывает опубликованную книгу и не меняет купленные главы.</p>
-        <form class="auth-form" method="post"
-          action="/me/books/{id}/settings/project-status">
-        <input type="hidden" name="csrf_token" value="{}">
-        <input type="hidden" name="expected_revision" value="{}">
-        <label for="project-status">Состояние работы</label>
-        <select id="project-status" name="project_status">{choices}</select>
-        <button class="button" type="submit">Сохранить</button>
-        </form><p><a href="/me/books/{id}/settings">Все настройки книги</a></p>
-        </div></div></section>"#,
-        pages::escape_html(&book.title),
-        pages::escape_html(csrf),
-        book.revision,
+        r#"<section class="me-page author-workspace author-editor">
+<div class="container account-layout">{navigation}
+  <div class="account-main">
+    <header class="ui-page-header ui-page-header--stackable">
+      <div class="ui-page-header__content">
+        <h1 class="ui-page-header__title">Состояние проекта</h1>
+        <p class="ui-page-header__text">Книга «{title}»</p>
+      </div>
+      <a class="ui-button ui-button--ghost" href="/me/books/{id}/settings">Все настройки книги</a>
+    </header>
+    <form class="author-editor__form" method="post" action="/me/books/{id}/settings/project-status">
+      <input type="hidden" name="csrf_token" value="{csrf}">
+      <input type="hidden" name="expected_revision" value="{revision}">
+      <fieldset class="author-editor__panel">
+        <legend>Состояние и ссылки</legend>
+        <div class="author-editor__fields">
+          <div class="author-editor__field">
+            <label for="project-status">Состояние работы</label>
+            <select class="ui-select" id="project-status" name="project_status">{choices}</select>
+          </div>
+          {details}
+        </div>
+      </fieldset>
+      <div class="author-editor__actions"><button class="ui-button" type="submit">Сохранить</button></div>
+    </form>
+  </div>
+</div></section>"#
     );
-    pages::layout(
-        "Состояние работы над книгой",
-        "Редакторские настройки.",
-        &content,
-    )
+    pages::private_account_layout("Состояние проекта", "Редакторские настройки.", &content)
 }
 
 pub(super) async fn edit(
@@ -107,9 +124,29 @@ pub(super) async fn save(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
+    let details = match (
+        form.project_vk_url.as_deref(),
+        form.project_telegram_url.as_deref(),
+        form.project_comment.as_deref(),
+    ) {
+        (None, None, None) => None,
+        (Some(vk), Some(telegram), Some(comment)) => {
+            match ProjectDetails::parse(vk, telegram, comment) {
+                Ok(details) => Some(details),
+                Err(_) => return deny(StatusCode::BAD_REQUEST),
+            }
+        }
+        _ => return deny(StatusCode::BAD_REQUEST),
+    };
     match state
         .authoring
-        .update_project_status(actor, id, form.expected_revision, &form.project_status)
+        .update_project_details(
+            actor,
+            id,
+            form.expected_revision,
+            &form.project_status,
+            details.as_ref(),
+        )
         .await
     {
         Ok(_) => private_response(Redirect::to(&format!("/me/books/{id}/settings")), &[]),
@@ -129,12 +166,21 @@ mod tests {
             title: "<script>alert(1)</script>".to_owned(),
             status: "paused".to_owned(),
             revision: 2,
+            details: ProjectDetails::parse(
+                "https://vk.com/club1",
+                "https://t.me/project",
+                "</textarea><script>alert(2)</script>",
+            )
+            .unwrap(),
         };
         let page = render(77, &book, "csrf").0;
         assert!(page.contains("&lt;script&gt;"));
         assert!(!page.contains("<script>alert(1)</script>"));
         assert!(page.contains("value=\"paused\" selected"));
         assert!(page.contains("name=\"expected_revision\" value=\"2\""));
+        assert!(page.contains("value=\"https://vk.com/club1\""));
+        assert!(page.contains("value=\"https://t.me/project\""));
+        assert!(page.contains("&lt;/textarea&gt;&lt;script&gt;alert(2)&lt;/script&gt;"));
         assert!(!page.contains("name=\"visibility\""));
         assert!(!page.contains("name=\"access_level\""));
     }

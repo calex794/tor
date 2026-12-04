@@ -1,7 +1,7 @@
 //! Private author book pages. No fake books and no client-supplied user IDs.
 use axum::response::Html;
 use std::{collections::HashSet, fmt::Write};
-use tor_books::services::authoring::OwnedBookCard;
+use tor_books::services::{authoring::OwnedBookCard, book_registration::ProjectDetails};
 use tor_commerce::domain::layers::{LayerTermKind, OwnedLayerSummary};
 use tor_contracts::guest_reading::GuestReadingPolicy;
 
@@ -225,10 +225,22 @@ pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<
         .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
         .replace("<!--TEAM_OPTIONS-->", &options)
         .replace(
+            "<!--PROJECT_DETAILS_FIELDS-->",
+            &project_details_fields(&ProjectDetails::default()),
+        )
+        .replace(
             "<!--GUEST_READING_FIELDS-->",
             &guest_reading_fields(GuestReadingPolicy::default()),
         );
     layout("Создать книгу", "Новая книга в вашем кабинете.", &content)
+}
+
+pub(crate) fn project_details_fields(details: &ProjectDetails) -> String {
+    let [vk_url, telegram_url, comment] = details.values();
+    include_str!("../templates/author_book_project_fields.html")
+        .replace("<!--PROJECT_VK_URL-->", &escape_html(vk_url))
+        .replace("<!--PROJECT_TELEGRAM_URL-->", &escape_html(telegram_url))
+        .replace("<!--PROJECT_COMMENT-->", &escape_html(comment))
 }
 
 /// Shared open-only preparation fields for creation and the owner settings page.
@@ -313,6 +325,9 @@ mod tests {
             "original_language",
             "release_year",
             "project_status",
+            "project_vk_url",
+            "project_telegram_url",
+            "project_comment",
             "catalog_section",
             "alt_title_1",
             "alt_title_2",
@@ -343,6 +358,9 @@ mod tests {
             "source_url",
             "team_id",
             "project_status",
+            "project_vk_url",
+            "project_telegram_url",
+            "project_comment",
             "schedule_enabled",
             "schedule_count",
             "schedule_days",

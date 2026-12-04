@@ -379,6 +379,25 @@ function makeDocxXml(xml) {
         assert(pending && pending.status() === 404,
           name + ': imported book bypassed site moderation');
         approvePendingBookForIsolatedCi(id);
+        const ownerPublic = await page.goto(base + '/books/' + id);
+        assert(ownerPublic && ownerPublic.status() === 200, name + ': owner public page unavailable');
+        const appendLink = page.getByRole('link', { name: 'Импорт глав', exact: true });
+        assert(await appendLink.count() === 1, name + ': public owner import action missing');
+        await appendLink.click();
+        await page.waitForURL(base + '/me/books/' + id + '/chapters/import');
+        await page.locator('#chapter-import-file').setInputFiles({
+          name: 'append.txt', mimeType: 'text/plain',
+          buffer: Buffer.from('Глава 11: Новое продолжение\nНовый закрытый текст', 'utf8'),
+        });
+        await page.getByRole('button', { name: 'Проверить главы' }).click();
+        await page.getByRole('button', { name: 'Подтвердить и создать главы' }).waitFor();
+        await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
+        await page.waitForURL(base + '/me/books/' + id);
+        const pendingAppend = page.locator('.author-chapter-row').filter({
+          has: page.getByText('№11', { exact: true }),
+        });
+        assert(await pendingAppend.getByText('Черновик (не виден читателям)', { exact: true }).isVisible(),
+          name + ': append must remain private');
         const publicReader = await browser.newContext({ viewport: { width, height } });
         try {
           const publicPage = await publicReader.newPage();
@@ -396,6 +415,10 @@ function makeDocxXml(xml) {
           assert(await publicPage.getByRole('link', {
             name: /Глава 6(?![0-9])/, // rejected ZIP must not create a chapter
           }).count() === 0, name + ': rejected unsafe ZIP leaked into publication');
+          assert(await publicPage.getByRole('link', { name: 'Импорт глав', exact: true }).count() === 0,
+            name + ': guest received owner import link');
+          assert(await publicPage.getByRole('link', { name: /Глава 11(?![0-9])/ }).count() === 0,
+            name + ': appended draft leaked into public TOC');
           const first = publicPage.getByRole('link', { name: /Глава 1(?![0-9])/ });
           const readHref = await first.getAttribute('href');
           assert(new RegExp('^/reader/[1-9][0-9]*$').test(readHref || ''),

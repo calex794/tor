@@ -7,7 +7,7 @@ use tor_books::services::{
     authoring::{new_book_with_taxonomy, with_book_description, TaxonomyFields},
     book_registration::{
         source_identity, with_extra_source_links, with_registration_metadata, CreationSchedule,
-        CreationSettings, RegistrationFields,
+        CreationSettings, ProjectDetails, RegistrationFields,
     },
 };
 use tor_contracts::guest_reading::GuestReadingPolicy;
@@ -138,6 +138,11 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
         team_id,
         schedule,
         guest_reading,
+        project: ProjectDetails::parse(
+            form.project_vk_url.as_deref().unwrap_or(""),
+            form.project_telegram_url.as_deref().unwrap_or(""),
+            form.project_comment.as_deref().unwrap_or(""),
+        )?,
     };
     settings.validate()?;
     Ok(settings)

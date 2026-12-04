@@ -34,6 +34,8 @@ mod h_author_index_cases;
 mod h_cover_cases;
 #[path = "auth_postgres/http_helpers.rs"]
 mod http_helpers;
+#[path = "auth_postgres/owner_toc_cases.rs"]
+mod owner_toc_cases;
 #[path = "auth_postgres/pg_outage.rs"]
 mod pg_outage;
 use http_helpers::json_request;
@@ -985,4 +987,7 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     let revoked = send(&app, request("GET", "/me", "", &session, ORIGIN)).await;
     assert_eq!(revoked.status(), StatusCode::SEE_OTHER);
     assert_eq!(revoked.headers()[header::LOCATION], "/login");
+    b06_cases::verify_public_import_append(&app, &lookup, book_id).await;
+    owner_toc_cases::verify_shared_owner_toc(&app, &lookup, book_id, &second_session, &session)
+        .await;
 }
