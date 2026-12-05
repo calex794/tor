@@ -181,14 +181,21 @@ async fn b12_order_keyset_has_an_index_range_on_a_100k_chapter_book() {
         .await
         .unwrap();
 
+    // Earlier isolated CI cases reserve explicit chapter IDs above the sequence.
+    let id_base: i64 = sqlx::query_scalar("SELECT COALESCE(max(id),0)+1000000 FROM chapters")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
     for (first, last) in [(1_i32, 500_i32), (501, 100_000)] {
         let inserted = sqlx::query(
-            "INSERT INTO chapters (book_id,chapter_no,title,visibility,access_level,price_amount)
-             SELECT $1,n,'TOC scale fixture','draft','free',0 FROM generate_series($2::int,$3::int) n",
+            "INSERT INTO chapters (id,book_id,chapter_no,title,visibility,access_level,price_amount)
+             SELECT $4::BIGINT+n,$1,n,'TOC scale fixture','draft','free',0
+             FROM generate_series($2::int,$3::int) n",
         )
         .bind(book)
         .bind(first)
         .bind(last)
+        .bind(id_base)
         .execute(&mut *tx)
         .await
         .unwrap();
