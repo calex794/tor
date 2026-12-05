@@ -98,7 +98,7 @@ pub(super) async fn assert_history_across_move(
     session: (&str, &str, &str),
     ids: (i64, i64, i64, i64, i64, i64, i64),
 ) {
-    use super::{decode, html_body, paid_page, post_grant, ORIGIN};
+    use super::{decode, html_body, paid_page, post_grant, private_get, ORIGIN};
     use axum::http::StatusCode;
     use tor_accounts::services::security::session_token_digest;
     use tor_books::repositories::postgres::{ChapterDisplayMove, PgAuthoring};
@@ -134,6 +134,20 @@ pub(super) async fn assert_history_across_move(
     assert!(html.contains("data-toc-revision=\"1\""));
     assert!(!html.contains(&format!("href=\"/reader/{locked}\"")));
     assert!(!html.contains("SECRET_DRAFT_CHAPTER"));
+
+    let base = format!("/api/v1/reader/chapters/{paid}/toc/window?purchase_id={purchase}");
+    let stale = format!("{base}&before=1.{paid}");
+    assert_eq!(
+        private_get(app, &stale, Some(buyer_cookie)).await.status(),
+        StatusCode::CONFLICT
+    );
+    let current = format!("{base}&before=1:1.{paid}");
+    let page = private_get(app, &current, Some(buyer_cookie)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let items = decode(page).await;
+    assert_eq!(items["items"][0]["chapter_id"], free.to_string());
+    assert_eq!(items["items"][0]["access_level"], "free");
+
     let grant = post_grant(app, paid, Some(buyer_cookie), Some(csrf), ORIGIN, "{}").await;
     assert_eq!(grant.status(), StatusCode::OK);
     let grant = decode(grant).await;

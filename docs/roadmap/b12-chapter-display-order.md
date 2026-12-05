@@ -15,3 +15,9 @@ The opened main paths are book author pages (`books/.../postgres/owned_chapter_p
 - Allocate at most 100 sparse ranks; exhaustion refuses the write without renumbering. A bounded rebalance and audited rollback are separate from a single move. A moved chapter keeps its canonical number and its version pointers.
 - Keyset cursors must carry or resolve position for the same Book revision. Stale cursors restart at the current revision; legacy cursors continue working on unmoved Books. Indexed reads stay bounded at 500 and 100,000 chapters. No whole-book browser payload.
 - Before enabling a write path, prove an atomic move races safely with append/publication, before/after rights and SEO are identical, pinned paid V1 remains open from the same URL, and authorized TOCs plus next/previous agree without appearing as a new release. No working VPS or site activity.
+
+## Continuation and frozen archives
+
+Public, direct-purchase and active Layer continuation tokens bind the Book display revision while keeping canonical chapter number and ID. Revision-zero Books retain their old cursor syntax. A stale public token restarts around the same current chapter; private active readers stop pagination and prompt a reload without issuing a new chapter grant.
+
+The saved FREE archive routes require ordinary deletion and an independently kept exact pin. Order changes are fenced out during pending and ordinary deletion, so the single archived order is immutable while its legacy cursors are live. A lifted archival state invalidates the archive endpoint itself. The saved FREE pin and ChapterVersionId never depend on the position.
