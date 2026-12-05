@@ -31,7 +31,11 @@ pub(super) async fn layer_reader(
 
     // The metadata query repeats the concrete D entitlement check and fails
     // closed for expired subscriptions, age gates and site moderation.
-    let anchor = match state.layer.toc_anchor(actor_id, chapter_id).await {
+    let (anchor, display_revision) = match state
+        .layer
+        .toc_anchor_with_revision(actor_id, chapter_id)
+        .await
+    {
         Ok(anchor) => anchor,
         Err(error) => return deny(status(error)),
     };
@@ -40,7 +44,7 @@ pub(super) async fn layer_reader(
     // The browser POST has independent session, Origin, CSRF and rate limits.
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let mut response = private_response(
-        crate::layer_reader_pages::layer_reader_shell(&anchor, &csrf, s3_origin),
+        crate::layer_reader_pages::layer_reader_shell(&anchor, &csrf, s3_origin, display_revision),
         &cookies,
     );
     let csp = format!(

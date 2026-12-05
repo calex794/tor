@@ -77,7 +77,8 @@ SCOPE_CALLS = {
     "saved_place", "saved_state", "save_position", "add_book", "remove_book",
     "pinned_free_chapter", "pinned_free_chapters", "saved_archive_chapters", "saved_archive_toc_window", "purchased_only_books",
     "purchased_s3_completion_state", "complete_purchased_s3",
-    "set_ril_behavior_consent", "readable_purchases", "mixed_book_toc_window", "layer_toc_window",
+    "set_ril_behavior_consent", "readable_purchases", "mixed_book_toc_window",
+    "mixed_book_toc_window_at_revision", "layer_toc_window", "layer_toc_window_at_revision",
     # D-05: this helper checks the historical paid term and exact frozen
     # FREE edition. The grant invokes it before and after S3 signing.
     "authorized_free_source", "authorized_pack_plan",
@@ -2597,6 +2598,23 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                     "owner != Some(actor)",
                     "expected != current.schedule_revision",
                     "author_delayed_template::select_revision(&mut tx, actor, expected_template_revision)",
+                )) and "session_token_digest(&token)" in body
+            else:
+                scoped = False
+        elif (entry["source"] == "crates/web/src/auth/book_origin_metadata/chapter_order.rs"
+              and entry["template"] == "/me/books/{id}/settings/chapter-order"):
+            if (entry["method"], entry["handler"], policy) == ("GET", "page", "owner"):
+                scoped = _contains_scoped_call(body, {"owned_book"})
+            elif (entry["method"], entry["handler"], policy) == ("POST", "submit", "owner"):
+                repo = _production((root / "crates/books/src/repositories/postgres/book_display_order.rs")
+                                   .read_text(encoding="utf-8"))
+                scoped = all(_contains_scoped_call(body, {operation}) for operation in (
+                    "preview_owned_chapter_display_move_by_number", "apply_owned_chapter_display_move",
+                )) and all(marker in repo for marker in (
+                    "lock_session(&mut tx, digest).await? != actor",
+                    "owner_revision(&mut tx, actor, book, true).await?",
+                    "owner_user_id=$2", "m.role='owner'", "expected.revision != revision",
+                    "current != expected",
                 )) and "session_token_digest(&token)" in body
             else:
                 scoped = False

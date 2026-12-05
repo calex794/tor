@@ -101,6 +101,138 @@ pub(super) async fn verify_shared_owner_toc(
     let next = body_of(next).await;
     assert!(!next.contains("OWNER_TOC_DRAFT"));
     assert!(next.contains("OWNER_TOC_SCHEDULE"));
+    verify_public_display_order(app, book, session, revoked).await;
+}
+
+async fn verify_public_display_order(app: &Router, book: i64, session: &str, revoked: &str) {
+    let ids = fixture_sql(&format!(
+        "SELECT c.id,c.chapter_no FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+         WHERE c.book_id={book} AND c.access_level='free' AND c.visibility='public'
+           AND NOT c.admin_hold AND NOT c.is_deleted
+           AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+         ORDER BY c.chapter_no LIMIT 2"
+    ));
+    let ids: Vec<(&str, &str)> = ids
+        .lines()
+        .map(|line| line.split_once('|').unwrap())
+        .collect();
+    let [(first, first_no), (second, second_no)] = ids.as_slice() else {
+        panic!("at least two visible free chapters are required");
+    };
+    let base = format!("/api/v1/books/{book}/toc/window");
+    let around = format!("{base}?limit=1&around_chapter_id={first}");
+    let response = send(app, request("GET", &around, "", "", ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let initial: serde_json::Value = serde_json::from_str(&body_of(response).await).unwrap();
+    let stale = initial["after_cursor"].as_str().expect("legacy cursor");
+    assert!(!stale.contains(':'));
+
+    let settings = format!("/me/books/{book}/settings/chapter-order");
+    let anonymous = send(app, request("GET", &settings, "", "", ORIGIN)).await;
+    assert_eq!(anonymous.status(), StatusCode::SEE_OTHER);
+    let response = send(app, request("GET", &settings, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let csrf_cookie = cookie(&response, "tor-dev-csrf=");
+    let form = body_of(response).await;
+    let csrf = csrf_token(&form);
+    let cookies = format!("{session}; {csrf_cookie}");
+    let form =
+        format!("action=preview&chapter_no={second_no}&before_no={first_no}&csrf_token={csrf}");
+    let response = send(
+        app,
+        request("POST", &settings, &form, &cookies, "http://127.0.0.1:9999"),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    let expired = format!("{revoked}; {csrf_cookie}");
+    let response = send(app, request("POST", &settings, &form, &expired, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    let response = send(app, request("POST", &settings, &form, &cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let confirmation = body_of(response).await;
+    assert!(confirmation.contains("Подтвердить перестановку"));
+    let still_original = send(app, request("GET", &around, "", "", ORIGIN)).await;
+    let still_original: serde_json::Value =
+        serde_json::from_str(&body_of(still_original).await).unwrap();
+    assert_eq!(still_original["after_cursor"].as_str(), Some(stale));
+    let hidden = |name| {
+        let marker = format!("name=\"{name}\" value=\"");
+        confirmation
+            .split_once(&marker)
+            .unwrap()
+            .1
+            .split_once('"')
+            .unwrap()
+            .0
+    };
+    let apply = format!(
+        "action=apply&chapter_id={}&before_id={}&revision={}&current_key={}&next_key={}&csrf_token={csrf}",
+        hidden("chapter_id"),
+        hidden("before_id"),
+        hidden("revision"),
+        hidden("current_key"),
+        hidden("next_key"),
+    );
+    let response = send(app, request("POST", &settings, &apply, &cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let replay = send(app, request("POST", &settings, &apply, &cookies, ORIGIN)).await;
+    assert_eq!(replay.status(), StatusCode::CONFLICT);
+    let response = send(
+        app,
+        request(
+            "GET",
+            &format!("{base}?limit=1&after={stale}"),
+            "",
+            "",
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = send(
+        app,
+        request(
+            "GET",
+            &format!("{base}?limit=1&around_chapter_id={second}"),
+            "",
+            "",
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let page: serde_json::Value = serde_json::from_str(&body_of(response).await).unwrap();
+    assert_eq!(page["items"][0]["chapter_id"].as_str(), Some(*second));
+    let cursor = page["after_cursor"]
+        .as_str()
+        .expect("current revision cursor");
+    assert!(cursor.starts_with("1:"));
+    let response = send(
+        app,
+        request(
+            "GET",
+            &format!("{base}?limit=1&after={cursor}"),
+            "",
+            "",
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let next: serde_json::Value = serde_json::from_str(&body_of(response).await).unwrap();
+    assert_eq!(next["items"][0]["chapter_id"].as_str(), Some(*first));
+
+    let response = send(
+        app,
+        request("GET", &format!("/books/{book}"), "", "", ORIGIN),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_of(response).await;
+    let first_link = html.find(&format!("href=\"/reader/{first}\"")).unwrap();
+    let second_link = html.find(&format!("href=\"/reader/{second}\"")).unwrap();
+    assert!(second_link < first_link);
 }
 
 fn fixture_sql(sql: &str) -> String {

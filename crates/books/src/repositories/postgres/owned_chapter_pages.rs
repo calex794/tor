@@ -1,4 +1,4 @@
-//! B-12: private author chapter pages use a stable (chapter_no, id) cursor.
+//! B-12: private author chapter pages resolve stable chapter identities to display-order keys.
 //! The repository always scopes the query to the authenticated book owner.
 use super::PgAuthoring;
 use crate::services::{
@@ -80,8 +80,12 @@ impl PgAuthoring {
              WHERE c.book_id=$1 AND b.owner_user_id=$2
                AND NOT c.is_deleted AND NOT b.is_deleted
                AND NOT c.admin_hold AND NOT b.admin_hold
-               AND (c.chapter_no,c.id)>($3,$4)
-             ORDER BY c.chapter_no,c.id LIMIT $5",
+               AND (COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id)>
+                   (CASE WHEN b.chapter_display_order_revision=0 OR $4=0 THEN $3::BIGINT * 4294967296
+                         ELSE (SELECT COALESCE(a.display_order_key,a.chapter_no::BIGINT * 4294967296)
+                               FROM chapters a WHERE a.id=$4 AND a.book_id=$1 AND a.chapter_no=$3)
+                    END,$4)
+             ORDER BY COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id LIMIT $5",
         )
         .bind(book_id)
         .bind(user_id)
@@ -179,8 +183,12 @@ impl PgAuthoring {
                         SELECT 1 FROM user_level_grants ag WHERE ag.user_id=u.id
                           AND ag.level='pro_adult' AND ag.is_active)))
                AND NOT c.is_deleted AND NOT c.admin_hold AND c.visibility IN ('draft','public')
-               AND (c.chapter_no,c.id)>($4,$5)
-             ORDER BY c.chapter_no,c.id LIMIT $6",
+               AND (COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id)>
+                   (CASE WHEN b.chapter_display_order_revision=0 OR $5=0 THEN $4::BIGINT * 4294967296
+                         ELSE (SELECT COALESCE(a.display_order_key,a.chapter_no::BIGINT * 4294967296)
+                               FROM chapters a WHERE a.id=$5 AND a.book_id=$1 AND a.chapter_no=$4)
+                    END,$5)
+             ORDER BY COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id LIMIT $6",
         )
         .bind(book)
         .bind(actor)

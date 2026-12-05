@@ -57,11 +57,11 @@ pub(super) async fn page(
         return deny(StatusCode::NOT_FOUND);
     };
     let (cursor, side) = match (query.before.as_deref(), query.after.as_deref()) {
-        (Some(raw), None) => (MixedTocCursor::parse(raw), MixedTocSide::Before),
-        (None, Some(raw)) => (MixedTocCursor::parse(raw), MixedTocSide::After),
+        (Some(raw), None) => (MixedTocCursor::parse_at_revision(raw), MixedTocSide::Before),
+        (None, Some(raw)) => (MixedTocCursor::parse_at_revision(raw), MixedTocSide::After),
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let Some(cursor) = cursor else {
+    let Some((cursor, revision)) = cursor else {
         return deny(StatusCode::BAD_REQUEST);
     };
     let limit = query.limit.unwrap_or(60);
@@ -87,7 +87,14 @@ pub(super) async fn page(
     }
     let window = match state
         .entitlement
-        .mixed_book_toc_window(actor_id, chapter_id, purchase_id, cursor, side, limit)
+        .mixed_book_toc_window_at_revision(
+            actor_id,
+            chapter_id,
+            purchase_id,
+            (cursor, Some(revision)),
+            side,
+            limit,
+        )
         .await
     {
         Ok(window) => window,

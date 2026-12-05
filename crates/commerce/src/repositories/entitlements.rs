@@ -94,7 +94,8 @@ impl PgDirectEntitlements {
     ) -> Result<ReadableBookToc, DeliveryError> {
         let mut rows = sqlx::query(
             "WITH anchor AS (
-                SELECT c.book_id, c.chapter_no
+                SELECT c.book_id,
+                       COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) AS display_key
                 FROM library_purchased_chapters l
                 JOIN chapter_purchase_facts p
                   ON p.id=l.purchase_id AND p.user_id=l.user_id
@@ -105,6 +106,7 @@ impl PgDirectEntitlements {
             )
             SELECT c.book_id, p.id AS purchase_id, p.chapter_id, p.version_id,
                    v.version_no, c.chapter_no,
+                   COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) AS display_key,
                    b.title AS book_title, c.title AS chapter_title
             FROM anchor a
             JOIN chapters c ON c.book_id=a.book_id
@@ -116,8 +118,8 @@ impl PgDirectEntitlements {
             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=p.chapter_id
             WHERE l.user_id=$1
               AND tor_purchase_version_readable($1,p.id,p.chapter_id,p.version_id)
-            ORDER BY ABS(c.chapter_no::BIGINT-a.chapter_no::BIGINT),
-                     c.chapter_no, p.id
+            ORDER BY ABS(COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296)-a.display_key),
+                     display_key, p.id
             LIMIT 101",
         )
         .bind(actor.get())
@@ -130,7 +132,10 @@ impl PgDirectEntitlements {
         rows.truncate(100);
         let mut items = Vec::with_capacity(rows.len());
         for row in rows {
-            items.push(ReadablePurchase {
+            let key: i64 = row
+                .try_get("display_key")
+                .map_err(|_| DeliveryError::Unavailable)?;
+            let detail = ReadablePurchase {
                 book_id: row
                     .try_get("book_id")
                     .map_err(|_| DeliveryError::Unavailable)?,
@@ -155,9 +160,11 @@ impl PgDirectEntitlements {
                 chapter_title: row
                     .try_get("chapter_title")
                     .map_err(|_| DeliveryError::Unavailable)?,
-            });
+            };
+            items.push((key, detail));
         }
-        items.sort_by_key(|item| (item.chapter_no, item.purchase_id));
+        items.sort_by_key(|(key, item)| (*key, item.purchase_id));
+        let items = items.into_iter().map(|(_, item)| item).collect();
         Ok(ReadableBookToc { items, truncated })
     }
 
@@ -171,9 +178,21 @@ impl PgDirectEntitlements {
         chapter_id: PositiveId,
         purchase_id: PositiveId,
     ) -> Result<MixedBookToc, DeliveryError> {
+        self.mixed_book_toc_with_revision(actor, chapter_id, purchase_id)
+            .await
+            .map(|(toc, _)| toc)
+    }
+
+    pub async fn mixed_book_toc_with_revision(
+        &self,
+        actor: PositiveId,
+        chapter_id: PositiveId,
+        purchase_id: PositiveId,
+    ) -> Result<(MixedBookToc, i64), DeliveryError> {
         let rows = sqlx::query(
             "WITH anchor AS (
-                SELECT c.book_id, c.chapter_no
+                SELECT c.book_id,
+                       COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) AS display_key
                 FROM library_purchased_chapters l
                 JOIN chapter_purchase_facts p
                   ON p.id=l.purchase_id AND p.user_id=l.user_id
@@ -184,6 +203,8 @@ impl PgDirectEntitlements {
             )
             SELECT c.id AS chapter_id, c.chapter_no, c.title AS chapter_title,
                    c.access_level, c.price_amount,
+                   COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) AS display_key,
+                   b.chapter_display_order_revision,
                    owned.purchase_id, owned.version_id, owned.version_no
             FROM anchor a
             JOIN chapters c ON c.book_id=a.book_id
@@ -210,8 +231,8 @@ impl PgDirectEntitlements {
                        ON pv.chapter_id=cp.chapter_id AND pv.id=cp.version_id
                      WHERE cp.chapter_id=c.id
                    ))
-            ORDER BY ABS(c.chapter_no::BIGINT-a.chapter_no::BIGINT),
-                     c.chapter_no, c.id
+            ORDER BY ABS(COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296)-a.display_key),
+                     display_key, c.id
             LIMIT 101",
         )
         .bind(actor.get())
@@ -221,6 +242,12 @@ impl PgDirectEntitlements {
         .await
         .map_err(|_| DeliveryError::Unavailable)?;
         let truncated = rows.len() > 100;
+        let display_revision = rows
+            .first()
+            .map(|row| row.try_get("chapter_display_order_revision"))
+            .transpose()
+            .map_err(|_| DeliveryError::Unavailable)?
+            .unwrap_or(0);
         let mut chapters = Vec::with_capacity(rows.len().min(100));
         for row in rows.into_iter().take(100) {
             let owned_id: Option<i64> = row
@@ -250,7 +277,10 @@ impl PgDirectEntitlements {
                     }
                 }
             };
-            chapters.push(MixedTocChapter {
+            let key: i64 = row
+                .try_get("display_key")
+                .map_err(|_| DeliveryError::Unavailable)?;
+            let chapter = MixedTocChapter {
                 chapter_id: row
                     .try_get("chapter_id")
                     .map_err(|_| DeliveryError::Unavailable)?,
@@ -261,13 +291,18 @@ impl PgDirectEntitlements {
                     .try_get("chapter_title")
                     .map_err(|_| DeliveryError::Unavailable)?,
                 access,
-            });
+            };
+            chapters.push((key, chapter));
         }
-        chapters.sort_by_key(|row| (row.chapter_no, row.chapter_id));
-        Ok(MixedBookToc {
-            chapters,
-            truncated,
-        })
+        chapters.sort_by_key(|(key, chapter)| (*key, chapter.chapter_id));
+        let chapters = chapters.into_iter().map(|(_, chapter)| chapter).collect();
+        Ok((
+            MixedBookToc {
+                chapters,
+                truncated,
+            },
+            display_revision,
+        ))
     }
 
     /// A bounded, actor-scoped batch lookup for the follow feed. Only D's

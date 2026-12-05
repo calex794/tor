@@ -4,7 +4,12 @@ use crate::pages::escape_html;
 use axum::response::Html;
 use tor_commerce::services::reader_views::LayerTocAnchor;
 
-pub fn layer_reader_shell(anchor: &LayerTocAnchor, csrf: &str, s3_origin: &str) -> Html<String> {
+pub fn layer_reader_shell(
+    anchor: &LayerTocAnchor,
+    csrf: &str,
+    s3_origin: &str,
+    display_revision: i64,
+) -> Html<String> {
     let chapter_id = anchor.chapter_id;
     let chapter_no = anchor.chapter_no;
     let title = escape_html(&anchor.chapter_title);
@@ -51,7 +56,7 @@ pub fn layer_reader_shell(anchor: &LayerTocAnchor, csrf: &str, s3_origin: &str) 
     let body = format!(
         r#"<section class="section reader-page reader-private reader-paid"
                data-layer-chapter-reader data-chapter-id="{chapter_id}"
-               data-csrf-token="{csrf}" data-s3-origin="{s3_origin}"
+               data-csrf-token="{csrf}" data-s3-origin="{s3_origin}" data-toc-revision="{display_revision}"
                aria-labelledby="reader-title">
              <header class="reader-topbar" aria-label="Панель чтения Layer">
                <a class="reader-topbar__back" href="/me/library" aria-label="К библиотеке">
@@ -108,7 +113,7 @@ mod tests {
             book_title: "Книга <img src=x>".into(),
             ordinary_deleted: false,
         };
-        let html = layer_reader_shell(&anchor, "csrf_test", "https://private.example.test").0;
+        let html = layer_reader_shell(&anchor, "csrf_test", "https://private.example.test", 0).0;
         assert!(html.contains("data-layer-chapter-reader"));
         assert!(html.contains("data-chapter-id=\"42\""));
         assert!(html.contains("Глава 28."));
@@ -135,7 +140,7 @@ mod tests {
             book_title: "Удалённая книга".into(),
             ordinary_deleted: true,
         };
-        let html = layer_reader_shell(&anchor, "test", "https://private.example.test").0;
+        let html = layer_reader_shell(&anchor, "test", "https://private.example.test", 0).0;
         assert!(html.contains("data-layer-archive=\"1\""));
         assert!(html.contains("Удалена с сайта · доступна вам в архиве Layer"));
         assert!(!html.contains("Текущая опубликованная редакция Layer"));

@@ -21,6 +21,22 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': TOC contains private chapter body');
   await inspect(page, viewport, 'shared-owner-toc');
 
+  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await page.getByRole('link', { name: 'Порядок глав', exact: true }).click();
+  await page.getByLabel('Номер главы, которую нужно переместить').fill('3');
+  await page.getByLabel('Перед главой с номером').fill('1');
+  const proposal = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/settings/chapter-order') && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Проверить перестановку' }).click(),
+  ]);
+  assert(proposal[0].status() === 200, viewport + ': order proposal unavailable');
+  assert(await page.getByRole('button', { name: 'Подтвердить перестановку' }).isVisible(),
+    viewport + ': author must review before changing chapter order');
+  assert(!(await page.content()).includes('PRIVATE S058 browser content'),
+    viewport + ': order proposal contains private chapter body');
+  await inspect(page, viewport, 'chapter-order-preview');
+  await page.goto(publicUrl);
+
   await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
   await page.waitForURL(publicUrl + '?view=reader#chapters');
   await verifyReaderToc(page, viewport);

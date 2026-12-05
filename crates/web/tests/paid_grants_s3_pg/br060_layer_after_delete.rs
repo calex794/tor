@@ -344,11 +344,16 @@ pub(super) async fn after_deletion(
     assert!(!second_html.contains("Second paid edition content"));
     let shell = private_get(app, &format!("/read/layer/{chapter}"), Some(&active.cookie)).await;
     assert_eq!(shell.status(), StatusCode::OK);
-    assert!(html_body(shell).await.contains("data-layer-archive=\"1\""));
+    let shell_html = html_body(shell).await;
+    assert!(shell_html.contains("data-layer-archive=\"1\""));
+    let (_, revision_and_html) = shell_html.split_once("data-toc-revision=\"").unwrap();
+    let (revision, _) = revision_and_html.split_once('"').unwrap();
     assert_eq!(
         private_get(
             app,
-            &format!("/api/v1/reader/layer/{chapter}/toc/window?after=1.{chapter}&limit=36"),
+            &format!(
+                "/api/v1/reader/layer/{chapter}/toc/window?after={revision}:1.{chapter}&limit=36"
+            ),
             Some(&active.cookie),
         )
         .await

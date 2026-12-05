@@ -165,6 +165,7 @@ async fn d_05_layer_toc_205_pages_canonical_entitlement_and_revocation() {
     assert_eq!(before.chapters.first().unwrap().chapter_no, 145);
     assert_eq!(before.chapters.last().unwrap().chapter_no, 204);
     assert!(before.next_cursor.is_some());
+    verify_layer_move_revision(&pool, &toc, book, buyer, anchor, last).await;
     assert_eq!(
         toc.layer_toc_window(
             id(owner),
@@ -247,4 +248,77 @@ async fn d_05_layer_toc_205_pages_canonical_entitlement_and_revocation() {
         "a revoked Layer must not page historical metadata"
     );
     pool.close().await;
+}
+
+async fn verify_layer_move_revision(
+    pool: &sqlx::PgPool,
+    toc: &PgLayerChapterEntitlements,
+    book: i64,
+    buyer: i64,
+    anchor: i64,
+    moved: i64,
+) {
+    // In this isolated commerce fixture, emulate B's display-only write.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE chapters SET display_order_key=1 WHERE book_id=$1 AND id=$2")
+        .bind(book)
+        .bind(moved)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE books SET chapter_display_order_revision=1 WHERE id=$1")
+        .bind(book)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let (unchanged_anchor, revision) = toc
+        .toc_anchor_with_revision(id(buyer), id(anchor))
+        .await
+        .unwrap();
+    assert_eq!(unchanged_anchor.chapter_no, 1);
+    assert_eq!(revision, 1);
+    let cursor = MixedTocCursor {
+        chapter_no: 1,
+        chapter_id: anchor,
+    };
+    assert!(matches!(
+        toc.layer_toc_window_at_revision(
+            id(buyer),
+            id(anchor),
+            (cursor, Some(0)),
+            MixedTocSide::Before,
+            1,
+        )
+        .await,
+        Err(DeliveryError::Conflict)
+    ));
+    let previous = toc
+        .layer_toc_window_at_revision(
+            id(buyer),
+            id(anchor),
+            (cursor, Some(revision)),
+            MixedTocSide::Before,
+            1,
+        )
+        .await
+        .unwrap();
+    assert_eq!(previous.chapters.len(), 1);
+    assert_eq!(previous.chapters[0].chapter_id, moved);
+    assert_eq!(previous.chapters[0].chapter_no, 205);
+
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE chapters SET display_order_key=NULL WHERE book_id=$1 AND id=$2")
+        .bind(book)
+        .bind(moved)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE books SET chapter_display_order_revision=2 WHERE id=$1")
+        .bind(book)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 }

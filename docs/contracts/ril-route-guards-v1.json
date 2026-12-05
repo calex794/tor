@@ -3354,6 +3354,20 @@
       "source": "crates/web/src/auth/author_price_defaults.rs",
       "handler": "delayed_template::save",
       "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/chapter-order",
+      "source": "crates/web/src/auth/book_origin_metadata/chapter_order.rs",
+      "handler": "page",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/chapter-order",
+      "source": "crates/web/src/auth/book_origin_metadata/chapter_order.rs",
+      "handler": "submit",
+      "policy": "owner"
     }
   ]
 }

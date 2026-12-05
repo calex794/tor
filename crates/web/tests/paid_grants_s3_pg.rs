@@ -586,8 +586,6 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     // S065/C-12: real MinIO+Chromium switches current sealed V2 to
     // historical sealed V1 and decrypts its attached PNG, without a purchase.
     s065_admin_browser::verify(&app, &accounts, &url, chapter, v2, v1, &stranger_cookie).await;
-    // Capture real Rust HTML and mixed free/paid/locked UI before hiding.
-    // Hidden-book entitlement is verified separately.
     let visible_page = paid_page(&app, chapter, purchase_id, &buyer_cookie).await;
     assert_eq!(visible_page.status(), StatusCode::OK);
     let visible_html = html_body(visible_page).await;
@@ -611,8 +609,6 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     assert!(!visible_html.contains("<svg onload="));
     assert!(!visible_html.contains("<img src=x"));
 
-    // Chapter 2 has both a verified paid predecessor (V1) and a publicly
-    // readable free successor. Neither link is derived from progress data.
     let adjacent = paid_page(&app, chapter_two, purchase_two_id, &buyer_cookie).await;
     assert_eq!(adjacent.status(), StatusCode::OK);
     let adjacent_html = html_body(adjacent).await;
@@ -624,6 +620,14 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     )));
     assert!(!adjacent_html.contains(&format!("href=\"/reader/{locked_chapter}\"")));
     assert!(!adjacent_html.contains("SECRET_DRAFT_CHAPTER"));
+    toc_fixtures::assert_history_across_move(
+        &app,
+        &accounts,
+        (&author_cookie, &buyer_cookie, &csrf),
+        (author, book, purchase_id, v1),
+        (chapter, free_chapter, locked_chapter),
+    )
+    .await;
 
     pg(
         &url,

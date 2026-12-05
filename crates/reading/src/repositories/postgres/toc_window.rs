@@ -5,7 +5,7 @@ use crate::services::{
     toc::{TocCursor, TocWindowPage, TocWindowPosition, MAX_PAGE_SIZE},
     PublicChapterLink, ReadingError,
 };
-use sqlx::{postgres::PgRow, Row};
+use sqlx::{postgres::PgRow, Postgres, Row, Transaction};
 
 // Keep the same publication and age predicates as public_book_page_for_session.
 // $1 = book, $2 = chapter number/id, $3 = optional session digest.
@@ -31,6 +31,7 @@ const VISIBLE_CHAPTERS: &str = "\
       ))";
 
 const CHAPTER_FIELDS: &str = "SELECT c.id, c.chapter_no, c.title, c.access_level, c.price_amount ";
+const DISPLAY_KEY: &str = "COALESCE(c.display_order_key, c.chapter_no::BIGINT * 4294967296)";
 
 fn chapter_from_row(row: PgRow) -> Result<PublicChapterLink, ReadingError> {
     Ok(PublicChapterLink {
@@ -44,30 +45,37 @@ fn chapter_from_row(row: PgRow) -> Result<PublicChapterLink, ReadingError> {
 
 impl PgReader {
     async fn visible_toc_anchor(
-        &self,
+        tx: &mut Transaction<'_, Postgres>,
         book_id: i64,
         chapter_id: i64,
         digest: Option<&[u8; 32]>,
-    ) -> Result<Option<PublicChapterLink>, ReadingError> {
-        let statement = format!("{CHAPTER_FIELDS}{VISIBLE_CHAPTERS} AND c.id = $2");
-        // SQL text contains only the two fixed query fragments and a literal predicate.
+    ) -> Result<Option<(PublicChapterLink, i64, i64)>, ReadingError> {
+        let statement = format!(
+            "{CHAPTER_FIELDS}, {DISPLAY_KEY} AS display_key, b.chapter_display_order_revision
+             {VISIBLE_CHAPTERS} AND c.id = $2"
+        );
         sqlx::query(sqlx::AssertSqlSafe(statement))
             .bind(book_id)
             .bind(chapter_id)
             .bind(digest.map(|value| value.as_slice()))
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut **tx)
             .await
             .map_err(map_db)?
-            .map(chapter_from_row)
+            .map(|row| {
+                let key = row.try_get("display_key").map_err(map_db)?;
+                let revision = row
+                    .try_get("chapter_display_order_revision")
+                    .map_err(map_db)?;
+                Ok((chapter_from_row(row)?, key, revision))
+            })
             .transpose()
     }
 
-    // A reverse SQL query is reversed in memory so the browser always receives
-    // ascending (chapter_no, id) order, including equal-numbered chapters.
+    // Keep an ascending order in the response even when fetching backward.
     async fn visible_toc_side(
-        &self,
+        tx: &mut Transaction<'_, Postgres>,
         book_id: i64,
-        anchor: TocCursor,
+        anchor_key: i64,
         before: bool,
         limit: u16,
         digest: Option<&[u8; 32]>,
@@ -75,17 +83,16 @@ impl PgReader {
         let (comparison, direction) = if before { ("<", "DESC") } else { (">", "ASC") };
         let statement = format!(
             "{CHAPTER_FIELDS}{VISIBLE_CHAPTERS} \
-             AND (c.chapter_no, c.id) {comparison} ($2, $4) \
-             ORDER BY c.chapter_no {direction}, c.id {direction} LIMIT $5"
+             AND {DISPLAY_KEY} {comparison} $2 \
+             ORDER BY {DISPLAY_KEY} {direction} LIMIT $4"
         );
-        // The comparison and direction are selected from fixed literals above.
+        // Only the two fixed comparison/direction pairs are interpolated.
         let rows = sqlx::query(sqlx::AssertSqlSafe(statement))
             .bind(book_id)
-            .bind(anchor.chapter_no)
+            .bind(anchor_key)
             .bind(digest.map(|value| value.as_slice()))
-            .bind(anchor.chapter_id)
             .bind(i64::from(limit) + 1)
-            .fetch_all(&self.pool)
+            .fetch_all(&mut **tx)
             .await
             .map_err(map_db)?;
         let has_more = rows.len() > usize::from(limit);
@@ -109,6 +116,18 @@ impl PgReader {
         limit: u16,
         digest: Option<&[u8; 32]>,
     ) -> Result<Option<TocWindowPage>, ReadingError> {
+        self.public_toc_window_for_session_at_revision(book_id, position, limit, digest, 0)
+            .await
+    }
+
+    pub async fn public_toc_window_for_session_at_revision(
+        &self,
+        book_id: u64,
+        position: TocWindowPosition,
+        limit: u16,
+        digest: Option<&[u8; 32]>,
+        expected_revision: i64,
+    ) -> Result<Option<TocWindowPage>, ReadingError> {
         if limit == 0 || limit > MAX_PAGE_SIZE {
             return Err(ReadingError::InvalidPage);
         }
@@ -127,7 +146,14 @@ impl PgReader {
         if anchor_id <= 0 {
             return Err(ReadingError::InvalidPage);
         }
-        let Some(anchor_chapter) = self.visible_toc_anchor(book_id, anchor_id, digest).await?
+        // Anchor, both sides and count must see one TOC revision.
+        let mut tx = self.pool.begin().await.map_err(map_db)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(map_db)?;
+        let Some((anchor_chapter, anchor_key, revision)) =
+            Self::visible_toc_anchor(&mut tx, book_id, anchor_id, digest).await?
         else {
             return Ok(None);
         };
@@ -136,7 +162,7 @@ impl PgReader {
             chapter_id: i64::try_from(anchor_chapter.id).map_err(|_| ReadingError::Unavailable)?,
         };
         if let TocWindowPosition::Before(cursor) | TocWindowPosition::After(cursor) = position {
-            if cursor != anchor {
+            if cursor != anchor || expected_revision != revision {
                 return Err(ReadingError::InvalidPage);
             }
         }
@@ -145,12 +171,24 @@ impl PgReader {
             TocWindowPosition::Around(_) => {
                 let before_limit = (limit - 1) / 2;
                 let after_limit = limit - 1 - before_limit;
-                let (mut older, has_before) = self
-                    .visible_toc_side(book_id, anchor, true, before_limit, digest)
-                    .await?;
-                let (newer, has_after) = self
-                    .visible_toc_side(book_id, anchor, false, after_limit, digest)
-                    .await?;
+                let (mut older, has_before) = Self::visible_toc_side(
+                    &mut tx,
+                    book_id,
+                    anchor_key,
+                    true,
+                    before_limit,
+                    digest,
+                )
+                .await?;
+                let (newer, has_after) = Self::visible_toc_side(
+                    &mut tx,
+                    book_id,
+                    anchor_key,
+                    false,
+                    after_limit,
+                    digest,
+                )
+                .await?;
                 older.push(anchor_chapter);
                 older.extend(newer);
                 // Counts only published, visible metadata for an eligible book.
@@ -160,38 +198,39 @@ impl PgReader {
                 let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(statement))
                     .bind(book_id)
                     .bind(digest.map(|value| value.as_slice()))
-                    .fetch_one(&self.pool)
+                    .fetch_one(&mut *tx)
                     .await
                     .map_err(map_db)?;
                 (older, has_before, has_after, Some(total))
             }
             TocWindowPosition::Before(_) => {
-                let (older, has_more) = self
-                    .visible_toc_side(book_id, anchor, true, limit, digest)
-                    .await?;
+                let (older, has_more) =
+                    Self::visible_toc_side(&mut tx, book_id, anchor_key, true, limit, digest)
+                        .await?;
                 (older, has_more, true, None)
             }
             TocWindowPosition::After(_) => {
-                let (newer, has_more) = self
-                    .visible_toc_side(book_id, anchor, false, limit, digest)
-                    .await?;
+                let (newer, has_more) =
+                    Self::visible_toc_side(&mut tx, book_id, anchor_key, false, limit, digest)
+                        .await?;
                 (newer, true, has_more, None)
             }
         };
         let before_cursor = if has_before {
             chapters
                 .first()
-                .map(|chapter| TocCursor::encode(chapter.number, chapter.id))
+                .map(|chapter| TocCursor::encode_at_revision(chapter.number, chapter.id, revision))
         } else {
             None
         };
         let after_cursor = if has_after {
             chapters
                 .last()
-                .map(|chapter| TocCursor::encode(chapter.number, chapter.id))
+                .map(|chapter| TocCursor::encode_at_revision(chapter.number, chapter.id, revision))
         } else {
             None
         };
+        tx.commit().await.map_err(map_db)?;
         Ok(Some(TocWindowPage {
             chapters,
             before_cursor,
