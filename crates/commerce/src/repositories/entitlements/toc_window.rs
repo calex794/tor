@@ -112,7 +112,11 @@ impl PgDirectEntitlements {
         }
         let validate = format!("{ELIGIBLE} AND c.chapter_no=$4 AND c.id=$5 LIMIT 1");
         // ELIGIBLE is static; actor, purchase and cursor values remain bound.
-        let mut tx = self.pool.begin().await.map_err(|_| DeliveryError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| DeliveryError::Unavailable)?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
             .execute(&mut *tx)
             .await
@@ -127,7 +131,9 @@ impl PgDirectEntitlements {
             .await
             .map_err(|_| DeliveryError::Unavailable)?
             .ok_or(DeliveryError::Invalid)?;
-        let key: i64 = edge.try_get("display_key").map_err(|_| DeliveryError::Unavailable)?;
+        let key: i64 = edge
+            .try_get("display_key")
+            .map_err(|_| DeliveryError::Unavailable)?;
         let (comparison, order) = match side {
             MixedTocSide::Before => ("<", "DESC"),
             MixedTocSide::After => (">", "ASC"),

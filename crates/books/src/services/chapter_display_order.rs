@@ -91,7 +91,10 @@ mod tests {
             ranks_between(None, None, 1000, MAX_MOVE_GROUP + 1),
             Err(DisplayOrderError::InvalidSelection)
         );
-        assert_eq!(canonical_order_key(0), Err(DisplayOrderError::InvalidBounds));
+        assert_eq!(
+            canonical_order_key(0),
+            Err(DisplayOrderError::InvalidBounds)
+        );
         assert_eq!(
             append_order_ceiling(-1),
             Err(DisplayOrderError::InvalidBounds)
@@ -99,9 +102,7 @@ mod tests {
         let last = canonical_order_key(i32::MAX).unwrap();
         assert!(last < append_order_ceiling(i32::MAX).unwrap());
         assert_eq!(
-            ranks_between(Some(last), None, i64::MAX, 1)
-                .unwrap()
-                .len(),
+            ranks_between(Some(last), None, i64::MAX, 1).unwrap().len(),
             1
         );
     }

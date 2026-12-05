@@ -93,12 +93,21 @@ mod tests {
             chapter_no: 501,
             chapter_id: 123_456,
         };
-        assert_eq!(TocCursor::parse_at_revision("501.123456"), Some((expected, 0)));
+        assert_eq!(
+            TocCursor::parse_at_revision("501.123456"),
+            Some((expected, 0))
+        );
         assert_eq!(
             TocCursor::parse_at_revision(&TocCursor::encode_at_revision(501, 123_456, 2)),
             Some((expected, 2))
         );
-        for malformed in ["0:1.2", "-1:1.2", "1:2:3.4", "1:2.0", "99999999999999999999:1.2"] {
+        for malformed in [
+            "0:1.2",
+            "-1:1.2",
+            "1:2:3.4",
+            "1:2.0",
+            "99999999999999999999:1.2",
+        ] {
             assert!(TocCursor::parse_at_revision(malformed).is_none());
         }
     }

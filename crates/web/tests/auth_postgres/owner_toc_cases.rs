@@ -101,6 +101,110 @@ pub(super) async fn verify_shared_owner_toc(
     let next = body_of(next).await;
     assert!(!next.contains("OWNER_TOC_DRAFT"));
     assert!(next.contains("OWNER_TOC_SCHEDULE"));
+    verify_public_display_order(app, &author, book, actor, session).await;
+}
+
+async fn verify_public_display_order(
+    app: &Router,
+    author: &tor_books::repositories::postgres::PgAuthoring,
+    book: i64,
+    owner: i64,
+    session: &str,
+) {
+    use tor_accounts::services::security::session_token_digest;
+    use tor_books::repositories::postgres::ChapterDisplayMove;
+
+    let ids = fixture_sql(&format!(
+        "SELECT c.id FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+         WHERE c.book_id={book} AND c.access_level='free' AND c.visibility='public'
+           AND NOT c.admin_hold AND NOT c.is_deleted
+           AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+         ORDER BY c.chapter_no LIMIT 2"
+    ));
+    let ids: Vec<i64> = ids.lines().map(|line| line.parse().unwrap()).collect();
+    let [first, second] = ids.as_slice() else {
+        panic!("at least two visible free chapters are required");
+    };
+    let base = format!("/api/v1/books/{book}/toc/window");
+    let around = format!("{base}?limit=1&around_chapter_id={first}");
+    let response = send(app, request("GET", &around, "", "", ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let initial: serde_json::Value = serde_json::from_str(&body_of(response).await).unwrap();
+    let stale = initial["after_cursor"].as_str().expect("legacy cursor");
+    assert!(!stale.contains(':'));
+
+    let token = session.strip_prefix("tor-dev-session=").unwrap();
+    let selection = ChapterDisplayMove {
+        chapter_id: *second,
+        before_chapter_id: Some(*first),
+    };
+    let preview = author
+        .preview_owned_chapter_display_move(owner, book, selection)
+        .await
+        .unwrap();
+    assert_eq!(
+        author
+            .apply_owned_chapter_display_move(owner, &session_token_digest(token), preview)
+            .await,
+        Ok(1)
+    );
+    let response = send(
+        app,
+        request(
+            "GET",
+            &format!("{base}?limit=1&after={stale}"),
+            "",
+            "",
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    let response = send(
+        app,
+        request(
+            "GET",
+            &format!("{base}?limit=1&around_chapter_id={second}"),
+            "",
+            "",
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let page: serde_json::Value = serde_json::from_str(&body_of(response).await).unwrap();
+    assert_eq!(
+        page["items"][0]["chapter_id"].as_str(),
+        Some(second.to_string().as_str())
+    );
+    let cursor = page["after_cursor"]
+        .as_str()
+        .expect("current revision cursor");
+    assert!(cursor.starts_with("1:"));
+    let response = send(
+        app,
+        request(
+            "GET",
+            &format!("{base}?limit=1&after={cursor}"),
+            "",
+            "",
+            ORIGIN,
+        ),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let next: serde_json::Value = serde_json::from_str(&body_of(response).await).unwrap();
+    assert_eq!(
+        next["items"][0]["chapter_id"].as_str(),
+        Some(first.to_string().as_str())
+    );
+
+    let response = send(app, request("GET", &format!("/books/{book}"), "", "", ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_of(response).await;
+    let first_link = html.find(&format!("href=\"/reader/{first}\"")).unwrap();
+    let second_link = html.find(&format!("href=\"/reader/{second}\"")).unwrap();
+    assert!(second_link < first_link);
 }
 
 fn fixture_sql(sql: &str) -> String {

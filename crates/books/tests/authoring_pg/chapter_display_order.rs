@@ -147,7 +147,10 @@ async fn b12_display_move_is_owner_bound_atomic_and_preserves_canonical_rows() {
     .unwrap();
     assert_eq!(audit, [(1, eight, preview.current_key, preview.next_key)]);
 
-    assert_eq!(repo.next_owned_chapter_number(owner, book).await.unwrap(), 9);
+    assert_eq!(
+        repo.next_owned_chapter_number(owner, book).await.unwrap(),
+        9
+    );
     add(&repo, owner, book, 9, 'd').await;
     assert_eq!(ordered(&pool, book).await, [8, 1, 4, 9]);
 }

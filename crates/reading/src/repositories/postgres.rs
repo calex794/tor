@@ -185,7 +185,9 @@ impl PgReader {
         let Some(book) = row else {
             return Ok(None);
         };
-        let revision: i64 = book.try_get("chapter_display_order_revision").map_err(map_db)?;
+        let revision: i64 = book
+            .try_get("chapter_display_order_revision")
+            .map_err(map_db)?;
         if after.is_some() && expected_revision != revision {
             return Err(ReadingError::InvalidPage);
         }

@@ -63,7 +63,9 @@ impl PgReader {
             .map_err(map_db)?
             .map(|row| {
                 let key = row.try_get("display_key").map_err(map_db)?;
-                let revision = row.try_get("chapter_display_order_revision").map_err(map_db)?;
+                let revision = row
+                    .try_get("chapter_display_order_revision")
+                    .map_err(map_db)?;
                 Ok((chapter_from_row(row)?, key, revision))
             })
             .transpose()
@@ -169,10 +171,24 @@ impl PgReader {
             TocWindowPosition::Around(_) => {
                 let before_limit = (limit - 1) / 2;
                 let after_limit = limit - 1 - before_limit;
-                let (mut older, has_before) = Self::visible_toc_side(&mut tx, book_id, anchor_key, true, before_limit, digest)
-                    .await?;
-                let (newer, has_after) = Self::visible_toc_side(&mut tx, book_id, anchor_key, false, after_limit, digest)
-                    .await?;
+                let (mut older, has_before) = Self::visible_toc_side(
+                    &mut tx,
+                    book_id,
+                    anchor_key,
+                    true,
+                    before_limit,
+                    digest,
+                )
+                .await?;
+                let (newer, has_after) = Self::visible_toc_side(
+                    &mut tx,
+                    book_id,
+                    anchor_key,
+                    false,
+                    after_limit,
+                    digest,
+                )
+                .await?;
                 older.push(anchor_chapter);
                 older.extend(newer);
                 // Counts only published, visible metadata for an eligible book.
@@ -188,13 +204,15 @@ impl PgReader {
                 (older, has_before, has_after, Some(total))
             }
             TocWindowPosition::Before(_) => {
-                let (older, has_more) = Self::visible_toc_side(&mut tx, book_id, anchor_key, true, limit, digest)
-                    .await?;
+                let (older, has_more) =
+                    Self::visible_toc_side(&mut tx, book_id, anchor_key, true, limit, digest)
+                        .await?;
                 (older, has_more, true, None)
             }
             TocWindowPosition::After(_) => {
-                let (newer, has_more) = Self::visible_toc_side(&mut tx, book_id, anchor_key, false, limit, digest)
-                    .await?;
+                let (newer, has_more) =
+                    Self::visible_toc_side(&mut tx, book_id, anchor_key, false, limit, digest)
+                        .await?;
                 (newer, true, has_more, None)
             }
         };
