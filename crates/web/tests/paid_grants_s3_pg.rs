@@ -624,7 +624,8 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         &app,
         &accounts,
         (&author_cookie, &buyer_cookie, &csrf),
-        (author, book, chapter, free_chapter, locked_chapter, purchase_id, v1),
+        (author, book, purchase_id, v1),
+        (chapter, free_chapter, locked_chapter),
     )
     .await;
 

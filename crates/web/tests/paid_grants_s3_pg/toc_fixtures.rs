@@ -96,7 +96,8 @@ pub(super) async fn assert_history_across_move(
     app: &axum::Router,
     accounts: &tor_accounts::repositories::PgAccounts,
     session: (&str, &str, &str),
-    ids: (i64, i64, i64, i64, i64, i64, i64),
+    ids: (i64, i64, i64, i64),
+    chapters: (i64, i64, i64),
 ) {
     use super::{decode, html_body, paid_page, post_grant, private_get, ORIGIN};
     use axum::http::StatusCode;
@@ -104,7 +105,8 @@ pub(super) async fn assert_history_across_move(
     use tor_books::repositories::postgres::{ChapterDisplayMove, PgAuthoring};
 
     let (author_cookie, buyer_cookie, csrf) = session;
-    let (author, book, paid, free, locked, purchase, historical) = ids;
+    let (author, book, purchase, historical) = ids;
+    let (paid, free, locked) = chapters;
     let digest = session_token_digest(author_cookie);
     let repository = PgAuthoring::new(accounts.pool().clone());
     let preview = repository
