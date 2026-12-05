@@ -336,6 +336,91 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
         .0,
         StatusCode::CONFLICT,
     );
+    // BOOK-01: publishing invalidates the old draft-mode preview, but a
+    // new append preview allows only numbers beyond the existing chapters.
+    author.release_book(owner, id).await.unwrap();
+    let page = call(&app, &root, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(page.0, StatusCode::OK);
+    assert!(page.1.contains("как черновики"));
+    assert_eq!(
+        call(
+            &app,
+            &preview_url,
+            "POST",
+            &owner_cookie,
+            ORIGIN,
+            Some(another)
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    let append = json!({
+        "filename":"append.txt",
+        "text":"Глава 3: Новая\nПриватный текст\nГлава 4: Далее\nВторой приватный текст",
+        "csrf_token":csrf,
+    });
+    let preview = call(
+        &app,
+        &preview_url,
+        "POST",
+        &owner_cookie,
+        ORIGIN,
+        Some(append.clone()),
+    )
+    .await;
+    assert_eq!(preview.0, StatusCode::OK);
+    let approved: Value = serde_json::from_str(&preview.1).unwrap();
+    let mut payload = append.as_object().unwrap().clone();
+    payload.insert("command_key".into(), json!(generate_session_token()));
+    payload.insert("fingerprint".into(), approved["fingerprint"].clone());
+    let payload = Value::Object(payload);
+    assert_eq!(
+        call(
+            &app,
+            &confirm_url,
+            "POST",
+            &other_cookie,
+            ORIGIN,
+            Some(payload.clone())
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    for _ in 0..2 {
+        let result = call(
+            &app,
+            &confirm_url,
+            "POST",
+            &owner_cookie,
+            ORIGIN,
+            Some(payload.clone()),
+        )
+        .await;
+        assert_eq!(result.0, StatusCode::OK, "{}", result.1);
+        assert_eq!(
+            serde_json::from_str::<Value>(&result.1).unwrap()["saved"],
+            2
+        );
+    }
+    let chapters = author.list_owned_chapters(owner, id).await.unwrap();
+    assert_eq!(chapters.len(), 4);
+    for (chapter, number) in chapters.iter().skip(2).zip([3, 4]) {
+        assert_eq!(chapter.number, number);
+        assert!(!chapter.published);
+        let pending = author
+            .pending_free_chapter(owner, id, chapter.id)
+            .await
+            .unwrap()
+            .expect("exact private working edition");
+        assert_eq!(pending.number, number);
+        assert!(author
+            .owned_published_free_chapter(owner, id, chapter.id)
+            .await
+            .unwrap()
+            .is_none());
+    }
     pool.close().await;
 }
 

@@ -109,10 +109,13 @@ impl PgAuthoring {
         if legacy_title_guard::exists(&mut tx, &book.target_language, &title_claims).await? {
             return Err(AuthorError::Conflict);
         }
+        let [vk_url, telegram_url, comment] = book.creation_settings.project.values();
         let book_id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO books (source_identity, target_language, title, visibility, visibility_status, registration_requires_review, owner_user_id, author_name, genres, tags, fandoms, description, access_level,
-                 original_title, original_language, source_url, release_year, project_status, catalog_section, alt_titles)
-             VALUES ($1, $2, $3, 'draft', 'pending_moderation', TRUE, $4, $5, $6, $7, $8, $9, 'basic', $10, $11, $12, $13, $14, $15, $16) RETURNING id",
+                 original_title, original_language, source_url, release_year, project_status, catalog_section, alt_titles,
+                 project_vk_url, project_telegram_url, project_comment)
+             VALUES ($1, $2, $3, 'draft', 'pending_moderation', TRUE, $4, $5, $6, $7, $8, $9, 'basic', $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+             RETURNING id",
         )
         .bind(&book.source_identity)
         .bind(&book.target_language)
@@ -130,6 +133,9 @@ impl PgAuthoring {
         .bind(&book.project_status)
         .bind(&book.catalog_section)
         .bind(&book.alt_titles)
+        .bind(vk_url)
+        .bind(telegram_url)
+        .bind(comment)
         .fetch_one(&mut *tx)
         .await
         .map_err(|error| match error {
