@@ -350,6 +350,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
       await setFixtureDisplayName(page, 'Автор ' + viewport);
+      await page.goto(base + '/me/settings');
+      const authorPriceForm = page.locator('form[action="/me/settings/chapter-price"]');
+      await authorPriceForm.locator('[name="price_minor"]').fill('125');
+      await authorPriceForm.getByRole('button', { name: 'Сохранить цену автора' }).click();
+      await page.waitForURL(base + '/me/settings');
+      assert(await authorPriceForm.locator('[name="price_minor"]').inputValue() === '125',
+        viewport + ': account default price was not persisted');
       await page.goto(base + '/me/teams');
       const teamForm = page.locator('form[action="/me/teams"]');
       await teamForm.locator('[name="name"]').fill('Команда ' + viewport);
@@ -364,6 +371,9 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       phaseStarted = reportPhase('registration_and_navigation', viewport, phaseStarted);
       await page.locator('.account-main').getByRole('link', { name: 'Создать книгу' }).click();
       await page.waitForURL('**/me/books/new');
+      assert(await page.locator('#book-price-panel').innerText().then(text => text.includes('125 коп.')),
+        viewport + ': inherited account price absent from unified form');
+      await page.locator('#book-chapter-price-override').fill('175');
       const emptyTitle = page.getByLabel('Название книги');
       await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
       assert(page.url() === base + '/me/books/new', 'invalid book form navigated away');
@@ -408,6 +418,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project');
       const projectComment = 'Комментарий ' + viewport + ' </textarea><script>window.projectInjected=true</script>';
       await page.getByLabel('Комментарий к состоянию проекта').fill(projectComment);
+      const publicCatalog = await context.request.get(base + '/api/v1/books?limit=1');
+      assert(publicCatalog.ok(), viewport + ': public catalog fixture unavailable');
+      const [relatedTarget] = await publicCatalog.json();
+      assert(relatedTarget && relatedTarget.title.length >= 3, 'missing public related target');
+      const relatedId = String(relatedTarget.id);
+      await page.locator('#related-title-search').fill(relatedTarget.title);
+      await page.locator('#related-language-search').fill(relatedTarget.target_language);
+      await page.locator('#related-search-button').click();
+      const selectedRow = page.locator('#related-search-results li').filter({
+        has: page.locator('a[href="/books/' + relatedId + '"]'),
+      });
+      await selectedRow.getByRole('button', { name: 'Добавить', exact: true }).click();
+      assert(await page.locator('#related-book-ids').inputValue() === relatedId,
+        viewport + ': related search did not populate explicit selection');
+      await selectedRow.getByRole('button', { name: 'Убрать', exact: true }).click();
+      assert(await page.locator('#related-book-ids').inputValue() === '',
+        viewport + ': related selection could not be removed');
+      await selectedRow.getByRole('button', { name: 'Добавить', exact: true }).click();
       await createForm.locator('[name="schedule_count"]').fill('5');
       await createForm.locator('[name="schedule_days"]').fill('1');
       await createForm.locator('[name="schedule_time"]').fill('06:00');
@@ -416,6 +444,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(/\/me\/books\/\d+$/);
 
       const bookId = page.url().split('/').pop();
+      const bookSettings = base + '/me/books/' + bookId + '/settings';
+      await page.goto(bookSettings);
+      const bookPriceForm = page.locator('form[action="/me/books/' + bookId + '/settings/chapter-price"]');
+      assert(await bookPriceForm.locator('[name="price_minor"]').inputValue() === '175',
+        viewport + ': creation override missing');
+      await bookPriceForm.locator('[name="price_minor"]').fill('');
+      await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
+      await page.waitForURL(bookSettings);
+      assert((await bookPriceForm.innerText()).includes('Действующее значение: 125 коп.'),
+        viewport + ': book did not return to account inheritance');
+      await bookPriceForm.locator('[name="price_minor"]').fill('0');
+      await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
+      await page.waitForURL(bookSettings);
+      assert((await bookPriceForm.innerText()).includes('Действующее значение: 0 коп.'),
+        viewport + ': explicit opt-out was treated as inheritance');
+      await page.goto(base + '/me/books/' + bookId + '/settings/related');
+      assert(await page.locator('a[href="/books/' + relatedId + '"]').count() >= 1,
+        viewport + ': related selection was not persisted with creation');
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
       await page.goto(projectSettings);
       assert(await page.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
