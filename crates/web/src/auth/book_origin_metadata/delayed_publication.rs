@@ -9,15 +9,20 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
-use tor_books::services::{authoring::AuthorError, book_delayed_schedule::BookDelayedSchedule};
+use tor_accounts::services::security::session_token_digest;
+use tor_books::{
+    repositories::postgres::AuthorDelayedTemplate,
+    services::{authoring::AuthorError, book_delayed_schedule::BookDelayedSchedule},
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ScheduleForm {
     enabled: Option<String>,
-    interval_days: i32,
+    interval_days: Option<i32>,
     expected_revision: i64,
-    publication_times: String,
+    publication_times: Option<String>,
+    template_revision: Option<i64>,
     csrf_token: Option<String>,
 }
 
@@ -28,7 +33,13 @@ pub(super) fn router() -> Router<AuthState> {
     )
 }
 
-fn render(id: i64, schedule: &BookDelayedSchedule, csrf: &str, stale: bool) -> Html<String> {
+fn render(
+    id: i64,
+    schedule: &BookDelayedSchedule,
+    template: Option<&AuthorDelayedTemplate>,
+    csrf: &str,
+    stale: bool,
+) -> Html<String> {
     let checked = if schedule.enabled { " checked" } else { "" };
     let times = if schedule.publication_times.is_empty() {
         "06:00".to_owned()
@@ -41,6 +52,29 @@ fn render(id: i64, schedule: &BookDelayedSchedule, csrf: &str, stale: bool) -> H
     } else {
         ""
     };
+    let copy_form = template.map_or_else(String::new, |template| {
+        let enabled = if schedule.enabled {
+            r#"<input type="hidden" name="enabled" value="on">"#
+        } else {
+            ""
+        };
+        format!(
+            r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
+<fieldset class="author-editor__panel"><legend>Личный шаблон</legend>
+<p>Интервал: {days} дн. По Москве: {times}.</p>
+<p>Копирование заменит интервал и время только у этой книги. Не меняет, включена ли отложенная публикация. Последующие правки шаблона не меняют книгу.</p>
+<input type="hidden" name="expected_revision" value="{revision}">
+<input type="hidden" name="template_revision" value="{template_revision}">
+<input type="hidden" name="csrf_token" value="{csrf}">{enabled}
+<button class="ui-button" type="submit">Скопировать личный шаблон</button>
+<a href="/me/settings">Настройки шаблона</a></fieldset></form>"#,
+            days = template.interval_days,
+            times = pages::escape_html(&template.publication_times.join(", ")),
+            revision = schedule.schedule_revision,
+            template_revision = template.revision,
+            csrf = pages::escape_html(csrf),
+        )
+    });
     let content = format!(
         r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">{navigation}
 <div class="account-main"><header class="ui-page-header"><div class="ui-page-header__content">
@@ -61,7 +95,7 @@ fn render(id: i64, schedule: &BookDelayedSchedule, csrf: &str, stale: bool) -> H
 <input type="hidden" name="csrf_token" value="{}">
 <button class="ui-button" type="submit">Сохранить расписание</button>
 <a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a>
-</div></form></div></div></section>"#,
+</div></form>{copy_form}</div></div></section>"#,
         schedule.interval_days,
         pages::escape_html(&times),
         schedule.schedule_revision,
@@ -79,19 +113,43 @@ fn error(error: AuthorError) -> Response {
     }
 }
 
+async fn render_current(
+    state: &AuthState,
+    actor: i64,
+    id: i64,
+    headers: &HeaderMap,
+    stale: bool,
+) -> Response {
+    let schedule = match state.authoring.get_book_delayed_schedule(actor, id).await {
+        Ok(schedule) => schedule,
+        Err(err) => return error(err),
+    };
+    let template = match state.authoring.owned_chapter_price_default(actor, id).await {
+        Ok(Some(_)) => match state.authoring.author_delayed_publication_template(actor).await {
+            Ok(template) => template,
+            Err(err) => return error(err),
+        },
+        Ok(None) => None,
+        Err(err) => return error(err),
+    };
+    let (csrf, cookies) = state.cookies.csrf_for_page(headers);
+    let mut response = private_response(
+        render(id, &schedule, template.as_ref(), &csrf, stale),
+        &cookies,
+    );
+    if stale {
+        *response.status_mut() = StatusCode::CONFLICT;
+    }
+    response
+}
+
 async fn page(State(state): State<AuthState>, Path(id): Path<i64>, headers: HeaderMap) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
-    match state.authoring.get_book_delayed_schedule(actor, id).await {
-        Ok(schedule) => {
-            let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-            private_response(render(id, &schedule, &csrf, false), &cookies)
-        }
-        Err(err) => error(err),
-    }
+    render_current(&state, actor, id, &headers, false).await
 }
 
 async fn save(
@@ -117,41 +175,45 @@ async fn save(
         Some("on") => true,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    if form.publication_times.len() > 700 || !(1..=3650).contains(&form.interval_days) {
-        return deny(StatusCode::BAD_REQUEST);
-    }
-    let times: Vec<String> = form
-        .publication_times
-        .split(',')
-        .map(|time| time.trim().to_owned())
-        .collect();
-    match state
-        .authoring
-        .replace_book_delayed_schedule_checked(
-            actor,
-            id,
-            enabled,
-            form.interval_days,
-            &times,
-            form.expected_revision,
-        )
-        .await
-    {
+    let result = match (form.template_revision, form.interval_days, form.publication_times) {
+        (Some(template_revision), None, None) => {
+            let Some(token) = state.cookies.session_token(&headers) else {
+                return deny(StatusCode::UNAUTHORIZED);
+            };
+            state
+                .authoring
+                .copy_author_delayed_publication_template(
+                    actor,
+                    &session_token_digest(&token),
+                    id,
+                    enabled,
+                    form.expected_revision,
+                    template_revision,
+                )
+                .await
+        }
+        (None, Some(days), Some(raw)) if (1..=3650).contains(&days) && raw.len() <= 700 => {
+            let times: Vec<String> = raw.split(',').map(|time| time.trim().to_owned()).collect();
+            state
+                .authoring
+                .replace_book_delayed_schedule_checked(
+                    actor,
+                    id,
+                    enabled,
+                    days,
+                    &times,
+                    form.expected_revision,
+                )
+                .await
+        }
+        _ => return deny(StatusCode::BAD_REQUEST),
+    };
+    match result {
         Ok(_) => private_response(
             Redirect::to(&format!("/me/books/{id}/settings/delayed-publication")),
             &[],
         ),
-        Err(AuthorError::Conflict) => {
-            match state.authoring.get_book_delayed_schedule(actor, id).await {
-                Ok(schedule) => {
-                    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-                    let mut response = private_response(render(id, &schedule, &csrf, true), &cookies);
-                    *response.status_mut() = StatusCode::CONFLICT;
-                    response
-                }
-                Err(err) => error(err),
-            }
-        }
+        Err(AuthorError::Conflict) => render_current(&state, actor, id, &headers, true).await,
         Err(err) => error(err),
     }
 }
