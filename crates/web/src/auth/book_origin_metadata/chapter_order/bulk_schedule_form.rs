@@ -1,5 +1,7 @@
 //! BOOK-06: explicit preview/confirm for scheduling unscheduled FREE drafts.
-use super::{deny, error, layout, pages, private_response, session_token_digest, AuthState, OrderForm};
+use super::{
+    deny, error, layout, pages, private_response, session_token_digest, AuthState, OrderForm,
+};
 use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
@@ -95,7 +97,10 @@ fn render_preview(
 fn conflict(state: &AuthState, headers: &HeaderMap, book: i64) -> Response {
     let (csrf, cookies) = state.cookies.csrf_for_page(headers);
     let content = r#"<p role="alert">Отложка не назначена. Проверьте, что книга одобрена, а все выбранные главы остаются бесплатными черновиками без расписания, и повторите предпросмотр.</p>"#;
-    private_response((StatusCode::CONFLICT, layout(book, &csrf, content)), &cookies)
+    private_response(
+        (StatusCode::CONFLICT, layout(book, &csrf, content)),
+        &cookies,
+    )
 }
 
 pub(super) async fn submit(

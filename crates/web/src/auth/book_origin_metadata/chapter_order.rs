@@ -136,7 +136,10 @@ async fn submit(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    if matches!(input.action.as_str(), "bulk_schedule_preview" | "bulk_schedule_apply") {
+    if matches!(
+        input.action.as_str(),
+        "bulk_schedule_preview" | "bulk_schedule_apply"
+    ) {
         return bulk_schedule_form::submit(&state, &headers, actor, book, input).await;
     }
     if input.bulk_numbers.is_some() || input.bulk_utc.is_some() || input.bulk_plan.is_some() {
@@ -295,7 +298,9 @@ fn form(
         )
     };
     let html = if proposal.is_none() {
-        html + &group_form::controls(book, csrf) + history + &bulk_schedule_form::controls(book, csrf)
+        html + &group_form::controls(book, csrf)
+            + history
+            + &bulk_schedule_form::controls(book, csrf)
     } else {
         html
     };
