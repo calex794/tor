@@ -383,4 +383,52 @@ async fn b12_group_move_and_latest_undo_are_atomic_and_keep_exact_editions() {
     .await
     .unwrap();
     assert_eq!(audit, [(1, 2, None), (2, 2, Some(1))]);
+
+    let to_end = ChapterDisplayGroupCommand::Move {
+        chapter_ids: vec![eight, four],
+        before_chapter_id: None,
+    };
+    let stale = repo
+        .preview_owned_chapter_display_group(owner, book, to_end.clone())
+        .await
+        .unwrap();
+    // A real author append changes the reviewed last neighbor without an order
+    // revision increment. Confirmation must recompute even at the same revision.
+    add(&repo, owner, book, 10, 'e').await;
+    let read_positions = || {
+        sqlx::query_as::<_, (i64, Option<i64>)>(
+            "SELECT id,display_order_key FROM chapters WHERE book_id=$1 ORDER BY id",
+        )
+        .bind(book)
+        .fetch_all(&pool)
+    };
+    let appended_positions = read_positions().await.unwrap();
+    let appended_content = exact_content(&pool, book).await;
+    let fresh = repo
+        .preview_owned_chapter_display_group(owner, book, to_end)
+        .await
+        .unwrap();
+    assert_eq!(fresh.revision, stale.revision);
+    assert_ne!(fresh.changes, stale.changes);
+    assert_eq!(
+        repo.apply_owned_chapter_display_group(owner, &digest, stale)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(read_positions().await.unwrap(), appended_positions);
+    let unchanged_audit: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM book_chapter_display_order_audit WHERE book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(unchanged_audit, 4);
+    assert_eq!(
+        repo.apply_owned_chapter_display_group(owner, &digest, fresh)
+            .await,
+        Ok(3)
+    );
+    assert_eq!(ordered(&pool, book).await, [1, 9, 10, 4, 8]);
+    assert_eq!(exact_content(&pool, book).await, appended_content);
 }
