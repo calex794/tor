@@ -30,7 +30,7 @@ impl PgAuthoring {
         user_id: i64,
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
-        self.create_owned_book_inner(user_id, None, book, None)
+        self.create_owned_book_inner(user_id, None, book, None, None)
             .await
     }
 
@@ -42,7 +42,7 @@ impl PgAuthoring {
         digest: &[u8; 32],
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
-        self.create_owned_book_inner(user_id, Some(digest), book, None)
+        self.create_owned_book_inner(user_id, Some(digest), book, None, None)
             .await
     }
 
@@ -64,8 +64,30 @@ impl PgAuthoring {
             Some(digest),
             book,
             Some((template_revision, enabled)),
+            None,
         )
         .await
+    }
+
+    /// Persist an explicitly selected book override with the one create command.
+    /// This does not publish the book or enable paid checkout.
+    pub async fn create_owned_book_with_volume_discount(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+        book: &NewBook,
+        template: Option<(i64, bool)>,
+        percent: i16,
+    ) -> Result<i64, AuthorError> {
+        if !(0..=99).contains(&percent)
+            || template.is_some_and(|(revision, _)| {
+                revision < 1 || book.creation_settings.schedule.is_some()
+            })
+        {
+            return Err(AuthorError::Invalid);
+        }
+        self.create_owned_book_inner(user_id, Some(digest), book, template, Some(percent))
+            .await
     }
 
     async fn create_owned_book_inner(
@@ -74,6 +96,7 @@ impl PgAuthoring {
         session_digest: Option<&[u8; 32]>,
         book: &NewBook,
         template: Option<(i64, bool)>,
+        volume_override: Option<i16>,
     ) -> Result<i64, AuthorError> {
         if user_id <= 0 {
             return Err(AuthorError::Forbidden);
@@ -88,6 +111,10 @@ impl PgAuthoring {
             Some((revision, enabled)) => {
                 owned_book_hash::with_schedule_template(digest, revision, enabled)
             }
+            None => digest,
+        };
+        let digest = match volume_override {
+            Some(percent) => owned_book_hash::with_volume_discount(digest, percent),
             None => digest,
         };
         let title_claims = registration_titles(book)?;
@@ -145,8 +172,10 @@ impl PgAuthoring {
         let book_id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO books (source_identity, target_language, title, visibility, visibility_status, registration_requires_review, owner_user_id, author_name, genres, tags, fandoms, description, access_level,
                  original_title, original_language, source_url, release_year, project_status, catalog_section, alt_titles,
-                 project_vk_url, project_telegram_url, project_comment, chapter_price_override_minor)
-             VALUES ($1, $2, $3, 'draft', 'pending_moderation', TRUE, $4, $5, $6, $7, $8, $9, 'basic', $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+                 project_vk_url, project_telegram_url, project_comment, chapter_price_override_minor,
+                 batch_discount_override_percent,batch_discount_revision)
+             VALUES ($1, $2, $3, 'draft', 'pending_moderation', TRUE, $4, $5, $6, $7, $8, $9, 'basic', $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
+                     $21::SMALLINT,CASE WHEN $21::SMALLINT IS NULL THEN 0 ELSE 1 END)
              RETURNING id",
         )
         .bind(&book.source_identity)
@@ -169,6 +198,7 @@ impl PgAuthoring {
         .bind(telegram_url)
         .bind(comment)
         .bind(book.creation_settings.chapter_price_override_minor)
+        .bind(volume_override)
         .fetch_one(&mut *tx)
         .await
         .map_err(|error| match error {

@@ -49,6 +49,14 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         Ok(template) => template,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    let volume = if state.checkout.batch_volume_discount_enabled() {
+        match state.authoring.author_volume_discount(actor).await {
+            Ok(policy) => Some(policy.percent),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        None
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let command_key = generate_session_token();
     super::book_title_suggestions::registration_page(
@@ -57,6 +65,7 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         &teams,
         &cookies,
         price.price_minor,
+        volume,
         template.as_ref(),
     )
 }
@@ -123,7 +132,14 @@ pub(super) async fn submit(
         .map(str::parse::<i64>)
         .transpose()
         .map_err(|_| AuthorError::Invalid)?;
-    if template.is_none() && book.creation_settings.guest_reading == GuestReadingPolicy::default() {
+    let volume = volume_override(
+        state.checkout.batch_volume_discount_enabled(),
+        form.batch_discount_override_percent.as_deref(),
+    )?;
+    if template.is_none()
+        && volume.is_none()
+        && book.creation_settings.guest_reading == GuestReadingPolicy::default()
+    {
         return state.authoring.create_owned_book(actor, book).await;
     }
     let token = state
@@ -131,6 +147,19 @@ pub(super) async fn submit(
         .session_token(headers)
         .ok_or(AuthorError::Forbidden)?;
     let digest = tor_accounts::services::security::session_token_digest(&token);
+    let use_schedule = form.schedule_enabled.as_deref() == Some("on");
+    if let Some(percent) = volume {
+        return state
+            .authoring
+            .create_owned_book_with_volume_discount(
+                actor,
+                &digest,
+                book,
+                template.map(|revision| (revision, use_schedule)),
+                percent,
+            )
+            .await;
+    }
     match template {
         Some(revision) => {
             state
@@ -140,7 +169,7 @@ pub(super) async fn submit(
                     &digest,
                     book,
                     revision,
-                    form.schedule_enabled.as_deref() == Some("on"),
+                    use_schedule,
                 )
                 .await
         }
@@ -150,6 +179,16 @@ pub(super) async fn submit(
                 .create_owned_book_with_session(actor, &digest, book)
                 .await
         }
+    }
+}
+
+fn volume_override(enabled: bool, value: Option<&str>) -> Result<Option<i16>, AuthorError> {
+    match (enabled, value) {
+        (_, None) | (true, Some("")) => Ok(None),
+        (true, Some(raw)) if raw.len() <= 2 && raw.bytes().all(|byte| byte.is_ascii_digit()) => {
+            raw.parse().map(Some).map_err(|_| AuthorError::Invalid)
+        }
+        _ => Err(AuthorError::Invalid),
     }
 }
 
