@@ -20,6 +20,7 @@ pub use book_source_links::ManagedBookSourceLinks;
 pub mod book_delayed_schedule;
 pub(crate) mod chapter_batch_import;
 mod chapter_edit;
+mod chapter_price_defaults;
 pub(crate) mod chapter_outbox;
 mod chapter_publish_free;
 mod chapter_published_edit;

@@ -100,6 +100,10 @@ pub(super) fn payload_hash(book: &NewBook) -> [u8; 32] {
             hasher.update(id.to_be_bytes());
         }
     }
+    if let Some(amount) = settings.chapter_price_override_minor {
+        hasher.update(b"book-creation-chapter-price-v1");
+        hasher.update(amount.to_be_bytes());
+    }
     let digest: [u8; 32] = hasher.finalize().into();
 
     digest

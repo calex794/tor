@@ -115,8 +115,8 @@ impl PgAuthoring {
         let book_id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO books (source_identity, target_language, title, visibility, visibility_status, registration_requires_review, owner_user_id, author_name, genres, tags, fandoms, description, access_level,
                  original_title, original_language, source_url, release_year, project_status, catalog_section, alt_titles,
-                 project_vk_url, project_telegram_url, project_comment)
-             VALUES ($1, $2, $3, 'draft', 'pending_moderation', TRUE, $4, $5, $6, $7, $8, $9, 'basic', $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+                 project_vk_url, project_telegram_url, project_comment, chapter_price_override_minor)
+             VALUES ($1, $2, $3, 'draft', 'pending_moderation', TRUE, $4, $5, $6, $7, $8, $9, 'basic', $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
              RETURNING id",
         )
         .bind(&book.source_identity)
@@ -138,6 +138,7 @@ impl PgAuthoring {
         .bind(vk_url)
         .bind(telegram_url)
         .bind(comment)
+        .bind(book.creation_settings.chapter_price_override_minor)
         .fetch_one(&mut *tx)
         .await
         .map_err(|error| match error {

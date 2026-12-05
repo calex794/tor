@@ -24,6 +24,7 @@ pub struct CreationSettings {
     pub guest_reading: GuestReadingPolicy,
     pub project: ProjectDetails,
     pub related_book_ids: Vec<i64>,
+    pub chapter_price_override_minor: Option<i64>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -121,6 +122,7 @@ impl CreationSettings {
         {
             return Err(AuthorError::Invalid);
         }
+        super::chapter_price_defaults::validate_override(self.chapter_price_override_minor)?;
         if let Some(schedule) = &self.schedule {
             if !(1..=3650).contains(&schedule.interval_days) {
                 return Err(AuthorError::Invalid);
