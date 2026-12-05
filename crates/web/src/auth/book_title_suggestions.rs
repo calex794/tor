@@ -10,6 +10,7 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
+use tor_books::repositories::postgres::AuthorDelayedTemplate;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -91,12 +92,25 @@ pub(super) fn registration_page(
     teams: &[(i64, String)],
     cookies: &[String],
     author_price_minor: i64,
+    template: Option<&AuthorDelayedTemplate>,
 ) -> Response {
     let mut html = author_pages::new_book(csrf, key, teams);
     html.0 = html.0.replace(
         "<!--AUTHOR_DEFAULT_CHAPTER_PRICE-->",
         &author_price_minor.to_string(),
     );
+    let choice = template.map_or_else(String::new, |template| {
+        format!(
+            r#"<label class="author-editor__field is-wide author-editor__check">
+<input type="checkbox" name="schedule_template_revision" value="{revision}">
+Использовать личный шаблон: каждые {days} дн., {times} по Москве
+</label><p>Если выбран шаблон, оставьте собственные интервал, число глав и время пустыми. Публикация включается только отдельной отметкой выше.</p>"#,
+            revision = template.revision,
+            days = template.interval_days,
+            times = crate::pages::escape_html(&template.publication_times.join(", ")),
+        )
+    });
+    html.0 = html.0.replace("<!--AUTHOR_DELAYED_TEMPLATE_CHOICE-->", &choice);
     let mut response = private_response(html, cookies);
     response.headers_mut().insert(
         "content-security-policy",

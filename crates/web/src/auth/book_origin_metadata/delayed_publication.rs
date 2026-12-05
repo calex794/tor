@@ -53,11 +53,6 @@ fn render(
         ""
     };
     let copy_form = template.map_or_else(String::new, |template| {
-        let enabled = if schedule.enabled {
-            r#"<input type="hidden" name="enabled" value="on">"#
-        } else {
-            ""
-        };
         format!(
             r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Личный шаблон</legend>
@@ -65,7 +60,7 @@ fn render(
 <p>Копирование заменит интервал и время только у этой книги. Не меняет, включена ли отложенная публикация. Последующие правки шаблона не меняют книгу.</p>
 <input type="hidden" name="expected_revision" value="{revision}">
 <input type="hidden" name="template_revision" value="{template_revision}">
-<input type="hidden" name="csrf_token" value="{csrf}">{enabled}
+<input type="hidden" name="csrf_token" value="{csrf}">
 <button class="ui-button" type="submit">Скопировать личный шаблон</button>
 <a href="/me/settings">Настройки шаблона</a></fieldset></form>"#,
             days = template.interval_days,
@@ -176,7 +171,7 @@ async fn save(
         _ => return deny(StatusCode::BAD_REQUEST),
     };
     let result = match (form.template_revision, form.interval_days, form.publication_times) {
-        (Some(template_revision), None, None) => {
+        (Some(template_revision), None, None) if !enabled => {
             let Some(token) = state.cookies.session_token(&headers) else {
                 return deny(StatusCode::UNAUTHORIZED);
             };
@@ -186,7 +181,6 @@ async fn save(
                     actor,
                     &session_token_digest(&token),
                     id,
-                    enabled,
                     form.expected_revision,
                     template_revision,
                 )

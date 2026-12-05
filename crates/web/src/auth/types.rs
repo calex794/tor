@@ -104,6 +104,7 @@ pub(super) struct NewBookForm {
     pub(super) fandoms: Option<String>,
     pub(super) team_id: Option<String>,
     pub(super) schedule_enabled: Option<String>,
+    pub(super) schedule_template_revision: Option<String>,
     pub(super) schedule_count: Option<String>,
     pub(super) schedule_days: Option<String>,
     pub(super) schedule_time: Option<String>,

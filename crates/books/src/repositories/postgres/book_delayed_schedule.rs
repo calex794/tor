@@ -255,7 +255,6 @@ impl PgAuthoring {
         actor: i64,
         digest: &[u8; 32],
         book: i64,
-        enabled: bool,
         expected_schedule_revision: i64,
         expected_template_revision: i64,
     ) -> Result<BookDelayedSchedule, AuthorError> {
@@ -280,6 +279,7 @@ impl PgAuthoring {
         if owner != Some(actor) {
             return Err(AuthorError::Missing);
         }
+        let (current, _) = load_schedule(&mut tx, book).await?;
         let template =
             author_delayed_template::select_revision(&mut tx, actor, expected_template_revision)
                 .await?;
@@ -287,7 +287,7 @@ impl PgAuthoring {
             &mut tx,
             actor,
             book,
-            enabled,
+            current.enabled,
             template.interval_days,
             &template.publication_times,
             Some(expected_schedule_revision),
