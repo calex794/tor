@@ -51,17 +51,19 @@ impl PgAccounts {
                    AND higher.threshold_hours>s.threshold_hours
                )
                AND (
-                 (s.request_kind='registration' AND s.source_revision=0
+                 (s.request_kind='registration'
                   AND EXISTS (
                     SELECT 1 FROM books b
                     WHERE b.id=s.source_id AND b.registration_requires_review
                       AND b.visibility_status='pending_moderation'
                       AND b.registration_approval_decision_id IS NULL
                       AND NOT b.is_deleted
-                      AND b.created_at <= now()-make_interval(hours=>s.threshold_hours::integer)
-                      AND NOT EXISTS (
+                      AND b.registration_submission_revision=s.source_revision
+                      AND COALESCE(b.registration_resubmitted_at,b.created_at)
+                          <= now()-make_interval(hours=>s.threshold_hours::integer)
+                      AND (b.registration_submission_revision>0 OR NOT EXISTS (
                         SELECT 1 FROM book_registration_decisions d WHERE d.book_id=b.id
-                      )
+                      ))
                   ))
                  OR
                  (s.request_kind='cover' AND s.source_revision=0

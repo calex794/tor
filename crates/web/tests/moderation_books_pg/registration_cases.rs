@@ -410,9 +410,9 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         &format!(
             "INSERT INTO books
              (source_identity,target_language,title,visibility,visibility_status,
-              registration_requires_review,owner_user_id,access_level)
+              registration_requires_review,owner_user_id,access_level,created_at)
              VALUES('ci:mod-reg-rejected:{nonce}','ru','Refused','draft',
-                    'pending_moderation',true,{owner},'basic') RETURNING id"
+                    'pending_moderation',true,{owner},'basic',now()-interval '4 days') RETURNING id"
         ),
     )
     .parse()
@@ -672,5 +672,63 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         .status(),
         StatusCode::BAD_REQUEST
     );
+    assert!(owner_reason.contains("Отправить на модерацию повторно"));
+    let resubmit = format!("csrf_token={csrf}&expected_revision=2");
+    assert_eq!(
+        request(&app, "POST", &refused_status_path, &admin_cookie, ORIGIN, &resubmit)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(&app, "POST", &refused_status_path, &owner_cookie, "http://127.0.0.1:9999", &resubmit)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(&app, "POST", &refused_status_path, &owner_cookie, ORIGIN, &resubmit)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let pending = html(request(&app, "GET", &refused_status_path, &owner_cookie, ORIGIN, "").await).await;
+    assert!(pending.contains("Ожидает модерации"));
+    assert!(!pending.contains("Отправить на модерацию повторно"));
+    assert!(!pending.contains("Регистрация отклонена"));
+    assert_eq!(
+        request(&app, "GET", &format!("/books/{refused}"), "", ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(&app, "POST", &refused_status_path, &owner_cookie, ORIGIN, &resubmit)
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(pg(&url, &format!(
+        "SELECT submission_revision||':'||previous_visibility_revision||':'||pending_visibility_revision
+         FROM book_registration_resubmissions WHERE book_id={refused}"
+    )), "1:2:3");
+    let recent = html(request(&app, "GET", "/moderation/books/registrations?wait=lt24",
+        &admin_cookie, ORIGIN, "").await).await;
+    let overdue = html(request(&app, "GET", "/moderation/books/registrations?wait=gte72",
+        &admin_cookie, ORIGIN, "").await).await;
+    assert!(recent.contains("Refused"));
+    assert!(!overdue.contains("Refused"));
+    let approve = format!("csrf_token={csrf}&expected_revision=3&action=approve&confirmed=yes");
+    assert_eq!(
+        request(&app, "POST", &rejected_path, &admin_cookie, ORIGIN, &approve)
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let decisions = pg(&url, &format!(
+        "SELECT string_agg(outcome,',' ORDER BY id)
+         FROM book_registration_decisions WHERE book_id={refused}"
+    ));
+    assert_eq!(decisions, "rejected,approved");
     pool.close().await;
 }

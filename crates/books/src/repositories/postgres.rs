@@ -57,6 +57,7 @@ pub use origin_metadata::{ManagedOriginMetadata, OriginFields};
 mod owned_book_hash;
 mod owned_chapter_pages;
 mod registration_links;
+mod registration_resubmit;
 mod source_alias_guard;
 mod title_suggestions;
 use crate::{

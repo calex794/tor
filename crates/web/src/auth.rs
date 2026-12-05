@@ -400,7 +400,7 @@ fn router_inner(
         .route("/me/books/{id}", get(author_book_page::page))
         .route(
             "/me/books/{id}/registration-status",
-            get(author_book_page::registration_status),
+            get(author_book_page::registration_status).post(author_book_page::resubmit_registration),
         )
         .route("/me/books/{id}/preview", get(mail_book_previews::page))
         .route("/books/{id}/stats", get(book_stats_http::page))

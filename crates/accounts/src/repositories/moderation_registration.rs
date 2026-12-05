@@ -100,9 +100,9 @@ impl PgAccounts {
                AND ($3::text IS NULL OR access_level=$3
                     OR ($3='legacy' AND access_level IS NULL))
                AND ($4::text IS NULL
-                    OR ($4='lt24' AND created_at > now() - interval '24 hours')
-                    OR ($4='gte24' AND created_at <= now() - interval '24 hours')
-                    OR ($4='gte72' AND created_at <= now() - interval '72 hours'))
+                    OR ($4='lt24' AND COALESCE(registration_resubmitted_at,created_at) > now() - interval '24 hours')
+                    OR ($4='gte24' AND COALESCE(registration_resubmitted_at,created_at) <= now() - interval '24 hours')
+                    OR ($4='gte72' AND COALESCE(registration_resubmitted_at,created_at) <= now() - interval '72 hours'))
              ORDER BY id DESC LIMIT 40",
         )
         .bind(before)
