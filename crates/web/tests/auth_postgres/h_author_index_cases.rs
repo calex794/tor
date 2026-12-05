@@ -98,7 +98,7 @@ pub(super) async fn publication_result(
     );
 }
 
-pub(super) async fn creation_related_selection(app: &Router, session: &str) {
+pub(super) async fn creation_related_selection(app: &Router, session: &str, target: i64) {
     let page = send(app, request("GET", "/me/books/new", "", session, ORIGIN)).await;
     assert_eq!(page.status(), StatusCode::OK);
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
@@ -114,15 +114,15 @@ pub(super) async fn creation_related_selection(app: &Router, session: &str) {
         .next()
         .unwrap();
     let cookies = format!("{session}; {csrf_cookie}");
-    let form = format!("title=ENOT+explicit+related+selection&target_language=ru&command_key={key}&csrf_token={csrf}");
-    let invalid = format!("{form}&related_book_ids=2");
+    let form = format!("title=ENOT+explicit+related+selection+{target}&target_language=ru&command_key={key}&csrf_token={csrf}");
+    let invalid = format!("{form}&related_book_ids={}", i64::MAX);
     assert_eq!(
         send(app, request("POST", "/me/books", &invalid, &cookies, ORIGIN))
             .await
             .status(),
         StatusCode::NOT_FOUND
     );
-    let valid = format!("{form}&related_book_ids=1");
+    let valid = format!("{form}&related_book_ids={target}");
     let created = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
     assert_eq!(created.status(), StatusCode::SEE_OTHER);
     let location = created.headers()[header::LOCATION]
@@ -131,9 +131,11 @@ pub(super) async fn creation_related_selection(app: &Router, session: &str) {
         .to_owned();
     let replay = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
     assert_eq!(replay.status(), StatusCode::SEE_OTHER);
-    assert_eq!(replay.headers()[header::LOCATION], location);
+    assert_eq!(replay.headers()[header::LOCATION], location.as_str());
     let settings = format!("{location}/settings/related");
     let linked = send(app, request("GET", &settings, "", session, ORIGIN)).await;
     assert_eq!(linked.status(), StatusCode::OK);
-    assert!(body_of(linked).await.contains("href=\"/books/1\""));
+    assert!(body_of(linked)
+        .await
+        .contains(&format!("href=\"/books/{target}\"")));
 }

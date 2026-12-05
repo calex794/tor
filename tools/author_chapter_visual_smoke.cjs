@@ -408,6 +408,24 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project');
       const projectComment = 'Комментарий ' + viewport + ' </textarea><script>window.projectInjected=true</script>';
       await page.getByLabel('Комментарий к состоянию проекта').fill(projectComment);
+      const publicCatalog = await context.request.get(base + '/api/v1/books?limit=1');
+      assert(publicCatalog.ok(), viewport + ': public catalog fixture unavailable');
+      const [relatedTarget] = await publicCatalog.json();
+      assert(relatedTarget && relatedTarget.title.length >= 3, 'missing public related target');
+      const relatedId = String(relatedTarget.id);
+      await page.locator('#related-title-search').fill(relatedTarget.title);
+      await page.locator('#related-language-search').fill(relatedTarget.target_language);
+      await page.locator('#related-search-button').click();
+      const selectedRow = page.locator('#related-search-results li').filter({
+        has: page.locator('a[href="/books/' + relatedId + '"]'),
+      });
+      await selectedRow.getByRole('button', { name: 'Добавить', exact: true }).click();
+      assert(await page.locator('#related-book-ids').inputValue() === relatedId,
+        viewport + ': related search did not populate explicit selection');
+      await selectedRow.getByRole('button', { name: 'Убрать', exact: true }).click();
+      assert(await page.locator('#related-book-ids').inputValue() === '',
+        viewport + ': related selection could not be removed');
+      await selectedRow.getByRole('button', { name: 'Добавить', exact: true }).click();
       await createForm.locator('[name="schedule_count"]').fill('5');
       await createForm.locator('[name="schedule_days"]').fill('1');
       await createForm.locator('[name="schedule_time"]').fill('06:00');
@@ -416,6 +434,9 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(/\/me\/books\/\d+$/);
 
       const bookId = page.url().split('/').pop();
+      await page.goto(base + '/me/books/' + bookId + '/settings/related');
+      assert(await page.locator('a[href="/books/' + relatedId + '"]').count() >= 1,
+        viewport + ': related selection was not persisted with creation');
       const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
       await page.goto(projectSettings);
       assert(await page.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',

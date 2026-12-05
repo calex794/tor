@@ -617,9 +617,7 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
 #[tokio::test]
 #[ignore = "requires local isolated /tor_ci PostgreSQL"]
 async fn enot_creation_links_are_atomic_and_replay_safe() {
-    use tor_books::services::{
-        authoring::new_book, book_registration::parse_related_book_ids,
-    };
+    use tor_books::services::{authoring::new_book, book_registration::parse_related_book_ids};
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL URL");
     assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"));
     let pool = PgPool::connect(&url).await.unwrap();
@@ -705,8 +703,16 @@ async fn enot_creation_links_are_atomic_and_replay_safe() {
         linked.linked.iter().map(|card| card.id).collect::<Vec<_>>(),
         targets[..2]
     );
-    assert!(repo.manageable_related_books(owner, targets[0]).await.unwrap().is_none());
-    assert!(repo.manageable_related_books(target_owner, id).await.unwrap().is_none());
+    assert!(repo
+        .manageable_related_books(owner, targets[0])
+        .await
+        .unwrap()
+        .is_none());
+    assert!(repo
+        .manageable_related_books(target_owner, id)
+        .await
+        .unwrap()
+        .is_none());
     assert!(!PgCatalog::new(pool.clone())
         .public_related_books(targets[0])
         .await
