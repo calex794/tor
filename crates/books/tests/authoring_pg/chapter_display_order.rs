@@ -230,7 +230,10 @@ async fn b12_order_keyset_has_an_index_range_on_a_100k_chapter_book() {
                     && line.contains("COALESCE")),
                 "{plan}"
             );
-            assert!(!plan.contains("Sort") && !plan.contains("Seq Scan"), "{plan}");
+            assert!(
+                !plan.contains("Sort") && !plan.contains("Seq Scan"),
+                "{plan}"
+            );
         }
     }
     tx.rollback().await.unwrap();
