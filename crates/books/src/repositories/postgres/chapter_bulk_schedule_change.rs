@@ -54,11 +54,11 @@ async fn scheduled_selection(
          JOIN chapters c ON c.id=s.chapter_id AND c.book_id=s.book_id
          JOIN books b ON b.id=s.book_id
          WHERE s.book_id=$1 AND s.owner_user_id=$2 AND s.chapter_id=ANY($3)
-           AND s.status='pending'
+           AND s.status='pending' AND c.visibility='draft' AND NOT c.is_deleted
            AND (NOT $4 OR (
                 b.visibility='public' AND b.visibility_status='active'
-                AND c.visibility='draft' AND c.access_level='free' AND c.price_amount=0
-                AND NOT c.admin_hold AND NOT c.is_deleted AND c.edit_revision=s.expected_revision
+                AND c.access_level='free' AND c.price_amount=0
+                AND NOT c.admin_hold AND c.edit_revision=s.expected_revision
                 AND EXISTS (SELECT 1 FROM chapter_working_drafts d
                     WHERE d.chapter_id=c.id AND d.version_id=s.version_id)
            ))
@@ -105,13 +105,12 @@ async fn parse_new_deadline(
     {
         return Err(AuthorError::Invalid);
     }
-    let epoch = sqlx::query_scalar(
-        "SELECT EXTRACT(EPOCH FROM ($1::timestamp AT TIME ZONE 'UTC'))::bigint",
-    )
-    .bind(utc)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(|_| AuthorError::Invalid)?;
+    let epoch =
+        sqlx::query_scalar("SELECT EXTRACT(EPOCH FROM ($1::timestamp AT TIME ZONE 'UTC'))::bigint")
+            .bind(utc)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|_| AuthorError::Invalid)?;
     validate_deadline(tx, epoch).await?;
     Ok(epoch)
 }
@@ -161,7 +160,11 @@ impl PgAuthoring {
         expected: BulkScheduleChangePreview,
     ) -> Result<u64, AuthorError> {
         let book = expected.book_id;
-        let ids: Vec<_> = expected.schedules.iter().map(|row| row.chapter_id).collect();
+        let ids: Vec<_> = expected
+            .schedules
+            .iter()
+            .map(|row| row.chapter_id)
+            .collect();
         if actor <= 0 || book <= 0 || !valid_selection(&ids) {
             return Err(AuthorError::Invalid);
         }

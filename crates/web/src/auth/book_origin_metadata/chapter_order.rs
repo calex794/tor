@@ -10,6 +10,7 @@ use axum::{
 };
 use serde::Deserialize;
 mod bulk_publish_form;
+mod bulk_schedule_change_form;
 mod bulk_schedule_form;
 mod group_form;
 use tor_accounts::services::security::session_token_digest;
@@ -160,6 +161,12 @@ async fn submit(
         "bulk_publish_preview" | "bulk_publish_apply"
     ) {
         return bulk_publish_form::submit(&state, &headers, actor, book, input).await;
+    }
+    if matches!(
+        input.action.as_str(),
+        "bulk_move_preview" | "bulk_cancel_preview" | "bulk_schedule_change_apply"
+    ) {
+        return bulk_schedule_change_form::submit(&state, &headers, actor, book, input).await;
     }
     if input.bulk_numbers.is_some() || input.bulk_utc.is_some() || input.bulk_plan.is_some() {
         return error(AuthorError::Invalid);
@@ -320,6 +327,7 @@ fn form(
         html + &group_form::controls(book, csrf)
             + history
             + &bulk_schedule_form::controls(book, csrf)
+            + &bulk_schedule_change_form::controls(book, csrf)
             + &bulk_publish_form::controls(book, csrf)
     } else {
         html

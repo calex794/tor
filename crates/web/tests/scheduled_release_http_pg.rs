@@ -4,6 +4,8 @@
 mod bulk_publish;
 #[path = "scheduled_release_http_pg/bulk_schedule.rs"]
 mod bulk_schedule;
+#[path = "scheduled_release_http_pg/bulk_schedule_change.rs"]
+mod bulk_schedule_change;
 #[path = "scheduled_release_http_pg/delayed_template.rs"]
 mod delayed_template;
 #[path = "scheduled_release_http_pg/guest_access_decision.rs"]
@@ -537,6 +539,14 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
         (owner, book_id),
         (&cookie, &other_cookie, &csrf),
         &utc,
+    )
+    .await;
+    bulk_schedule_change::verify(
+        &app,
+        &author,
+        (owner, book_id),
+        (&cookie, &other_cookie, &csrf),
+        &utc2,
     )
     .await;
     bulk_publish::verify(
