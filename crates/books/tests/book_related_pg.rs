@@ -613,3 +613,124 @@ async fn s020_related_books_are_bilateral_and_never_expose_private_targets() {
     assert_eq!(count, 0);
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires local isolated /tor_ci PostgreSQL"]
+async fn enot_creation_links_are_atomic_and_replay_safe() {
+    use tor_books::services::{authoring::new_book, book_registration::parse_related_book_ids};
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let mark = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let mut actors = Vec::new();
+    for suffix in ["creator", "target-owner"] {
+        let actor: i64 = sqlx::query_scalar(
+            "INSERT INTO users(email_normalized,display_name,password_hash)
+             VALUES($1,'ENOT related fixture','$argon2id$test') RETURNING id",
+        )
+        .bind(format!("enot-related-{suffix}-{mark}@example.test"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        actors.push(actor);
+    }
+    let (owner, target_owner) = (actors[0], actors[1]);
+    let mut targets = Vec::new();
+    for (suffix, visibility, level, held) in [
+        ("public-a", "public", "basic", false),
+        ("public-b", "public", "basic", false),
+        ("private", "draft", "basic", false),
+        ("adult", "public", "adult", false),
+        ("held", "public", "basic", true),
+    ] {
+        let target: i64 = sqlx::query_scalar(
+            "INSERT INTO books(source_identity,target_language,title,owner_user_id,
+                               visibility,access_level,admin_hold)
+             VALUES($1,'en',$2,$3,$4,$5,$6) RETURNING id",
+        )
+        .bind(format!("enot:related:{suffix}:{mark}"))
+        .bind(format!("ENOT related {suffix} {mark}"))
+        .bind(target_owner)
+        .bind(visibility)
+        .bind(level)
+        .bind(held)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        targets.push(target);
+    }
+    let repo = PgAuthoring::new(pool.clone());
+    let source = format!("enot:new-related:{mark}");
+    let key = "r".repeat(43);
+    let mut book = new_book(&source, "ru", &format!("ENOT new {mark}"), &key).unwrap();
+    // One forbidden target rolls back the whole create and all edges.
+    for forbidden in &targets[2..] {
+        book.creation_settings.related_book_ids =
+            parse_related_book_ids(&format!("{},{}", targets[0], forbidden)).unwrap();
+        assert_eq!(
+            repo.create_owned_book(owner, &book).await,
+            Err(AuthorError::Missing)
+        );
+        let commands: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM book_create_commands WHERE user_id=$1 AND command_key=$2",
+        )
+        .bind(owner)
+        .bind(&key)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(commands, 0);
+        let books: i64 = sqlx::query_scalar("SELECT count(*) FROM books WHERE source_identity=$1")
+            .bind(&source)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(books, 0);
+    }
+    book.creation_settings.related_book_ids =
+        parse_related_book_ids(&format!("{},{}", targets[1], targets[0])).unwrap();
+    let (left, right) = tokio::join!(
+        repo.create_owned_book(owner, &book),
+        repo.create_owned_book(owner, &book)
+    );
+    let id = left.unwrap();
+    assert_eq!(right, Ok(id));
+    let linked = repo.manageable_related_books(owner, id).await.unwrap().unwrap();
+    assert_eq!(
+        linked.linked.iter().map(|card| card.id).collect::<Vec<_>>(),
+        targets[..2]
+    );
+    assert!(repo
+        .manageable_related_books(owner, targets[0])
+        .await
+        .unwrap()
+        .is_none());
+    assert!(repo
+        .manageable_related_books(target_owner, id)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!PgCatalog::new(pool.clone())
+        .public_related_books(targets[0])
+        .await
+        .unwrap()
+        .iter()
+        .any(|card| card.id == id));
+    book.creation_settings.related_book_ids = vec![targets[0]];
+    assert_eq!(
+        repo.create_owned_book(owner, &book).await,
+        Err(AuthorError::Conflict)
+    );
+    let edges: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM book_related_links WHERE $1 IN (smaller_book_id,larger_book_id)",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(edges, 2);
+    pool.close().await;
+}

@@ -211,6 +211,7 @@ fn render_index(
     age_editor_enabled: bool,
     csrf: &str,
     guest_section: &str,
+    price_section: &str,
 ) -> Html<String> {
     let age_link = if age_editor_enabled {
         format!("<li><a href=\"/me/books/{id}/settings/access-level\">Возрастной уровень книги</a></li>")
@@ -242,6 +243,7 @@ fn render_index(
         <section class="book-section-card"><h2>Владение</h2><p><a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a></p></section>
         </div>
         {guest_section}
+        {price_section}
         </div></div></section>"#,
         navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
         title = pages::escape_html(title)
@@ -276,7 +278,14 @@ pub(super) async fn index(
         Ok(guest) => guest,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    let price = match state.authoring.owned_chapter_price_default(actor, id).await {
+        Ok(price) => price,
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let price_section = price.map_or_else(String::new, |value| {
+        super::author_price_defaults::book_form(id, value, &csrf)
+    });
     let guest_section = guest.map_or_else(String::new, |policy| {
         guest_reading::render_form(id, policy, &csrf)
     });
@@ -287,6 +296,7 @@ pub(super) async fn index(
             state.age_editor_enabled,
             &csrf,
             &guest_section,
+            &price_section,
         ),
         &cookies,
     )
@@ -327,7 +337,7 @@ mod tests {
 
     #[test]
     fn s020_member_index_has_safe_links_and_escaped_title() {
-        let html = render_index(42, "<script>unsafe</script>", false, "csrf", "").0;
+        let html = render_index(42, "<script>unsafe</script>", false, "csrf", "", "").0;
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>"));
         for path in [
@@ -345,7 +355,7 @@ mod tests {
         assert!(!html.contains("/me/books/42/publish"));
         assert!(!html.contains("/me/books/42/chapters"));
         assert!(!html.contains("/me/books/42/settings/access-level"));
-        let enabled = render_index(42, "Safe title", true, "csrf", "").0;
+        let enabled = render_index(42, "Safe title", true, "csrf", "", "").0;
         assert!(enabled.contains("/me/books/42/settings/access-level"));
     }
 }
