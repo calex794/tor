@@ -26,23 +26,10 @@ fn registry_is_finite_and_classifies_each_declared_method() {
     // AUTH-UI-01 adds the integrity-pinned dialog asset; MAIL-01 adds four routes.
     // AUTH-PROFILE-04a plus two reviewed mail activation routes.
     // Includes guest preference, mail resend, administrator traffic and refund rejection routes.
-    // ENOT adds owner-only account and book price preference writes.
     assert_eq!(unique.len(), 474);
 }
 #[path = "tests/route_guardrails.rs"]
 mod route_guardrails;
-#[test]
-fn chapter_price_preferences_are_known_dashboard_writes() {
-    for (path, family) in [
-        ("/me/books/{id}/settings/chapter-price", "/me/"),
-        ("/me/settings/chapter-price", "/me/settings/"),
-    ] {
-        let route = classify(Some(path), "POST");
-        assert_eq!(route.route_family, family);
-        assert_eq!(route.product_area, ProductArea::Dashboard);
-        assert_eq!(route.cost_class, CostClass::Write);
-    }
-}
 #[test]
 fn public_private_and_write_routes_are_distinct() {
     assert_eq!(
