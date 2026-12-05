@@ -355,8 +355,7 @@ impl PgCheckout {
                 return Err(CheckoutError::StaleOffer.into());
             }
         } else if self.batch_volume_discount_enabled
-            && command.offers().len()
-                >= crate::domain::batch_volume_discount::MIN_VOLUME_CHAPTERS
+            && command.offers().len() >= crate::domain::batch_volume_discount::MIN_VOLUME_CHAPTERS
         {
             // Older callers must review the discounted terms instead of
             // silently paying list price for a now-discounted selection.

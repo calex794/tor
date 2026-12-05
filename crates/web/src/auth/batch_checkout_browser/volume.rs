@@ -71,7 +71,9 @@ impl Reviewed {
     }
 
     fn preview(self, route_book: i64) -> Option<VolumeCheckoutPreview> {
-        if self.book_id != route_book || !(MIN_CHAPTERS..=MAX_BATCH_CHAPTERS).contains(&self.lines.len()) {
+        if self.book_id != route_book
+            || !(MIN_CHAPTERS..=MAX_BATCH_CHAPTERS).contains(&self.lines.len())
+        {
             return None;
         }
         let book = PositiveId::new(self.book_id).ok()?;
@@ -80,8 +82,8 @@ impl Reviewed {
             Scope::Account => (VolumeDiscountScope::Account(owner), self.account_revision),
             Scope::Book => (VolumeDiscountScope::Book(book), self.book_revision),
         };
-        let policy = VolumeDiscountPolicy::new(scope, PositiveId::new(revision).ok()?, self.percent)
-            .ok()?;
+        let policy =
+            VolumeDiscountPolicy::new(scope, PositiveId::new(revision).ok()?, self.percent).ok()?;
         let offers = self
             .lines
             .iter()
@@ -100,15 +102,19 @@ impl Reviewed {
             .collect::<Option<Vec<_>>>()?;
         let quote = VolumeDiscountQuote::calculate(book, Some(owner), offers, Some(policy)).ok()?;
         if self.total != quote.total.get()
-            || self.lines.iter().zip(&quote.lines).any(|(reviewed, actual)| {
-                reviewed
-                    != &[
-                        actual.edition.chapter_id.get(),
-                        actual.edition.version_id.get(),
-                        actual.list_price.get(),
-                        actual.charge.get(),
-                    ]
-            })
+            || self
+                .lines
+                .iter()
+                .zip(&quote.lines)
+                .any(|(reviewed, actual)| {
+                    reviewed
+                        != &[
+                            actual.edition.chapter_id.get(),
+                            actual.edition.version_id.get(),
+                            actual.list_price.get(),
+                            actual.charge.get(),
+                        ]
+                })
         {
             return None;
         }
@@ -215,7 +221,10 @@ mod tests {
             ("step".to_owned(), "commit_volume".to_owned()),
             ("csrf_token".to_owned(), "test".to_owned()),
             ("command_key".to_owned(), format!("{}8", "J".repeat(42))),
-            ("volume_quote".to_owned(), serde_json::to_string(wire).unwrap()),
+            (
+                "volume_quote".to_owned(),
+                serde_json::to_string(wire).unwrap(),
+            ),
         ])
     }
 

@@ -132,4 +132,32 @@ async fn enot_volume_discount_preference_is_off_inherits_and_has_independent_rev
     assert_eq!(back.override_percent, None);
     let price = repo.author_chapter_price_default(owner).await.unwrap();
     assert_eq!((price.price_minor, price.revision), (12345, 1));
+    assert_eq!(
+        repo.update_account_price_and_volume(owner, &digest, (1, 0), 999, 19)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(repo.author_chapter_price_default(owner).await.unwrap(), price);
+    assert_eq!(
+        repo.update_account_price_and_volume(owner, &digest, (1, 1), 0, 19)
+            .await,
+        Ok(())
+    );
+    assert_eq!(
+        repo.update_book_price_and_volume(owner, &digest, book, (0, 2), Some(200), Some(20))
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let unchanged = repo.owned_chapter_price_default(owner, book).await.unwrap().unwrap();
+    assert_eq!((unchanged.revision, unchanged.override_minor), (0, None));
+    assert_eq!(
+        repo.update_book_price_and_volume(owner, &digest, book, (0, 3), Some(200), Some(20))
+            .await,
+        Ok(())
+    );
+    let book_price = repo.owned_chapter_price_default(owner, book).await.unwrap().unwrap();
+    let book_policy = repo.owned_volume_discount(owner, book).await.unwrap().unwrap();
+    assert_eq!((book_price.revision, book_price.override_minor), (1, Some(200)));
+    assert_eq!((book_policy.book_revision, book_policy.effective_percent()), (4, 20));
+    assert_eq!((book_policy.account.percent, book_policy.account.revision), (19, 2));
 }

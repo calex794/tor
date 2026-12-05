@@ -89,7 +89,18 @@ async fn author_publication_settings(
         .author_delayed_publication_template(actor)
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    let mut html = super::author_price_defaults::account_form(price, csrf);
+    let volume = if state.checkout.batch_volume_discount_enabled() {
+        Some(
+            state
+                .authoring
+                .author_volume_discount(actor)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        )
+    } else {
+        None
+    };
+    let mut html = super::author_price_defaults::account_form(price, volume, csrf);
     html.push_str(
         &super::author_price_defaults::delayed_template::account_form(template.as_ref(), csrf),
     );

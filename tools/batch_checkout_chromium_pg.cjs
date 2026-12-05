@@ -64,7 +64,6 @@ async function proveVolume(context, page, buyer, seller, name) {
     Array.from({ length: 10 }, (_, index) => [index + 1, 50]));
   const route = base + '/me/books/' + book + '/buy-chapters';
   const funds = () => pg('SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=' + buyer);
-  pg('UPDATE books SET batch_discount_override_percent=20,batch_discount_revision=1 WHERE id=' + book);
   const review = async () => {
     assert.equal((await page.goto(route)).status(), 200);
     for (const { chapter } of chapters) {
@@ -83,7 +82,7 @@ async function proveVolume(context, page, buyer, seller, name) {
   const stale = await review();
   assert.equal(stale.step, 'commit_volume');
   assert.equal(funds(), '475', 'discount preview must not charge');
-  pg('UPDATE books SET batch_discount_revision=2 WHERE id=' + book);
+  pg('UPDATE books SET batch_discount_override_percent=20,batch_discount_revision=1 WHERE id=' + book);
   const rejected = await context.request.post(route, { form: stale, headers: { origin: base } });
   assert.equal(rejected.status(), 409);
   assert.equal(funds(), '475', 'stale discount must not debit');
@@ -98,7 +97,7 @@ async function proveVolume(context, page, buyer, seller, name) {
   assert((await again.text()).includes('Повтор без нового списания'));
   assert.equal(funds(), '75');
   assert.equal(pg('SELECT volume_list_total_minor,volume_paid_total_minor,volume_book_revision ' +
-    'FROM chapter_batch_commands WHERE user_id=' + buyer + ' AND volume_book_id=' + book), '500|400|2');
+    'FROM chapter_batch_commands WHERE user_id=' + buyer + ' AND volume_book_id=' + book), '500|400|1');
   console.log('S035 Chromium ' + name + ' VOLUME PASS: stale review, exact net, explicit confirm, replay');
 }
 async function device(browser, seller, name, width, height) {
@@ -198,6 +197,13 @@ async function device(browser, seller, name, width, height) {
   try {
     const owner = await browser.newPage();
     const seller = await register(owner, 'S035 owner', 's035-ci-owner@tor-ci.example');
+    assert.equal((await owner.goto(base + '/me/settings')).status(), 200);
+    await owner.getByLabel('Скидка за покупку от 10 глав одной книги, %').fill('20');
+    const saved = owner.waitForResponse(r =>
+      r.url().endsWith('/me/settings/chapter-price') && r.request().method() === 'POST');
+    await owner.getByRole('button', { name: 'Сохранить цену автора' }).click();
+    assert.equal((await saved).status(), 303);
+    assert.equal(pg('SELECT batch_discount_percent FROM author_chapter_price_defaults WHERE user_id=' + seller), '20');
     await owner.close();
     await device(browser, seller, 'desktop', 1440, 900);
     await device(browser, seller, 'mobile', 390, 844);

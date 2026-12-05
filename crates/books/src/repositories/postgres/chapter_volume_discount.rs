@@ -2,7 +2,8 @@
 use super::{
     book_guest_reading::lock_session, chapter_price_defaults::lock_book_owner, PgAuthoring,
 };
-use crate::services::authoring::AuthorError;
+use crate::services::{authoring::AuthorError, chapter_price_defaults::validate_override};
+use sqlx::{Postgres, Transaction};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AccountVolumeDiscount {
@@ -27,6 +28,29 @@ fn validate(percent: Option<i16>, revision: i64) -> Result<(), AuthorError> {
     if revision < 0 || percent.is_some_and(|value| !(0..=99).contains(&value)) {
         return Err(AuthorError::Invalid);
     }
+    Ok(())
+}
+
+async fn lock_account_volume_settings(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+) -> Result<(), AuthorError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(
+            hashtextextended('tor.s035.volume_policy:' || $1::bigint::text,0))",
+    )
+    .bind(actor)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    sqlx::query(
+        "INSERT INTO author_chapter_price_defaults(user_id) VALUES($1)
+         ON CONFLICT(user_id) DO NOTHING",
+    )
+    .bind(actor)
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
     Ok(())
 }
 
@@ -97,22 +121,7 @@ impl PgAuthoring {
         if lock_session(&mut tx, digest).await? != actor {
             return Err(AuthorError::Forbidden);
         }
-        sqlx::query(
-            "SELECT pg_advisory_xact_lock(
-                hashtextextended('tor.s035.volume_policy:' || $1::bigint::text,0))",
-        )
-        .bind(actor)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        sqlx::query(
-            "INSERT INTO author_chapter_price_defaults(user_id) VALUES($1)
-             ON CONFLICT(user_id) DO NOTHING",
-        )
-        .bind(actor)
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+        lock_account_volume_settings(&mut tx, actor).await?;
         let revision: i64 = sqlx::query_scalar(
             "UPDATE author_chapter_price_defaults
              SET batch_discount_percent=$3,batch_discount_revision=batch_discount_revision+1,
@@ -166,5 +175,96 @@ impl PgAuthoring {
         .ok_or(AuthorError::Conflict)?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(revision)
+    }
+
+    /// Save both visible preferences in one transaction. One stale revision
+    /// leaves the price suggestion and discount policy unchanged.
+    pub async fn update_account_price_and_volume(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        revisions: (i64, i64),
+        price_minor: i64,
+        percent: i16,
+    ) -> Result<(), AuthorError> {
+        validate_override(Some(price_minor))?;
+        validate(Some(percent), revisions.1)?;
+        if revisions.0 < 0 {
+            return Err(AuthorError::Invalid);
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        if lock_session(&mut tx, digest).await? != actor {
+            return Err(AuthorError::Forbidden);
+        }
+        lock_account_volume_settings(&mut tx, actor).await?;
+        let count = sqlx::query(
+            "UPDATE author_chapter_price_defaults
+             SET price_minor=$4,revision=revision+1,batch_discount_percent=$5,
+                 batch_discount_revision=batch_discount_revision+1,updated_at=clock_timestamp()
+             WHERE user_id=$1 AND revision=$2 AND batch_discount_revision=$3",
+        )
+        .bind(actor)
+        .bind(revisions.0)
+        .bind(revisions.1)
+        .bind(price_minor)
+        .bind(percent)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .rows_affected();
+        if count != 1 {
+            return Err(AuthorError::Conflict);
+        }
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)
+    }
+
+    pub async fn update_book_price_and_volume(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        book: i64,
+        revisions: (i64, i64),
+        override_minor: Option<i64>,
+        override_percent: Option<i16>,
+    ) -> Result<(), AuthorError> {
+        validate_override(override_minor)?;
+        validate(override_percent, revisions.1)?;
+        if revisions.0 < 0 {
+            return Err(AuthorError::Invalid);
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        if lock_session(&mut tx, digest).await? != actor {
+            return Err(AuthorError::Forbidden);
+        }
+        lock_book_owner(&mut tx, actor, book).await?;
+        let count = sqlx::query(
+            "UPDATE books
+             SET chapter_price_override_minor=$5,chapter_price_revision=chapter_price_revision+1,
+                 batch_discount_override_percent=$6,batch_discount_revision=batch_discount_revision+1
+             WHERE id=$1 AND owner_user_id=$2 AND chapter_price_revision=$3
+               AND batch_discount_revision=$4",
+        )
+        .bind(book)
+        .bind(actor)
+        .bind(revisions.0)
+        .bind(revisions.1)
+        .bind(override_minor)
+        .bind(override_percent)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .rows_affected();
+        if count != 1 {
+            return Err(AuthorError::Conflict);
+        }
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)
     }
 }

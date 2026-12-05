@@ -391,9 +391,9 @@ pub(super) async fn submit(
                 .get("csrf_token")
                 .map(String::as_str)
                 .unwrap_or_default();
-            if state.checkout.batch_volume_discount_enabled() && ids.len() >= volume::MIN_CHAPTERS
-            {
-                let (Ok(actor_id), Ok(book_key)) = (PositiveId::new(actor), PositiveId::new(book_id))
+            if state.checkout.batch_volume_discount_enabled() && ids.len() >= volume::MIN_CHAPTERS {
+                let (Ok(actor_id), Ok(book_key)) =
+                    (PositiveId::new(actor), PositiveId::new(book_id))
                 else {
                     return deny(StatusCode::UNPROCESSABLE_ENTITY);
                 };
@@ -403,7 +403,8 @@ pub(super) async fn submit(
                     .await
                 {
                     Ok(preview) if preview.quote.discount.get() > 0 => {
-                        return match volume::confirm(book_id, &book.title, csrf, &picked, &preview) {
+                        return match volume::confirm(book_id, &book.title, csrf, &picked, &preview)
+                        {
                             Some(body) => private_response(body, &[]),
                             None => failure(
                                 book_id,
