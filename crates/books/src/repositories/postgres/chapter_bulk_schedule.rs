@@ -23,7 +23,7 @@ pub struct BulkFreeSchedulePreview {
     pub chapters: Vec<BulkScheduleChapter>,
 }
 
-fn valid_selection(ids: &[i64]) -> bool {
+pub(super) fn valid_selection(ids: &[i64]) -> bool {
     if !(2..=MAX_BULK_SCHEDULE).contains(&ids.len()) || ids.iter().any(|id| *id <= 0) {
         return false;
     }
@@ -50,7 +50,26 @@ async fn validate_deadline(
     Err(AuthorError::Invalid)
 }
 
-async fn unscheduled_drafts(
+pub(super) async fn ids_by_number(
+    tx: &mut Transaction<'_, Postgres>,
+    book: i64,
+    numbers: &[i32],
+) -> Result<Vec<i64>, AuthorError> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM chapters WHERE book_id=$1 AND chapter_no=ANY($2) ORDER BY id",
+    )
+    .bind(book)
+    .bind(numbers)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    if ids.len() != numbers.len() {
+        return Err(AuthorError::Missing);
+    }
+    Ok(ids)
+}
+
+pub(super) async fn unscheduled_drafts(
     tx: &mut Transaction<'_, Postgres>,
     book: i64,
     ids: &[i64],
@@ -150,17 +169,7 @@ impl PgAuthoring {
         .await
         .map_err(|_| AuthorError::Invalid)?;
         validate_deadline(&mut tx, epoch).await?;
-        let ids: Vec<i64> = sqlx::query_scalar(
-            "SELECT id FROM chapters WHERE book_id=$1 AND chapter_no=ANY($2) ORDER BY id",
-        )
-        .bind(book)
-        .bind(numbers)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        if ids.len() != numbers.len() {
-            return Err(AuthorError::Missing);
-        }
+        let ids = ids_by_number(&mut tx, book, numbers).await?;
         let chapters = unscheduled_drafts(&mut tx, book, &ids).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(BulkFreeSchedulePreview {

@@ -62,6 +62,17 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(unavailable.status() === 409, viewport + ': public chapters must not be scheduled again');
   assert((await page.getByRole('alert').textContent()).includes('Отложка не назначена'),
     viewport + ': bulk scheduling conflict must explain how to recover');
+  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await page.getByRole('link', { name: 'Опубликовать несколько глав', exact: true }).click();
+  await page.waitForURL(orderUrl + '#bulk-free-publish');
+  await page.getByLabel('Номера глав для публикации').fill('1-2');
+  const [unavailablePublish] = await Promise.all([
+    page.waitForResponse(r => r.url() === orderUrl && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Проверить публикацию группы' }).click(),
+  ]);
+  assert(unavailablePublish.status() === 409, viewport + ': already public chapters must not be re-released');
+  assert((await page.getByRole('alert').textContent()).includes('Группа не опубликована'),
+    viewport + ': bulk publication conflict must explain how to recover');
   await page.goto(publicUrl);
 
   await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
