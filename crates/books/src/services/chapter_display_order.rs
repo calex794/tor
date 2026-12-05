@@ -54,7 +54,6 @@ pub fn ranks_between(
     Ok((1..=count).map(|offset| lower + step * offset).collect())
 }
 
-
 /// Calculate a group's next ranks in its existing display order. Old ranks
 /// are treated as occupied unless the entire group is already at the target.
 /// This permits row-wise SQL updates under an immediate unique index without
@@ -90,9 +89,10 @@ pub fn group_destination_keys(
         .copied()
         .filter(|&key| lower < key && key < upper)
         .collect();
-    let occupied_count = i64::try_from(occupied.len())
-        .map_err(|_| DisplayOrderError::InvalidSelection)?;
-    let count = i64::try_from(current_keys.len()).map_err(|_| DisplayOrderError::InvalidSelection)?;
+    let occupied_count =
+        i64::try_from(occupied.len()).map_err(|_| DisplayOrderError::InvalidSelection)?;
+    let count =
+        i64::try_from(current_keys.len()).map_err(|_| DisplayOrderError::InvalidSelection)?;
     let step = (upper - lower - occupied_count) / (count + 1);
     if step == 0 {
         return Err(DisplayOrderError::DenseInterval);

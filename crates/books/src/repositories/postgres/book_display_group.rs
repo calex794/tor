@@ -103,11 +103,13 @@ async fn move_plan(
     Ok(members
         .into_iter()
         .zip(next)
-        .map(|((chapter_id, current_key), next_key)| ChapterDisplayRankChange {
-            chapter_id,
-            current_key,
-            next_key,
-        })
+        .map(
+            |((chapter_id, current_key), next_key)| ChapterDisplayRankChange {
+                chapter_id,
+                current_key,
+                next_key,
+            },
+        )
         .collect())
 }
 
@@ -152,11 +154,13 @@ async fn undo_plan(
     }
     Ok(audit
         .into_iter()
-        .map(|(chapter_id, current_key, next_key)| ChapterDisplayRankChange {
-            chapter_id,
-            current_key,
-            next_key,
-        })
+        .map(
+            |(chapter_id, current_key, next_key)| ChapterDisplayRankChange {
+                chapter_id,
+                current_key,
+                next_key,
+            },
+        )
         .collect())
 }
 

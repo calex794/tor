@@ -328,8 +328,12 @@ async fn b12_group_move_and_latest_undo_are_atomic_and_keep_exact_editions() {
         Err(AuthorError::Conflict)
     );
     assert_eq!(
-        repo.preview_owned_chapter_display_group(owner, book, ChapterDisplayGroupCommand::UndoLatest)
-            .await,
+        repo.preview_owned_chapter_display_group(
+            owner,
+            book,
+            ChapterDisplayGroupCommand::UndoLatest
+        )
+        .await,
         Err(AuthorError::Conflict)
     );
     let audit: Vec<(i64, i64, Option<i64>)> = sqlx::query_as(
