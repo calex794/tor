@@ -36,9 +36,19 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
             teams.push((id, name));
         }
     }
+    let price = match state.authoring.author_chapter_price_default(actor).await {
+        Ok(price) => price,
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let command_key = generate_session_token();
-    super::book_title_suggestions::registration_page(&csrf, &command_key, &teams, &cookies)
+    super::book_title_suggestions::registration_page(
+        &csrf,
+        &command_key,
+        &teams,
+        &cookies,
+        price.price_minor,
+    )
 }
 
 pub(super) fn request(
@@ -139,6 +149,9 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
         schedule,
         guest_reading,
         related_book_ids: parse_related_book_ids(form.related_book_ids.as_deref().unwrap_or(""))?,
+        chapter_price_override_minor: tor_books::services::chapter_price_defaults::parse_override(
+            form.chapter_price_override_minor.as_deref().unwrap_or(""),
+        )?,
         project: ProjectDetails::parse(
             form.project_vk_url.as_deref().unwrap_or(""),
             form.project_telegram_url.as_deref().unwrap_or(""),

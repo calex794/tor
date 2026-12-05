@@ -90,8 +90,14 @@ pub(super) fn registration_page(
     key: &str,
     teams: &[(i64, String)],
     cookies: &[String],
+    author_price_minor: i64,
 ) -> Response {
-    let mut response = private_response(author_pages::new_book(csrf, key, teams), cookies);
+    let mut html = author_pages::new_book(csrf, key, teams);
+    html.0 = html.0.replace(
+        "<!--AUTHOR_DEFAULT_CHAPTER_PRICE-->",
+        &author_price_minor.to_string(),
+    );
+    let mut response = private_response(html, cookies);
     response.headers_mut().insert(
         "content-security-policy",
         HeaderValue::from_static(

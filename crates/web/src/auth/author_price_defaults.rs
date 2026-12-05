@@ -1,0 +1,145 @@
+//! ENOT #1467: account default and owner-only book override for future paid chapters.
+use super::{deny, session_user, AuthState};
+use crate::{auth_cookies::private_response, pages};
+use axum::{
+    extract::{Form, Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{Redirect, Response},
+    routing::post,
+    Router,
+};
+use serde::Deserialize;
+use tor_accounts::services::security::session_token_digest;
+use tor_books::services::{
+    authoring::AuthorError,
+    chapter_price_defaults::{parse_override, AuthorChapterPrice, BookChapterPrice},
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PriceForm {
+    expected_revision: i64,
+    price_minor: String,
+    csrf_token: Option<String>,
+}
+
+pub(super) fn router() -> Router<AuthState> {
+    Router::new()
+        .route("/me/settings/chapter-price", post(save_account))
+        .route("/me/books/{id}/settings/chapter-price", post(save_book))
+}
+
+fn error(error: AuthorError) -> Response {
+    match error {
+        AuthorError::Invalid => deny(StatusCode::BAD_REQUEST),
+        AuthorError::Missing => deny(StatusCode::NOT_FOUND),
+        AuthorError::Forbidden => deny(StatusCode::FORBIDDEN),
+        AuthorError::Conflict => deny(StatusCode::CONFLICT),
+        AuthorError::Unavailable => deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+pub(super) fn account_form(price: AuthorChapterPrice, csrf: &str) -> String {
+    format!(
+        r#"<section class="book-section-card"><h2>Настройки публикации автора</h2>
+<form class="auth-form" method="post" action="/me/settings/chapter-price">
+<input type="hidden" name="csrf_token" value="{csrf}">
+<input type="hidden" name="expected_revision" value="{revision}">
+<label for="account-chapter-price">Цена новой платной главы по умолчанию, коп.</label>
+<input class="ui-input" id="account-chapter-price" name="price_minor" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="19" value="{price}" required>
+<p>100 копеек = 1 рубль. 0 — не предлагать цену. Применяется к книгам без собственного значения. Не включает платные продажи и не меняет выпущенные главы.</p>
+<button class="ui-button" type="submit">Сохранить цену автора</button></form></section>"#,
+        csrf = pages::escape_html(csrf),
+        revision = price.revision,
+        price = price.price_minor,
+    )
+}
+
+pub(super) fn book_form(id: i64, price: BookChapterPrice, csrf: &str) -> String {
+    let value = price.override_minor.map_or_else(String::new, |n| n.to_string());
+    format!(
+        r#"<section class="book-section-card"><h2>Цена новой платной главы</h2>
+<form class="auth-form" method="post" action="/me/books/{id}/settings/chapter-price">
+<input type="hidden" name="csrf_token" value="{csrf}">
+<input type="hidden" name="expected_revision" value="{revision}">
+<label for="book-price-minor">Собственная цена в копейках</label>
+<input class="ui-input" id="book-price-minor" name="price_minor" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="19" value="{value}" placeholder="Наследовать настройку автора">
+<p>Настройка автора: {author} коп. Действующее значение: {effective} коп. Пустое поле — наследовать, 0 — не предлагать цену. Уже выпущенные главы и покупки не меняются.</p>
+<button class="ui-button" type="submit">Сохранить цену книги</button></form></section>"#,
+        csrf = pages::escape_html(csrf),
+        revision = price.revision,
+        author = price.author_minor,
+        effective = price.effective_minor(),
+    )
+}
+
+async fn save_account(
+    State(state): State<AuthState>,
+    headers: HeaderMap,
+    Form(form): Form<PriceForm>,
+) -> Response {
+    if !state.cookies.same_origin(&headers)
+        || !state
+            .cookies
+            .valid_csrf(&headers, form.csrf_token.as_deref().unwrap_or(""))
+    {
+        return deny(StatusCode::FORBIDDEN);
+    }
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(status) => return deny(status),
+    };
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    let price = match parse_override(&form.price_minor) {
+        Ok(Some(price)) => price,
+        _ => return deny(StatusCode::BAD_REQUEST),
+    };
+    match state
+        .authoring
+        .update_author_chapter_price_default(actor, &digest, form.expected_revision, price)
+        .await
+    {
+        Ok(_) => private_response(Redirect::to("/me/settings"), &[]),
+        Err(err) => error(err),
+    }
+}
+
+async fn save_book(
+    State(state): State<AuthState>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    Form(form): Form<PriceForm>,
+) -> Response {
+    if !state.cookies.same_origin(&headers)
+        || !state
+            .cookies
+            .valid_csrf(&headers, form.csrf_token.as_deref().unwrap_or(""))
+    {
+        return deny(StatusCode::FORBIDDEN);
+    }
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(status) => return deny(status),
+    };
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = session_token_digest(&token);
+    let price = match parse_override(&form.price_minor) {
+        Ok(price) => price,
+        Err(err) => return error(err),
+    };
+    match state
+        .authoring
+        .update_owned_chapter_price_default(actor, &digest, id, form.expected_revision, price)
+        .await
+    {
+        Ok(_) => private_response(Redirect::to(&format!("/me/books/{id}/settings")), &[]),
+        Err(err) => error(err),
+    }
+}
