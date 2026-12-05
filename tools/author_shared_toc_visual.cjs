@@ -84,6 +84,17 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(unavailableChange.status() === 409, viewport + ': chapters without a schedule cannot be cancelled');
   assert((await page.getByRole('alert').textContent()).includes('Расписание группы не изменено'),
     viewport + ': bulk schedule change conflict must explain how to recover');
+  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await page.getByRole('link', { name: 'Архив черновиков', exact: true }).click();
+  await page.waitForURL(orderUrl + '#bulk-draft-archive');
+  await page.getByLabel('Номера черновиков для архива').fill('1-2');
+  const [unavailableArchive] = await Promise.all([
+    page.waitForResponse(r => r.url() === orderUrl && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Проверить отправку в архив' }).click(),
+  ]);
+  assert(unavailableArchive.status() === 409, viewport + ': published chapters cannot be archived as drafts');
+  assert((await page.getByRole('alert').textContent()).includes('Архив не изменён'),
+    viewport + ': bulk archive conflict must explain how to recover');
   await page.goto(publicUrl);
 
   await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();

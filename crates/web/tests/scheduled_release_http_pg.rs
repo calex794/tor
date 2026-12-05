@@ -1,5 +1,7 @@
 //! S058: author form -> scheduled release -> private reader -> first public release.
 //! All DB writes are confined to disposable /tor_ci.
+#[path = "scheduled_release_http_pg/bulk_archive.rs"]
+mod bulk_archive;
 #[path = "scheduled_release_http_pg/bulk_publish.rs"]
 mod bulk_publish;
 #[path = "scheduled_release_http_pg/bulk_schedule.rs"]
@@ -547,6 +549,13 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
         (owner, book_id),
         (&cookie, &other_cookie, &csrf),
         &utc2,
+    )
+    .await;
+    bulk_archive::verify(
+        &app,
+        &author,
+        (owner, book_id),
+        (&cookie, &other_cookie, &csrf),
     )
     .await;
     bulk_publish::verify(

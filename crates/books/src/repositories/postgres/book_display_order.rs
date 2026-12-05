@@ -68,6 +68,7 @@ async fn visible_key(
     sqlx::query_scalar(
         "SELECT COALESCE(display_order_key, chapter_no::BIGINT * 4294967296)
          FROM chapters WHERE id=$2 AND book_id=$1 AND NOT is_deleted AND NOT admin_hold
+           AND author_draft_archived_at IS NULL
            AND visibility IN ('draft','public')
          FOR SHARE",
     )
@@ -86,7 +87,8 @@ async fn visible_id_by_number(
 ) -> Result<i64, AuthorError> {
     sqlx::query_scalar(
         "SELECT id FROM chapters WHERE book_id=$1 AND chapter_no=$2
-           AND NOT is_deleted AND NOT admin_hold AND visibility IN ('draft','public')
+           AND NOT is_deleted AND NOT admin_hold AND author_draft_archived_at IS NULL
+           AND visibility IN ('draft','public')
          FOR SHARE",
     )
     .bind(book)
@@ -250,6 +252,7 @@ impl PgAuthoring {
         let moved = sqlx::query(
             "UPDATE chapters SET display_order_key=$3
              WHERE book_id=$1 AND id=$2 AND NOT is_deleted AND NOT admin_hold
+               AND author_draft_archived_at IS NULL
                AND COALESCE(display_order_key, chapter_no::BIGINT * 4294967296)=$4",
         )
         .bind(book)

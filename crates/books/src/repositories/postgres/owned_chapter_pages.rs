@@ -78,7 +78,7 @@ impl PgAuthoring {
             "SELECT c.id,c.chapter_no,c.title,c.access_level,c.visibility
              FROM chapters c JOIN books b ON b.id=c.book_id
              WHERE c.book_id=$1 AND b.owner_user_id=$2
-               AND NOT c.is_deleted AND NOT b.is_deleted
+               AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL AND NOT b.is_deleted
                AND NOT c.admin_hold AND NOT b.admin_hold
                AND (COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id)>
                    (CASE WHEN b.chapter_display_order_revision=0 OR $4=0 THEN $3::BIGINT * 4294967296
@@ -182,7 +182,8 @@ impl PgAuthoring {
                     OR (b.access_level='pro_adult' AND EXISTS (
                         SELECT 1 FROM user_level_grants ag WHERE ag.user_id=u.id
                           AND ag.level='pro_adult' AND ag.is_active)))
-               AND NOT c.is_deleted AND NOT c.admin_hold AND c.visibility IN ('draft','public')
+               AND NOT c.is_deleted AND NOT c.admin_hold AND c.author_draft_archived_at IS NULL
+               AND c.visibility IN ('draft','public')
                AND (COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id)>
                    (CASE WHEN b.chapter_display_order_revision=0 OR $5=0 THEN $4::BIGINT * 4294967296
                          ELSE (SELECT COALESCE(a.display_order_key,a.chapter_no::BIGINT * 4294967296)

@@ -29,6 +29,7 @@ pub use book_display_group::{
 };
 pub use book_display_order::{ChapterDisplayMove, ChapterDisplayMovePreview};
 pub(crate) mod chapter_batch_import;
+mod chapter_bulk_draft_archive;
 mod chapter_bulk_publish;
 mod chapter_bulk_schedule;
 mod chapter_bulk_schedule_change;
@@ -40,6 +41,9 @@ mod chapter_published_edit;
 mod chapter_release;
 mod chapter_schedule;
 pub use crate::schemas::ScheduledChapter;
+pub use chapter_bulk_draft_archive::{
+    ArchivedAuthorDraft, BulkDraftArchiveAction, BulkDraftArchivePreview,
+};
 pub use chapter_bulk_publish::BulkFreePublishPreview;
 pub use chapter_bulk_schedule::{BulkFreeSchedulePreview, BulkScheduleChapter, MAX_BULK_SCHEDULE};
 pub use chapter_bulk_schedule_change::{BulkScheduleChange, BulkScheduleChangePreview};

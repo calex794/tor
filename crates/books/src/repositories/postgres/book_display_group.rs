@@ -44,6 +44,7 @@ async fn selected_ranks(
     let rows = sqlx::query_as(
         "SELECT id,COALESCE(display_order_key,chapter_no::BIGINT * 4294967296) AS rank
          FROM chapters WHERE book_id=$1 AND id=ANY($2) AND NOT is_deleted AND NOT admin_hold
+           AND author_draft_archived_at IS NULL
            AND visibility IN ('draft','public')
          ORDER BY rank FOR SHARE",
     )
@@ -318,6 +319,7 @@ impl PgAuthoring {
                  FROM unnest($2::BIGINT[],$3::BIGINT[],$4::BIGINT[])
                       AS planned(id,old_key,new_key)
                  WHERE c.book_id=$1 AND c.id=planned.id AND NOT c.is_deleted AND NOT c.admin_hold
+                   AND c.author_draft_archived_at IS NULL
                    AND COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296)=planned.old_key
                  RETURNING c.id,planned.old_key,planned.new_key
              )

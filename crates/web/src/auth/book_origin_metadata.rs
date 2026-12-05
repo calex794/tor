@@ -226,7 +226,8 @@ fn render_index(
             r#"<li><a href="/me/books/{id}/settings/chapter-order">Порядок глав</a></li>
 <li><a href="/me/books/{id}/settings/chapter-order#bulk-free-schedule">Отложить несколько глав</a></li>
 <li><a href="/me/books/{id}/settings/chapter-order#bulk-schedule-change">Перенести или отменить отложку группы</a></li>
-<li><a href="/me/books/{id}/settings/chapter-order#bulk-free-publish">Опубликовать несколько глав</a></li>"#,
+<li><a href="/me/books/{id}/settings/chapter-order#bulk-free-publish">Опубликовать несколько глав</a></li>
+<li><a href="/me/books/{id}/settings/chapter-order#bulk-draft-archive">Архив черновиков</a></li>"#,
         )
     } else {
         String::new()

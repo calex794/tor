@@ -70,6 +70,7 @@ async fn scheduled_selection(
          JOIN books b ON b.id=s.book_id
          WHERE s.book_id=$1 AND s.owner_user_id=$2 AND s.chapter_id=ANY($3)
            AND s.status='pending' AND c.visibility='draft' AND NOT c.is_deleted
+           AND c.author_draft_archived_at IS NULL
            AND (NOT $4 OR (
                 b.visibility='public' AND b.visibility_status='active'
                 AND c.access_level='free' AND c.price_amount=0

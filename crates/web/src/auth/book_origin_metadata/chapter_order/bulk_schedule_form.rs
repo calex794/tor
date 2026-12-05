@@ -12,6 +12,13 @@ use tor_books::{
 };
 
 pub(super) fn chapter_numbers(text: &str) -> Result<Vec<i32>, AuthorError> {
+    chapter_numbers_with_min(text, 2)
+}
+
+pub(super) fn chapter_numbers_with_min(
+    text: &str,
+    minimum: usize,
+) -> Result<Vec<i32>, AuthorError> {
     if text.len() > 1200 {
         return Err(AuthorError::Invalid);
     }
@@ -35,7 +42,7 @@ pub(super) fn chapter_numbers(text: &str) -> Result<Vec<i32>, AuthorError> {
         .take(MAX_BULK_SCHEDULE + 1)
         .map(number)
         .collect::<Result<Vec<_>, _>>()?;
-    if !(2..=MAX_BULK_SCHEDULE).contains(&numbers.len()) {
+    if !(minimum..=MAX_BULK_SCHEDULE).contains(&numbers.len()) {
         return Err(AuthorError::Invalid);
     }
     Ok(numbers)

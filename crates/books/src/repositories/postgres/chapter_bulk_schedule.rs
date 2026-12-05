@@ -81,7 +81,7 @@ pub(super) async fn unscheduled_drafts(
          WHERE c.book_id=$1 AND c.id=ANY($2) AND b.visibility='public'
            AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
            AND c.visibility='draft' AND c.access_level='free' AND c.price_amount=0
-           AND NOT c.admin_hold AND NOT c.is_deleted
+           AND NOT c.admin_hold AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL
            AND NOT EXISTS(SELECT 1 FROM chapter_scheduled_releases s WHERE s.chapter_id=c.id)
          ORDER BY c.id FOR SHARE OF c,d",
     )
