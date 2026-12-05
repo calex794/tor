@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+mod bulk_schedule_form;
 mod group_form;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
@@ -29,6 +30,9 @@ struct OrderForm {
     next_key: Option<i64>,
     group_numbers: Option<String>,
     group_plan: Option<String>,
+    bulk_numbers: Option<String>,
+    bulk_utc: Option<String>,
+    bulk_plan: Option<String>,
     csrf_token: Option<String>,
 }
 
@@ -132,6 +136,15 @@ async fn submit(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
+    if matches!(
+        input.action.as_str(),
+        "bulk_schedule_preview" | "bulk_schedule_apply"
+    ) {
+        return bulk_schedule_form::submit(&state, &headers, actor, book, input).await;
+    }
+    if input.bulk_numbers.is_some() || input.bulk_utc.is_some() || input.bulk_plan.is_some() {
+        return error(AuthorError::Invalid);
+    }
     match input.action.as_str() {
         "preview" => {
             let (number, before) = match input.number_selection() {
@@ -285,7 +298,9 @@ fn form(
         )
     };
     let html = if proposal.is_none() {
-        html + &group_form::controls(book, csrf) + history
+        html + &group_form::controls(book, csrf)
+            + history
+            + &bulk_schedule_form::controls(book, csrf)
     } else {
         html
     };

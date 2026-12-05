@@ -2,7 +2,8 @@ use super::user_session;
 use sqlx::PgPool;
 use tor_books::{
     repositories::postgres::{
-        ChapterDisplayGroupCommand, ChapterDisplayMove, ChapterGroupNumberSelection, PgAuthoring,
+        ChapterDisplayGroupCommand, ChapterDisplayMove, ChapterGroupNumberSelection,
+        DueReleaseOutcome, PgAuthoring,
     },
     services::authoring::{new_book, save_chapter, AuthorError, SaveChapterRequest},
 };
@@ -431,4 +432,210 @@ async fn b12_group_move_and_latest_undo_are_atomic_and_keep_exact_editions() {
     );
     assert_eq!(ordered(&pool, book).await, [1, 9, 10, 4, 8]);
     assert_eq!(exact_content(&pool, book).await, appended_content);
+}
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn b12_bulk_free_schedule_pins_reviewed_drafts_without_publishing() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("PG CI URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let (owner, digest) = user_session(&pool, "bulk-schedule-owner", stamp).await;
+    let (other, other_digest) = user_session(&pool, "bulk-schedule-other", stamp).await;
+    let repo = PgAuthoring::new(pool.clone());
+    let request = new_book(
+        &format!("enot-bulk-free-schedule:{stamp}"),
+        "ru",
+        &format!("ENOT schedule {stamp}"),
+        &"s".repeat(43),
+    )
+    .unwrap();
+    let book = repo.create_owned_book(owner, &request).await.unwrap();
+    let published = add(&repo, owner, book, 1, 'a').await;
+    repo.release_book(owner, book).await.unwrap();
+    let mut ids = Vec::new();
+    for (number, key) in [(2, 'b'), (3, 'c')] {
+        let title = format!("Scheduled fixture {number}");
+        let command_key: String = std::iter::repeat_n(key, 43).collect();
+        let chapter = save_chapter(SaveChapterRequest {
+            book_id: book as u64,
+            chapter_id: None,
+            number,
+            expected_revision: 0,
+            title: &title,
+            body: "Private until the reviewed future deadline",
+            access: "free",
+            price_amount: 0,
+            command_key: &command_key,
+        })
+        .unwrap();
+        ids.push(
+            repo.create_pending_free_chapter(owner, &chapter)
+                .await
+                .unwrap()
+                .chapter_id,
+        );
+    }
+    let deadline: i64 = sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM clock_timestamp()+interval '1 hour')::bigint",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        repo.preview_bulk_free_schedule(other, book, &ids, deadline)
+            .await,
+        Err(AuthorError::Missing)
+    );
+    assert_eq!(
+        repo.preview_bulk_free_schedule(owner, book, &[published, ids[0]], deadline)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    // Initial owner release does not grant reader eligibility: the moderation
+    // status of an otherwise public fixture is still pending.
+    assert_eq!(
+        repo.preview_bulk_free_schedule(owner, book, &ids, deadline)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    // Install a real registration decision and satisfy the approval trigger in
+    // this disposable fixture. Never relax the review requirement.
+    sqlx::query(
+        "WITH approval AS (
+             INSERT INTO book_registration_decisions
+                (book_id,reviewer_user_id,outcome,expected_visibility_revision,
+                 resulting_visibility_revision)
+             SELECT id,$2,'approved',visibility_status_revision,visibility_status_revision+1
+             FROM books WHERE id=$1 AND visibility_status='pending_moderation'
+             RETURNING id,book_id,resulting_visibility_revision
+         )
+         UPDATE books b SET visibility_status='active',
+             visibility_status_revision=approval.resulting_visibility_revision,
+             registration_approval_decision_id=approval.id
+         FROM approval WHERE b.id=approval.book_id",
+    )
+    .bind(book)
+    .bind(other)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let preview = repo
+        .preview_bulk_free_schedule(owner, book, &ids, deadline)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.apply_bulk_free_schedule(owner, &other_digest, preview.clone())
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    let mut stale = preview.clone();
+    stale.chapters[1].edit_revision += 1;
+    assert_eq!(
+        repo.apply_bulk_free_schedule(owner, &digest, stale).await,
+        Err(AuthorError::Conflict)
+    );
+    let schedule_count = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM chapter_scheduled_releases WHERE book_id=$1",
+        )
+        .bind(book)
+        .fetch_one(&pool)
+    };
+    assert_eq!(schedule_count().await.unwrap(), 0);
+    let unchanged = exact_content(&pool, book).await;
+    let (a, b) = tokio::join!(
+        repo.apply_bulk_free_schedule(owner, &digest, preview.clone()),
+        repo.apply_bulk_free_schedule(owner, &digest, preview.clone())
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(2), Err(AuthorError::Conflict)) | (Err(AuthorError::Conflict), Ok(2))
+    ));
+    assert_eq!(schedule_count().await.unwrap(), 2);
+    assert_eq!(exact_content(&pool, book).await, unchanged);
+    for chapter in &preview.chapters {
+        let scheduled = repo
+            .scheduled_free_chapter(owner, book, chapter.chapter_id)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(scheduled.status, "pending");
+        let pinned: (i64, i64, i64) = sqlx::query_as(
+            "SELECT version_id,expected_revision,EXTRACT(EPOCH FROM scheduled_at)::bigint
+             FROM chapter_scheduled_releases WHERE book_id=$1 AND chapter_id=$2",
+        )
+        .bind(book)
+        .bind(chapter.chapter_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            pinned,
+            (chapter.version_id, chapter.edit_revision, deadline)
+        );
+    }
+    let keep = preview.chapters[0];
+    let changed = preview.chapters[1];
+    let edit = save_chapter(SaveChapterRequest {
+        book_id: book as u64,
+        chapter_id: Some(changed.chapter_id as u64),
+        number: changed.chapter_no,
+        expected_revision: changed.edit_revision,
+        title: "Chapter changed after the schedule was reviewed",
+        body: "The newer draft must stay private",
+        access: "free",
+        price_amount: 0,
+        command_key: &"g".repeat(43),
+    })
+    .unwrap();
+    let newer = repo
+        .edit_unpublished_free_chapter(owner, &edit)
+        .await
+        .unwrap();
+    assert_ne!(newer.version_id, changed.version_id);
+    let publication = |chapter_id: i64| {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT version_id FROM chapter_publications WHERE chapter_id=$1",
+        )
+        .bind(chapter_id)
+        .fetch_optional(&pool)
+    };
+    assert_eq!(publication(keep.chapter_id).await.unwrap(), None);
+    assert_eq!(publication(changed.chapter_id).await.unwrap(), None);
+    // Advance only the disposable fixture's deadlines; run the real worker.
+    sqlx::query(
+        "UPDATE chapter_scheduled_releases SET scheduled_at=now()-interval '1 day'
+         WHERE book_id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        repo.process_one_due_scheduled_release().await.unwrap(),
+        Some((keep.chapter_id, DueReleaseOutcome::Published))
+    );
+    assert_eq!(
+        repo.process_one_due_scheduled_release().await.unwrap(),
+        Some((changed.chapter_id, DueReleaseOutcome::Stale))
+    );
+    let _ = repo.process_one_due_scheduled_release().await.unwrap();
+    assert_eq!(
+        publication(keep.chapter_id).await.unwrap(),
+        Some(keep.version_id)
+    );
+    assert_eq!(publication(changed.chapter_id).await.unwrap(), None);
+    let facts: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT chapter_id,version_id FROM chapter_first_release_events WHERE chapter_id=ANY($1)",
+    )
+    .bind(&ids[..])
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(facts, [(keep.chapter_id, keep.version_id)]);
 }
