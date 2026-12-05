@@ -36,7 +36,15 @@ pub(super) async fn verify(
     );
     let (status, _) = send(app, "POST", &path, &move_form, outsider, ORIGIN).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, _) = send(app, "POST", &path, &move_form, cookie, "http://127.0.0.1:9999").await;
+    let (status, _) = send(
+        app,
+        "POST",
+        &path,
+        &move_form,
+        cookie,
+        "http://127.0.0.1:9999",
+    )
+    .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, html) = send(app, "POST", &path, &move_form, cookie, ORIGIN).await;
     assert_eq!(status, StatusCode::OK);
