@@ -57,8 +57,10 @@ impl PgLibrary {
                     free_version.version_no AS free_version_no, \
                     paid.id AS purchase_id, paid_version.version_no AS paid_version_no \
              FROM eligible_book b \
+             JOIN chapters edge ON edge.book_id=b.id AND edge.id=$4 AND edge.chapter_no=$3 \
              JOIN chapters c ON c.book_id=b.id \
-               AND (c.chapter_no,c.id) {comparison} ($3::INTEGER,$4::BIGINT) \
+               AND COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) {comparison} \
+                   COALESCE(edge.display_order_key,edge.chapter_no::BIGINT * 4294967296) \
              LEFT JOIN reader_saved_free_chapters f \
                ON f.user_id=$1 AND f.chapter_id=c.id \
               AND c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted \
@@ -73,7 +75,7 @@ impl PgLibrary {
              LEFT JOIN chapter_versions paid_version \
                ON paid_version.chapter_id=paid.chapter_id AND paid_version.id=paid.version_id \
              WHERE free_version.id IS NOT NULL OR paid.id IS NOT NULL \
-             ORDER BY c.chapter_no {order}, c.id {order} LIMIT $5",
+             ORDER BY COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) {order} LIMIT $5",
         );
         // Only enum-selected comparison/order fragments are interpolated; all values are bound.
         let rows = sqlx::query(sqlx::AssertSqlSafe(statement))

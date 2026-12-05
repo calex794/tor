@@ -101,6 +101,7 @@ impl PgLayerChapterEntitlements {
                      b.lifecycle_status IN ('pending_deletion','ordinary_deleted')) AS archived_free
              FROM chapters anchor
              JOIN chapters c ON c.book_id=anchor.book_id
+             JOIN chapters edge ON edge.book_id=anchor.book_id AND edge.id=$4 AND edge.chapter_no=$3
              JOIN books b ON b.id=c.book_id
              JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
              WHERE anchor.id=$2
@@ -147,8 +148,9 @@ impl PgLayerChapterEntitlements {
                        )
                    )
                )
-               AND (c.chapter_no,c.id) {comparison} ($3,$4)
-             ORDER BY c.chapter_no {order},c.id {order} LIMIT $5"
+               AND COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) {comparison}
+                   COALESCE(edge.display_order_key,edge.chapter_no::BIGINT * 4294967296)
+             ORDER BY COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) {order} LIMIT $5"
         );
         // Comparison and order are fixed enum-selected SQL fragments, not input text.
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
