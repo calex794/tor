@@ -3326,6 +3326,20 @@
       "source": "crates/web/src/auth/admin_refund_review.rs",
       "handler": "rejection::submit",
       "policy": "admin_refund_reject"
+    },
+    {
+      "method": "POST",
+      "template": "/me/settings/chapter-price",
+      "source": "crates/web/src/auth/author_price_defaults.rs",
+      "handler": "save_account",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/chapter-price",
+      "source": "crates/web/src/auth/author_price_defaults.rs",
+      "handler": "save_book",
+      "policy": "owner"
     }
   ]
 }

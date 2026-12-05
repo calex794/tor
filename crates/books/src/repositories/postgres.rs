@@ -21,6 +21,7 @@ pub mod book_delayed_schedule;
 pub(crate) mod chapter_batch_import;
 mod chapter_edit;
 pub(crate) mod chapter_outbox;
+mod chapter_price_defaults;
 mod chapter_publish_free;
 mod chapter_published_edit;
 mod chapter_release;

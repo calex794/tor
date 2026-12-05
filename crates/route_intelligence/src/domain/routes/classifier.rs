@@ -484,6 +484,8 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/me/email-confirmation/resend"), "POST") => Some(469),
         (Some("/odmen/security/traffic"), "GET") => Some(470),
         (Some("/odmen/finance/refunds/reject"), "POST") => Some(471),
+        (Some("/me/books/{id}/settings/chapter-price"), "POST") => Some(472),
+        (Some("/me/settings/chapter-price"), "POST") => Some(473),
         _ => None,
     };
     index

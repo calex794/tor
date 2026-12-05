@@ -474,3 +474,5 @@ POST	/users/{target_user_id}/unsubscribe	crates/web/src/auth/creator_follows.rs	
 PUT	/api/v1/me/progress/archived-free	crates/web/src/auth/saved_free_chapters.rs	super::sync_actions::put_archived_free	api	
 PUT	/api/v1/me/progress/free	crates/web/src/auth.rs	sync_actions::put_free	api	
 PUT	/api/v1/me/progress/purchased	crates/web/src/auth.rs	sync_actions::put_purchased	api	
+POST	/me/settings/chapter-price	crates/web/src/auth/author_price_defaults.rs	save_account	action_review	
+POST	/me/books/{id}/settings/chapter-price	crates/web/src/auth/author_price_defaults.rs	save_book	action_review	

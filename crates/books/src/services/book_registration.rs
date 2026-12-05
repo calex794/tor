@@ -23,6 +23,8 @@ pub struct CreationSettings {
     pub schedule: Option<CreationSchedule>,
     pub guest_reading: GuestReadingPolicy,
     pub project: ProjectDetails,
+    pub related_book_ids: Vec<i64>,
+    pub chapter_price_override_minor: Option<i64>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -80,11 +82,48 @@ pub struct CreationSchedule {
     pub publication_times: Vec<String>,
 }
 
+pub const MAX_CREATION_RELATED_BOOKS: usize = 20;
+
+/// Explicit IDs, not inferred matches. Sorted IDs canonicalize command replay.
+pub fn parse_related_book_ids(raw: &str) -> Result<Vec<i64>, AuthorError> {
+    if raw.len() > 420 {
+        return Err(AuthorError::Invalid);
+    }
+    if raw.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut ids = Vec::new();
+    for token in raw.split(',') {
+        let token = token.trim();
+        if token.is_empty() || token.len() > 19 || !token.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err(AuthorError::Invalid);
+        }
+        let id = token.parse::<i64>().map_err(|_| AuthorError::Invalid)?;
+        if id <= 0 || ids.contains(&id) || ids.len() >= MAX_CREATION_RELATED_BOOKS {
+            return Err(AuthorError::Invalid);
+        }
+        ids.push(id);
+    }
+    ids.sort_unstable();
+    Ok(ids)
+}
+
 impl CreationSettings {
     pub fn validate(&self) -> Result<(), AuthorError> {
         if self.team_id.is_some_and(|id| id <= 0) {
             return Err(AuthorError::Invalid);
         }
+        if self.related_book_ids.len() > MAX_CREATION_RELATED_BOOKS
+            || self.related_book_ids.iter().any(|&id| id <= 0)
+            || self
+                .related_book_ids
+                .windows(2)
+                .any(|pair| pair[0] >= pair[1])
+        {
+            return Err(AuthorError::Invalid);
+        }
+        super::chapter_price_defaults::validate_override(self.chapter_price_override_minor)?;
         if let Some(schedule) = &self.schedule {
             if !(1..=3650).contains(&schedule.interval_days) {
                 return Err(AuthorError::Invalid);
@@ -329,6 +368,25 @@ mod tests {
     use crate::services::authoring::new_book;
 
     const KEY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    #[test]
+    fn related_creation_selection_is_bounded_and_canonical() {
+        assert_eq!(parse_related_book_ids(" 17, 3, 10 ").unwrap(), [3, 10, 17]);
+        assert!(parse_related_book_ids("").unwrap().is_empty());
+        for invalid in ["0", "-1", "3,3", "3,", "3,+4", "9223372036854775808"] {
+            assert_eq!(parse_related_book_ids(invalid), Err(AuthorError::Invalid));
+        }
+        let too_many = (1..=21)
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(parse_related_book_ids(&too_many), Err(AuthorError::Invalid));
+        let settings = CreationSettings {
+            related_book_ids: vec![3, 2],
+            ..CreationSettings::default()
+        };
+        assert_eq!(settings.validate(), Err(AuthorError::Invalid));
+    }
 
     #[test]
     fn project_details_accept_platform_links_and_normalize_multiline_comments() {
