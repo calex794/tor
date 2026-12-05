@@ -1,7 +1,9 @@
 use super::user_session;
 use sqlx::PgPool;
 use tor_books::{
-    repositories::postgres::{ChapterDisplayGroupCommand, ChapterDisplayMove, PgAuthoring},
+    repositories::postgres::{
+        ChapterDisplayGroupCommand, ChapterDisplayMove, ChapterGroupNumberSelection, PgAuthoring,
+    },
     services::authoring::{new_book, save_chapter, AuthorError, SaveChapterRequest},
 };
 
@@ -287,6 +289,34 @@ async fn b12_group_move_and_latest_undo_are_atomic_and_keep_exact_editions() {
         .unwrap();
     assert_eq!(preview.changes[0].chapter_id, four);
     assert_eq!(preview.changes[1].chapter_id, eight);
+    let numbered = repo
+        .preview_owned_chapter_display_group_by_number(
+            owner,
+            book,
+            ChapterGroupNumberSelection::Range { first: 4, last: 8 },
+            Some(1),
+        )
+        .await
+        .unwrap();
+    assert_eq!(numbered.plan.changes, preview.changes);
+    assert_eq!(
+        numbered.rows.iter().map(|row| row.number).collect::<Vec<_>>(),
+        [4, 8]
+    );
+    assert!(numbered.rows.iter().all(|row| row.next_before.is_none()
+        && row.next_after == Some(1)));
+    assert!(numbered.rows.iter().all(|row| row.previous_before == Some(1)
+        && row.previous_after == Some(9)));
+    assert!(matches!(
+        repo.preview_owned_chapter_display_group_by_number(
+            owner,
+            book,
+            ChapterGroupNumberSelection::Explicit(vec![4, 5]),
+            Some(1),
+        )
+        .await,
+        Err(AuthorError::Missing)
+    ));
     assert_eq!(
         repo.apply_owned_chapter_display_group(owner, &other_digest, preview.clone())
             .await,

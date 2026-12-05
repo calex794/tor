@@ -220,3 +220,19 @@ pub(super) fn review(book: i64, csrf: &str, preview: NumberedGroupPreview) -> Ht
     );
     layout(book, csrf, &html)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_empty_overlong_or_malformed_group_review() {
+        for value in ["", "1,2", "1,2,3,4", "1,0,3", "1,2,3;", "-1,2,3"] {
+            assert!(decode_changes(value).is_err());
+        }
+        let decoded = decode_changes("1,2,3;4,5,6").unwrap();
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded[1].next_key, 6);
+        assert!(decode_changes(&vec!["1,2,3"; 101].join(";")).is_err());
+    }
+}

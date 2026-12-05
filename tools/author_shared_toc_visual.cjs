@@ -24,7 +24,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
   await page.getByRole('link', { name: 'Порядок глав', exact: true }).click();
   await page.getByLabel('Номер главы, которую нужно переместить').fill('3');
-  await page.getByLabel('Перед главой с номером').fill('1');
+  await page.getByLabel('Перед главой с номером', { exact: true }).fill('1');
   const proposal = await Promise.all([
     page.waitForResponse(r => r.url().endsWith('/settings/chapter-order') && r.request().method() === 'POST'),
     page.getByRole('button', { name: 'Проверить перестановку' }).click(),
@@ -35,6 +35,20 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(!(await page.content()).includes('PRIVATE S058 browser content'),
     viewport + ': order proposal contains private chapter body');
   await inspect(page, viewport, 'chapter-order-preview');
+  await page.getByRole('link', { name: 'Выбрать заново', exact: true }).click();
+  await page.getByLabel('Номера глав или диапазон').fill('1, 3');
+  const group = await Promise.all([
+    page.waitForResponse(r => r.url().endsWith('/settings/chapter-order') && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Проверить перемещение группы' }).click(),
+  ]);
+  assert(group[0].status() === 200, viewport + ': group preview unavailable');
+  assert(await page.getByText('Выбрано глав: 2', { exact: false }).isVisible(),
+    viewport + ': actual selected chapter count missing');
+  assert(await page.getByRole('button', { name: 'Подтвердить перемещение группы' }).isVisible(),
+    viewport + ': group change must require confirmation');
+  assert(!(await page.content()).includes('PRIVATE S058 browser content'),
+    viewport + ': group preview contains private body');
+  await inspect(page, viewport, 'chapter-group-preview');
   await page.goto(publicUrl);
 
   await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
