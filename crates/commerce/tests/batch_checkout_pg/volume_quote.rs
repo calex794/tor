@@ -116,7 +116,7 @@ async fn d_s035_volume_preview_binds_eligible_editions_and_config_without_debit(
 async fn d_s035_volume_checkout_rechecks_policy_and_posts_exact_net_once() {
     let original_balance = 10_000;
     let f = fixture("volume_settlement", original_balance).await;
-    let disabled = PgCheckout::new(f.pool.clone());
+    let disabled = PgCheckout::new(f.pool.clone()).with_creator_posting(true);
     let checkout = disabled.clone().with_batch_volume_discount(true);
     let buyer = PositiveId::new(f.buyer).unwrap();
     let book = PositiveId::new(f.book).unwrap();
@@ -136,6 +136,7 @@ async fn d_s035_volume_checkout_rechecks_policy_and_posts_exact_net_once() {
     .execute(&f.pool)
     .await
     .unwrap();
+    super::volume_refund::seed_approved_terms(&f).await;
     let key = IdempotencyKey::parse(&format!("{}8", "J".repeat(42))).unwrap();
     let build = |preview| {
         BatchPurchaseCommand::from_volume_preview(
@@ -237,4 +238,11 @@ async fn d_s035_volume_checkout_rechecks_policy_and_posts_exact_net_once() {
     .await
     .unwrap();
     assert_eq!(wallet, (10, -1079));
+    super::volume_refund::prove_refund(
+        &f,
+        a.purchases[0].purchase_id.get(),
+        snapshots[0].2,
+        original_balance - 1079,
+    )
+    .await;
 }

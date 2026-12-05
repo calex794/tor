@@ -13,6 +13,8 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
 #[path = "batch_checkout_pg/volume_quote.rs"]
 mod volume_quote;
+#[path = "batch_checkout_pg/volume_refund.rs"]
+mod volume_refund;
 
 #[path = "batch_checkout_pg/d001_publication_race.rs"]
 mod d001_publication_race;
