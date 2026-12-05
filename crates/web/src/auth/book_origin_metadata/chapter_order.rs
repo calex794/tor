@@ -97,7 +97,11 @@ async fn page(
     match state.authoring.owned_book(actor, book).await {
         Ok(Some(_)) => {
             let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-            match state.authoring.owned_chapter_order_history(actor, book).await {
+            match state
+                .authoring
+                .owned_chapter_order_history(actor, book)
+                .await
+            {
                 Ok(history) => {
                     let panel = group_form::history_panel(&history);
                     private_response(form(book, &csrf, None, &panel), &cookies)
@@ -141,7 +145,10 @@ async fn submit(
             {
                 Ok(preview) => {
                     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-                    private_response(form(book, &csrf, Some((preview, number, before)), ""), &cookies)
+                    private_response(
+                        form(book, &csrf, Some((preview, number, before)), ""),
+                        &cookies,
+                    )
                 }
                 Err(err) => error(err),
             }

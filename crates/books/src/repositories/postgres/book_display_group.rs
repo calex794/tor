@@ -221,14 +221,16 @@ impl PgAuthoring {
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(rows
             .into_iter()
-            .map(|(revision, undo_of_revision, chapter_count, chapter_numbers)| {
-                ChapterOrderHistoryEntry {
-                    revision,
-                    undo_of_revision,
-                    chapter_count,
-                    chapter_numbers,
-                }
-            })
+            .map(
+                |(revision, undo_of_revision, chapter_count, chapter_numbers)| {
+                    ChapterOrderHistoryEntry {
+                        revision,
+                        undo_of_revision,
+                        chapter_count,
+                        chapter_numbers,
+                    }
+                },
+            )
             .collect())
     }
 
