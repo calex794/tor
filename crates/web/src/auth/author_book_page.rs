@@ -128,7 +128,11 @@ pub(super) async fn registration_status(
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         };
     let revision = if outcome == "rejected" && !held {
-        match state.authoring.owner_registration_retry_revision(actor, id).await {
+        match state
+            .authoring
+            .owner_registration_retry_revision(actor, id)
+            .await
+        {
             Ok(revision) => revision,
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         }
@@ -195,9 +199,11 @@ pub(super) async fn resubmit_registration(
                 crate::pages::layout(
                     "Статус заявки уже изменился",
                     "Проверьте текущий статус регистрации книги.",
-                    &format!(r#"<section class="section"><div class="container">
+                    &format!(
+                        r#"<section class="section"><div class="container">
 <h1>Статус заявки уже изменился</h1><p>Повторная заявка не отправлена.</p>
-<a href="{status_path}">Проверить статус заявки</a></div></section>"#),
+<a href="{status_path}">Проверить статус заявки</a></div></section>"#
+                    ),
                 ),
             ),
             &[],
@@ -320,11 +326,13 @@ mod tests {
         assert!(html.contains("/me/books/51"));
         assert!(html.contains("href=\"/support\">напишите в поддержку"));
         assert!(html.contains("Отправить на модерацию повторно"));
-        let pending = render_registration_result(51, "pending", None, "pending_moderation", false, None);
+        let pending =
+            render_registration_result(51, "pending", None, "pending_moderation", false, None);
         assert!(pending.contains("Ожидает модерации"));
         assert!(!pending.contains("Причина отказа</h2>"));
         assert!(!pending.contains("напишите в поддержку"));
-        let hidden_approved = render_registration_result(51, "approved", None, "hidden", true, None);
+        let hidden_approved =
+            render_registration_result(51, "approved", None, "hidden", true, None);
         assert!(hidden_approved.contains("Регистрация одобрена"));
         assert!(hidden_approved.contains("Текущая видимость книги: скрыта"));
         assert!(hidden_approved.contains("административное удержание"));

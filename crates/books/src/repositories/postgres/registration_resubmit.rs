@@ -1,5 +1,7 @@
 //! ENOT-04: owner reapplication creates a new review request, never approval.
-use super::{book_guest_reading::lock_session, chapter_price_defaults::lock_book_owner, PgAuthoring};
+use super::{
+    book_guest_reading::lock_session, chapter_price_defaults::lock_book_owner, PgAuthoring,
+};
 use crate::services::authoring::AuthorError;
 
 impl PgAuthoring {
