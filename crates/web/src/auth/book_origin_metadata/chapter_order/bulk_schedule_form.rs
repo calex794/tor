@@ -15,7 +15,10 @@ pub(super) fn chapter_numbers(text: &str) -> Result<Vec<i32>, AuthorError> {
     chapter_numbers_with_min(text, 2)
 }
 
-pub(super) fn chapter_numbers_with_min(text: &str, minimum: usize) -> Result<Vec<i32>, AuthorError> {
+pub(super) fn chapter_numbers_with_min(
+    text: &str,
+    minimum: usize,
+) -> Result<Vec<i32>, AuthorError> {
     if text.len() > 1200 {
         return Err(AuthorError::Invalid);
     }

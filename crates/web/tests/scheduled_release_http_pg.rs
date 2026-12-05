@@ -551,7 +551,13 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
         &utc2,
     )
     .await;
-    bulk_archive::verify(&app, &author, (owner, book_id), (&cookie, &other_cookie, &csrf)).await;
+    bulk_archive::verify(
+        &app,
+        &author,
+        (owner, book_id),
+        (&cookie, &other_cookie, &csrf),
+    )
+    .await;
     bulk_publish::verify(
         &app,
         &author,
