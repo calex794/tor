@@ -222,6 +222,7 @@ pub fn paid_reader_shell(
     toc: &MixedBookToc,
     csrf: &str,
     private_s3_origin: &str,
+    display_revision: i64,
 ) -> Html<String> {
     // D already authorized the pinned edition. Never render paid Markdown,
     // scoped S3 links, DEKs or a client-supplied title in this HTML shell.
@@ -231,7 +232,7 @@ pub fn paid_reader_shell(
     let body = format!(
         r#"<section class="section reader-page reader-private reader-paid" data-paid-chapter-reader
              data-chapter-id="{chapter_id}" data-purchase-id="{purchase_id}" data-csrf-token="{csrf}"
-             data-s3-origin="{s3_origin}" aria-labelledby="reader-title">
+             data-s3-origin="{s3_origin}" data-toc-revision="{display_revision}" aria-labelledby="reader-title">
            <header class="reader-topbar" aria-label="Панель чтения">
                <a class="reader-topbar__back" href="/me/purchases" aria-label="К купленным главам"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К купленным главам</span></a>
                <div class="reader-topbar__title">
@@ -544,6 +545,7 @@ mod tests {
             &toc,
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "https://private.storage.example",
+            0,
         )
         .0;
         assert!(body.contains("reader-topbar"));

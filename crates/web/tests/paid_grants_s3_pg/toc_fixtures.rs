@@ -105,8 +105,7 @@ pub(super) async fn assert_history_across_move(
 
     let (author_cookie, buyer_cookie, csrf) = session;
     let (author, book, paid, free, locked, purchase, historical) = ids;
-    let token = author_cookie.strip_prefix("tor-dev-session=").unwrap();
-    let digest = session_token_digest(token);
+    let digest = session_token_digest(author_cookie);
     let repository = PgAuthoring::new(accounts.pool().clone());
     let preview = repository
         .preview_owned_chapter_display_move(
@@ -132,6 +131,7 @@ pub(super) async fn assert_history_across_move(
         "data-paid-nav-prev rel=\"prev\" href=\"/reader/{free}\""
     )));
     assert!(html.contains("data-toc-state=\"current\""));
+    assert!(html.contains("data-toc-revision=\"1\""));
     assert!(!html.contains(&format!("href=\"/reader/{locked}\"")));
     assert!(!html.contains("SECRET_DRAFT_CHAPTER"));
     let grant = post_grant(app, paid, Some(buyer_cookie), Some(csrf), ORIGIN, "{}").await;

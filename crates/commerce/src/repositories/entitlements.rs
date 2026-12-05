@@ -178,6 +178,17 @@ impl PgDirectEntitlements {
         chapter_id: PositiveId,
         purchase_id: PositiveId,
     ) -> Result<MixedBookToc, DeliveryError> {
+        self.mixed_book_toc_with_revision(actor, chapter_id, purchase_id)
+            .await
+            .map(|(toc, _)| toc)
+    }
+
+    pub async fn mixed_book_toc_with_revision(
+        &self,
+        actor: PositiveId,
+        chapter_id: PositiveId,
+        purchase_id: PositiveId,
+    ) -> Result<(MixedBookToc, i64), DeliveryError> {
         let rows = sqlx::query(
             "WITH anchor AS (
                 SELECT c.book_id,
@@ -193,6 +204,7 @@ impl PgDirectEntitlements {
             SELECT c.id AS chapter_id, c.chapter_no, c.title AS chapter_title,
                    c.access_level, c.price_amount,
                    COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) AS display_key,
+                   b.chapter_display_order_revision,
                    owned.purchase_id, owned.version_id, owned.version_no
             FROM anchor a
             JOIN chapters c ON c.book_id=a.book_id
@@ -230,6 +242,12 @@ impl PgDirectEntitlements {
         .await
         .map_err(|_| DeliveryError::Unavailable)?;
         let truncated = rows.len() > 100;
+        let display_revision = rows
+            .first()
+            .map(|row| row.try_get("chapter_display_order_revision"))
+            .transpose()
+            .map_err(|_| DeliveryError::Unavailable)?
+            .unwrap_or(0);
         let mut chapters = Vec::with_capacity(rows.len().min(100));
         for row in rows.into_iter().take(100) {
             let owned_id: Option<i64> = row
@@ -278,10 +296,13 @@ impl PgDirectEntitlements {
         }
         chapters.sort_by_key(|(key, chapter)| (*key, chapter.chapter_id));
         let chapters = chapters.into_iter().map(|(_, chapter)| chapter).collect();
-        Ok(MixedBookToc {
-            chapters,
-            truncated,
-        })
+        Ok((
+            MixedBookToc {
+                chapters,
+                truncated,
+            },
+            display_revision,
+        ))
     }
 
     /// A bounded, actor-scoped batch lookup for the follow feed. Only D's
