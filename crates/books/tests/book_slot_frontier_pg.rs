@@ -467,31 +467,38 @@ async fn s058_archived_draft_is_not_a_cadence_frontier_but_a_bound_draft_cannot_
         .unwrap();
     assert_eq!(claim.book_id, book);
     assert_eq!(
-        author.bind_book_slot_frontier_scoped(&claim, &token, false).await,
+        author
+            .bind_book_slot_frontier_scoped(&claim, &token, false)
+            .await,
         Ok(BookSlotFrontier::Ready(pending.chapter_id))
     );
     assert_eq!(
-        author.apply_bulk_draft_archive(owner, &digest, before_bind).await,
+        author
+            .apply_bulk_draft_archive(owner, &digest, before_bind)
+            .await,
         Err(AuthorError::Conflict)
     );
     assert_eq!(
-        author.preview_bulk_draft_archive(owner, book, &[3], Archive).await,
+        author
+            .preview_bulk_draft_archive(owner, book, &[3], Archive)
+            .await,
         Err(AuthorError::Conflict)
     );
     assert_eq!(
-        author.release_bound_book_slot_scoped(&claim, &token, false).await,
+        author
+            .release_bound_book_slot_scoped(&claim, &token, false)
+            .await,
         Ok(BookSlotReleaseOutcome::Released {
             chapter_id: pending.chapter_id,
             version_id: pending.version_id
         })
     );
-    let absent: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM chapter_publications WHERE chapter_id=$1",
-    )
-    .bind(archived.chapter_id)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let absent: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM chapter_publications WHERE chapter_id=$1")
+            .bind(archived.chapter_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(absent, 0);
     let pending_editions = author
         .list_archived_author_drafts(owner, book, 0)
