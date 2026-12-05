@@ -166,7 +166,9 @@ async fn d_s035_volume_checkout_rechecks_policy_and_posts_exact_net_once() {
         .preview_batch_volume_discount(buyer, book, &selected)
         .await
         .unwrap();
-    assert_eq!(original.quote, fresh.quote);
+    assert_eq!(original.quote.lines, fresh.quote.lines);
+    assert_eq!(original.quote.total, fresh.quote.total);
+    assert_ne!(original.quote.applied_policy, fresh.quote.applied_policy);
     assert_ne!(original.book_revision, fresh.book_revision);
     assert_eq!(
         checkout.checkout_batch_once(&stale).await,
