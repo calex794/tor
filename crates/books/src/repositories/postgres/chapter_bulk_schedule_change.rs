@@ -79,13 +79,13 @@ async fn scheduled_selection(
            ))
          ORDER BY c.id",
     )
-        .bind(book)
-        .bind(actor)
-        .bind(ids)
-        .bind(move_deadline)
-        .fetch_all(&mut **tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+    .bind(book)
+    .bind(actor)
+    .bind(ids)
+    .bind(move_deadline)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
     if rows.len() != ids.len() {
         return Err(AuthorError::Conflict);
     }
