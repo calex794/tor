@@ -125,6 +125,7 @@ mod tests {
 pub mod author_toc;
 pub mod authoring;
 pub mod book_delayed_schedule;
+pub mod chapter_display_order;
 pub mod chapter_price_defaults;
 pub mod personal_books;
 
