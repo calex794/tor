@@ -487,6 +487,7 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/me/books/{id}/settings/chapter-price"), "POST") => Some(472),
         (Some("/me/settings/chapter-price"), "POST") => Some(473),
         (Some("/sitemaps/chapters/{bucket}"), "GET") => Some(474),
+        (Some("/me/settings/delayed-publication"), "POST") => Some(475),
         _ => None,
     };
     index

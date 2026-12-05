@@ -476,4 +476,5 @@ PUT	/api/v1/me/progress/archived-free	crates/web/src/auth/saved_free_chapters.rs
 PUT	/api/v1/me/progress/free	crates/web/src/auth.rs	sync_actions::put_free	api	
 PUT	/api/v1/me/progress/purchased	crates/web/src/auth.rs	sync_actions::put_purchased	api	
 POST	/me/settings/chapter-price	crates/web/src/auth/author_price_defaults.rs	save_account	action_review	
+POST	/me/settings/delayed-publication	crates/web/src/auth/author_price_defaults.rs	delayed_template::save	action_review	
 POST	/me/books/{id}/settings/chapter-price	crates/web/src/auth/author_price_defaults.rs	save_book	action_review	
