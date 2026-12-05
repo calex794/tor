@@ -56,7 +56,9 @@ pub(super) fn account_form(price: AuthorChapterPrice, csrf: &str) -> String {
 }
 
 pub(super) fn book_form(id: i64, price: BookChapterPrice, csrf: &str) -> String {
-    let value = price.override_minor.map_or_else(String::new, |n| n.to_string());
+    let value = price
+        .override_minor
+        .map_or_else(String::new, |n| n.to_string());
     format!(
         r#"<section class="book-section-card"><h2>Цена новой платной главы</h2>
 <form class="auth-form" method="post" action="/me/books/{id}/settings/chapter-price">

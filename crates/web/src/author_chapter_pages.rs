@@ -251,7 +251,9 @@ pub fn new_chapter_with_price(
     );
     let (option, field) = if paid_enabled && price_minor > 0 {
         (
-            format!(r#"<option value="paid_default">Платная по настройке ({price_minor} коп.)</option>"#),
+            format!(
+                r#"<option value="paid_default">Платная по настройке ({price_minor} коп.)</option>"#
+            ),
             format!(
                 r#"<input type="hidden" name="default_price_amount" value="{price_minor}">
                 <p>Для варианта «Платная по настройке» оставьте 0 в поле собственной цены. Выбранная цена — {price_minor} коп.</p>"#

@@ -195,15 +195,14 @@ async fn create_chapter(
         Some("1") => 0,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let (access, price_amount) =
-        match tor_books::services::chapter_price_defaults::selected_price(
-            form.access.as_deref().unwrap_or("free"),
-            form.price_amount,
-            form.default_price_amount,
-        ) {
-            Ok(value) => value,
-            Err(_) => return deny(StatusCode::BAD_REQUEST),
-        };
+    let (access, price_amount) = match tor_books::services::chapter_price_defaults::selected_price(
+        form.access.as_deref().unwrap_or("free"),
+        form.price_amount,
+        form.default_price_amount,
+    ) {
+        Ok(value) => value,
+        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    };
     let request = match save_chapter(SaveChapterRequest {
         book_id: id,
         chapter_id: None,

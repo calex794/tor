@@ -52,7 +52,9 @@ pub fn selected_price(
         if custom.unwrap_or(0) != 0 {
             return Err(AuthorError::Invalid);
         }
-        let price = displayed.filter(|&value| value > 0).ok_or(AuthorError::Invalid)?;
+        let price = displayed
+            .filter(|&value| value > 0)
+            .ok_or(AuthorError::Invalid)?;
         return Ok(("paid", price));
     }
     Ok((access, custom.unwrap_or(0)))
@@ -86,10 +88,22 @@ mod tests {
             240
         );
         assert_eq!(selected_price("free", Some(0), Some(125)), Ok(("free", 0)));
-        assert_eq!(selected_price("paid", Some(240), Some(125)), Ok(("paid", 240)));
-        assert_eq!(selected_price("paid_default", Some(0), Some(125)), Ok(("paid", 125)));
-        assert_eq!(selected_price("paid_default", Some(240), Some(125)), Err(AuthorError::Invalid));
-        assert_eq!(selected_price("paid_default", None, None), Err(AuthorError::Invalid));
+        assert_eq!(
+            selected_price("paid", Some(240), Some(125)),
+            Ok(("paid", 240))
+        );
+        assert_eq!(
+            selected_price("paid_default", Some(0), Some(125)),
+            Ok(("paid", 125))
+        );
+        assert_eq!(
+            selected_price("paid_default", Some(240), Some(125)),
+            Err(AuthorError::Invalid)
+        );
+        assert_eq!(
+            selected_price("paid_default", None, None),
+            Err(AuthorError::Invalid)
+        );
         assert_eq!(parse_override(""), Ok(None));
         assert_eq!(parse_override("0"), Ok(Some(0)));
         assert_eq!(parse_override("123"), Ok(Some(123)));
