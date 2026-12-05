@@ -54,6 +54,64 @@ pub fn ranks_between(
     Ok((1..=count).map(|offset| lower + step * offset).collect())
 }
 
+/// Calculate a group's next ranks in its existing display order. Old ranks
+/// are treated as occupied unless the entire group is already at the target.
+/// This permits row-wise SQL updates under an immediate unique index without
+/// transient collisions, temporary keys, or edits to unselected chapters.
+pub fn group_destination_keys(
+    left: Option<i64>,
+    right: Option<i64>,
+    ceiling: i64,
+    current_keys: &[i64],
+) -> Result<Vec<i64>, DisplayOrderError> {
+    if !(1..=MAX_MOVE_GROUP).contains(&current_keys.len())
+        || current_keys.iter().any(|&key| key <= 0 || key >= ceiling)
+        || current_keys.windows(2).any(|pair| pair[0] >= pair[1])
+    {
+        return Err(DisplayOrderError::InvalidSelection);
+    }
+    let lower = left.unwrap_or(0);
+    let upper = right.unwrap_or(ceiling);
+    if lower < 0
+        || lower >= upper
+        || upper > ceiling
+        || right == Some(ceiling)
+        || left.is_some_and(|key| current_keys.contains(&key))
+        || right.is_some_and(|key| current_keys.contains(&key))
+    {
+        return Err(DisplayOrderError::InvalidBounds);
+    }
+    if current_keys.iter().all(|&key| lower < key && key < upper) {
+        return Ok(current_keys.to_vec());
+    }
+    let occupied: Vec<i64> = current_keys
+        .iter()
+        .copied()
+        .filter(|&key| lower < key && key < upper)
+        .collect();
+    let occupied_count =
+        i64::try_from(occupied.len()).map_err(|_| DisplayOrderError::InvalidSelection)?;
+    let count =
+        i64::try_from(current_keys.len()).map_err(|_| DisplayOrderError::InvalidSelection)?;
+    let step = (upper - lower - occupied_count) / (count + 1);
+    if step == 0 {
+        return Err(DisplayOrderError::DenseInterval);
+    }
+
+    // Map an ordinal in the free slots back onto the real sparse integer axis.
+    let mut skipped = 0;
+    let mut ranks = Vec::with_capacity(current_keys.len());
+    for ordinal in 1..=count {
+        let mut candidate = lower + ordinal * step + skipped as i64;
+        while skipped < occupied.len() && occupied[skipped] <= candidate {
+            candidate += 1;
+            skipped += 1;
+        }
+        ranks.push(candidate);
+    }
+    Ok(ranks)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -104,6 +162,37 @@ mod tests {
         assert_eq!(
             ranks_between(Some(last), None, i64::MAX, 1).unwrap().len(),
             1
+        );
+    }
+
+    #[test]
+    fn group_move_never_reuses_an_old_rank_or_moves_an_already_adjacent_group() {
+        let original = [10, 20, 45, 59, 83];
+        let ranks = group_destination_keys(Some(30), Some(65), 100, &original).unwrap();
+        assert_eq!(ranks.len(), original.len());
+        assert!(ranks.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(ranks
+            .iter()
+            .all(|key| (31..65).contains(key) && !original.contains(key)));
+        assert_eq!(
+            group_destination_keys(Some(9), Some(84), 100, &original),
+            Ok(original.to_vec())
+        );
+    }
+
+    #[test]
+    fn group_move_refuses_an_occupied_neighbor_and_dense_space() {
+        assert_eq!(
+            group_destination_keys(Some(3), Some(7), 100, &[1, 4, 5]),
+            Err(DisplayOrderError::DenseInterval)
+        );
+        assert_eq!(
+            group_destination_keys(Some(4), Some(7), 100, &[1, 4, 5]),
+            Err(DisplayOrderError::InvalidBounds)
+        );
+        assert_eq!(
+            group_destination_keys(Some(4), Some(7), 100, &[2, 1, 5]),
+            Err(DisplayOrderError::InvalidSelection)
         );
     }
 }

@@ -2608,8 +2608,20 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             elif (entry["method"], entry["handler"], policy) == ("POST", "submit", "owner"):
                 repo = _production((root / "crates/books/src/repositories/postgres/book_display_order.rs")
                                    .read_text(encoding="utf-8"))
+                group = _production((root / "crates/books/src/repositories/postgres/book_display_group.rs")
+                                    .read_text(encoding="utf-8"))
+                numbered = _production((root / "crates/books/src/repositories/postgres/book_display_group/numbered.rs")
+                                       .read_text(encoding="utf-8"))
                 scoped = all(_contains_scoped_call(body, {operation}) for operation in (
                     "preview_owned_chapter_display_move_by_number", "apply_owned_chapter_display_move",
+                    "preview_owned_chapter_display_group_by_number", "apply_owned_chapter_display_group",
+                )) and all(marker in group for marker in (
+                    "lock_session(&mut tx, digest).await? != actor",
+                    "owner_revision(&mut tx, actor, book, true).await?",
+                    "expected.revision != revision", "changes != expected.changes",
+                )) and all(marker in numbered for marker in (
+                    "owner_revision(&mut tx, actor, book, false).await?",
+                    "WHERE book_id=$1 AND chapter_no", "plan(&mut tx, book, revision, &command).await?",
                 )) and all(marker in repo for marker in (
                     "lock_session(&mut tx, digest).await? != actor",
                     "owner_revision(&mut tx, actor, book, true).await?",

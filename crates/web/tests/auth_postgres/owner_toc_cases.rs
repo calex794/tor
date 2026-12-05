@@ -233,6 +233,95 @@ async fn verify_public_display_order(app: &Router, book: i64, session: &str, rev
     let first_link = html.find(&format!("href=\"/reader/{first}\"")).unwrap();
     let second_link = html.find(&format!("href=\"/reader/{second}\"")).unwrap();
     assert!(second_link < first_link);
+
+    verify_group_and_undo(app, book, session, &cookies, csrf, [first_no, second_no]).await;
+}
+
+async fn verify_group_and_undo(
+    app: &Router,
+    book: i64,
+    session: &str,
+    cookies: &str,
+    csrf: &str,
+    numbers: [&str; 2],
+) {
+    let path = format!("/me/books/{book}/settings/chapter-order");
+    let ordered = || {
+        fixture_sql(&format!(
+            "SELECT chapter_no FROM chapters WHERE book_id={book}
+             ORDER BY COALESCE(display_order_key,chapter_no::BIGINT * 4294967296),id"
+        ))
+    };
+    let original = ordered();
+    let preview = format!(
+        "action=group_preview&group_numbers={}%2C{}&before_no=&csrf_token={csrf}",
+        numbers[0], numbers[1]
+    );
+    let response = send(app, request("POST", &path, &preview, cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_of(response).await;
+    assert!(html.contains("Подтвердить перемещение группы"));
+    assert!(html.contains("Выбрано глав: 2"));
+    assert_eq!(ordered(), original);
+    let confirm = reviewed_group_form(&html, "group_apply", csrf);
+    let invalid = format!("{confirm}&group_numbers=1");
+    assert_eq!(
+        send(app, request("POST", &path, &invalid, cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        send(app, request("POST", &path, &confirm, cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_ne!(ordered(), original);
+    assert_eq!(
+        send(app, request("POST", &path, &confirm, cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    let undo = format!("action=undo_preview&csrf_token={csrf}");
+    let response = send(app, request("POST", &path, &undo, cookies, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = body_of(response).await;
+    assert!(html.contains("Подтвердить отмену перестановки"));
+    let confirm = reviewed_group_form(&html, "undo_apply", csrf);
+    assert_eq!(
+        send(app, request("POST", &path, &confirm, cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(ordered(), original);
+    assert_eq!(
+        send(app, request("POST", &path, &undo, cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    let form = send(app, request("GET", &path, "", session, ORIGIN)).await;
+    assert_eq!(form.status(), StatusCode::OK);
+}
+
+fn reviewed_group_form(html: &str, action: &str, csrf: &str) -> String {
+    let hidden = |name| {
+        let marker = format!("name=\"{name}\" value=\"");
+        html.split_once(&marker)
+            .unwrap()
+            .1
+            .split_once('"')
+            .unwrap()
+            .0
+    };
+    let encoded = hidden("group_plan").replace(',', "%2C").replace(';', "%3B");
+    format!(
+        "action={action}&revision={}&group_plan={encoded}&csrf_token={csrf}",
+        hidden("revision")
+    )
 }
 
 fn fixture_sql(sql: &str) -> String {
