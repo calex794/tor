@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+mod group_form;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
     repositories::postgres::{ChapterDisplayMove, ChapterDisplayMovePreview},
@@ -26,6 +27,8 @@ struct OrderForm {
     revision: Option<i64>,
     current_key: Option<i64>,
     next_key: Option<i64>,
+    group_numbers: Option<String>,
+    group_plan: Option<String>,
     csrf_token: Option<String>,
 }
 
@@ -36,6 +39,8 @@ impl OrderForm {
             || self.revision.is_some()
             || self.current_key.is_some()
             || self.next_key.is_some()
+            || self.group_numbers.is_some()
+            || self.group_plan.is_some()
         {
             return Err(AuthorError::Invalid);
         }
@@ -52,7 +57,11 @@ impl OrderForm {
     }
 
     fn reviewed_move(&self, book: i64) -> Result<ChapterDisplayMovePreview, AuthorError> {
-        if self.chapter_no.is_some() || self.before_no.is_some() {
+        if self.chapter_no.is_some()
+            || self.before_no.is_some()
+            || self.group_numbers.is_some()
+            || self.group_plan.is_some()
+        {
             return Err(AuthorError::Invalid);
         }
         Ok(ChapterDisplayMovePreview {
@@ -158,6 +167,50 @@ async fn submit(
                 Err(err) => error(err),
             }
         }
+        "group_preview" | "undo_preview" => {
+            let (selection, before) = match group_form::selection(&input) {
+                Ok(value) => value,
+                Err(err) => return error(err),
+            };
+            match state
+                .authoring
+                .preview_owned_chapter_display_group_by_number(actor, book, selection, before)
+                .await
+            {
+                Ok(preview) => {
+                    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+                    private_response(group_form::review(book, &csrf, preview), &cookies)
+                }
+                Err(err) => error(err),
+            }
+        }
+        "group_apply" | "undo_apply" => {
+            let expected = match group_form::reviewed(book, &input) {
+                Ok(value) => value,
+                Err(err) => return error(err),
+            };
+            let Some(token) = state.cookies.session_token(&headers) else {
+                return deny(StatusCode::UNAUTHORIZED);
+            };
+            let digest = session_token_digest(&token);
+            match state
+                .authoring
+                .apply_owned_chapter_display_group(actor, &digest, expected)
+                .await
+            {
+                Ok(_) => private_response(Redirect::to(&format!("/books/{book}")), &[]),
+                Err(AuthorError::Conflict) => {
+                    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+                    let html = layout(
+                        book,
+                        &csrf,
+                        r#"<p role="alert">Оглавление уже изменилось или откат недоступен. Проверьте текущий порядок перед повтором.</p>"#,
+                    );
+                    private_response((StatusCode::CONFLICT, html), &cookies)
+                }
+                Err(err) => error(err),
+            }
+        }
         _ => deny(StatusCode::BAD_REQUEST),
     }
 }
@@ -216,6 +269,11 @@ fn form(
 <button class="ui-button" type="submit">Проверить перестановку</button>
 </fieldset></form>"#,
         )
+    };
+    let html = if proposal.is_none() {
+        html + &group_form::controls(book, csrf)
+    } else {
+        html
     };
     layout(book, csrf, &html)
 }

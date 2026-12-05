@@ -9,6 +9,8 @@ use crate::services::{
     chapter_display_order::{append_order_ceiling, group_destination_keys, MAX_MOVE_GROUP},
 };
 use sqlx::{Postgres, Transaction};
+mod numbered;
+pub use numbered::{ChapterGroupNumberSelection, NumberedGroupPreview, NumberedRankChange};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChapterDisplayGroupCommand {
