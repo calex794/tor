@@ -7,9 +7,7 @@ use tor_commerce::services::reader_views::{
     MixedBookToc, MixedTocAccess, MixedTocChapter, ReadablePurchase, ReadablePurchasesPage,
 };
 
-/// NEwBOO's hide_site_chrome mode: keep only the reader topbar.
-/// Unlike the ordinary layout, this document cannot accidentally restore
-/// global navigation, login links, or the site footer around a paid edition.
+/// The paid shell keeps the reader topbar, never global site navigation.
 fn reader_layout(title: &str, description: &str, content: &str) -> Html<String> {
     Html(
         include_str!("../../templates/reader_layout.html")
@@ -327,8 +325,7 @@ pub fn paid_reader_shell(
     )
 }
 
-/// A paid library entry exists only for a row already authorized by D.
-/// Never interpolate chapter contents, S3 keys, DEKs or bearer links.
+/// Paid library rows contain only metadata already authorized by D.
 pub fn purchased_chapters_page(page: &ReadablePurchasesPage) -> Html<String> {
     purchased_chapters_page_with_reader(page, true)
 }
