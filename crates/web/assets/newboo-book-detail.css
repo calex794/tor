@@ -284,3 +284,12 @@ img.book-cover-xl { display: block; height: auto; object-fit: cover; }
     min-height: 44px;
   }
 }
+
+/* Owner-only metadata on the shared book page. No script or new page shell. */
+.book-detail-page .owner-toc-mode { margin: 0 0 12px; color: var(--text-secondary); }
+.book-detail-page .owner-toc-mode a { margin-inline-start: 10px; }
+.book-detail-page .owner-toc-mode p { margin: 4px 0 0; }
+.book-detail-page .owner-toc-list .chapter-toc__item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.book-detail-page .owner-toc-title { min-width: 0; flex: 1 1 230px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.book-detail-page .owner-toc-title > :first-child { flex-basis: 100%; }
+.book-detail-page .owner-toc-actions { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }

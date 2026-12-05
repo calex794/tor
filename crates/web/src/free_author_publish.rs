@@ -221,6 +221,16 @@ impl<S: FreeChapterStore> FreeChapterPublisher for PgFreeAuthorPublisher<S> {
     ) -> Result<usize, AuthorError> {
         self.import_free_batch(actor, book, key, chapters).await
     }
+    async fn append_public_batch(
+        &self,
+        actor: i64,
+        book: i64,
+        key: &str,
+        chapters: &[tor_books::services::chapter_file_import::ImportedChapter],
+    ) -> Result<usize, AuthorError> {
+        self.append_public_free_batch(actor, book, key, chapters)
+            .await
+    }
     async fn publish_new(&self, actor: i64, request: &SaveChapter) -> Result<(), AuthorError> {
         self.publish(actor, request).await
     }

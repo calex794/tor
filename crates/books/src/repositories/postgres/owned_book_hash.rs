@@ -86,6 +86,13 @@ pub(super) fn payload_hash(book: &NewBook) -> [u8; 32] {
         hasher.update(guest.open_through().to_be_bytes());
         hasher.update(guest.preview_percent().to_be_bytes());
     }
+    if !settings.project.is_empty() {
+        hasher.update(b"book-creation-project-v1");
+        for value in settings.project.values() {
+            hasher.update((value.len() as u64).to_be_bytes());
+            hasher.update(value.as_bytes());
+        }
+    }
     let digest: [u8; 32] = hasher.finalize().into();
 
     digest
