@@ -135,9 +135,8 @@ async fn verify_public_display_order(app: &Router, book: i64, session: &str, rev
     let csrf_cookie = cookie(&response, "tor-dev-csrf=");
     let csrf = csrf_token(&body_of(response).await);
     let cookies = format!("{session}; {csrf_cookie}");
-    let form = format!(
-        "action=preview&chapter_no={second_no}&before_no={first_no}&csrf_token={csrf}"
-    );
+    let form =
+        format!("action=preview&chapter_no={second_no}&before_no={first_no}&csrf_token={csrf}");
     let response = send(
         app,
         request("POST", &settings, &form, &cookies, "http://127.0.0.1:9999"),
@@ -203,10 +202,7 @@ async fn verify_public_display_order(app: &Router, book: i64, session: &str, rev
     .await;
     assert_eq!(response.status(), StatusCode::OK);
     let page: serde_json::Value = serde_json::from_str(&body_of(response).await).unwrap();
-    assert_eq!(
-        page["items"][0]["chapter_id"].as_str(),
-        Some(*second)
-    );
+    assert_eq!(page["items"][0]["chapter_id"].as_str(), Some(*second));
     let cursor = page["after_cursor"]
         .as_str()
         .expect("current revision cursor");
@@ -224,12 +220,13 @@ async fn verify_public_display_order(app: &Router, book: i64, session: &str, rev
     .await;
     assert_eq!(response.status(), StatusCode::OK);
     let next: serde_json::Value = serde_json::from_str(&body_of(response).await).unwrap();
-    assert_eq!(
-        next["items"][0]["chapter_id"].as_str(),
-        Some(*first)
-    );
+    assert_eq!(next["items"][0]["chapter_id"].as_str(), Some(*first));
 
-    let response = send(app, request("GET", &format!("/books/{book}"), "", "", ORIGIN)).await;
+    let response = send(
+        app,
+        request("GET", &format!("/books/{book}"), "", "", ORIGIN),
+    )
+    .await;
     assert_eq!(response.status(), StatusCode::OK);
     let html = body_of(response).await;
     let first_link = html.find(&format!("href=\"/reader/{first}\"")).unwrap();

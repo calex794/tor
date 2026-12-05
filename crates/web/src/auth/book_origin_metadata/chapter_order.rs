@@ -69,10 +69,17 @@ impl OrderForm {
 }
 
 pub(super) fn router() -> Router<AuthState> {
-    Router::new().route("/me/books/{id}/settings/chapter-order", get(page).post(submit))
+    Router::new().route(
+        "/me/books/{id}/settings/chapter-order",
+        get(page).post(submit),
+    )
 }
 
-async fn page(State(state): State<AuthState>, Path(book): Path<i64>, headers: HeaderMap) -> Response {
+async fn page(
+    State(state): State<AuthState>,
+    Path(book): Path<i64>,
+    headers: HeaderMap,
+) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
@@ -141,7 +148,11 @@ async fn submit(
                 Ok(_) => private_response(Redirect::to(&format!("/books/{book}")), &[]),
                 Err(AuthorError::Conflict) => {
                     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-                    let html = layout(book, &csrf, r#"<p role="alert">Оглавление уже изменилось. Проверьте текущий порядок перед повтором.</p>"#);
+                    let html = layout(
+                        book,
+                        &csrf,
+                        r#"<p role="alert">Оглавление уже изменилось. Проверьте текущий порядок перед повтором.</p>"#,
+                    );
                     private_response((StatusCode::CONFLICT, html), &cookies)
                 }
                 Err(err) => error(err),
@@ -158,10 +169,16 @@ fn form(
 ) -> Html<String> {
     let escaped_csrf = pages::escape_html(csrf);
     let html = if let Some((preview, number, before)) = proposal {
-        let target = before.map_or_else(|| "в конец оглавления".to_owned(), |no| format!("перед главой №{no}"));
-        let before_input = preview.selection.before_chapter_id.map_or_else(String::new, |id| {
-            format!(r#"<input type="hidden" name="before_id" value="{id}">"#)
-        });
+        let target = before.map_or_else(
+            || "в конец оглавления".to_owned(),
+            |no| format!("перед главой №{no}"),
+        );
+        let before_input = preview
+            .selection
+            .before_chapter_id
+            .map_or_else(String::new, |id| {
+                format!(r#"<input type="hidden" name="before_id" value="{id}">"#)
+            });
         let result = if preview.current_key == preview.next_key {
             "Глава уже на этом месте."
         } else {
@@ -213,7 +230,11 @@ fn layout(book: i64, csrf: &str, body: &str) -> Html<String> {
 {body}<p><a href="{path}/chapter-order">К форме перестановки</a> · <a href="{path}">Настройки книги</a></p>
 </div></div></section>"#,
     );
-    pages::private_account_layout("Порядок глав", "Предварительный просмотр и подтверждение.", &html)
+    pages::private_account_layout(
+        "Порядок глав",
+        "Предварительный просмотр и подтверждение.",
+        &html,
+    )
 }
 
 fn error(err: AuthorError) -> Response {
