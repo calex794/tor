@@ -213,6 +213,50 @@ impl PgAuthoring {
         interval_days: i32,
         publication_times: &[String],
     ) -> Result<BookDelayedSchedule, AuthorError> {
+        self.replace_book_delayed_schedule_inner(
+            actor,
+            book,
+            enabled,
+            interval_days,
+            publication_times,
+            None,
+        )
+        .await
+    }
+
+    /// Reject a stale author form while holding the same Book row lock as S058.
+    pub async fn replace_book_delayed_schedule_checked(
+        &self,
+        actor: i64,
+        book: i64,
+        enabled: bool,
+        interval_days: i32,
+        publication_times: &[String],
+        expected_revision: i64,
+    ) -> Result<BookDelayedSchedule, AuthorError> {
+        if expected_revision < 0 {
+            return Err(AuthorError::Invalid);
+        }
+        self.replace_book_delayed_schedule_inner(
+            actor,
+            book,
+            enabled,
+            interval_days,
+            publication_times,
+            Some(expected_revision),
+        )
+        .await
+    }
+
+    async fn replace_book_delayed_schedule_inner(
+        &self,
+        actor: i64,
+        book: i64,
+        enabled: bool,
+        interval_days: i32,
+        publication_times: &[String],
+        expected_revision: Option<i64>,
+    ) -> Result<BookDelayedSchedule, AuthorError> {
         if interval_days < 1 {
             return Err(AuthorError::Invalid);
         }
@@ -222,13 +266,14 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        let saved = replace_in_transaction(
+        let saved = replace_with_expected_revision(
             &mut tx,
             actor,
             book,
             enabled,
             interval_days,
             publication_times,
+            expected_revision,
         )
         .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
@@ -248,9 +293,33 @@ pub(super) async fn replace_in_transaction(
     if interval_days < 1 {
         return Err(AuthorError::Invalid);
     }
+    replace_with_expected_revision(
+        tx,
+        actor,
+        book,
+        enabled,
+        interval_days,
+        publication_times,
+        None,
+    )
+    .await
+}
+
+async fn replace_with_expected_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    book: i64,
+    enabled: bool,
+    interval_days: i32,
+    publication_times: &[String],
+    expected_revision: Option<i64>,
+) -> Result<BookDelayedSchedule, AuthorError> {
     let minutes = parse_publication_times(publication_times)?;
     require_manager(tx, actor, book, true).await?;
     let (current, prior_anchor) = load_schedule(tx, book).await?;
+    if expected_revision.is_some_and(|expected| expected != current.schedule_revision) {
+        return Err(AuthorError::Conflict);
+    }
     if current.schedule_revision > 0
         && current.enabled == enabled
         && current.interval_days == interval_days

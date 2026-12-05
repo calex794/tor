@@ -16,6 +16,7 @@ use tor_books::services::{authoring::AuthorError, book_delayed_schedule::BookDel
 struct ScheduleForm {
     enabled: Option<String>,
     interval_days: i32,
+    expected_revision: i64,
     publication_times: String,
     csrf_token: Option<String>,
 }
@@ -27,7 +28,7 @@ pub(super) fn router() -> Router<AuthState> {
     )
 }
 
-fn render(id: i64, schedule: &BookDelayedSchedule, csrf: &str) -> Html<String> {
+fn render(id: i64, schedule: &BookDelayedSchedule, csrf: &str, stale: bool) -> Html<String> {
     let checked = if schedule.enabled { " checked" } else { "" };
     let times = if schedule.publication_times.is_empty() {
         "06:00".to_owned()
@@ -35,12 +36,17 @@ fn render(id: i64, schedule: &BookDelayedSchedule, csrf: &str) -> Html<String> {
         schedule.publication_times.join(", ")
     };
     let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);
+    let conflict = if stale {
+        r#"<p role="alert">Расписание уже изменилось. Проверьте текущие настройки перед повторным сохранением.</p>"#
+    } else {
+        ""
+    };
     let content = format!(
         r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">{navigation}
 <div class="account-main"><header class="ui-page-header"><div class="ui-page-header__content">
 <h1 class="ui-page-header__title">Отложенная публикация</h1>
 <p class="ui-page-header__text">Расписание глав этой книги. Сохранение расписания не публикует книгу и не гарантирует работу фонового обработчика.</p>
-</div></header>
+</div></header>{conflict}
 <form class="author-editor__form" method="post" action="/me/books/{id}/settings/delayed-publication">
 <fieldset class="author-editor__panel"><legend>Расписание по Москве</legend>
 <div class="author-editor__fields">
@@ -51,12 +57,14 @@ fn render(id: i64, schedule: &BookDelayedSchedule, csrf: &str) -> Html<String> {
 <textarea class="ui-textarea" id="schedule-times" name="publication_times" rows="3" maxlength="700" required>{}</textarea>
 <p>Укажите от 1 до 100 времён ЧЧ:ММ через запятую в порядке возрастания. Например, 06:00, 06:00, 18:00 — две главы утром и одна вечером. Повтор одного времени означает несколько глав.</p></div>
 </div></fieldset><div class="author-editor__actions">
+<input type="hidden" name="expected_revision" value="{}">
 <input type="hidden" name="csrf_token" value="{}">
 <button class="ui-button" type="submit">Сохранить расписание</button>
 <a class="ui-button ui-button--ghost" href="/me/books/{id}">Вернуться к книге</a>
 </div></form></div></div></section>"#,
         schedule.interval_days,
         pages::escape_html(&times),
+        schedule.schedule_revision,
         pages::escape_html(csrf)
     );
     pages::private_account_layout("Отложенная публикация", "Расписание глав книги.", &content)
@@ -80,7 +88,7 @@ async fn page(State(state): State<AuthState>, Path(id): Path<i64>, headers: Head
     match state.authoring.get_book_delayed_schedule(actor, id).await {
         Ok(schedule) => {
             let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-            private_response(render(id, &schedule, &csrf), &cookies)
+            private_response(render(id, &schedule, &csrf, false), &cookies)
         }
         Err(err) => error(err),
     }
@@ -119,13 +127,31 @@ async fn save(
         .collect();
     match state
         .authoring
-        .replace_book_delayed_schedule(actor, id, enabled, form.interval_days, &times)
+        .replace_book_delayed_schedule_checked(
+            actor,
+            id,
+            enabled,
+            form.interval_days,
+            &times,
+            form.expected_revision,
+        )
         .await
     {
         Ok(_) => private_response(
             Redirect::to(&format!("/me/books/{id}/settings/delayed-publication")),
             &[],
         ),
+        Err(AuthorError::Conflict) => {
+            match state.authoring.get_book_delayed_schedule(actor, id).await {
+                Ok(schedule) => {
+                    let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+                    let mut response = private_response(render(id, &schedule, &csrf, true), &cookies);
+                    *response.status_mut() = StatusCode::CONFLICT;
+                    response
+                }
+                Err(err) => error(err),
+            }
+        }
         Err(err) => error(err),
     }
 }
