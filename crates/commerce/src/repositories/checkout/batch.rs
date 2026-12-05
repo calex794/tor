@@ -354,6 +354,28 @@ impl PgCheckout {
             if &actual != expected {
                 return Err(CheckoutError::StaleOffer.into());
             }
+        } else if self.batch_volume_discount_enabled
+            && command.offers().len()
+                >= crate::domain::batch_volume_discount::MIN_VOLUME_CHAPTERS
+        {
+            // Older callers must review the discounted terms instead of
+            // silently paying list price for a now-discounted selection.
+            let book = tor_contracts::paid_delivery::PositiveId::new(
+                one_book.ok_or(BatchCheckoutError::InvalidBatch)?,
+            )
+            .map_err(|_| BatchCheckoutError::InvalidBatch)?;
+            let current = super::volume_quote::preview_under_lock(
+                &mut tx,
+                command.actor(),
+                book,
+                &chapter_ids,
+                self.creator_posting_enabled,
+                true,
+            )
+            .await?;
+            if current.quote.discount.get() > 0 {
+                return Err(CheckoutError::StaleOffer.into());
+            }
         }
 
         let balance = sqlx::query_scalar::<_, i64>(

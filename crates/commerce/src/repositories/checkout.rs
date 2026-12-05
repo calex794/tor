@@ -54,6 +54,10 @@ impl PgCheckout {
         self
     }
 
+    pub fn batch_volume_discount_enabled(&self) -> bool {
+        self.batch_volume_discount_enabled
+    }
+
     /// Only enable after operator-published, immutable revenue/refund terms.
     /// An absent policy fails closed before the buyer wallet is charged.
     pub fn with_creator_posting(mut self, enabled: bool) -> Self {

@@ -39,14 +39,12 @@ pub(super) async fn seed_approved_terms(f: &Fixture) {
     .execute(&f.pool)
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO finance_revenue_term_states(book_id,policy_version) VALUES($1,$2)",
-    )
-    .bind(f.book)
-    .bind(&terms)
-    .execute(&f.pool)
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO finance_revenue_term_states(book_id,policy_version) VALUES($1,$2)")
+        .bind(f.book)
+        .bind(&terms)
+        .execute(&f.pool)
+        .await
+        .unwrap();
 }
 
 pub(super) async fn prove_refund(f: &Fixture, purchase: i64, paid: i64, balance_before: i64) {
@@ -148,9 +146,11 @@ pub(super) async fn prove_refund(f: &Fixture, purchase: i64, paid: i64, balance_
     .unwrap();
     assert_eq!(count_revoked, 1);
     // Isolated fixture: do not leave a global admin in the shared CI schema.
-    sqlx::query("UPDATE account_roles SET is_active=FALSE WHERE user_id=$1 AND role='administrator'")
-        .bind(admin)
-        .execute(&f.pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE account_roles SET is_active=FALSE WHERE user_id=$1 AND role='administrator'",
+    )
+    .bind(admin)
+    .execute(&f.pool)
+    .await
+    .unwrap();
 }
