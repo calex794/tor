@@ -32,7 +32,7 @@ pub(super) fn valid_selection(ids: &[i64]) -> bool {
     sorted.windows(2).all(|pair| pair[0] != pair[1])
 }
 
-async fn validate_deadline(
+pub(super) async fn validate_deadline(
     tx: &mut Transaction<'_, Postgres>,
     epoch: i64,
 ) -> Result<(), AuthorError> {

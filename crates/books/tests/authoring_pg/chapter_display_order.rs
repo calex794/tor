@@ -1,5 +1,7 @@
 #[path = "chapter_display_order/bulk_publish.rs"]
 mod bulk_publish;
+#[path = "chapter_display_order/bulk_schedule_change.rs"]
+mod bulk_schedule_change;
 
 use super::user_session;
 use sqlx::PgPool;
