@@ -59,16 +59,17 @@ pub(super) fn controls(book: i64, csrf: &str) -> String {
     )
 }
 
-fn moscow_deadline(epoch: i64) -> Option<String> {
-    use time::{
-        macros::{format_description, offset},
-        OffsetDateTime,
-    };
+pub(super) fn format_deadline(epoch: i64, offset: time::UtcOffset) -> Option<String> {
+    use time::{macros::format_description, OffsetDateTime};
     OffsetDateTime::from_unix_timestamp(epoch)
         .ok()?
-        .to_offset(offset!(+3))
+        .to_offset(offset)
         .format(format_description!("[year]-[month]-[day] [hour]:[minute]"))
         .ok()
+}
+
+fn moscow_deadline(epoch: i64) -> Option<String> {
+    format_deadline(epoch, time::macros::offset!(+3))
 }
 
 fn render_preview(

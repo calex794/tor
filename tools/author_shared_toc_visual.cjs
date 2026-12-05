@@ -54,7 +54,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   await page.getByRole('link', { name: 'Отложить несколько глав', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-free-schedule');
   await page.getByLabel('Номера глав для отложки').fill('1-2');
-  await page.getByLabel('Общая дата и время (UTC)').fill(scheduledUtc);
+  await page.getByLabel('Общая дата и время (UTC)', { exact: true }).fill(scheduledUtc);
   const [unavailable] = await Promise.all([
     page.waitForResponse(r => r.url() === orderUrl && r.request().method() === 'POST'),
     page.getByRole('button', { name: 'Проверить массовую отложку' }).click(),
@@ -73,6 +73,17 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(unavailablePublish.status() === 409, viewport + ': already public chapters must not be re-released');
   assert((await page.getByRole('alert').textContent()).includes('Группа не опубликована'),
     viewport + ': bulk publication conflict must explain how to recover');
+  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await page.getByRole('link', { name: 'Перенести или отменить отложку группы', exact: true }).click();
+  await page.waitForURL(orderUrl + '#bulk-schedule-change');
+  await page.getByLabel('Номера глав для отмены отложки').fill('1-2');
+  const [unavailableChange] = await Promise.all([
+    page.waitForResponse(r => r.url() === orderUrl && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Проверить отмену отложки' }).click(),
+  ]);
+  assert(unavailableChange.status() === 409, viewport + ': chapters without a schedule cannot be cancelled');
+  assert((await page.getByRole('alert').textContent()).includes('Расписание группы не изменено'),
+    viewport + ': bulk schedule change conflict must explain how to recover');
   await page.goto(publicUrl);
 
   await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
