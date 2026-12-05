@@ -305,6 +305,11 @@ async fn verify_group_and_undo(
     );
     let form = send(app, request("GET", &path, "", session, ORIGIN)).await;
     assert_eq!(form.status(), StatusCode::OK);
+    let html = body_of(form).await;
+    assert!(html.contains("Последние изменения порядка"));
+    assert!(html.contains("Изменение №3: отмена изменения №2. Глав: 2."));
+    assert!(html.contains("Изменение №2: перенос. Глав: 2."));
+    assert!(!html.contains("PRIVATE S058 browser content"));
 }
 
 fn reviewed_group_form(html: &str, action: &str, csrf: &str) -> String {

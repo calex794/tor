@@ -97,7 +97,13 @@ async fn page(
     match state.authoring.owned_book(actor, book).await {
         Ok(Some(_)) => {
             let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-            private_response(form(book, &csrf, None), &cookies)
+            match state.authoring.owned_chapter_order_history(actor, book).await {
+                Ok(history) => {
+                    let panel = group_form::history_panel(&history);
+                    private_response(form(book, &csrf, None, &panel), &cookies)
+                }
+                Err(err) => error(err),
+            }
         }
         Ok(None) => deny(StatusCode::NOT_FOUND),
         Err(err) => error(err),
@@ -135,7 +141,7 @@ async fn submit(
             {
                 Ok(preview) => {
                     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-                    private_response(form(book, &csrf, Some((preview, number, before))), &cookies)
+                    private_response(form(book, &csrf, Some((preview, number, before)), ""), &cookies)
                 }
                 Err(err) => error(err),
             }
@@ -219,6 +225,7 @@ fn form(
     book: i64,
     csrf: &str,
     proposal: Option<(ChapterDisplayMovePreview, i32, Option<i32>)>,
+    history: &str,
 ) -> Html<String> {
     let escaped_csrf = pages::escape_html(csrf);
     let html = if let Some((preview, number, before)) = proposal {
@@ -271,7 +278,7 @@ fn form(
         )
     };
     let html = if proposal.is_none() {
-        html + &group_form::controls(book, csrf)
+        html + &group_form::controls(book, csrf) + history
     } else {
         html
     };
