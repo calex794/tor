@@ -87,7 +87,7 @@ fn render(
     paid_editor: bool,
 ) -> String {
     let mut out = format!(
-        "<div class=\"owner-toc-mode\"><strong>Управление главами</strong> <a href=\"/books/{book}?view=reader#chapters\">Вид читателя</a><p>Черновики и отложенные главы видны только владельцу.</p></div>"
+        "<div class=\"owner-toc-mode\"><strong>Управление главами</strong> <a href=\"/books/{book}?view=reader#chapters\">Вид читателя</a><p>Черновики и отложенные главы видны только владельцу.</p><p><a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book}/settings/chapter-order\">Действия с группой глав</a></p></div>"
     );
     if page.chapters.is_empty() {
         out.push_str("<p class=\"empty-state\">На этой странице нет глав.</p>");

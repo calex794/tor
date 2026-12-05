@@ -347,11 +347,19 @@ fn form(
         )
     };
     let html = if proposal.is_none() {
-        html + &group_form::controls(book, csrf)
-            + history
+        let sections = r#"<nav aria-label="Разделы работы с главами">
+<a href="#chapter-order">Порядок</a> ·
+<a href="#bulk-free-publish">Публикация</a> ·
+<a href="#bulk-free-schedule">Новая отложка</a> ·
+<a href="#bulk-schedule-change">Перенос или отмена срока</a> ·
+<a href="#bulk-draft-archive">Архив черновиков</a>
+</nav>"#;
+        let group = group_form::controls(book, csrf);
+        format!(r#"{sections}<section id="chapter-order">{html}{group}</section>"#)
+            + &bulk_publish_form::controls(book, csrf)
             + &bulk_schedule_form::controls(book, csrf)
             + &bulk_schedule_change_form::controls(book, csrf)
-            + &bulk_publish_form::controls(book, csrf)
+            + history
     } else {
         html
     };
@@ -363,13 +371,13 @@ fn layout(book: i64, csrf: &str, body: &str) -> Html<String> {
     let navigation = pages::account_navigation(&path, csrf);
     let html = format!(
         r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">
-{navigation}<div class="account-main"><h1>Порядок глав</h1>
+{navigation}<div class="account-main"><h1>Действия с главами</h1>
 <p>Номера глав, ссылки и права чтения не меняются. Перестановка ничего не публикует.</p>
-{body}<p><a href="{path}/chapter-order">К форме перестановки</a> · <a href="{path}">Настройки книги</a></p>
+{body}<p><a href="{path}/chapter-order">К действиям с главами</a> · <a href="{path}">Настройки книги</a></p>
 </div></div></section>"#,
     );
     pages::private_account_layout(
-        "Порядок глав",
+        "Действия с главами",
         "Предварительный просмотр и подтверждение.",
         &html,
     )
