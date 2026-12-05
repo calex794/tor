@@ -185,3 +185,78 @@ async fn enot_volume_discount_preference_is_off_inherits_and_has_independent_rev
         (19, 2)
     );
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn enot_volume_discount_creation_saves_once_without_publishing_or_changing_the_account() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("PG CI URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let (owner, digest) = user_session(&pool, "volume-create-owner", stamp).await;
+    let (_other, other_digest) = user_session(&pool, "volume-create-other", stamp).await;
+    let repo = PgAuthoring::new(pool.clone());
+    let request = new_book(
+        &format!("enot-volume-create:{stamp}"),
+        "ru",
+        &format!("ENOT volume create {stamp}"),
+        &"y".repeat(43),
+    )
+    .unwrap();
+    assert_eq!(
+        repo.update_author_volume_discount(owner, &digest, 0, 17)
+            .await,
+        Ok(1)
+    );
+    assert_eq!(
+        repo.create_owned_book_with_volume_discount(owner, &other_digest, &request, None, 12)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    let (a, b) = tokio::join!(
+        repo.create_owned_book_with_volume_discount(owner, &digest, &request, None, 12),
+        repo.create_owned_book_with_volume_discount(owner, &digest, &request, None, 12)
+    );
+    let book = a.unwrap();
+    assert_eq!(b, Ok(book));
+    assert_eq!(
+        repo.create_owned_book_with_volume_discount(owner, &digest, &request, None, 0)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        repo.create_owned_book_with_session(owner, &digest, &request)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let policy = repo
+        .owned_volume_discount(owner, book)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (
+            policy.override_percent,
+            policy.book_revision,
+            policy.effective_percent()
+        ),
+        (Some(12), 1, 12)
+    );
+    assert_eq!((policy.account.percent, policy.account.revision), (17, 1));
+    let state: (String, String, i64) = sqlx::query_as(
+        "SELECT b.visibility,b.visibility_status,
+             (SELECT count(*) FROM chapters WHERE book_id=b.id)
+         FROM books b WHERE b.id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        state,
+        ("draft".to_owned(), "pending_moderation".to_owned(), 0)
+    );
+}

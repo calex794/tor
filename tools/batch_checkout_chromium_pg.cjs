@@ -204,6 +204,15 @@ async function device(browser, seller, name, width, height) {
     await owner.getByRole('button', { name: 'Сохранить цену автора' }).click();
     assert.equal((await saved).status(), 303);
     assert.equal(pg('SELECT batch_discount_percent FROM author_chapter_price_defaults WHERE user_id=' + seller), '20');
+    assert.equal((await owner.goto(base + '/me/books/new')).status(), 200);
+    await owner.getByLabel('Название книги на русском', { exact: true }).fill('S035 draft volume');
+    await owner.getByLabel('Скидка за покупку от 10 глав одной книги, %').fill('12');
+    const created = owner.waitForResponse(r =>
+      r.url().endsWith('/me/books') && r.request().method() === 'POST');
+    await owner.getByRole('button', { name: 'Создать книгу', exact: true }).click();
+    assert.equal((await created).status(), 303);
+    assert.equal(pg("SELECT batch_discount_override_percent,visibility FROM books WHERE owner_user_id=" +
+      seller + " AND title='S035 draft volume'"), '12|draft');
     await owner.close();
     await device(browser, seller, 'desktop', 1440, 900);
     await device(browser, seller, 'mobile', 390, 844);

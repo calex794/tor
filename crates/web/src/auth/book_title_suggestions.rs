@@ -92,6 +92,7 @@ pub(super) fn registration_page(
     teams: &[(i64, String)],
     cookies: &[String],
     author_price_minor: i64,
+    author_volume_percent: Option<i16>,
     template: Option<&AuthorDelayedTemplate>,
 ) -> Response {
     let mut html = author_pages::new_book(csrf, key, teams);
@@ -99,6 +100,14 @@ pub(super) fn registration_page(
         "<!--AUTHOR_DEFAULT_CHAPTER_PRICE-->",
         &author_price_minor.to_string(),
     );
+    let volume = author_volume_percent.map_or_else(String::new, |percent| {
+        format!(
+            r#"<label for="book-volume-override">Скидка за покупку от 10 глав одной книги, %</label>
+<input id="book-volume-override" class="ui-input" name="batch_discount_override_percent" type="number" min="0" max="99" placeholder="Наследовать настройку автора">
+<p>Пусто — наследовать настройку автора ({percent}%). 0 — выключить скидку для этой книги. Создание черновика не запускает продажи.</p>"#,
+        )
+    });
+    html.0 = html.0.replace("<!--AUTHOR_VOLUME_DISCOUNT_CHOICE-->", &volume);
     let choice = template.map_or_else(String::new, |template| {
         format!(
             r#"<label class="author-editor__field is-wide author-editor__check">
