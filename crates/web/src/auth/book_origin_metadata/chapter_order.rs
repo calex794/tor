@@ -1,4 +1,4 @@
-//! Owner-only order preview and confirmation. No release or renumbering operation.
+//! Owner-only chapter actions with separate order, schedule and release confirmations.
 use super::super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+mod bulk_publish_form;
 mod bulk_schedule_form;
 mod group_form;
 use tor_accounts::services::security::session_token_digest;
@@ -37,6 +38,18 @@ struct OrderForm {
 }
 
 impl OrderForm {
+    fn mixes_bulk_with_order(&self) -> bool {
+        self.group_numbers.is_some()
+            || self.group_plan.is_some()
+            || self.before_no.is_some()
+            || self.chapter_no.is_some()
+            || self.chapter_id.is_some()
+            || self.before_id.is_some()
+            || self.revision.is_some()
+            || self.current_key.is_some()
+            || self.next_key.is_some()
+    }
+
     fn number_selection(&self) -> Result<(i32, Option<i32>), AuthorError> {
         if self.chapter_id.is_some()
             || self.before_id.is_some()
@@ -141,6 +154,12 @@ async fn submit(
         "bulk_schedule_preview" | "bulk_schedule_apply"
     ) {
         return bulk_schedule_form::submit(&state, &headers, actor, book, input).await;
+    }
+    if matches!(
+        input.action.as_str(),
+        "bulk_publish_preview" | "bulk_publish_apply"
+    ) {
+        return bulk_publish_form::submit(&state, &headers, actor, book, input).await;
     }
     if input.bulk_numbers.is_some() || input.bulk_utc.is_some() || input.bulk_plan.is_some() {
         return error(AuthorError::Invalid);
@@ -301,6 +320,7 @@ fn form(
         html + &group_form::controls(book, csrf)
             + history
             + &bulk_schedule_form::controls(book, csrf)
+            + &bulk_publish_form::controls(book, csrf)
     } else {
         html
     };

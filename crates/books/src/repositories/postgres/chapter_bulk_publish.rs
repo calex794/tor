@@ -2,7 +2,9 @@
 use super::{
     book_display_order::owner_revision,
     book_guest_reading::lock_session,
-    chapter_bulk_schedule::{ids_by_number, unscheduled_drafts, valid_selection, BulkScheduleChapter},
+    chapter_bulk_schedule::{
+        ids_by_number, unscheduled_drafts, valid_selection, BulkScheduleChapter,
+    },
     chapter_outbox::enqueue_chapter_first_release,
     chapter_release::release_pending_free_chapter_tx,
     PgAuthoring,

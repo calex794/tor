@@ -11,7 +11,7 @@ use tor_books::{
     services::authoring::AuthorError,
 };
 
-fn chapter_numbers(text: &str) -> Result<Vec<i32>, AuthorError> {
+pub(super) fn chapter_numbers(text: &str) -> Result<Vec<i32>, AuthorError> {
     if text.len() > 1200 {
         return Err(AuthorError::Invalid);
     }
@@ -59,6 +59,30 @@ pub(super) fn controls(book: i64, csrf: &str) -> String {
     )
 }
 
+fn moscow_deadline(epoch: i64) -> Option<String> {
+    use time::{
+        macros::{format_description, offset},
+        OffsetDateTime,
+    };
+    OffsetDateTime::from_unix_timestamp(epoch)
+        .ok()?
+        .to_offset(offset!(+3))
+        .format(format_description!("[year]-[month]-[day] [hour]:[minute]"))
+        .ok()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn preview_shows_moscow_next_calendar_day() {
+        let utc = time::macros::datetime!(2027-01-01 21:30 UTC);
+        assert_eq!(
+            super::moscow_deadline(utc.unix_timestamp()).as_deref(),
+            Some("2027-01-02 00:30")
+        );
+    }
+}
+
 fn render_preview(
     state: &AuthState,
     headers: &HeaderMap,
@@ -68,6 +92,9 @@ fn render_preview(
     let (csrf, cookies) = state.cookies.csrf_for_page(headers);
     let csrf_attr = pages::escape_html(&csrf);
     let deadline = pages::escape_html(utc).replace('T', " ");
+    let Some(moscow) = moscow_deadline(preview.deadline_epoch) else {
+        return error(AuthorError::Unavailable);
+    };
     let payload = match serde_json::to_string(preview) {
         Ok(value) => pages::escape_html(&value),
         Err(_) => return error(AuthorError::Unavailable),
@@ -81,7 +108,7 @@ fn render_preview(
         .join(", ");
     let content = format!(
         r#"<h2>Предпросмотр массовой отложки</h2>
-<p>Главы: {chapters}.</p><p>Общий срок: {deadline} UTC.</p>
+<p>Главы: {chapters}.</p><p>Общий срок: {deadline} UTC ({moscow} МСК).</p>
 <p>Сейчас главы не публикуются. В назначенное время каждая глава проверяется отдельно.
 Если её текст изменился после назначения срока, она останется черновиком.</p>
 <form class="author-editor__form" method="post" action="/me/books/{book}/settings/chapter-order">
@@ -110,16 +137,7 @@ pub(super) async fn submit(
     book: i64,
     input: OrderForm,
 ) -> Response {
-    if input.group_numbers.is_some()
-        || input.group_plan.is_some()
-        || input.before_no.is_some()
-        || input.chapter_no.is_some()
-        || input.chapter_id.is_some()
-        || input.before_id.is_some()
-        || input.revision.is_some()
-        || input.current_key.is_some()
-        || input.next_key.is_some()
-    {
+    if input.mixes_bulk_with_order() {
         return error(AuthorError::Invalid);
     }
     if input.action == "bulk_schedule_preview" {

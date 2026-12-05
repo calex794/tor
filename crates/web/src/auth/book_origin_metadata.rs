@@ -224,7 +224,8 @@ fn render_index(
     let order_link = if owner {
         format!(
             r#"<li><a href="/me/books/{id}/settings/chapter-order">Порядок глав</a></li>
-<li><a href="/me/books/{id}/settings/chapter-order#bulk-free-schedule">Отложить несколько глав</a></li>"#,
+<li><a href="/me/books/{id}/settings/chapter-order#bulk-free-schedule">Отложить несколько глав</a></li>
+<li><a href="/me/books/{id}/settings/chapter-order#bulk-free-publish">Опубликовать несколько глав</a></li>"#,
         )
     } else {
         String::new()

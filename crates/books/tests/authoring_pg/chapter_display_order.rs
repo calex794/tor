@@ -1,3 +1,4 @@
+#[path = "chapter_display_order/bulk_publish.rs"]
 mod bulk_publish;
 
 use super::user_session;

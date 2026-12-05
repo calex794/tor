@@ -50,7 +50,8 @@ pub(super) async fn verify(
     let (status, html) = send(app, "POST", &path, &body, cookie, ORIGIN).await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("Главы: 5, 6."));
-    assert!(html.contains(&format!("Общий срок: {} UTC.", utc.replace('T', " "))));
+    assert!(html.contains(&format!("Общий срок: {} UTC (", utc.replace('T', " "))));
+    assert!(html.contains("МСК)."));
     assert!(!html.contains("PRIVATE BULK SCHEDULE FIXTURE"));
     for chapter in &ids {
         assert!(author
