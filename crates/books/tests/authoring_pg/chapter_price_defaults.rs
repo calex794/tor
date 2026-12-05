@@ -1,6 +1,8 @@
 //! ENOT #1467: price preferences are owner/session bound and never reprice editions.
 #[path = "chapter_display_order.rs"]
 mod chapter_display_order;
+#[path = "chapter_volume_discount.rs"]
+mod chapter_volume_discount;
 use sqlx::PgPool;
 use tor_books::{
     repositories::postgres::PgAuthoring,

@@ -36,14 +36,14 @@ async function register(page, name, email) {
   await setFixtureDisplayName(page, name);
   return id("SELECT id FROM users WHERE email_normalized='" + email + "'");
 }
-function makeBook(seller, suffix) {
+function makeBook(seller, suffix, prices = [[1, 50], [2, 75]]) {
   const book = id(
     "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level) " +
     "VALUES ('ci:s035:chromium:" + suffix + "','ru','Пакет для Chromium','public'," +
     seller + ",'basic') RETURNING id"
   );
   const chapters = [];
-  for (const [number, amount] of [[1, 50], [2, 75]]) {
+  for (const [number, amount] of prices) {
     const chapter = id(
       'INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount) ' +
       "VALUES (" + book + ',' + number + ",'Платная глава','public','paid'," +
@@ -58,6 +58,47 @@ function makeBook(seller, suffix) {
     chapters.push({ chapter, version });
   }
   return { book, chapters };
+}
+async function proveVolume(context, page, buyer, seller, name) {
+  const { book, chapters } = makeBook(seller, name + '-volume',
+    Array.from({ length: 10 }, (_, index) => [index + 1, 50]));
+  const route = base + '/me/books/' + book + '/buy-chapters';
+  const funds = () => pg('SELECT balance_minor FROM reader_wallet_accounts WHERE user_id=' + buyer);
+  const review = async () => {
+    assert.equal((await page.goto(route)).status(), 200);
+    for (const { chapter } of chapters) {
+      await page.locator('input[name="chapter_' + chapter + '"]').check();
+    }
+    const select = page.waitForResponse(r => r.url() === route && r.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Проверить выбор и цену' }).click();
+    assert.equal((await select).status(), 200);
+    assert(await page.getByRole('heading', { name: 'Подтверждение покупки со скидкой' }).isVisible());
+    assert(await page.getByText('Итого к списанию: 4,00 ₽').isVisible());
+    assert(await page.getByText(/Без скидки: 5,00 ₽. Скидка за покупку группы: 1,00 ₽/).isVisible());
+    assert(!(await page.content()).includes('S035-PRIVATE-CONTENT'));
+    return await page.locator('form[action$="/buy-chapters"]')
+      .evaluate(element => Object.fromEntries(new FormData(element)));
+  };
+  const stale = await review();
+  assert.equal(stale.step, 'commit_volume');
+  assert.equal(funds(), '475', 'discount preview must not charge');
+  pg('UPDATE books SET batch_discount_override_percent=20,batch_discount_revision=1 WHERE id=' + book);
+  const rejected = await context.request.post(route, { form: stale, headers: { origin: base } });
+  assert.equal(rejected.status(), 409);
+  assert.equal(funds(), '475', 'stale discount must not debit');
+  const current = await review();
+  const buy = page.waitForResponse(r => r.url() === route && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Подтвердить покупку на 4,00 ₽' }).click();
+  assert.equal((await buy).status(), 200);
+  assert(await page.getByRole('heading', { name: 'Покупка завершена' }).isVisible());
+  assert.equal(funds(), '75');
+  const again = await context.request.post(route, { form: current, headers: { origin: base } });
+  assert.equal(again.status(), 200);
+  assert((await again.text()).includes('Повтор без нового списания'));
+  assert.equal(funds(), '75');
+  assert.equal(pg('SELECT volume_list_total_minor,volume_paid_total_minor,volume_book_revision ' +
+    'FROM chapter_batch_commands WHERE user_id=' + buyer + ' AND volume_book_id=' + book), '500|400|1');
+  console.log('S035 Chromium ' + name + ' VOLUME PASS: stale review, exact net, explicit confirm, replay');
 }
 async function device(browser, seller, name, width, height) {
   const context = await browser.newContext({ viewport: { width, height } });
@@ -146,6 +187,7 @@ async function device(browser, seller, name, width, height) {
     assert.equal(chooser.status(), 200);
     assert(await page.getByText(/нет двух доступных для покупки глав/).isVisible());
     console.log('S035 Chromium ' + name + ' PASS: two chapters, quote, wallet, replay, rights, library');
+    await proveVolume(context, page, buyer, seller, name);
   } finally {
     await context.close();
   }
@@ -155,6 +197,13 @@ async function device(browser, seller, name, width, height) {
   try {
     const owner = await browser.newPage();
     const seller = await register(owner, 'S035 owner', 's035-ci-owner@tor-ci.example');
+    assert.equal((await owner.goto(base + '/me/settings')).status(), 200);
+    await owner.getByLabel('Скидка за покупку от 10 глав одной книги, %').fill('20');
+    const saved = owner.waitForResponse(r =>
+      r.url().endsWith('/me/settings/chapter-price') && r.request().method() === 'POST');
+    await owner.getByRole('button', { name: 'Сохранить цену автора' }).click();
+    assert.equal((await saved).status(), 303);
+    assert.equal(pg('SELECT batch_discount_percent FROM author_chapter_price_defaults WHERE user_id=' + seller), '20');
     await owner.close();
     await device(browser, seller, 'desktop', 1440, 900);
     await device(browser, seller, 'mobile', 390, 844);
