@@ -71,7 +71,11 @@ fn submitted_discount(
     form: &PriceForm,
     enabled: bool,
 ) -> Result<Option<(i64, Option<i16>)>, AuthorError> {
-    match (enabled, form.discount_revision, form.discount_percent.as_deref()) {
+    match (
+        enabled,
+        form.discount_revision,
+        form.discount_percent.as_deref(),
+    ) {
         (false, None, None) => Ok(None),
         (true, Some(revision), Some(raw)) if revision >= 0 => {
             if raw.is_empty() {
@@ -93,8 +97,13 @@ pub(super) fn account_form(
     csrf: &str,
 ) -> String {
     let discount = volume.map_or_else(String::new, |value| {
-        discount_input("account", value.revision, Some(value.percent),
-                       "0 — выключить. Новое значение наследуют книги без своего правила.", true)
+        discount_input(
+            "account",
+            value.revision,
+            Some(value.percent),
+            "0 — выключить. Новое значение наследуют книги без своего правила.",
+            true,
+        )
     });
     format!(
         r#"<section class="book-section-card"><h2>Настройки публикации автора</h2>
@@ -122,7 +131,13 @@ pub(super) fn book_form(
             "Пусто — наследовать настройку автора ({}%). 0 — выключить скидку для этой книги.",
             value.account.percent
         );
-        discount_input("book", value.book_revision, value.override_percent, &hint, false)
+        discount_input(
+            "book",
+            value.book_revision,
+            value.override_percent,
+            &hint,
+            false,
+        )
     });
     let value = price
         .override_minor
