@@ -1,7 +1,7 @@
 use super::user_session;
 use sqlx::PgPool;
 use tor_books::{
-    repositories::postgres::{ChapterDisplayMove, PgAuthoring},
+    repositories::postgres::{ChapterDisplayGroupCommand, ChapterDisplayMove, PgAuthoring},
     services::authoring::{new_book, save_chapter, AuthorError, SaveChapterRequest},
 };
 
@@ -244,4 +244,101 @@ async fn b12_order_keyset_has_an_index_range_on_a_100k_chapter_book() {
         }
     }
     tx.rollback().await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn b12_group_move_and_latest_undo_are_atomic_and_keep_exact_editions() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("PG CI URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let (owner, digest) = user_session(&pool, "order-group-owner", stamp).await;
+    let (other, other_digest) = user_session(&pool, "order-group-other", stamp).await;
+    let repo = PgAuthoring::new(pool.clone());
+    let request = new_book(
+        &format!("enot-order-group:{stamp}"),
+        "ru",
+        &format!("ENOT grouped order {stamp}"),
+        &"g".repeat(43),
+    )
+    .unwrap();
+    let book = repo.create_owned_book(owner, &request).await.unwrap();
+    let one = add(&repo, owner, book, 1, 'a').await;
+    let four = add(&repo, owner, book, 4, 'b').await;
+    let eight = add(&repo, owner, book, 8, 'c').await;
+    add(&repo, owner, book, 9, 'd').await;
+    let original = exact_content(&pool, book).await;
+    let move_group = ChapterDisplayGroupCommand::Move {
+        chapter_ids: vec![eight, four],
+        before_chapter_id: Some(one),
+    };
+    assert_eq!(
+        repo.preview_owned_chapter_display_group(other, book, move_group.clone())
+            .await,
+        Err(AuthorError::Missing)
+    );
+    let preview = repo
+        .preview_owned_chapter_display_group(owner, book, move_group.clone())
+        .await
+        .unwrap();
+    assert_eq!(preview.changes[0].chapter_id, four);
+    assert_eq!(preview.changes[1].chapter_id, eight);
+    assert_eq!(
+        repo.apply_owned_chapter_display_group(owner, &other_digest, preview.clone())
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    let (a, b) = tokio::join!(
+        repo.apply_owned_chapter_display_group(owner, &digest, preview.clone()),
+        repo.apply_owned_chapter_display_group(owner, &digest, preview)
+    );
+    assert!(matches!(
+        (a, b),
+        (Ok(1), Err(AuthorError::Conflict)) | (Err(AuthorError::Conflict), Ok(1))
+    ));
+    assert_eq!(ordered(&pool, book).await, [4, 8, 1, 9]);
+    let noop = repo
+        .preview_owned_chapter_display_group(owner, book, move_group)
+        .await
+        .unwrap();
+    assert_eq!(
+        repo.apply_owned_chapter_display_group(owner, &digest, noop)
+            .await,
+        Ok(1)
+    );
+    let undo = repo
+        .preview_owned_chapter_display_group(owner, book, ChapterDisplayGroupCommand::UndoLatest)
+        .await
+        .unwrap();
+    assert_eq!(undo.changes.len(), 2);
+    assert_eq!(
+        repo.apply_owned_chapter_display_group(owner, &digest, undo.clone())
+            .await,
+        Ok(2)
+    );
+    assert_eq!(ordered(&pool, book).await, [1, 4, 8, 9]);
+    assert_eq!(exact_content(&pool, book).await, original);
+    assert_eq!(
+        repo.apply_owned_chapter_display_group(owner, &digest, undo)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        repo.preview_owned_chapter_display_group(owner, book, ChapterDisplayGroupCommand::UndoLatest)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let audit: Vec<(i64, i64, Option<i64>)> = sqlx::query_as(
+        "SELECT revision,count(*),min(undo_of_revision) FROM book_chapter_display_order_audit
+         WHERE book_id=$1 GROUP BY revision ORDER BY revision",
+    )
+    .bind(book)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit, [(1, 2, None), (2, 2, Some(1))]);
 }

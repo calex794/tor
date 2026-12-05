@@ -21,7 +21,7 @@ pub struct ChapterDisplayMovePreview {
     pub next_key: i64,
 }
 
-async fn owner_revision(
+pub(super) async fn owner_revision(
     tx: &mut Transaction<'_, Postgres>,
     actor: i64,
     book: i64,
@@ -149,7 +149,7 @@ async fn preview_in_transaction(
     })
 }
 
-fn map_rank_error(error: DisplayOrderError) -> AuthorError {
+pub(super) fn map_rank_error(error: DisplayOrderError) -> AuthorError {
     match error {
         DisplayOrderError::DenseInterval => AuthorError::Conflict,
         DisplayOrderError::InvalidBounds | DisplayOrderError::InvalidSelection => {

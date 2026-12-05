@@ -20,7 +20,11 @@ pub use project_status::OwnedProjectStatus;
 mod project_status;
 pub use book_source_links::ManagedBookSourceLinks;
 pub mod book_delayed_schedule;
+mod book_display_group;
 mod book_display_order;
+pub use book_display_group::{
+    ChapterDisplayGroupCommand, ChapterDisplayGroupPreview, ChapterDisplayRankChange,
+};
 pub use book_display_order::{ChapterDisplayMove, ChapterDisplayMovePreview};
 pub(crate) mod chapter_batch_import;
 mod chapter_edit;
