@@ -49,6 +49,17 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(!(await page.content()).includes('PRIVATE S058 browser content'),
     viewport + ': group preview contains private body');
   await inspect(page, viewport, 'chapter-group-preview');
+  const orderUrl = base + '/me/books/' + book + '/settings/chapter-order';
+  await page.goto(orderUrl + '#bulk-free-schedule');
+  await page.getByLabel('Номера глав для отложки').fill('1-2');
+  await page.getByLabel('Общая дата и время (UTC)').fill(scheduledUtc);
+  const [unavailable] = await Promise.all([
+    page.waitForResponse(r => r.url() === orderUrl && r.request().method() === 'POST'),
+    page.getByRole('button', { name: 'Проверить массовую отложку' }).click(),
+  ]);
+  assert(unavailable.status() === 409, viewport + ': public chapters must not be scheduled again');
+  assert((await page.getByRole('alert').textContent()).includes('Отложка не назначена'),
+    viewport + ': bulk scheduling conflict must explain how to recover');
   await page.goto(publicUrl);
 
   await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();

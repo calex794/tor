@@ -1,11 +1,13 @@
 //! BOOK-06: one reviewed deadline for a bounded set of unpublished FREE editions.
 use super::{book_display_order::owner_revision, book_guest_reading::lock_session, PgAuthoring};
 use crate::services::authoring::AuthorError;
+use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, Transaction};
 
 pub const MAX_BULK_SCHEDULE: usize = 100;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BulkScheduleChapter {
     pub chapter_id: i64,
     pub chapter_no: i32,
@@ -13,7 +15,8 @@ pub struct BulkScheduleChapter {
     pub version_id: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BulkFreeSchedulePreview {
     pub book_id: i64,
     pub deadline_epoch: i64,
@@ -107,6 +110,62 @@ impl PgAuthoring {
         Ok(BulkFreeSchedulePreview {
             book_id: book,
             deadline_epoch,
+            chapters,
+        })
+    }
+
+    /// Resolve canonical numbers and deadline into a frozen, owner-scoped plan.
+    pub async fn preview_bulk_free_schedule_by_number(
+        &self,
+        actor: i64,
+        book: i64,
+        numbers: &[i32],
+        utc: &str,
+    ) -> Result<BulkFreeSchedulePreview, AuthorError> {
+        let as_ids: Vec<i64> = numbers.iter().map(|number| i64::from(*number)).collect();
+        if actor <= 0
+            || book <= 0
+            || !valid_selection(&as_ids)
+            || utc.len() != 16
+            || !utc.bytes().enumerate().all(|(index, byte)| match index {
+                4 | 7 => byte == b'-',
+                10 => byte == b'T',
+                13 => byte == b':',
+                _ => byte.is_ascii_digit(),
+            })
+        {
+            return Err(AuthorError::Invalid);
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        owner_revision(&mut tx, actor, book, false).await?;
+        let epoch = sqlx::query_scalar(
+            "SELECT EXTRACT(EPOCH FROM ($1::timestamp AT TIME ZONE 'UTC'))::bigint",
+        )
+        .bind(utc)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Invalid)?;
+        validate_deadline(&mut tx, epoch).await?;
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM chapters WHERE book_id=$1 AND chapter_no=ANY($2) ORDER BY id",
+        )
+        .bind(book)
+        .bind(numbers)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if ids.len() != numbers.len() {
+            return Err(AuthorError::Missing);
+        }
+        let chapters = unscheduled_drafts(&mut tx, book, &ids).await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(BulkFreeSchedulePreview {
+            book_id: book,
+            deadline_epoch: epoch,
             chapters,
         })
     }
