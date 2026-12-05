@@ -54,7 +54,7 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   await page.getByRole('link', { name: 'Отложить несколько глав', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-free-schedule');
   await page.getByLabel('Номера глав для отложки').fill('1-2');
-  await page.getByLabel('Общая дата и время (UTC)').fill(scheduledUtc);
+  await page.getByLabel('Общая дата и время (UTC)', { exact: true }).fill(scheduledUtc);
   const [unavailable] = await Promise.all([
     page.waitForResponse(r => r.url() === orderUrl && r.request().method() === 'POST'),
     page.getByRole('button', { name: 'Проверить массовую отложку' }).click(),
