@@ -2600,6 +2600,23 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 )) and "session_token_digest(&token)" in body
             else:
                 scoped = False
+        elif (entry["source"] == "crates/web/src/auth/book_origin_metadata/chapter_order.rs"
+              and entry["template"] == "/me/books/{id}/settings/chapter-order"):
+            if (entry["method"], entry["handler"], policy) == ("GET", "page", "owner"):
+                scoped = _contains_scoped_call(body, {"owned_book"})
+            elif (entry["method"], entry["handler"], policy) == ("POST", "submit", "owner"):
+                repo = _production((root / "crates/books/src/repositories/postgres/book_display_order.rs")
+                                   .read_text(encoding="utf-8"))
+                scoped = all(_contains_scoped_call(body, {operation}) for operation in (
+                    "preview_owned_chapter_display_move_by_number", "apply_owned_chapter_display_move",
+                )) and all(marker in repo for marker in (
+                    "lock_session(&mut tx, digest).await? != actor",
+                    "owner_revision(&mut tx, actor, book, true).await?",
+                    "owner_user_id=$2", "m.role='owner'", "expected.revision != revision",
+                    "current != expected",
+                )) and "session_token_digest(&token)" in body
+            else:
+                scoped = False
         elif retired_policy:
             # No actor-bound mutation is permitted after retirement. The exact
             # route must instead prove guarded terminal 410 and no analytics IO.

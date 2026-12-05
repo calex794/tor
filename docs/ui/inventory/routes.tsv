@@ -122,6 +122,7 @@ GET	/me/books/{id}/registration-status	crates/web/src/auth.rs	author_book_page::
 GET	/me/books/{id}/settings	crates/web/src/auth/book_origin_metadata.rs	index	screen	GET /me/books/{id}/settings
 GET	/me/books/{id}/settings/access-level	crates/web/src/auth/book_access_level.rs	edit	screen	GET /me/books/{id}/settings/access-level
 GET	/me/books/{id}/settings/covers	crates/web/src/auth.rs	cover_settings	screen	GET /me/books/{id}/settings/covers
+GET	/me/books/{id}/settings/chapter-order	crates/web/src/auth/book_origin_metadata/chapter_order.rs	page	screen	GET /me/books/{id}/settings/chapter-order
 GET	/me/books/{id}/settings/delayed-publication	crates/web/src/auth/book_origin_metadata/delayed_publication.rs	page	screen	GET /me/books/{id}/settings/delayed-publication
 GET	/me/books/{id}/settings/delete	crates/web/src/auth/book_ordinary_deletion.rs	page	screen	GET /me/books/{id}/settings/delete
 GET	/me/books/{id}/settings/lifecycle	crates/web/src/auth/book_lifecycle.rs	edit	screen	GET /me/books/{id}/settings/lifecycle
@@ -355,6 +356,7 @@ POST	/me/books/{id}/publish	crates/web/src/author_chapter_http.rs	publish_book	a
 POST	/me/books/{id}/rate	crates/web/src/auth.rs	book_stars::submit	action_review	
 POST	/me/books/{id}/recommendations	crates/web/src/recommendation_http/mod.rs	author::save	action_review	
 POST	/me/books/{id}/settings/access-level	crates/web/src/auth/book_access_level.rs	save	action_review	
+POST	/me/books/{id}/settings/chapter-order	crates/web/src/auth/book_origin_metadata/chapter_order.rs	submit	action_review	
 POST	/me/books/{id}/settings/delayed-publication	crates/web/src/auth/book_origin_metadata/delayed_publication.rs	save	action_review	
 POST	/me/books/{id}/settings/guest-reading	crates/web/src/auth/book_origin_metadata/guest_reading.rs	save	action_review	
 POST	/me/books/{id}/settings/delete	crates/web/src/auth/book_ordinary_deletion.rs	submit	action_review	
