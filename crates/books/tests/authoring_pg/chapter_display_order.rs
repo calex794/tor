@@ -154,3 +154,84 @@ async fn b12_display_move_is_owner_bound_atomic_and_preserves_canonical_rows() {
     add(&repo, owner, book, 9, 'd').await;
     assert_eq!(ordered(&pool, book).await, [8, 1, 4, 9]);
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn b12_order_keyset_has_an_index_range_on_a_100k_chapter_book() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("PG CI URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let (owner, _) = user_session(&pool, "order-scale-owner", stamp).await;
+    let repo = PgAuthoring::new(pool.clone());
+    let request = new_book(
+        &format!("enot-order-scale:{stamp}"),
+        "ru",
+        &format!("ENOT order scale {stamp}"),
+        &"z".repeat(43),
+    )
+    .unwrap();
+    let book = repo.create_owned_book(owner, &request).await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SET LOCAL statement_timeout = '30s'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
+    for (first, last) in [(1_i32, 500_i32), (501, 100_000)] {
+        let inserted = sqlx::query(
+            "INSERT INTO chapters (book_id,chapter_no,title,visibility,access_level,price_amount)
+             SELECT $1,n,'TOC scale fixture','draft','free',0 FROM generate_series($2::int,$3::int) n",
+        )
+        .bind(book)
+        .bind(first)
+        .bind(last)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(inserted.rows_affected(), (last - first + 1) as u64);
+        let edge = (i64::from(last) / 2) * 4_294_967_296;
+        let page: Vec<i32> = sqlx::query_scalar(
+            "SELECT chapter_no FROM chapters
+             WHERE book_id=$1 AND COALESCE(display_order_key,chapter_no::BIGINT * 4294967296)>$2
+             ORDER BY COALESCE(display_order_key,chapter_no::BIGINT * 4294967296) LIMIT 51",
+        )
+        .bind(book)
+        .bind(edge)
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        let expected: Vec<i32> = ((last / 2 + 1)..=(last / 2 + 51)).collect();
+        assert_eq!(page, expected);
+
+        if last == 100_000 {
+            let plan: Vec<String> = sqlx::query_scalar(
+                "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
+                 SELECT chapter_no FROM chapters WHERE book_id=$1
+                   AND COALESCE(display_order_key,chapter_no::BIGINT * 4294967296)>$2
+                 ORDER BY COALESCE(display_order_key,chapter_no::BIGINT * 4294967296) LIMIT 51",
+            )
+            .bind(book)
+            .bind(edge)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
+            let plan = plan.join("\n");
+            assert!(
+                plan.contains("using chapters_book_display_order_key"),
+                "{plan}"
+            );
+            assert!(
+                plan.lines().any(|line| line.contains("Index Cond:")
+                    && line.contains("book_id")
+                    && line.contains("COALESCE")),
+                "{plan}"
+            );
+            assert!(!plan.contains("Sort") && !plan.contains("Seq Scan"), "{plan}");
+        }
+    }
+    tx.rollback().await.unwrap();
+}

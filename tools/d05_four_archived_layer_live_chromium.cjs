@@ -31,8 +31,10 @@ for (const item of fixture.chapters) {
 }
 const route = item => "/read/layer/" +
   (item.kind === "free" ? "free/" : "") + item.id;
-const tocUrl = chapterId => SITE +
-  `/api/v1/reader/layer/${chapterId}/toc/window?after=1.${chapterId}&limit=36`;
+const tocUrl = (chapterId, revision = "0") => {
+  const after = revision === "0" ? `1.${chapterId}` : `${revision}:1.${chapterId}`;
+  return SITE + `/api/v1/reader/layer/${chapterId}/toc/window?after=${after}&limit=36`;
+};
 
 async function oldBuyer(browser) {
   const context = await browser.newContext({
@@ -48,6 +50,8 @@ async function oldBuyer(browser) {
     let publicFallbacks = 0;
     let exposedSiteSignatures = 0;
     const grants = new Map();
+    const paidAnchor = fixture.chapters.find(item => item.kind === "paid");
+    let paidAnchorRevision;
     page.on("request", request => {
       const target = new URL(request.url());
       if (target.origin === SITE &&
@@ -91,6 +95,12 @@ async function oldBuyer(browser) {
         assert.equal(await page.locator("[data-layer-free-content] script, iframe").count(), 0);
       } else {
         assert(html.includes("data-layer-chapter-reader"));
+        if (item.id === paidAnchor.id) {
+          paidAnchorRevision = await page.locator("[data-layer-chapter-reader]")
+            .getAttribute("data-toc-revision");
+          assert(/^[1-9]\d*$/.test(paidAnchorRevision),
+            "archived TOC must carry the Book's persisted nonzero display revision");
+        }
         await page.locator("[data-layer-status]").filter({
           hasText: "Защищённая загрузка завершена",
         }).waitFor({ timeout: 30000 });
@@ -104,8 +114,11 @@ async function oldBuyer(browser) {
     }
     // The old subscriber must see the deleted Book's private chapter index,
     // not merely succeed at opening four guessed direct URLs.
-    const paidAnchor = fixture.chapters.find(item => item.kind === "paid");
-    const tocResponse = await page.goto(tocUrl(paidAnchor.id), {
+    assert(paidAnchorRevision, "the current cursor must come from the purchased chapter shell");
+    const stale = await context.request.get(tocUrl(paidAnchor.id));
+    assert.equal(stale.status(), 409, "an older cursor must not mix two TOC revisions");
+    assert.equal(await stale.text(), "", "the conflict must not expose private titles");
+    const tocResponse = await page.goto(tocUrl(paidAnchor.id, paidAnchorRevision), {
       waitUntil: "domcontentloaded",
     });
     assert.equal(tocResponse.status(), 200,
