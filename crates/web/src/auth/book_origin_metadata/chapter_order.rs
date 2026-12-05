@@ -347,13 +347,13 @@ fn form(
         )
     };
     let html = if proposal.is_none() {
-        let sections = r#"<nav aria-label="Разделы работы с главами">
+        let sections = r##"<nav aria-label="Разделы работы с главами">
 <a href="#chapter-order">Порядок</a> ·
 <a href="#bulk-free-publish">Публикация</a> ·
 <a href="#bulk-free-schedule">Новая отложка</a> ·
 <a href="#bulk-schedule-change">Перенос или отмена срока</a> ·
 <a href="#bulk-draft-archive">Архив черновиков</a>
-</nav>"#;
+</nav>"##;
         let group = group_form::controls(book, csrf);
         format!(r#"{sections}<section id="chapter-order">{html}{group}</section>"#)
             + &bulk_publish_form::controls(book, csrf)
