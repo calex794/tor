@@ -495,6 +495,19 @@ async fn b12_bulk_free_schedule_pins_reviewed_drafts_without_publishing() {
             .await,
         Err(AuthorError::Conflict)
     );
+    // Initial owner release does not grant reader eligibility: the moderation
+    // status of an otherwise public fixture is still pending.
+    assert_eq!(
+        repo.preview_bulk_free_schedule(owner, book, &ids, deadline)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    // Model an already moderated book only in this disposable repository test.
+    sqlx::query("UPDATE books SET visibility_status='active' WHERE id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
     let preview = repo
         .preview_bulk_free_schedule(owner, book, &ids, deadline)
         .await

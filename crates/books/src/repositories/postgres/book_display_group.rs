@@ -181,7 +181,59 @@ async fn plan(
     }
 }
 
+/// Only book-owned, presentation metadata; not chapter or purchase content.
+pub struct ChapterOrderHistoryEntry {
+    pub revision: i64,
+    pub undo_of_revision: Option<i64>,
+    pub chapter_count: i64,
+    pub chapter_numbers: Vec<i32>,
+}
+
 impl PgAuthoring {
+    pub async fn owned_chapter_order_history(
+        &self,
+        actor: i64,
+        book: i64,
+    ) -> Result<Vec<ChapterOrderHistoryEntry>, AuthorError> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        owner_revision(&mut tx, actor, book, false).await?;
+        let rows: Vec<(i64, Option<i64>, i64, Vec<i32>)> = sqlx::query_as(
+            "WITH latest AS (
+                 SELECT DISTINCT revision FROM book_chapter_display_order_audit
+                 WHERE book_id=$1 ORDER BY revision DESC LIMIT 10
+             )
+             SELECT a.revision,min(a.undo_of_revision),count(*),
+                    COALESCE(array_agg(c.chapter_no ORDER BY c.chapter_no)
+                    FILTER (WHERE c.chapter_no IS NOT NULL),ARRAY[]::INT[])
+             FROM latest JOIN book_chapter_display_order_audit a
+               ON a.book_id=$1 AND a.revision=latest.revision
+             LEFT JOIN chapters c ON c.book_id=a.book_id AND c.id=a.chapter_id
+             GROUP BY a.revision ORDER BY a.revision DESC",
+        )
+        .bind(book)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(revision, undo_of_revision, chapter_count, chapter_numbers)| {
+                    ChapterOrderHistoryEntry {
+                        revision,
+                        undo_of_revision,
+                        chapter_count,
+                        chapter_numbers,
+                    }
+                },
+            )
+            .collect())
+    }
+
     pub async fn preview_owned_chapter_display_group(
         &self,
         actor: i64,
