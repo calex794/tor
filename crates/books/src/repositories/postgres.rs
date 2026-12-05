@@ -28,6 +28,7 @@ pub use book_display_group::{
 };
 pub use book_display_order::{ChapterDisplayMove, ChapterDisplayMovePreview};
 pub(crate) mod chapter_batch_import;
+mod chapter_bulk_schedule;
 mod chapter_edit;
 pub(crate) mod chapter_outbox;
 mod chapter_price_defaults;
@@ -36,6 +37,7 @@ mod chapter_published_edit;
 mod chapter_release;
 mod chapter_schedule;
 pub use crate::schemas::ScheduledChapter;
+pub use chapter_bulk_schedule::{BulkFreeSchedulePreview, BulkScheduleChapter, MAX_BULK_SCHEDULE};
 pub use chapter_schedule::DueReleaseOutcome;
 mod legacy_title_guard;
 mod mail_aliases;
