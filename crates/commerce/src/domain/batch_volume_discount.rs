@@ -74,6 +74,15 @@ pub struct VolumeDiscountQuote {
     pub applied_policy: Option<VolumeDiscountPolicy>,
 }
 
+/// Both revisions are bound, even when the book overrides the account.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct VolumeCheckoutPreview {
+    pub quote: VolumeDiscountQuote,
+    pub book_owner: Option<PositiveId>,
+    pub book_revision: i64,
+    pub account_revision: i64,
+}
+
 impl VolumeDiscountQuote {
     /// The caller supplies only eligible unowned editions from an authoritative
     /// Book snapshot. A future checkout must lock and recheck that snapshot.

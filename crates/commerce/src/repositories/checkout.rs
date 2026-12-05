@@ -6,7 +6,7 @@ mod offer_locks;
 mod offers;
 mod volume_quote;
 pub use offers::PublishedChapterOffer;
-pub use volume_quote::VolumeCheckoutPreview;
+pub use crate::domain::batch_volume_discount::VolumeCheckoutPreview;
 pub(crate) mod revenue;
 pub use batch::SelectableBatchOffer;
 
@@ -22,6 +22,7 @@ pub struct PgCheckout {
     pool: PgPool,
     // Explicit staged activation, false for all currently exposed routes.
     creator_posting_enabled: bool,
+    batch_volume_discount_enabled: bool,
 }
 
 fn unavailable(error: sqlx::Error) -> CheckoutError {
@@ -42,7 +43,15 @@ impl PgCheckout {
         Self {
             pool,
             creator_posting_enabled: false,
+            batch_volume_discount_enabled: false,
         }
+    }
+
+    /// Keep discounted debits off until the complete offer and receipt flow
+    /// is ready. Test fixtures can opt in without exposing a public route.
+    pub fn with_batch_volume_discount(mut self, enabled: bool) -> Self {
+        self.batch_volume_discount_enabled = enabled;
+        self
     }
 
     /// Only enable after operator-published, immutable revenue/refund terms.

@@ -3,6 +3,7 @@
 use super::{receipt, PgCheckout};
 use crate::domain::{
     batch_checkout::{BatchCheckoutError, BatchPurchaseCommand, BatchPurchaseReceipt},
+    batch_volume_discount::VolumeDiscountScope,
     money::{CheckoutError, PurchaseReceipt},
 };
 use sqlx::Row;
@@ -137,12 +138,20 @@ impl PgCheckout {
         let count =
             i16::try_from(command.offers().len()).map_err(|_| BatchCheckoutError::InvalidBatch)?;
 
+        let volume = command.volume_preview();
+        let policy = volume.and_then(|preview| preview.quote.applied_policy);
+        let scope = policy.map(|policy| match policy.scope() {
+            VolumeDiscountScope::Account(_) => "account",
+            VolumeDiscountScope::Book(_) => "book",
+        });
         // Unique (actor,key) is the one global claim. Concurrent retries
         // wait for this transaction, never repeat the wallet debit.
         let claimed = sqlx::query_scalar::<_, i64>(
             "INSERT INTO chapter_batch_commands
-               (user_id,command_key,request_sha256,item_count)
-             VALUES($1,$2,$3,$4)
+               (user_id,command_key,request_sha256,item_count,
+                volume_book_id,volume_owner_id,volume_book_revision,volume_account_revision,
+                volume_policy_scope,volume_percent,volume_list_total_minor,volume_paid_total_minor)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
              ON CONFLICT (user_id,command_key) DO NOTHING
              RETURNING user_id",
         )
@@ -150,6 +159,14 @@ impl PgCheckout {
         .bind(command.key().as_str())
         .bind(command.request_sha256().as_slice())
         .bind(count)
+        .bind(volume.map(|preview| preview.quote.book_id.get()))
+        .bind(volume.and_then(|preview| preview.book_owner.map(|id| id.get())))
+        .bind(volume.map(|preview| preview.book_revision))
+        .bind(volume.map(|preview| preview.account_revision))
+        .bind(scope)
+        .bind(policy.map(|policy| i16::from(policy.percent())))
+        .bind(volume.map(|preview| preview.quote.list_total.get()))
+        .bind(volume.map(|preview| preview.quote.total.get()))
         .fetch_optional(&mut *tx)
         .await
         .map_err(unavailable)?;
@@ -174,7 +191,7 @@ impl PgCheckout {
             // Every paid line carries its own immutable journal snapshot.
             let rows = sqlx::query(
                 "SELECT p.id,p.chapter_id,p.version_id,p.amount_minor,
-                        e.balance_after_minor
+                        e.balance_after_minor,i.volume_list_price_minor
                  FROM chapter_batch_items i
                  JOIN chapter_purchase_facts p
                    ON p.id=i.purchase_id AND p.user_id=i.user_id
@@ -193,13 +210,16 @@ impl PgCheckout {
                 return Err(CheckoutError::Unavailable.into());
             }
             let mut purchases = Vec::with_capacity(rows.len());
-            for (offer, row) in command.offers().iter().zip(&rows) {
+            for (index, (offer, row)) in command.offers().iter().zip(&rows).enumerate() {
                 let chapter: i64 = row.try_get("chapter_id").map_err(unavailable)?;
                 let version: i64 = row.try_get("version_id").map_err(unavailable)?;
                 let amount: i64 = row.try_get("amount_minor").map_err(unavailable)?;
+                let list_price: Option<i64> =
+                    row.try_get("volume_list_price_minor").map_err(unavailable)?;
                 if chapter != offer.edition.chapter_id.get()
                     || version != offer.edition.version_id.get()
-                    || amount != offer.expected_price.get()
+                    || amount != command.paid_price_at(index).get()
+                    || list_price != volume.map(|_| offer.expected_price.get())
                 {
                     return Err(CheckoutError::Unavailable.into());
                 }
@@ -223,6 +243,10 @@ impl PgCheckout {
             });
         }
 
+        if volume.is_some() && !self.batch_volume_discount_enabled {
+            return Err(CheckoutError::StaleOffer.into());
+        }
+
         // Match the author Book -> Chapter -> publication lock order.
         // Even a rejected mixed-book quote locks Books in ascending ID order;
         // the existing per-offer gates still decide eligibility and ownership.
@@ -241,7 +265,7 @@ impl PgCheckout {
         let mut books_and_revisions = Vec::with_capacity(command.offers().len());
         let mut one_book = None;
         let mut first_age_tier: Option<String> = None;
-        for offer in command.offers() {
+        for (index, offer) in command.offers().iter().enumerate() {
             let row = sqlx::query(
                 "SELECT p.version_id,c.price_amount,b.id AS book_id,
                         b.access_level AS book_age_tier,
@@ -298,14 +322,37 @@ impl PgCheckout {
             }
             let terms = if self.creator_posting_enabled {
                 Some(
-                    super::revenue::load_terms(&mut tx, book, revision, offer.expected_price.get())
-                        .await
-                        .map_err(BatchCheckoutError::from)?,
+                    super::revenue::load_terms(
+                        &mut tx,
+                        book,
+                        revision,
+                        command.paid_price_at(index).get(),
+                    )
+                    .await
+                    .map_err(BatchCheckoutError::from)?,
                 )
             } else {
                 None
             };
             books_and_revisions.push((book, revision, terms));
+        }
+
+        if let Some(expected) = volume {
+            if one_book != Some(expected.quote.book_id.get()) {
+                return Err(CheckoutError::StaleOffer.into());
+            }
+            let actual = super::volume_quote::preview_under_lock(
+                &mut tx,
+                command.actor(),
+                expected.quote.book_id,
+                &chapter_ids,
+                self.creator_posting_enabled,
+                true,
+            )
+            .await?;
+            if &actual != expected {
+                return Err(CheckoutError::StaleOffer.into());
+            }
         }
 
         let balance = sqlx::query_scalar::<_, i64>(
@@ -358,7 +405,7 @@ impl PgCheckout {
         for (index, (offer, (book, revision, terms))) in
             command.offers().iter().zip(books_and_revisions).enumerate()
         {
-            let price = offer.expected_price.get();
+            let price = command.paid_price_at(index).get();
             let after = sqlx::query_scalar::<_, i64>(
                 "UPDATE reader_wallet_accounts
                  SET balance_minor=balance_minor-$2
@@ -454,13 +501,14 @@ impl PgCheckout {
             }
             sqlx::query(
                 "INSERT INTO chapter_batch_items
-                   (user_id,command_key,position,purchase_id)
-                 VALUES($1,$2,$3,$4)",
+                   (user_id,command_key,position,purchase_id,volume_list_price_minor)
+                 VALUES($1,$2,$3,$4,$5)",
             )
             .bind(actor)
             .bind(command.key().as_str())
             .bind(position)
             .bind(id)
+            .bind(volume.map(|_| offer.expected_price.get()))
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;

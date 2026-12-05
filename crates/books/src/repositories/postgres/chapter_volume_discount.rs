@@ -98,6 +98,14 @@ impl PgAuthoring {
             return Err(AuthorError::Forbidden);
         }
         sqlx::query(
+            "SELECT pg_advisory_xact_lock(
+                hashtextextended('tor.s035.volume_policy:' || $1::bigint::text,0))",
+        )
+        .bind(actor)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query(
             "INSERT INTO author_chapter_price_defaults(user_id) VALUES($1)
              ON CONFLICT(user_id) DO NOTHING",
         )
