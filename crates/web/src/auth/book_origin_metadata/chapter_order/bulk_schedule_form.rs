@@ -71,18 +71,6 @@ fn moscow_deadline(epoch: i64) -> Option<String> {
         .ok()
 }
 
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn preview_shows_moscow_next_calendar_day() {
-        let utc = time::macros::datetime!(2027-01-01 21:30 UTC);
-        assert_eq!(
-            super::moscow_deadline(utc.unix_timestamp()).as_deref(),
-            Some("2027-01-02 00:30")
-        );
-    }
-}
-
 fn render_preview(
     state: &AuthState,
     headers: &HeaderMap,
@@ -192,5 +180,17 @@ pub(super) async fn submit(
         }
         Err(AuthorError::Conflict) => conflict(state, headers, book),
         Err(err) => error(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn preview_shows_moscow_next_calendar_day() {
+        let utc = time::macros::datetime!(2027-01-01 21:30 UTC);
+        assert_eq!(
+            super::moscow_deadline(utc.unix_timestamp()).as_deref(),
+            Some("2027-01-02 00:30")
+        );
     }
 }
