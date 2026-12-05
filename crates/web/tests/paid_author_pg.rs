@@ -10,10 +10,10 @@ mod fnd00_assets;
 mod fnd00_bodyless;
 #[path = "paid_author_pg/fnd00_http.rs"]
 mod fnd00_http;
-#[path = "paid_author_pg/s048_browser.rs"]
-mod s048_browser;
 #[path = "paid_author_pg/price_default.rs"]
 mod price_default;
+#[path = "paid_author_pg/s048_browser.rs"]
+mod s048_browser;
 use price_default::send;
 
 use async_trait::async_trait;
@@ -265,7 +265,9 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("<option value=\"paid\">"));
-    assert!(page.contains("<option value=\"paid_default\">Платная по настройке (100 коп.)</option>"));
+    assert!(
+        page.contains("<option value=\"paid_default\">Платная по настройке (100 коп.)</option>")
+    );
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, false, "Paid").await,
         StatusCode::FORBIDDEN
@@ -318,7 +320,10 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     assert_eq!(values[3], "paid");
     assert_eq!(values[4], "content-kek-v2");
     assert_eq!(
-        pg(&url, &format!("SELECT price_amount FROM chapters WHERE id={chapter_id}")),
+        pg(
+            &url,
+            &format!("SELECT price_amount FROM chapters WHERE id={chapter_id}")
+        ),
         "100"
     );
     let version_count: i64 = pg(

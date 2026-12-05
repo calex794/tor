@@ -117,9 +117,12 @@ pub(super) async fn creation_related_selection(app: &Router, session: &str, targ
     let form = format!("title=ENOT+explicit+related+selection+{target}&target_language=ru&command_key={key}&csrf_token={csrf}");
     let invalid = format!("{form}&related_book_ids={}", i64::MAX);
     assert_eq!(
-        send(app, request("POST", "/me/books", &invalid, &cookies, ORIGIN))
-            .await
-            .status(),
+        send(
+            app,
+            request("POST", "/me/books", &invalid, &cookies, ORIGIN)
+        )
+        .await
+        .status(),
         StatusCode::NOT_FOUND
     );
     let valid = format!("{form}&related_book_ids={target}&chapter_price_override_minor=175");

@@ -698,7 +698,11 @@ async fn enot_creation_links_are_atomic_and_replay_safe() {
     );
     let id = left.unwrap();
     assert_eq!(right, Ok(id));
-    let linked = repo.manageable_related_books(owner, id).await.unwrap().unwrap();
+    let linked = repo
+        .manageable_related_books(owner, id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         linked.linked.iter().map(|card| card.id).collect::<Vec<_>>(),
         targets[..2]

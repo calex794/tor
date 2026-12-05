@@ -95,9 +95,7 @@ pub fn parse_related_book_ids(raw: &str) -> Result<Vec<i64>, AuthorError> {
     let mut ids = Vec::new();
     for token in raw.split(',') {
         let token = token.trim();
-        if token.is_empty()
-            || token.len() > 19
-            || !token.bytes().all(|byte| byte.is_ascii_digit())
+        if token.is_empty() || token.len() > 19 || !token.bytes().all(|byte| byte.is_ascii_digit())
         {
             return Err(AuthorError::Invalid);
         }
@@ -118,7 +116,10 @@ impl CreationSettings {
         }
         if self.related_book_ids.len() > MAX_CREATION_RELATED_BOOKS
             || self.related_book_ids.iter().any(|&id| id <= 0)
-            || self.related_book_ids.windows(2).any(|pair| pair[0] >= pair[1])
+            || self
+                .related_book_ids
+                .windows(2)
+                .any(|pair| pair[0] >= pair[1])
         {
             return Err(AuthorError::Invalid);
         }

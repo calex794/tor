@@ -6,8 +6,9 @@ use tor_books::repositories::{
 use tor_books::services::{
     authoring::{new_book_with_taxonomy, with_book_description, TaxonomyFields},
     book_registration::{
-        parse_related_book_ids, source_identity, with_extra_source_links, with_registration_metadata,
-        CreationSchedule, CreationSettings, ProjectDetails, RegistrationFields,
+        parse_related_book_ids, source_identity, with_extra_source_links,
+        with_registration_metadata, CreationSchedule, CreationSettings, ProjectDetails,
+        RegistrationFields,
     },
 };
 use tor_contracts::guest_reading::GuestReadingPolicy;

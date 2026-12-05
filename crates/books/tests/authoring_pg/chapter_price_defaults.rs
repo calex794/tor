@@ -142,8 +142,13 @@ async fn enot_price_defaults_live_inheritance_cas_and_no_repricing() {
         &"q".repeat(43),
     )
     .unwrap();
-    override_request.creation_settings.chapter_price_override_minor = Some(350);
-    let second = repo.create_owned_book(owner, &override_request).await.unwrap();
+    override_request
+        .creation_settings
+        .chapter_price_override_minor = Some(350);
+    let second = repo
+        .create_owned_book(owner, &override_request)
+        .await
+        .unwrap();
     assert_eq!(
         repo.create_owned_book(owner, &override_request).await,
         Ok(second)

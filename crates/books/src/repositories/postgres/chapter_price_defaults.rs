@@ -80,11 +80,13 @@ impl PgAuthoring {
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        Ok(row.map(|(override_minor, author_minor, revision)| BookChapterPrice {
-            override_minor,
-            author_minor,
-            revision,
-        }))
+        Ok(row.map(
+            |(override_minor, author_minor, revision)| BookChapterPrice {
+                override_minor,
+                author_minor,
+                revision,
+            },
+        ))
     }
 
     pub async fn update_author_chapter_price_default(

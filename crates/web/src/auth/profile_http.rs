@@ -216,7 +216,8 @@ pub(super) async fn submit(
                     Ok(price) => price,
                     Err(_) => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
                 };
-                let mut html = pages::profile_settings(&profile, &csrf, Some(message), Some(&update));
+                let mut html =
+                    pages::profile_settings(&profile, &csrf, Some(message), Some(&update));
                 html.0 = html.0.replace(
                     "<!--AUTHOR_CHAPTER_PRICE_FORM-->",
                     &super::author_price_defaults::account_form(price, &csrf),

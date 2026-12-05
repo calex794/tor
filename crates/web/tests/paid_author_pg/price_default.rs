@@ -30,7 +30,6 @@ pub(super) async fn send(
         .status()
 }
 
-
 pub(super) async fn configure(
     pool: &sqlx::PgPool,
     actor: i64,
