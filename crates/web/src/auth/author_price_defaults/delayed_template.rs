@@ -7,9 +7,7 @@ use axum::{
 };
 use serde::Deserialize;
 use tor_accounts::services::security::session_token_digest;
-use tor_books::{
-    repositories::postgres::AuthorDelayedTemplate, services::authoring::AuthorError,
-};
+use tor_books::{repositories::postgres::AuthorDelayedTemplate, services::authoring::AuthorError};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

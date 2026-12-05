@@ -28,7 +28,10 @@ struct PriceForm {
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route("/me/settings/chapter-price", post(save_account))
-        .route("/me/settings/delayed-publication", post(delayed_template::save))
+        .route(
+            "/me/settings/delayed-publication",
+            post(delayed_template::save),
+        )
         .route("/me/books/{id}/settings/chapter-price", post(save_book))
 }
 

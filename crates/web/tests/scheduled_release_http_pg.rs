@@ -1,5 +1,7 @@
 //! S058: author form -> scheduled release -> private reader -> first public release.
 //! All DB writes are confined to disposable /tor_ci.
+#[path = "scheduled_release_http_pg/delayed_template.rs"]
+mod delayed_template;
 #[path = "scheduled_release_http_pg/guest_access_decision.rs"]
 mod guest_access_decision;
 #[path = "scheduled_release_http_pg/guest_access_text.rs"]
@@ -16,8 +18,6 @@ mod guest_prefix_scheduler;
 mod seo_chapter_checkpoint;
 #[path = "scheduled_release_http_pg/seo_chapter_sitemap.rs"]
 mod seo_chapter_sitemap;
-#[path = "scheduled_release_http_pg/delayed_template.rs"]
-mod delayed_template;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -214,9 +214,8 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     let (status, cadence_form) = send(&app, "GET", &cadence_url, "", &cookie, ORIGIN).await;
     assert_eq!(status, StatusCode::OK);
     assert!(cadence_form.contains(r#"name="expected_revision" value="0""#));
-    let cadence = format!(
-        "expected_revision=0&interval_days=2&publication_times=08%3A15&csrf_token={csrf}"
-    );
+    let cadence =
+        format!("expected_revision=0&interval_days=2&publication_times=08%3A15&csrf_token={csrf}");
     let (status, _) = send(&app, "POST", &cadence_url, &cadence, &cookie, ORIGIN).await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     let stale = cadence.replace("08%3A15", "09%3A15");
@@ -224,7 +223,10 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(conflict.contains("Расписание уже изменилось"));
     assert!(conflict.contains(r#"name="expected_revision" value="1""#));
-    let saved = author.get_book_delayed_schedule(owner, book_id).await.unwrap();
+    let saved = author
+        .get_book_delayed_schedule(owner, book_id)
+        .await
+        .unwrap();
     assert_eq!(saved.publication_times, ["08:15"]);
     assert!(!saved.enabled);
     delayed_template::assert_template_flow(

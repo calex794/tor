@@ -15,8 +15,9 @@ pub(super) async fn assert_template_flow(
     let (status, page) = send(app, "GET", "/me/settings", "", cookie, ORIGIN).await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("Шаблон отложенной публикации"));
-    let first =
-        format!("expected_revision=0&interval_days=3&publication_times=06%3A05%2C18%3A10&csrf_token={csrf}");
+    let first = format!(
+        "expected_revision=0&interval_days=3&publication_times=06%3A05%2C18%3A10&csrf_token={csrf}"
+    );
     assert_eq!(
         send(app, "POST", path, &first, cookie, "https://wrong.example")
             .await
@@ -43,7 +44,9 @@ pub(super) async fn assert_template_flow(
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        send(app, "POST", &cadence_page, &copy, cookie, ORIGIN).await.0,
+        send(app, "POST", &cadence_page, &copy, cookie, ORIGIN)
+            .await
+            .0,
         StatusCode::SEE_OTHER
     );
     let copied = author.get_book_delayed_schedule(owner, book).await.unwrap();
@@ -59,7 +62,9 @@ pub(super) async fn assert_template_flow(
         "title=Cadence+template+{key}&target_language=ru&command_key={key}&schedule_template_revision=1&csrf_token={csrf}"
     );
     assert_eq!(
-        send(app, "POST", "/me/books", &create, cookie, ORIGIN).await.0,
+        send(app, "POST", "/me/books", &create, cookie, ORIGIN)
+            .await
+            .0,
         StatusCode::SEE_OTHER
     );
     let draft: i64 = pg(
@@ -68,11 +73,15 @@ pub(super) async fn assert_template_flow(
     )
     .parse()
     .unwrap();
-    let draft_snapshot = author.get_book_delayed_schedule(owner, draft).await.unwrap();
+    let draft_snapshot = author
+        .get_book_delayed_schedule(owner, draft)
+        .await
+        .unwrap();
     assert_eq!(draft_snapshot.publication_times, ["06:05", "18:10"]);
     assert!(!draft_snapshot.enabled && draft_snapshot.next_slot_utc.is_none());
 
-    let changed = format!("expected_revision=1&interval_days=1&publication_times=09%3A00&csrf_token={csrf}");
+    let changed =
+        format!("expected_revision=1&interval_days=1&publication_times=09%3A00&csrf_token={csrf}");
     assert_eq!(
         send(app, "POST", path, &changed, cookie, ORIGIN).await.0,
         StatusCode::SEE_OTHER
@@ -86,17 +95,27 @@ pub(super) async fn assert_template_flow(
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(current.contains(r#"name="template_revision" value="2""#));
     assert_eq!(
-        send(app, "POST", "/me/books", &create, cookie, ORIGIN).await.0,
+        send(app, "POST", "/me/books", &create, cookie, ORIGIN)
+            .await
+            .0,
         StatusCode::SEE_OTHER,
         "an exact create replay must not re-read today's template"
     );
-    let changed_create = create.replace("schedule_template_revision=1", "schedule_template_revision=2");
+    let changed_create = create.replace(
+        "schedule_template_revision=1",
+        "schedule_template_revision=2",
+    );
     assert_eq!(
-        send(app, "POST", "/me/books", &changed_create, cookie, ORIGIN).await.0,
+        send(app, "POST", "/me/books", &changed_create, cookie, ORIGIN)
+            .await
+            .0,
         StatusCode::CONFLICT
     );
     assert_eq!(
-        author.get_book_delayed_schedule(owner, draft).await.unwrap(),
+        author
+            .get_book_delayed_schedule(owner, draft)
+            .await
+            .unwrap(),
         draft_snapshot
     );
     assert_eq!(

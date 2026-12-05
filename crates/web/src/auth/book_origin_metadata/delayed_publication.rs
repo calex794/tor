@@ -120,7 +120,11 @@ async fn render_current(
         Err(err) => return error(err),
     };
     let template = match state.authoring.owned_chapter_price_default(actor, id).await {
-        Ok(Some(_)) => match state.authoring.author_delayed_publication_template(actor).await {
+        Ok(Some(_)) => match state
+            .authoring
+            .author_delayed_publication_template(actor)
+            .await
+        {
             Ok(template) => template,
             Err(err) => return error(err),
         },
@@ -170,7 +174,11 @@ async fn save(
         Some("on") => true,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let result = match (form.template_revision, form.interval_days, form.publication_times) {
+    let result = match (
+        form.template_revision,
+        form.interval_days,
+        form.publication_times,
+    ) {
         (Some(template_revision), None, None) if !enabled => {
             let Some(token) = state.cookies.session_token(&headers) else {
                 return deny(StatusCode::UNAUTHORIZED);

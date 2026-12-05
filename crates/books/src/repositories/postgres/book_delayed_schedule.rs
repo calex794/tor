@@ -270,12 +270,11 @@ impl PgAuthoring {
             return Err(AuthorError::Forbidden);
         }
         require_manager(&mut tx, actor, book, true).await?;
-        let owner: Option<i64> =
-            sqlx::query_scalar("SELECT owner_user_id FROM books WHERE id=$1")
-                .bind(book)
-                .fetch_one(&mut *tx)
-                .await
-                .map_err(|_| AuthorError::Unavailable)?;
+        let owner: Option<i64> = sqlx::query_scalar("SELECT owner_user_id FROM books WHERE id=$1")
+            .bind(book)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         if owner != Some(actor) {
             return Err(AuthorError::Missing);
         }

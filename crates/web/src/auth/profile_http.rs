@@ -90,10 +90,9 @@ async fn author_publication_settings(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let mut html = super::author_price_defaults::account_form(price, csrf);
-    html.push_str(&super::author_price_defaults::delayed_template::account_form(
-        template.as_ref(),
-        csrf,
-    ));
+    html.push_str(
+        &super::author_price_defaults::delayed_template::account_form(template.as_ref(), csrf),
+    );
     Ok(html)
 }
 
@@ -113,10 +112,9 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Err(status) => return private_response(status, &[]),
     };
     let mut html = pages::profile_settings(&profile, &csrf, None, None);
-    html.0 = html.0.replace(
-        "<!--AUTHOR_CHAPTER_PRICE_FORM-->",
-        &publication,
-    );
+    html.0 = html
+        .0
+        .replace("<!--AUTHOR_CHAPTER_PRICE_FORM-->", &publication);
     private_response(html, &cookies)
 }
 
@@ -241,10 +239,9 @@ pub(super) async fn submit(
                 };
                 let mut html =
                     pages::profile_settings(&profile, &csrf, Some(message), Some(&update));
-                html.0 = html.0.replace(
-                    "<!--AUTHOR_CHAPTER_PRICE_FORM-->",
-                    &publication,
-                );
+                html.0 = html
+                    .0
+                    .replace("<!--AUTHOR_CHAPTER_PRICE_FORM-->", &publication);
                 private_response((status, html), &[])
             }
             _ => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),

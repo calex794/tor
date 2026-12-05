@@ -41,7 +41,11 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         Ok(price) => price,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let template = match state.authoring.author_delayed_publication_template(actor).await {
+    let template = match state
+        .authoring
+        .author_delayed_publication_template(actor)
+        .await
+    {
         Ok(template) => template,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };

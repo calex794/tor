@@ -110,7 +110,9 @@ pub(super) fn registration_page(
             times = crate::pages::escape_html(&template.publication_times.join(", ")),
         )
     });
-    html.0 = html.0.replace("<!--AUTHOR_DELAYED_TEMPLATE_CHOICE-->", &choice);
+    html.0 = html
+        .0
+        .replace("<!--AUTHOR_DELAYED_TEMPLATE_CHOICE-->", &choice);
     let mut response = private_response(html, cookies);
     response.headers_mut().insert(
         "content-security-policy",
