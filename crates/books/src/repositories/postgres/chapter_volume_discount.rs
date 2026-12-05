@@ -1,5 +1,7 @@
 //! ENOT #1467: persist explicit account and book policy revisions, not an offer.
-use super::{book_guest_reading::lock_session, chapter_price_defaults::lock_book_owner, PgAuthoring};
+use super::{
+    book_guest_reading::lock_session, chapter_price_defaults::lock_book_owner, PgAuthoring,
+};
 use crate::services::authoring::AuthorError;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

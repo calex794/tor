@@ -26,7 +26,10 @@ async fn enot_volume_discount_preference_is_off_inherits_and_has_independent_rev
         .await
         .unwrap()
         .unwrap();
-    assert_eq!((initial.effective_percent(), initial.account.revision), (0, 0));
+    assert_eq!(
+        (initial.effective_percent(), initial.account.revision),
+        (0, 0)
+    );
     assert_eq!((initial.book_revision, initial.override_percent), (0, None));
     assert!(repo
         .owned_volume_discount(other, book)
@@ -61,8 +64,14 @@ async fn enot_volume_discount_preference_is_off_inherits_and_has_independent_rev
         .await
         .unwrap()
         .unwrap();
-    assert_eq!((inherited.effective_percent(), inherited.account.revision), (17, 1));
-    assert_eq!((inherited.book_revision, inherited.override_percent), (0, None));
+    assert_eq!(
+        (inherited.effective_percent(), inherited.account.revision),
+        (17, 1)
+    );
+    assert_eq!(
+        (inherited.book_revision, inherited.override_percent),
+        (0, None)
+    );
     assert_eq!(
         repo.update_owned_volume_discount(other, &other_digest, book, 0, Some(9))
             .await,
@@ -84,7 +93,11 @@ async fn enot_volume_discount_preference_is_off_inherits_and_has_independent_rev
         .unwrap()
         .unwrap();
     assert_eq!(
-        (disabled.effective_percent(), disabled.book_revision, disabled.override_percent),
+        (
+            disabled.effective_percent(),
+            disabled.book_revision,
+            disabled.override_percent
+        ),
         (0, 1, Some(0))
     );
     assert_eq!(
@@ -98,7 +111,11 @@ async fn enot_volume_discount_preference_is_off_inherits_and_has_independent_rev
         .unwrap()
         .unwrap();
     assert_eq!(
-        (overridden.effective_percent(), overridden.book_revision, overridden.override_percent),
+        (
+            overridden.effective_percent(),
+            overridden.book_revision,
+            overridden.override_percent
+        ),
         (9, 2, Some(9))
     );
     assert_eq!(
