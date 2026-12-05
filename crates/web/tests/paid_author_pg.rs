@@ -169,11 +169,12 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     let store = S3PrivateStore::new(client, BUCKET.to_owned()).unwrap();
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool();
+    let authoring = tor_books::repositories::postgres::PgAuthoring::new(pool.clone());
     let accounts = PgAccounts::from_pool(pool.clone());
     let (owner, owner_session) = user(&accounts, "paid-author-v2-ci-owner@example.invalid").await;
     let (other_id, other_session) =
         user(&accounts, "paid-author-v2-ci-other@example.invalid").await;
-    price_default::configure(&pool, owner, &owner_session, 0, 100).await;
+    price_default::configure(&authoring, owner, &owner_session, 0, 100).await;
     let book: i64 = pg(
         &url,
         &format!(
@@ -280,7 +281,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         price_default::send_default(&app, book, &owner_session, &csrf, &command).await,
         StatusCode::SEE_OTHER
     );
-    price_default::configure(&pool, owner, &owner_session, 1, 200).await;
+    price_default::configure(&authoring, owner, &owner_session, 1, 200).await;
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, true, "Paid").await,
         StatusCode::SEE_OTHER,

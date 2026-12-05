@@ -31,14 +31,13 @@ pub(super) async fn send(
 }
 
 pub(super) async fn configure(
-    pool: &sqlx::PgPool,
+    repo: &tor_books::repositories::postgres::PgAuthoring,
     actor: i64,
     session: &str,
     revision: i64,
     price: i64,
 ) {
     let digest = session_token_digest(session);
-    let repo = tor_books::repositories::postgres::PgAuthoring::new(pool.clone());
     assert_eq!(
         repo.update_author_chapter_price_default(actor, &digest, revision, price)
             .await,
