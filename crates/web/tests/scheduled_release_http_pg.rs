@@ -230,14 +230,16 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     assert_eq!(saved.publication_times, ["08:15"]);
     assert!(!saved.enabled);
     delayed_template::assert_template_flow(
-        &app,
-        &author,
-        &url,
-        owner,
-        book_id,
-        &cookie,
-        &other_cookie,
-        &csrf,
+        delayed_template::TemplateFixture {
+            app: &app,
+            author: &author,
+            url: &url,
+            owner,
+            book: book_id,
+            cookie: &cookie,
+            outsider_cookie: &other_cookie,
+            csrf: &csrf,
+        },
         &saved,
     )
     .await;

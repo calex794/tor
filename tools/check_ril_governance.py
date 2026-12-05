@@ -2216,11 +2216,6 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "book_rooms::leave": {"leave"},
         }
         proof = mail_calls.get(entry["handler"], proof)
-        if entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs":
-            proof = {
-                "page": {"get_book_delayed_schedule"},
-                "save": {"replace_book_delayed_schedule"},
-            }.get(entry["handler"], set())
         if entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
             proof = {"update_owned_chapter_price_default"} if (
                 policy == "owner" and entry["method"] == "POST"
@@ -2563,6 +2558,48 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "reader_chapter_completions AS finished" in repo
                 and "FOR SHARE OF b,ch,p" in repo
             )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"], policy)
+              == ("POST", "/me/books", "create_book", "owner")):
+            # Follow only the create command helper, including the optional template branch.
+            source = (root / "crates/web/src/auth/book_registration_http.rs").read_text(encoding="utf-8")
+            submit = _functions(_production(source)).get("submit", "")
+            repo = _production((root / "crates/books/src/repositories/postgres/book_creation.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = bool(
+                re.search(r"book_registration_http::submit\(\s*&state,\s*&headers,\s*actor,\s*&form,\s*&request", body)
+                and all(_contains_scoped_call(submit, {operation}) for operation in (
+                    "create_owned_book", "create_owned_book_with_session",
+                    "create_owned_book_with_schedule_template",
+                ))
+                and "session_token_digest(&token)" in submit
+                and "book_guest_reading::lock_session(&mut tx, session).await? != user_id" in repo
+                and "author_delayed_template::select_revision(&mut tx, user_id, revision)" in repo
+            )
+        elif (entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs"
+              and entry["template"] == "/me/books/{id}/settings/delayed-publication"):
+            repo = _production((root / "crates/books/src/repositories/postgres/book_delayed_schedule.rs")
+                               .read_text(encoding="utf-8"))
+            if (entry["method"], entry["handler"], policy) == ("GET", "page", "scoped"):
+                current = functions.get("render_current", "")
+                scoped = bool(
+                    re.search(r"render_current\(\s*&state,\s*actor,\s*id,\s*&headers", body)
+                    and _contains_scoped_call(current, {"get_book_delayed_schedule"})
+                    and "require_manager(&mut tx, actor, book, false).await?" in repo
+                )
+            elif (entry["method"], entry["handler"], policy) == ("POST", "save", "scoped"):
+                scoped = all(_contains_scoped_call(body, {operation}) for operation in (
+                    "replace_book_delayed_schedule_checked",
+                    "copy_author_delayed_publication_template",
+                )) and all(marker in repo for marker in (
+                    "lock_session(&mut tx, digest).await? != actor",
+                    "require_manager(&mut tx, actor, book, true).await?",
+                    "owner != Some(actor)",
+                    "expected != current.schedule_revision",
+                    "author_delayed_template::select_revision(&mut tx, actor, expected_template_revision)",
+                )) and "session_token_digest(&token)" in body
+            else:
+                scoped = False
         elif retired_policy:
             # No actor-bound mutation is permitted after retirement. The exact
             # route must instead prove guarded terminal 410 and no analytics IO.
@@ -2571,7 +2608,22 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             scoped = _contains_scoped_call(evidence, proof)
         if not scoped:
             errors.append(f"{label}: missing actor-bound {policy} repository call")
-    if entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
+    if (entry["source"] == "crates/web/src/auth/author_price_defaults.rs"
+        and entry["template"] == "/me/settings/delayed-publication"):
+        repo = _production((root / "crates/books/src/repositories/postgres/author_delayed_template.rs")
+                           .read_text(encoding="utf-8"))
+        if not (
+            (entry["method"], entry["handler"], policy) == ("POST", "delayed_template::save", "session")
+            and re.search(
+                r"\.update_author_delayed_publication_template\s*\(\s*actor\s*,"
+                r"\s*&session_token_digest\(&token\)\s*,\s*form\.expected_revision",
+                body,
+            )
+            and "lock_session(&mut tx, digest).await? != actor" in repo
+            and "WHERE user_id=$1 AND revision=$2 RETURNING revision" in repo
+        ):
+            errors.append(f"{label}: missing session-bound delayed template CAS")
+    elif entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
         price_binding = {
             ("POST", "/me/settings/chapter-price", "save_account", "session"):
                 "update_author_chapter_price_default",

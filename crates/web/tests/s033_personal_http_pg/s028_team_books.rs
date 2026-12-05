@@ -169,8 +169,10 @@ async fn s028_team_book_association_requires_two_owners_and_member_removal_never
     );
     let schedule_csrf = csrf_from_page(&schedule_html);
     let schedule_cookies = format!("{member}; {schedule_cookie}");
-    let disable_form =
-        format!("interval_days=1&publication_times=06%3A00&csrf_token={schedule_csrf}");
+    assert!(schedule_html.contains("name=\"expected_revision\" value=\"1\""));
+    let disable_form = format!(
+        "expected_revision=1&interval_days=1&publication_times=06%3A00&csrf_token={schedule_csrf}"
+    );
     assert_eq!(
         send(
             &app,

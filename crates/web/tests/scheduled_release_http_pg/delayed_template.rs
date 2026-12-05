@@ -1,16 +1,30 @@
 use super::*;
 
+pub(super) struct TemplateFixture<'a> {
+    pub app: &'a Router,
+    pub author: &'a PgAuthoring,
+    pub url: &'a str,
+    pub owner: i64,
+    pub book: i64,
+    pub cookie: &'a str,
+    pub outsider_cookie: &'a str,
+    pub csrf: &'a str,
+}
+
 pub(super) async fn assert_template_flow(
-    app: &Router,
-    author: &PgAuthoring,
-    url: &str,
-    owner: i64,
-    book: i64,
-    cookie: &str,
-    outsider_cookie: &str,
-    csrf: &str,
+    fixture: TemplateFixture<'_>,
     manual: &tor_books::services::book_delayed_schedule::BookDelayedSchedule,
 ) {
+    let TemplateFixture {
+        app,
+        author,
+        url,
+        owner,
+        book,
+        cookie,
+        outsider_cookie,
+        csrf,
+    } = fixture;
     let path = "/me/settings/delayed-publication";
     let (status, page) = send(app, "GET", "/me/settings", "", cookie, ORIGIN).await;
     assert_eq!(status, StatusCode::OK);
