@@ -2221,6 +2221,12 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 "page": {"get_book_delayed_schedule"},
                 "save": {"replace_book_delayed_schedule"},
             }.get(entry["handler"], set())
+        if entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
+            proof = {"update_owned_chapter_price_default"} if (
+                policy == "owner" and entry["method"] == "POST"
+                and entry["template"] == "/me/books/{id}/settings/chapter-price"
+                and entry["handler"] == "save_book"
+            ) else set()
         if entry["source"] == "crates/web/src/auth/book_origin_metadata/guest_reading.rs":
             proof = {"prepare_guest_reading"} if (
                 policy == "owner" and entry["method"] == "POST"
@@ -2565,6 +2571,25 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             scoped = _contains_scoped_call(evidence, proof)
         if not scoped:
             errors.append(f"{label}: missing actor-bound {policy} repository call")
+    if entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
+        price_binding = {
+            ("POST", "/me/settings/chapter-price", "save_account", "session"):
+                "update_author_chapter_price_default",
+            ("POST", "/me/books/{id}/settings/chapter-price", "save_book", "owner"):
+                "update_owned_chapter_price_default",
+        }.get((entry["method"], entry["template"], entry["handler"], policy))
+        price_repo = _production((root / "crates/books/src/repositories/postgres/chapter_price_defaults.rs")
+                                 .read_text(encoding="utf-8"))
+        if not (price_binding
+                and re.search(r"\." + price_binding + r"\s*\(\s*actor\s*,\s*&digest\s*,", body)
+                and "session_token_digest(&token)" in body
+                and price_repo.count("lock_session(&mut tx, digest).await? != actor") == 2
+                and "lock_book_owner(&mut tx, actor, book).await?" in price_repo
+                and "owner_user_id=$2" in price_repo
+                and "role='owner' AND is_active FOR SHARE" in price_repo
+                and "WHERE user_id=$1 AND revision=$2" in price_repo
+                and "chapter_price_revision=$3" in price_repo):
+            errors.append(f"{label}: missing session-bound price preference CAS or owner guard")
     if entry["method"] in WRITES:
         if policy in {"deny", "public", "observation"}:
             pass

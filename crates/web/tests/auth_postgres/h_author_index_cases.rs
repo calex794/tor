@@ -122,7 +122,7 @@ pub(super) async fn creation_related_selection(app: &Router, session: &str, targ
             .status(),
         StatusCode::NOT_FOUND
     );
-    let valid = format!("{form}&related_book_ids={target}");
+    let valid = format!("{form}&related_book_ids={target}&chapter_price_override_minor=175");
     let created = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
     assert_eq!(created.status(), StatusCode::SEE_OTHER);
     let location = created.headers()[header::LOCATION]
@@ -132,6 +132,11 @@ pub(super) async fn creation_related_selection(app: &Router, session: &str, targ
     let replay = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
     assert_eq!(replay.status(), StatusCode::SEE_OTHER);
     assert_eq!(replay.headers()[header::LOCATION], location.as_str());
+    let settings = format!("{location}/settings");
+    let price_page = send(app, request("GET", &settings, "", session, ORIGIN)).await;
+    assert_eq!(price_page.status(), StatusCode::OK);
+    let price_html = body_of(price_page).await;
+    assert!(price_html.contains("Действующее значение: 175 коп."));
     let settings = format!("{location}/settings/related");
     let linked = send(app, request("GET", &settings, "", session, ORIGIN)).await;
     assert_eq!(linked.status(), StatusCode::OK);
