@@ -11,6 +11,8 @@ mod catalog_import;
 mod guest_prefix;
 #[path = "drop_04d_worker_pg_minio/public_append.rs"]
 mod public_append;
+#[path = "drop_04d_worker_pg_minio/seo_chapter_http.rs"]
+mod seo_chapter_http;
 #[path = "drop_04d_worker_pg_minio/support.rs"]
 mod support;
 use std::time::Instant;

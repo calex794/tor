@@ -82,6 +82,19 @@ pub fn prepare_page(
     origin: &TrustedSeoOrigin,
     request_target: &str,
 ) -> Option<PreparedGuestChapterPage> {
+    let html = pages::reader_with_login_link(proof.chapter(), Some(proof.candidate().chapter_id));
+    prepare_rendered_page(proof, mode, origin, request_target, html)
+}
+
+/// H-only bridge for the actual public reader HTML. Callers must render
+/// the exact verified chapter and never accept request-supplied HTML.
+pub(super) fn prepare_rendered_page(
+    proof: &VerifiedGuestChapter,
+    mode: SeoMode,
+    origin: &TrustedSeoOrigin,
+    request_target: &str,
+    html: Html<String>,
+) -> Option<PreparedGuestChapterPage> {
     let identity = proof.candidate();
     let chapter_url = ChapterUrl::from_id(identity.chapter_id)?;
     if !chapter_url.matches_path(request_target) {
@@ -116,7 +129,6 @@ pub fn prepare_page(
         return None;
     }
     let canonical_url = origin.chapter_url(chapter_url);
-    let html = pages::reader_with_login_link(proof.chapter(), Some(identity.chapter_id));
     let html = indexed_head(html, &canonical_url, decision.robots.meta())?;
     let csp = free_reader_csp(false).ok()?;
     let mut response = auth_cookies::private_response(html, &[]);

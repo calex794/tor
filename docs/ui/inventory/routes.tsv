@@ -242,7 +242,7 @@ GET	/read/odmen/{chapter_id}	crates/web/src/paid_grants_http.rs	admin_reader::ad
 GET	/read/paid/{chapter_id}	crates/web/src/paid_grants_http.rs	paid_reader	screen	GET /read/paid/{chapter_id}
 GET	/read/{id}	crates/web/src/auth.rs	private_reader::page	screen	GET /read/{id}
 GET	/reader/{chapter_id}/comments/{comment_id}/report	crates/web/src/auth/book_shares.rs	free_comment_reports::form	screen	GET /reader/{chapter_id}/comments/{comment_id}/report
-GET	/reader/{id}	crates/web/src/lib.rs	reader_page	screen	GET /reader/{id}
+GET	/reader/{id}	crates/web/src/lib.rs	public_reader_http::routed_reader_page	screen	GET /reader/{id}
 GET	/reader/{id}/thanks	crates/web/src/auth.rs	chapter_thanks::page	screen	GET /reader/{id}/thanks
 GET	/readyz	crates/web/src/lib.rs	ready	service	
 GET	/register	crates/web/src/auth/account_form_http.rs	show_registration	screen	GET /register
@@ -252,6 +252,7 @@ GET	/robots.txt	crates/web/src/lib.rs	seo_http::robots_txt	service
 GET	/site.webmanifest	crates/web/src/lib.rs	site_icons::manifest	asset	
 GET	/sitemap.xml	crates/web/src/lib.rs	seo_http::sitemap_xml	service	
 GET	/sitemaps/books/{bucket}	crates/web/src/lib.rs	seo_http::sitemap_books	service	
+GET	/sitemaps/chapters/{bucket}	crates/web/src/lib.rs	seo_http::sitemap_chapters	service	
 GET	/support	crates/web/src/auth/support.rs	page	screen	GET /support
 GET	/support/messages	crates/web/src/auth/support.rs	messages	data	
 GET	/support/widget	crates/web/src/auth/support.rs	widget	data	
