@@ -102,7 +102,9 @@ impl VolumeDiscountQuote {
         if offers
             .windows(2)
             .any(|pair| pair[0].offer.edition.chapter_id == pair[1].offer.edition.chapter_id)
-            || offers.iter().any(|line| line.offer.expected_price.get() < 1)
+            || offers
+                .iter()
+                .any(|line| line.offer.expected_price.get() < 1)
         {
             return Err(BatchCheckoutError::InvalidBatch);
         }
@@ -227,7 +229,10 @@ mod tests {
         assert!(ten.lines.iter().all(|line| line.charge.get() == 90));
         assert_eq!(term.revision(), id(3));
         assert_eq!(
-            quote(&[100, 100, 100, 100, 100, 100, 100, 100, 100, 0], Some(term)),
+            quote(
+                &[100, 100, 100, 100, 100, 100, 100, 100, 100, 0],
+                Some(term)
+            ),
             Err(BatchCheckoutError::InvalidBatch)
         );
     }
@@ -243,18 +248,18 @@ mod tests {
             assert_eq!(quote.discount.get(), wanted);
             assert_eq!(quote.total.get(), 98 - wanted);
             assert_eq!(
-                quote.lines.iter().map(|line| line.charge.get()).sum::<i64>(),
+                quote
+                    .lines
+                    .iter()
+                    .map(|line| line.charge.get())
+                    .sum::<i64>(),
                 quote.total.get()
             );
             assert!(quote.lines.iter().all(|line| {
                 line.charge.get() >= 1 && line.charge.get() <= line.list_price.get()
             }));
         }
-        let max = quote(
-            &[i64::MAX - 9, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-            Some(policy(99)),
-        )
-        .unwrap();
+        let max = quote(&[i64::MAX - 9, 1, 1, 1, 1, 1, 1, 1, 1, 1], Some(policy(99))).unwrap();
         assert_eq!(max.list_total.get(), i64::MAX);
         assert_eq!(
             quote(&[i64::MAX, 1], None),
