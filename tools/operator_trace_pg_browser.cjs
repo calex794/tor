@@ -29,7 +29,12 @@ const { chromium } = require('playwright');
       assert.equal(overview.headers()['cache-control'], 'no-store');
       const workers = page.locator('section[aria-labelledby="worker-readiness"]');
       assert.ok(await workers.isVisible());
-      assert.equal(await workers.locator('[data-worker]').count(), 5);
+      assert.deepEqual(await workers.locator('[data-worker]').evaluateAll(
+        rows => rows.map(row => row.getAttribute('data-worker')),
+      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo']);
+      const chapterSeo = await workers.locator('[data-worker="chapter-seo"]').innerText();
+      assert.ok(chapterSeo.includes('Отключён настройкой'));
+      assert.ok(chapterSeo.includes('не равно числу индексируемых глав'));
       const covers = await workers.locator('[data-worker="covers"]').innerText();
       assert.ok(covers.includes('Отключён настройкой'));
       const imports = await workers.locator('[data-worker="import"]').innerText();
