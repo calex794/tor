@@ -2,13 +2,14 @@
 use super::super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
-    extract::{Form, Path, State},
+    extract::{Form, Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::{Html, Redirect, Response},
     routing::get,
     Router,
 };
 use serde::Deserialize;
+mod bulk_archive_form;
 mod bulk_publish_form;
 mod bulk_schedule_change_form;
 mod bulk_schedule_form;
@@ -18,6 +19,11 @@ use tor_books::{
     repositories::postgres::{ChapterDisplayMove, ChapterDisplayMovePreview},
     services::authoring::AuthorError,
 };
+
+#[derive(Deserialize)]
+struct ArchivePage {
+    archive_after: Option<i32>,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -105,6 +111,7 @@ pub(super) fn router() -> Router<AuthState> {
 async fn page(
     State(state): State<AuthState>,
     Path(book): Path<i64>,
+    Query(query): Query<ArchivePage>,
     headers: HeaderMap,
 ) -> Response {
     let actor = match session_user(&state, &headers).await {
@@ -121,8 +128,18 @@ async fn page(
                 .await
             {
                 Ok(history) => {
-                    let panel = group_form::history_panel(&history);
-                    private_response(form(book, &csrf, None, &panel), &cookies)
+                    let archived = state
+                        .authoring
+                        .list_archived_author_drafts(actor, book, query.archive_after.unwrap_or(0))
+                        .await;
+                    match archived {
+                        Ok(archived) => {
+                            let panel = group_form::history_panel(&history)
+                                + &bulk_archive_form::controls(book, &csrf, &archived);
+                            private_response(form(book, &csrf, None, &panel), &cookies)
+                        }
+                        Err(err) => error(err),
+                    }
                 }
                 Err(err) => error(err),
             }
@@ -167,6 +184,12 @@ async fn submit(
         "bulk_move_preview" | "bulk_cancel_preview" | "bulk_schedule_change_apply"
     ) {
         return bulk_schedule_change_form::submit(&state, &headers, actor, book, input).await;
+    }
+    if matches!(
+        input.action.as_str(),
+        "bulk_archive_preview" | "bulk_restore_preview" | "bulk_archive_apply"
+    ) {
+        return bulk_archive_form::submit(&state, &headers, actor, book, input).await;
     }
     if input.bulk_numbers.is_some() || input.bulk_utc.is_some() || input.bulk_plan.is_some() {
         return error(AuthorError::Invalid);

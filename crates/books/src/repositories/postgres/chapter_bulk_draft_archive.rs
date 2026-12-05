@@ -39,6 +39,13 @@ pub struct ArchivedAuthorDraft {
     pub title: String,
 }
 
+fn valid_archive_selection(ids: &[i64]) -> bool {
+    match ids {
+        [one] => *one > 0,
+        _ => valid_selection(ids),
+    }
+}
+
 async fn selected_drafts(
     tx: &mut Transaction<'_, Postgres>,
     book: i64,
@@ -137,7 +144,7 @@ impl PgAuthoring {
         action: BulkDraftArchiveAction,
     ) -> Result<BulkDraftArchivePreview, AuthorError> {
         let as_ids: Vec<i64> = numbers.iter().map(|number| i64::from(*number)).collect();
-        if actor <= 0 || book <= 0 || !valid_selection(&as_ids) {
+        if actor <= 0 || book <= 0 || !valid_archive_selection(&as_ids) {
             return Err(AuthorError::Invalid);
         }
         let mut tx = self
@@ -166,7 +173,7 @@ impl PgAuthoring {
     ) -> Result<u64, AuthorError> {
         let book = expected.book_id;
         let ids: Vec<_> = expected.chapters.iter().map(|row| row.chapter_id).collect();
-        if actor <= 0 || book <= 0 || !valid_selection(&ids) {
+        if actor <= 0 || book <= 0 || !valid_archive_selection(&ids) {
             return Err(AuthorError::Invalid);
         }
         let mut tx = self

@@ -169,13 +169,12 @@ async fn b12_bulk_author_draft_archive_is_reversible_and_never_releases() {
         .unwrap();
         assert!(logical_version_retained);
     }
-    let current_order_rev: i64 = sqlx::query_scalar(
-        "SELECT chapter_display_order_revision FROM books WHERE id=$1",
-    )
-    .bind(book)
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let current_order_rev: i64 =
+        sqlx::query_scalar("SELECT chapter_display_order_revision FROM books WHERE id=$1")
+            .bind(book)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(current_order_rev, 1);
     let restore = repo
         .preview_bulk_draft_archive(owner, book, &[2, 3], Restore)
