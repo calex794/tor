@@ -26,16 +26,25 @@ pub(super) async fn render_authenticated(
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    let default_price = if paid_enabled {
+        match state.authoring.owned_chapter_price_default(actor, id).await {
+            Ok(price) => price.map_or(0, |value| value.effective_minor()),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        0
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let key = generate_session_token();
     private_response(
-        crate::author_chapter_pages::new_chapter(
+        crate::author_chapter_pages::new_chapter_with_price(
             id,
             &csrf,
             &key,
             paid_enabled,
             is_public,
             next_number,
+            default_price,
         ),
         &cookies,
     )

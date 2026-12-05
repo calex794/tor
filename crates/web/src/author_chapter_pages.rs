@@ -175,9 +175,11 @@ pub fn new_chapter(
         <select class="ui-select" id="chapter-access" name="access">
           <option value="free">Бесплатная</option>
           <option value="paid">Платная</option>
+          <!--DEFAULT_PAID_PRICE_OPTION-->
         </select></div>
         <div class="author-editor__field"><label for="chapter-price">Цена в копейках (100 = 1 ₽; для бесплатной — 0)</label>
         <input class="ui-input" id="chapter-price" name="price_amount" type="number" min="0" step="1" value="0" required>
+        <!--DEFAULT_PAID_PRICE_FIELD-->
         <p>Платная глава сначала шифруется и проверяется в закрытом хранилище. При отложенном выпуске она остаётся недоступной до слота расписания книги.</p></div>"#
     } else {
         r#"<input type="hidden" name="access" value="free">
@@ -227,6 +229,42 @@ pub fn new_chapter(
         .replace("<!--SAVE_LABEL-->", "Сохранить главу")
         .replace("<!--PAID_IMAGE_LINK-->", &illustrated_link);
     layout("Добавить главу", "Публикация главы автором", &html)
+}
+
+/// The default is an explicit paid choice, not a change to the free selection.
+pub fn new_chapter_with_price(
+    book_id: i64,
+    csrf: &str,
+    command_key: &str,
+    paid_enabled: bool,
+    is_public: bool,
+    next_number: i32,
+    price_minor: i64,
+) -> Html<String> {
+    let html = new_chapter(
+        book_id,
+        csrf,
+        command_key,
+        paid_enabled,
+        is_public,
+        next_number,
+    );
+    let (option, field) = if paid_enabled && price_minor > 0 {
+        (
+            format!(r#"<option value="paid_default">Платная по настройке ({price_minor} коп.)</option>"#),
+            format!(
+                r#"<input type="hidden" name="default_price_amount" value="{price_minor}">
+                <p>Для варианта «Платная по настройке» оставьте 0 в поле собственной цены. Выбранная цена — {price_minor} коп.</p>"#
+            ),
+        )
+    } else {
+        (String::new(), String::new())
+    };
+    Html(
+        html.0
+            .replace("<!--DEFAULT_PAID_PRICE_OPTION-->", &option)
+            .replace("<!--DEFAULT_PAID_PRICE_FIELD-->", &field),
+    )
 }
 
 /// Initial end-to-end paid author scenario: one image at the end of the

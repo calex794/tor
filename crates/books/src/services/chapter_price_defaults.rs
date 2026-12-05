@@ -40,6 +40,24 @@ pub fn validate_override(value: Option<i64>) -> Result<(), AuthorError> {
     Ok(())
 }
 
+/// A paid-default choice uses the amount shown in the submitted form, so
+/// changing defaults elsewhere cannot silently reprice an open form or its
+/// replay. This amount is author-selected like any explicit chapter price.
+pub fn selected_price(
+    access: &str,
+    custom: Option<i64>,
+    displayed: Option<i64>,
+) -> Result<(&str, i64), AuthorError> {
+    if access == "paid_default" {
+        if custom.unwrap_or(0) != 0 {
+            return Err(AuthorError::Invalid);
+        }
+        let price = displayed.filter(|&value| value > 0).ok_or(AuthorError::Invalid)?;
+        return Ok(("paid", price));
+    }
+    Ok((access, custom.unwrap_or(0)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -67,6 +85,11 @@ mod tests {
             .effective_minor(),
             240
         );
+        assert_eq!(selected_price("free", Some(0), Some(125)), Ok(("free", 0)));
+        assert_eq!(selected_price("paid", Some(240), Some(125)), Ok(("paid", 240)));
+        assert_eq!(selected_price("paid_default", Some(0), Some(125)), Ok(("paid", 125)));
+        assert_eq!(selected_price("paid_default", Some(240), Some(125)), Err(AuthorError::Invalid));
+        assert_eq!(selected_price("paid_default", None, None), Err(AuthorError::Invalid));
         assert_eq!(parse_override(""), Ok(None));
         assert_eq!(parse_override("0"), Ok(Some(0)));
         assert_eq!(parse_override("123"), Ok(Some(123)));
