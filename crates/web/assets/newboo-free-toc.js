@@ -26,7 +26,7 @@
   let oldBodyOverflow = "";
   const seen = new Set();
   const validCursor = value => value == null || (
-    typeof value === "string" && /^[1-9]\d{0,9}\.[1-9]\d{0,18}$/.test(value)
+    typeof value === "string" && /^(?:[1-9]\d{0,18}:)?[1-9]\d{0,9}\.[1-9]\d{0,18}$/.test(value)
   );
   const api = "/api/v1/books/" + bookId + "/toc/window";
   const makeRow = entry => {
@@ -69,12 +69,24 @@
     else params.set(direction, cursor);
     const oldHeight = viewport.scrollHeight;
     const oldTop = viewport.scrollTop;
+    let restart = false;
     try {
       const response = await fetch(api + "?" + params, {
         headers: { Accept: "application/json" },
         credentials: "same-origin",
         cache: "no-store"
       });
+      // A reordered Book invalidates older page tokens. Restart once around
+      // the same chapter, never walk a different revision using a stale edge.
+      if (response.status === 400 && direction !== "around") {
+        initialized = false;
+        before = null;
+        after = null;
+        seen.clear();
+        list.replaceChildren();
+        restart = true;
+        return;
+      }
       if (!response.ok) throw new Error("TOC HTTP " + response.status);
       const payload = await response.json();
       if (!payload || !Array.isArray(payload.items) || payload.items.length > 100 ||
@@ -115,6 +127,7 @@
       status.textContent = "Не удалось загрузить главы. Прокрутите ещё раз.";
     } finally {
       busy = false;
+      if (restart) void load("around");
     }
   };
 
