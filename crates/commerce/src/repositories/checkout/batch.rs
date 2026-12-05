@@ -214,8 +214,9 @@ impl PgCheckout {
                 let chapter: i64 = row.try_get("chapter_id").map_err(unavailable)?;
                 let version: i64 = row.try_get("version_id").map_err(unavailable)?;
                 let amount: i64 = row.try_get("amount_minor").map_err(unavailable)?;
-                let list_price: Option<i64> =
-                    row.try_get("volume_list_price_minor").map_err(unavailable)?;
+                let list_price: Option<i64> = row
+                    .try_get("volume_list_price_minor")
+                    .map_err(unavailable)?;
                 if chapter != offer.edition.chapter_id.get()
                     || version != offer.edition.version_id.get()
                     || amount != command.paid_price_at(index).get()

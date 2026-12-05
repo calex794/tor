@@ -2,7 +2,8 @@ use super::{
     chapter, fixture, no_partial, BatchCheckoutError, CheckoutError, PgCheckout, PositiveId,
 };
 use tor_commerce::domain::{
-    batch_checkout::BatchPurchaseCommand, batch_volume_discount::VolumeDiscountScope,
+    batch_checkout::BatchPurchaseCommand,
+    batch_volume_discount::VolumeDiscountScope,
     money::{IdempotencyKey, WalletId},
 };
 
