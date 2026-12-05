@@ -24,7 +24,8 @@ mod book_display_group;
 mod book_display_order;
 pub use book_display_group::{
     ChapterDisplayGroupCommand, ChapterDisplayGroupPreview, ChapterDisplayRankChange,
-    ChapterGroupNumberSelection, NumberedGroupPreview, NumberedRankChange,
+    ChapterGroupNumberSelection, ChapterOrderHistoryEntry, NumberedGroupPreview,
+    NumberedRankChange,
 };
 pub use book_display_order::{ChapterDisplayMove, ChapterDisplayMovePreview};
 pub(crate) mod chapter_batch_import;

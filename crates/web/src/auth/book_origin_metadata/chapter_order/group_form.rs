@@ -4,7 +4,7 @@ use axum::response::Html;
 use tor_books::{
     repositories::postgres::{
         ChapterDisplayGroupCommand, ChapterDisplayGroupPreview, ChapterDisplayRankChange,
-        ChapterGroupNumberSelection, NumberedGroupPreview,
+        ChapterGroupNumberSelection, ChapterOrderHistoryEntry, NumberedGroupPreview,
     },
     services::{authoring::AuthorError, chapter_display_order::MAX_MOVE_GROUP},
 };
@@ -125,6 +125,37 @@ pub(super) fn reviewed(
         command,
         changes,
     })
+}
+
+pub(super) fn history_panel(entries: &[ChapterOrderHistoryEntry]) -> String {
+    use std::fmt::Write as _;
+    if entries.is_empty() {
+        return "<h2>Последние изменения порядка</h2><p>Переносов пока нет.</p>".to_owned();
+    }
+    let mut html = "<h2>Последние изменения порядка</h2><ol>".to_owned();
+    for entry in entries {
+        let action = entry.undo_of_revision.map_or_else(
+            || "перенос".to_owned(),
+            |revision| format!("отмена изменения №{revision}"),
+        );
+        let _ = write!(
+            html,
+            "<li>Изменение №{}: {action}. Глав: {}.",
+            entry.revision, entry.chapter_count,
+        );
+        if !entry.chapter_numbers.is_empty() {
+            let numbers = entry
+                .chapter_numbers
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
+            let _ = write!(html, " Номера: {numbers}.");
+        }
+        html.push_str("</li>");
+    }
+    html.push_str("</ol>");
+    html
 }
 
 pub(super) fn controls(book: i64, csrf: &str) -> String {
