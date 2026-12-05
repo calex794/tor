@@ -36,6 +36,8 @@ mod chapter_bulk_schedule_change;
 mod chapter_edit;
 pub(crate) mod chapter_outbox;
 mod chapter_price_defaults;
+mod chapter_volume_discount;
+pub use chapter_volume_discount::{AccountVolumeDiscount, BookVolumeDiscount};
 mod chapter_publish_free;
 mod chapter_published_edit;
 mod chapter_release;

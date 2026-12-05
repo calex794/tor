@@ -7,7 +7,7 @@ use crate::services::{
 };
 use sqlx::{Postgres, Transaction};
 
-async fn lock_book_owner(
+pub(super) async fn lock_book_owner(
     tx: &mut Transaction<'_, Postgres>,
     actor: i64,
     book: i64,

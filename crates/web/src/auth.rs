@@ -197,8 +197,11 @@ fn router_inner(
     let rankings = tor_recommendations::repositories::PgRanking::new(accounts.pool().clone());
     let achievements = tor_recommendations::repositories::PgAchievements::new(pool.clone());
     let authoring = PgAuthoring::new(accounts.pool().clone());
-    let checkout = tor_commerce::repositories::checkout::PgCheckout::new(accounts.pool().clone());
     let paid_checkout_enabled = std::env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref() == Ok("1");
+    let volume_discount_enabled = paid_checkout_enabled
+        && std::env::var("TOR_BATCH_VOLUME_DISCOUNT_ENABLED").as_deref() == Ok("1");
+    let checkout = tor_commerce::repositories::checkout::PgCheckout::new(accounts.pool().clone())
+        .with_batch_volume_discount(volume_discount_enabled);
     let layer_pages_enabled = crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED");
     let layer_checkout_enabled =
         paid_checkout_enabled && layer_pages_enabled && layer_checkout_api::configured();

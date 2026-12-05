@@ -299,8 +299,17 @@ pub(super) async fn index(
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let owner = price.is_some();
+    let volume = if owner && state.checkout.batch_volume_discount_enabled() {
+        match state.authoring.owned_volume_discount(actor, id).await {
+            Ok(Some(volume)) => Some(volume),
+            Ok(None) => return deny(StatusCode::NOT_FOUND),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        None
+    };
     let price_section = price.map_or_else(String::new, |value| {
-        super::author_price_defaults::book_form(id, value, &csrf)
+        super::author_price_defaults::book_form(id, value, volume, &csrf)
     });
     let guest_section = guest.map_or_else(String::new, |policy| {
         guest_reading::render_form(id, policy, &csrf)
