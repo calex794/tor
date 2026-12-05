@@ -1,3 +1,5 @@
+mod bulk_publish;
+
 use super::user_session;
 use sqlx::PgPool;
 use tor_books::{
