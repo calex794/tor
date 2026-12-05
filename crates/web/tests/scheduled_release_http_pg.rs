@@ -16,6 +16,8 @@ mod guest_prefix_scheduler;
 mod seo_chapter_checkpoint;
 #[path = "scheduled_release_http_pg/seo_chapter_sitemap.rs"]
 mod seo_chapter_sitemap;
+#[path = "scheduled_release_http_pg/delayed_template.rs"]
+mod delayed_template;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -225,6 +227,18 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     let saved = author.get_book_delayed_schedule(owner, book_id).await.unwrap();
     assert_eq!(saved.publication_times, ["08:15"]);
     assert!(!saved.enabled);
+    delayed_template::assert_template_flow(
+        &app,
+        &author,
+        &url,
+        owner,
+        book_id,
+        &cookie,
+        &other_cookie,
+        &csrf,
+        &saved,
+    )
+    .await;
 
     let create_url = format!("/me/books/{book_id}/chapters");
     let page_url = format!("{create_url}/new");
