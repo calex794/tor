@@ -1,5 +1,5 @@
 //! B-12: owner preview for a single presentation move. Never changes chapter_no.
-use super::PgAuthoring;
+use super::{book_guest_reading::lock_session, PgAuthoring};
 use crate::services::{
     authoring::AuthorError,
     chapter_display_order::{append_order_ceiling, ranks_between, DisplayOrderError},
@@ -25,19 +25,22 @@ async fn owner_revision(
     tx: &mut Transaction<'_, Postgres>,
     actor: i64,
     book: i64,
+    for_write: bool,
 ) -> Result<i64, AuthorError> {
-    let revision = sqlx::query_scalar(
+    let lock = if for_write { "UPDATE" } else { "SHARE" };
+    let statement = format!(
         "SELECT chapter_display_order_revision FROM books
          WHERE id=$1 AND owner_user_id=$2 AND NOT is_deleted AND NOT admin_hold
            AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-         FOR SHARE",
-    )
-    .bind(book)
-    .bind(actor)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(|_| AuthorError::Unavailable)?
-    .ok_or(AuthorError::Missing)?;
+         FOR {lock}"
+    );
+    let revision = sqlx::query_scalar(&statement)
+        .bind(book)
+        .bind(actor)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .ok_or(AuthorError::Missing)?;
     let owner: Option<i64> = sqlx::query_scalar(
         "SELECT m.user_id FROM book_members m
          JOIN users u ON u.id=m.user_id AND u.account_state='active'
@@ -78,6 +81,12 @@ async fn preview_in_transaction(
     revision: i64,
     selection: ChapterDisplayMove,
 ) -> Result<ChapterDisplayMovePreview, AuthorError> {
+    if selection.chapter_id <= 0
+        || selection.before_chapter_id == Some(selection.chapter_id)
+        || selection.before_chapter_id.is_some_and(|id| id <= 0)
+    {
+        return Err(AuthorError::Invalid);
+    }
     let current_key = visible_key(tx, book, selection.chapter_id).await?;
     let right = match selection.before_chapter_id {
         Some(id) => Some(visible_key(tx, book, id).await?),
@@ -137,10 +146,26 @@ impl PgAuthoring {
         if actor <= 0 || book <= 0 {
             return Err(AuthorError::Missing);
         }
-        if selection.chapter_id <= 0
-            || selection.before_chapter_id == Some(selection.chapter_id)
-            || selection.before_chapter_id.is_some_and(|id| id <= 0)
-        {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        let revision = owner_revision(&mut tx, actor, book, false).await?;
+        let preview = preview_in_transaction(&mut tx, book, revision, selection).await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(preview)
+    }
+
+    /// The caller must expose this only with readers using the same display order.
+    /// No chapter body, canonical number, published state, or right is modified.
+    pub async fn apply_owned_chapter_display_move(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        expected: ChapterDisplayMovePreview,
+    ) -> Result<i64, AuthorError> {
+        if actor <= 0 || expected.book_id <= 0 || expected.revision < 0 {
             return Err(AuthorError::Invalid);
         }
         let mut tx = self
@@ -148,9 +173,70 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        let revision = owner_revision(&mut tx, actor, book).await?;
-        let preview = preview_in_transaction(&mut tx, book, revision, selection).await?;
+        if lock_session(&mut tx, digest).await? != actor {
+            return Err(AuthorError::Forbidden);
+        }
+        let book = expected.book_id;
+        let revision = owner_revision(&mut tx, actor, book, true).await?;
+        if expected.revision != revision {
+            return Err(AuthorError::Conflict);
+        }
+        let current = preview_in_transaction(&mut tx, book, revision, expected.selection).await?;
+        if current != expected {
+            return Err(AuthorError::Conflict);
+        }
+        if current.next_key == current.current_key {
+            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+            return Ok(revision);
+        }
+
+        let moved = sqlx::query(
+            "UPDATE chapters SET display_order_key=$3
+             WHERE book_id=$1 AND id=$2 AND NOT is_deleted AND NOT admin_hold
+               AND COALESCE(display_order_key, chapter_no::BIGINT * 4294967296)=$4",
+        )
+        .bind(book)
+        .bind(current.selection.chapter_id)
+        .bind(current.next_key)
+        .bind(current.current_key)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| match error {
+            sqlx::Error::Database(ref db) if db.code().as_deref() == Some("23505") => {
+                AuthorError::Conflict
+            }
+            _ => AuthorError::Unavailable,
+        })?;
+        if moved.rows_affected() != 1 {
+            return Err(AuthorError::Conflict);
+        }
+        let committed_revision = sqlx::query_scalar(
+            "UPDATE books SET chapter_display_order_revision=chapter_display_order_revision+1
+             WHERE id=$1 AND chapter_display_order_revision=$2
+             RETURNING chapter_display_order_revision",
+        )
+        .bind(book)
+        .bind(revision)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .ok_or(AuthorError::Conflict)?;
+        sqlx::query(
+            "INSERT INTO book_chapter_display_order_audit
+                (book_id,revision,actor_user_id,chapter_id,before_chapter_id,old_key,new_key)
+             VALUES ($1,$2,$3,$4,$5,$6,$7)",
+        )
+        .bind(book)
+        .bind(committed_revision)
+        .bind(actor)
+        .bind(current.selection.chapter_id)
+        .bind(current.selection.before_chapter_id)
+        .bind(current.current_key)
+        .bind(current.next_key)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-        Ok(preview)
+        Ok(committed_revision)
     }
 }
