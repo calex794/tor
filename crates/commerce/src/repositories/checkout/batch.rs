@@ -27,67 +27,86 @@ impl PgCheckout {
         if actor <= 0 || book_id <= 0 {
             return Ok(Vec::new());
         }
-        let rows = sqlx::query(
-            "SELECT c.id,c.chapter_no,c.title,c.price_amount,p.version_id
-             FROM chapters c
-             JOIN books b ON b.id=c.book_id
-             JOIN users viewer ON viewer.id=$2 AND viewer.account_state='active'
-             JOIN chapter_publications p ON p.chapter_id=c.id
-             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-             WHERE b.id=$1 AND b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
-               AND (
-                   b.access_level='basic'
-                   OR (b.access_level='adult' AND viewer.adult_enabled)
-                   OR (b.access_level='pro_adult' AND EXISTS (
-                       SELECT 1 FROM user_level_grants grant_state
-                       WHERE grant_state.user_id=viewer.id
-                         AND grant_state.level='pro_adult' AND grant_state.is_active
-                   ))
-               )
-               AND c.visibility='public' AND c.access_level='paid' AND c.price_amount>0
-               AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND (b.owner_user_id IS NULL OR b.owner_user_id<>$2)
-               AND NOT tor_package_chapter_locked(b.package_only_layer_id, b.package_only_until, b.package_only_days, c.registered_at)
-               AND NOT EXISTS (
-                   SELECT 1 FROM library_purchased_chapters owned
-                   WHERE owned.user_id=$2 AND owned.chapter_id=c.id
-                     AND (
-                         NOT $3::BOOLEAN
-                         OR NOT EXISTS (
-                           SELECT 1 FROM finance_direct_refund_postings refund
-                           WHERE refund.purchase_id=owned.purchase_id
-                         )
-                     )
-               )
-             ORDER BY c.chapter_no,c.id LIMIT 101",
+        selectable_batch_offers_in(
+            &self.pool,
+            actor,
+            book_id,
+            self.creator_posting_enabled,
+            None,
         )
-        .bind(book_id)
-        .bind(actor)
-        .bind(self.creator_posting_enabled)
-        .fetch_all(&self.pool)
         .await
-        .map_err(|_| CheckoutError::Unavailable)?;
-        rows.into_iter()
-            .map(|row| {
-                Ok(SelectableBatchOffer {
-                    chapter_id: row.try_get("id").map_err(|_| CheckoutError::Unavailable)?,
-                    chapter_no: row
-                        .try_get("chapter_no")
-                        .map_err(|_| CheckoutError::Unavailable)?,
-                    title: row
-                        .try_get("title")
-                        .map_err(|_| CheckoutError::Unavailable)?,
-                    version_id: row
-                        .try_get("version_id")
-                        .map_err(|_| CheckoutError::Unavailable)?,
-                    price_minor: row
-                        .try_get("price_amount")
-                        .map_err(|_| CheckoutError::Unavailable)?,
-                })
-            })
-            .collect()
     }
+}
+
+pub(super) async fn selectable_batch_offers_in<'e>(
+    executor: impl sqlx::Executor<'e, Database = sqlx::Postgres>,
+    actor: i64,
+    book_id: i64,
+    creator_posting_enabled: bool,
+    selected: Option<&[i64]>,
+) -> Result<Vec<SelectableBatchOffer>, CheckoutError> {
+    let rows = sqlx::query(
+        "SELECT c.id,c.chapter_no,c.title,c.price_amount,p.version_id
+         FROM chapters c
+         JOIN books b ON b.id=c.book_id
+         JOIN users viewer ON viewer.id=$2 AND viewer.account_state='active'
+         JOIN chapter_publications p ON p.chapter_id=c.id
+         JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+         WHERE b.id=$1 AND b.visibility='public' AND b.visibility_status='active' AND NOT b.admin_hold AND NOT b.is_deleted
+           AND (
+               b.access_level='basic'
+               OR (b.access_level='adult' AND viewer.adult_enabled)
+               OR (b.access_level='pro_adult' AND EXISTS (
+                   SELECT 1 FROM user_level_grants grant_state
+                   WHERE grant_state.user_id=viewer.id
+                     AND grant_state.level='pro_adult' AND grant_state.is_active
+               ))
+           )
+           AND c.visibility='public' AND c.access_level='paid' AND c.price_amount>0
+           AND NOT c.admin_hold AND NOT c.is_deleted
+           AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+           AND (b.owner_user_id IS NULL OR b.owner_user_id<>$2)
+           AND NOT tor_package_chapter_locked(b.package_only_layer_id, b.package_only_until, b.package_only_days, c.registered_at)
+           AND NOT EXISTS (
+               SELECT 1 FROM library_purchased_chapters owned
+               WHERE owned.user_id=$2 AND owned.chapter_id=c.id
+                 AND (
+                     NOT $3::BOOLEAN
+                     OR NOT EXISTS (
+                       SELECT 1 FROM finance_direct_refund_postings refund
+                       WHERE refund.purchase_id=owned.purchase_id
+                     )
+                 )
+           )
+           AND ($4::BIGINT[] IS NULL OR c.id=ANY($4))
+         ORDER BY c.chapter_no,c.id LIMIT 101",
+    )
+    .bind(book_id)
+    .bind(actor)
+    .bind(creator_posting_enabled)
+    .bind(selected.map(<[i64]>::to_vec))
+    .fetch_all(executor)
+    .await
+    .map_err(|_| CheckoutError::Unavailable)?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(SelectableBatchOffer {
+                chapter_id: row.try_get("id").map_err(|_| CheckoutError::Unavailable)?,
+                chapter_no: row
+                    .try_get("chapter_no")
+                    .map_err(|_| CheckoutError::Unavailable)?,
+                title: row
+                    .try_get("title")
+                    .map_err(|_| CheckoutError::Unavailable)?,
+                version_id: row
+                    .try_get("version_id")
+                    .map_err(|_| CheckoutError::Unavailable)?,
+                price_minor: row
+                    .try_get("price_amount")
+                    .map_err(|_| CheckoutError::Unavailable)?,
+            })
+        })
+        .collect()
 }
 
 fn unavailable(error: sqlx::Error) -> BatchCheckoutError {

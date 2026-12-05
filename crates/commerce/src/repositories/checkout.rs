@@ -4,6 +4,8 @@ mod age;
 mod batch;
 mod offer_locks;
 mod offers;
+mod volume_quote;
+pub use volume_quote::VolumeCheckoutPreview;
 pub use offers::PublishedChapterOffer;
 pub(crate) mod revenue;
 pub use batch::SelectableBatchOffer;

@@ -79,7 +79,7 @@ impl VolumeDiscountQuote {
     /// Book snapshot. A future checkout must lock and recheck that snapshot.
     pub fn calculate(
         book_id: PositiveId,
-        locked_book_owner: PositiveId,
+        locked_book_owner: Option<PositiveId>,
         mut offers: Vec<VolumeQuoteOffer>,
         policy: Option<VolumeDiscountPolicy>,
     ) -> Result<Self, BatchCheckoutError> {
@@ -91,7 +91,7 @@ impl VolumeDiscountQuote {
         }
         if let Some(policy) = policy {
             let matches_scope = match policy.scope() {
-                VolumeDiscountScope::Account(owner) => owner == locked_book_owner,
+                VolumeDiscountScope::Account(owner) => Some(owner) == locked_book_owner,
                 VolumeDiscountScope::Book(book) => book == book_id,
             };
             if !matches_scope {
@@ -212,7 +212,7 @@ mod tests {
         prices: &[i64],
         policy: Option<VolumeDiscountPolicy>,
     ) -> Result<VolumeDiscountQuote, BatchCheckoutError> {
-        VolumeDiscountQuote::calculate(id(2), id(4), offers(prices), policy)
+        VolumeDiscountQuote::calculate(id(2), Some(id(4)), offers(prices), policy)
     }
 
     #[test]
@@ -276,22 +276,22 @@ mod tests {
         let mut reversed = offers(&[7; 10]);
         reversed.reverse();
         assert_eq!(
-            VolumeDiscountQuote::calculate(id(2), id(4), reversed.clone(), Some(term)),
+            VolumeDiscountQuote::calculate(id(2), Some(id(4)), reversed.clone(), Some(term)),
             Ok(wanted)
         );
         assert_eq!(
-            VolumeDiscountQuote::calculate(id(2), id(5), reversed.clone(), Some(term)),
+            VolumeDiscountQuote::calculate(id(2), Some(id(5)), reversed.clone(), Some(term)),
             Err(BatchCheckoutError::InvalidBatch)
         );
         reversed[0].book_id = id(9);
         assert_eq!(
-            VolumeDiscountQuote::calculate(id(2), id(4), reversed, Some(term)),
+            VolumeDiscountQuote::calculate(id(2), Some(id(4)), reversed, Some(term)),
             Err(BatchCheckoutError::MixedBooks)
         );
         let mut duplicate = offers(&[7; 10]);
         duplicate[0] = duplicate[1];
         assert_eq!(
-            VolumeDiscountQuote::calculate(id(2), id(4), duplicate, Some(term)),
+            VolumeDiscountQuote::calculate(id(2), Some(id(4)), duplicate, Some(term)),
             Err(BatchCheckoutError::InvalidBatch)
         );
     }
