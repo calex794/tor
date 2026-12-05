@@ -545,6 +545,9 @@ async fn b12_bulk_free_schedule_pins_reviewed_drafts_without_publishing() {
         .fetch_one(&pool)
         .await
         .unwrap();
-        assert_eq!(pinned, (chapter.version_id, chapter.edit_revision, deadline));
+        assert_eq!(
+            pinned,
+            (chapter.version_id, chapter.edit_revision, deadline)
+        );
     }
 }
