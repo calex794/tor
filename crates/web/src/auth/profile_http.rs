@@ -74,6 +74,29 @@ pub(super) fn api_error(status: StatusCode, code: &'static str, message: &'stati
     )
 }
 
+async fn author_publication_settings(
+    state: &AuthState,
+    actor: i64,
+    csrf: &str,
+) -> Result<String, StatusCode> {
+    let price = state
+        .authoring
+        .author_chapter_price_default(actor)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let template = state
+        .authoring
+        .author_delayed_publication_template(actor)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut html = super::author_price_defaults::account_form(price, csrf);
+    html.push_str(&super::author_price_defaults::delayed_template::account_form(
+        template.as_ref(),
+        csrf,
+    ));
+    Ok(html)
+}
+
 pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
@@ -84,15 +107,15 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Ok(Some(profile)) => profile,
         _ => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     };
-    let price = match state.authoring.author_chapter_price_default(actor).await {
-        Ok(price) => price,
-        Err(_) => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
-    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let publication = match author_publication_settings(&state, actor, &csrf).await {
+        Ok(html) => html,
+        Err(status) => return private_response(status, &[]),
+    };
     let mut html = pages::profile_settings(&profile, &csrf, None, None);
     html.0 = html.0.replace(
         "<!--AUTHOR_CHAPTER_PRICE_FORM-->",
-        &super::author_price_defaults::account_form(price, &csrf),
+        &publication,
     );
     private_response(html, &cookies)
 }
@@ -212,15 +235,15 @@ pub(super) async fn submit(
         Ok(_) => private_response(Redirect::to("/me/settings"), &[]),
         Err((status, _, message)) => match state.accounts.profile(actor).await {
             Ok(Some(profile)) => {
-                let price = match state.authoring.author_chapter_price_default(actor).await {
-                    Ok(price) => price,
-                    Err(_) => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+                let publication = match author_publication_settings(&state, actor, &csrf).await {
+                    Ok(html) => html,
+                    Err(status) => return private_response(status, &[]),
                 };
                 let mut html =
                     pages::profile_settings(&profile, &csrf, Some(message), Some(&update));
                 html.0 = html.0.replace(
                     "<!--AUTHOR_CHAPTER_PRICE_FORM-->",
-                    &super::author_price_defaults::account_form(price, &csrf),
+                    &publication,
                 );
                 private_response((status, html), &[])
             }
