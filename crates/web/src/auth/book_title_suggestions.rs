@@ -107,7 +107,9 @@ pub(super) fn registration_page(
 <p>Пусто — наследовать настройку автора ({percent}%). 0 — выключить скидку для этой книги. Создание черновика не запускает продажи.</p>"#,
         )
     });
-    html.0 = html.0.replace("<!--AUTHOR_VOLUME_DISCOUNT_CHOICE-->", &volume);
+    html.0 = html
+        .0
+        .replace("<!--AUTHOR_VOLUME_DISCOUNT_CHOICE-->", &volume);
     let choice = template.map_or_else(String::new, |template| {
         format!(
             r#"<label class="author-editor__field is-wide author-editor__check">
