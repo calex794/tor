@@ -75,6 +75,24 @@ async fn visible_key(
     .ok_or(AuthorError::Missing)
 }
 
+async fn visible_id_by_number(
+    tx: &mut Transaction<'_, Postgres>,
+    book: i64,
+    chapter_no: i32,
+) -> Result<i64, AuthorError> {
+    sqlx::query_scalar(
+        "SELECT id FROM chapters WHERE book_id=$1 AND chapter_no=$2
+           AND NOT is_deleted AND NOT admin_hold AND visibility IN ('draft','public')
+         FOR SHARE",
+    )
+    .bind(book)
+    .bind(chapter_no)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?
+    .ok_or(AuthorError::Missing)
+}
+
 async fn preview_in_transaction(
     tx: &mut Transaction<'_, Postgres>,
     book: i64,
@@ -152,6 +170,41 @@ impl PgAuthoring {
             .await
             .map_err(|_| AuthorError::Unavailable)?;
         let revision = owner_revision(&mut tx, actor, book, false).await?;
+        let preview = preview_in_transaction(&mut tx, book, revision, selection).await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(preview)
+    }
+
+    /// Resolve author-facing number labels within this Book only; the result
+    /// uses immutable IDs and can never be applied by number.
+    pub async fn preview_owned_chapter_display_move_by_number(
+        &self,
+        actor: i64,
+        book: i64,
+        chapter_no: i32,
+        before_no: Option<i32>,
+    ) -> Result<ChapterDisplayMovePreview, AuthorError> {
+        if actor <= 0 || book <= 0 {
+            return Err(AuthorError::Missing);
+        }
+        if chapter_no <= 0 || before_no == Some(chapter_no) || before_no.is_some_and(|no| no <= 0) {
+            return Err(AuthorError::Invalid);
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        let revision = owner_revision(&mut tx, actor, book, false).await?;
+        let chapter_id = visible_id_by_number(&mut tx, book, chapter_no).await?;
+        let before_chapter_id = match before_no {
+            Some(no) => Some(visible_id_by_number(&mut tx, book, no).await?),
+            None => None,
+        };
+        let selection = ChapterDisplayMove {
+            chapter_id,
+            before_chapter_id,
+        };
         let preview = preview_in_transaction(&mut tx, book, revision, selection).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(preview)
