@@ -300,13 +300,21 @@ async fn b12_group_move_and_latest_undo_are_atomic_and_keep_exact_editions() {
         .unwrap();
     assert_eq!(numbered.plan.changes, preview.changes);
     assert_eq!(
-        numbered.rows.iter().map(|row| row.number).collect::<Vec<_>>(),
+        numbered
+            .rows
+            .iter()
+            .map(|row| row.number)
+            .collect::<Vec<_>>(),
         [4, 8]
     );
-    assert!(numbered.rows.iter().all(|row| row.next_before.is_none()
-        && row.next_after == Some(1)));
-    assert!(numbered.rows.iter().all(|row| row.previous_before == Some(1)
-        && row.previous_after == Some(9)));
+    assert!(numbered
+        .rows
+        .iter()
+        .all(|row| row.next_before.is_none() && row.next_after == Some(1)));
+    assert!(numbered
+        .rows
+        .iter()
+        .all(|row| row.previous_before == Some(1) && row.previous_after == Some(9)));
     assert!(matches!(
         repo.preview_owned_chapter_display_group_by_number(
             owner,
