@@ -21,8 +21,12 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': TOC contains private chapter body');
   await inspect(page, viewport, 'shared-owner-toc');
 
-  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
-  await page.getByRole('link', { name: 'Порядок глав', exact: true }).click();
+  await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).click();
+  const chapterActions = page.getByRole('navigation', { name: 'Разделы работы с главами' });
+  assert(await chapterActions.getByRole('link', { name: 'Архив черновиков', exact: true }).isVisible(),
+    viewport + ': author must be able to find the draft archive from the shared book');
+  await chapterActions.getByRole('link', { name: 'Порядок', exact: true }).click();
+  await page.waitForURL(base + '/me/books/' + book + '/settings/chapter-order#chapter-order');
   await page.getByLabel('Номер главы, которую нужно переместить').fill('3');
   await page.getByLabel('Перед главой с номером', { exact: true }).fill('1');
   const proposal = await Promise.all([
@@ -115,6 +119,8 @@ async function verifyReaderToc(page, viewport) {
     viewport + ': reader received author edit links');
   assert(await page.locator('#chapters .owner-toc-list').count() === 0,
     viewport + ': reader received the private TOC');
+  assert(await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).count() === 0,
+    viewport + ': reader received the owner-only group actions link');
 }
 
 module.exports = { verifyOwnerToc, verifyReaderToc };

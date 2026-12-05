@@ -65,6 +65,7 @@ pub(super) async fn verify_shared_owner_toc(
         let html = body_of(response).await;
         assert!(!html.contains("OWNER_TOC_"));
         assert!(!html.contains("Управление главами"));
+        assert!(!html.contains("Действия с группой глав"));
         assert!(!html.contains("<!--BOOK_TOC_ITEMS_"));
     }
     let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
@@ -76,6 +77,8 @@ pub(super) async fn verify_shared_owner_toc(
     assert!(html.contains("Черновик (не виден читателям)"));
     assert!(html.contains("Отложена:"));
     assert!(html.contains("Управлять отложкой"));
+    assert!(html.contains("Действия с группой глав"));
+    assert!(html.contains(&format!("/me/books/{book}/settings/chapter-order")));
     assert!(html.contains(&format!(
         "/me/books/{book}/chapters/{}/edit",
         saved[0].chapter_id
@@ -94,6 +97,7 @@ pub(super) async fn verify_shared_owner_toc(
     let preview = body_of(preview).await;
     assert!(!preview.contains("OWNER_TOC_"));
     assert!(!preview.contains("Управлять отложкой"));
+    assert!(!preview.contains("Действия с группой глав"));
     assert!(preview.contains("Вернуться к управлению главами"));
     let next = format!("{path}?limit=1&after={}.{}", start, saved[0].chapter_id);
     let next = send(app, request("GET", &next, "", session, ORIGIN)).await;
@@ -134,6 +138,16 @@ async fn verify_public_display_order(app: &Router, book: i64, session: &str, rev
     assert_eq!(response.status(), StatusCode::OK);
     let csrf_cookie = cookie(&response, "tor-dev-csrf=");
     let form = body_of(response).await;
+    for section in [
+        "chapter-order",
+        "bulk-free-publish",
+        "bulk-free-schedule",
+        "bulk-schedule-change",
+        "bulk-draft-archive",
+    ] {
+        assert!(form.contains(&format!("href=\"#{section}\"")));
+        assert!(form.contains(&format!("id=\"{section}\"")));
+    }
     let csrf = csrf_token(&form);
     let cookies = format!("{session}; {csrf_cookie}");
     let form =
