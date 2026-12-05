@@ -133,7 +133,8 @@ async fn verify_public_display_order(app: &Router, book: i64, session: &str, rev
     let response = send(app, request("GET", &settings, "", session, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let csrf_cookie = cookie(&response, "tor-dev-csrf=");
-    let csrf = csrf_token(&body_of(response).await);
+    let form = body_of(response).await;
+    let csrf = csrf_token(&form);
     let cookies = format!("{session}; {csrf_cookie}");
     let form =
         format!("action=preview&chapter_no={second_no}&before_no={first_no}&csrf_token={csrf}");

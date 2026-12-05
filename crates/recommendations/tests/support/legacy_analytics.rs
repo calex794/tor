@@ -21,11 +21,11 @@ pub async fn assert_schema(pool: &PgPool) {
         bool,
     ) = sqlx::query_as(
         "SELECT current_database()::text,
-           count(*)=196 AND bool_and(success)
+           count(*)=197 AND bool_and(success)
              AND count(*) FILTER (WHERE version<=202611163827)=192
              AND max(version) FILTER (WHERE version<=202611163827)=202611163827
              AND array_agg(version ORDER BY version) FILTER (WHERE version>202611163827)
-                 =ARRAY[202999100310,202999100311,202999100312,202999100314]::bigint[],
+                 =ARRAY[202999100310,202999100311,202999100312,202999100314,202999100834]::bigint[],
            to_regclass('public.rec_analytics_invalidations') IS NOT NULL,
            to_regprocedure('public.rec_retire_analytics_batch(integer)') IS NOT NULL
            OR EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='retired_collection_write_fence'),
@@ -40,7 +40,7 @@ pub async fn assert_schema(pool: &PgPool) {
     assert_eq!(database, "tor_ci_legacy_analytics");
     assert!(
         exact_ledger,
-        "exact 192 historical migrations plus four reader migrations"
+        "exact 192 historical migrations plus five reader migrations"
     );
     assert!(
         reader_fence,
