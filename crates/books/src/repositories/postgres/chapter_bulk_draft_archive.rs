@@ -65,6 +65,14 @@ async fn selected_drafts(
            AND (c.author_draft_archived_at IS NOT NULL)=$3
            AND NOT EXISTS (SELECT 1 FROM chapter_scheduled_releases s WHERE s.chapter_id=c.id
                            AND s.status NOT IN ('cancelled','stale'))
+           AND NOT EXISTS (
+               SELECT 1 FROM book_delayed_publication_occurrences o
+               JOIN book_delayed_publication_settings settings ON settings.book_id=o.book_id
+               WHERE o.book_id=c.book_id AND o.chapter_id=c.id
+                 AND o.status IN ('pending','processing') AND settings.enabled
+                 AND o.schedule_revision=settings.schedule_revision
+                 AND o.target_at=settings.next_slot_at AND o.slot_index=settings.next_slot_index
+           )
            AND NOT EXISTS (SELECT 1 FROM chapter_publications p WHERE p.chapter_id=c.id)
            AND NOT EXISTS (SELECT 1 FROM chapter_first_release_events e WHERE e.chapter_id=c.id)
            AND NOT EXISTS (SELECT 1 FROM chapter_purchase_facts p WHERE p.chapter_id=c.id)

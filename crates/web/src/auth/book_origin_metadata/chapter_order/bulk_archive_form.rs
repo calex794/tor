@@ -41,7 +41,7 @@ pub(super) fn controls(book: i64, csrf: &str, archived: &[ArchivedAuthorDraft]) 
     }
     format!(
         r#"<section id="bulk-draft-archive"><h2>Архив черновиков</h2>
-<p>Можно убрать из рабочих глав до 100 бесплатных черновиков, которые никогда не публиковались. Текст, номера и места в оглавлении сохранятся. Перед архивированием отмените действующую отложку.</p>
+<p>Можно убрать из рабочих глав до 100 бесплатных черновиков, которые никогда не публиковались. Текст, номера и места в оглавлении сохранятся. Главы в архиве не занимают слоты автоотложки. Перед архивированием отмените действующую отложку.</p>
 <form class="author-editor__form" method="post" action="/me/books/{book}/settings/chapter-order">
 <label for="archive-numbers">Номера черновиков для архива</label>
 <input id="archive-numbers" class="ui-input" name="bulk_numbers" maxlength="1200" aria-describedby="archive-number-help" required>
