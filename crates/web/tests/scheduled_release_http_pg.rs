@@ -1,5 +1,7 @@
 //! S058: author form -> scheduled release -> private reader -> first public release.
 //! All DB writes are confined to disposable /tor_ci.
+#[path = "scheduled_release_http_pg/delayed_template.rs"]
+mod delayed_template;
 #[path = "scheduled_release_http_pg/guest_access_decision.rs"]
 mod guest_access_decision;
 #[path = "scheduled_release_http_pg/guest_access_text.rs"]
@@ -208,6 +210,40 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     );
     let cookie = format!("tor-dev-session={token}; tor-dev-csrf={csrf}");
     let other_cookie = format!("tor-dev-session={outsider_token}; tor-dev-csrf={csrf}");
+    let cadence_url = format!("/me/books/{book_id}/settings/delayed-publication");
+    let (status, cadence_form) = send(&app, "GET", &cadence_url, "", &cookie, ORIGIN).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(cadence_form.contains(r#"name="expected_revision" value="0""#));
+    let cadence =
+        format!("expected_revision=0&interval_days=2&publication_times=08%3A15&csrf_token={csrf}");
+    let (status, _) = send(&app, "POST", &cadence_url, &cadence, &cookie, ORIGIN).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let stale = cadence.replace("08%3A15", "09%3A15");
+    let (status, conflict) = send(&app, "POST", &cadence_url, &stale, &cookie, ORIGIN).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(conflict.contains("Расписание уже изменилось"));
+    assert!(conflict.contains(r#"name="expected_revision" value="1""#));
+    let saved = author
+        .get_book_delayed_schedule(owner, book_id)
+        .await
+        .unwrap();
+    assert_eq!(saved.publication_times, ["08:15"]);
+    assert!(!saved.enabled);
+    delayed_template::assert_template_flow(
+        delayed_template::TemplateFixture {
+            app: &app,
+            author: &author,
+            url: &url,
+            owner,
+            book: book_id,
+            cookie: &cookie,
+            outsider_cookie: &other_cookie,
+            csrf: &csrf,
+        },
+        &saved,
+    )
+    .await;
+
     let create_url = format!("/me/books/{book_id}/chapters");
     let page_url = format!("{create_url}/new");
     let (status, page) = send(&app, "GET", &page_url, "", &cookie, ORIGIN).await;

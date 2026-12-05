@@ -464,20 +464,7 @@ async fn create_book(
         Ok(request) => request,
         Err(_) => return deny(StatusCode::BAD_REQUEST),
     };
-    let created = if request.creation_settings.guest_reading
-        != tor_contracts::guest_reading::GuestReadingPolicy::default()
-    {
-        let Some(token) = state.cookies.session_token(&headers) else {
-            return deny(StatusCode::UNAUTHORIZED);
-        };
-        let digest = tor_accounts::services::security::session_token_digest(&token);
-        state
-            .authoring
-            .create_owned_book_with_session(actor, &digest, &request)
-            .await
-    } else {
-        state.authoring.create_owned_book(actor, &request).await
-    };
+    let created = book_registration_http::submit(&state, &headers, actor, &form, &request).await;
     match created {
         Ok(id) => private_response(Redirect::to(&format!("/me/books/{id}")), &[]),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),

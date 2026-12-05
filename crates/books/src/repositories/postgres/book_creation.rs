@@ -1,7 +1,7 @@
 //! B-owned S019/S028/S058 atomic creation, including optional initial settings.
 use super::{
-    book_delayed_schedule, book_guest_reading, book_related, legacy_title_guard, owned_book_hash,
-    registration_links, ManagedGuestReading, PgAuthoring,
+    author_delayed_template, book_delayed_schedule, book_guest_reading, book_related,
+    legacy_title_guard, owned_book_hash, registration_links, ManagedGuestReading, PgAuthoring,
 };
 use crate::{
     repositories::{translation_team_books::PgTeamBooks, translation_teams::TeamError},
@@ -30,7 +30,8 @@ impl PgAuthoring {
         user_id: i64,
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
-        self.create_owned_book_inner(user_id, None, book).await
+        self.create_owned_book_inner(user_id, None, book, None)
+            .await
     }
 
     /// The initial guest policy is an owner action, bound to the live session.
@@ -41,8 +42,30 @@ impl PgAuthoring {
         digest: &[u8; 32],
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
-        self.create_owned_book_inner(user_id, Some(digest), book)
+        self.create_owned_book_inner(user_id, Some(digest), book, None)
             .await
+    }
+
+    /// Pin the reviewed template revision in the command input. The first
+    /// successful submission copies its cadence; retries return the saved Book.
+    pub async fn create_owned_book_with_schedule_template(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+        book: &NewBook,
+        template_revision: i64,
+        enabled: bool,
+    ) -> Result<i64, AuthorError> {
+        if template_revision < 1 || book.creation_settings.schedule.is_some() {
+            return Err(AuthorError::Invalid);
+        }
+        self.create_owned_book_inner(
+            user_id,
+            Some(digest),
+            book,
+            Some((template_revision, enabled)),
+        )
+        .await
     }
 
     async fn create_owned_book_inner(
@@ -50,6 +73,7 @@ impl PgAuthoring {
         user_id: i64,
         session_digest: Option<&[u8; 32]>,
         book: &NewBook,
+        template: Option<(i64, bool)>,
     ) -> Result<i64, AuthorError> {
         if user_id <= 0 {
             return Err(AuthorError::Forbidden);
@@ -60,6 +84,12 @@ impl PgAuthoring {
             return Err(AuthorError::Forbidden);
         }
         let digest = owned_book_hash::payload_hash(book);
+        let digest = match template {
+            Some((revision, enabled)) => {
+                owned_book_hash::with_schedule_template(digest, revision, enabled)
+            }
+            None => digest,
+        };
         let title_claims = registration_titles(book)?;
         let mut tx = self
             .pool
@@ -191,7 +221,19 @@ impl PgAuthoring {
                 .await
                 .map_err(team_error)?;
         }
-        if let Some(schedule) = &book.creation_settings.schedule {
+        if let Some((revision, enabled)) = template {
+            let cadence =
+                author_delayed_template::select_revision(&mut tx, user_id, revision).await?;
+            book_delayed_schedule::replace_in_transaction(
+                &mut tx,
+                user_id,
+                book_id,
+                enabled,
+                cadence.interval_days,
+                &cadence.publication_times,
+            )
+            .await?;
+        } else if let Some(schedule) = &book.creation_settings.schedule {
             book_delayed_schedule::replace_in_transaction(
                 &mut tx,
                 user_id,

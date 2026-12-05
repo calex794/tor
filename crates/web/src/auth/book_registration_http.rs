@@ -41,6 +41,14 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         Ok(price) => price,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    let template = match state
+        .authoring
+        .author_delayed_publication_template(actor)
+        .await
+    {
+        Ok(template) => template,
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let command_key = generate_session_token();
     super::book_title_suggestions::registration_page(
@@ -49,6 +57,7 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         &teams,
         &cookies,
         price.price_minor,
+        template.as_ref(),
     )
 }
 
@@ -101,6 +110,49 @@ pub(super) fn request(
     Ok(book)
 }
 
+pub(super) async fn submit(
+    state: &AuthState,
+    headers: &HeaderMap,
+    actor: i64,
+    form: &NewBookForm,
+    book: &tor_books::services::authoring::NewBook,
+) -> Result<i64, AuthorError> {
+    let template = form
+        .schedule_template_revision
+        .as_deref()
+        .map(str::parse::<i64>)
+        .transpose()
+        .map_err(|_| AuthorError::Invalid)?;
+    if template.is_none() && book.creation_settings.guest_reading == GuestReadingPolicy::default() {
+        return state.authoring.create_owned_book(actor, book).await;
+    }
+    let token = state
+        .cookies
+        .session_token(headers)
+        .ok_or(AuthorError::Forbidden)?;
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    match template {
+        Some(revision) => {
+            state
+                .authoring
+                .create_owned_book_with_schedule_template(
+                    actor,
+                    &digest,
+                    book,
+                    revision,
+                    form.schedule_enabled.as_deref() == Some("on"),
+                )
+                .await
+        }
+        None => {
+            state
+                .authoring
+                .create_owned_book_with_session(actor, &digest, book)
+                .await
+        }
+    }
+}
+
 fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError> {
     let team_id = match form.team_id.as_deref().unwrap_or("").trim() {
         "" => None,
@@ -114,7 +166,13 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
     let count = form.schedule_count.as_deref().unwrap_or("").trim();
     let days = form.schedule_days.as_deref().unwrap_or("").trim();
     let time = form.schedule_time.as_deref().unwrap_or("").trim();
-    let schedule = if enabled || !count.is_empty() || !days.is_empty() || !time.is_empty() {
+    let has_manual_values = !count.is_empty() || !days.is_empty() || !time.is_empty();
+    let schedule = if form.schedule_template_revision.is_some() {
+        if has_manual_values {
+            return Err(AuthorError::Invalid);
+        }
+        None
+    } else if enabled || has_manual_values {
         let count = if count.is_empty() {
             1
         } else {

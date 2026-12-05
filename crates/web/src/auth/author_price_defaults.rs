@@ -1,4 +1,6 @@
 //! ENOT #1467: account default and owner-only book override for future paid chapters.
+pub(super) mod delayed_template;
+
 use super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
@@ -26,6 +28,10 @@ struct PriceForm {
 pub(super) fn router() -> Router<AuthState> {
     Router::new()
         .route("/me/settings/chapter-price", post(save_account))
+        .route(
+            "/me/settings/delayed-publication",
+            post(delayed_template::save),
+        )
         .route("/me/books/{id}/settings/chapter-price", post(save_book))
 }
 

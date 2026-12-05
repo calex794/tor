@@ -3347,6 +3347,13 @@
       "source": "crates/web/src/auth/author_price_defaults.rs",
       "handler": "save_book",
       "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/settings/delayed-publication",
+      "source": "crates/web/src/auth/author_price_defaults.rs",
+      "handler": "delayed_template::save",
+      "policy": "session"
     }
   ]
 }

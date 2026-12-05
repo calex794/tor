@@ -108,3 +108,16 @@ pub(super) fn payload_hash(book: &NewBook) -> [u8; 32] {
 
     digest
 }
+
+pub(super) fn with_schedule_template(
+    base: [u8; 32],
+    template_revision: i64,
+    enabled: bool,
+) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"book-creation-schedule-template-v1");
+    hasher.update(base);
+    hasher.update(template_revision.to_be_bytes());
+    hasher.update([u8::from(enabled)]);
+    hasher.finalize().into()
+}

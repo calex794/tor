@@ -3,7 +3,7 @@
 mod frontier;
 mod occurrences;
 mod release;
-use super::PgAuthoring;
+use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};
 use crate::services::{
     authoring::AuthorError,
     book_delayed_schedule::{
@@ -213,6 +213,98 @@ impl PgAuthoring {
         interval_days: i32,
         publication_times: &[String],
     ) -> Result<BookDelayedSchedule, AuthorError> {
+        self.replace_book_delayed_schedule_inner(
+            actor,
+            book,
+            enabled,
+            interval_days,
+            publication_times,
+            None,
+        )
+        .await
+    }
+
+    /// Reject a stale author form while holding the same Book row lock as S058.
+    pub async fn replace_book_delayed_schedule_checked(
+        &self,
+        actor: i64,
+        book: i64,
+        enabled: bool,
+        interval_days: i32,
+        publication_times: &[String],
+        expected_revision: i64,
+    ) -> Result<BookDelayedSchedule, AuthorError> {
+        if expected_revision < 0 {
+            return Err(AuthorError::Invalid);
+        }
+        self.replace_book_delayed_schedule_inner(
+            actor,
+            book,
+            enabled,
+            interval_days,
+            publication_times,
+            Some(expected_revision),
+        )
+        .await
+    }
+
+    /// Explicitly copy the owner's reviewed template into this Book. Later
+    /// account edits do not change the Book, its anchor, or its pending work.
+    pub async fn copy_author_delayed_publication_template(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        book: i64,
+        expected_schedule_revision: i64,
+        expected_template_revision: i64,
+    ) -> Result<BookDelayedSchedule, AuthorError> {
+        if expected_schedule_revision < 0 || expected_template_revision < 1 {
+            return Err(AuthorError::Invalid);
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        if lock_session(&mut tx, digest).await? != actor {
+            return Err(AuthorError::Forbidden);
+        }
+        require_manager(&mut tx, actor, book, true).await?;
+        let owner: Option<i64> = sqlx::query_scalar("SELECT owner_user_id FROM books WHERE id=$1")
+            .bind(book)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        if owner != Some(actor) {
+            return Err(AuthorError::Missing);
+        }
+        let (current, _) = load_schedule(&mut tx, book).await?;
+        let template =
+            author_delayed_template::select_revision(&mut tx, actor, expected_template_revision)
+                .await?;
+        let saved = replace_with_expected_revision(
+            &mut tx,
+            actor,
+            book,
+            current.enabled,
+            template.interval_days,
+            &template.publication_times,
+            Some(expected_schedule_revision),
+        )
+        .await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(saved)
+    }
+
+    async fn replace_book_delayed_schedule_inner(
+        &self,
+        actor: i64,
+        book: i64,
+        enabled: bool,
+        interval_days: i32,
+        publication_times: &[String],
+        expected_revision: Option<i64>,
+    ) -> Result<BookDelayedSchedule, AuthorError> {
         if interval_days < 1 {
             return Err(AuthorError::Invalid);
         }
@@ -222,13 +314,14 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        let saved = replace_in_transaction(
+        let saved = replace_with_expected_revision(
             &mut tx,
             actor,
             book,
             enabled,
             interval_days,
             publication_times,
+            expected_revision,
         )
         .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
@@ -248,9 +341,33 @@ pub(super) async fn replace_in_transaction(
     if interval_days < 1 {
         return Err(AuthorError::Invalid);
     }
+    replace_with_expected_revision(
+        tx,
+        actor,
+        book,
+        enabled,
+        interval_days,
+        publication_times,
+        None,
+    )
+    .await
+}
+
+async fn replace_with_expected_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    actor: i64,
+    book: i64,
+    enabled: bool,
+    interval_days: i32,
+    publication_times: &[String],
+    expected_revision: Option<i64>,
+) -> Result<BookDelayedSchedule, AuthorError> {
     let minutes = parse_publication_times(publication_times)?;
     require_manager(tx, actor, book, true).await?;
     let (current, prior_anchor) = load_schedule(tx, book).await?;
+    if expected_revision.is_some_and(|expected| expected != current.schedule_revision) {
+        return Err(AuthorError::Conflict);
+    }
     if current.schedule_revision > 0
         && current.enabled == enabled
         && current.interval_days == interval_days
