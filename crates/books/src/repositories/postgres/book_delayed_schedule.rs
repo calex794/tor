@@ -3,7 +3,7 @@
 mod frontier;
 mod occurrences;
 mod release;
-use super::PgAuthoring;
+use super::{author_delayed_template, book_guest_reading::lock_session, PgAuthoring};
 use crate::services::{
     authoring::AuthorError,
     book_delayed_schedule::{
@@ -246,6 +246,55 @@ impl PgAuthoring {
             Some(expected_revision),
         )
         .await
+    }
+
+    /// Explicitly copy the owner's reviewed template into this Book. Later
+    /// account edits do not change the Book, its anchor, or its pending work.
+    pub async fn copy_author_delayed_publication_template(
+        &self,
+        actor: i64,
+        digest: &[u8; 32],
+        book: i64,
+        enabled: bool,
+        expected_schedule_revision: i64,
+        expected_template_revision: i64,
+    ) -> Result<BookDelayedSchedule, AuthorError> {
+        if expected_schedule_revision < 0 || expected_template_revision < 1 {
+            return Err(AuthorError::Invalid);
+        }
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        if lock_session(&mut tx, digest).await? != actor {
+            return Err(AuthorError::Forbidden);
+        }
+        require_manager(&mut tx, actor, book, true).await?;
+        let owner: Option<i64> =
+            sqlx::query_scalar("SELECT owner_user_id FROM books WHERE id=$1")
+                .bind(book)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(|_| AuthorError::Unavailable)?;
+        if owner != Some(actor) {
+            return Err(AuthorError::Missing);
+        }
+        let template =
+            author_delayed_template::select_revision(&mut tx, actor, expected_template_revision)
+                .await?;
+        let saved = replace_with_expected_revision(
+            &mut tx,
+            actor,
+            book,
+            enabled,
+            template.interval_days,
+            &template.publication_times,
+            Some(expected_schedule_revision),
+        )
+        .await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(saved)
     }
 
     async fn replace_book_delayed_schedule_inner(
