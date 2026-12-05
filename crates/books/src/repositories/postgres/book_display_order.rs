@@ -27,14 +27,18 @@ async fn owner_revision(
     book: i64,
     for_write: bool,
 ) -> Result<i64, AuthorError> {
-    let lock = if for_write { "UPDATE" } else { "SHARE" };
-    let statement = format!(
+    let statement = if for_write {
         "SELECT chapter_display_order_revision FROM books
          WHERE id=$1 AND owner_user_id=$2 AND NOT is_deleted AND NOT admin_hold
            AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-         FOR {lock}"
-    );
-    let revision = sqlx::query_scalar(&statement)
+         FOR UPDATE"
+    } else {
+        "SELECT chapter_display_order_revision FROM books
+         WHERE id=$1 AND owner_user_id=$2 AND NOT is_deleted AND NOT admin_hold
+           AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+         FOR SHARE"
+    };
+    let revision = sqlx::query_scalar(statement)
         .bind(book)
         .bind(actor)
         .fetch_optional(&mut **tx)
