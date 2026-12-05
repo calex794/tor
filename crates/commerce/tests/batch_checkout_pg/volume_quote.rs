@@ -68,7 +68,10 @@ async fn enot_volume_preview_reads_eligible_exact_editions_and_binds_config_with
         (inherited.quote.discount.get(), inherited.quote.total.get()),
         (221, 1079)
     );
-    assert_eq!((inherited.book_revision, inherited.account_revision), (0, 1));
+    assert_eq!(
+        (inherited.book_revision, inherited.account_revision),
+        (0, 1)
+    );
     let nine = checkout
         .preview_batch_volume_discount(buyer, book, &selected[..9])
         .await

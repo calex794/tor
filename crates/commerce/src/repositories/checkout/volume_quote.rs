@@ -36,7 +36,8 @@ impl PgCheckout {
         book: PositiveId,
         selected: &[i64],
     ) -> Result<VolumeCheckoutPreview, BatchCheckoutError> {
-        if !(2..=MAX_BATCH_CHAPTERS).contains(&selected.len()) || selected.iter().any(|id| *id < 1) {
+        if !(2..=MAX_BATCH_CHAPTERS).contains(&selected.len()) || selected.iter().any(|id| *id < 1)
+        {
             return Err(BatchCheckoutError::InvalidBatch);
         }
         let mut ids = selected.to_vec();
@@ -69,7 +70,9 @@ impl PgCheckout {
         .map_err(unavailable)?;
         let owner: Option<i64> = row.try_get("owner_user_id").map_err(unavailable)?;
         let owner = owner.map(positive).transpose()?;
-        let book_revision: i64 = row.try_get("batch_discount_revision").map_err(unavailable)?;
+        let book_revision: i64 = row
+            .try_get("batch_discount_revision")
+            .map_err(unavailable)?;
         let account_revision: i64 = row.try_get("account_revision").map_err(unavailable)?;
         let override_percent: Option<i16> = row
             .try_get("batch_discount_override_percent")

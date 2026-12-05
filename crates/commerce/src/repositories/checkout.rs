@@ -5,8 +5,8 @@ mod batch;
 mod offer_locks;
 mod offers;
 mod volume_quote;
-pub use volume_quote::VolumeCheckoutPreview;
 pub use offers::PublishedChapterOffer;
+pub use volume_quote::VolumeCheckoutPreview;
 pub(crate) mod revenue;
 pub use batch::SelectableBatchOffer;
 
