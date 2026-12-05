@@ -46,7 +46,8 @@ async fn resolve(
             }
             let ids: Vec<i64> = sqlx::query_scalar(
                 "SELECT id FROM chapters WHERE book_id=$1 AND chapter_no=ANY($2)
-                   AND NOT is_deleted AND NOT admin_hold AND visibility IN ('draft','public')
+                   AND NOT is_deleted AND NOT admin_hold AND author_draft_archived_at IS NULL
+                   AND visibility IN ('draft','public')
                  ORDER BY chapter_no FOR SHARE",
             )
             .bind(book)
@@ -67,7 +68,8 @@ async fn resolve(
             // between its endpoints. Limit the result before locking rows.
             sqlx::query_scalar(
                 "SELECT id FROM chapters WHERE book_id=$1 AND chapter_no BETWEEN $2 AND $3
-                   AND NOT is_deleted AND NOT admin_hold AND visibility IN ('draft','public')
+                   AND NOT is_deleted AND NOT admin_hold AND author_draft_archived_at IS NULL
+                   AND visibility IN ('draft','public')
                  ORDER BY chapter_no LIMIT 101 FOR SHARE",
             )
             .bind(book)
@@ -85,7 +87,8 @@ async fn resolve(
         Some(
             sqlx::query_scalar(
                 "SELECT id FROM chapters WHERE book_id=$1 AND chapter_no=$2
-                   AND NOT is_deleted AND NOT admin_hold AND visibility IN ('draft','public')
+                   AND NOT is_deleted AND NOT admin_hold AND author_draft_archived_at IS NULL
+                   AND visibility IN ('draft','public')
                  FOR SHARE",
             )
             .bind(book)

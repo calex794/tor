@@ -1,3 +1,5 @@
+#[path = "chapter_display_order/bulk_archive.rs"]
+mod bulk_archive;
 #[path = "chapter_display_order/bulk_publish.rs"]
 mod bulk_publish;
 #[path = "chapter_display_order/bulk_schedule_change.rs"]

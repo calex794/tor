@@ -180,7 +180,7 @@ impl PgAuthoring {
                AND b.visibility='public' AND c.visibility='draft'
                AND c.access_level='free' AND c.price_amount=0
                AND NOT b.admin_hold AND NOT b.is_deleted
-               AND NOT c.admin_hold AND NOT c.is_deleted",
+               AND NOT c.admin_hold AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL",
         )
         .bind(chapter_id)
         .bind(book_id)
@@ -278,7 +278,7 @@ pub(super) async fn release_pending_free_chapter_tx(
     let row = sqlx::query(
         "SELECT visibility,edit_revision FROM chapters
              WHERE id=$1 AND book_id=$2 AND access_level='free' AND price_amount=0
-               AND NOT admin_hold AND NOT is_deleted
+               AND NOT admin_hold AND NOT is_deleted AND author_draft_archived_at IS NULL
                AND (reader_released_at IS NULL OR reader_released_at<=now())
              FOR UPDATE",
     )
