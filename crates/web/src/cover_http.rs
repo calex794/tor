@@ -177,6 +177,7 @@ pub(super) async fn book_html(
     headers: &axum::http::HeaderMap,
     book_id: u64,
     html: axum::response::Html<String>,
+    query: &super::TocQuery,
 ) -> Response {
     let (html, origin) = match opt_in_cdn_html(state.covers.as_ref(), html, &[book_id]).await {
         Ok(value) => value,
@@ -185,7 +186,7 @@ pub(super) async fn book_html(
     let script_free = state.follow_control.is_some() && !crate::auth::surprise_http::enabled();
     let html = book_appearance_from_cookie(html, headers, script_free);
     let mut response =
-        book_follow_page::attach(&state.follow_control, headers, book_id, html).await;
+        book_follow_page::attach(&state.follow_control, headers, book_id, html, query).await;
     // Preserve the preexisting opt-in Surprise-only exception. Other real
     // book responses retain script-src 'none', just like other private pages.
     if crate::auth::surprise_http::enabled() {

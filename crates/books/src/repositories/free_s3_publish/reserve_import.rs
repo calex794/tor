@@ -2,7 +2,9 @@
 use super::{write_error, PgFreeS3Publication, VerifiedFreeImportEdition};
 use crate::services::{
     authoring::AuthorError,
-    chapter_file_import::{fingerprint, ImportedChapter},
+    chapter_file_import::{
+        fingerprint_for_mode, is_append_after, ChapterImportMode, ImportedChapter,
+    },
 };
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -21,8 +23,37 @@ impl PgFreeS3Publication {
         key: &str,
         chapters: &[ImportedChapter],
     ) -> Result<Vec<PreparedFreeImportEdition>, AuthorError> {
+        self.prepare_import_mode(actor, book, key, chapters, ChapterImportMode::DraftBook)
+            .await
+    }
+
+    pub async fn prepare_public_append(
+        &self,
+        actor: i64,
+        book: i64,
+        key: &str,
+        chapters: &[ImportedChapter],
+    ) -> Result<Vec<PreparedFreeImportEdition>, AuthorError> {
+        self.prepare_import_mode(
+            actor,
+            book,
+            key,
+            chapters,
+            ChapterImportMode::PublishedAppend,
+        )
+        .await
+    }
+
+    async fn prepare_import_mode(
+        &self,
+        actor: i64,
+        book: i64,
+        key: &str,
+        chapters: &[ImportedChapter],
+        mode: ChapterImportMode,
+    ) -> Result<Vec<PreparedFreeImportEdition>, AuthorError> {
         super::super::postgres::chapter_batch_import::validate_batch(actor, book, key, chapters)?;
-        let digest = fingerprint(book, chapters);
+        let digest = fingerprint_for_mode(mode, book, chapters);
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let visibility: Option<String> = sqlx::query_scalar(
             "SELECT visibility FROM books
@@ -60,8 +91,21 @@ impl PgFreeS3Publication {
             tx.commit().await.map_err(write_error)?;
             return Ok(result);
         }
-        if visibility != "draft" {
-            return Err(AuthorError::Conflict);
+        match mode {
+            ChapterImportMode::DraftBook if visibility == "draft" => (),
+            ChapterImportMode::PublishedAppend if visibility == "public" => {
+                let last: i32 = sqlx::query_scalar(
+                    "SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1",
+                )
+                .bind(book)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(write_error)?;
+                if !is_append_after(last, chapters) {
+                    return Err(AuthorError::Conflict);
+                }
+            }
+            _ => return Err(AuthorError::Conflict),
         }
         let numbers: Vec<i32> = chapters.iter().map(|c| c.number).collect();
         let used: bool = sqlx::query_scalar(

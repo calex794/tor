@@ -514,12 +514,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
         guest_prefix_mode.0,
         pending_guest_prefix.is_some(),
     );
-    worker_runtime::record_startup(
-        Worker::ChapterSeo,
-        !seo_worker_requested,
-        seo_worker_requested,
-        pending_seo_worker.is_some(),
-    );
+    worker_runtime::record_chapter_seo_startup(seo_worker_requested, pending_seo_worker.is_some());
     let listener = tokio::net::TcpListener::bind(address).await?;
     // Bounded background task, fenced by PostgreSQL SKIP LOCKED and lease_epoch.
     let _cover_worker = if let Some((catalog, storage)) = pending_cover_worker {

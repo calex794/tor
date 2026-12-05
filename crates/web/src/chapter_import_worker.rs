@@ -9,7 +9,7 @@ use tor_books::{
     repositories::{postgres::PgAuthoring, PgCatalog},
     services::{
         authoring::AuthorError,
-        chapter_file_import::{fingerprint, parse_text, MAX_IMPORT_BYTES},
+        chapter_file_import::{mode_for_fingerprint, parse_text, MAX_IMPORT_BYTES},
     },
 };
 use tor_imports::{
@@ -110,7 +110,7 @@ impl ChapterImportWorker {
             let text = String::from_utf8(bytes).map_err(|_| "source_encoding_invalid")?;
             let chapters = parse_text(&filename, &text).map_err(|_| "source_structure_invalid")?;
             if chapters.len() != expected_count as usize
-                || fingerprint(book_id, &chapters).as_slice() != approved_fingerprint.as_slice()
+                || mode_for_fingerprint(book_id, &chapters, &approved_fingerprint).is_none()
             {
                 return Err("preview_changed");
             }

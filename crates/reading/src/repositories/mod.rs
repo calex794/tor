@@ -39,3 +39,4 @@ pub mod audience;
 pub mod returns;
 
 pub mod flow_capture;
+pub mod protected_fonts;

@@ -5,7 +5,10 @@
 use super::{write_error, PgFreeS3Publication};
 use crate::services::{
     authoring::AuthorError,
-    chapter_file_import::{fingerprint, ImportedChapter, MAX_IMPORT_CHAPTERS},
+    chapter_file_import::{
+        is_append_after, mode_for_fingerprint, ChapterImportMode, ImportedChapter,
+        MAX_IMPORT_CHAPTERS,
+    },
 };
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -83,7 +86,6 @@ impl PgFreeS3Publication {
         if offset != target.seek_table_start {
             return Err(AuthorError::Invalid);
         }
-        let approved = fingerprint(book, chapters);
         let receipt_value = serde_json::to_value(receipt).map_err(|_| AuthorError::Invalid)?;
         let receipt_json =
             serde_json::to_string(&receipt_value).map_err(|_| AuthorError::Invalid)?;
@@ -99,6 +101,8 @@ impl PgFreeS3Publication {
         .await
         .map_err(write_error)?
         .ok_or(AuthorError::Conflict)?;
+        let approved: Vec<u8> = job.try_get("approved_fingerprint").map_err(write_error)?;
+        let mode = mode_for_fingerprint(book, chapters, &approved).ok_or(AuthorError::Conflict)?;
         if job
             .try_get::<i64, _>("actor_user_id")
             .map_err(write_error)?
@@ -112,29 +116,42 @@ impl PgFreeS3Publication {
             || job.try_get::<i64, _>("lease_epoch").map_err(write_error)? != epoch
             || !job.try_get::<bool, _>("lease_valid").map_err(write_error)?
             || job
-                .try_get::<Vec<u8>, _>("approved_fingerprint")
-                .map_err(write_error)?
-                != approved
-            || job
                 .try_get::<i32, _>("expected_chapter_count")
                 .map_err(write_error)?
                 != chapters.len() as i32
         {
             return Err(AuthorError::Conflict);
         }
+        let visibility = match mode {
+            ChapterImportMode::DraftBook => "draft",
+            ChapterImportMode::PublishedAppend => "public",
+        };
         let owner: Option<i64> = sqlx::query_scalar(
             "SELECT b.id FROM books b JOIN users u ON u.id=b.owner_user_id
-             WHERE b.id=$1 AND b.owner_user_id=$2 AND b.visibility='draft'
+             WHERE b.id=$1 AND b.owner_user_id=$2 AND b.visibility=$3
                AND u.account_state='active' AND NOT b.is_deleted AND NOT b.admin_hold
              FOR NO KEY UPDATE OF b,u",
         )
         .bind(book)
         .bind(actor)
+        .bind(visibility)
         .fetch_optional(&mut *tx)
         .await
         .map_err(write_error)?;
         if owner.is_none() {
             return Err(AuthorError::Conflict);
+        }
+        if mode == ChapterImportMode::PublishedAppend {
+            let last: i32 = sqlx::query_scalar(
+                "SELECT COALESCE(MAX(chapter_no),0) FROM chapters WHERE book_id=$1",
+            )
+            .bind(book)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(write_error)?;
+            if !is_append_after(last, chapters) {
+                return Err(AuthorError::Conflict);
+            }
         }
         let rows = sqlx::query(
             "SELECT chapter_index,chapter_id,version_id,chapter_no,title,

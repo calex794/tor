@@ -122,6 +122,7 @@ mod tests {
 }
 
 /// Owner-scoped authoring validation (B-01/B-03).
+pub mod author_toc;
 pub mod authoring;
 pub mod book_delayed_schedule;
 pub mod personal_books;

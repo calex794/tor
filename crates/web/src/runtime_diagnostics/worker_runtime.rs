@@ -99,7 +99,8 @@ impl Observation {
     }
 }
 
-static OBSERVATIONS: Mutex<[Observation; Worker::ALL.len()]> = Mutex::new([Observation::EMPTY; Worker::ALL.len()]);
+static OBSERVATIONS: Mutex<[Observation; Worker::ALL.len()]> =
+    Mutex::new([Observation::EMPTY; Worker::ALL.len()]);
 
 fn with(worker: Worker, update: impl FnOnce(&mut Observation)) {
     let mut data = OBSERVATIONS
@@ -125,6 +126,10 @@ pub fn record_startup(worker: Worker, stopped: bool, requested: bool, ready: boo
     with(worker, |value| {
         value.status = startup_status(stopped, requested, ready);
     });
+}
+
+pub fn record_chapter_seo_startup(requested: bool, ready: bool) {
+    record_startup(Worker::ChapterSeo, !requested, requested, ready);
 }
 
 pub fn started(worker: Worker) {

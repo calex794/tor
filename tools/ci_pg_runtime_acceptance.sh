@@ -56,7 +56,10 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   cargo test -p tor-ingest --test outbox_pg -- --ignored --test-threads=1
   # Public deterministic encryption fixture, only for this disposable HTTP suite.
   TOR_POSTBOX_PROFILE_KEY_VERSION=1 TOR_POSTBOX_PROFILE_MASTER_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= cargo test -p tor-web --test admin_jobs_http_pg -- --ignored --test-threads=1
-  TOR_POSTBOX_PROFILE_KEY_VERSION=1 TOR_POSTBOX_PROFILE_MASTER_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= cargo test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1
+  TOR_PASSWORD_RESET_ENABLED=1 TOR_PASSWORD_RESET_QUEUE_ENABLED=1 \
+  TOR_MAIL_DISPATCH_WORKER_ENABLED=1 TOR_MAIL_CAPTURE_REGISTRATION=1 \
+  TOR_MAIL_REGISTRATION_DISPATCH_ENABLED=1 TOR_MAIL_QUOTA_KEY="$(printf '4f%.0s' {1..32})" \
+  TOR_POSTBOX_PROFILE_KEY_VERSION=1 TOR_POSTBOX_PROFILE_MASTER_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= cargo test -p tor-web --features test-mail-loopback --lib managed_mail_activation_http_pg -- --ignored --test-threads=1 --show-output
   cargo test -p tor-web --test cover_worker_pg -- --ignored
   cargo test -p tor-books --test postgres_catalog -- --ignored
   cargo test -p tor-books --test shadow_age_visibility_pg -- --ignored --test-threads=1
@@ -228,8 +231,9 @@ if [[ "$CI_PG_SHARD" == "commerce" ]]; then
   cargo test -p tor-web --test auth_spray_http_pg -- --ignored --test-threads=1
   env -u TOR_DIRECT_SWAP_BROWSER_ENABLED -u TOR_PAID_CHECKOUT_ENABLED cargo test -p tor-web --test direct_swap_browser_http_pg d_06_swap_http_disabled_by_default -- --ignored --test-threads=1
   TOR_PAID_CHECKOUT_ENABLED=1 TOR_DIRECT_SWAP_BROWSER_ENABLED=1 cargo test -p tor-web --test direct_swap_browser_http_pg d_06_swap_http_preview_csrf_actor_stale_quote_commit_and_replay -- --ignored --test-threads=1
-  env -u TOR_PAID_CHECKOUT_ENABLED -u TOR_ADMIN_SUPPORT_REFUNDS_ENABLED cargo test -p tor-web --test direct_refund_browser_http_pg s036_refunds_not_routed_to_buyer -- --ignored --test-threads=1
-  TOR_PAID_CHECKOUT_ENABLED=1 TOR_ADMIN_SUPPORT_REFUNDS_ENABLED=1 cargo test -p tor-web --test direct_refund_browser_http_pg s036_admin_support_search_exact_purchase_prepare_approve_and_replay -- --ignored --test-threads=1
+  env -u TOR_PAID_CHECKOUT_ENABLED -u TOR_ADMIN_SUPPORT_REFUNDS_ENABLED -u TOR_REFUND_REJECTION_HTTP_ENABLED cargo test -p tor-web --test direct_refund_browser_http_pg s036_refunds_not_routed_to_buyer -- --ignored --test-threads=1
+  TOR_REFUND_REJECTION_HTTP_ENABLED=0 TOR_PAID_CHECKOUT_ENABLED=1 TOR_ADMIN_SUPPORT_REFUNDS_ENABLED=1 cargo test -p tor-web --test direct_refund_browser_http_pg s036_admin_support_search_exact_purchase_prepare_approve_and_replay -- --ignored --test-threads=1
+  TOR_PAID_CHECKOUT_ENABLED=1 TOR_ADMIN_SUPPORT_REFUNDS_ENABLED=1 TOR_REFUND_REJECTION_HTTP_ENABLED=1 cargo test -p tor-web --test direct_refund_browser_http_pg s036_admin_support_search_exact_purchase_prepare_approve_and_replay -- --ignored --test-threads=1
   
   env -u TOR_S039_PAYOUT_REJECT_HTTP_ENABLED cargo test -p tor-web --test s039_payout_admin_http_pg s039_http_disabled_by_default -- --ignored --test-threads=1
   TOR_S039_PAYOUT_REJECT_HTTP_ENABLED=1 cargo test -p tor-web --test s039_payout_admin_http_pg s039_http_admin_role_csrf_idempotent_rejection -- --ignored --test-threads=1

@@ -4,6 +4,8 @@ use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgPool};
 use tor_social::repositories::notifications::PgNotifications;
 
+use ret01b_revision_notifications_pg::drain_prior_fixture_notifications;
+
 #[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL ending in /tor_ci"]
 async fn s058_release_fanout_is_bounded_idempotent_and_respects_preferences() {
@@ -16,6 +18,7 @@ async fn s058_release_fanout_is_bounded_idempotent_and_respects_preferences() {
         .unwrap();
     // Disposable high fixture IDs do not advance or mutate protected sequence ownership.
     let pool = PgPool::connect(&url).await.unwrap();
+    drain_prior_fixture_notifications(&pool).await;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -572,6 +575,7 @@ async fn g_08_501_recipients_resume_without_duplicates_and_respect_leases() {
     // Fixture IDs use a disposable high range rather than setval(), which
     // the least-privileged tor_app role is correctly forbidden to call.
     let pool = PgPool::connect(&url).await.unwrap();
+    drain_prior_fixture_notifications(&pool).await;
     let nonce = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

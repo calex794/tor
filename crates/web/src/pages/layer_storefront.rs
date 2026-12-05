@@ -151,9 +151,10 @@ pub fn offer_page(
     };
     let content = format!(
         "<section class=\"layers-page\"><div class=\"container\">
-         <header class=\"ui-page-header\"><div><p class=\"ui-page-header__kicker\">Пакет доступа</p>
+         <header class=\"ui-page-header ui-page-header--stackable\"><div class=\"ui-page-header__content\"><p class=\"ui-page-header__kicker\">Пакет доступа</p>
          <h1 class=\"ui-page-header__title\">{title}</h1>
-         <p class=\"ui-page-header__text\">Книги автора в одном пакете. Условия доступа указаны до оплаты.</p></div></header>
+         <p class=\"ui-page-header__text\">Книги автора в одном пакете. Условия доступа указаны до оплаты.</p></div>
+         <a class=\"ui-button ui-button--ghost\" href=\"#layer-purchase\">К условиям покупки</a></header>
          {notice}
          {package_cover}
          <div class=\"layers-public-layout\">
@@ -162,11 +163,11 @@ pub fn offer_page(
              <p class=\"layer-note\">Опубликованных книг: {}. Состав может пополняться по правилам выбранного доступа.</p>
              {list}
            </section>
-           <aside class=\"layer-panel layer-storefront-offer\" aria-label=\"Условия покупки\">
+           <aside id=\"layer-purchase\" tabindex=\"-1\" class=\"layer-panel layer-storefront-offer\" aria-label=\"Условия покупки\">
              {static_price_card}
              {action}
              {lifetime_notice}
-             <p class=\"layer-note\">Оплата только из внутреннего кошелька. Автоматического продления нет.</p>
+             <p class=\"layer-note\">Оплата только из внутреннего кошелька.</p>
            </aside>
          </div>
          <p class=\"layer-back\"><a href=\"/catalog\">В каталог</a> · <a href=\"/me/library/layers\">Мои пакеты</a></p>
@@ -317,6 +318,8 @@ mod tests {
         let page = offer_page(&offer, Some(40), Some("csrf"), Some("key"), false, true).0;
         assert!(page.contains("layers-public-layout"));
         assert!(page.contains("layer-storefront-books"));
+        assert!(page.contains(r##"href="#layer-purchase">К условиям покупки</a>"##));
+        assert!(page.contains(r#"id="layer-purchase" tabindex="-1""#));
         assert!(page.contains("href=\"/books/33\""));
         assert!(page.contains("12,34 ₽"));
         assert_eq!(page.matches("class=\"layer-offer__box").count(), 1);
