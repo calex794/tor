@@ -45,8 +45,23 @@ async fn scheduled_selection(
     lock: bool,
 ) -> Result<Vec<ReviewedSchedule>, AuthorError> {
     let move_deadline = matches!(change, BulkScheduleChange::Move { .. });
-    let row_lock = if lock { " FOR UPDATE OF s" } else { "" };
-    let statement = format!(
+    if lock {
+        let locked: Vec<i64> = sqlx::query_scalar(
+            "SELECT chapter_id FROM chapter_scheduled_releases
+             WHERE book_id=$1 AND owner_user_id=$2 AND chapter_id=ANY($3) AND status='pending'
+             ORDER BY chapter_id FOR UPDATE",
+        )
+        .bind(book)
+        .bind(actor)
+        .bind(ids)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if locked.len() != ids.len() {
+            return Err(AuthorError::Conflict);
+        }
+    }
+    let rows = sqlx::query(
         "SELECT c.id,c.chapter_no,s.version_id,s.expected_revision,s.claim_generation,
                 EXTRACT(EPOCH FROM s.scheduled_at)::bigint AS scheduled_epoch,
                 (EXTRACT(EPOCH FROM s.updated_at)*1000000)::bigint AS updated_epoch_us
@@ -62,9 +77,8 @@ async fn scheduled_selection(
                 AND EXISTS (SELECT 1 FROM chapter_working_drafts d
                     WHERE d.chapter_id=c.id AND d.version_id=s.version_id)
            ))
-         ORDER BY c.id{row_lock}"
-    );
-    let rows = sqlx::query(&statement)
+         ORDER BY c.id",
+    )
         .bind(book)
         .bind(actor)
         .bind(ids)
