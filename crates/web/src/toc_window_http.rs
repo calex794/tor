@@ -24,18 +24,18 @@ pub(super) async fn book_toc_window(
     headers: axum::http::HeaderMap,
 ) -> Response {
     use tor_reading::services::toc::{TocCursor, TocWindowPosition};
-    let position = match (
+    let (position, revision) = match (
         query.around_chapter_id,
         query.before.as_deref(),
         query.after.as_deref(),
     ) {
-        (Some(id), None, None) if id > 0 => TocWindowPosition::Around(id),
-        (None, Some(raw), None) => match TocCursor::parse(raw) {
-            Some(cursor) => TocWindowPosition::Before(cursor),
+        (Some(id), None, None) if id > 0 => (TocWindowPosition::Around(id), 0),
+        (None, Some(raw), None) => match TocCursor::parse_at_revision(raw) {
+            Some((cursor, revision)) => (TocWindowPosition::Before(cursor), revision),
             None => return auth_cookies::private_response(StatusCode::BAD_REQUEST, &[]),
         },
-        (None, None, Some(raw)) => match TocCursor::parse(raw) {
-            Some(cursor) => TocWindowPosition::After(cursor),
+        (None, None, Some(raw)) => match TocCursor::parse_at_revision(raw) {
+            Some((cursor, revision)) => (TocWindowPosition::After(cursor), revision),
             None => return auth_cookies::private_response(StatusCode::BAD_REQUEST, &[]),
         },
         _ => return auth_cookies::private_response(StatusCode::BAD_REQUEST, &[]),
@@ -45,7 +45,13 @@ pub(super) async fn book_toc_window(
     };
     let digest = public_reader_http::reader_session_digest(&state, &headers);
     let page = match reader
-        .public_toc_window_for_session(id, position, query.limit.unwrap_or(99), digest.as_ref())
+        .public_toc_window_for_session_at_revision(
+            id,
+            position,
+            query.limit.unwrap_or(99),
+            digest.as_ref(),
+            revision,
+        )
         .await
     {
         Ok(Some(page)) => page,
