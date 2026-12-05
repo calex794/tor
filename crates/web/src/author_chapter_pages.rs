@@ -129,15 +129,30 @@ pub fn cover_settings(
         );
     layout("Обложки книги", "Изменение обложки своей книги.", &html)
 }
-/// H-09: only the author sees a private, unpublished-book import preview.
+/// H-09: private owner-only import preview (legacy draft view).
 pub fn import_chapters(book_id: i64, csrf: &str, command_key: &str) -> Html<String> {
+    import_chapters_for_book(book_id, csrf, command_key, false)
+}
+
+pub fn import_chapters_for_book(
+    book_id: i64,
+    csrf: &str,
+    command_key: &str,
+    published: bool,
+) -> Html<String> {
     let nav_path = format!("/me/books/{book_id}/chapters/import");
     let navigation = crate::pages::account_navigation(&nav_path, csrf);
+    let hint = if published {
+        "Новые главы будут добавлены в конец книги как черновики. Номера должны быть больше всех сохранённых номеров. Публикация выполняется отдельно."
+    } else {
+        "Новые главы добавятся в конец черновика после подтверждения."
+    };
     let html = include_str!("../templates/author_import_chapters.html")
         .replace("<!--ACCOUNT_NAVIGATION-->", &navigation)
         .replace("<!--BOOK_ID-->", &book_id.to_string())
         .replace("<!--CSRF_TOKEN-->", &escape_html(csrf))
-        .replace("<!--COMMAND_KEY-->", &escape_html(command_key));
+        .replace("<!--COMMAND_KEY-->", &escape_html(command_key))
+        .replace("<!--IMPORT_MODE_HINT-->", hint);
     layout(
         "Импорт глав из файла",
         "Проверка файла и явное подтверждение без автоматической публикации.",
@@ -160,9 +175,11 @@ pub fn new_chapter(
         <select class="ui-select" id="chapter-access" name="access">
           <option value="free">Бесплатная</option>
           <option value="paid">Платная</option>
+          <!--DEFAULT_PAID_PRICE_OPTION-->
         </select></div>
         <div class="author-editor__field"><label for="chapter-price">Цена в копейках (100 = 1 ₽; для бесплатной — 0)</label>
         <input class="ui-input" id="chapter-price" name="price_amount" type="number" min="0" step="1" value="0" required>
+        <!--DEFAULT_PAID_PRICE_FIELD-->
         <p>Платная глава сначала шифруется и проверяется в закрытом хранилище. При отложенном выпуске она остаётся недоступной до слота расписания книги.</p></div>"#
     } else {
         r#"<input type="hidden" name="access" value="free">
@@ -212,6 +229,44 @@ pub fn new_chapter(
         .replace("<!--SAVE_LABEL-->", "Сохранить главу")
         .replace("<!--PAID_IMAGE_LINK-->", &illustrated_link);
     layout("Добавить главу", "Публикация главы автором", &html)
+}
+
+/// The default is an explicit paid choice, not a change to the free selection.
+pub fn new_chapter_with_price(
+    book_id: i64,
+    csrf: &str,
+    command_key: &str,
+    paid_enabled: bool,
+    is_public: bool,
+    next_number: i32,
+    price_minor: i64,
+) -> Html<String> {
+    let html = new_chapter(
+        book_id,
+        csrf,
+        command_key,
+        paid_enabled,
+        is_public,
+        next_number,
+    );
+    let (option, field) = if paid_enabled && price_minor > 0 {
+        (
+            format!(
+                r#"<option value="paid_default">Платная по настройке ({price_minor} коп.)</option>"#
+            ),
+            format!(
+                r#"<input type="hidden" name="default_price_amount" value="{price_minor}">
+                <p>Для варианта «Платная по настройке» оставьте 0 в поле собственной цены. Выбранная цена — {price_minor} коп.</p>"#
+            ),
+        )
+    } else {
+        (String::new(), String::new())
+    };
+    Html(
+        html.0
+            .replace("<!--DEFAULT_PAID_PRICE_OPTION-->", &option)
+            .replace("<!--DEFAULT_PAID_PRICE_FIELD-->", &field),
+    )
 }
 
 /// Initial end-to-end paid author scenario: one image at the end of the

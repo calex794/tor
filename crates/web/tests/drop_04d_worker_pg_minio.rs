@@ -9,6 +9,8 @@ mod catalog_concurrency;
 mod catalog_import;
 #[path = "drop_04d_worker_pg_minio/guest_prefix.rs"]
 mod guest_prefix;
+#[path = "drop_04d_worker_pg_minio/public_append.rs"]
+mod public_append;
 #[path = "drop_04d_worker_pg_minio/seo_chapter_http.rs"]
 mod seo_chapter_http;
 #[path = "drop_04d_worker_pg_minio/support.rs"]
@@ -114,6 +116,8 @@ async fn drop_04d_worker_keeps_single_default_and_denies_held_book() {
         ),
         "failed"
     );
+    public_append::verify(false).await;
+    public_append::verify(true).await;
 }
 
 /// Explicit 100k exercise, not a unit-test proxy for the real queue. The

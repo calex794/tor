@@ -70,6 +70,7 @@ AUDITED_REFUND_ADMIN = {
     ("GET", "/odmen/finance/refunds/user/{id}", "buyer", "admin_refund"),
     ("POST", "/odmen/finance/refunds/prepare", "prepare::submit", "admin_refund_prepare"),
     ("POST", "/odmen/finance/refunds/approve", "approval::submit", "admin_refund_approve"),
+    ("POST", "/odmen/finance/refunds/reject", "rejection::submit", "admin_refund_reject"),
 }
 AUDITED_G09_ADMIN = {
     ("GET", "/odmen/storage/g09", "page", "admin_g09"),

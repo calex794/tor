@@ -30,3 +30,18 @@ fn per_chapter_moderation_has_no_registered_routes() {
         );
     }
 }
+
+#[test]
+fn chapter_price_preferences_are_known_dashboard_writes() {
+    for (path, family) in [
+        ("/me/books/{id}/settings/chapter-price", "/me/"),
+        ("/me/settings/chapter-price", "/me/settings/"),
+    ] {
+        let route = classify(Some(path), "POST");
+        assert!(route.route_known);
+        assert_eq!(route.route_family, family);
+        assert!(!classify(Some(path), "GET").route_known);
+        assert_eq!(route.product_area, ProductArea::Dashboard);
+        assert_eq!(route.cost_class, CostClass::Write);
+    }
+}

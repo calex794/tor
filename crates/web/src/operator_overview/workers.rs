@@ -18,7 +18,7 @@ pub(super) struct Queues {
 }
 
 pub(super) struct Snapshot {
-    runtime: [Observation; 5],
+    runtime: [Observation; Worker::ALL.len()],
     pub queues: Queues,
 }
 
@@ -154,6 +154,14 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 90,
                 format!("Незавершённые события: {}", capped(snapshot.queues.guest)),
             ),
+            Worker::ChapterSeo => (
+                "chapter-seo",
+                "Подготовка индексации глав",
+                "Авторизация, PostgreSQL, FREE S3 и схема SEO-доказательств",
+                90,
+                "Продвижение обхода не равно числу индексируемых глав; карта и доступность проверяются отдельно."
+                    .to_owned(),
+            ),
         };
         write!(
             html,
@@ -213,7 +221,7 @@ mod tests {
         assert_eq!(capped(Some(0)), "0");
         assert_eq!(capped(Some(1001)), "1001+");
         let text = render(&Snapshot {
-            runtime: [Observation::EMPTY; 5],
+            runtime: [Observation::EMPTY; Worker::ALL.len()],
             queues: Queues::default(),
         });
         assert!(text.contains("Готовность фоновых обработчиков"));
@@ -223,7 +231,7 @@ mod tests {
 
     #[test]
     fn recent_import_cycle_does_not_hide_an_old_waiting_job() {
-        let mut runtime = [Observation::EMPTY; 5];
+        let mut runtime = [Observation::EMPTY; Worker::ALL.len()];
         runtime[Worker::Import as usize] = Observation {
             status: Status::Started,
             last_cycle: Some(Instant::now()),
@@ -244,9 +252,43 @@ mod tests {
     }
 
     #[test]
+    fn chapter_seo_status_is_local_and_never_claims_indexed_chapters() {
+        let now = Instant::now();
+        let mut runtime = [Observation::EMPTY; Worker::ALL.len()];
+        runtime[Worker::ChapterSeo as usize] = Observation {
+            status: Status::Started,
+            started: Some(now),
+            last_cycle: Some(now),
+            last_progress: Some(now),
+            cycles: 4,
+            progress: 1,
+            retries: 3,
+            consecutive_errors: 3,
+            ..Observation::EMPTY
+        };
+        let html = render(&Snapshot {
+            runtime,
+            queues: Queues::default(),
+        });
+        let row = html
+            .split_once("<div data-worker=\"chapter-seo\">")
+            .unwrap()
+            .1
+            .split_once("</div>")
+            .unwrap()
+            .0;
+        assert!(row.contains("Циклы с продвижением</dt><dd>1"));
+        assert!(row.contains("Повторы</dt><dd>3"));
+        assert!(row.contains("role=\"alert\""));
+        assert!(row.contains("не равно числу индексируемых глав"));
+        assert!(!row.contains("chapter_id"));
+        assert!(!row.contains("render_generation"));
+    }
+
+    #[test]
     fn stopped_and_stale_worker_are_not_reported_as_healthy() {
         let now = Instant::now();
-        let mut runtime = [Observation::EMPTY; 5];
+        let mut runtime = [Observation::EMPTY; Worker::ALL.len()];
         runtime[Worker::Covers as usize].status = Status::StoppedByConfig;
         runtime[Worker::Import as usize] = Observation {
             status: Status::Started,

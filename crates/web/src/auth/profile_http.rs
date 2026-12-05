@@ -84,11 +84,17 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         Ok(Some(profile)) => profile,
         _ => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     };
+    let price = match state.authoring.author_chapter_price_default(actor).await {
+        Ok(price) => price,
+        Err(_) => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(
-        pages::profile_settings(&profile, &csrf, None, None),
-        &cookies,
-    )
+    let mut html = pages::profile_settings(&profile, &csrf, None, None);
+    html.0 = html.0.replace(
+        "<!--AUTHOR_CHAPTER_PRICE_FORM-->",
+        &super::author_price_defaults::account_form(price, &csrf),
+    );
+    private_response(html, &cookies)
 }
 
 pub(super) async fn api_get(State(state): State<AuthState>, headers: HeaderMap) -> Response {
@@ -205,13 +211,19 @@ pub(super) async fn submit(
     match save(&state.accounts, actor, update.clone()).await {
         Ok(_) => private_response(Redirect::to("/me/settings"), &[]),
         Err((status, _, message)) => match state.accounts.profile(actor).await {
-            Ok(Some(profile)) => private_response(
-                (
-                    status,
-                    pages::profile_settings(&profile, &csrf, Some(message), Some(&update)),
-                ),
-                &[],
-            ),
+            Ok(Some(profile)) => {
+                let price = match state.authoring.author_chapter_price_default(actor).await {
+                    Ok(price) => price,
+                    Err(_) => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+                };
+                let mut html =
+                    pages::profile_settings(&profile, &csrf, Some(message), Some(&update));
+                html.0 = html.0.replace(
+                    "<!--AUTHOR_CHAPTER_PRICE_FORM-->",
+                    &super::author_price_defaults::account_form(price, &csrf),
+                );
+                private_response((status, html), &[])
+            }
             _ => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         },
     }

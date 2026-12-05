@@ -234,7 +234,9 @@ async fn receive_data<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
 }
 
 mod dispatch;
+mod registration;
 pub use dispatch::{SupportFixture, SupportReply};
+pub use registration::RegistrationFixture;
 
 async fn line<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     stream: &mut BufStream<S>,

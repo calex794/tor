@@ -34,6 +34,9 @@ use tor_web::free_pack_worker::{finalize_one_verified_pack, upload_one_approved_
 
 #[path = "drop_r4b1_pg_minio/drop_05a_cutover.rs"]
 mod drop_05a_cutover;
+#[cfg(target_os = "linux")]
+#[path = "drop_r4b1_pg_minio/perf_mixed_cpu.rs"]
+mod perf_mixed_cpu;
 
 const BUCKET: &str = "tor-drop-r4b1-private-ci";
 

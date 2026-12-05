@@ -49,30 +49,31 @@ pub(super) async fn form(
     }
     let (csrf, cookies) = s.cookies.csrf_for_page(&headers);
     let status = if query.sent.as_deref() == Some("1") {
-        "<p role=\"status\">Жалоба зарегистрирована.</p>"
+        "<p class=\"ui-alert ui-alert--success\" role=\"status\">Жалоба зарегистрирована.</p>"
     } else {
         ""
     };
     let body = format!(
-        r#"<section class="section"><div class="container">
-        <h1>Жалоба на комментарий к бесплатной главе</h1>
-        <p>Глава #{chapter_id} · опубликованная редакция #{} · комментарий #{comment_id}</p>
+        r#"<section class="section auth-section"><div class="container"><div class="auth-card">
+        <h1>Жалоба на комментарий</h1>
+        <p class="ui-page-header__text">Бесплатная глава №{chapter_id} · опубликованная редакция №{} · комментарий №{comment_id}</p>
         <p>Жалоба не скрывает комментарий автоматически и не открывает платные редакции.</p>
-        {status}<form method="post" action="/reader/{chapter_id}/comments/{comment_id}/report">
-        <label>Причина <select name="reason" required>
+        {status}<form class="auth-form" method="post" action="/reader/{chapter_id}/comments/{comment_id}/report">
+        <div class="ui-form-field"><label for="report-reason">Причина</label><select class="ui-select" id="report-reason" name="reason" required>
         <option value="spam">Спам</option>
         <option value="abuse">Оскорбления или угрозы</option>
         <option value="misleading">Недостоверные сведения</option>
         <option value="other">Другое</option>
-        </select></label>
-        <label>Обоснование <textarea name="details" maxlength="500"></textarea></label>
+        </select></div>
+        <div class="ui-form-field"><label for="report-details">Обоснование (необязательно)</label>
+        <textarea class="ui-textarea" id="report-details" name="details" maxlength="500" rows="5"></textarea></div>
         <input type="hidden" name="version_id" value="{}">
         <input type="hidden" name="csrf_token" value="{}">
         <input type="hidden" name="command_key" value="{}">
-        <button type="submit">Отправить жалобу</button>
+        <button class="ui-button" type="submit">Отправить жалобу</button>
         </form>
-        <p><a href="/reader/{chapter_id}#chapter-comments">Вернуться к обсуждению</a></p>
-        </div></section>"#,
+        <p class="auth-card__footer"><a href="/reader/{chapter_id}#chapter-comments">Вернуться к обсуждению</a></p>
+        </div></div></section>"#,
         query.version_id,
         query.version_id,
         super::escape_html(&csrf),
