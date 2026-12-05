@@ -50,7 +50,9 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': group preview contains private body');
   await inspect(page, viewport, 'chapter-group-preview');
   const orderUrl = base + '/me/books/' + book + '/settings/chapter-order';
-  await page.goto(orderUrl + '#bulk-free-schedule');
+  await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
+  await page.getByRole('link', { name: 'Отложить несколько глав', exact: true }).click();
+  await page.waitForURL(orderUrl + '#bulk-free-schedule');
   await page.getByLabel('Номера глав для отложки').fill('1-2');
   await page.getByLabel('Общая дата и время (UTC)').fill(scheduledUtc);
   const [unavailable] = await Promise.all([
