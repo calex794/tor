@@ -130,7 +130,16 @@ async fn fnd00d_bodyless_writer_recovers_from_s3_outage_and_keeps_paid_v1_after_
     };
     let version_port = PgPaidStorage::new(pool.clone());
     #[cfg(feature = "s3-free")]
-    verify_opening_source(&catalog, &url, book, v1, body_v1, free_store, BUCKET_BODYLESS).await;
+    verify_opening_source(
+        &catalog,
+        &url,
+        book,
+        v1,
+        body_v1,
+        free_store,
+        BUCKET_BODYLESS,
+    )
+    .await;
 
     let encrypted_v1 = version_port.encrypted_chapter(v1).await.unwrap().unwrap();
     assert!(store.get_verified(&encrypted_v1.object).await.is_ok());
