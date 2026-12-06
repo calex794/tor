@@ -137,6 +137,7 @@ pub mod paid_asset_markers;
 
 /// Bounded policy arithmetic for paid-to-free opening, without a write path.
 pub mod paid_free_opening;
+pub mod paid_opening_selection;
 
 /// Per-book manual Shadow SEO eligibility and indexing owner.
 pub mod shadow_seo;
