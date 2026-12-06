@@ -280,6 +280,27 @@ async fn book_detail(
         {
             Ok(Some(book)) => book,
             Ok(None) => return book_error(&state, StatusCode::NOT_FOUND).await,
+            Err(ReadingError::InvalidPage)
+                if (1..=tor_reading::services::toc::MAX_PAGE_SIZE).contains(&limit)
+                    && query
+                        .after
+                        .as_deref()
+                        .and_then(tor_reading::services::toc::TocCursor::parse_at_revision)
+                        .is_some() =>
+            {
+                // In the book lookup, a valid limit and cursor can only fail
+                // page validation on revision mismatch, after book access.
+                let view = if query.view.as_deref() == Some("reader") {
+                    "&view=reader"
+                } else {
+                    ""
+                };
+                let current = format!("/books/{id}?limit={limit}{view}#chapters");
+                return auth_cookies::private_response(
+                    axum::response::Redirect::to(&current),
+                    &[],
+                );
+            }
             Err(error) => return book_error(&state, reading_status(error)).await,
         };
         let has_cover = if let Some(delivery) = state.covers.as_ref() {

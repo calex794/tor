@@ -158,6 +158,20 @@ async fn verify_public_display_order(app: &Router, book: i64, session: &str, rev
     let [(first, first_no), (second, second_no)] = ids.as_slice() else {
         panic!("at least two visible free chapters are required");
     };
+    let page = format!("/books/{book}?limit=1");
+    let first_page = send(app, request("GET", &page, "", session, ORIGIN)).await;
+    assert_eq!(first_page.status(), StatusCode::OK);
+    let first_page = body_of(first_page).await;
+    let marker = format!("href=\"{page}&amp;after=");
+    let old_page = first_page
+        .split_once(&marker)
+        .unwrap()
+        .1
+        .split_once("#chapters\"")
+        .unwrap()
+        .0;
+    let old_page = format!("{page}&after={old_page}");
+
     let base = format!("/api/v1/books/{book}/toc/window");
     let around = format!("{base}?limit=1&around_chapter_id={first}");
     let response = send(app, request("GET", &around, "", "", ORIGIN)).await;
@@ -225,6 +239,21 @@ async fn verify_public_display_order(app: &Router, book: i64, session: &str, rev
     );
     let response = send(app, request("POST", &settings, &apply, &cookies, ORIGIN)).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let stale_html = send(app, request("GET", &old_page, "", session, ORIGIN)).await;
+    assert_eq!(stale_html.status(), StatusCode::SEE_OTHER);
+    assert_eq!(stale_html.headers()[header::CACHE_CONTROL], "no-store");
+    let current = stale_html.headers()[header::LOCATION].to_str().unwrap();
+    assert_eq!(current, format!("{page}#chapters"));
+    let recovered = send(
+        app,
+        request("GET", current.split_once('#').unwrap().0, "", session, ORIGIN),
+    )
+    .await;
+    assert_eq!(recovered.status(), StatusCode::OK);
+    let recovered = body_of(recovered).await;
+    assert!(recovered.contains("owner-toc-selection"));
+    assert!(recovered.contains(&format!("href=\"/reader/{second}\"")));
+
     let replay = send(app, request("POST", &settings, &apply, &cookies, ORIGIN)).await;
     assert_eq!(replay.status(), StatusCode::CONFLICT);
     let response = send(

@@ -44,8 +44,22 @@ pub(super) async fn verify_book_pages(
     .unwrap();
     assert!(revision > 0);
     let stale = format!("{book_url}?limit={PAGE}&after={after_number}.{after_id}");
+    let response = send(app, request("GET", &stale, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
     assert_eq!(
-        send(app, request("GET", &stale, "", session, ORIGIN))
+        response.headers()[header::LOCATION],
+        format!("{book_url}?limit={PAGE}#chapters")
+    );
+    let reader = format!("{stale}&view=reader");
+    let response = send(app, request("GET", &reader, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    assert_eq!(
+        response.headers()[header::LOCATION],
+        format!("{book_url}?limit={PAGE}&view=reader#chapters")
+    );
+    let malformed = format!("{book_url}?limit={PAGE}&after=invalid");
+    assert_eq!(
+        send(app, request("GET", &malformed, "", session, ORIGIN))
             .await
             .status(),
         StatusCode::BAD_REQUEST
