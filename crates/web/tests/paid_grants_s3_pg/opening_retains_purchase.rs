@@ -325,6 +325,159 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         "ENOT_OPENING_PRESERVES_PURCHASED_V1_TEXT_AND_PNG_WHILE_GUEST_GETS_V3_OK"
     )
     .unwrap();
+    verify_multiple_openings(
+        &url,
+        (&accounts, owner),
+        (&registry, &paid_store, &kek),
+        &publisher,
+    )
+    .await;
+}
+
+async fn verify_multiple_openings(
+    url: &str,
+    (accounts, owner): (&PgAccounts, i64),
+    storage: (&PgStorageRegistry, &S3PrivateStore, &ContentKek),
+    publisher: &PgFreeAuthorPublisher<S3FreeChapterStore>,
+) {
+    let pool = accounts.pool();
+    let books = PgPaidStorage::new(pool.clone());
+    let scheduler = PgAuthoring::new(pool.clone());
+    for cap in [2, 1] {
+        let book = scalar(
+            url,
+            &format!(
+                "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+                 VALUES('ci:opening-two-{cap}','ru','Two openings','public',{owner},'basic') RETURNING id"
+            ),
+        );
+        let mut editions = Vec::new();
+        for number in [1, 2] {
+            let chapter = scalar(
+                url,
+                &format!(
+                    "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
+                     VALUES({book},{number},'Two openings','public','paid',175) RETURNING id"
+                ),
+            );
+            let object_id = format!("a18bf0c4-2026-4050-8354-{:012x}", 0x20 + cap * 2 + number);
+            let (edition, object) =
+                write_encrypted_edition(storage, url, (chapter, 1, TEXT_V2, &object_id)).await;
+            books
+                .attach_verified_and_publish(
+                    owner,
+                    book,
+                    edition,
+                    &object,
+                    PaidPublication::Publish {
+                        expected_current: None,
+                    },
+                )
+                .await
+                .unwrap();
+            editions.push(edition);
+        }
+        let now = scalar(
+            url,
+            "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint",
+        );
+        let target = now / 60 * 60 - 60;
+        let mut tx = pool.begin().await.unwrap();
+        PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, editions[0])
+            .await
+            .unwrap();
+        PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, target, 2)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        pg(
+            url,
+            &format!(
+                "INSERT INTO book_paid_opening_execution_caps(book_id,policy_revision,enabled,remaining_openings)
+                 VALUES({book},1,true,{cap})"
+            ),
+        );
+        let claim = scheduler.claim_paid_opening_slot_at(now).await.unwrap().unwrap();
+        assert_eq!(claim.book_id, book);
+        assert_eq!(claim.planned_chapters, 2);
+        let mut reserved = Vec::new();
+        for edition in &editions {
+            let mut tx = pool.begin().await.unwrap();
+            let version = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, *edition)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            publisher
+                .stage_paid_opening_single_text(&claim, *edition, version, TEXT_V2)
+                .await
+                .unwrap();
+            reserved.push(version);
+        }
+        assert_ne!(reserved[0], reserved[1]);
+        // The worker has no reply for its first commit, but it does retain the
+        // exact original command, so replay can discover the committed ID.
+        publisher
+            .promote_paid_opening_single(&claim, editions[0], reserved[0])
+            .await
+            .unwrap();
+        assert_eq!(
+            publisher
+                .promote_paid_opening_single(&claim, editions[0], reserved[0])
+                .await
+                .unwrap(),
+            reserved[0].get()
+        );
+        assert!(matches!(
+            publisher
+                .promote_paid_opening_single(&claim, editions[1], reserved[1])
+                .await,
+            Err(tor_books::services::authoring::AuthorError::Conflict)
+        ));
+        let resumed = scheduler.resume_paid_opening_claim(&claim).await.unwrap();
+        if cap == 2 {
+            let resumed = resumed.expect("another chapter fits the same live epoch");
+            assert_eq!(resumed.claim_epoch, claim.claim_epoch);
+            assert_eq!(resumed.target_unix, target);
+            assert_eq!(resumed.verified_chapters, 1);
+            assert_eq!(
+                publisher
+                    .promote_paid_opening_single(&resumed, editions[1], reserved[1])
+                    .await
+                    .unwrap(),
+                reserved[1].get()
+            );
+        } else {
+            assert!(resumed.is_none(), "an exhausted book closes immediately");
+        }
+        let expected_second = if cap == 2 {
+            reserved[1].get()
+        } else {
+            editions[1].version_id.get()
+        };
+        let chapter_one = editions[0].chapter_id.get();
+        let chapter_two = editions[1].chapter_id.get();
+        assert_eq!(
+            pg(
+                url,
+                &format!(
+                    "SELECT cap.remaining_openings,s.verified_chapters,s.closed_at IS NOT NULL,
+                       (SELECT count(*) FROM book_paid_opening_transition_receipts
+                        WHERE chapter_id IN ({chapter_one},{chapter_two})),
+                       (SELECT version_id FROM chapter_publications WHERE chapter_id={chapter_one}),
+                       (SELECT version_id FROM chapter_publications WHERE chapter_id={chapter_two})
+                     FROM book_paid_opening_execution_caps cap
+                     JOIN book_paid_free_opening_slots s USING(book_id,policy_revision)
+                     WHERE cap.book_id={book}"
+                ),
+            ),
+            format!("0|{cap}|t|{cap}|{}|{expected_second}", reserved[0].get())
+        );
+    }
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_TWO_REAL_CHAPTERS_SAME_EPOCH_AND_CAP_ONE_EARLY_CLOSE_OK"
+    )
+    .unwrap();
 }
 
 fn opening_test_constraint(book: Option<i64>) {
