@@ -5,7 +5,11 @@ use std::{
     time::{Duration, Instant},
 };
 use tor_accounts::repositories::PgAccounts;
-use tor_books::repositories::{guest_prefix::PgGuestPrefix, postgres::PgAuthoring, PgCatalog};
+use tor_books::repositories::{
+    guest_prefix::PgGuestPrefix,
+    postgres::{book_delayed_schedule::ScheduleDiagnostics, PgAuthoring},
+    PgCatalog,
+};
 use tor_imports::repositories::postgres::PgImportJobs;
 
 #[derive(Default)]
@@ -13,7 +17,7 @@ pub(super) struct Queues {
     moderation: Option<i64>,
     import: Option<i64>,
     import_wait_seconds: Option<Option<i64>>,
-    schedule: Option<(i64, i64)>,
+    schedule: Option<ScheduleDiagnostics>,
     guest: Option<i64>,
 }
 
@@ -64,6 +68,14 @@ fn capped(value: Option<i64>) -> String {
         Some(1001..) => "1001+".to_owned(),
         Some(n) if n >= 0 => n.to_string(),
         _ => "Нет измерения".to_owned(),
+    }
+}
+
+fn due_age(value: Option<Option<i64>>) -> String {
+    match value {
+        Some(Some(seconds)) => format!("{} с после срока", seconds.max(0)),
+        Some(None) => "нет заданий, срок которых наступил".to_owned(),
+        None => "Нет измерения".to_owned(),
     }
 }
 
@@ -142,9 +154,12 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 "Авторизация, PostgreSQL, схема расписаний и хранилище",
                 180,
                 format!(
-                    "Ручные задания: {}; наступившие расписания: {} (включая блокировки)",
-                    capped(snapshot.queues.schedule.map(|pair| pair.0)),
-                    capped(snapshot.queues.schedule.map(|pair| pair.1)),
+                    "Ручные задания: {}; наступившие расписания: {} (включая блокировки). \
+                     Самое старое ручное задание: {}. Самое старое расписание: {}",
+                    capped(snapshot.queues.schedule.as_ref().map(|row| row.manual_count)),
+                    capped(snapshot.queues.schedule.as_ref().map(|row| row.cadence_due_count)),
+                    due_age(snapshot.queues.schedule.as_ref().map(|row| row.oldest_manual_due_seconds)),
+                    due_age(snapshot.queues.schedule.as_ref().map(|row| row.oldest_cadence_due_seconds)),
                 ),
             ),
             Worker::GuestPrefix => (
@@ -249,6 +264,25 @@ mod tests {
         assert!(html.contains("Самое старое ожидающее задание: 3600 с в очереди"));
         assert!(html.contains("Последнее завершение</dt><dd>"));
         assert!(!html.contains("перезапустите TOR"));
+    }
+
+    #[test]
+    fn schedule_ages_distinguish_empty_from_unavailable() {
+        let html = render(&Snapshot {
+            runtime: [Observation::EMPTY; Worker::ALL.len()],
+            queues: Queues {
+                schedule: Some(ScheduleDiagnostics {
+                    manual_count: 2,
+                    cadence_due_count: 0,
+                    oldest_manual_due_seconds: Some(3600),
+                    oldest_cadence_due_seconds: None,
+                }),
+                ..Queues::default()
+            },
+        });
+        assert!(html.contains("Самое старое ручное задание: 3600 с после срока"));
+        assert!(html.contains("Самое старое расписание: нет заданий, срок которых наступил"));
+        assert_eq!(due_age(None), "Нет измерения");
     }
 
     #[test]

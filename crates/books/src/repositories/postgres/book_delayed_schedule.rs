@@ -15,6 +15,14 @@ pub use occurrences::BookSlotClaim;
 pub use release::BookSlotReleaseOutcome;
 use sqlx::{Postgres, Row, Transaction};
 
+#[derive(Debug, sqlx::FromRow, PartialEq, Eq)]
+pub struct ScheduleDiagnostics {
+    pub manual_count: i64,
+    pub cadence_due_count: i64,
+    pub oldest_manual_due_seconds: Option<i64>,
+    pub oldest_cadence_due_seconds: Option<i64>,
+}
+
 async fn require_manager(
     tx: &mut Transaction<'_, Postgres>,
     actor: i64,
@@ -171,15 +179,24 @@ impl PgAuthoring {
         Ok(())
     }
 
-    /// Capped counts of manual pending/claimed releases and due book cadences.
-    /// Due cadences can be blocked or deferred by paid capability.
-    pub async fn diagnostic_schedule_counts(&self) -> Result<(i64, i64), AuthorError> {
+    /// Capped counts and age of the oldest due item for each queue.
+    /// Due items can be blocked or deferred; age is not a worker health verdict.
+    pub async fn diagnostic_schedule_counts(&self) -> Result<ScheduleDiagnostics, AuthorError> {
         sqlx::query_as(
             "SELECT
              (SELECT count(*) FROM (SELECT 1 FROM chapter_scheduled_releases
-               WHERE status IN ('pending','claimed') LIMIT 1001) AS manual),
+               WHERE status IN ('pending','claimed') LIMIT 1001) AS manual) AS manual_count,
              (SELECT count(*) FROM (SELECT 1 FROM book_delayed_publication_settings
-               WHERE enabled AND next_slot_at<=clock_timestamp() LIMIT 1001) AS cadence)",
+               WHERE enabled AND next_slot_at<=statement_timestamp() LIMIT 1001) AS cadence)
+               AS cadence_due_count,
+             (SELECT floor(extract(epoch FROM statement_timestamp()-scheduled_at))::bigint
+               FROM chapter_scheduled_releases
+               WHERE status IN ('pending','claimed') AND scheduled_at<=statement_timestamp()
+               ORDER BY scheduled_at,chapter_id LIMIT 1) AS oldest_manual_due_seconds,
+             (SELECT floor(extract(epoch FROM statement_timestamp()-next_slot_at))::bigint
+               FROM book_delayed_publication_settings
+               WHERE enabled AND next_slot_at<=statement_timestamp()
+               ORDER BY next_slot_at,book_id LIMIT 1) AS oldest_cadence_due_seconds",
         )
         .fetch_one(&self.pool)
         .await

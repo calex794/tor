@@ -80,7 +80,9 @@ pub(super) async fn verify_shared_owner_toc(
     assert!(html.contains("Управлять отложкой"));
     assert!(html.contains("Действия с группой глав"));
     assert!(html.contains("owner-toc-selection"));
-    assert!(html.contains(&format!("value=\"{start}\" aria-label=\"Выбрать главу {start}\"")));
+    assert!(html.contains(&format!(
+        "value=\"{start}\" aria-label=\"Выбрать главу {start}\""
+    )));
     let next_number = start + 1;
     let selected_path = format!(
         "/me/books/{book}/settings/chapter-order?toc_chapter={next_number}&toc_chapter={start}"

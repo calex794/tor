@@ -171,10 +171,7 @@ async fn page(
                         Ok(archived) => {
                             let panel = group_form::history_panel(&history)
                                 + &bulk_archive_form::controls(book, &csrf, &archived, &selected);
-                            private_response(
-                                form(book, &csrf, None, &panel, &selected),
-                                &cookies,
-                            )
+                            private_response(form(book, &csrf, None, &panel, &selected), &cookies)
                         }
                         Err(err) => error(err),
                     }
