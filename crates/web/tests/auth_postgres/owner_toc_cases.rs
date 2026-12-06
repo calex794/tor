@@ -66,6 +66,7 @@ pub(super) async fn verify_shared_owner_toc(
         assert!(!html.contains("OWNER_TOC_"));
         assert!(!html.contains("Управление главами"));
         assert!(!html.contains("Действия с группой глав"));
+        assert!(!html.contains("owner-toc-selection"));
         assert!(!html.contains("<!--BOOK_TOC_ITEMS_"));
     }
     let response = send(app, request("GET", &path, "", session, ORIGIN)).await;
@@ -78,6 +79,27 @@ pub(super) async fn verify_shared_owner_toc(
     assert!(html.contains("Отложена:"));
     assert!(html.contains("Управлять отложкой"));
     assert!(html.contains("Действия с группой глав"));
+    assert!(html.contains("owner-toc-selection"));
+    assert!(html.contains(&format!(
+        "value=\"{start}\" aria-label=\"Выбрать главу {start}\""
+    )));
+    let next_number = start + 1;
+    let selected_path = format!(
+        "/me/books/{book}/settings/chapter-order?toc_chapter={next_number}&toc_chapter={start}"
+    );
+    let response = send(app, request("GET", &selected_path, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let selected = body_of(response).await;
+    for id in ["group-numbers", "bulk-publish-numbers", "archive-numbers"] {
+        assert!(selected.contains(&format!(
+            "id=\"{id}\" class=\"ui-input\" value=\"{start}, {next_number}\""
+        )));
+    }
+    assert!(!selected.contains("OWNER_TOC_PRIVATE_BODY"));
+    let invalid = format!("/me/books/{book}/settings/chapter-order?toc_chapter=0");
+    let response = send(app, request("GET", &invalid, "", session, ORIGIN)).await;
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     assert!(html.contains(&format!("/me/books/{book}/settings/chapter-order")));
     assert!(html.contains(&format!(
         "/me/books/{book}/chapters/{}/edit",
@@ -98,6 +120,7 @@ pub(super) async fn verify_shared_owner_toc(
     assert!(!preview.contains("OWNER_TOC_"));
     assert!(!preview.contains("Управлять отложкой"));
     assert!(!preview.contains("Действия с группой глав"));
+    assert!(!preview.contains("owner-toc-selection"));
     assert!(preview.contains("Вернуться к управлению главами"));
     let next = format!("{path}?limit=1&after={}.{}", start, saved[0].chapter_id);
     let next = send(app, request("GET", &next, "", session, ORIGIN)).await;

@@ -412,7 +412,9 @@ def main():
             stop(process)
         for log in logs:
             log.close()
-    accept_background(output, database, password)
+    background = accept_background(output, database, password)
+    report["background_import"] = background
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":

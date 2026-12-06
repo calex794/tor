@@ -158,13 +158,13 @@ pub(super) fn history_panel(entries: &[ChapterOrderHistoryEntry]) -> String {
     html
 }
 
-pub(super) fn controls(book: i64, csrf: &str) -> String {
+pub(super) fn controls(book: i64, csrf: &str, selected: &str) -> String {
     let csrf = crate::pages::escape_html(csrf);
     format!(
         r#"<form class="author-editor__form" method="post" action="/me/books/{book}/settings/chapter-order">
 <fieldset class="author-editor__panel"><legend>Переместить группу глав</legend>
 <label for="group-numbers">Номера глав или диапазон</label>
-<input id="group-numbers" class="ui-input" name="group_numbers" type="text" maxlength="1200" required placeholder="1, 4, 8 или 20-30">
+<input id="group-numbers" class="ui-input" value="{selected}" name="group_numbers" type="text" maxlength="1200" required placeholder="1, 4, 8 или 20-30">
 <p>От 2 до 100 существующих глав. Диапазон включает доступные главы, пропуски номеров не заполняются. Текущий порядок внутри группы сохранится.</p>
 <label for="group-before">Перед главой с номером (группа)</label>
 <input id="group-before" class="ui-input" name="before_no" type="number" min="1">

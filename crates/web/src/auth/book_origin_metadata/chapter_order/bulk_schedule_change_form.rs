@@ -13,14 +13,14 @@ use tor_books::{
     services::authoring::AuthorError,
 };
 
-pub(super) fn controls(book: i64, csrf: &str) -> String {
+pub(super) fn controls(book: i64, csrf: &str, selected: &str) -> String {
     let csrf = pages::escape_html(csrf);
     format!(
         r#"<section id="bulk-schedule-change"><h2>Перенести или отменить отложку группы</h2>
 <p>Выберите от 2 до 100 ожидающих глав. Введите номера через запятую или диапазон. Если выпуск хотя бы одной главы уже начат, ничего не изменится.</p>
 <form class="author-editor__form" method="post" action="/me/books/{book}/settings/chapter-order">
 <label for="bulk-move-numbers">Номера глав для переноса срока</label>
-<input id="bulk-move-numbers" class="ui-input" name="bulk_numbers" maxlength="1200" required>
+<input id="bulk-move-numbers" class="ui-input" value="{selected}" name="bulk_numbers" maxlength="1200" required>
 <label for="bulk-move-utc">Новая общая дата и время (UTC)</label>
 <input id="bulk-move-utc" class="ui-input" name="bulk_utc" type="datetime-local" required>
 <input type="hidden" name="action" value="bulk_move_preview">
@@ -29,7 +29,7 @@ pub(super) fn controls(book: i64, csrf: &str) -> String {
 </form>
 <form class="author-editor__form" method="post" action="/me/books/{book}/settings/chapter-order">
 <label for="bulk-cancel-numbers">Номера глав для отмены отложки</label>
-<input id="bulk-cancel-numbers" class="ui-input" name="bulk_numbers" maxlength="1200" required>
+<input id="bulk-cancel-numbers" class="ui-input" value="{selected}" name="bulk_numbers" maxlength="1200" required>
 <input type="hidden" name="action" value="bulk_cancel_preview">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <button class="ui-button" type="submit">Проверить отмену отложки</button>

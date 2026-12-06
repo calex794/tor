@@ -29,7 +29,10 @@ use tor_books::{
 };
 use tor_observability::services::{
     lookup,
-    trace::{background::{lookup::BackgroundPage, Outcome}, RequestTrace},
+    trace::{
+        background::{lookup::BackgroundPage, Outcome},
+        RequestTrace,
+    },
 };
 
 const TEXT: &str = "Глава 1: Проверка\nS059_PRIVATE_IMPORT_BODY_A\n\nГлава 2: Завершение\nS059_PRIVATE_IMPORT_BODY_B";
@@ -72,7 +75,10 @@ impl Web {
     }
 
     async fn enqueue(&self, authoring: &PgAuthoring, owner: i64, label: &str) -> Queued {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let book = new_book(
             &format!("tor-ci:s059-background:{label}:{nonce}"),
             "ru",
@@ -90,12 +96,26 @@ impl Web {
         });
         let path = format!("/me/books/{book}/chapters/import-queue");
         if label == "retry" {
-            assert_eq!(self.post(&path, "", &payload).await.status(), StatusCode::FORBIDDEN);
+            assert_eq!(
+                self.post(&path, "", &payload).await.status(),
+                StatusCode::FORBIDDEN
+            );
             let mut bad = payload.clone();
             bad["csrf_token"] = json!("invalid");
-            assert_eq!(self.post(&path, &self.cookie, &bad).await.status(), StatusCode::FORBIDDEN);
-            assert_eq!(self.post(&path, &self.stranger, &payload).await.status(), StatusCode::NOT_FOUND);
-            assert_eq!(sql(&format!("SELECT count(*) FROM chapter_import_jobs WHERE book_id={book}")), "0");
+            assert_eq!(
+                self.post(&path, &self.cookie, &bad).await.status(),
+                StatusCode::FORBIDDEN
+            );
+            assert_eq!(
+                self.post(&path, &self.stranger, &payload).await.status(),
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                sql(&format!(
+                    "SELECT count(*) FROM chapter_import_jobs WHERE book_id={book}"
+                )),
+                "0"
+            );
         }
         let response = self.post(&path, &self.cookie, &payload).await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -110,31 +130,51 @@ impl Web {
         let job = value["job_id"].as_i64().unwrap();
         assert!(job > 0);
         assert_eq!(origin(job), format!("{parent:032x}"));
-        Queued { book, job, parent, payload }
+        Queued {
+            book,
+            job,
+            parent,
+            payload,
+        }
     }
 
     async fn operator(&self, parent: u128) -> String {
-        let response = self.client
+        let response = self
+            .client
             .get(format!("{}/ops/traces?id={parent:032x}", self.base))
             .basic_auth("operator", Some(&self.password))
-            .send().await.unwrap();
+            .send()
+            .await
+            .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["cache-control"], "no-store");
         assert_eq!(response.headers()["x-frame-options"], "DENY");
         let text = response.text().await.unwrap();
-        for forbidden in [FILENAME, "S059_PRIVATE_IMPORT_BODY", "s059-private-owner", "staging/chapters/"] {
-            assert!(!text.contains(forbidden), "private import data escaped into diagnostics");
+        for forbidden in [
+            FILENAME,
+            "S059_PRIVATE_IMPORT_BODY",
+            "s059-private-owner",
+            "staging/chapters/",
+        ] {
+            assert!(
+                !text.contains(forbidden),
+                "private import data escaped into diagnostics"
+            );
         }
         text
     }
 }
 
 fn origin(job: i64) -> String {
-    sql(&format!("SELECT encode(parent_trace_id,'hex') FROM chapter_import_jobs WHERE id={job}"))
+    sql(&format!(
+        "SELECT encode(parent_trace_id,'hex') FROM chapter_import_jobs WHERE id={job}"
+    ))
 }
 
 fn count_chapters(book: i64) -> String {
-    sql(&format!("SELECT count(*) FROM chapters WHERE book_id={book}"))
+    sql(&format!(
+        "SELECT count(*) FROM chapters WHERE book_id={book}"
+    ))
 }
 
 async fn root(parent: u128) -> RequestTrace {
@@ -146,7 +186,10 @@ async fn root(parent: u128) -> RequestTrace {
                 return root;
             }
         }
-        assert!(started.elapsed() < Duration::from_secs(10), "HTTP root missing");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "HTTP root missing"
+        );
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
 }
@@ -154,14 +197,21 @@ async fn root(parent: u128) -> RequestTrace {
 async fn wait_writer() {
     let started = Instant::now();
     while children(0).is_none() {
-        assert!(started.elapsed() < Duration::from_secs(10), "actual writer unavailable");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "actual writer unavailable"
+        );
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
 }
 
 fn assert_outcomes(parent: u128, expected: &[(u8, Outcome)]) -> BackgroundPage {
     let page = children(parent).expect("actual writer lookup");
-    let mut actual: Vec<_> = page.items.iter().map(|(_, r)| (r.attempt, r.outcome)).collect();
+    let mut actual: Vec<_> = page
+        .items
+        .iter()
+        .map(|(_, r)| (r.attempt, r.outcome))
+        .collect();
     actual.sort_by_key(|row| row.0);
     assert_eq!(actual, expected);
     assert_eq!(page.matches as usize, expected.len());
@@ -184,7 +234,10 @@ async fn s059_http_import_retry_and_restart_evidence() {
     let source_dir = output.join("private/background-store");
     fs::create_dir(&source_dir).unwrap();
     fs::set_permissions(&source_dir, fs::Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(sql("SELECT count(*) FROM chapter_import_jobs WHERE status IN ('queued','running')"), "0");
+    assert_eq!(
+        sql("SELECT count(*) FROM chapter_import_jobs WHERE status IN ('queued','running')"),
+        "0"
+    );
     assert!(tor_web::activate_ril_sqlx_observation());
     let catalog = PgCatalog::connect(DATABASE).await.unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
@@ -192,26 +245,49 @@ async fn s059_http_import_retry_and_restart_evidence() {
     let token = generate_session_token();
     let stranger = generate_session_token();
     let csrf = generate_session_token();
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     let password_hash = hash_password("S059DisposableFixtureOnly2026").unwrap();
-    let owner = accounts.register_with_session(
-        &format!("s059-private-owner-{nonce}@example.invalid"), "Trace owner", &password_hash,
-        &session_token_digest(&token), NonZeroU32::new(3600).unwrap(),
-    ).await.unwrap();
-    accounts.register_with_session(
-        &format!("s059-stranger-{nonce}@example.invalid"), "Trace stranger", &password_hash,
-        &session_token_digest(&stranger), NonZeroU32::new(3600).unwrap(),
-    ).await.unwrap();
+    let owner = accounts
+        .register_with_session(
+            &format!("s059-private-owner-{nonce}@example.invalid"),
+            "Trace owner",
+            &password_hash,
+            &session_token_digest(&token),
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
+    accounts
+        .register_with_session(
+            &format!("s059-stranger-{nonce}@example.invalid"),
+            "Trace stranger",
+            &password_hash,
+            &session_token_digest(&stranger),
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let app = tor_web::router_with_postgres(catalog.clone()).merge(
         tor_web::instrument_additional_routes(tor_web::chapter_import_queue_http::router(
-            accounts, false, base.clone(), Arc::new(FixtureStore::new("http")),
+            accounts,
+            false,
+            base.clone(),
+            Arc::new(FixtureStore::new("http")),
         )),
     );
-    let _server = Server(tokio::spawn(async move { axum::serve(listener, app).await.unwrap(); }));
+    let _server = Server(tokio::spawn(async move {
+        axum::serve(listener, app).await.unwrap();
+    }));
     let web = Web {
-        client: Client::builder().timeout(Duration::from_secs(8)).build().unwrap(),
+        client: Client::builder()
+            .timeout(Duration::from_secs(8))
+            .build()
+            .unwrap(),
         base,
         cookie: format!("tor-dev-session={token}; tor-dev-csrf={csrf}"),
         stranger: format!("tor-dev-session={stranger}; tor-dev-csrf={csrf}"),
@@ -223,10 +299,22 @@ async fn s059_http_import_retry_and_restart_evidence() {
 
     let retry = web.enqueue(&authoring, owner, "retry").await;
     let http_before = root(retry.parent).await;
-    assert!(http_before.sqlx.as_ref().is_some_and(|sql| sql.observed_queries > 0));
-    let replay = web.post(&format!("/me/books/{}/chapters/import-queue", retry.book), &web.cookie, &retry.payload).await;
+    assert!(http_before
+        .sqlx
+        .as_ref()
+        .is_some_and(|sql| sql.observed_queries > 0));
+    let replay = web
+        .post(
+            &format!("/me/books/{}/chapters/import-queue", retry.book),
+            &web.cookie,
+            &retry.payload,
+        )
+        .await;
     assert_eq!(replay.status(), StatusCode::OK);
-    assert_ne!(replay.headers()["x-request-id"], format!("{:032x}", retry.parent));
+    assert_ne!(
+        replay.headers()["x-request-id"],
+        format!("{:032x}", retry.parent)
+    );
     assert_eq!(replay.json::<Value>().await.unwrap()["job_id"], retry.job);
     assert_eq!(origin(retry.job), format!("{:032x}", retry.parent));
     let mut process = worker("retry", retry.parent, 1);
@@ -239,9 +327,16 @@ async fn s059_http_import_retry_and_restart_evidence() {
     assert_outcomes(retry.parent, &[(1, Outcome::Retried)]);
     expire(retry.job);
     worker("complete", retry.parent, 2).wait().await;
-    let attempts = assert_outcomes(retry.parent, &[(1, Outcome::Retried), (2, Outcome::Completed)]);
+    let attempts = assert_outcomes(
+        retry.parent,
+        &[(1, Outcome::Retried), (2, Outcome::Completed)],
+    );
     assert_eq!(count_chapters(retry.book), "2");
-    assert_eq!(root(retry.parent).await, http_before, "worker time must not rewrite HTTP duration");
+    assert_eq!(
+        root(retry.parent).await,
+        http_before,
+        "worker time must not rewrite HTTP duration"
+    );
     assert!(attempts.items.iter().all(|(_, r)| r.phase_us[0] >= 200_000));
 
     let outage = web.enqueue(&authoring, owner, "outage").await;
@@ -249,15 +344,25 @@ async fn s059_http_import_retry_and_restart_evidence() {
     store.kill();
     worker("down", outage.parent, 1).wait().await;
     assert_eq!(count_chapters(outage.book), "2");
-    assert_eq!(sql(&format!("SELECT status FROM chapter_import_jobs WHERE id={}", outage.job)), "succeeded");
+    assert_eq!(
+        sql(&format!(
+            "SELECT status FROM chapter_import_jobs WHERE id={}",
+            outage.job
+        )),
+        "succeeded"
+    );
     store = writer();
     wait_writer().await;
     assert_outcomes(outage.parent, &[]);
     assert!(web.operator(outage.parent).await.contains("не доказывает"));
 
     for headers in [None, Some(&web.cookie)] {
-        let mut request = web.client.get(format!("{}/ops/traces?id={:032x}", web.base, retry.parent));
-        if let Some(cookie) = headers { request = request.header("cookie", cookie); }
+        let mut request = web
+            .client
+            .get(format!("{}/ops/traces?id={:032x}", web.base, retry.parent));
+        if let Some(cookie) = headers {
+            request = request.header("cookie", cookie);
+        }
         let denied = request.send().await.unwrap();
         assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
         assert_eq!(denied.headers()["cache-control"], "no-store");
@@ -282,12 +387,25 @@ async fn s059_http_import_retry_and_restart_evidence() {
             .env("TOR_TEST_OPERATOR_PASSWORD", password)
             .env("TOR_S059_OUTPUT", destination)
             .env("TOR_S059_BACKGROUND_CASES", browser_cases)
-            .status().unwrap()
-    }).await.unwrap();
-    assert!(browser.success(), "actual background operator browser checks failed");
+            .status()
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert!(
+        browser.success(),
+        "actual background operator browser checks failed"
+    );
     let bytes = fs::read(output.join("private/background.sqlite3")).unwrap();
-    for secret in [FILENAME, "S059_PRIVATE_IMPORT_BODY", "s059-private-owner", "staging/chapters/"] {
-        assert!(!bytes.windows(secret.len()).any(|part| part == secret.as_bytes()));
+    for secret in [
+        FILENAME,
+        "S059_PRIVATE_IMPORT_BODY",
+        "s059-private-owner",
+        "staging/chapters/",
+    ] {
+        assert!(!bytes
+            .windows(secret.len())
+            .any(|part| part == secret.as_bytes()));
     }
     let report = json!({
         "scenario": "S059_background_import", "source_sha": std::env::var("GITHUB_SHA").unwrap(),
@@ -301,7 +419,11 @@ async fn s059_http_import_retry_and_restart_evidence() {
         "other_background_workers_tested": false, "production_slo_proven": false,
         "independent_staging_tested": false, "release_approved": false
     });
-    fs::write(output.join("background-report.json"), serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    fs::write(
+        output.join("background-report.json"),
+        serde_json::to_vec_pretty(&report).unwrap(),
+    )
+    .unwrap();
     println!("S059_BACKGROUND_REAL_HTTP_PG_WRITER_BROWSER_OK");
     store.kill();
 }

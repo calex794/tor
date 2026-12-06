@@ -12,14 +12,14 @@ use tor_books::{
     services::authoring::AuthorError,
 };
 
-pub(super) fn controls(book: i64, csrf: &str) -> String {
+pub(super) fn controls(book: i64, csrf: &str, selected: &str) -> String {
     let csrf = pages::escape_html(csrf);
     format!(
         r#"<section id="bulk-free-publish"><h2>Опубликовать несколько глав</h2>
 <p>Выберите от 2 до 100 бесплатных черновиков без расписания. После подтверждения вся группа станет доступна читателям в рамках настроек книги.</p>
 <form class="author-editor__form" method="post" action="/me/books/{book}/settings/chapter-order">
 <label for="bulk-publish-numbers">Номера глав для публикации</label>
-<input id="bulk-publish-numbers" class="ui-input" name="bulk_numbers" maxlength="1200" required aria-describedby="bulk-publish-numbers-help">
+<input id="bulk-publish-numbers" class="ui-input" value="{selected}" name="bulk_numbers" maxlength="1200" required aria-describedby="bulk-publish-numbers-help">
 <p id="bulk-publish-numbers-help">Список через запятую (2, 4, 7) или диапазон без пропущенных номеров (5-10).</p>
 <input type="hidden" name="action" value="bulk_publish_preview">
 <input type="hidden" name="csrf_token" value="{csrf}">

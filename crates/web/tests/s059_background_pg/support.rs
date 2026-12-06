@@ -40,7 +40,15 @@ pub fn guard() -> PathBuf {
 
 pub fn sql(statement: &str) -> String {
     let output = Command::new("psql")
-        .args([DATABASE, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-c", statement])
+        .args([
+            DATABASE,
+            "-X",
+            "-qAt",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            statement,
+        ])
         .output()
         .unwrap();
     assert!(output.status.success(), "disposable SQL fixture failed");
@@ -55,10 +63,7 @@ pub struct FixtureStore {
 
 impl FixtureStore {
     pub fn new(mode: &str) -> Self {
-        assert!(matches!(
-            mode,
-            "http" | "retry" | "complete" | "down"
-        ));
+        assert!(matches!(mode, "http" | "retry" | "complete" | "down"));
         Self {
             directory: guard().join("private/background-store"),
             mode: mode.to_owned(),
@@ -66,7 +71,8 @@ impl FixtureStore {
     }
 
     fn object(&self, key: &str) -> PathBuf {
-        self.directory.join(hex::encode(Sha256::digest(key.as_bytes())))
+        self.directory
+            .join(hex::encode(Sha256::digest(key.as_bytes())))
     }
 }
 
@@ -83,7 +89,12 @@ impl ChapterImportObjectStore for FixtureStore {
             return Err(StoreError::Invalid);
         }
         let path = self.object(key);
-        match fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&path)
+        {
             Ok(mut file) => file.write_all(bytes).map_err(|_| StoreError::Unavailable),
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
                 if fs::read(path).map_err(|_| StoreError::Unavailable)? == bytes {
@@ -139,7 +150,10 @@ impl TestProcess {
                 assert!(status.success(), "isolated worker process failed");
                 return;
             }
-            assert!(started.elapsed() < Duration::from_secs(25), "worker timeout");
+            assert!(
+                started.elapsed() < Duration::from_secs(25),
+                "worker timeout"
+            );
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
     }
@@ -211,9 +225,12 @@ pub fn children(parent: u128) -> Option<lookup::BackgroundPage> {
 async fn worker_process() {
     guard();
     let mode = std::env::var("TOR_S059_WORKER_MODE").unwrap();
-    let parent = u128::from_str_radix(&std::env::var("TOR_S059_WORKER_PARENT").unwrap(), 16)
+    let parent =
+        u128::from_str_radix(&std::env::var("TOR_S059_WORKER_PARENT").unwrap(), 16).unwrap();
+    let attempt: u8 = std::env::var("TOR_S059_WORKER_ATTEMPT")
+        .unwrap()
+        .parse()
         .unwrap();
-    let attempt: u8 = std::env::var("TOR_S059_WORKER_ATTEMPT").unwrap().parse().unwrap();
     let catalog = PgCatalog::connect(DATABASE).await.unwrap();
     let worker = ChapterImportWorker::new(&catalog, Arc::new(FixtureStore::new(&mode)));
     let (result, expected) = match mode.as_str() {
@@ -228,13 +245,21 @@ async fn worker_process() {
         let started = Instant::now();
         loop {
             if children(parent).is_some_and(|page| {
-                page.items.iter().any(|(_, row)| row.attempt == attempt && row.outcome == expected)
+                page.items
+                    .iter()
+                    .any(|(_, row)| row.attempt == attempt && row.outcome == expected)
             }) {
                 break;
             }
-            assert!(started.elapsed() < Duration::from_secs(8), "actual writer receipt missing");
+            assert!(
+                started.elapsed() < Duration::from_secs(8),
+                "actual writer receipt missing"
+            );
             tokio::time::sleep(Duration::from_millis(30)).await;
         }
     }
-    println!("S059_WORKER_PROOF mode={mode} attempt={attempt} outcome={}", expected.label());
+    println!(
+        "S059_WORKER_PROOF mode={mode} attempt={attempt} outcome={}",
+        expected.label()
+    );
 }

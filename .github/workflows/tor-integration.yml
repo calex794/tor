@@ -749,7 +749,6 @@ jobs:
           name: s059-real-pg-diagnostics
           path: |
             ${{ runner.temp }}/s059-pg/report.json
-            ${{ runner.temp }}/s059-pg/background-report.json
             ${{ runner.temp }}/s059-pg/*.png
           if-no-files-found: warn
           retention-days: 14
