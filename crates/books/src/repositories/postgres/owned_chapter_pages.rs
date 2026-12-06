@@ -146,19 +146,22 @@ impl PgAuthoring {
         actor: i64,
         book: i64,
         session_digest: &[u8; 32],
-        after: Option<OwnedChapterCursor>,
+        after: Option<(OwnedChapterCursor, i64)>,
         page_size: u16,
     ) -> Result<OwnerTocPage, AuthorError> {
         if actor <= 0 || book <= 0 || !(1..=100).contains(&page_size) {
             return Err(AuthorError::Invalid);
         }
-        let (number, id) = match after {
-            None => (0, 0),
-            Some(cursor) if cursor.number > 0 && cursor.id > 0 => (cursor.number, cursor.id),
+        let (number, id, revision) = match after {
+            None => (0, 0, 0),
+            Some((cursor, revision)) if cursor.number > 0 && cursor.id > 0 && revision >= 0 => {
+                (cursor.number, cursor.id, revision)
+            }
             Some(_) => return Err(AuthorError::Invalid),
         };
         let rows = sqlx::query(
             "SELECT c.id,c.chapter_no,c.title,c.access_level,c.visibility,
+                    b.chapter_display_order_revision,
                     (c.visibility='public' AND p.chapter_id IS NOT NULL AND
                      (c.reader_released_at IS NULL OR c.reader_released_at<=now())) AS reader_visible,
                     to_char(COALESCE(s.scheduled_at,
@@ -184,6 +187,7 @@ impl PgAuthoring {
                           AND ag.level='pro_adult' AND ag.is_active)))
                AND NOT c.is_deleted AND NOT c.admin_hold AND c.author_draft_archived_at IS NULL
                AND c.visibility IN ('draft','public')
+               AND ($5=0 OR b.chapter_display_order_revision=$7)
                AND (COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296),c.id)>
                    (CASE WHEN b.chapter_display_order_revision=0 OR $5=0 THEN $4::BIGINT * 4294967296
                          ELSE (SELECT COALESCE(a.display_order_key,a.chapter_no::BIGINT * 4294967296)
@@ -197,9 +201,16 @@ impl PgAuthoring {
         .bind(number)
         .bind(id)
         .bind(i64::from(page_size) + 1)
+        .bind(revision)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
+        let page_revision = rows
+            .first()
+            .map(|row| row.try_get::<i64, _>("chapter_display_order_revision"))
+            .transpose()
+            .map_err(|_| AuthorError::Unavailable)?
+            .unwrap_or(revision);
         let has_more = rows.len() > usize::from(page_size);
         let chapters = rows
             .into_iter()
@@ -246,6 +257,10 @@ impl PgAuthoring {
         } else {
             None
         };
-        Ok(OwnerTocPage { chapters, next })
+        Ok(OwnerTocPage {
+            chapters,
+            next,
+            display_order_revision: page_revision,
+        })
     }
 }

@@ -12,4 +12,5 @@ pub struct OwnerTocChapter {
 pub struct OwnerTocPage {
     pub chapters: Vec<OwnerTocChapter>,
     pub next: Option<OwnedChapterCursor>,
+    pub display_order_revision: i64,
 }

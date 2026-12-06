@@ -37,7 +37,20 @@ pub(super) async fn verify_book_pages(
         assert!(!html.contains("owner-toc-selection"));
     }
 
-    let mut url = format!("{book_url}?limit={PAGE}&after={after_number}.{after_id}");
+    let revision: i64 = fixture_sql(&format!(
+        "SELECT chapter_display_order_revision FROM books WHERE id={book}"
+    ))
+    .parse()
+    .unwrap();
+    assert!(revision > 0);
+    let stale = format!("{book_url}?limit={PAGE}&after={after_number}.{after_id}");
+    assert_eq!(
+        send(app, request("GET", &stale, "", session, ORIGIN))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let mut url = format!("{book_url}?limit={PAGE}&after={revision}:{after_number}.{after_id}");
     let expected: Vec<i32> = (first..=last).collect();
     for (index, numbers) in expected.chunks(PAGE).enumerate() {
         let response = send(app, request("GET", &url, "", session, ORIGIN)).await;
@@ -63,7 +76,9 @@ pub(super) async fn verify_book_pages(
                 .unwrap()
                 .0;
             assert_eq!(html.matches(&next).count(), 1);
-            let (last_seen, _) = cursor.split_once('.').unwrap();
+            let (cursor_revision, position) = cursor.split_once(':').unwrap();
+            assert_eq!(cursor_revision.parse::<i64>().unwrap(), revision);
+            let (last_seen, _) = position.split_once('.').unwrap();
             assert_eq!(last_seen.parse::<i32>().unwrap(), *numbers.last().unwrap());
             url = format!("{book_url}?limit={PAGE}&after={cursor}");
         }
