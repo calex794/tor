@@ -476,7 +476,7 @@ async fn s058_schedule_diagnostics_separate_due_age_future_and_terminal() {
     .await
     .unwrap();
     author
-        .replace_book_delayed_schedule(owner, book, false, 1, &[])
+        .replace_book_delayed_schedule(owner, book, false, 1, &["09:00".to_owned()])
         .await
         .unwrap();
     let actual = actual.unwrap();
