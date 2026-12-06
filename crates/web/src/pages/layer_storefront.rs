@@ -321,13 +321,11 @@ mod tests {
             price_minor: 1234,
             term_kind: "prepaid_30d".into(),
             public_book_count: 1,
-            public_books: vec![
-                StorefrontBook {
-                    id: 33,
-                    title: "Книга <img src=x>".into(),
-                    has_cover: false,
-                },
-            ],
+            public_books: vec![StorefrontBook {
+                id: 33,
+                title: "Книга <img src=x>".into(),
+                has_cover: false,
+            }],
             has_package_cover: false,
             selected_book_cover_id: None,
             has_access: false,
@@ -455,13 +453,11 @@ mod tests {
             price_minor: 550,
             term_kind: "lifetime".into(),
             public_book_count: 1,
-            public_books: vec![
-                StorefrontBook {
-                    id: 42,
-                    title: "Книга".into(),
-                    has_cover: false,
-                },
-            ],
+            public_books: vec![StorefrontBook {
+                id: 42,
+                title: "Книга".into(),
+                has_cover: false,
+            }],
             has_package_cover: false,
             selected_book_cover_id: None,
             has_access: true,
