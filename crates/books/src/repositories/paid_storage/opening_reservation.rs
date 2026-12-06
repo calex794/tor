@@ -5,10 +5,63 @@ use crate::{
     repositories::postgres::{PaidOpeningSlotClaim, PgAuthoring},
     services::authoring::AuthorError,
 };
-use sqlx::{Postgres, Transaction};
+use sqlx::{PgPool, Postgres, Transaction};
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
 impl PgPaidStorage {
+    /// The configured executor reserves only under enabled, bound authority.
+    /// No storage traffic takes place while these locks are held.
+    pub async fn reserve_bound_paid_opening_free_version(
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+    ) -> Result<(i64, PositiveId), AuthorError> {
+        Self::check_paid_opening_archive_provenance(tx, claim.book_id, current).await?;
+        PgAuthoring::lock_paid_opening_slot_for_commit(tx, claim).await?;
+        let (owner, authorization): (i64, i64) = sqlx::query_as(
+            "SELECT a.owner_user_id,a.id FROM book_paid_opening_execution_caps cap
+             JOIN book_paid_opening_authorizations a
+               ON a.book_id=cap.book_id AND a.id=cap.authorization_id
+             WHERE cap.book_id=$1 AND cap.policy_revision=$2 AND cap.authorization_id=$2
+               AND cap.enabled AND cap.remaining_openings<>0 FOR SHARE OF cap",
+        )
+        .bind(claim.book_id)
+        .bind(claim.policy_revision)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .ok_or(AuthorError::Conflict)?;
+        PgAuthoring::require_live_paid_opening_authorization(tx, claim.book_id, authorization)
+            .await?;
+        let reserved = Self::reserve_paid_opening_free_version(tx, claim, current).await?;
+        Ok((owner, reserved))
+    }
+
+    /// Find a committed exact reply before attempting reservation again. A
+    /// different policy, epoch, chapter or prior edition is not a replay.
+    pub async fn bound_paid_opening_replay_id(
+        pool: &PgPool,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+    ) -> Result<Option<i64>, AuthorError> {
+        sqlx::query_scalar(
+            "SELECT r.free_version_id FROM book_paid_opening_transition_receipts r
+             JOIN book_paid_opening_preparations p ON p.reserved_free_version_id=r.free_version_id
+             WHERE p.book_id=$1 AND p.policy_revision=$2 AND r.authorization_id=p.policy_revision
+               AND p.target_at=to_timestamp($3::bigint::double precision)
+               AND r.claim_epoch=$4 AND r.chapter_id=$5 AND r.paid_version_id=$6",
+        )
+        .bind(claim.book_id)
+        .bind(claim.policy_revision)
+        .bind(claim.target_unix)
+        .bind(claim.claim_epoch)
+        .bind(current.chapter_id.get())
+        .bind(current.version_id.get())
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)
+    }
+
     /// Caller must first resolve and validate the live owner policy. Keep the
     /// lock order Book, then Slot; bind the reservation to the exact paid head.
     /// A valid replacement lease may use the same immutable preparation, but

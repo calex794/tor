@@ -202,6 +202,11 @@ pub(super) async fn verify_exact_source(
             .await,
         Ok(2)
     );
+    assert_eq!(
+        paid.execute_bound_paid_opening_single(free, &claim, current)
+            .await,
+        Err(AuthorError::Conflict)
+    );
     assert!(schedule
         .claim_bound_paid_opening_slot_at(now + 130)
         .await
@@ -265,22 +270,16 @@ pub(super) async fn verify_exact_source(
         .unwrap();
     assert_eq!(later.policy_revision, policy_id);
     assert!(later.target_unix > claim.target_unix);
-    let mut tx = pool.begin().await.unwrap();
-    let open = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &later, current)
+    let open = paid
+        .execute_bound_paid_opening_single(free, &later, current)
         .await
         .unwrap();
-    tx.commit().await.unwrap();
-    assert_ne!(open, reserved);
-    paid.stage_owned_paid_opening_single(free, owner, &later, current, open)
-        .await
-        .unwrap();
-    for _ in 0..2 {
-        assert_eq!(
-            free.promote_bound_paid_opening_single(&later, current, open)
-                .await,
-            Ok(open.get())
-        );
-    }
+    assert_ne!(open, reserved.get());
+    assert_eq!(
+        paid.execute_bound_paid_opening_single(free, &later, current)
+            .await,
+        Ok(open)
+    );
     let mut tx = pool.begin().await.unwrap();
     let exhausted = PgAuthoring::prepare_paid_opening_execution(&mut tx, configured)
         .await
@@ -294,7 +293,7 @@ pub(super) async fn verify_exact_source(
             &format!(
                 "SELECT authorization_id FROM book_paid_opening_transition_receipts
                  WHERE free_version_id={}",
-                open.get()
+                open
             )
         ),
         policy_id
@@ -327,7 +326,7 @@ pub(super) async fn verify_exact_source(
                  WHERE p.chapter_id={chapter}"
             ),
         ),
-        format!("free|{}|1|1", open.get())
+        format!("free|{}|1|1", open)
     );
     writeln!(
         std::io::stdout().lock(),
