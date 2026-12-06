@@ -99,9 +99,9 @@ async fn enot_opening_single_stages_exact_text_without_releasing_it() {
              RETURNING id"
         ),
     );
-    let ring = Arc::new(ContentKeyring::v1_only(Arc::new(ContentKek::from_bytes([
-        0x69; 32
-    ]))));
+    let ring = Arc::new(ContentKeyring::v1_only(Arc::new(ContentKek::from_bytes(
+        [0x69; 32],
+    ))));
     let writer =
         PgPaidAuthorPublisher::new(catalog.clone(), paid_store, ring, BUCKET_OPENING.into())
             .unwrap();
