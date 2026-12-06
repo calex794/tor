@@ -42,9 +42,6 @@ use tor_storage::{
 };
 use tower::ServiceExt;
 
-#[cfg(feature = "s3-free")]
-#[path = "paid_grants_s3_pg/opening_retains_purchase.rs"]
-mod opening_retains_purchase;
 #[path = "paid_grants_s3_pg/asset_fixture.rs"]
 mod asset_fixture;
 #[path = "paid_grants_s3_pg/br060_layer_after_delete.rs"]
@@ -67,6 +64,9 @@ mod d06_lost_ack;
 mod fixture_writer;
 #[path = "paid_grants_s3_pg/layer_fixtures.rs"]
 mod layer_fixtures;
+#[cfg(feature = "s3-free")]
+#[path = "paid_grants_s3_pg/opening_retains_purchase.rs"]
+mod opening_retains_purchase;
 #[path = "paid_grants_s3_pg/paid_reader_html_assertions.rs"]
 mod paid_reader_html_assertions;
 #[path = "paid_grants_s3_pg/ret03_paid_home.rs"]

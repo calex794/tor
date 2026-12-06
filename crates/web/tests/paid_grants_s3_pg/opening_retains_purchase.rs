@@ -12,7 +12,8 @@ use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
 const STORE: &str = "tor-opening-history-ci";
 const IMAGE: &str = "a18bf0c4-2026-4050-8354-000000000003";
-const TEXT_V1: &str = "Купленная редакция А😀Б\n\n![Иллюстрация](asset:a18bf0c4-2026-4050-8354-000000000003)";
+const TEXT_V1: &str =
+    "Купленная редакция А😀Б\n\n![Иллюстрация](asset:a18bf0c4-2026-4050-8354-000000000003)";
 const TEXT_V2: &str = "Новая бесплатная редакция\n\nДругой текст.";
 const PNG: &str = concat!(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154",
@@ -79,10 +80,19 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     )
     .await;
     let image_id = ObjectId::parse(IMAGE).unwrap();
-    let image = seal_asset(original.0, image_id.clone(), &hex::decode(PNG).unwrap(), "image/png", &kek)
-        .unwrap();
+    let image = seal_asset(
+        original.0,
+        image_id.clone(),
+        &hex::decode(PNG).unwrap(),
+        "image/png",
+        &kek,
+    )
+    .unwrap();
     let ring = ContentKeyring::v1_only(kek.clone());
-    let image_ref = registry.reserve_pending_asset(&image, &ring, STORE).await.unwrap();
+    let image_ref = registry
+        .reserve_pending_asset(&image, &ring, STORE)
+        .await
+        .unwrap();
     let receipt = upload_and_verify(&paid_store, &image_ref, &image.ciphertext)
         .await
         .unwrap();
@@ -98,12 +108,19 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
             book,
             original.0,
             &original.1,
-            PaidPublication::Publish { expected_current: None },
+            PaidPublication::Publish {
+                expected_current: None,
+            },
         )
         .await
         .unwrap();
-    let signer = PgPrivateDelivery::new(pool.clone(), paid_store.clone(), kek.clone(), STORE.to_owned())
-        .unwrap();
+    let signer = PgPrivateDelivery::new(
+        pool.clone(),
+        paid_store.clone(),
+        kek.clone(),
+        STORE.to_owned(),
+    )
+    .unwrap();
     let app = tor_web::router_with_postgres_reading_auth_paid_grants_browser(
         catalog,
         PgReader::new(pool.clone()),
@@ -139,13 +156,18 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
             book,
             updated.0,
             &updated.1,
-            PaidPublication::Publish { expected_current: Some(v1) },
+            PaidPublication::Publish {
+                expected_current: Some(v1),
+            },
         )
         .await
         .unwrap();
-    let publisher =
-        PgFreeAuthorPublisher::new(PgFreeS3Publication::new(pool.clone()), free_store, STORE.to_owned())
-            .unwrap();
+    let publisher = PgFreeAuthorPublisher::new(
+        PgFreeS3Publication::new(pool.clone()),
+        free_store,
+        STORE.to_owned(),
+    )
+    .unwrap();
     let current_time = scalar(&url, "SELECT extract(epoch FROM clock_timestamp())::bigint");
     let target = (current_time / 60) * 60 - 60;
     let mut tx = pool.begin().await.unwrap();
@@ -156,25 +178,45 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let claim = PgAuthoring::new(pool.clone()).claim_paid_opening_slot_at(current_time)
-        .await.unwrap().unwrap();
+    let claim = PgAuthoring::new(pool.clone())
+        .claim_paid_opening_slot_at(current_time)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(claim.book_id, book);
     let mut tx = pool.begin().await.unwrap();
     let reserved = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, updated.0)
-        .await.unwrap();
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
-    publisher.stage_paid_opening_single_text(&claim, updated.0, reserved, TEXT_V2)
-        .await.unwrap();
-    let (tx, _) = publisher.lock_fresh_paid_opening_single_source(&claim, updated.0, reserved)
-        .await.unwrap();
+    publisher
+        .stage_paid_opening_single_text(&claim, updated.0, reserved, TEXT_V2)
+        .await
+        .unwrap();
+    let (tx, _) = publisher
+        .lock_fresh_paid_opening_single_source(&claim, updated.0, reserved)
+        .await
+        .unwrap();
     tx.rollback().await.unwrap();
     // Isolated fixture insertion only: runtime promotion/worker do not exist yet.
     promote_fixture(&url, &claim, updated.0, reserved);
 
     let fresh_session = generate_session_token();
-    accounts.insert_session(buyer, &session_token_digest(&fresh_session), NonZeroU32::new(3600).unwrap())
-        .await.unwrap();
-    verify_buyer_and_guest(&app, &url, (book, chapter, v1, purchase, reserved.get()), (&fresh_session, &outsider, &csrf)).await;
+    accounts
+        .insert_session(
+            buyer,
+            &session_token_digest(&fresh_session),
+            NonZeroU32::new(3600).unwrap(),
+        )
+        .await
+        .unwrap();
+    verify_buyer_and_guest(
+        &app,
+        &url,
+        (book, chapter, v1, purchase, reserved.get()),
+        (&fresh_session, &outsider, &csrf),
+    )
+    .await;
     writeln!(
         std::io::stdout().lock(),
         "ENOT_OPENING_PRESERVES_PURCHASED_V1_TEXT_AND_PNG_WHILE_GUEST_GETS_V3_OK"
@@ -204,7 +246,9 @@ async fn write_encrypted_edition(
     let id = ObjectId::parse(id).unwrap();
     let sealed = seal_chapter(pinned, id.clone(), markdown, kek).unwrap();
     let object = registry.reserve_pending(&sealed, kek, STORE).await.unwrap();
-    let receipt = upload_and_verify(store, &object, &sealed.ciphertext).await.unwrap();
+    let receipt = upload_and_verify(store, &object, &sealed.ciphertext)
+        .await
+        .unwrap();
     registry.mark_ready(&receipt).await.unwrap();
     (pinned, id)
 }
@@ -218,22 +262,47 @@ async fn buy_v1(
     let (chapter, buyer, v1) = ids;
     let route = format!("/me/chapters/{chapter}/buy");
     let cookie = format!("tor-dev-session={session}; tor-dev-csrf={csrf}");
-    let form = app.clone().oneshot(Request::builder().uri(&route)
-        .header(header::COOKIE, &cookie).body(Body::empty()).unwrap()).await.unwrap();
+    let form = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(&route)
+                .header(header::COOKIE, &cookie)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(form.status(), StatusCode::OK);
     let html = html_body(form).await;
     let field = |name| {
         let marker = format!("name=\"{name}\" value=\"");
-        html.split_once(&marker).unwrap().1.split('"').next().unwrap()
+        html.split_once(&marker)
+            .unwrap()
+            .1
+            .split('"')
+            .next()
+            .unwrap()
     };
     let data = format!(
         "csrf_token={}&command_key={}&expected_version_id={v1}&expected_price_minor=175",
-        field("csrf_token"), field("command_key"),
+        field("csrf_token"),
+        field("command_key"),
     );
-    let result = app.clone().oneshot(Request::builder().method("POST").uri(&route)
-        .header(header::COOKIE, cookie).header(header::ORIGIN, ORIGIN)
-        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(Body::from(data)).unwrap()).await.unwrap();
+    let result = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&route)
+                .header(header::COOKIE, cookie)
+                .header(header::ORIGIN, ORIGIN)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(data))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(result.status(), StatusCode::SEE_OTHER);
     scalar(url, &format!(
         "SELECT id FROM chapter_purchase_facts WHERE chapter_id={chapter} AND user_id={buyer} AND version_id={v1}"
@@ -279,7 +348,9 @@ async fn verify_buyer_and_guest(
     let (book, chapter, v1, purchase, v3) = ids;
     let list = private_get(app, "/me/purchases", Some(session)).await;
     assert_eq!(list.status(), StatusCode::OK);
-    assert!(html_body(list).await.contains(&format!("/read/paid/{chapter}?purchase_id={purchase}")));
+    assert!(html_body(list)
+        .await
+        .contains(&format!("/read/paid/{chapter}?purchase_id={purchase}")));
     let payload = json!({"purchase_id": purchase.to_string()}).to_string();
     let text_grant = post_grant(app, chapter, Some(session), Some(csrf), ORIGIN, &payload).await;
     assert_eq!(text_grant.status(), StatusCode::OK);
@@ -290,20 +361,44 @@ async fn verify_buyer_and_guest(
     assert_eq!(text_grant["version_id"], v1.to_string());
     assert_eq!(image_grant["version_id"], v1.to_string());
     verify_signed_plaintext([text_grant, image_grant]);
-    let response = app.clone().oneshot(Request::builder()
-        .uri(format!("/api/v1/chapters/{chapter}/free-grant?format=source"))
-        .header(header::ORIGIN, ORIGIN).body(Body::empty()).unwrap()).await.unwrap();
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!(
+                    "/api/v1/chapters/{chapter}/free-grant?format=source"
+                ))
+                .header(header::ORIGIN, ORIGIN)
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()["x-tor-free-version-id"].to_str().unwrap(), v3.to_string());
-    assert_eq!(to_bytes(response.into_body(), 8192).await.unwrap(), TEXT_V2.as_bytes());
+    assert_eq!(
+        response.headers()["x-tor-free-version-id"]
+            .to_str()
+            .unwrap(),
+        v3.to_string()
+    );
+    assert_eq!(
+        to_bytes(response.into_body(), 8192).await.unwrap(),
+        TEXT_V2.as_bytes()
+    );
     assert_denied(app, chapter, outsider, csrf, &payload).await;
-    pg(url, &format!("UPDATE books SET admin_hold=true WHERE id={book}"));
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
+    );
     assert_denied(app, chapter, session, csrf, &payload).await;
-    pg(url, &format!(
-        "UPDATE books SET admin_hold=false WHERE id={book};
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET admin_hold=false WHERE id={book};
          INSERT INTO chapter_purchase_revocations(purchase_id,reversal_reference,reason)
          VALUES({purchase},'ci:opening-history-refund','refund')"
-    ));
+        ),
+    );
     assert_denied(app, chapter, session, csrf, &payload).await;
 }
 
@@ -311,20 +406,37 @@ async fn assert_denied(app: &Router, chapter: i64, session: &str, csrf: &str, da
     let body = post_grant(app, chapter, Some(session), Some(csrf), ORIGIN, data).await;
     let image = post_image(app, chapter, session, csrf, data).await;
     for response in [body, image] {
-        assert!(matches!(response.status(), StatusCode::FORBIDDEN | StatusCode::NOT_FOUND));
-        assert!(to_bytes(response.into_body(), 8192).await.unwrap().is_empty());
+        assert!(matches!(
+            response.status(),
+            StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
+        ));
+        assert!(to_bytes(response.into_body(), 8192)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }
 
 async fn post_image(app: &Router, chapter: i64, session: &str, csrf: &str, data: &str) -> Response {
-    app.clone().oneshot(Request::builder()
-        .method("POST")
-        .uri(format!("/api/v1/reader/chapters/{chapter}/assets/{IMAGE}/delivery-grants"))
-        .header(header::CONTENT_TYPE, "application/json")
-        .header(header::ORIGIN, ORIGIN)
-        .header("x-csrf-token", csrf)
-        .header(header::COOKIE, format!("tor-dev-session={session}; tor-dev-csrf={csrf}"))
-        .body(Body::from(data.to_owned())).unwrap()).await.unwrap()
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!(
+                    "/api/v1/reader/chapters/{chapter}/assets/{IMAGE}/delivery-grants"
+                ))
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ORIGIN, ORIGIN)
+                .header("x-csrf-token", csrf)
+                .header(
+                    header::COOKIE,
+                    format!("tor-dev-session={session}; tor-dev-csrf={csrf}"),
+                )
+                .body(Body::from(data.to_owned()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
 }
 
 fn verify_signed_plaintext(grants: [Value; 2]) {
@@ -350,12 +462,23 @@ const norm=x=>Buffer.from(x,'base64url');
   if(!actual[0].equals(Buffer.from(text)) || !actual[1].equals(Buffer.from(png,'hex'))) throw 0;
 })().catch(()=>process.exitCode=1);
 "#;
-    let mut child = Command::new("node").args(["-e", VERIFY])
-        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null())
-        .spawn().unwrap();
+    let mut child = Command::new("node")
+        .args(["-e", VERIFY])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
     {
         let mut input = child.stdin.take().unwrap();
-        serde_json::to_writer(&mut input, &json!({"grants":grants,"text":TEXT_V1,"png":PNG})).unwrap();
+        serde_json::to_writer(
+            &mut input,
+            &json!({"grants":grants,"text":TEXT_V1,"png":PNG}),
+        )
+        .unwrap();
     }
-    assert!(child.wait().unwrap().success(), "exact signed text and PNG must decrypt");
+    assert!(
+        child.wait().unwrap().success(),
+        "exact signed text and PNG must decrypt"
+    );
 }
