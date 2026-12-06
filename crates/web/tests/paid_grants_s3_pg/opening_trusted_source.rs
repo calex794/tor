@@ -129,10 +129,42 @@ pub(super) async fn verify_exact_source(
         "0|1"
     );
     let mut tx = pool.begin().await.unwrap();
-    let reserved = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, current)
-        .await
-        .unwrap();
+    assert_eq!(
+        PgPaidStorage::pending_bound_paid_opening_reservation(&mut tx, &claim).await,
+        Ok(None)
+    );
+    let (_, reserved) =
+        PgPaidStorage::reserve_bound_paid_opening_free_version(&mut tx, &claim, current)
+            .await
+            .unwrap();
     tx.commit().await.unwrap();
+    let mut resumed_tx = pool.begin().await.unwrap();
+    let resumed = PgPaidStorage::pending_bound_paid_opening_reservation(&mut resumed_tx, &claim)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed, current);
+    let (_, same) =
+        PgPaidStorage::reserve_bound_paid_opening_free_version(&mut resumed_tx, &claim, resumed)
+            .await
+            .unwrap();
+    assert_eq!(same, reserved);
+    resumed_tx.commit().await.unwrap();
+    let mut stale_tx = pool.begin().await.unwrap();
+    let wrong_epoch = tor_books::repositories::postgres::PaidOpeningSlotClaim {
+        claim_epoch: claim.claim_epoch + 1,
+        ..claim.clone()
+    };
+    assert_eq!(
+        PgPaidStorage::pending_bound_paid_opening_reservation(&mut stale_tx, &wrong_epoch).await,
+        Err(AuthorError::Conflict)
+    );
+    stale_tx.rollback().await.unwrap();
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_RECOVERS_EXACT_RESERVATION_WITHOUT_NEW_WORK_OK"
+    )
+    .unwrap();
     let next = reserved.get();
     assert_eq!(
         paid.stage_owned_paid_opening_single(free, foreign, &claim, current, reserved)
