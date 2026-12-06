@@ -3,6 +3,8 @@
 //! No writer endpoint is enabled without an explicit, configured S3-paid router.
 use crate::author_chapter_http::PaidChapterPublisher;
 mod illustrated;
+#[cfg(feature = "s3-free")]
+mod opening_source;
 use async_trait::async_trait;
 use std::sync::Arc;
 use tor_books::{
