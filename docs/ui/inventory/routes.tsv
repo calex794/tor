@@ -355,6 +355,7 @@ POST	/me/books/{id}/issues/{issue_id}/status	crates/web/src/auth.rs	text_issues:
 POST	/me/books/{id}/publish	crates/web/src/author_chapter_http.rs	publish_book	action_review	
 POST	/me/books/{id}/rate	crates/web/src/auth.rs	book_stars::submit	action_review	
 POST	/me/books/{id}/recommendations	crates/web/src/recommendation_http/mod.rs	author::save	action_review	
+POST	/me/books/{id}/registration-status	crates/web/src/auth.rs	author_book_page::resubmit_registration	action_review	
 POST	/me/books/{id}/settings/access-level	crates/web/src/auth/book_access_level.rs	save	action_review	
 POST	/me/books/{id}/settings/chapter-order	crates/web/src/auth/book_origin_metadata/chapter_order.rs	submit	action_review	
 POST	/me/books/{id}/settings/delayed-publication	crates/web/src/auth/book_origin_metadata/delayed_publication.rs	save	action_review	
