@@ -2,13 +2,14 @@
 use super::super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
-    extract::{Form, Path, Query, State},
+    extract::{Form, Path, Query, RawQuery, State},
     http::{HeaderMap, StatusCode},
     response::{Html, Redirect, Response},
     routing::get,
     Router,
 };
 use serde::Deserialize;
+use std::collections::BTreeSet;
 mod bulk_archive_form;
 mod bulk_publish_form;
 mod bulk_schedule_change_form;
@@ -23,6 +24,35 @@ use tor_books::{
 #[derive(Deserialize)]
 struct ArchivePage {
     archive_after: Option<i32>,
+}
+
+// A native GET form sends repeated fields. The values only prefill editable
+// inputs; every operation still has its own authenticated preview and review.
+fn toc_selection(raw: Option<&str>) -> Result<String, AuthorError> {
+    let Some(raw) = raw else {
+        return Ok(String::new());
+    };
+    if raw.len() > 3200 {
+        return Err(AuthorError::Invalid);
+    }
+    let mut numbers = BTreeSet::new();
+    for field in raw.split('&') {
+        let Some(value) = field.strip_prefix("toc_chapter=") else {
+            continue;
+        };
+        if value.is_empty() || value.len() > 10 || !value.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AuthorError::Invalid);
+        }
+        let number = value.parse::<i32>().map_err(|_| AuthorError::Invalid)?;
+        if number <= 0 || !numbers.insert(number) || numbers.len() > 100 {
+            return Err(AuthorError::Invalid);
+        }
+    }
+    Ok(numbers
+        .into_iter()
+        .map(|number| number.to_string())
+        .collect::<Vec<_>>()
+        .join(", "))
 }
 
 #[derive(Deserialize)]
@@ -112,6 +142,7 @@ async fn page(
     State(state): State<AuthState>,
     Path(book): Path<i64>,
     Query(query): Query<ArchivePage>,
+    RawQuery(raw): RawQuery,
     headers: HeaderMap,
 ) -> Response {
     let actor = match session_user(&state, &headers).await {
@@ -121,6 +152,10 @@ async fn page(
     };
     match state.authoring.owned_book(actor, book).await {
         Ok(Some(_)) => {
+            let selected = match toc_selection(raw.as_deref()) {
+                Ok(selected) => pages::escape_html(&selected),
+                Err(err) => return error(err),
+            };
             let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
             match state
                 .authoring
@@ -135,8 +170,11 @@ async fn page(
                     match archived {
                         Ok(archived) => {
                             let panel = group_form::history_panel(&history)
-                                + &bulk_archive_form::controls(book, &csrf, &archived);
-                            private_response(form(book, &csrf, None, &panel), &cookies)
+                                + &bulk_archive_form::controls(book, &csrf, &archived, &selected);
+                            private_response(
+                                form(book, &csrf, None, &panel, &selected),
+                                &cookies,
+                            )
                         }
                         Err(err) => error(err),
                     }
@@ -208,7 +246,7 @@ async fn submit(
                 Ok(preview) => {
                     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
                     private_response(
-                        form(book, &csrf, Some((preview, number, before)), ""),
+                        form(book, &csrf, Some((preview, number, before)), "", ""),
                         &cookies,
                     )
                 }
@@ -295,6 +333,7 @@ fn form(
     csrf: &str,
     proposal: Option<(ChapterDisplayMovePreview, i32, Option<i32>)>,
     history: &str,
+    selected: &str,
 ) -> Html<String> {
     let escaped_csrf = pages::escape_html(csrf);
     let html = if let Some((preview, number, before)) = proposal {
@@ -354,11 +393,11 @@ fn form(
 <a href="#bulk-schedule-change">Перенос или отмена срока</a> ·
 <a href="#bulk-draft-archive">Архив черновиков</a>
 </nav>"##;
-        let group = group_form::controls(book, csrf);
+        let group = group_form::controls(book, csrf, selected);
         format!(r#"{sections}<section id="chapter-order">{html}{group}</section>"#)
-            + &bulk_publish_form::controls(book, csrf)
-            + &bulk_schedule_form::controls(book, csrf)
-            + &bulk_schedule_change_form::controls(book, csrf)
+            + &bulk_publish_form::controls(book, csrf, selected)
+            + &bulk_schedule_form::controls(book, csrf, selected)
+            + &bulk_schedule_change_form::controls(book, csrf, selected)
             + history
     } else {
         html
@@ -390,4 +429,31 @@ fn error(err: AuthorError) -> Response {
         AuthorError::Conflict => StatusCode::CONFLICT,
         AuthorError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn toc_selection_normalizes_native_checkboxes_and_rejects_bad_lists() {
+        assert_eq!(toc_selection(None).unwrap(), "");
+        assert_eq!(
+            toc_selection(Some("toc_chapter=13&archive_after=9&toc_chapter=3")).unwrap(),
+            "3, 13"
+        );
+        for query in [
+            "toc_chapter=0",
+            "toc_chapter=2147483648",
+            "toc_chapter=%22",
+            "toc_chapter=1&toc_chapter=1",
+        ] {
+            assert_eq!(toc_selection(Some(query)), Err(AuthorError::Invalid));
+        }
+        let query = (1..=101)
+            .map(|number| format!("toc_chapter={number}"))
+            .collect::<Vec<_>>()
+            .join("&");
+        assert_eq!(toc_selection(Some(&query)), Err(AuthorError::Invalid));
+    }
 }

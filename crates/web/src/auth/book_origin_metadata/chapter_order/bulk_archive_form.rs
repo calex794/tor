@@ -15,7 +15,12 @@ use tor_books::{
     services::authoring::AuthorError,
 };
 
-pub(super) fn controls(book: i64, csrf: &str, archived: &[ArchivedAuthorDraft]) -> String {
+pub(super) fn controls(
+    book: i64,
+    csrf: &str,
+    archived: &[ArchivedAuthorDraft],
+    selected: &str,
+) -> String {
     let csrf = pages::escape_html(csrf);
     let mut list = String::new();
     if archived.is_empty() {
@@ -44,7 +49,7 @@ pub(super) fn controls(book: i64, csrf: &str, archived: &[ArchivedAuthorDraft]) 
 <p>Можно убрать из рабочих глав до 100 бесплатных черновиков, которые никогда не публиковались. Текст, номера и места в оглавлении сохранятся. Главы в архиве не занимают слоты автоотложки. Перед архивированием отмените действующую отложку.</p>
 <form class="author-editor__form" method="post" action="/me/books/{book}/settings/chapter-order">
 <label for="archive-numbers">Номера черновиков для архива</label>
-<input id="archive-numbers" class="ui-input" name="bulk_numbers" maxlength="1200" aria-describedby="archive-number-help" required>
+<input id="archive-numbers" class="ui-input" value="{selected}" name="bulk_numbers" maxlength="1200" aria-describedby="archive-number-help" required>
 <p id="archive-number-help">Один номер, список (2, 4, 7) или диапазон (5-10).</p>
 <input type="hidden" name="action" value="bulk_archive_preview">
 <input type="hidden" name="csrf_token" value="{csrf}">

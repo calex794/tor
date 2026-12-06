@@ -92,7 +92,11 @@ fn render(
     if page.chapters.is_empty() {
         out.push_str("<p class=\"empty-state\">На этой странице нет глав.</p>");
     } else {
-        out.push_str("<ol class=\"chapter-toc__list owner-toc-list\">");
+        write!(
+            out,
+            "<form id=\"owner-toc-selection\" method=\"get\" action=\"/me/books/{book}/settings/chapter-order\"><p>Отметьте главы на этой странице, чтобы выбрать действие.</p><button class=\"ui-button ui-button--ghost ui-button--small\" type=\"submit\">К действиям с выбранными главами</button></form><ol class=\"chapter-toc__list owner-toc-list\">",
+        )
+        .expect("write String");
         for entry in &page.chapters {
             let chapter = &entry.chapter;
             let id = chapter.id;
@@ -110,7 +114,8 @@ fn render(
             };
             write!(
                 out,
-                "<li class=\"{row_class}\"><div class=\"owner-toc-title\">"
+                "<li class=\"{row_class}\"><div class=\"owner-toc-title\"><label><input form=\"owner-toc-selection\" name=\"toc_chapter\" type=\"checkbox\" value=\"{}\" aria-label=\"Выбрать главу {}\"> Выбрать</label>",
+                chapter.number, chapter.number
             )
             .expect("write String");
             if entry.reader_visible {

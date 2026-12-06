@@ -21,6 +21,19 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': TOC contains private chapter body');
   await inspect(page, viewport, 'shared-owner-toc');
 
+  await page.getByRole('checkbox', { name: 'Выбрать главу 1', exact: true }).check();
+  await row.getByRole('checkbox').check();
+  const [picked] = await Promise.all([
+    page.waitForResponse(r => r.url().includes('/settings/chapter-order?toc_chapter=') && r.request().method() === 'GET'),
+    page.getByRole('button', { name: 'К действиям с выбранными главами' }).click(),
+  ]);
+  assert(picked.status() === 200, viewport + ': selected TOC chapters did not reach the owner action form');
+  assert(await page.getByLabel('Номера глав или диапазон').inputValue() === '1, 3',
+    viewport + ': group form did not preserve the checked chapters');
+  assert(await page.getByLabel('Номера глав для отложки').inputValue() === '1, 3',
+    viewport + ': schedule form did not preserve the checked chapters');
+  await page.goto(publicUrl);
+
   await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).click();
   const chapterActions = page.getByRole('navigation', { name: 'Разделы работы с главами' });
   assert(await chapterActions.getByRole('link', { name: 'Архив черновиков', exact: true }).isVisible(),
