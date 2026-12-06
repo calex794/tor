@@ -52,6 +52,7 @@ impl PgPaidStorage {
     ) -> Result<(), AuthorError> {
         Self::check_paid_opening_archive_provenance(tx, claim.book_id, current).await?;
         PgAuthoring::lock_paid_opening_slot_for_commit(tx, claim).await?;
+        Self::check_paid_opening_no_working_draft(tx, current.chapter_id).await?;
         let exact: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                  SELECT 1 FROM book_paid_opening_preparations p
