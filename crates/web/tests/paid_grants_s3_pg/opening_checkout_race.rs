@@ -3,6 +3,7 @@ use super::*;
 use std::io::{BufRead, BufReader};
 use std::process::Child;
 use tokio::time::{sleep, timeout, Duration};
+use tor_contracts::paid_delivery::ChapterVersionPort;
 
 struct RowGate(Child);
 
@@ -234,6 +235,33 @@ pub(super) async fn verify_orders(
                 ),
             ),
             format!("free|0|{}|0|1", reserved.get())
+        );
+        let paid = edition.version_id.get();
+        let free = reserved.get();
+        let retained = if opener_first { 1 } else { 2 };
+        assert_eq!(
+            pg(
+                url,
+                &format!(
+                    "SELECT logical_editions,reader_retained_editions,physical_materializations,
+                            superseded_unpinned_materializations
+                     FROM d001_chapter_logical_counts WHERE chapter_id={chapter}"
+                ),
+            ),
+            format!("{retained}|{retained}|2|{}", 2 - retained)
+        );
+        let paid_pin = if opener_first { "f" } else { "t" };
+        assert_eq!(
+            pg(
+                url,
+                &format!(
+                    "SELECT is_published_head,has_direct_purchase,is_logically_retained
+                     FROM d001_chapter_materialization_roles
+                     WHERE chapter_id={chapter} AND version_id IN ({paid},{free})
+                     ORDER BY is_published_head"
+                ),
+            ),
+            format!("f|{paid_pin}|{paid_pin}\nt|f|t")
         );
         if opener_first {
             assert!(matches!(purchase, Err(CheckoutError::Inaccessible)));
