@@ -330,6 +330,12 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         .await
         .unwrap();
 
+    // The metadata gate uses the existing exact-version AAD for the real PNG.
+    let mut tx = pool.begin().await.unwrap();
+    PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, pinned)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
     let short_store = s3.clone();
     let signer = PgPrivateDelivery::new(pool.clone(), s3, kek.clone(), BUCKET.to_owned()).unwrap();
     let app = tor_web::router_with_postgres_reading_auth_paid_grants_browser(
