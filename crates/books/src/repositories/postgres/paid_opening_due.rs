@@ -95,7 +95,7 @@ impl PgAuthoring {
         .map_err(|_| AuthorError::Unavailable)?;
         for _ in 0..MAX_TARGET_COLLISIONS {
             let Some(target_unix) = Self::plan_paid_free_opening_on(
-                &mut **tx,
+                tx,
                 config.policy,
                 authorization.anchor_day,
                 not_before,

@@ -16,7 +16,8 @@ impl<P: PrivateObjectStore> PgPaidAuthorPublisher<P> {
         current: ChapterVersionRef,
     ) -> Result<i64, AuthorError> {
         let pool = self.catalog.pool();
-        if let Some(id) = PgPaidStorage::bound_paid_opening_replay_id(&pool, claim, current).await? {
+        if let Some(id) = PgPaidStorage::bound_paid_opening_replay_id(&pool, claim, current).await?
+        {
             return Ok(id);
         }
         let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
