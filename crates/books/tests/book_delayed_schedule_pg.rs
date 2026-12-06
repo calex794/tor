@@ -149,3 +149,84 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
     assert_eq!(count, 1);
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+    assert!(url.ends_with("/tor_ci"), "never run on production");
+    let pool = PgPool::connect(&url).await.unwrap();
+    let owner: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES('enot-opening-slot@tor-ci.example','Slot Owner','$argon2id$test')
+         ON CONFLICT(email_normalized) DO UPDATE SET display_name=EXCLUDED.display_name RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let author = PgAuthoring::new(pool.clone());
+    let key = "k".repeat(43);
+    let req = new_book("tor-ci:paid-opening-slot", "ru", "Opening slot", &key).unwrap();
+    let book = author.create_owned_book(owner, &req).await.unwrap();
+    // 10:29:00 MSK. The first worker polls eight seconds after it was due.
+    let target: i64 = 1_796_542_140;
+    sqlx::query(
+        "INSERT INTO book_paid_free_opening_slots(book_id,policy_revision,target_at,planned_chapters)
+         VALUES($1,1,to_timestamp($2::double precision),2147483647)",
+    )
+    .bind(book)
+    .bind(target)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert!(author
+        .claim_paid_opening_slot_at(target - 1)
+        .await
+        .unwrap()
+        .is_none());
+    let (a, b) = tokio::join!(
+        author.claim_paid_opening_slot_at(target + 8),
+        author.claim_paid_opening_slot_at(target + 8)
+    );
+    let (a, b) = (a.unwrap(), b.unwrap());
+    assert_ne!(a.is_some(), b.is_some());
+    let first = a.or(b).unwrap();
+    assert_eq!(first.book_id, book);
+    assert_eq!(first.target_unix, target);
+    assert_eq!(first.claim_epoch, 1);
+    assert_eq!(first.planned_chapters, i32::MAX);
+    assert_eq!(first.verified_chapters, 0);
+    assert_eq!(first.max_work, 20);
+
+    let restarted = PgAuthoring::new(PgPool::connect(&url).await.unwrap());
+    let busy = restarted
+        .claim_paid_opening_slot_at(target + 127)
+        .await
+        .unwrap();
+    assert!(busy.is_none());
+    let resumed = restarted
+        .claim_paid_opening_slot_at(target + 128)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.claim_epoch, 2);
+    assert_eq!(resumed.target_unix, first.target_unix);
+    assert_eq!(resumed.policy_revision, first.policy_revision);
+    assert_eq!(resumed.planned_chapters, first.planned_chapters);
+    assert_eq!(resumed.verified_chapters, 0);
+    let (count, verified): (i64, i32) = sqlx::query_as(
+        "SELECT count(*),coalesce(sum(verified_chapters),0)::integer
+         FROM book_paid_free_opening_slots WHERE book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((count, verified), (1, 0));
+    sqlx::query("DELETE FROM book_paid_free_opening_slots WHERE book_id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
