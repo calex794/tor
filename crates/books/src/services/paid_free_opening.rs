@@ -86,6 +86,10 @@ impl PaidOpeningPolicy {
         })
     }
 
+    pub fn scheduled_minute(self) -> i32 {
+        self.minute
+    }
+
     /// Plan the first slot no earlier than the current local minute,
     /// preserving the calendar anchor. A scheduler must not use this to skip
     /// or reassign a slot it has already persisted.
