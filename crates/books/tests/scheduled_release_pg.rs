@@ -1,5 +1,8 @@
 //! S058: real PostgreSQL lifecycle. Only disposable tor_ci.
 use sqlx::PgPool;
+
+#[path = "scheduled_release_pg/paid_opening_settings.rs"]
+mod paid_opening_settings;
 use tor_books::repositories::postgres::DueReleaseOutcome;
 use tor_books::{
     repositories::postgres::PgAuthoring,
