@@ -106,7 +106,20 @@ async fn my_terms(State(state): State<AuthState>, headers: HeaderMap) -> Respons
         Ok(terms) => {
             let reader_enabled = state.paid_reader_available
                 && std::env::var("TOR_LAYER_READER_ENABLED").as_deref() == Ok("1");
-            private_response(pages::purchased_layers_page(&terms, reader_enabled), &[])
+            let free_archive_enabled = cfg!(feature = "s3-free")
+                && state.free_content.is_some()
+                && std::env::var("TOR_LAYER_FREE_ARCHIVE_ENABLED").as_deref() == Ok("1");
+            let pack_archive_enabled = free_archive_enabled
+                && std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
+            private_response(
+                pages::purchased_layers_page(
+                    &terms,
+                    reader_enabled,
+                    free_archive_enabled,
+                    pack_archive_enabled,
+                ),
+                &[],
+            )
         }
         Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),
     }

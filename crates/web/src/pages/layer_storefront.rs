@@ -3,7 +3,7 @@
 use super::{escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_commerce::repositories::layer_storefront::{LayerStorefront, LayerTermCard};
+use tor_commerce::repositories::layer_storefront::{ArchivedLayerReader, LayerStorefront, LayerTermCard};
 
 fn rubles(minor: i64) -> String {
     format!("{},{:02} ₽", minor / 100, minor % 100)
@@ -202,7 +202,12 @@ fn state_label(state: &str) -> &'static str {
     }
 }
 
-pub fn purchased_page(terms: &[LayerTermCard], paid_reader_available: bool) -> Html<String> {
+pub fn purchased_page(
+    terms: &[LayerTermCard],
+    paid_reader_available: bool,
+    free_archive_available: bool,
+    free_pack_archive_available: bool,
+) -> Html<String> {
     let mut cards = String::new();
     if terms.is_empty() {
         cards.push_str(
@@ -227,10 +232,20 @@ pub fn purchased_page(terms: &[LayerTermCard], paid_reader_available: bool) -> H
             archived_books.push_str("<div class=\"layer-term-archive\" data-layer-archive><strong>Сохранённые книги</strong><ul>");
             for book in &term.archived_books {
                 let title = escape_html(&book.title);
-                if paid_reader_available && term.state == "active" {
+                let path = match book.reader {
+                    ArchivedLayerReader::Paid if paid_reader_available => Some("/read/layer"),
+                    ArchivedLayerReader::FreeSingle if free_archive_available => {
+                        Some("/read/layer/free")
+                    }
+                    ArchivedLayerReader::FreePack if free_pack_archive_available => {
+                        Some("/read/layer/free")
+                    }
+                    _ => None,
+                };
+                if let Some(path) = path.filter(|_| term.state == "active") {
                     write!(
                         archived_books,
-                        "<li data-layer-archived-book-id=\"{}\"><a href=\"/read/layer/{}\">{title}</a> <span>Удалена с сайта</span></li>",
+                        "<li data-layer-archived-book-id=\"{}\"><a href=\"{path}/{}\">{title}</a> <span>Удалена с сайта</span></li>",
                         book.book_id,
                         book.chapter_id
                     )
@@ -361,26 +376,46 @@ mod tests {
             first_readable_chapter: Some(111),
             archived_books: Vec::new(),
         };
-        let enabled = purchased_page(&[term.clone()], true).0;
+        let enabled = purchased_page(&[term.clone()], true, false, false).0;
         assert!(enabled.contains("href=\"/read/layer/111\""));
         assert!(enabled.contains("Читать главу"));
         assert!(enabled.contains("Мой &lt;пакет&gt;"));
         assert!(!enabled.contains("data-layer-archive"));
         assert!(!enabled.contains("<пакет>"));
-        assert!(!purchased_page(&[term.clone()], false)
+        assert!(!purchased_page(&[term.clone()], false, false, false)
             .0
             .contains("/read/layer/"));
         term.state = "expired".into();
-        assert!(!purchased_page(&[term.clone()], true)
+        assert!(!purchased_page(&[term.clone()], true, false, false)
             .0
             .contains("/read/layer/"));
         term.state = "revoked".into();
-        assert!(!purchased_page(&[term.clone()], true)
+        assert!(!purchased_page(&[term.clone()], true, false, false)
             .0
             .contains("/read/layer/"));
         term.state = "active".into();
         term.first_readable_chapter = None;
-        assert!(!purchased_page(&[term], true).0.contains("/read/layer/"));
+        assert!(!purchased_page(&[term.clone()], true, false, false)
+            .0
+            .contains("/read/layer/"));
+        term.archived_books.push(
+            tor_commerce::repositories::layer_storefront::ArchivedLayerBook {
+                book_id: 14,
+                title: "Точная <редакция>".into(),
+                chapter_id: 222,
+                reader: ArchivedLayerReader::FreePack,
+            },
+        );
+        let blocked = purchased_page(&[term.clone()], true, true, false).0;
+        assert!(blocked.contains("Точная &lt;редакция&gt;"));
+        assert!(!blocked.contains("/read/layer/free/222"));
+        assert!(purchased_page(&[term.clone()], false, true, true)
+            .0
+            .contains("href=\"/read/layer/free/222\""));
+        term.state = "revoked".into();
+        assert!(!purchased_page(&[term], true, true, true)
+            .0
+            .contains("/read/layer/free/222"));
     }
 
     #[test]
