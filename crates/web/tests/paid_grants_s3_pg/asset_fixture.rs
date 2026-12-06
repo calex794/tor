@@ -275,6 +275,7 @@ async fn verify_opening_source(
     assert_eq!(&fresh.sha256, object.sha256());
     assert_eq!(fresh.size_bytes, object.size_bytes());
     tx.rollback().await.unwrap();
+    assert_transition_receipt_is_not_a_staging_receipt(url, &claim, current, reserved);
     let mut tx = pool.begin().await.unwrap();
     PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, current)
         .await
@@ -306,6 +307,69 @@ async fn verify_opening_source(
     writeln!(
         std::io::stdout().lock(),
         "ENOT_OPENING_SINGLE_REQUIRES_LIVE_GET_AFTER_OBJECT_LOSS_OK"
+    )
+    .unwrap();
+}
+
+#[cfg(feature = "s3-free")]
+fn assert_transition_receipt_is_not_a_staging_receipt(
+    url: &str,
+    claim: &tor_books::repositories::postgres::PaidOpeningSlotClaim,
+    current: ChapterVersionRef,
+    reserved: PositiveId,
+) {
+    // All staged bytes are real, but this explicitly rolled-back SQL witness
+    // exercises the receipt guard only; it is not the promotion entry point.
+    let chapter = current.chapter_id.get();
+    let paid = current.version_id.get();
+    let free = reserved.get();
+    let epoch = claim.claim_epoch;
+    let out = pg(
+        url,
+        &format!(
+            "BEGIN;
+             DO $fixture$
+             BEGIN
+               BEGIN
+                 INSERT INTO book_paid_opening_transition_receipts(free_version_id,chapter_id,paid_version_id,claim_epoch)
+                 VALUES ({free},{chapter},{paid},{epoch});
+                 RAISE EXCEPTION 'staging must not prove a transition';
+               EXCEPTION WHEN check_violation THEN NULL;
+               END;
+               UPDATE chapters SET access_level='free',price_amount=0 WHERE id={chapter};
+               INSERT INTO chapter_versions(id,chapter_id,version_no,content_sha256)
+               SELECT {free},{chapter},(SELECT max(version_no)+1 FROM chapter_versions WHERE chapter_id={chapter}),content_sha256
+               FROM book_paid_opening_verified_single_sources WHERE reserved_free_version_id={free};
+               INSERT INTO free_chapter_storage_objects(chapter_id,version_id,bucket,object_key,sha256,size_bytes)
+               SELECT {chapter},{free},bucket,'private/free-chapters/{chapter}/{free}.md',content_sha256,size_bytes
+               FROM book_paid_opening_verified_single_sources WHERE reserved_free_version_id={free};
+               UPDATE chapter_publications SET version_id={free} WHERE chapter_id={chapter} AND version_id={paid};
+               BEGIN
+                 INSERT INTO book_paid_opening_transition_receipts(free_version_id,chapter_id,paid_version_id,claim_epoch)
+                 VALUES ({free},{chapter},{paid},{epoch}+1);
+                 RAISE EXCEPTION 'wrong epoch must not prove a transition';
+               EXCEPTION WHEN check_violation THEN NULL;
+               END;
+               INSERT INTO book_paid_opening_transition_receipts(free_version_id,chapter_id,paid_version_id,claim_epoch)
+               VALUES ({free},{chapter},{paid},{epoch});
+               BEGIN
+                 DELETE FROM book_paid_opening_transition_receipts WHERE free_version_id={free};
+                 RAISE EXCEPTION 'opening evidence must remain immutable';
+               EXCEPTION WHEN check_violation THEN NULL;
+               END;
+             END
+             $fixture$;
+             SELECT count(*) FROM book_paid_opening_transition_receipts WHERE free_version_id={free};
+             ROLLBACK;
+             SELECT (SELECT count(*) FROM book_paid_opening_transition_receipts WHERE free_version_id={free}),
+                    (SELECT version_id FROM chapter_publications WHERE chapter_id={chapter});",
+        ),
+    );
+    assert_eq!(out, format!("1\n0|{paid}"));
+    use std::io::Write;
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_TRANSITION_RECEIPT_EXACT_AND_IMMUTABLE_OK"
     )
     .unwrap();
 }
