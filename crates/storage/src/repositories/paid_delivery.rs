@@ -156,7 +156,8 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
                     WHERE image.storage_object_id=storage_objects.id
                       AND body.state='attached'
                       AND body.object_kind='chapter'
-                      AND c.access_level='paid'
+                      AND (c.access_level='paid' OR (NOT $9 AND c.access_level='free' AND
+                           paid_opening_exact_historical_body(c.id,v.id,body.id)))
                       AND ($9 OR (
                             NOT c.admin_hold AND NOT c.is_deleted
                         AND NOT b.admin_hold AND NOT b.is_deleted
