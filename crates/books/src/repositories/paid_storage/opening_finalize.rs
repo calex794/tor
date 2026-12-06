@@ -120,7 +120,7 @@ impl PgPaidStorage {
         .execute(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        version_shape::insert(&mut **tx, chapter, free, markdown).await?;
+        version_shape::insert(tx, chapter, free, markdown).await?;
         sqlx::query(
             "INSERT INTO free_chapter_storage_objects(chapter_id,version_id,bucket,object_key,sha256,size_bytes)
              VALUES($1,$2,$3,'private/free-chapters/' || $1::text || '/' || $2::text || '.md',$4,$5)",
