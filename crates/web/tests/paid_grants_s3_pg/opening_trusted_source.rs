@@ -65,6 +65,9 @@ pub(super) async fn verify_exact_source(
         ),
     );
     let earlier_at = now / 60 * 60 - 180;
+    let first_at = earlier_at + 60;
+    let later_at = first_at + 60;
+    let moscow_minute = |at: i64| i32::try_from((at / 60 + 180).rem_euclid(1440)).unwrap();
     pg(
         url,
         &format!(
@@ -80,7 +83,7 @@ pub(super) async fn verify_exact_source(
         enabled: true,
         chapters_per_slot: 1,
         interval_days: 1,
-        moscow_minute: 10,
+        moscow_minute: moscow_minute(first_at),
         configured_cap: 1,
     };
     assert_eq!(
@@ -101,19 +104,11 @@ pub(super) async fn verify_exact_source(
         .unwrap()
         .unwrap();
     let mut tx = pool.begin().await.unwrap();
-    let policy = PgAuthoring::prepare_paid_opening_execution(&mut tx, initial)
+    let policy = PgAuthoring::prepare_paid_opening_due_slot_at(&mut tx, initial, first_at)
         .await
+        .unwrap()
         .unwrap();
-    assert_eq!(policy.remaining, 1);
-    PgAuthoring::persist_paid_opening_slot(
-        &mut tx,
-        book,
-        policy.authorization.id,
-        now / 60 * 60 - 120,
-        1,
-    )
-    .await
-    .unwrap();
+    assert_eq!((policy.target_unix, policy.planned_chapters), (first_at, 1));
     tx.commit().await.unwrap();
     let claim = schedule
         .claim_bound_paid_opening_slot_at(now)
@@ -134,10 +129,42 @@ pub(super) async fn verify_exact_source(
         "0|1"
     );
     let mut tx = pool.begin().await.unwrap();
-    let reserved = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, current)
-        .await
-        .unwrap();
+    assert_eq!(
+        PgPaidStorage::pending_bound_paid_opening_reservation(&mut tx, &claim).await,
+        Ok(None)
+    );
+    let (_, reserved) =
+        PgPaidStorage::reserve_bound_paid_opening_free_version(&mut tx, &claim, current)
+            .await
+            .unwrap();
     tx.commit().await.unwrap();
+    let mut resumed_tx = pool.begin().await.unwrap();
+    let resumed = PgPaidStorage::pending_bound_paid_opening_reservation(&mut resumed_tx, &claim)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed, current);
+    let (_, same) =
+        PgPaidStorage::reserve_bound_paid_opening_free_version(&mut resumed_tx, &claim, resumed)
+            .await
+            .unwrap();
+    assert_eq!(same, reserved);
+    resumed_tx.commit().await.unwrap();
+    let mut stale_tx = pool.begin().await.unwrap();
+    let wrong_epoch = tor_books::repositories::postgres::PaidOpeningSlotClaim {
+        claim_epoch: claim.claim_epoch + 1,
+        ..claim.clone()
+    };
+    assert_eq!(
+        PgPaidStorage::pending_bound_paid_opening_reservation(&mut stale_tx, &wrong_epoch).await,
+        Err(AuthorError::Conflict)
+    );
+    stale_tx.rollback().await.unwrap();
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_RECOVERS_EXACT_RESERVATION_WITHOUT_NEW_WORK_OK"
+    )
+    .unwrap();
     let next = reserved.get();
     assert_eq!(
         paid.stage_owned_paid_opening_single(free, foreign, &claim, current, reserved)
@@ -238,6 +265,7 @@ pub(super) async fn verify_exact_source(
                 2,
                 PaidOpeningCadence {
                     configured_cap: 3,
+                    moscow_minute: moscow_minute(later_at),
                     ..cadence
                 },
             )
@@ -250,18 +278,24 @@ pub(super) async fn verify_exact_source(
         .unwrap()
         .unwrap();
     let mut tx = pool.begin().await.unwrap();
+    let planned = PgAuthoring::prepare_paid_opening_due_slot_at(&mut tx, configured, later_at)
+        .await
+        .unwrap()
+        .unwrap();
     let resumed = PgAuthoring::prepare_paid_opening_execution(&mut tx, configured)
         .await
         .unwrap();
-    assert_ne!(resumed.authorization.id, policy.authorization.id);
+    assert_eq!(
+        (planned.target_unix, planned.planned_chapters),
+        (later_at, 1)
+    );
+    assert_eq!(planned.policy_revision, resumed.authorization.id);
+    assert_ne!(resumed.authorization.id, policy.policy_revision);
     assert_eq!(
         resumed.remaining, 1,
         "an account update cannot refill a book cap"
     );
     let policy_id = resumed.authorization.id;
-    PgAuthoring::persist_paid_opening_slot(&mut tx, book, policy_id, now / 60 * 60 - 60, 1)
-        .await
-        .unwrap();
     tx.commit().await.unwrap();
     let later = schedule
         .claim_bound_paid_opening_slot_at(now)
@@ -269,7 +303,8 @@ pub(super) async fn verify_exact_source(
         .unwrap()
         .unwrap();
     assert_eq!(later.policy_revision, policy_id);
-    assert!(later.target_unix > claim.target_unix);
+    assert_eq!(later.target_unix, later_at);
+    assert_eq!(claim.target_unix, first_at);
     let open = paid
         .execute_bound_paid_opening_single(free, &later, current)
         .await
@@ -298,6 +333,23 @@ pub(super) async fn verify_exact_source(
         ),
         policy_id
     );
+    assert_eq!(
+        PgPaidStorage::bound_paid_opening_replay_id(&pool, &claim, current).await,
+        Ok(None)
+    );
+    let wrong = ChapterVersionRef {
+        version_id: PositiveId::new(open).unwrap(),
+        ..current
+    };
+    assert_eq!(
+        PgPaidStorage::bound_paid_opening_replay_id(&pool, &later, wrong).await,
+        Ok(None)
+    );
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_PLANNED_MOSCOW_SLOT_PROMOTES_EXACT_EDITION_ONCE_OK"
+    )
+    .unwrap();
     // The earlier kernel witness is never selected by the configured claim.
     // Close it in the test so later unbound-only fixture probes stay isolated.
     pg(

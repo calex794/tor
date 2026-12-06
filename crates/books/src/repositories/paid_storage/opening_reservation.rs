@@ -37,6 +37,60 @@ impl PgPaidStorage {
         Ok((owner, reserved))
     }
 
+    /// Recover previously reserved work, never choose a new PAID chapter.
+    /// The caller commits before provider I/O; execution still checks the
+    /// exact current head, working draft and live policy under its own locks.
+    pub async fn pending_bound_paid_opening_reservation(
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &PaidOpeningSlotClaim,
+    ) -> Result<Option<ChapterVersionRef>, AuthorError> {
+        PgAuthoring::require_live_paid_opening_authorization(
+            tx,
+            claim.book_id,
+            claim.policy_revision,
+        )
+        .await?;
+        PgAuthoring::lock_paid_opening_slot_for_commit(tx, claim).await?;
+        let cap: Option<i32> = sqlx::query_scalar(
+            "SELECT remaining_openings FROM book_paid_opening_execution_caps
+             WHERE book_id=$1 AND policy_revision=$2 AND authorization_id=$2
+               AND enabled AND remaining_openings<>0 FOR SHARE",
+        )
+        .bind(claim.book_id)
+        .bind(claim.policy_revision)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if cap.is_none() {
+            return Err(AuthorError::Conflict);
+        }
+        let pending: Option<(i64, i64)> = sqlx::query_as(
+            "SELECT p.chapter_id,p.expected_paid_version_id
+             FROM book_paid_opening_preparations p
+             WHERE p.book_id=$1 AND p.policy_revision=$2
+               AND p.target_at=to_timestamp($3::bigint::double precision)
+               AND NOT EXISTS (
+                 SELECT 1 FROM book_paid_opening_transition_receipts r
+                 WHERE r.free_version_id=p.reserved_free_version_id
+               )
+             ORDER BY p.reserved_free_version_id LIMIT 1",
+        )
+        .bind(claim.book_id)
+        .bind(claim.policy_revision)
+        .bind(claim.target_unix)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        pending
+            .map(|(chapter, version)| {
+                Ok(ChapterVersionRef {
+                    chapter_id: PositiveId::new(chapter).map_err(|_| AuthorError::Unavailable)?,
+                    version_id: PositiveId::new(version).map_err(|_| AuthorError::Unavailable)?,
+                })
+            })
+            .transpose()
+    }
+
     /// Find a committed exact reply before attempting reservation again. A
     /// different policy, epoch, chapter or prior edition is not a replay.
     pub async fn bound_paid_opening_replay_id(
