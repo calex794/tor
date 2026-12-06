@@ -1,6 +1,7 @@
 //! BOOK-04: isolated shared owner TOC acceptance.
 use super::*;
 
+#[path = "owner_toc_cases/scale.rs"]
 mod scale;
 
 /// BOOK-04: real owner metadata on the same book URL, never in the guest
