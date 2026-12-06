@@ -48,14 +48,14 @@ pub(super) fn chapter_numbers_with_min(
     Ok(numbers)
 }
 
-pub(super) fn controls(book: i64, csrf: &str) -> String {
+pub(super) fn controls(book: i64, csrf: &str, selected: &str) -> String {
     let csrf = pages::escape_html(csrf);
     format!(
         r#"<section id="bulk-free-schedule"><h2>Отложить несколько глав</h2>
 <p>Выберите от 2 до 100 бесплатных черновиков без расписания. Уже назначенные сроки не изменятся.</p>
 <form class="author-editor__form" method="post" action="/me/books/{book}/settings/chapter-order">
 <label for="bulk-free-numbers">Номера глав для отложки</label>
-<input id="bulk-free-numbers" class="ui-input" name="bulk_numbers" maxlength="1200" required aria-describedby="bulk-free-numbers-help">
+<input id="bulk-free-numbers" class="ui-input" value="{selected}" name="bulk_numbers" maxlength="1200" required aria-describedby="bulk-free-numbers-help">
 <p id="bulk-free-numbers-help">Список через запятую (2, 4, 7) или диапазон без пропущенных номеров (5-10).</p>
 <label for="bulk-free-utc">Общая дата и время (UTC)</label>
 <input id="bulk-free-utc" class="ui-input" name="bulk_utc" type="datetime-local" required>
