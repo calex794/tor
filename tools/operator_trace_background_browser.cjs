@@ -20,12 +20,12 @@ async function main() {
   const password = process.env.TOR_TEST_OPERATOR_PASSWORD;
   assert(password && password.length >= 32 && password.length <= 256);
   const cases = JSON.parse(process.env.TOR_S059_BACKGROUND_CASES);
-  assert(Array.isArray(cases) && cases.length === 2);
+  assert(Array.isArray(cases) && cases.length === 4);
   for (const value of cases) {
     assert.deepEqual(Object.keys(value).sort(), ['outcomes', 'trace']);
     assert.match(value.trace, /^[0-9a-f]{32}$/);
     assert(Array.isArray(value.outcomes) && value.outcomes.length <= 2);
-    assert(value.outcomes.every(item => ['retried', 'completed', 'interrupted'].includes(item)));
+    assert(value.outcomes.every(item => ['retried', 'completed', 'stale'].includes(item)));
   }
   const denied = await fetch(`${origin.origin}/ops/traces?id=${cases[0].trace}`,
     { signal: AbortSignal.timeout(5000) });

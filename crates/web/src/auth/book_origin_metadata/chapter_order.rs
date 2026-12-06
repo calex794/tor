@@ -469,12 +469,18 @@ mod tests {
             "toc_chapter=%22",
             "toc_chapter=1&toc_chapter=1",
         ] {
-            assert_eq!(checkbox_selection(Some(query), "toc_chapter"), Err(AuthorError::Invalid));
+            assert_eq!(
+                checkbox_selection(Some(query), "toc_chapter"),
+                Err(AuthorError::Invalid)
+            );
         }
         let query = (1..=101)
             .map(|number| format!("toc_chapter={number}"))
             .collect::<Vec<_>>()
             .join("&");
-        assert_eq!(checkbox_selection(Some(&query), "toc_chapter"), Err(AuthorError::Invalid));
+        assert_eq!(
+            checkbox_selection(Some(&query), "toc_chapter"),
+            Err(AuthorError::Invalid)
+        );
     }
 }

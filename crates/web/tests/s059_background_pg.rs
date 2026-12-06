@@ -339,6 +339,50 @@ async fn s059_http_import_retry_and_restart_evidence() {
     );
     assert!(attempts.items.iter().all(|(_, r)| r.phase_us[0] >= 200_000));
 
+    let crashed = web.enqueue(&authoring, owner, "forced-exit").await;
+    root(crashed.parent).await;
+    let mut process = worker("gated", crashed.parent, 1);
+    support::wait_entered().await;
+    process.kill();
+    assert_eq!(
+        sql(&format!(
+            "SELECT status FROM chapter_import_jobs WHERE id={}",
+            crashed.job
+        )),
+        "running",
+    );
+    assert_eq!(count_chapters(crashed.book), "0");
+    assert_outcomes(crashed.parent, &[]);
+    expire(crashed.job);
+    worker("complete", crashed.parent, 2).wait().await;
+    assert_outcomes(crashed.parent, &[(2, Outcome::Completed)]);
+    assert_eq!(count_chapters(crashed.book), "2");
+    assert_eq!(origin(crashed.job), format!("{:032x}", crashed.parent));
+
+    let cancelled = web.enqueue(&authoring, owner, "cancelled").await;
+    root(cancelled.parent).await;
+    let mut process = worker("gated", cancelled.parent, 1);
+    support::wait_entered().await;
+    let response = web
+        .post(
+            &format!(
+                "/me/books/{}/chapters/import-jobs/{}/cancel",
+                cancelled.book, cancelled.job
+            ),
+            &web.cookie,
+            &json!({"csrf_token": web.csrf}),
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(response.json::<Value>().await.unwrap()["cancelled"]
+        .as_bool()
+        .unwrap());
+    support::release_gate();
+    process.wait().await;
+    assert_outcomes(cancelled.parent, &[(1, Outcome::Stale)]);
+    assert_eq!(count_chapters(cancelled.book), "0");
+    assert_eq!(origin(cancelled.job), format!("{:032x}", cancelled.parent));
+
     let outage = web.enqueue(&authoring, owner, "outage").await;
     root(outage.parent).await;
     store.kill();
@@ -373,7 +417,9 @@ async fn s059_http_import_retry_and_restart_evidence() {
     assert!(html.contains("Попытка 2 — completed"));
     let cases = json!([
         {"trace": format!("{:032x}", retry.parent), "outcomes": ["retried","completed"]},
-        {"trace": format!("{:032x}", outage.parent), "outcomes": []}
+        {"trace": format!("{:032x}", outage.parent), "outcomes": []},
+        {"trace": format!("{:032x}", crashed.parent), "outcomes": ["completed"]},
+        {"trace": format!("{:032x}", cancelled.parent), "outcomes": ["stale"]}
     ]);
     let origin = web.base.clone();
     let password = web.password.clone();
@@ -415,6 +461,9 @@ async fn s059_http_import_retry_and_restart_evidence() {
         "http_duration_not_extended": true,
         "retry_then_completed": true, "writer_restart_preserved_attempt": true,
         "writer_outage_did_not_fail_import": true, "private_operator_browser": true,
+        "forced_exit_did_not_fabricate_receipt": true,
+        "lease_recovered_same_parent": true,
+        "cancelled_claim_was_stale_without_chapters": true,
         "cases": cases,
         "other_background_workers_tested": false, "production_slo_proven": false,
         "independent_staging_tested": false, "release_approved": false
