@@ -5,7 +5,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     process::{Child, Stdio},
 };
-use tor_books::repositories::paid_storage::PaidPublication;
+use tor_books::repositories::{paid_storage::PaidPublication, postgres::PgAuthoring};
 use tor_commerce::{
     domain::money::{
         CheckoutError, CheckoutRepository, IdempotencyKey, MoneyMinor, PurchaseCommand, WalletId,
@@ -534,6 +534,76 @@ async fn run_paid_attachment_race(author_first: bool) {
         Err(AuthorError::Conflict)
     );
     tx.rollback().await.unwrap();
+
+    // Reserve a new identity on the same live Book and Slot locks as a
+    // future verified transition. A committed retry must not allocate a
+    // second version or create a FREE row, object, or counter mutation.
+    let now: i64 = pg(&url, "SELECT extract(epoch FROM clock_timestamp())::bigint")
+        .parse()
+        .unwrap();
+    let target = (now / 60) * 60 - 60;
+    let mut tx = pool.begin().await.unwrap();
+    PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, final_head)
+        .await
+        .unwrap();
+    PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, target, 3)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let scheduler = PgAuthoring::new(pool.clone());
+    let claim = scheduler
+        .claim_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claim.book_id, book);
+    let mut tx = pool.begin().await.unwrap();
+    let reserved = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, final_head)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, final_head)
+            .await
+            .unwrap(),
+        reserved
+    );
+    tx.commit().await.unwrap();
+    assert_ne!(reserved, final_head.version_id);
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT (SELECT count(*) FROM book_paid_opening_preparations WHERE book_id={book}),
+                        (SELECT count(*) FROM chapter_versions WHERE id={}),
+                        (SELECT verified_chapters FROM book_paid_free_opening_slots WHERE book_id={book})",
+                reserved.get()
+            ),
+        ),
+        "1|0|0"
+    );
+    assert_eq!(current(), final_head);
+    let mut tx = pool.begin().await.unwrap();
+    PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, final_head)
+        .await
+        .unwrap();
+    assert!(
+        PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 1, target)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, final_head).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.commit().await.unwrap();
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_PREPARATION_ONE_UNPUBLISHED_ID_CANCELLED_DENIED_OK"
+    )
+    .unwrap();
 
     // Legacy-shaped pin with no encrypted release receipt: preparation must
     // fail closed despite a valid current head and the two genuine purchases.
