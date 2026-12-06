@@ -176,6 +176,39 @@ impl PgAuthoring {
         }
     }
 
+    /// Recover committed progress under the same live epoch after a successful
+    /// opening or a lost response. This read never renews the lease, claims a
+    /// later occurrence, or authorizes a write. Promotion compares the returned
+    /// verified count again under Book -> Slot locks.
+    pub async fn resume_paid_opening_claim(
+        &self,
+        held: &PaidOpeningSlotClaim,
+    ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
+        let verified: Option<i32> = sqlx::query_scalar(
+            "SELECT verified_chapters FROM book_paid_free_opening_slots
+             WHERE book_id=$1 AND policy_revision=$2
+               AND target_at=to_timestamp($3::bigint::double precision)
+               AND claim_epoch=$4 AND planned_chapters=$5 AND verified_chapters>=$6
+               AND closed_at IS NULL AND policy_invalidated_at IS NULL
+               AND verified_chapters<planned_chapters
+               AND target_at<=clock_timestamp() AND lease_expires_at>clock_timestamp()",
+        )
+        .bind(held.book_id)
+        .bind(held.policy_revision)
+        .bind(held.target_unix)
+        .bind(held.claim_epoch)
+        .bind(held.planned_chapters)
+        .bind(held.verified_chapters)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        Ok(verified.map(|verified_chapters| PaidOpeningSlotClaim {
+            verified_chapters,
+            max_work: (held.planned_chapters - verified_chapters).min(WORK_LIMIT),
+            ..held.clone()
+        }))
+    }
+
     /// Internal worker primitive. The caller supplies its trusted clock, not a
     /// form value. The worker must later validate this claim and policy under
     /// the Book lock before committing any verified publication or cap debit.
