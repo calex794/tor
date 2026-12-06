@@ -149,3 +149,56 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
     assert_eq!(count, 1);
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn s058_schedule_diagnostics_separate_due_age_future_and_terminal() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+    assert!(url.ends_with("/tor_ci"), "Never run on production");
+    // Copies of the migrated tables on one private connection keep the global
+    // worker queues unaffected and retain the same defaults and due indexes.
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&url)
+        .await
+        .unwrap();
+    sqlx::raw_sql(
+        "CREATE TEMP TABLE chapter_scheduled_releases
+             (LIKE public.chapter_scheduled_releases INCLUDING ALL);
+         CREATE TEMP TABLE book_delayed_publication_settings
+             (LIKE public.book_delayed_publication_settings INCLUDING ALL);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let author = PgAuthoring::new(pool.clone());
+    let empty = author.diagnostic_schedule_counts().await.unwrap();
+    assert_eq!(empty.manual_count, 0);
+    assert_eq!(empty.cadence_due_count, 0);
+    assert_eq!(empty.oldest_manual_due_seconds, None);
+    assert_eq!(empty.oldest_cadence_due_seconds, None);
+    sqlx::raw_sql(
+        "INSERT INTO chapter_scheduled_releases
+             (chapter_id,book_id,owner_user_id,version_id,expected_revision,scheduled_at,status,lease_until)
+         VALUES
+             (1,1,1,1,1,now()+interval '1 day','pending',NULL),
+             (2,1,1,2,1,now()-interval '2 hours','pending',NULL),
+             (3,1,1,3,1,now()-interval '3 hours','claimed',now()+interval '1 minute'),
+             (4,1,1,4,1,now()-interval '9 hours','cancelled',NULL);
+         INSERT INTO book_delayed_publication_settings
+             (book_id,enabled,interval_days,schedule_revision,anchor_date,next_slot_at,next_slot_index,updated_by)
+         VALUES
+             (1,true,1,1,current_date,now()-interval '5 hours',0,1),
+             (2,true,1,1,current_date,now()+interval '1 day',0,1),
+             (3,true,1,1,current_date,now()-interval '1 hour',0,1),
+             (4,false,1,1,NULL,NULL,NULL,1);",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let counts = author.diagnostic_schedule_counts().await.unwrap();
+    assert_eq!(counts.manual_count, 3);
+    assert_eq!(counts.cadence_due_count, 2);
+    assert!((10800..10860).contains(&counts.oldest_manual_due_seconds.unwrap()));
+    assert!((18000..18060).contains(&counts.oldest_cadence_due_seconds.unwrap()));
+}
