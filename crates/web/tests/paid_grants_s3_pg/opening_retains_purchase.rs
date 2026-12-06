@@ -193,14 +193,29 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         .stage_paid_opening_single_text(&claim, updated.0, reserved, TEXT_V2)
         .await
         .unwrap();
-    let (tx, _) = publisher
-        .lock_fresh_paid_opening_single_source(&claim, updated.0, reserved)
-        .await
-        .unwrap();
-    tx.rollback().await.unwrap();
-    // Isolated fixture insertion only: runtime promotion/worker do not exist yet.
-    promote_fixture(&url, &claim, updated.0, reserved);
-
+    assert!(matches!(
+        publisher.promote_paid_opening_single(&claim, updated.0, reserved).await,
+        Err(tor_books::services::authoring::AuthorError::Conflict)
+    ));
+    pg(&url, &format!(
+        "INSERT INTO book_paid_opening_execution_caps(book_id,policy_revision,enabled,remaining_openings)
+         VALUES({book},1,true,1)"
+    ));
+    for _ in 0..2 {
+        assert_eq!(
+            publisher.promote_paid_opening_single(&claim, updated.0, reserved).await.unwrap(),
+            reserved.get()
+        );
+    }
+    assert_eq!(
+        pg(&url, &format!(
+            "SELECT cap.remaining_openings,s.verified_chapters,s.closed_at IS NOT NULL,
+                    (SELECT count(*) FROM book_paid_opening_transition_receipts WHERE free_version_id={})
+             FROM book_paid_opening_execution_caps cap JOIN book_paid_free_opening_slots s USING(book_id,policy_revision)
+             WHERE cap.book_id={book}", reserved.get()
+        )),
+        "0|1|t|1"
+    );
     let fresh_session = generate_session_token();
     accounts
         .insert_session(
@@ -307,36 +322,6 @@ async fn buy_v1(
     scalar(url, &format!(
         "SELECT id FROM chapter_purchase_facts WHERE chapter_id={chapter} AND user_id={buyer} AND version_id={v1}"
     ))
-}
-
-fn promote_fixture(
-    url: &str,
-    claim: &tor_books::repositories::postgres::PaidOpeningSlotClaim,
-    current: ChapterVersionRef,
-    reserved: PositiveId,
-) {
-    let chapter = current.chapter_id.get();
-    let paid = current.version_id.get();
-    let free = reserved.get();
-    let epoch = claim.claim_epoch;
-    let book = claim.book_id;
-    pg(url, &format!(
-        "BEGIN;
-         SELECT id FROM books WHERE id={book} FOR UPDATE;
-         UPDATE chapters SET access_level='free',price_amount=0 WHERE id={chapter};
-         INSERT INTO chapter_versions(id,chapter_id,version_no,content_sha256)
-           SELECT {free},{chapter},3,content_sha256 FROM book_paid_opening_verified_single_sources
-           WHERE reserved_free_version_id={free};
-         INSERT INTO free_chapter_storage_objects(chapter_id,version_id,bucket,object_key,sha256,size_bytes)
-           SELECT {chapter},{free},bucket,'private/free-chapters/{chapter}/{free}.md',content_sha256,size_bytes
-           FROM book_paid_opening_verified_single_sources WHERE reserved_free_version_id={free};
-         UPDATE chapter_publications SET version_id={free} WHERE chapter_id={chapter} AND version_id={paid};
-         INSERT INTO book_paid_opening_transition_receipts(free_version_id,chapter_id,paid_version_id,claim_epoch)
-           VALUES({free},{chapter},{paid},{epoch});
-         UPDATE book_paid_free_opening_slots SET verified_chapters=1,closed_at=clock_timestamp()
-           WHERE book_id={book} AND claim_epoch={epoch};
-         COMMIT;"
-    ));
 }
 
 async fn verify_buyer_and_guest(
