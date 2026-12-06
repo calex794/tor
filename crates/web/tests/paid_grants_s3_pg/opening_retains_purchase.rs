@@ -18,6 +18,8 @@ use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
 #[path = "opening_checkout_race.rs"]
 mod opening_checkout_race;
+#[path = "opening_trusted_source.rs"]
+mod opening_trusted_source;
 
 const STORE: &str = "tor-opening-history-ci";
 const IMAGE: &str = "a18bf0c4-2026-4050-8354-000000000003";
@@ -332,6 +334,13 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         &url,
         (&accounts, owner),
         (&registry, &paid_store, &kek),
+        &publisher,
+    )
+    .await;
+    opening_trusted_source::verify_exact_source(
+        &url,
+        (owner, outsider_id),
+        (&paid_store, &kek),
         &publisher,
     )
     .await;
