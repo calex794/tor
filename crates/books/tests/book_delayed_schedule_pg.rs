@@ -311,7 +311,13 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
     // Disable/supersede a future occurrence without changing its target,
     // creating a fresh budget at that same target, or affecting another book.
     let other_key = "o".repeat(43);
-    let req = new_book("tor-ci:paid-opening-slot-other", "ru", "Other slot", &other_key).unwrap();
+    let req = new_book(
+        "tor-ci:paid-opening-slot-other",
+        "ru",
+        "Other slot",
+        &other_key,
+    )
+    .unwrap();
     let other_book = author.create_owned_book(owner, &req).await.unwrap();
     let live_unix: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
         .fetch_one(&pool)
@@ -330,12 +336,16 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
     PgAuthoring::persist_paid_opening_slot(&mut tx, other_book, 1, future, 4)
         .await
         .unwrap();
-    assert!(PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 2, future)
-        .await
-        .unwrap());
-    assert!(!PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 2, future)
-        .await
-        .unwrap());
+    assert!(
+        PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 2, future)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 2, future)
+            .await
+            .unwrap()
+    );
     assert_eq!(
         PgAuthoring::persist_paid_opening_slot(&mut tx, book, 3, future, 3).await,
         Err(AuthorError::Conflict)
@@ -344,9 +354,11 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
         .await
         .unwrap();
     // Fence the already leased earlier occurrence without rewriting its history.
-    assert!(PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 1, target)
-        .await
-        .unwrap());
+    assert!(
+        PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 1, target)
+            .await
+            .unwrap()
+    );
     assert_eq!(
         PgAuthoring::lock_paid_opening_slot_for_commit_at(&mut tx, &resumed, target + 129).await,
         Err(AuthorError::Conflict)
@@ -385,7 +397,8 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
         .claim_paid_opening_slot_at(future + 1)
         .await
         .unwrap()
-        .is_none());    sqlx::query("DELETE FROM book_paid_free_opening_slots WHERE book_id=ANY($1)")
+        .is_none());
+    sqlx::query("DELETE FROM book_paid_free_opening_slots WHERE book_id=ANY($1)")
         .bind(vec![book, other_book])
         .execute(&pool)
         .await
