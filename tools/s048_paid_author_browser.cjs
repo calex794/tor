@@ -50,6 +50,17 @@ function cookies(session) {
           device + ': owner paid edit link missing or duplicated');
         assert(!(await page.content()).includes(previous),
           device + ': book page should contain only paid metadata');
+        const settingsSelector = 'a[href="/me/books/' + book + '/settings"]';
+        assert.equal(await page.locator(settingsSelector).count(), 1,
+          device + ': owner settings action missing or duplicated');
+        assert.equal(await stranger.locator(settingsSelector).count(), 0,
+          device + ': reader received owner settings action');
+        await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
+        assert.equal(await page.locator(editSelector).count(), 0,
+          device + ': owner reader-mode exposes paid edit');
+        assert.equal(await page.locator(settingsSelector).count(), 0,
+          device + ': owner reader-mode exposes settings');
+        await page.getByRole('link', { name: 'Вернуться к управлению главами', exact: true }).click();
         await page.locator(editSelector).click();
         await page.waitForURL(editor);
         if(process.env.TOR_PAID_READER_SHOTS) await require('./enot_reader_audit.cjs')(context,origin,process.env.TOR_PAID_READER_SHOTS,device,width,width===390?844:900,[['/me/books/{id}/chapters/illustrated','/me/books/'+book+'/chapters/illustrated']],'existing-author');

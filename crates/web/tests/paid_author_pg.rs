@@ -819,6 +819,16 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = browse(&grants_only, &route, &owner_session, &csrf).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, no_editor) = browse(
+        &grants_only,
+        &format!("/books/{book}"),
+        &owner_session,
+        &csrf,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!no_editor.contains(&format!("href=\"{route}\"")));
+    assert!(!no_editor.contains("Paid text V2 after edit"));
 
     let key = generate_session_token();
     let payload = format!(
