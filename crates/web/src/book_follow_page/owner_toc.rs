@@ -51,10 +51,15 @@ pub(super) async fn decorate(
         .after
         .as_deref()
         .map(|raw| {
-            TocCursor::parse(raw)
-                .map(|value| OwnedChapterCursor {
-                    number: value.chapter_no,
-                    id: value.chapter_id,
+            TocCursor::parse_at_revision(raw)
+                .map(|(value, revision)| {
+                    (
+                        OwnedChapterCursor {
+                            number: value.chapter_no,
+                            id: value.chapter_id,
+                        },
+                        revision,
+                    )
                 })
                 .ok_or(StatusCode::BAD_REQUEST)
         })
@@ -183,7 +188,12 @@ fn render(
                 .expect("write String");
         }
         if let Some(cursor) = page.next {
-            write!(out, "<a class=\"ui-button ui-button--ghost\" href=\"/books/{book}?limit={limit}&amp;after={}.{}#chapters\">Следующие главы</a>", cursor.number, cursor.id)
+            let token = TocCursor::encode_at_revision(
+                cursor.number,
+                cursor.id as u64,
+                page.display_order_revision,
+            );
+            write!(out, "<a class=\"ui-button ui-button--ghost\" href=\"/books/{book}?limit={limit}&amp;after={token}#chapters\">Следующие главы</a>")
                 .expect("write String");
         }
         out.push_str("</nav>");

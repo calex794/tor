@@ -280,7 +280,10 @@ async fn book_detail(
         {
             Ok(Some(book)) => book,
             Ok(None) => return book_error(&state, StatusCode::NOT_FOUND).await,
-            Err(error) => return book_error(&state, reading_status(error)).await,
+            Err(error) => {
+                let status = reading_status(error);
+                return book_error_pages::toc_error(&state, status, id, &query).await;
+            }
         };
         let has_cover = if let Some(delivery) = state.covers.as_ref() {
             match delivery.available_card_ids(&[book.id]).await {

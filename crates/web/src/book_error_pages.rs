@@ -108,6 +108,36 @@ fn render_book_promos(cards: &[pages::PublicBookCard], covers: &HashSet<u64>) ->
     markup
 }
 
+/// A well-formed stale token is rejected only after the book access check.
+pub(super) async fn toc_error(
+    state: &AppState,
+    status: StatusCode,
+    book: u64,
+    query: &super::TocQuery,
+) -> Response {
+    use tor_reading::services::toc::{TocCursor, MAX_PAGE_SIZE};
+
+    let limit = query.limit.unwrap_or(MAX_PAGE_SIZE);
+    if status != StatusCode::BAD_REQUEST
+        || !(1..=MAX_PAGE_SIZE).contains(&limit)
+        || query
+            .after
+            .as_deref()
+            .and_then(TocCursor::parse_at_revision)
+            .is_none()
+    {
+        return public_book_error(state, status).await;
+    }
+    let view = if query.view.as_deref() == Some("reader") {
+        "&view=reader"
+    } else {
+        ""
+    };
+    let current = format!("/books/{book}?limit={limit}{view}#chapters");
+    let redirect = axum::response::Redirect::to(&current);
+    super::auth_cookies::private_response(redirect, &[])
+}
+
 /// Plain response is also used for 503, empty lists and bounded-query fallbacks.
 pub(super) fn book_error(status: StatusCode) -> Response {
     book_error_with_cards(status, &[], &HashSet::new())
