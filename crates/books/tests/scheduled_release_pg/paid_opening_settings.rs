@@ -367,9 +367,10 @@ async fn enot_opening_authorization_keeps_moscow_anchor_across_restart() {
         Ok(Some(first))
     );
     let mut restarted = pool.begin().await.unwrap();
-    let replayed = PgAuthoring::prepare_paid_opening_authorization_at(&mut restarted, snapshot, after)
-        .await
-        .unwrap();
+    let replayed =
+        PgAuthoring::prepare_paid_opening_authorization_at(&mut restarted, snapshot, after)
+            .await
+            .unwrap();
     restarted.commit().await.unwrap();
     assert_eq!(recorded, replayed);
     assert_eq!(
