@@ -64,6 +64,9 @@ mod d06_lost_ack;
 mod fixture_writer;
 #[path = "paid_grants_s3_pg/layer_fixtures.rs"]
 mod layer_fixtures;
+#[cfg(feature = "s3-free")]
+#[path = "paid_grants_s3_pg/opening_retains_purchase.rs"]
+mod opening_retains_purchase;
 #[path = "paid_grants_s3_pg/paid_reader_html_assertions.rs"]
 mod paid_reader_html_assertions;
 #[path = "paid_grants_s3_pg/ret03_paid_home.rs"]
@@ -966,13 +969,9 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         &buyer_cookie,
     )
     .await;
-    // Previous signed links remain bearer credentials until TTL; the Node
-    // follow-up consumes this just-issued URL and validates its real S3 GET.
     let reader_script = fixture_writer::paid_reader_script(&app).await;
     pool.close().await;
-    // The 30-second URL is a test-only G/S3 bearer, not a new D grant.
-    // Issue it only after all slow PG and browser-fixture work is complete;
-    // a newly added UI acceptance must not expire it before Node begins.
+    // Issue the test-only S3 bearer after slow fixture work so Node sees it before expiry.
     let expiry_probe_url = serde_json::to_value(
         short_store
             .presign_verified(&reference, Duration::from_secs(30))

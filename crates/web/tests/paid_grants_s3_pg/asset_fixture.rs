@@ -359,13 +359,17 @@ fn assert_transition_receipt_is_not_a_staging_receipt(
                END;
              END
              $fixture$;
-             SELECT count(*) FROM book_paid_opening_transition_receipts WHERE free_version_id={free};
+             SELECT (SELECT count(*) FROM book_paid_opening_transition_receipts WHERE free_version_id={free}),
+                    paid_opening_exact_historical_body({chapter},{paid},v.storage_object_id),
+                    paid_opening_exact_historical_body({chapter},{free},v.storage_object_id),
+                    paid_opening_exact_historical_body({chapter},{paid},'00000000-0000-0000-0000-000000000001')
+             FROM chapter_versions v WHERE v.chapter_id={chapter} AND v.id={paid};
              ROLLBACK;
              SELECT (SELECT count(*) FROM book_paid_opening_transition_receipts WHERE free_version_id={free}),
                     (SELECT version_id FROM chapter_publications WHERE chapter_id={chapter});",
         ),
     );
-    assert_eq!(out, format!("1\n0|{paid}"));
+    assert_eq!(out, format!("1|t|f|f\n0|{paid}"));
     use std::io::Write;
     writeln!(
         std::io::stdout().lock(),

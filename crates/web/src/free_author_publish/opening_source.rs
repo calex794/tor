@@ -13,6 +13,44 @@ use tor_books::{
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
 impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
+    /// Promotion is deliberately not exposed by a route or runtime worker.
+    pub async fn promote_paid_opening_single(
+        &self,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+        reserved: PositiveId,
+    ) -> Result<i64, AuthorError> {
+        let pool = self.repository.pool();
+        if PgPaidStorage::replayed_paid_single_opening(pool, claim, current, reserved).await? {
+            return Ok(reserved.get());
+        }
+        let (tx, _, markdown) = match self
+            .lock_fresh_paid_opening_single_bytes(claim, current, reserved)
+            .await
+        {
+            Ok(fresh) => fresh,
+            Err(AuthorError::Conflict) => {
+                if PgPaidStorage::replayed_paid_single_opening(pool, claim, current, reserved)
+                    .await?
+                {
+                    return Ok(reserved.get());
+                }
+                return Err(AuthorError::Conflict);
+            }
+            Err(error) => return Err(error),
+        };
+        PgPaidStorage::finalize_paid_single_opening(
+            tx,
+            claim,
+            current,
+            reserved,
+            &self.bucket,
+            &markdown,
+        )
+        .await?;
+        Ok(reserved.get())
+    }
+
     /// Re-read exact private bytes and return a transaction still holding the
     /// live Book/Slot locks for the future atomic promotion. No PUT or release.
     pub async fn lock_fresh_paid_opening_single_source(
@@ -21,6 +59,18 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         current: ChapterVersionRef,
         reserved: PositiveId,
     ) -> Result<(PaidOpeningTransaction, VerifiedFreeImportEdition), AuthorError> {
+        let (tx, edition, _) = self
+            .lock_fresh_paid_opening_single_bytes(claim, current, reserved)
+            .await?;
+        Ok((tx, edition))
+    }
+
+    async fn lock_fresh_paid_opening_single_bytes(
+        &self,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+        reserved: PositiveId,
+    ) -> Result<(PaidOpeningTransaction, VerifiedFreeImportEdition, String), AuthorError> {
         let pool = self.repository.pool();
         let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
         let candidate = PgPaidStorage::load_paid_opening_single_source(
@@ -40,10 +90,12 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         )
         .map_err(map_storage)?;
         // No DB locks during network I/O; no historical receipt can skip this GET.
-        self.store
+        let bytes = self
+            .store
             .get_verified(&object)
             .await
             .map_err(map_storage)?;
+        let markdown = String::from_utf8(bytes).map_err(|_| AuthorError::Unavailable)?;
         let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
         let current_source = PgPaidStorage::load_paid_opening_single_source(
             &mut tx,
@@ -58,7 +110,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         {
             return Err(AuthorError::Conflict);
         }
-        Ok((tx, current_source))
+        Ok((tx, current_source, markdown))
     }
 
     /// Staging only. The caller must obtain the PAID text from its trusted
