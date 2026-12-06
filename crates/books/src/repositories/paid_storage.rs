@@ -21,6 +21,9 @@ pub(crate) mod scheduled;
 pub use admin_delivery::PgAdminPaidStorage;
 pub use edit::PreparedPaidEdit;
 
+/// Live B transaction for revalidated opening metadata and atomic promotion.
+pub type PaidOpeningTransaction = sqlx::Transaction<'static, sqlx::Postgres>;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PaidPublication {
     /// Attach verified historical V1 without changing the reader pointer.

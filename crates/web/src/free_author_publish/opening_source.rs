@@ -2,10 +2,10 @@
 use super::{
     map_storage, upload_and_verify, FreeChapterObject, FreeChapterStore, PgFreeAuthorPublisher,
 };
-use sqlx::{Postgres, Transaction};
 use tor_books::{
     repositories::{
-        free_s3_publish::VerifiedFreeImportEdition, paid_storage::PgPaidStorage,
+        free_s3_publish::VerifiedFreeImportEdition,
+        paid_storage::{PaidOpeningTransaction, PgPaidStorage},
         postgres::PaidOpeningSlotClaim,
     },
     services::{authoring::AuthorError, paid_asset_markers::referenced_private_image_ids},
@@ -20,7 +20,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         claim: &PaidOpeningSlotClaim,
         current: ChapterVersionRef,
         reserved: PositiveId,
-    ) -> Result<(Transaction<'static, Postgres>, VerifiedFreeImportEdition), AuthorError> {
+    ) -> Result<(PaidOpeningTransaction, VerifiedFreeImportEdition), AuthorError> {
         let pool = self.repository.pool();
         let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
         let candidate = PgPaidStorage::load_paid_opening_single_source(
