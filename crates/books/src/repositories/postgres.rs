@@ -58,6 +58,8 @@ mod owned_book_hash;
 mod owned_chapter_pages;
 mod paid_opening_authorization;
 pub use paid_opening_authorization::PaidOpeningAuthorization;
+mod paid_opening_due;
+pub use paid_opening_due::PreparedPaidOpeningSlot;
 mod paid_opening_execution;
 pub use paid_opening_execution::PreparedPaidOpeningExecution;
 mod paid_opening_settings;
