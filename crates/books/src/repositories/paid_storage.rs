@@ -12,6 +12,7 @@ mod admin_delivery;
 mod delivery;
 mod edit;
 mod opening_provenance;
+mod opening_reservation;
 mod owner;
 mod ports;
 pub use owner::OwnedPaidBodylessMetadata;
