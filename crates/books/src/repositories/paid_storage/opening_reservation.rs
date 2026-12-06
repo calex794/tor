@@ -20,6 +20,7 @@ impl PgPaidStorage {
     ) -> Result<PositiveId, AuthorError> {
         Self::check_paid_opening_archive_provenance(tx, claim.book_id, current).await?;
         PgAuthoring::lock_paid_opening_slot_for_commit(tx, claim).await?;
+        Self::check_paid_opening_no_working_draft(tx, current.chapter_id).await?;
         let existing: Option<(i64, i64)> = sqlx::query_as(
             "SELECT expected_paid_version_id,reserved_free_version_id
              FROM book_paid_opening_preparations
@@ -73,6 +74,27 @@ impl PgPaidStorage {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         PositiveId::new(reserved).map_err(|_| AuthorError::Unavailable)
+    }
+
+    /// Called only with the Book lock. Protect a private working version even
+    /// if the public PAID pointer has not changed. A caller may retry the same
+    /// reservation after the draft is resolved; skipping is not supersession.
+    pub(super) async fn check_paid_opening_no_working_draft(
+        tx: &mut Transaction<'_, Postgres>,
+        chapter: PositiveId,
+    ) -> Result<(), AuthorError> {
+        let has_draft: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM chapter_working_drafts WHERE chapter_id=$1)",
+        )
+        .bind(chapter.get())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if has_draft {
+            Err(AuthorError::Conflict)
+        } else {
+            Ok(())
+        }
     }
 
     /// Finish an obsolete preparation after a normal verified author edit.
