@@ -194,7 +194,9 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         .await
         .unwrap();
     assert!(matches!(
-        publisher.promote_paid_opening_single(&claim, updated.0, reserved).await,
+        publisher
+            .promote_paid_opening_single(&claim, updated.0, reserved)
+            .await,
         Err(tor_books::services::authoring::AuthorError::Conflict)
     ));
     pg(&url, &format!(
@@ -203,7 +205,10 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     ));
     for _ in 0..2 {
         assert_eq!(
-            publisher.promote_paid_opening_single(&claim, updated.0, reserved).await.unwrap(),
+            publisher
+                .promote_paid_opening_single(&claim, updated.0, reserved)
+                .await
+                .unwrap(),
             reserved.get()
         );
     }

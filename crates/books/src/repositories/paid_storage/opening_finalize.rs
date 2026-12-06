@@ -2,7 +2,8 @@
 use super::{PaidOpeningTransaction, PgPaidStorage};
 use crate::{
     repositories::{
-        guest_prefix::enqueue_published_guest_prefix, postgres::{PaidOpeningSlotClaim, PgAuthoring},
+        guest_prefix::enqueue_published_guest_prefix,
+        postgres::{PaidOpeningSlotClaim, PgAuthoring},
         version_shape,
     },
     services::{authoring::AuthorError, paid_asset_markers::referenced_private_image_ids},
@@ -53,7 +54,8 @@ impl PgPaidStorage {
         bucket: &str,
         markdown: &str,
     ) -> Result<(), AuthorError> {
-        Self::apply_paid_single_opening(&mut tx, claim, current, reserved, bucket, markdown).await?;
+        Self::apply_paid_single_opening(&mut tx, claim, current, reserved, bucket, markdown)
+            .await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)
     }
 
@@ -65,10 +67,14 @@ impl PgPaidStorage {
         bucket: &str,
         markdown: &str,
     ) -> Result<(), AuthorError> {
-        let edition = Self::load_paid_opening_single_source(tx, claim, current, reserved, bucket).await?;
+        let edition =
+            Self::load_paid_opening_single_source(tx, claim, current, reserved, bucket).await?;
         let sha: [u8; 32] = Sha256::digest(markdown.as_bytes()).into();
-        if edition.sha256 != sha || edition.size_bytes != markdown.len() as u64
-            || !referenced_private_image_ids(markdown).map_err(|_| AuthorError::Conflict)?.is_empty()
+        if edition.sha256 != sha
+            || edition.size_bytes != markdown.len() as u64
+            || !referenced_private_image_ids(markdown)
+                .map_err(|_| AuthorError::Conflict)?
+                .is_empty()
         {
             return Err(AuthorError::Conflict);
         }
@@ -101,7 +107,7 @@ impl PgPaidStorage {
         .execute(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        if changed.rows_affected()!=1 {
+        if changed.rows_affected() != 1 {
             return Err(AuthorError::Conflict);
         }
         sqlx::query(
@@ -136,7 +142,7 @@ impl PgPaidStorage {
         .execute(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        if swapped.rows_affected()!=1 {
+        if swapped.rows_affected() != 1 {
             return Err(AuthorError::Conflict);
         }
         sqlx::query(
@@ -160,7 +166,7 @@ impl PgPaidStorage {
         .execute(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        if cap_debited.rows_affected()!=1 {
+        if cap_debited.rows_affected() != 1 {
             return Err(AuthorError::Conflict);
         }
         PgAuthoring::lock_paid_opening_slot_for_commit(tx, claim).await?;
@@ -185,7 +191,7 @@ impl PgPaidStorage {
         .execute(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        if counted.rows_affected()!=1 {
+        if counted.rows_affected() != 1 {
             return Err(AuthorError::Conflict);
         }
         enqueue_published_guest_prefix(tx, claim.book_id, chapter, free).await?;

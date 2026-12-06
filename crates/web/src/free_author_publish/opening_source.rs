@@ -30,7 +30,9 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         {
             Ok(fresh) => fresh,
             Err(AuthorError::Conflict) => {
-                if PgPaidStorage::replayed_paid_single_opening(pool, claim, current, reserved).await? {
+                if PgPaidStorage::replayed_paid_single_opening(pool, claim, current, reserved)
+                    .await?
+                {
                     return Ok(reserved.get());
                 }
                 return Err(AuthorError::Conflict);
@@ -88,7 +90,11 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         )
         .map_err(map_storage)?;
         // No DB locks during network I/O; no historical receipt can skip this GET.
-        let bytes = self.store.get_verified(&object).await.map_err(map_storage)?;
+        let bytes = self
+            .store
+            .get_verified(&object)
+            .await
+            .map_err(map_storage)?;
         let markdown = String::from_utf8(bytes).map_err(|_| AuthorError::Unavailable)?;
         let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
         let current_source = PgPaidStorage::load_paid_opening_single_source(
