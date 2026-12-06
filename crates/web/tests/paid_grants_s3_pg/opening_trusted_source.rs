@@ -253,7 +253,10 @@ pub(super) async fn verify_exact_source(
     let resumed = PgAuthoring::prepare_paid_opening_execution(&mut tx, configured)
         .await
         .unwrap();
-    assert_eq!((planned.target_unix, planned.planned_chapters), (later_at, 1));
+    assert_eq!(
+        (planned.target_unix, planned.planned_chapters),
+        (later_at, 1)
+    );
     assert_eq!(planned.policy_revision, resumed.authorization.id);
     assert_ne!(resumed.authorization.id, policy.policy_revision);
     assert_eq!(
