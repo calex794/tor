@@ -47,7 +47,9 @@
     });
     const data = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(data.error || ('Ошибка сервера: ' + response.status));
+      const error = new Error(data.error || ('Ошибка сервера: ' + response.status));
+      error.status = response.status;
+      throw error;
     }
     return data;
   }
@@ -67,6 +69,9 @@
       const error = new Error((data && data.error) || ('Ошибка сервера: ' + response.status));
       error.status = response.status;
       throw error;
+    }
+    if (!data || !/^[1-9]\d*$/.test(String(data.job_id))) {
+      throw new Error('Ответ очереди не подтвердил результат.');
     }
     return data;
   }
@@ -351,12 +356,20 @@
       // Worker is not configured: retain the previously accepted synchronous
       // path rather than silently pretending that a queue is running.
       const data = await send('import-confirm', payload);
+      if (!Number.isSafeInteger(data.saved) || data.saved < 1
+        || data.book_url !== '/me/books/' + bookId) {
+        throw new Error('Ответ сервера не подтвердил результат.');
+      }
       message('Создано глав: ' + data.saved + '. Возвращаемся к книге.');
       window.location.assign(data.book_url);
     } catch (error) {
-      message('Импорт не начат: ' + error.message
-        + '. Проверьте соединение или обновите страницу.');
-      confirmButton.disabled = false;
+      if (!error.status || error.status >= 500 || error.status === 429) {
+        message('Не удалось подтвердить результат импорта. Не обновляйте страницу: '
+          + 'нажмите «Подтвердить и создать главы» ещё раз, не меняя файл.');
+      } else {
+        message('Не удалось подтвердить импорт: ' + error.message);
+      }
+      confirmButton.disabled = !accepted;
       previewButton.disabled = false;
     }
   });
