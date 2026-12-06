@@ -74,4 +74,58 @@ impl PgPaidStorage {
         .map_err(|_| AuthorError::Unavailable)?;
         PositiveId::new(reserved).map_err(|_| AuthorError::Unavailable)
     }
+
+    /// Finish an obsolete preparation after a normal verified author edit.
+    /// The caller resolves the latest PAID head and retries with a fresh claim
+    /// if its previous lease expired. The next plan is a later occurrence, not
+    /// a replacement at this target with a reset budget.
+    pub async fn supersede_paid_opening_after_edit(
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &PaidOpeningSlotClaim,
+        latest: ChapterVersionRef,
+        reserved_free_version: PositiveId,
+    ) -> Result<(), AuthorError> {
+        Self::check_paid_opening_archive_provenance(tx, claim.book_id, latest).await?;
+        PgAuthoring::lock_paid_opening_slot_for_commit(tx, claim).await?;
+        let marked = sqlx::query(
+            "WITH candidate AS (
+                 SELECT book_id,policy_revision,target_at,chapter_id
+                 FROM book_paid_opening_preparations
+                 WHERE book_id=$1 AND policy_revision=$2
+                   AND target_at=to_timestamp($3::bigint::double precision)
+                   AND chapter_id=$4 AND reserved_free_version_id=$5
+                   AND expected_paid_version_id<>$6 AND superseded_at IS NULL
+                 FOR UPDATE
+             ), closed AS (
+                 UPDATE book_paid_free_opening_slots s
+                 SET policy_invalidated_at=clock_timestamp()
+                 FROM candidate p
+                 WHERE s.book_id=p.book_id AND s.policy_revision=p.policy_revision
+                   AND s.target_at=p.target_at AND s.claim_epoch=$7
+                   AND s.policy_invalidated_at IS NULL AND s.closed_at IS NULL
+                 RETURNING s.book_id,s.policy_revision,s.target_at,s.policy_invalidated_at
+             )
+             UPDATE book_paid_opening_preparations p
+             SET superseded_at=s.policy_invalidated_at,superseded_by_paid_version_id=$6
+             FROM closed s
+             WHERE p.book_id=s.book_id AND p.policy_revision=s.policy_revision
+               AND p.target_at=s.target_at AND p.chapter_id=$4
+               AND p.reserved_free_version_id=$5",
+        )
+        .bind(claim.book_id)
+        .bind(claim.policy_revision)
+        .bind(claim.target_unix)
+        .bind(latest.chapter_id.get())
+        .bind(reserved_free_version.get())
+        .bind(latest.version_id.get())
+        .bind(claim.claim_epoch)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if marked.rows_affected() == 1 {
+            Ok(())
+        } else {
+            Err(AuthorError::Conflict)
+        }
+    }
 }
