@@ -18,6 +18,35 @@ LIMITATIONS = ('other_background_workers_tested', 'production_slo_proven',
                'independent_staging_tested', 'release_approved')
 DATABASE = 'postgresql://tor_app:tor-reader-ci-app@127.0.0.1:5432/tor_ci'
 
+EXPECTED_OUTCOMES = (
+    ('retried', 'completed'), (), ('completed',), ('stale',),
+    ('interrupted', 'completed'), ('failed',),
+)
+
+
+def validate_report(report: object, sha: str) -> dict:
+    allowed = {'scenario', 'source_sha', 'source_store', 'cases', *CHECKS, *LIMITATIONS}
+    if (not isinstance(report, dict) or set(report) != allowed
+            or report.get('scenario') != 'S059_background_import'
+            or report.get('source_sha') != sha
+            or report.get('source_store') != 'fault_controlled_private_fixture_not_s3'
+            or any(report.get(key) is not True for key in CHECKS)
+            or any(report.get(key) is not False for key in LIMITATIONS)):
+        raise RuntimeError('incomplete background evidence or unsupported operational claim')
+    cases = report.get('cases')
+    if not isinstance(cases, list) or len(cases) != len(EXPECTED_OUTCOMES):
+        raise RuntimeError('missing or duplicated background cases')
+    traces = set()
+    for case, outcomes in zip(cases, EXPECTED_OUTCOMES):
+        if not isinstance(case, dict) or set(case) != {'trace', 'outcomes'}:
+            raise RuntimeError('invalid background case')
+        trace = case['trace']
+        if (not isinstance(trace, str) or not re.fullmatch('[0-9a-f]{32}', trace)
+                or trace == '0' * 32 or trace in traces or case['outcomes'] != list(outcomes)):
+            raise RuntimeError('invalid background trace or outcome')
+        traces.add(trace)
+    return report
+
 
 def run(output: Path, database: str, password: str) -> dict:
     if os.environ.get('GITHUB_ACTIONS') != 'true' or database != DATABASE:
@@ -26,7 +55,7 @@ def run(output: Path, database: str, password: str) -> dict:
     if not runner.is_absolute() or output != runner / 's059-pg' or output.is_symlink():
         raise RuntimeError('invalid S059 evidence directory')
     report_path = output / 'background-report.json'
-    if report_path.exists():
+    if report_path.is_symlink() or report_path.exists():
         raise RuntimeError('refusing stale background evidence')
     sha = os.environ.get('GITHUB_SHA', '')
     if not re.fullmatch('[0-9a-f]{40}', sha):
@@ -43,10 +72,4 @@ def run(output: Path, database: str, password: str) -> dict:
     if report_path.is_symlink() or not report_path.is_file() or report_path.stat().st_size > 32768:
         raise RuntimeError('missing or invalid background evidence')
     report = json.loads(report_path.read_text(encoding='utf-8'))
-    if (not isinstance(report, dict) or report.get('scenario') != 'S059_background_import'
-            or report.get('source_sha') != sha
-            or report.get('source_store') != 'fault_controlled_private_fixture_not_s3'
-            or any(report.get(key) is not True for key in CHECKS)
-            or any(report.get(key) is not False for key in LIMITATIONS)):
-        raise RuntimeError('incomplete background evidence or unsupported operational claim')
-    return report
+    return validate_report(report, sha)
