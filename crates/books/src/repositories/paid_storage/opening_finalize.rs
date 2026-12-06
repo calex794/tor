@@ -58,8 +58,10 @@ impl PgPaidStorage {
         bucket: &str,
         markdown: &str,
     ) -> Result<(), AuthorError> {
-        Self::finalize_paid_single_opening_inner(tx, claim, current, reserved, bucket, markdown, false)
-            .await
+        Self::finalize_paid_single_opening_inner(
+            tx, claim, current, reserved, bucket, markdown, false,
+        )
+        .await
     }
 
     /// The configured worker must use this entry; no unbound cap can publish.
@@ -71,8 +73,10 @@ impl PgPaidStorage {
         bucket: &str,
         markdown: &str,
     ) -> Result<(), AuthorError> {
-        Self::finalize_paid_single_opening_inner(tx, claim, current, reserved, bucket, markdown, true)
-            .await
+        Self::finalize_paid_single_opening_inner(
+            tx, claim, current, reserved, bucket, markdown, true,
+        )
+        .await
     }
 
     async fn finalize_paid_single_opening_inner(

@@ -44,8 +44,14 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         require_bound: bool,
     ) -> Result<i64, AuthorError> {
         let pool = self.repository.pool();
-        if PgPaidStorage::replayed_paid_single_opening(pool, claim, current, reserved, require_bound)
-            .await?
+        if PgPaidStorage::replayed_paid_single_opening(
+            pool,
+            claim,
+            current,
+            reserved,
+            require_bound,
+        )
+        .await?
         {
             return Ok(reserved.get());
         }
