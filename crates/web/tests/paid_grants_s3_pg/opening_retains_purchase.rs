@@ -60,7 +60,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
-    let (owner, _) = user(&accounts, "opening-history-owner@tor-ci.example").await;
+    let (owner, owner_session) = user(&accounts, "opening-history-owner@tor-ci.example").await;
     let (buyer, session) = user(&accounts, "opening-history-buyer@tor-ci.example").await;
     let (outsider_id, outsider) = user(&accounts, "opening-history-outsider@tor-ci.example").await;
     let csrf = generate_session_token();
@@ -339,7 +339,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     .await;
     opening_trusted_source::verify_exact_source(
         &url,
-        (owner, outsider_id),
+        (owner, outsider_id, &owner_session),
         (&paid_store, &kek),
         &publisher,
     )

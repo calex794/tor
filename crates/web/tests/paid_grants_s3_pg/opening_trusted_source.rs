@@ -1,11 +1,14 @@
 //! Copy only authenticated bodyless PAID bytes into the private future FREE source.
 use super::*;
-use tor_books::services::authoring::{save_chapter, AuthorError, SaveChapterRequest};
+use tor_books::{
+    repositories::postgres::{PaidOpeningCadence, PaidOpeningWrite},
+    services::authoring::{save_chapter, AuthorError, SaveChapterRequest},
+};
 use tor_web::PgPaidAuthorPublisher;
 
 pub(super) async fn verify_exact_source(
     url: &str,
-    (owner, foreign): (i64, i64),
+    (owner, foreign, session): (i64, i64, &str),
     (paid_store, kek): (&S3PrivateStore, &Arc<ContentKek>),
     free: &PgFreeAuthorPublisher<S3FreeChapterStore>,
 ) {
@@ -54,22 +57,48 @@ pub(super) async fn verify_exact_source(
         url,
         "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint",
     );
-    let mut tx = pool.begin().await.unwrap();
-    PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, current)
-        .await
-        .unwrap();
-    PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, now / 60 * 60 - 60, 1)
-        .await
-        .unwrap();
-    tx.commit().await.unwrap();
-    pg(
-        url,
-        &format!(
-            "INSERT INTO book_paid_opening_execution_caps(book_id,policy_revision,enabled,remaining_openings)
-             VALUES({book},1,true,1)"
-        ),
+    let digest = session_token_digest(session);
+    let schedule = PgAuthoring::new(pool.clone());
+    let cadence = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 1,
+        interval_days: 1,
+        moscow_minute: 10,
+        configured_cap: 1,
+    };
+    assert_eq!(
+        schedule
+            .save_paid_opening_account_default(&digest, 0, cadence)
+            .await,
+        Ok(1)
     );
-    let claim = PgAuthoring::new(pool.clone())
+    assert_eq!(
+        schedule
+            .save_paid_opening_book_settings(&digest, book, (1, 0), PaidOpeningWrite::Inherit)
+            .await,
+        Ok(1)
+    );
+    let initial = schedule
+        .owned_paid_opening_settings(&digest, book)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let policy = PgAuthoring::prepare_paid_opening_execution(&mut tx, initial)
+        .await
+        .unwrap();
+    assert_eq!(policy.remaining, 1);
+    PgAuthoring::persist_paid_opening_slot(
+        &mut tx,
+        book,
+        policy.authorization.id,
+        now / 60 * 60 - 120,
+        1,
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let claim = schedule
         .claim_paid_opening_slot_at(now)
         .await
         .unwrap()
@@ -123,21 +152,125 @@ pub(super) async fn verify_exact_source(
         ),
         format!("paid|175|{old}|t|1|0|0")
     );
-    // Finish this synthetic slot so the following independent race fixtures
-    // are not picking up work from the source-only contract probe.
-    let mut tx = pool.begin().await.unwrap();
-    PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, current)
-        .await
-        .unwrap();
-    assert!(
-        PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 1, claim.target_unix)
-            .await
-            .unwrap()
-    );
-    tx.commit().await.unwrap();
     writeln!(
         std::io::stdout().lock(),
         "ENOT_OPENING_VERIFIED_BODYLESS_OWNER_SOURCE_WITH_NO_RELEASE_OK"
+    )
+    .unwrap();
+
+    // A real account change commits after private bytes were prepared. The
+    // old authorization cannot change the paid pointer or spend a budget.
+    assert_eq!(
+        schedule
+            .save_paid_opening_account_default(
+                &digest,
+                1,
+                PaidOpeningCadence {
+                    enabled: false,
+                    ..cadence
+                },
+            )
+            .await,
+        Ok(2)
+    );
+    assert_eq!(
+        free.promote_paid_opening_single(&claim, current, reserved)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT p.version_id,cap.remaining_openings,
+                      (SELECT count(*) FROM book_paid_opening_transition_receipts
+                       WHERE chapter_id={chapter})
+                 FROM chapter_publications p JOIN chapters c ON c.id=p.chapter_id
+                 JOIN book_paid_opening_execution_caps cap ON cap.book_id=c.book_id
+                 WHERE p.chapter_id={chapter}"
+            ),
+        ),
+        format!("{old}|1|0")
+    );
+    assert_eq!(
+        schedule
+            .save_paid_opening_account_default(
+                &digest,
+                2,
+                PaidOpeningCadence {
+                    configured_cap: 3,
+                    ..cadence
+                },
+            )
+            .await,
+        Ok(3)
+    );
+    let configured = schedule
+        .owned_paid_opening_settings(&digest, book)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let resumed = PgAuthoring::prepare_paid_opening_execution(&mut tx, configured)
+        .await
+        .unwrap();
+    assert_ne!(resumed.authorization.id, policy.authorization.id);
+    assert_eq!(
+        resumed.remaining, 1,
+        "an account update cannot refill a book cap"
+    );
+    let policy_id = resumed.authorization.id;
+    PgAuthoring::persist_paid_opening_slot(&mut tx, book, policy_id, now / 60 * 60 - 60, 1)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let later = schedule
+        .claim_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(later.policy_revision, policy_id);
+    assert!(later.target_unix > claim.target_unix);
+    let mut tx = pool.begin().await.unwrap();
+    let open = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &later, current)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_ne!(open, reserved);
+    paid.stage_owned_paid_opening_single(free, owner, &later, current, open)
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        assert_eq!(
+            free.promote_paid_opening_single(&later, current, open).await,
+            Ok(open.get())
+        );
+    }
+    let mut tx = pool.begin().await.unwrap();
+    let exhausted = PgAuthoring::prepare_paid_opening_execution(&mut tx, configured)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(exhausted.authorization.id, policy_id);
+    assert_eq!(exhausted.remaining, 0);
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT c.access_level,p.version_id,
+                      (SELECT count(*) FROM book_paid_opening_transition_receipts
+                       WHERE chapter_id={chapter}),
+                      (SELECT count(*) FROM book_paid_free_opening_slots
+                       WHERE book_id={book} AND policy_invalidated_at IS NOT NULL)
+                 FROM chapter_publications p JOIN chapters c ON c.id=p.chapter_id
+                 WHERE p.chapter_id={chapter}"
+            ),
+        ),
+        format!("free|{}|1|1", open.get())
+    );
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_LIVE_POLICY_FENCES_STAGED_BYTES_AND_NEVER_REFILLS_CAP_OK"
     )
     .unwrap();
 }

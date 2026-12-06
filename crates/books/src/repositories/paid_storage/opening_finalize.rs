@@ -83,8 +83,8 @@ impl PgPaidStorage {
         {
             return Err(AuthorError::Conflict);
         }
-        let cap: Option<i32> = sqlx::query_scalar(
-            "SELECT remaining_openings FROM book_paid_opening_execution_caps
+        let cap: Option<Option<i64>> = sqlx::query_scalar(
+            "SELECT authorization_id FROM book_paid_opening_execution_caps
              WHERE book_id=$1 AND policy_revision=$2 AND enabled AND remaining_openings<>0
              FOR UPDATE",
         )
@@ -93,8 +93,10 @@ impl PgPaidStorage {
         .fetch_optional(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        if cap.is_none() {
-            return Err(AuthorError::Conflict);
+        let authorization = cap.ok_or(AuthorError::Conflict)?;
+        if let Some(authorization) = authorization {
+            PgAuthoring::require_live_paid_opening_authorization(tx, claim.book_id, authorization)
+                .await?;
         }
         let chapter = current.chapter_id.get();
         let paid = current.version_id.get();
