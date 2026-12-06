@@ -353,7 +353,10 @@ fn opening_test_constraint(book: Option<i64>) {
         .arg(format!("SET lock_timeout='5s'; {ddl}"))
         .output()
         .unwrap();
-    assert!(output.status.success(), "isolated cap fault injection failed");
+    assert!(
+        output.status.success(),
+        "isolated cap fault injection failed"
+    );
 }
 
 async fn write_encrypted_edition(
