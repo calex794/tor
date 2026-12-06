@@ -383,6 +383,38 @@ async fn s059_http_import_retry_and_restart_evidence() {
     assert_eq!(count_chapters(cancelled.book), "0");
     assert_eq!(origin(cancelled.job), format!("{:032x}", cancelled.parent));
 
+    let interrupted = web.enqueue(&authoring, owner, "interrupt").await;
+    root(interrupted.parent).await;
+    worker("interrupt", interrupted.parent, 1).wait().await;
+    let trace = assert_outcomes(interrupted.parent, &[(1, Outcome::Interrupted)]);
+    assert_eq!(trace.items[0].1.phase, 1);
+    assert_eq!(count_chapters(interrupted.book), "0");
+    expire(interrupted.job);
+    worker("complete", interrupted.parent, 2).wait().await;
+    assert_outcomes(
+        interrupted.parent,
+        &[(1, Outcome::Interrupted), (2, Outcome::Completed)],
+    );
+    assert_eq!(count_chapters(interrupted.book), "2");
+    assert_eq!(
+        origin(interrupted.job),
+        format!("{:032x}", interrupted.parent)
+    );
+
+    let corrupt = web.enqueue(&authoring, owner, "corrupt-source").await;
+    root(corrupt.parent).await;
+    worker("corrupt", corrupt.parent, 1).wait().await;
+    let trace = assert_outcomes(corrupt.parent, &[(1, Outcome::Failed)]);
+    assert_eq!(trace.items[0].1.phase, 1);
+    assert_eq!(count_chapters(corrupt.book), "0");
+    assert_eq!(
+        sql(&format!(
+            "SELECT status||':'||last_error_code FROM chapter_import_jobs WHERE id={}",
+            corrupt.job
+        )),
+        "failed:source_object_invalid",
+    );
+
     let outage = web.enqueue(&authoring, owner, "outage").await;
     root(outage.parent).await;
     store.kill();
@@ -419,7 +451,9 @@ async fn s059_http_import_retry_and_restart_evidence() {
         {"trace": format!("{:032x}", retry.parent), "outcomes": ["retried","completed"]},
         {"trace": format!("{:032x}", outage.parent), "outcomes": []},
         {"trace": format!("{:032x}", crashed.parent), "outcomes": ["completed"]},
-        {"trace": format!("{:032x}", cancelled.parent), "outcomes": ["stale"]}
+        {"trace": format!("{:032x}", cancelled.parent), "outcomes": ["stale"]},
+        {"trace": format!("{:032x}", interrupted.parent), "outcomes": ["interrupted", "completed"]},
+        {"trace": format!("{:032x}", corrupt.parent), "outcomes": ["failed"]}
     ]);
     let origin = web.base.clone();
     let password = web.password.clone();
@@ -464,6 +498,8 @@ async fn s059_http_import_retry_and_restart_evidence() {
         "forced_exit_did_not_fabricate_receipt": true,
         "lease_recovered_same_parent": true,
         "cancelled_claim_was_stale_without_chapters": true,
+        "cooperative_interruption_then_recover": true,
+        "corrupt_source_failed_without_chapters": true,
         "cases": cases,
         "other_background_workers_tested": false, "production_slo_proven": false,
         "independent_staging_tested": false, "release_approved": false
