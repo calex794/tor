@@ -5,6 +5,8 @@ use crate::services::{
     paid_free_opening::{MoscowOpeningMinute, OpeningCap, PaidOpeningPolicy},
 };
 
+use sqlx::PgConnection;
+
 const LAST_UNIX_SECOND: i64 = 253_402_300_799;
 const LAST_ORDINAL_DAY: i32 = 2_932_896;
 
@@ -14,6 +16,30 @@ impl PgAuthoring {
     /// days from 1970-01-01. No slots are inserted or claimed here.
     pub async fn plan_paid_free_opening_at(
         &self,
+        policy: PaidOpeningPolicy,
+        anchor_day: i32,
+        not_before_utc: i64,
+        cap: OpeningCap,
+    ) -> Result<Option<i64>, AuthorError> {
+        if !(0..=LAST_UNIX_SECOND).contains(&not_before_utc)
+            || !(0..=LAST_ORDINAL_DAY).contains(&anchor_day)
+        {
+            return Err(AuthorError::Invalid);
+        }
+        if policy.new_opening_budget(0, cap) == 0 {
+            return Ok(None);
+        }
+        let mut connection = self
+            .pool
+            .acquire()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+        Self::plan_paid_free_opening_on(&mut connection, policy, anchor_day, not_before_utc, cap)
+            .await
+    }
+
+    pub(super) async fn plan_paid_free_opening_on(
+        connection: &mut PgConnection,
         policy: PaidOpeningPolicy,
         anchor_day: i32,
         not_before_utc: i64,
@@ -43,7 +69,7 @@ impl PgAuthoring {
              FROM rounded",
         )
         .bind(not_before_utc)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *connection)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         let now = MoscowOpeningMinute::new(day, minute)?;
@@ -61,7 +87,7 @@ impl PgAuthoring {
         )
         .bind(slot.day())
         .bind(slot.minute())
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *connection)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         if !(not_before_utc..=LAST_UNIX_SECOND).contains(&utc) {

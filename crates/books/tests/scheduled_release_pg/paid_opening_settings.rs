@@ -1,7 +1,7 @@
 use super::*;
 use tor_books::{
-    repositories::postgres::{PaidOpeningCadence, PaidOpeningWrite},
-    services::paid_free_opening::OpeningCap,
+    repositories::postgres::{PaidOpeningCadence, PaidOpeningWrite, PreparedPaidOpeningSlot},
+    services::{paid_free_opening::OpeningCap, paid_opening_selection::EffectivePaidOpening},
 };
 
 async fn actor(pool: &PgPool) -> (i64, [u8; 32]) {
@@ -407,4 +407,129 @@ async fn enot_opening_authorization_keeps_moscow_anchor_across_restart() {
         Err(AuthorError::Conflict)
     );
     stale.rollback().await.unwrap();
+}
+
+async fn plan(
+    pool: &PgPool,
+    expected: EffectivePaidOpening,
+    now: i64,
+) -> PreparedPaidOpeningSlot {
+    let mut tx = pool.begin().await.unwrap();
+    let planned = PgAuthoring::prepare_paid_opening_due_slot_at(&mut tx, expected, now)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    planned
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn enot_opening_due_plan_preserves_overdue_occurrence_and_never_reuses_target() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let service = PgAuthoring::new(pool.clone());
+    let (owner, digest) = actor(&pool).await;
+    let book = book(&pool, owner).await;
+    let cadence = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 2,
+        interval_days: 3,
+        moscow_minute: 10,
+        configured_cap: 3,
+    };
+    assert_eq!(
+        service
+            .save_paid_opening_book_settings(
+                &digest,
+                book,
+                (1, 0),
+                PaidOpeningWrite::Override(cadence)
+            )
+            .await,
+        Ok(1)
+    );
+    let snapshot = service
+        .owned_paid_opening_settings(&digest, book)
+        .await
+        .unwrap()
+        .unwrap();
+    let before = epoch(&pool, "2026-12-06 20:59:00+00").await;
+    let after = epoch(&pool, "2026-12-06 21:11:00+00").await;
+    let first = epoch(&pool, "2026-12-06 21:10:00+00").await;
+    let second = epoch(&pool, "2026-12-09 21:10:00+00").await;
+    let third = epoch(&pool, "2026-12-12 21:10:00+00").await;
+    let initial = plan(&pool, snapshot, before).await;
+    assert_eq!((initial.target_unix, initial.planned_chapters), (first, 2));
+    assert_eq!(plan(&pool, snapshot, after).await, initial);
+
+    // Advance only this test's exact ledger to a completed two-chapter
+    // occurrence. Live pointer/cap atomicity is a separate real MinIO test.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let updated = sqlx::query(
+        "UPDATE book_paid_free_opening_slots SET verified_chapters=planned_chapters,
+             closed_at=target_at,claim_epoch=1
+         WHERE book_id=$1 AND policy_revision=$2 AND target_at=to_timestamp($3::bigint::double precision)",
+    )
+    .bind(book)
+    .bind(initial.policy_revision)
+    .bind(first)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(updated.rows_affected(), 1);
+    sqlx::query(
+        "UPDATE book_paid_opening_execution_caps SET remaining_openings=1 WHERE book_id=$1",
+    )
+    .bind(book)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let smaller = plan(&pool, snapshot, after).await;
+    assert_eq!((smaller.target_unix, smaller.planned_chapters), (second, 1));
+    assert_eq!(smaller.policy_revision, initial.policy_revision);
+
+    // Same cadence in a new revision may no longer adopt either old target.
+    assert_eq!(
+        service
+            .save_paid_opening_book_settings(
+                &digest,
+                book,
+                (1, 1),
+                PaidOpeningWrite::Override(PaidOpeningCadence {
+                    configured_cap: 6,
+                    ..cadence
+                })
+            )
+            .await,
+        Ok(2)
+    );
+    let revised = service
+        .owned_paid_opening_settings(&digest, book)
+        .await
+        .unwrap()
+        .unwrap();
+    let scheduled = plan(&pool, revised, before).await;
+    assert_ne!(scheduled.policy_revision, initial.policy_revision);
+    assert_eq!((scheduled.target_unix, scheduled.planned_chapters), (third, 1));
+
+    let audit: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*),count(DISTINCT target_at),
+                count(*) FILTER(WHERE policy_invalidated_at IS NOT NULL),
+                count(*) FILTER(WHERE closed_at IS NOT NULL)
+         FROM book_paid_free_opening_slots WHERE book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(audit, (3, 3, 1, 1));
 }
