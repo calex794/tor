@@ -28,11 +28,19 @@ pub struct LayerStorefront {
     pub has_lifetime_access: bool,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ArchivedLayerReader {
+    Paid,
+    FreeSingle,
+    FreePack,
+}
+
 #[derive(Clone, Debug)]
 pub struct ArchivedLayerBook {
     pub book_id: i64,
     pub title: String,
     pub chapter_id: i64,
+    pub reader: ArchivedLayerReader,
 }
 
 #[derive(Clone, Debug)]

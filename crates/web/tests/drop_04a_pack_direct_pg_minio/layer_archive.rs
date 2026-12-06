@@ -378,6 +378,38 @@ pub(super) async fn verify(
     .unwrap();
     let app = pack_app.merge(free_app);
     std::env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
+    // No PAID chapters remain in this book. Start with the same private
+    // projection the library renders, and follow its entry to the shell.
+    let terms = tor_commerce::repositories::layer_storefront::purchased_terms(buyer, &pool)
+        .await
+        .unwrap();
+    let entry = terms
+        .iter()
+        .find(|card| card.term_id == term.term_id)
+        .unwrap()
+        .archived_books
+        .iter()
+        .find(|card| card.book_id == book)
+        .expect("old subscriber must not lose the saved book without a PAID entry");
+    assert_eq!(
+        entry.reader,
+        tor_commerce::repositories::layer_storefront::ArchivedLayerReader::FreePack
+    );
+    assert_eq!(entry.chapter_id, first.chapter_id);
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/read/layer/free/{}", entry.chapter_id))
+                .header(header::COOKIE, format!("tor-dev-session={buyer_session}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["cache-control"], "no-store");
+
     let path = format!("/api/v1/reader/layer/free/{}/pack", frame.chapter_id);
     let csrf = generate_session_token();
     assert_eq!(
