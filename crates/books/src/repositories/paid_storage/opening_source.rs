@@ -11,6 +11,36 @@ use sqlx::{Postgres, Transaction};
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
 impl PgPaidStorage {
+    /// Historical verification is not a live storage read. Load the frozen
+    /// identity for the configured bucket, then validate the live slot/head.
+    pub async fn load_paid_opening_single_source(
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+        reserved: PositiveId,
+        bucket: &str,
+    ) -> Result<VerifiedFreeImportEdition, AuthorError> {
+        let (sha, size) = sqlx::query_as::<_, (Vec<u8>, i64)>(
+            "SELECT content_sha256, size_bytes FROM book_paid_opening_verified_single_sources
+             WHERE reserved_free_version_id=$1 AND bucket=$2",
+        )
+        .bind(reserved.get())
+        .bind(bucket)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .ok_or(AuthorError::Conflict)?;
+        let sha256 = sha.try_into().map_err(|_| AuthorError::Conflict)?;
+        let size_bytes = u64::try_from(size).map_err(|_| AuthorError::Conflict)?;
+        Self::check_paid_opening_single_source(tx, claim, current, reserved, &sha256).await?;
+        Ok(VerifiedFreeImportEdition {
+            chapter_id: current.chapter_id.get(),
+            version_id: reserved.get(),
+            sha256,
+            size_bytes,
+        })
+    }
+
     /// Compare the reserved identity and digest with the live PAID head.
     /// This slice handles exact text-only copies, not private illustrations.
     pub async fn check_paid_opening_single_source(

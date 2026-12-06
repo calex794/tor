@@ -87,7 +87,7 @@ async fn enot_opening_single_stages_exact_text_without_releasing_it() {
         .await
         .unwrap();
     let free_store = S3FreeChapterStore::new(client.clone(), BUCKET_OPENING.into()).unwrap();
-    let paid_store = S3PrivateStore::new(client, BUCKET_OPENING.into()).unwrap();
+    let paid_store = S3PrivateStore::new(client.clone(), BUCKET_OPENING.into()).unwrap();
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool());
     let (owner, _) = user(&accounts, "opening-single-owner@tor-ci.example").await;
@@ -137,7 +137,7 @@ async fn enot_opening_single_stages_exact_text_without_releasing_it() {
         book,
         current,
         body,
-        free_store,
+        (free_store, client),
         BUCKET_OPENING,
     )
     .await;
@@ -150,7 +150,10 @@ async fn verify_opening_source(
     book: i64,
     current: ChapterVersionRef,
     body: &str,
-    store: tor_storage::repositories::free_chapter_s3::S3FreeChapterStore,
+    storage: (
+        tor_storage::repositories::free_chapter_s3::S3FreeChapterStore,
+        Client,
+    ),
     bucket: &str,
 ) {
     use tor_books::{
@@ -160,6 +163,7 @@ async fn verify_opening_source(
     use tor_storage::services::free_chapter::{FreeChapterObject, FreeChapterStore};
     use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
+    let (store, client) = storage;
     let pool = catalog.pool();
     let now: i64 = pg(url, "SELECT extract(epoch FROM clock_timestamp())::bigint")
         .parse()
@@ -225,6 +229,52 @@ async fn verify_opening_source(
         ),
         "1|0|0|0|paid"
     );
+    let (tx, _) = publisher
+        .lock_fresh_paid_opening_single_source(&claim, current, reserved)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    client
+        .delete_object()
+        .bucket(bucket)
+        .key(object.key())
+        .send()
+        .await
+        .unwrap();
+    assert!(matches!(
+        publisher
+            .lock_fresh_paid_opening_single_source(&claim, current, reserved)
+            .await,
+        Err(AuthorError::Unavailable)
+    ));
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT (SELECT count(*) FROM book_paid_opening_verified_single_sources WHERE reserved_free_version_id={}),
+                        (SELECT count(*) FROM free_chapter_storage_objects WHERE version_id={}),
+                        (SELECT verified_chapters FROM book_paid_free_opening_slots WHERE book_id={book}),
+                        (SELECT access_level FROM chapters WHERE id={}),
+                        (SELECT version_id FROM chapter_publications WHERE chapter_id={})",
+                reserved.get(),
+                reserved.get(),
+                current.chapter_id.get(),
+                current.chapter_id.get(),
+            ),
+        ),
+        format!("1|0|0|paid|{}", current.version_id.get())
+    );
+    publisher
+        .stage_paid_opening_single_text(&claim, current, reserved, body)
+        .await
+        .unwrap();
+    let (tx, fresh) = publisher
+        .lock_fresh_paid_opening_single_source(&claim, current, reserved)
+        .await
+        .unwrap();
+    assert_eq!(&fresh.sha256, object.sha256());
+    assert_eq!(fresh.size_bytes, object.size_bytes());
+    tx.rollback().await.unwrap();
     let mut tx = pool.begin().await.unwrap();
     PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, current)
         .await
@@ -241,10 +291,21 @@ async fn verify_opening_source(
             .await,
         Err(AuthorError::Conflict)
     );
+    assert!(matches!(
+        publisher
+            .lock_fresh_paid_opening_single_source(&claim, current, reserved)
+            .await,
+        Err(AuthorError::Conflict)
+    ));
     use std::io::Write;
     writeln!(
         std::io::stdout().lock(),
         "ENOT_OPENING_SINGLE_VERIFIED_EXACT_PRIVATE_BYTES_WITHOUT_PUBLICATION_OK"
+    )
+    .unwrap();
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_SINGLE_REQUIRES_LIVE_GET_AFTER_OBJECT_LOSS_OK"
     )
     .unwrap();
 }
