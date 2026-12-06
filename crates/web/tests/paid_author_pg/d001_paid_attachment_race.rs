@@ -522,6 +522,51 @@ async fn run_paid_attachment_race(author_first: bool) {
         .unwrap()
         .unwrap();
     assert_eq!(source.as_str(), final_edit.body.as_str());
+
+    // Opening preflight retains both still-live purchased editions even though
+    // neither is the current head. It cannot grant access or open anything.
+    let mut tx = pool.begin().await.unwrap();
+    PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, final_head)
+        .await
+        .unwrap();
+    assert_eq!(
+        PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, v1).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.rollback().await.unwrap();
+
+    // Legacy-shaped pin with no encrypted release receipt: preparation must
+    // fail closed despite a valid current head and the two genuine purchases.
+    let (legacy_reader, _) = user(&accounts, "d001-opening-unproven-pin@example.invalid").await;
+    let legacy: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES ({chapter},900,'Legacy edition with no release receipt') RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_purchase_facts
+             (user_id,chapter_id,version_id,settlement_reference,amount_minor,currency)
+             VALUES ({legacy_reader},{chapter},{legacy},'d001-opening-unproven-{chapter}',225,'RUB')"
+        ),
+    );
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, final_head).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(current(), final_head);
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_ARCHIVE_PROVENANCE_PRESERVES_PINS_AND_REJECTS_MISSING_RECEIPT_OK"
+    )
+    .unwrap();
     writeln!(
         std::io::stdout().lock(),
         "D001_TWO_PAID_PINS_THREE_LOGICAL_EDITIONS_OK"

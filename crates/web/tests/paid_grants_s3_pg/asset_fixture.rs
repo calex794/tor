@@ -37,3 +37,16 @@ pub(super) async fn upload_exact_v1_image(
         .await
         .unwrap();
 }
+
+pub(super) async fn assert_paid_opening_provenance(
+    catalog: &PgCatalog,
+    book: i64,
+    pinned: ChapterVersionRef,
+) {
+    // The metadata gate uses the existing exact-version AAD for the real PNG.
+    let mut tx = catalog.pool().begin().await.unwrap();
+    PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, pinned)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+}
