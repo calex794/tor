@@ -217,7 +217,9 @@ async fn verify_opening_source(
     assert_eq!(
         scalar(
             url,
-            &format!("SELECT count(*) FROM book_paid_opening_preparations WHERE chapter_id={chapter}"),
+            &format!(
+                "SELECT count(*) FROM book_paid_opening_preparations WHERE chapter_id={chapter}"
+            ),
         ),
         0
     );
