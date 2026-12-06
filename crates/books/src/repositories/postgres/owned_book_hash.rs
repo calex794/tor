@@ -121,3 +121,11 @@ pub(super) fn with_schedule_template(
     hasher.update([u8::from(enabled)]);
     hasher.finalize().into()
 }
+
+pub(super) fn with_volume_discount(base: [u8; 32], percent: i16) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"book-creation-volume-discount-v1");
+    hasher.update(base);
+    hasher.update(percent.to_be_bytes());
+    hasher.finalize().into()
+}

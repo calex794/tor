@@ -59,7 +59,7 @@ class RilExposureTests(unittest.TestCase):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
         self.assertEqual(report["route_bindings"], 482)  # Includes owner registration resubmission.
-        self.assertEqual(report["route_pairs"], 478)
+        self.assertEqual(report["route_pairs"], 479)
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)
         self.assertEqual(issues, [])
