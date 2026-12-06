@@ -50,7 +50,10 @@ pub(super) async fn verify(
     })
     .await
     .unwrap();
-    assert!(browser.success(), "queued lost-response browser retry failed");
+    assert!(
+        browser.success(),
+        "queued lost-response browser retry failed"
+    );
     let filter = format!("FROM chapter_import_jobs WHERE book_id={book}");
     assert_eq!(sql(&format!("SELECT count(*) {filter}")), "1");
     assert_eq!(sql(&format!("SELECT status {filter}")), "queued");

@@ -2,10 +2,10 @@
 //! The private source-store fixture injects faults; this is not an S3 drill.
 #![cfg(unix)]
 
-#[path = "s059_background_pg/support.rs"]
-mod support;
 #[path = "s059_background_pg/import_retry_browser.rs"]
 mod import_retry_browser;
+#[path = "s059_background_pg/support.rs"]
+mod support;
 
 use reqwest::{Client, StatusCode};
 use serde_json::{json, Value};
