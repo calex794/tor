@@ -409,11 +409,7 @@ async fn enot_opening_authorization_keeps_moscow_anchor_across_restart() {
     stale.rollback().await.unwrap();
 }
 
-async fn plan(
-    pool: &PgPool,
-    expected: EffectivePaidOpening,
-    now: i64,
-) -> PreparedPaidOpeningSlot {
+async fn plan(pool: &PgPool, expected: EffectivePaidOpening, now: i64) -> PreparedPaidOpeningSlot {
     let mut tx = pool.begin().await.unwrap();
     let planned = PgAuthoring::prepare_paid_opening_due_slot_at(&mut tx, expected, now)
         .await
@@ -519,7 +515,10 @@ async fn enot_opening_due_plan_preserves_overdue_occurrence_and_never_reuses_tar
         .unwrap();
     let scheduled = plan(&pool, revised, before).await;
     assert_ne!(scheduled.policy_revision, initial.policy_revision);
-    assert_eq!((scheduled.target_unix, scheduled.planned_chapters), (third, 1));
+    assert_eq!(
+        (scheduled.target_unix, scheduled.planned_chapters),
+        (third, 1)
+    );
 
     let audit: (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT count(*),count(DISTINCT target_at),
