@@ -13,15 +13,40 @@ use tor_books::{
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
 impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
-    /// Promotion is deliberately not exposed by a route or runtime worker.
+    /// Unbound kernel witness for isolated tests. No runtime caller.
+    #[doc(hidden)]
     pub async fn promote_paid_opening_single(
         &self,
         claim: &PaidOpeningSlotClaim,
         current: ChapterVersionRef,
         reserved: PositiveId,
     ) -> Result<i64, AuthorError> {
+        self.promote_paid_opening_single_inner(claim, current, reserved, false)
+            .await
+    }
+
+    /// Configured orchestration entry: a live bound cap is mandatory.
+    pub async fn promote_bound_paid_opening_single(
+        &self,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+        reserved: PositiveId,
+    ) -> Result<i64, AuthorError> {
+        self.promote_paid_opening_single_inner(claim, current, reserved, true)
+            .await
+    }
+
+    async fn promote_paid_opening_single_inner(
+        &self,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+        reserved: PositiveId,
+        require_bound: bool,
+    ) -> Result<i64, AuthorError> {
         let pool = self.repository.pool();
-        if PgPaidStorage::replayed_paid_single_opening(pool, claim, current, reserved).await? {
+        if PgPaidStorage::replayed_paid_single_opening(pool, claim, current, reserved, require_bound)
+            .await?
+        {
             return Ok(reserved.get());
         }
         let (tx, _, markdown) = match self
@@ -30,8 +55,14 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         {
             Ok(fresh) => fresh,
             Err(AuthorError::Conflict) => {
-                if PgPaidStorage::replayed_paid_single_opening(pool, claim, current, reserved)
-                    .await?
+                if PgPaidStorage::replayed_paid_single_opening(
+                    pool,
+                    claim,
+                    current,
+                    reserved,
+                    require_bound,
+                )
+                .await?
                 {
                     return Ok(reserved.get());
                 }
@@ -39,15 +70,27 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             }
             Err(error) => return Err(error),
         };
-        PgPaidStorage::finalize_paid_single_opening(
-            tx,
-            claim,
-            current,
-            reserved,
-            &self.bucket,
-            &markdown,
-        )
-        .await?;
+        if require_bound {
+            PgPaidStorage::finalize_bound_paid_single_opening(
+                tx,
+                claim,
+                current,
+                reserved,
+                &self.bucket,
+                &markdown,
+            )
+            .await?;
+        } else {
+            PgPaidStorage::finalize_paid_single_opening(
+                tx,
+                claim,
+                current,
+                reserved,
+                &self.bucket,
+                &markdown,
+            )
+            .await?;
+        }
         Ok(reserved.get())
     }
 

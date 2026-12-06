@@ -215,6 +215,12 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
          INSERT INTO book_paid_opening_execution_caps(book_id,policy_revision,enabled,remaining_openings)
          VALUES({book},1,true,1)"
     ));
+    assert_eq!(
+        publisher
+            .promote_bound_paid_opening_single(&claim, updated.0, reserved)
+            .await,
+        Err(tor_books::services::authoring::AuthorError::Conflict)
+    );
     // The test-only cap constraint forces failure at the debit statement,
     // after the writer reached the pointer and immutable-receipt inserts.
     opening_test_constraint(Some(book));
@@ -276,6 +282,14 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
             .await
             .unwrap(),
         reserved.get()
+    );
+
+    // An unbound kernel receipt is not a successful configured replay.
+    assert_eq!(
+        publisher
+            .promote_bound_paid_opening_single(&claim, updated.0, reserved)
+            .await,
+        Err(tor_books::services::authoring::AuthorError::Conflict)
     );
 
     // Check both the native HTTP confirmation and the authoritative D

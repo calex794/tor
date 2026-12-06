@@ -212,9 +212,27 @@ impl PgAuthoring {
     /// Internal worker primitive. The caller supplies its trusted clock, not a
     /// form value. The worker must later validate this claim and policy under
     /// the Book lock before committing any verified publication or cap debit.
+    #[doc(hidden)]
     pub async fn claim_paid_opening_slot_at(
         &self,
         now_unix: i64,
+    ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
+        self.claim_paid_opening_slot_inner(now_unix, false).await
+    }
+
+    /// Configured orchestration claims only settings-backed, active slots.
+    /// Snapshot filter only; B still locks and rechecks after provider I/O.
+    pub async fn claim_bound_paid_opening_slot_at(
+        &self,
+        now_unix: i64,
+    ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
+        self.claim_paid_opening_slot_inner(now_unix, true).await
+    }
+
+    async fn claim_paid_opening_slot_inner(
+        &self,
+        now_unix: i64,
+        require_bound: bool,
     ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
         if !(0..=MAX_UNIX_TIME - LEASE_SECONDS).contains(&now_unix) {
             return Err(AuthorError::Invalid);
@@ -222,13 +240,42 @@ impl PgAuthoring {
         let row: Option<(i64, i64, i64, i64, i32, i32)> = sqlx::query_as(
             "WITH next AS (
                  SELECT book_id,policy_revision,target_at
-                 FROM book_paid_free_opening_slots
+                 FROM book_paid_free_opening_slots s
                  WHERE closed_at IS NULL AND policy_invalidated_at IS NULL
                    AND verified_chapters<planned_chapters
                    AND COALESCE(lease_expires_at,target_at)<=to_timestamp($1::bigint::double precision)
                    AND claim_epoch<9223372036854775807
+                   AND (NOT $3 OR EXISTS (
+                       SELECT 1 FROM book_paid_opening_execution_caps cap
+                       JOIN book_paid_opening_authorizations auth
+                         ON auth.book_id=cap.book_id AND auth.id=cap.authorization_id
+                       JOIN books b ON b.id=auth.book_id AND b.owner_user_id=auth.owner_user_id
+                       JOIN users owner ON owner.id=b.owner_user_id AND owner.account_state='active'
+                       JOIN book_paid_opening_settings setting ON setting.book_id=b.id
+                         AND setting.owner_user_id=auth.owner_user_id
+                         AND setting.ownership_revision=auth.ownership_revision
+                         AND setting.revision=auth.selection_revision
+                       LEFT JOIN author_paid_opening_defaults inherited
+                         ON inherited.user_id=auth.owner_user_id AND setting.mode='inherit'
+                       WHERE cap.book_id=s.book_id AND cap.policy_revision=s.policy_revision
+                         AND cap.authorization_id=s.policy_revision
+                         AND cap.enabled AND cap.remaining_openings<>0
+                         AND b.visibility='public' AND b.visibility_status='active'
+                         AND NOT b.admin_hold AND NOT b.is_deleted
+                         AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+                         AND auth.ownership_revision=(
+                             SELECT COALESCE(MAX(e.id)+1,1) FROM book_owner_transfer_events e
+                             WHERE e.book_id=b.id
+                         )
+                         AND (
+                             (setting.mode='inherit' AND inherited.revision=auth.account_revision
+                                 AND inherited.enabled AND inherited.configured_cap<>0)
+                             OR (setting.mode='override' AND auth.account_revision IS NULL
+                                 AND setting.cadence_enabled AND setting.configured_cap<>0)
+                         )
+                   ))
                  ORDER BY COALESCE(lease_expires_at,target_at),target_at,book_id,policy_revision
-                 FOR UPDATE SKIP LOCKED LIMIT 1
+                 FOR UPDATE OF s SKIP LOCKED LIMIT 1
              )
              UPDATE book_paid_free_opening_slots AS slot
              SET claim_epoch=slot.claim_epoch+1,
@@ -241,6 +288,7 @@ impl PgAuthoring {
         )
         .bind(now_unix)
         .bind(LEASE_SECONDS)
+        .bind(require_bound)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

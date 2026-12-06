@@ -57,6 +57,23 @@ pub(super) async fn verify_exact_source(
         url,
         "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint",
     );
+    let unbound = scalar(
+        url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:opening-unbound-earlier','ru','Unbound witness','public',{owner},'basic') RETURNING id"
+        ),
+    );
+    let earlier_at = now / 60 * 60 - 180;
+    pg(
+        url,
+        &format!(
+            "INSERT INTO book_paid_opening_execution_caps(book_id,policy_revision,enabled,remaining_openings)
+             VALUES({unbound},1,true,1);
+             INSERT INTO book_paid_free_opening_slots(book_id,policy_revision,target_at,planned_chapters)
+             VALUES({unbound},1,to_timestamp({earlier_at}),1)"
+        ),
+    );
     let digest = session_token_digest(session);
     let schedule = PgAuthoring::new(pool.clone());
     let cadence = PaidOpeningCadence {
@@ -99,11 +116,23 @@ pub(super) async fn verify_exact_source(
     .unwrap();
     tx.commit().await.unwrap();
     let claim = schedule
-        .claim_paid_opening_slot_at(now)
+        .claim_bound_paid_opening_slot_at(now)
         .await
         .unwrap()
         .unwrap();
     assert_eq!(claim.book_id, book);
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT s.claim_epoch,cap.remaining_openings
+                 FROM book_paid_free_opening_slots s
+                 JOIN book_paid_opening_execution_caps cap USING(book_id,policy_revision)
+                 WHERE s.book_id={unbound}"
+            ),
+        ),
+        "0|1"
+    );
     let mut tx = pool.begin().await.unwrap();
     let reserved = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, current)
         .await
@@ -173,8 +202,13 @@ pub(super) async fn verify_exact_source(
             .await,
         Ok(2)
     );
+    assert!(schedule
+        .claim_bound_paid_opening_slot_at(now + 130)
+        .await
+        .unwrap()
+        .is_none());
     assert_eq!(
-        free.promote_paid_opening_single(&claim, current, reserved)
+        free.promote_bound_paid_opening_single(&claim, current, reserved)
             .await,
         Err(AuthorError::Conflict)
     );
@@ -225,7 +259,7 @@ pub(super) async fn verify_exact_source(
         .unwrap();
     tx.commit().await.unwrap();
     let later = schedule
-        .claim_paid_opening_slot_at(now)
+        .claim_bound_paid_opening_slot_at(now)
         .await
         .unwrap()
         .unwrap();
@@ -242,7 +276,7 @@ pub(super) async fn verify_exact_source(
         .unwrap();
     for _ in 0..2 {
         assert_eq!(
-            free.promote_paid_opening_single(&later, current, open)
+            free.promote_bound_paid_opening_single(&later, current, open)
                 .await,
             Ok(open.get())
         );
@@ -254,6 +288,32 @@ pub(super) async fn verify_exact_source(
     tx.commit().await.unwrap();
     assert_eq!(exhausted.authorization.id, policy_id);
     assert_eq!(exhausted.remaining, 0);
+    assert_eq!(
+        scalar(
+            url,
+            &format!(
+                "SELECT authorization_id FROM book_paid_opening_transition_receipts
+                 WHERE free_version_id={}",
+                open.get()
+            )
+        ),
+        policy_id
+    );
+    // The earlier kernel witness is never selected by the configured claim.
+    // Close it in the test so later unbound-only fixture probes stay isolated.
+    pg(
+        url,
+        &format!(
+            "BEGIN; SELECT id FROM books WHERE id={unbound} FOR UPDATE;
+             UPDATE book_paid_free_opening_slots SET policy_invalidated_at=clock_timestamp()
+             WHERE book_id={unbound} AND claim_epoch=0; COMMIT"
+        ),
+    );
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_CONFIGURED_ENTRY_SKIPS_UNBOUND_AND_REJECTS_STALE_AUTHORITY_OK"
+    )
+    .unwrap();
     assert_eq!(
         pg(
             url,
