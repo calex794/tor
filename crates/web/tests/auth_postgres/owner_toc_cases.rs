@@ -244,11 +244,8 @@ async fn verify_public_display_order(app: &Router, book: i64, session: &str, rev
     assert_eq!(stale_html.headers()[header::CACHE_CONTROL], "no-store");
     let current = stale_html.headers()[header::LOCATION].to_str().unwrap();
     assert_eq!(current, format!("{page}#chapters"));
-    let recovered = send(
-        app,
-        request("GET", current.split_once('#').unwrap().0, "", session, ORIGIN),
-    )
-    .await;
+    let current_url = current.split_once('#').unwrap().0;
+    let recovered = send(app, request("GET", current_url, "", session, ORIGIN)).await;
     assert_eq!(recovered.status(), StatusCode::OK);
     let recovered = body_of(recovered).await;
     assert!(recovered.contains("owner-toc-selection"));
