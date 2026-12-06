@@ -242,7 +242,8 @@ pub(super) async fn verify_exact_source(
         .unwrap();
     for _ in 0..2 {
         assert_eq!(
-            free.promote_paid_opening_single(&later, current, open).await,
+            free.promote_paid_opening_single(&later, current, open)
+                .await,
             Ok(open.get())
         );
     }
