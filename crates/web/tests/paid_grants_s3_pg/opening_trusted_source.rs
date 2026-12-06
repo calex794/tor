@@ -38,7 +38,10 @@ pub(super) async fn verify_exact_source(
     })
     .unwrap();
     paid.publish_bodyless(owner, &entry).await.unwrap();
-    let chapter = scalar(url, &format!("SELECT id FROM chapters WHERE book_id={book}"));
+    let chapter = scalar(
+        url,
+        &format!("SELECT id FROM chapters WHERE book_id={book}"),
+    );
     let old = scalar(
         url,
         &format!("SELECT version_id FROM chapter_publications WHERE chapter_id={chapter}"),
