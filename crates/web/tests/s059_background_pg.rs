@@ -2,6 +2,8 @@
 //! The private source-store fixture injects faults; this is not an S3 drill.
 #![cfg(unix)]
 
+#[path = "s059_background_pg/import_retry_browser.rs"]
+mod import_retry_browser;
 #[path = "s059_background_pg/support.rs"]
 mod support;
 
@@ -476,6 +478,7 @@ async fn s059_http_import_retry_and_restart_evidence() {
         browser.success(),
         "actual background operator browser checks failed"
     );
+    import_retry_browser::verify(&catalog, &authoring, owner, token, nonce).await;
     let bytes = fs::read(output.join("private/background.sqlite3")).unwrap();
     for secret in [
         FILENAME,
