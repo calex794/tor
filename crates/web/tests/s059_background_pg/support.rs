@@ -63,7 +63,10 @@ pub struct FixtureStore {
 
 impl FixtureStore {
     pub fn new(mode: &str) -> Self {
-        assert!(matches!(mode, "http" | "retry" | "complete" | "down"));
+        assert!(matches!(
+            mode,
+            "http" | "retry" | "complete" | "down" | "gated"
+        ));
         Self {
             directory: guard().join("private/background-store"),
             mode: mode.to_owned(),
@@ -127,6 +130,17 @@ impl ChapterImportObjectStore for FixtureStore {
         tokio::time::sleep(Duration::from_millis(250)).await;
         if self.mode == "retry" {
             return Err(StoreError::Unavailable);
+        }
+        if self.mode == "gated" {
+            fs::write(self.directory.join("entered"), b"ready")
+                .map_err(|_| StoreError::Unavailable)?;
+            let started = Instant::now();
+            while !self.directory.join("release").is_file() {
+                if started.elapsed() > Duration::from_secs(15) {
+                    return Err(StoreError::Unavailable);
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
         }
         Ok(bytes)
     }
@@ -198,7 +212,30 @@ pub fn writer() -> TestProcess {
     )
 }
 
+fn gate_dir() -> PathBuf {
+    guard().join("private/background-store")
+}
+
+pub async fn wait_entered() {
+    let path = gate_dir().join("entered");
+    let started = Instant::now();
+    while !path.is_file() {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "source gate timeout"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
+pub fn release_gate() {
+    fs::write(gate_dir().join("release"), b"go").unwrap();
+}
+
 pub fn worker(mode: &str, parent: u128, attempt: u8) -> TestProcess {
+    for name in ["entered", "release"] {
+        let _ = fs::remove_file(gate_dir().join(name));
+    }
     TestProcess(
         Command::new(std::env::current_exe().unwrap())
             .args([
@@ -235,6 +272,7 @@ async fn worker_process() {
     let worker = ChapterImportWorker::new(&catalog, Arc::new(FixtureStore::new(&mode)));
     let (result, expected) = match mode.as_str() {
         "retry" => (ChapterImportWorkerResult::Retried, Outcome::Retried),
+        "gated" => (ChapterImportWorkerResult::Stale, Outcome::Stale),
         "complete" | "down" => (ChapterImportWorkerResult::Completed, Outcome::Completed),
         _ => panic!("unrecognized isolated worker mode"),
     };

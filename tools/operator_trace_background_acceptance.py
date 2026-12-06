@@ -10,6 +10,8 @@ CHECKS = (
     'client_trace_rejected', 'replay_origin_preserved', 'http_duration_not_extended',
     'retry_then_completed', 'writer_restart_preserved_attempt',
     'writer_outage_did_not_fail_import', 'private_operator_browser',
+    'forced_exit_did_not_fabricate_receipt', 'lease_recovered_same_parent',
+    'cancelled_claim_was_stale_without_chapters',
 )
 LIMITATIONS = ('other_background_workers_tested', 'production_slo_proven',
                'independent_staging_tested', 'release_approved')
