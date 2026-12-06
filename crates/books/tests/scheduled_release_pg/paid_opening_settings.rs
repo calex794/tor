@@ -1,6 +1,6 @@
 use super::*;
 use tor_books::{
-    repositories::postgres::{PaidOpeningCadence, PaidOpeningWrite, PreparedPaidOpeningSlot},
+    repositories::postgres::{PaidOpeningCadence, PaidOpeningSlotClaim, PaidOpeningWrite, PreparedPaidOpeningSlot},
     services::{paid_free_opening::OpeningCap, paid_opening_selection::EffectivePaidOpening},
 };
 
@@ -531,4 +531,126 @@ async fn enot_opening_due_plan_preserves_overdue_occurrence_and_never_reuses_tar
     .await
     .unwrap();
     assert_eq!(audit, (3, 3, 1, 1));
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn enot_opening_closes_proven_empty_without_spending_or_skipping_paid_draft() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let service = PgAuthoring::new(pool.clone());
+    let (owner, digest) = actor(&pool).await;
+    let book = book(&pool, owner).await;
+    let target: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM clock_timestamp())/60)::bigint*60-60",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let cadence = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 2,
+        interval_days: 1,
+        moscow_minute: i32::try_from((target / 60 + 180).rem_euclid(1440)).unwrap(),
+        configured_cap: 3,
+    };
+    assert_eq!(
+        service
+            .save_paid_opening_book_settings(
+                &digest,
+                book,
+                (1, 0),
+                PaidOpeningWrite::Override(cadence)
+            )
+            .await,
+        Ok(1)
+    );
+    let snapshot = service
+        .owned_paid_opening_settings(&digest, book)
+        .await
+        .unwrap()
+        .unwrap();
+    let scheduled = plan(&pool, snapshot, target).await;
+    assert_eq!(scheduled.target_unix, target);
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        sqlx::query(
+            "UPDATE book_paid_free_opening_slots
+             SET claim_epoch=1,lease_expires_at=clock_timestamp()+interval '2 minutes'
+             WHERE book_id=$1 AND policy_revision=$2"
+        )
+        .bind(book)
+        .bind(scheduled.policy_revision)
+        .execute(&mut *tx)
+        .await
+        .unwrap()
+        .rows_affected(),
+        1
+    );
+    tx.commit().await.unwrap();
+    let claim = PaidOpeningSlotClaim {
+        book_id: book,
+        policy_revision: scheduled.policy_revision,
+        target_unix: target,
+        claim_epoch: 1,
+        planned_chapters: 2,
+        verified_chapters: 0,
+        max_work: 2,
+    };
+    let mut blocked = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .execute(&mut *blocked)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO chapters
+             (book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision)
+         VALUES ($1,1,'Reserved paid draft','draft','paid',149,1)",
+    )
+    .bind(book)
+    .execute(&mut *blocked)
+    .await
+    .unwrap();
+    assert_eq!(
+        PgAuthoring::close_bound_paid_opening_if_no_paid_chapters(&mut blocked, &claim).await,
+        Ok(false)
+    );
+    blocked.rollback().await.unwrap();
+
+    let mut accepted = pool.begin().await.unwrap();
+    assert_eq!(
+        PgAuthoring::close_bound_paid_opening_if_no_paid_chapters(&mut accepted, &claim).await,
+        Ok(true)
+    );
+    accepted.commit().await.unwrap();
+    let mut retry = pool.begin().await.unwrap();
+    assert_eq!(
+        PgAuthoring::close_bound_paid_opening_if_no_paid_chapters(&mut retry, &claim).await,
+        Err(AuthorError::Conflict)
+    );
+    retry.rollback().await.unwrap();
+    let after: (bool, i32, i32, i64) = sqlx::query_as(
+        "SELECT s.closed_at IS NOT NULL,s.verified_chapters,cap.remaining_openings,
+           (SELECT count(*) FROM book_paid_opening_transition_receipts WHERE book_id=s.book_id)
+         FROM book_paid_free_opening_slots s
+         JOIN book_paid_opening_execution_caps cap USING(book_id,policy_revision)
+         WHERE s.book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(after, (true, 0, 3, 0));
+    let next = plan(&pool, snapshot, target + 1).await;
+    assert_eq!(next.target_unix, target + 86_400);
+    assert_eq!(next.policy_revision, scheduled.policy_revision);
+    assert_eq!(next.planned_chapters, 2);
 }
