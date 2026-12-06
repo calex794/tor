@@ -302,3 +302,108 @@ async fn enot_opening_settings_account_row_fences_inherit_but_not_override() {
     assert_eq!(checked, Err(AuthorError::Conflict));
     attempt.rollback().await.unwrap();
 }
+
+async fn epoch(pool: &PgPool, input: &str) -> i64 {
+    sqlx::query_scalar("SELECT extract(epoch FROM $1::text::timestamptz)::bigint")
+        .bind(input)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn enot_opening_authorization_keeps_moscow_anchor_across_restart() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let service = PgAuthoring::new(pool.clone());
+    let (owner, digest) = actor(&pool).await;
+    let book = book(&pool, owner).await;
+    let cadence = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 2,
+        interval_days: 3,
+        moscow_minute: 10,
+        configured_cap: 4,
+    };
+    assert_eq!(
+        service
+            .save_paid_opening_book_settings(
+                &digest,
+                book,
+                (1, 0),
+                PaidOpeningWrite::Override(cadence)
+            )
+            .await,
+        Ok(1)
+    );
+    let snapshot = service
+        .owned_paid_opening_settings(&digest, book)
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, config) = snapshot.execution_source().unwrap();
+    // 23:59 Moscow on Dec 6; the first eligible 00:10 is Dec 7.
+    let before = epoch(&pool, "2026-12-06 20:59:00+00").await;
+    let after = epoch(&pool, "2026-12-06 21:11:00+00").await;
+    let first = epoch(&pool, "2026-12-06 21:10:00+00").await;
+    let next = epoch(&pool, "2026-12-09 21:10:00+00").await;
+    let mut tx = pool.begin().await.unwrap();
+    let recorded = PgAuthoring::prepare_paid_opening_authorization_at(&mut tx, snapshot, before)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(
+        service
+            .plan_paid_free_opening_at(
+                config.policy,
+                recorded.anchor_day,
+                before,
+                config.configured_cap,
+            )
+            .await,
+        Ok(Some(first))
+    );
+    let mut restarted = pool.begin().await.unwrap();
+    let replayed = PgAuthoring::prepare_paid_opening_authorization_at(&mut restarted, snapshot, after)
+        .await
+        .unwrap();
+    restarted.commit().await.unwrap();
+    assert_eq!(recorded, replayed);
+    assert_eq!(
+        service
+            .plan_paid_free_opening_at(
+                config.policy,
+                replayed.anchor_day,
+                after,
+                config.configured_cap,
+            )
+            .await,
+        Ok(Some(next))
+    );
+    let materialized: (i64, i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM book_paid_opening_authorizations WHERE book_id=$1),
+           (SELECT count(*) FROM book_paid_free_opening_slots WHERE book_id=$1),
+           (SELECT count(*) FROM book_paid_opening_execution_caps WHERE book_id=$1)",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(materialized, (1, 0, 0));
+    assert_eq!(
+        service
+            .save_paid_opening_book_settings(&digest, book, (1, 1), PaidOpeningWrite::Off)
+            .await,
+        Ok(2)
+    );
+    let mut stale = pool.begin().await.unwrap();
+    assert_eq!(
+        PgAuthoring::prepare_paid_opening_authorization_at(&mut stale, snapshot, after).await,
+        Err(AuthorError::Conflict)
+    );
+    stale.rollback().await.unwrap();
+}

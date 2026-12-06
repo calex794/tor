@@ -38,6 +38,15 @@ pub struct PaidOpeningBookSelection {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PaidOpeningAuthorityStamp {
+    pub book_id: i64,
+    pub owner_id: i64,
+    pub ownership_revision: i64,
+    pub selection_revision: i64,
+    pub account_revision: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct EffectivePaidOpening {
     selection: PaidOpeningBookSelection,
     account_revision: Option<i64>,
@@ -78,6 +87,20 @@ impl PaidOpeningBookSelection {
 }
 
 impl EffectivePaidOpening {
+    pub fn execution_source(self) -> Option<(PaidOpeningAuthorityStamp, PaidOpeningConfiguration)> {
+        let config = self.configuration?;
+        (self.budget(0, OpeningCap::Unlimited) > 0).then_some((
+            PaidOpeningAuthorityStamp {
+                book_id: self.selection.book_id,
+                owner_id: self.selection.owner_id,
+                ownership_revision: self.selection.ownership_revision,
+                selection_revision: self.selection.selection_revision,
+                account_revision: self.account_revision,
+            },
+            config,
+        ))
+    }
+
     /// Compare a previously read effective selection with a fresh resolution.
     /// Passing this check does not reset or construct an execution cap.
     pub fn require_current(self, live: Self) -> Result<(), AuthorError> {

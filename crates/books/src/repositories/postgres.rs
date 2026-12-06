@@ -56,6 +56,8 @@ mod origin_metadata;
 pub use origin_metadata::{ManagedOriginMetadata, OriginFields};
 mod owned_book_hash;
 mod owned_chapter_pages;
+mod paid_opening_authorization;
+pub use paid_opening_authorization::PaidOpeningAuthorization;
 mod paid_opening_settings;
 pub use paid_opening_settings::{PaidOpeningCadence, PaidOpeningWrite};
 mod paid_opening_slots;
