@@ -2601,6 +2601,26 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 )) and "session_token_digest(&token)" in body
             else:
                 scoped = False
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and entry["template"] == "/me/books/{id}/registration-status"
+              and entry["method"] == "POST"):
+            repo = _production((root / "crates/books/src/repositories/postgres/registration_resubmit.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = (
+                entry["handler"] == "author_book_page::resubmit_registration"
+                and policy == "owner"
+                and _contains_scoped_call(body, {"resubmit_book_registration"})
+                and "session_token_digest(&token)" in body
+                and all(marker in repo for marker in (
+                    "lock_session(&mut tx, digest).await? != actor",
+                    "lock_book_owner(&mut tx, actor, book).await?",
+                    "d.outcome='rejected'",
+                    "b.owner_user_id=$2",
+                    "b.visibility_status_revision=$3",
+                    "b.registration_approval_decision_id IS NULL",
+                    "INSERT INTO book_registration_resubmissions",
+                ))
+            )
         elif (entry["source"] == "crates/web/src/auth/book_origin_metadata/chapter_order.rs"
               and entry["template"] == "/me/books/{id}/settings/chapter-order"):
             if (entry["method"], entry["handler"], policy) == ("GET", "page", "owner"):
