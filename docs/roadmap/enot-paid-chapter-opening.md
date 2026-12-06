@@ -1,6 +1,6 @@
 # ENOT #1467: open a paid chapter without changing an archived purchase
 
-This is an implementation and acceptance contract, not an enabled feature. Keep the existing delayed first publication (S058), catalogue authorization, and guest-mode rollout fence separate. No migration, automatic schedule, or live activation is part of this document.
+This is an implementation and acceptance contract, not an enabled feature. Keep the existing delayed first publication (S058), catalogue authorization, and guest-mode rollout fence separate. The first code slice provides only pure Moscow slot and budget arithmetic. No migration, automatic worker, or live activation is part of this change.
 
 ## Why changing the chapter flag is unsafe
 
