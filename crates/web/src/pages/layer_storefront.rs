@@ -3,7 +3,9 @@
 use super::{escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_commerce::repositories::layer_storefront::{ArchivedLayerReader, LayerStorefront, LayerTermCard};
+use tor_commerce::repositories::layer_storefront::{
+    ArchivedLayerReader, LayerStorefront, LayerTermCard,
+};
 
 fn rubles(minor: i64) -> String {
     format!("{},{:02} ₽", minor / 100, minor % 100)
@@ -306,6 +308,7 @@ pub fn purchased_page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tor_commerce::repositories::layer_storefront::{ArchivedLayerBook, StorefrontBook};
 
     #[test]
     fn d05_offer_uses_real_newboo_components_and_escapes_untrusted_titles() {
@@ -319,7 +322,7 @@ mod tests {
             term_kind: "prepaid_30d".into(),
             public_book_count: 1,
             public_books: vec![
-                tor_commerce::repositories::layer_storefront::StorefrontBook {
+                StorefrontBook {
                     id: 33,
                     title: "Книга <img src=x>".into(),
                     has_cover: false,
@@ -398,14 +401,12 @@ mod tests {
         assert!(!purchased_page(&[term.clone()], true, false, false)
             .0
             .contains("/read/layer/"));
-        term.archived_books.push(
-            tor_commerce::repositories::layer_storefront::ArchivedLayerBook {
-                book_id: 14,
-                title: "Точная <редакция>".into(),
-                chapter_id: 222,
-                reader: ArchivedLayerReader::FreePack,
-            },
-        );
+        term.archived_books.push(ArchivedLayerBook {
+            book_id: 14,
+            title: "Точная <редакция>".into(),
+            chapter_id: 222,
+            reader: ArchivedLayerReader::FreePack,
+        });
         let blocked = purchased_page(&[term.clone()], true, true, false).0;
         assert!(blocked.contains("Точная &lt;редакция&gt;"));
         assert!(!blocked.contains("/read/layer/free/222"));
@@ -455,7 +456,7 @@ mod tests {
             term_kind: "lifetime".into(),
             public_book_count: 1,
             public_books: vec![
-                tor_commerce::repositories::layer_storefront::StorefrontBook {
+                StorefrontBook {
                     id: 42,
                     title: "Книга".into(),
                     has_cover: false,
