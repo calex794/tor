@@ -2,6 +2,7 @@
 use super::{
     map_storage, upload_and_verify, FreeChapterObject, FreeChapterStore, PgFreeAuthorPublisher,
 };
+use sqlx::{Postgres, Transaction};
 use tor_books::{
     repositories::{
         free_s3_publish::VerifiedFreeImportEdition, paid_storage::PgPaidStorage,
@@ -12,6 +13,54 @@ use tor_books::{
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
 impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
+    /// Re-read exact private bytes and return a transaction still holding the
+    /// live Book/Slot locks for the future atomic promotion. No PUT or release.
+    pub async fn lock_fresh_paid_opening_single_source(
+        &self,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+        reserved: PositiveId,
+    ) -> Result<(Transaction<'static, Postgres>, VerifiedFreeImportEdition), AuthorError> {
+        let pool = self.repository.pool();
+        let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        let candidate = PgPaidStorage::load_paid_opening_single_source(
+            &mut tx,
+            claim,
+            current,
+            reserved,
+            &self.bucket,
+        )
+        .await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        let object = FreeChapterObject::from_metadata(
+            candidate.chapter_id,
+            candidate.version_id,
+            candidate.sha256,
+            candidate.size_bytes,
+        )
+        .map_err(map_storage)?;
+        // No DB locks during network I/O; no historical receipt can skip this GET.
+        self.store
+            .get_verified(&object)
+            .await
+            .map_err(map_storage)?;
+        let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        let current_source = PgPaidStorage::load_paid_opening_single_source(
+            &mut tx,
+            claim,
+            current,
+            reserved,
+            &self.bucket,
+        )
+        .await?;
+        if current_source.sha256 != candidate.sha256
+            || current_source.size_bytes != candidate.size_bytes
+        {
+            return Err(AuthorError::Conflict);
+        }
+        Ok((tx, current_source))
+    }
+
     /// Staging only. The caller must obtain the PAID text from its trusted
     /// verified owner source and resolve the current owner policy; an exact
     /// digest, version, Book/Slot locks and no private images are rechecked.
