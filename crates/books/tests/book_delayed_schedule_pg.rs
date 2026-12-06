@@ -212,15 +212,20 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
     let book = author.create_owned_book(owner, &req).await.unwrap();
     // 10:29:00 MSK. The first worker polls eight seconds after it was due.
     let target: i64 = 1_796_542_140;
-    sqlx::query(
-        "INSERT INTO book_paid_free_opening_slots(book_id,policy_revision,target_at,planned_chapters)
-         VALUES($1,1,to_timestamp($2::bigint::double precision),2147483647)",
-    )
-    .bind(book)
-    .bind(target)
-    .execute(&pool)
-    .await
-    .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, target + 1, 1).await,
+        Err(AuthorError::Invalid)
+    );
+    PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, target, i32::MAX)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 
     assert!(author
         .claim_paid_opening_slot_at(target - 1)
@@ -242,6 +247,27 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
     assert_eq!(first.max_work, 20);
 
     let restarted = PgAuthoring::new(PgPool::connect(&url).await.unwrap());
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, target, i32::MAX)
+        .await
+        .unwrap();
+    assert_eq!(
+        PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, target, 1).await,
+        Err(AuthorError::Conflict)
+    );
+    PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &first, target + 127)
+        .await
+        .unwrap();
+    assert_eq!(
+        PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &first, target + 128).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.commit().await.unwrap();
     let busy = restarted
         .claim_paid_opening_slot_at(target + 127)
         .await
@@ -257,6 +283,21 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
     assert_eq!(resumed.policy_revision, first.policy_revision);
     assert_eq!(resumed.planned_chapters, first.planned_chapters);
     assert_eq!(resumed.verified_chapters, 0);
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    // Even the old sampled time cannot make the previous epoch current again.
+    assert_eq!(
+        PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &first, target + 127).await,
+        Err(AuthorError::Conflict)
+    );
+    PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &resumed, target + 128)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     let (count, verified): (i64, i32) = sqlx::query_as(
         "SELECT count(*),coalesce(sum(verified_chapters),0)::integer
          FROM book_paid_free_opening_slots WHERE book_id=$1",

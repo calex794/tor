@@ -2,9 +2,11 @@
 //! Claiming never changes verified count, budget, publication, or access.
 use super::PgAuthoring;
 use crate::services::authoring::AuthorError;
+use sqlx::{Postgres, Transaction};
 
 const WORK_LIMIT: i32 = 20;
 const LEASE_SECONDS: i64 = 120;
+const MAX_UNIX_TIME: i64 = 253_402_300_799;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PaidOpeningSlotClaim {
@@ -19,6 +21,93 @@ pub struct PaidOpeningSlotClaim {
 }
 
 impl PgAuthoring {
+/// Persist the exact occurrence selected from a locked, trusted policy.
+    /// Caller holds the Book lock and has checked the live policy revision,
+    /// enablement and remaining budget in this transaction. Retrying an
+    /// identical plan is a no-op, even when it is already leased or closed.
+    pub async fn persist_paid_opening_slot(
+        tx: &mut Transaction<'_, Postgres>,
+        book_id: i64,
+        policy_revision: i64,
+        target_unix: i64,
+        planned_chapters: i32,
+    ) -> Result<(), AuthorError> {
+        if book_id <= 0
+            || policy_revision <= 0
+            || !(0..=MAX_UNIX_TIME - LEASE_SECONDS).contains(&target_unix)
+            || target_unix % 60 != 0
+            || planned_chapters <= 0
+        {
+            return Err(AuthorError::Invalid);
+        }
+        let inserted = sqlx::query(
+            "INSERT INTO book_paid_free_opening_slots
+                 (book_id,policy_revision,target_at,planned_chapters)
+             VALUES ($1,$2,to_timestamp($3::bigint::double precision),$4)
+             ON CONFLICT (book_id,policy_revision,target_at) DO NOTHING",
+        )
+        .bind(book_id)
+        .bind(policy_revision)
+        .bind(target_unix)
+        .bind(planned_chapters)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if inserted.rows_affected() == 1 {
+            return Ok(());
+        }
+        let existing: Option<i32> = sqlx::query_scalar(
+            "SELECT planned_chapters FROM book_paid_free_opening_slots
+             WHERE book_id=$1 AND policy_revision=$2
+               AND target_at=to_timestamp($3::bigint::double precision)",
+        )
+        .bind(book_id)
+        .bind(policy_revision)
+        .bind(target_unix)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if existing == Some(planned_chapters) {
+            Ok(())
+        } else {
+            Err(AuthorError::Conflict)
+        }
+    }
+
+    /// Take the slot lock after the Book lock. A commit must also recheck
+    /// live policy, chapter state, and authoritative FREE storage. This
+    /// guard does not change counters or grant eligibility by itself.
+    pub async fn lock_paid_opening_slot_for_commit(
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &PaidOpeningSlotClaim,
+        now_unix: i64,
+    ) -> Result<(), AuthorError> {
+        if !(0..=MAX_UNIX_TIME).contains(&now_unix) {
+            return Err(AuthorError::Invalid);
+        }
+        let current: Option<i32> = sqlx::query_scalar(
+            "SELECT 1 FROM book_paid_free_opening_slots
+             WHERE book_id=$1 AND policy_revision=$2
+               AND target_at=to_timestamp($3::bigint::double precision)
+               AND claim_epoch=$4 AND planned_chapters=$5 AND verified_chapters=$6
+               AND closed_at IS NULL AND verified_chapters<planned_chapters
+               AND lease_expires_at>to_timestamp($7::bigint::double precision)
+               AND target_at<=to_timestamp($7::bigint::double precision)
+             FOR UPDATE",
+        )
+        .bind(claim.book_id)
+        .bind(claim.policy_revision)
+        .bind(claim.target_unix)
+        .bind(claim.claim_epoch)
+        .bind(claim.planned_chapters)
+        .bind(claim.verified_chapters)
+        .bind(now_unix)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        current.map(|_| ()).ok_or(AuthorError::Conflict)
+    }
+
     /// Internal worker primitive. The caller supplies its trusted clock, not a
     /// form value. The worker must later validate this claim and policy under
     /// the Book lock before committing any verified publication or cap debit.
@@ -26,7 +115,7 @@ impl PgAuthoring {
         &self,
         now_unix: i64,
     ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
-        if !(0..=253_402_300_799 - LEASE_SECONDS).contains(&now_unix) {
+        if !(0..=MAX_UNIX_TIME - LEASE_SECONDS).contains(&now_unix) {
             return Err(AuthorError::Invalid);
         }
         let row: Option<(i64, i64, i64, i64, i32, i32)> = sqlx::query_as(
