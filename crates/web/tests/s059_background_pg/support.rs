@@ -65,7 +65,7 @@ impl FixtureStore {
     pub fn new(mode: &str) -> Self {
         assert!(matches!(
             mode,
-            "http" | "retry" | "complete" | "down" | "gated"
+            "http" | "retry" | "complete" | "down" | "gated" | "interrupt" | "corrupt"
         ));
         Self {
             directory: guard().join("private/background-store"),
@@ -122,7 +122,11 @@ impl ChapterImportObjectStore for FixtureStore {
         if size <= 0 || meta.len() != size as u64 || meta.len() > maximum as u64 {
             return Err(StoreError::Corrupt);
         }
-        let bytes = fs::read(path).map_err(|_| StoreError::Unavailable)?;
+        let mut bytes = fs::read(path).map_err(|_| StoreError::Unavailable)?;
+        if self.mode == "corrupt" {
+            // Damage only this in-memory fixture, then use the real SHA check.
+            *bytes.first_mut().ok_or(StoreError::Corrupt)? ^= 1;
+        }
         let actual: [u8; 32] = Sha256::digest(&bytes).into();
         if actual != *expected {
             return Err(StoreError::Corrupt);
@@ -131,9 +135,12 @@ impl ChapterImportObjectStore for FixtureStore {
         if self.mode == "retry" {
             return Err(StoreError::Unavailable);
         }
-        if self.mode == "gated" {
+        if matches!(self.mode.as_str(), "gated" | "interrupt") {
             fs::write(self.directory.join("entered"), b"ready")
                 .map_err(|_| StoreError::Unavailable)?;
+            if self.mode == "interrupt" {
+                std::future::pending::<()>().await;
+            }
             let started = Instant::now();
             while !self.directory.join("release").is_file() {
                 if started.elapsed() > Duration::from_secs(15) {
@@ -270,13 +277,23 @@ async fn worker_process() {
         .unwrap();
     let catalog = PgCatalog::connect(DATABASE).await.unwrap();
     let worker = ChapterImportWorker::new(&catalog, Arc::new(FixtureStore::new(&mode)));
-    let (result, expected) = match mode.as_str() {
-        "retry" => (ChapterImportWorkerResult::Retried, Outcome::Retried),
-        "gated" => (ChapterImportWorkerResult::Stale, Outcome::Stale),
-        "complete" | "down" => (ChapterImportWorkerResult::Completed, Outcome::Completed),
-        _ => panic!("unrecognized isolated worker mode"),
+    let expected = if mode == "interrupt" {
+        let task = tokio::spawn(async move { worker.run_one().await });
+        wait_entered().await;
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        Outcome::Interrupted
+    } else {
+        let (result, expected) = match mode.as_str() {
+            "retry" => (ChapterImportWorkerResult::Retried, Outcome::Retried),
+            "gated" => (ChapterImportWorkerResult::Stale, Outcome::Stale),
+            "corrupt" => (ChapterImportWorkerResult::Failed, Outcome::Failed),
+            "complete" | "down" => (ChapterImportWorkerResult::Completed, Outcome::Completed),
+            _ => panic!("unrecognized isolated worker mode"),
+        };
+        assert_eq!(worker.run_one().await.unwrap(), result);
+        expected
     };
-    assert_eq!(worker.run_one().await.unwrap(), result);
     if mode == "down" {
         tokio::time::sleep(Duration::from_millis(500)).await;
     } else {
