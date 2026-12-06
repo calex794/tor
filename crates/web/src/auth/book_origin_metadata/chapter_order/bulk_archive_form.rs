@@ -20,22 +20,31 @@ pub(super) fn controls(
     csrf: &str,
     archived: &[ArchivedAuthorDraft],
     selected: &str,
+    restore_selected: &str,
+    archive_after: i32,
 ) -> String {
     let csrf = pages::escape_html(csrf);
     let mut list = String::new();
     if archived.is_empty() {
         list.push_str("<p>Нет черновиков на этой странице архива.</p>");
     } else {
-        list.push_str("<ul>");
+        let _ = write!(
+            list,
+            r##"<form method="get" action="/me/books/{book}/settings/chapter-order#restore-numbers">
+<input type="hidden" name="archive_after" value="{archive_after}">
+<fieldset><legend>Черновики на этой странице</legend><ul>"##,
+        );
         for row in archived.iter().take(MAX_BULK_SCHEDULE) {
             let _ = write!(
                 list,
-                "<li>Глава №{}: {}</li>",
-                row.chapter_no,
-                pages::escape_html(&row.title)
+                r#"<li><label><input type="checkbox" name="restore_chapter" value="{number}"> Глава №{number}: {title}</label></li>"#,
+                number = row.chapter_no,
+                title = pages::escape_html(&row.title),
             );
         }
-        list.push_str("</ul>");
+        list.push_str(
+            r#"</ul><button class="ui-button ui-button--ghost" type="submit">Выбрать для восстановления</button></fieldset></form>"#,
+        );
         if archived.len() > MAX_BULK_SCHEDULE {
             let next = archived[MAX_BULK_SCHEDULE - 1].chapter_no;
             let _ = write!(
@@ -58,7 +67,7 @@ pub(super) fn controls(
 {list}
 <form class="author-editor__form" method="post" action="/me/books/{book}/settings/chapter-order">
 <label for="restore-numbers">Номера черновиков для восстановления</label>
-<input id="restore-numbers" class="ui-input" name="bulk_numbers" maxlength="1200" aria-describedby="archive-number-help" required>
+<input id="restore-numbers" class="ui-input" value="{restore_selected}" name="bulk_numbers" maxlength="1200" aria-describedby="archive-number-help" required>
 <input type="hidden" name="action" value="bulk_restore_preview">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <button class="ui-button" type="submit">Проверить восстановление</button>

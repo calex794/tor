@@ -28,7 +28,7 @@ struct ArchivePage {
 
 // A native GET form sends repeated fields. The values only prefill editable
 // inputs; every operation still has its own authenticated preview and review.
-fn toc_selection(raw: Option<&str>) -> Result<String, AuthorError> {
+fn checkbox_selection(raw: Option<&str>, key: &str) -> Result<String, AuthorError> {
     let Some(raw) = raw else {
         return Ok(String::new());
     };
@@ -37,9 +37,12 @@ fn toc_selection(raw: Option<&str>) -> Result<String, AuthorError> {
     }
     let mut numbers = BTreeSet::new();
     for field in raw.split('&') {
-        let Some(value) = field.strip_prefix("toc_chapter=") else {
+        let Some((name, value)) = field.split_once('=') else {
             continue;
         };
+        if name != key {
+            continue;
+        }
         if value.is_empty() || value.len() > 10 || !value.bytes().all(|b| b.is_ascii_digit()) {
             return Err(AuthorError::Invalid);
         }
@@ -152,10 +155,15 @@ async fn page(
     };
     match state.authoring.owned_book(actor, book).await {
         Ok(Some(_)) => {
-            let selected = match toc_selection(raw.as_deref()) {
+            let selected = match checkbox_selection(raw.as_deref(), "toc_chapter") {
                 Ok(selected) => pages::escape_html(&selected),
                 Err(err) => return error(err),
             };
+            let restore_selected = match checkbox_selection(raw.as_deref(), "restore_chapter") {
+                Ok(selected) => pages::escape_html(&selected),
+                Err(err) => return error(err),
+            };
+            let archive_after = query.archive_after.unwrap_or(0);
             let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
             match state
                 .authoring
@@ -165,12 +173,19 @@ async fn page(
                 Ok(history) => {
                     let archived = state
                         .authoring
-                        .list_archived_author_drafts(actor, book, query.archive_after.unwrap_or(0))
+                        .list_archived_author_drafts(actor, book, archive_after)
                         .await;
                     match archived {
                         Ok(archived) => {
                             let panel = group_form::history_panel(&history)
-                                + &bulk_archive_form::controls(book, &csrf, &archived, &selected);
+                                + &bulk_archive_form::controls(
+                                    book,
+                                    &csrf,
+                                    &archived,
+                                    &selected,
+                                    &restore_selected,
+                                    archive_after,
+                                );
                             private_response(form(book, &csrf, None, &panel, &selected), &cookies)
                         }
                         Err(err) => error(err),
@@ -434,10 +449,19 @@ mod tests {
 
     #[test]
     fn toc_selection_normalizes_native_checkboxes_and_rejects_bad_lists() {
-        assert_eq!(toc_selection(None).unwrap(), "");
+        assert_eq!(checkbox_selection(None, "toc_chapter").unwrap(), "");
         assert_eq!(
-            toc_selection(Some("toc_chapter=13&archive_after=9&toc_chapter=3")).unwrap(),
+            checkbox_selection(
+                Some("toc_chapter=13&archive_after=9&restore_chapter=5&toc_chapter=3"),
+                "toc_chapter",
+            )
+            .unwrap(),
             "3, 13"
+        );
+        assert_eq!(
+            checkbox_selection(Some("toc_chapter=13&restore_chapter=5"), "restore_chapter")
+                .unwrap(),
+            "5"
         );
         for query in [
             "toc_chapter=0",
@@ -445,12 +469,18 @@ mod tests {
             "toc_chapter=%22",
             "toc_chapter=1&toc_chapter=1",
         ] {
-            assert_eq!(toc_selection(Some(query)), Err(AuthorError::Invalid));
+            assert_eq!(
+                checkbox_selection(Some(query), "toc_chapter"),
+                Err(AuthorError::Invalid)
+            );
         }
         let query = (1..=101)
             .map(|number| format!("toc_chapter={number}"))
             .collect::<Vec<_>>()
             .join("&");
-        assert_eq!(toc_selection(Some(&query)), Err(AuthorError::Invalid));
+        assert_eq!(
+            checkbox_selection(Some(&query), "toc_chapter"),
+            Err(AuthorError::Invalid)
+        );
     }
 }

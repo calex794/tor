@@ -45,26 +45,47 @@ pub(super) async fn verify(
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("Глава №5: Bulk schedule chapter 5"));
     assert!(html.contains("Глава №6: Bulk schedule chapter 6"));
+    assert!(html.contains("name=\"restore_chapter\" value=\"5\""));
+    assert!(html.contains("name=\"restore_chapter\" value=\"6\""));
+    let selected_page = format!("{path}?archive_after=0&restore_chapter=6&restore_chapter=5");
+    let (status, html) = send(app, "GET", &selected_page, "", cookie, ORIGIN).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("id=\"restore-numbers\" class=\"ui-input\" value=\"5, 6\""));
+    assert!(html.contains("id=\"archive-numbers\" class=\"ui-input\" value=\"\""));
+    assert_eq!(
+        author
+            .list_archived_author_drafts(owner, book, 0)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    let (status, _) = send(app, "GET", &selected_page, "", outsider, ORIGIN).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = send(app, "GET", &list_page, "", outsider, ORIGIN).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = send(app, "POST", &path, &apply, cookie, ORIGIN).await;
     assert_eq!(status, StatusCode::CONFLICT);
-    for row in original.chapters {
+    for row in &original.chapters {
         assert!(author
             .pending_free_chapter(owner, book, row.chapter_id)
             .await
             .unwrap()
             .is_none());
-        let choose = format!(
-            "action=bulk_restore_preview&bulk_numbers={}&csrf_token={csrf}",
-            row.chapter_no
-        );
-        let (status, html) = send(app, "POST", &path, &choose, cookie, ORIGIN).await;
-        assert_eq!(status, StatusCode::OK);
-        let restore = confirmation(&html, csrf);
-        let (status, html) = send(app, "POST", &path, &restore, cookie, ORIGIN).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(html.contains("Черновики восстановлены"));
+    }
+    let choose = format!("action=bulk_restore_preview&bulk_numbers=5%2C6&csrf_token={csrf}");
+    let (status, html) = send(app, "POST", &path, &choose, cookie, ORIGIN).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Главы: 5, 6."));
+    let restore = confirmation(&html, csrf);
+    let (status, html) = send(app, "POST", &path, &restore, cookie, ORIGIN).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("Черновики восстановлены"));
+    assert_eq!(
+        send(app, "POST", &path, &restore, cookie, ORIGIN).await.0,
+        StatusCode::CONFLICT
+    );
+    for row in original.chapters {
         let restored = author
             .pending_free_chapter(owner, book, row.chapter_id)
             .await
