@@ -235,7 +235,8 @@ impl PgPaidAssets {
              WHERE a.chapter_id=$1 AND a.version_id=$2
                AND a.storage_object_id=$3::uuid
                AND v.storage_object_id IS NOT NULL
-               AND c.access_level='paid'
+               AND (c.access_level='paid' OR (c.access_level='free' AND
+                    paid_opening_exact_historical_body(c.id,v.id,v.storage_object_id)))
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())

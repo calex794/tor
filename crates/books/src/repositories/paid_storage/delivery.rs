@@ -24,7 +24,8 @@ impl ChapterVersionPort for PgPaidStorage {
              JOIN books b ON b.id=c.book_id
              JOIN storage_objects o ON o.id=v.storage_object_id
              WHERE v.chapter_id=$1 AND v.id=$2
-               AND c.access_level='paid'
+               AND (c.access_level='paid' OR (c.access_level='free' AND
+                    paid_opening_exact_historical_body(c.id,v.id,o.id)))
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND NOT b.admin_hold AND NOT b.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
