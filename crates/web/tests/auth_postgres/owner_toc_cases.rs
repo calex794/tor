@@ -132,7 +132,15 @@ pub(super) async fn verify_shared_owner_toc(
     assert!(!next.contains("OWNER_TOC_DRAFT"));
     assert!(next.contains("OWNER_TOC_SCHEDULE"));
     verify_public_display_order(app, book, session, revoked).await;
-    scale::verify_book_pages(app, book, session, revoked, next_number, saved[1].chapter_id).await;
+    scale::verify_book_pages(
+        app,
+        book,
+        session,
+        revoked,
+        next_number,
+        saved[1].chapter_id,
+    )
+    .await;
 }
 
 async fn verify_public_display_order(app: &Router, book: i64, session: &str, revoked: &str) {

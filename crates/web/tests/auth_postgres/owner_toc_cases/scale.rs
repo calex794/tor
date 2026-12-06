@@ -67,7 +67,10 @@ pub(super) async fn verify_book_pages(
         let next = format!("href=\"{book_url}?limit={PAGE}&amp;after=");
         let link = html.split_once(&next);
         if index + 1 == expected.chunks(PAGE).len() {
-            assert!(link.is_none(), "last partial page must not have a next link");
+            assert!(
+                link.is_none(),
+                "last partial page must not have a next link"
+            );
         } else {
             let cursor = link
                 .expect("exactly one next-page link")
