@@ -210,10 +210,49 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
          INSERT INTO book_paid_opening_execution_caps(book_id,policy_revision,enabled,remaining_openings)
          VALUES({book},1,true,1)"
     ));
+    // The test-only cap constraint forces failure at the debit statement,
+    // after the writer reached the pointer and immutable-receipt inserts.
+    opening_test_constraint(Some(book));
+    let rolled_back = publisher
+        .promote_paid_opening_single(&claim, updated.0, reserved)
+        .await;
+    opening_test_constraint(None);
+    assert_eq!(
+        rolled_back,
+        Err(tor_books::services::authoring::AuthorError::Unavailable)
+    );
+    let version = updated.0.version_id.get();
+    let free = reserved.get();
+    let state = pg(
+        &url,
+        &format!(
+            "SELECT c.access_level,c.price_amount,p.version_id,cap.remaining_openings,
+                    s.verified_chapters,s.closed_at IS NULL,
+                    (SELECT count(*) FROM chapter_versions WHERE id={free}),
+                    (SELECT count(*) FROM free_chapter_storage_objects WHERE version_id={free}),
+                    (SELECT count(*) FROM book_paid_opening_transition_receipts WHERE free_version_id={free}),
+                    (SELECT count(*) FROM outbox_events WHERE aggregate_kind='chapter' AND aggregate_id={chapter}
+                       AND payload->>'version_id'='{free}')
+             FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+             JOIN book_paid_opening_execution_caps cap ON cap.book_id=c.book_id
+             JOIN book_paid_free_opening_slots s ON s.book_id=cap.book_id AND s.policy_revision=cap.policy_revision
+             WHERE c.id={chapter}",
+        ),
+    );
+    assert_eq!(state, format!("paid|175|{version}|1|0|t|0|0|0|0"));
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_ROLLS_BACK_POINTER_RECEIPT_BYTES_METADATA_AND_CAP_OK"
+    )
+    .unwrap();
+
     // Capture the real paid confirmation before the opening. The second
     // actor has sufficient funds but has not acquired any edition.
     let offer = purchase_offer(&app, chapter, (&outsider, &csrf)).await;
-    assert!(offer.contains(&format!("expected_version_id={}", updated.0.version_id.get())));
+    assert!(offer.contains(&format!(
+        "expected_version_id={}",
+        updated.0.version_id.get()
+    )));
     let original_money = money_snapshot(&url, buyer);
     let outsider_money = money_snapshot(&url, outsider_id);
     assert_eq!(outsider_money, "600|0|0|0");
@@ -286,6 +325,35 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         "ENOT_OPENING_PRESERVES_PURCHASED_V1_TEXT_AND_PNG_WHILE_GUEST_GETS_V3_OK"
     )
     .unwrap();
+}
+
+fn opening_test_constraint(book: Option<i64>) {
+    // Migrations own the test tables. This reversible fault injection must
+    // never run against an operator connection, even with an explicit URL.
+    assert_eq!(env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let migrator = env::var("MIGRATOR_URL").expect("disposable CI migrator");
+    assert!(
+        migrator.starts_with("postgresql://tor_migrator:")
+            && migrator.ends_with("@127.0.0.1:5432/tor_ci")
+    );
+    let ddl = match book {
+        Some(id) => format!(
+            "ALTER TABLE book_paid_opening_execution_caps ADD CONSTRAINT enot_ci_reject_cap_zero
+             CHECK (book_id<>{id} OR remaining_openings<>0) NOT VALID"
+        ),
+        None => concat!(
+            "ALTER TABLE book_paid_opening_execution_caps ",
+            "DROP CONSTRAINT enot_ci_reject_cap_zero"
+        )
+        .to_owned(),
+    };
+    let output = Command::new("psql")
+        .args(["-X", "-q", "-v", "ON_ERROR_STOP=1", "--dbname", &migrator])
+        .arg("--command")
+        .arg(format!("SET lock_timeout='5s'; {ddl}"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "isolated cap fault injection failed");
 }
 
 async fn write_encrypted_edition(
