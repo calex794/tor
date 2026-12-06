@@ -277,8 +277,9 @@ async fn resolve_locked_selection(
             _ => return Err(AuthorError::Unavailable),
         }
     };
-    let account = if mode == BookPaidOpeningMode::Inherit {
-        sqlx::query(
+    let account =
+        if mode == BookPaidOpeningMode::Inherit {
+            sqlx::query(
             "SELECT revision,enabled,chapters_per_slot,interval_days,moscow_minute,configured_cap
              FROM author_paid_opening_defaults WHERE user_id=$1 FOR SHARE",
         )
@@ -296,9 +297,9 @@ async fn resolve_locked_selection(
             })
         })
         .transpose()?
-    } else {
-        None
-    };
+        } else {
+            None
+        };
     let selected = PaidOpeningBookSelection {
         book_id: book,
         owner_id: actor,

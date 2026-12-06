@@ -280,7 +280,12 @@ async fn enot_opening_settings_account_row_fences_inherit_but_not_override() {
     let mut override_tx = pool.begin().await.unwrap();
     tokio::time::timeout(
         std::time::Duration::from_secs(2),
-        PgAuthoring::lock_current_paid_opening_settings(&mut override_tx, independent, owner, custom),
+        PgAuthoring::lock_current_paid_opening_settings(
+            &mut override_tx,
+            independent,
+            owner,
+            custom,
+        ),
     )
     .await
     .expect("an override must not wait on the account row")
