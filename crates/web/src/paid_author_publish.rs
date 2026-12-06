@@ -5,6 +5,7 @@ use crate::author_chapter_http::PaidChapterPublisher;
 mod illustrated;
 #[cfg(feature = "s3-free")]
 mod opening_source;
+pub use opening_source::BoundPaidOpeningStep;
 use async_trait::async_trait;
 use std::sync::Arc;
 use tor_books::{
