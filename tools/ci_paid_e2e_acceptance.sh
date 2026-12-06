@@ -80,7 +80,7 @@ if [[ "$lane" == paid ]]; then
     sleep 0.1
   done
   node tools/paid_reader_private_media_browser.cjs
-  cargo test -p tor-web --features s3-paid --test paid_author_pg --features s3-free -- --ignored --test-threads=1
+  cargo test -p tor-web --features s3-paid --test paid_author_pg -- --ignored --test-threads=1
   cargo test -p tor-web --features s3-paid --test paid_scheduled_author_pg -- --ignored --test-threads=1
   # A late expiry assertion failure must block the SHA receipt too.
   reader_status=0
