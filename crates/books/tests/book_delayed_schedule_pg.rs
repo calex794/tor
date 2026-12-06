@@ -152,6 +152,48 @@ async fn s058_book_schedule_owner_collaborator_cadence_acl_and_revision() {
 
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn enot_opening_pg_resolves_distinct_moscow_minutes_across_midnight() {
+    use tor_books::services::paid_free_opening::{OpeningCap, PaidOpeningPolicy};
+
+    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+    assert!(url.ends_with("/tor_ci"), "never run on production");
+    let repo = PgAuthoring::new(PgPool::connect(&url).await.unwrap());
+    let late = PaidOpeningPolicy::new(true, 3, 1, "23:50").unwrap();
+    let midnight = PaidOpeningPolicy::new(true, 1, 1, "00:00").unwrap();
+    let cap = OpeningCap::Unlimited;
+    // 2026-12-05 ordinal; 23:50 and next-day midnight MSK are both on
+    // December 5 in UTC. The adapter uses the named timezone, not UTC dates.
+    let anchor = 20_792;
+    let late_utc = 1_796_503_800;
+    let midnight_utc = 1_796_504_400;
+    assert_eq!(
+        repo.plan_paid_free_opening_at(late, anchor, late_utc, cap)
+            .await
+            .unwrap(),
+        Some(late_utc)
+    );
+    assert_eq!(
+        repo.plan_paid_free_opening_at(midnight, anchor, late_utc + 1, cap)
+            .await
+            .unwrap(),
+        Some(midnight_utc)
+    );
+    assert_eq!(
+        repo.plan_paid_free_opening_at(late, anchor, late_utc + 1, cap)
+            .await
+            .unwrap(),
+        Some(late_utc + 86_400)
+    );
+    assert_eq!(
+        repo.plan_paid_free_opening_at(midnight, anchor, midnight_utc, OpeningCap::Remaining(0))
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
 async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() {
     let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
     assert!(url.ends_with("/tor_ci"), "never run on production");
@@ -172,7 +214,7 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
     let target: i64 = 1_796_542_140;
     sqlx::query(
         "INSERT INTO book_paid_free_opening_slots(book_id,policy_revision,target_at,planned_chapters)
-         VALUES($1,1,to_timestamp($2::double precision),2147483647)",
+         VALUES($1,1,to_timestamp($2::bigint::double precision),2147483647)",
     )
     .bind(book)
     .bind(target)

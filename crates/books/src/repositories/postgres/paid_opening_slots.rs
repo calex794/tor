@@ -34,7 +34,7 @@ impl PgAuthoring {
                  SELECT book_id,policy_revision,target_at
                  FROM book_paid_free_opening_slots
                  WHERE closed_at IS NULL AND verified_chapters<planned_chapters
-                   AND COALESCE(lease_expires_at,target_at)<=to_timestamp($1::double precision)
+                   AND COALESCE(lease_expires_at,target_at)<=to_timestamp($1::bigint::double precision)
                    AND claim_epoch<9223372036854775807
                  ORDER BY COALESCE(lease_expires_at,target_at),target_at,book_id,policy_revision
                  FOR UPDATE SKIP LOCKED LIMIT 1
@@ -54,7 +54,14 @@ impl PgAuthoring {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         Ok(row.map(
-            |(book_id, policy_revision, target_unix, claim_epoch, planned_chapters, verified_chapters)| {
+            |(
+                book_id,
+                policy_revision,
+                target_unix,
+                claim_epoch,
+                planned_chapters,
+                verified_chapters,
+            )| {
                 PaidOpeningSlotClaim {
                     book_id,
                     policy_revision,
