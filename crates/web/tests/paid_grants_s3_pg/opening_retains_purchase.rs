@@ -397,15 +397,20 @@ async fn verify_multiple_openings(
                  VALUES({book},1,true,{cap})"
             ),
         );
-        let claim = scheduler.claim_paid_opening_slot_at(now).await.unwrap().unwrap();
+        let claim = scheduler
+            .claim_paid_opening_slot_at(now)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(claim.book_id, book);
         assert_eq!(claim.planned_chapters, 2);
         let mut reserved = Vec::new();
         for edition in &editions {
             let mut tx = pool.begin().await.unwrap();
-            let version = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, *edition)
-                .await
-                .unwrap();
+            let version =
+                PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, *edition)
+                    .await
+                    .unwrap();
             tx.commit().await.unwrap();
             publisher
                 .stage_paid_opening_single_text(&claim, *edition, version, TEXT_V2)
