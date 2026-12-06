@@ -18,6 +18,7 @@ use tor_storage::{
 };
 mod admin;
 mod import;
+mod opening_source;
 mod owner_pack;
 mod pack_direct;
 mod reader_source;
