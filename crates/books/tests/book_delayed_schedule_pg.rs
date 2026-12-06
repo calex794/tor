@@ -260,11 +260,11 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
         PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, target, 1).await,
         Err(AuthorError::Conflict)
     );
-    PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &first, target + 127)
+    PgAuthoring::lock_paid_opening_slot_for_commit_at(&mut tx, &first, target + 127)
         .await
         .unwrap();
     assert_eq!(
-        PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &first, target + 128).await,
+        PgAuthoring::lock_paid_opening_slot_for_commit_at(&mut tx, &first, target + 128).await,
         Err(AuthorError::Conflict)
     );
     tx.commit().await.unwrap();
@@ -291,10 +291,10 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
         .unwrap();
     // Even the old sampled time cannot make the previous epoch current again.
     assert_eq!(
-        PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &first, target + 127).await,
+        PgAuthoring::lock_paid_opening_slot_for_commit_at(&mut tx, &first, target + 127).await,
         Err(AuthorError::Conflict)
     );
-    PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &resumed, target + 128)
+    PgAuthoring::lock_paid_opening_slot_for_commit_at(&mut tx, &resumed, target + 128)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -307,8 +307,86 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
     .await
     .unwrap();
     assert_eq!((count, verified), (1, 0));
-    sqlx::query("DELETE FROM book_paid_free_opening_slots WHERE book_id=$1")
-        .bind(book)
+
+    // Disable/supersede a future occurrence without changing its target,
+    // creating a fresh budget at that same target, or affecting another book.
+    let other_key = "o".repeat(43);
+    let req = new_book("tor-ci:paid-opening-slot-other", "ru", "Other slot", &other_key).unwrap();
+    let other_book = author.create_owned_book(owner, &req).await.unwrap();
+    let live_unix: i64 = sqlx::query_scalar("SELECT extract(epoch FROM clock_timestamp())::bigint")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let future = ((live_unix.max(target + 248) / 60) + 10) * 60;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=ANY($1) ORDER BY id FOR UPDATE")
+        .bind(vec![book, other_book])
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    PgAuthoring::persist_paid_opening_slot(&mut tx, book, 2, future, 3)
+        .await
+        .unwrap();
+    PgAuthoring::persist_paid_opening_slot(&mut tx, other_book, 1, future, 4)
+        .await
+        .unwrap();
+    assert!(PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 2, future)
+        .await
+        .unwrap());
+    assert!(!PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 2, future)
+        .await
+        .unwrap());
+    assert_eq!(
+        PgAuthoring::persist_paid_opening_slot(&mut tx, book, 3, future, 3).await,
+        Err(AuthorError::Conflict)
+    );
+    PgAuthoring::persist_paid_opening_slot(&mut tx, book, 2, future, 3)
+        .await
+        .unwrap();
+    // Fence the already leased earlier occurrence without rewriting its history.
+    assert!(PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 1, target)
+        .await
+        .unwrap());
+    assert_eq!(
+        PgAuthoring::lock_paid_opening_slot_for_commit_at(&mut tx, &resumed, target + 129).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.commit().await.unwrap();
+
+    let (closed_before_target, verified): (bool, i32) = sqlx::query_as(
+        "SELECT policy_invalidated_at<target_at,verified_chapters
+         FROM book_paid_free_opening_slots WHERE book_id=$1 AND policy_revision=2",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(closed_before_target);
+    assert_eq!(verified, 0);
+    let other_claim = author
+        .claim_paid_opening_slot_at(future)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(other_claim.book_id, other_book);
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(other_book)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    // An injected claim time cannot convince the live wall-clock guard.
+    assert_eq!(
+        PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &other_claim).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.commit().await.unwrap();
+    assert!(author
+        .claim_paid_opening_slot_at(future + 1)
+        .await
+        .unwrap()
+        .is_none());    sqlx::query("DELETE FROM book_paid_free_opening_slots WHERE book_id=ANY($1)")
+        .bind(vec![book, other_book])
         .execute(&pool)
         .await
         .unwrap();

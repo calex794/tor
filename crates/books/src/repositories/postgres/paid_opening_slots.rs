@@ -21,7 +21,7 @@ pub struct PaidOpeningSlotClaim {
 }
 
 impl PgAuthoring {
-/// Persist the exact occurrence selected from a locked, trusted policy.
+    /// Persist the exact occurrence selected from a locked, trusted policy.
     /// Caller holds the Book lock and has checked the live policy revision,
     /// enablement and remaining budget in this transaction. Retrying an
     /// identical plan is a no-op, even when it is already leased or closed.
@@ -44,7 +44,7 @@ impl PgAuthoring {
             "INSERT INTO book_paid_free_opening_slots
                  (book_id,policy_revision,target_at,planned_chapters)
              VALUES ($1,$2,to_timestamp($3::bigint::double precision),$4)
-             ON CONFLICT (book_id,policy_revision,target_at) DO NOTHING",
+             ON CONFLICT DO NOTHING",
         )
         .bind(book_id)
         .bind(policy_revision)
@@ -74,10 +74,50 @@ impl PgAuthoring {
         }
     }
 
+    /// Invalidate a planned or leased occurrence using the genuine database
+    /// time. Caller holds the Book lock and changes the policy atomically.
+    /// This does not erase existing verified openings or re-open a completed slot.
+    pub async fn invalidate_paid_opening_slot(
+        tx: &mut Transaction<'_, Postgres>,
+        book_id: i64,
+        policy_revision: i64,
+        target_unix: i64,
+    ) -> Result<bool, AuthorError> {
+        if book_id <= 0
+            || policy_revision <= 0
+            || !(0..=MAX_UNIX_TIME - LEASE_SECONDS).contains(&target_unix)
+            || target_unix % 60 != 0
+        {
+            return Err(AuthorError::Invalid);
+        }
+        let result = sqlx::query(
+            "UPDATE book_paid_free_opening_slots SET policy_invalidated_at=clock_timestamp()
+             WHERE book_id=$1 AND policy_revision=$2
+               AND target_at=to_timestamp($3::bigint::double precision)
+               AND closed_at IS NULL AND policy_invalidated_at IS NULL",
+        )
+        .bind(book_id)
+        .bind(policy_revision)
+        .bind(target_unix)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        Ok(result.rows_affected() == 1)
+    }
+
     /// Take the slot lock after the Book lock. A commit must also recheck
     /// live policy, chapter state, and authoritative FREE storage. This
     /// guard does not change counters or grant eligibility by itself.
     pub async fn lock_paid_opening_slot_for_commit(
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &PaidOpeningSlotClaim,
+    ) -> Result<(), AuthorError> {
+        Self::lock_paid_opening_slot_inner(tx, claim, None).await
+    }
+
+    /// Deterministic contract-test seam. Runtime must use the live-clock guard.
+    #[doc(hidden)]
+    pub async fn lock_paid_opening_slot_for_commit_at(
         tx: &mut Transaction<'_, Postgres>,
         claim: &PaidOpeningSlotClaim,
         now_unix: i64,
@@ -85,14 +125,21 @@ impl PgAuthoring {
         if !(0..=MAX_UNIX_TIME).contains(&now_unix) {
             return Err(AuthorError::Invalid);
         }
+        Self::lock_paid_opening_slot_inner(tx, claim, Some(now_unix)).await
+    }
+
+    async fn lock_paid_opening_slot_inner(
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &PaidOpeningSlotClaim,
+        test_now_unix: Option<i64>,
+    ) -> Result<(), AuthorError> {
         let current: Option<i32> = sqlx::query_scalar(
             "SELECT 1 FROM book_paid_free_opening_slots
              WHERE book_id=$1 AND policy_revision=$2
                AND target_at=to_timestamp($3::bigint::double precision)
                AND claim_epoch=$4 AND planned_chapters=$5 AND verified_chapters=$6
-               AND closed_at IS NULL AND verified_chapters<planned_chapters
-               AND lease_expires_at>to_timestamp($7::bigint::double precision)
-               AND target_at<=to_timestamp($7::bigint::double precision)
+               AND closed_at IS NULL AND policy_invalidated_at IS NULL
+               AND verified_chapters<planned_chapters
              FOR UPDATE",
         )
         .bind(claim.book_id)
@@ -101,11 +148,32 @@ impl PgAuthoring {
         .bind(claim.claim_epoch)
         .bind(claim.planned_chapters)
         .bind(claim.verified_chapters)
-        .bind(now_unix)
         .fetch_optional(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        current.map(|_| ()).ok_or(AuthorError::Conflict)
+        if current.is_none() {
+            return Err(AuthorError::Conflict);
+        }
+        // Database wall clock sampled only after the row is locked.
+        let lease_valid: bool = sqlx::query_scalar(
+            "SELECT COALESCE(lease_expires_at>stamp AND target_at<=stamp,false)
+             FROM book_paid_free_opening_slots,
+                (SELECT COALESCE(to_timestamp($4::bigint::double precision),clock_timestamp()) AS stamp) AS lease_clock
+             WHERE book_id=$1 AND policy_revision=$2
+               AND target_at=to_timestamp($3::bigint::double precision)",
+        )
+        .bind(claim.book_id)
+        .bind(claim.policy_revision)
+        .bind(claim.target_unix)
+        .bind(test_now_unix)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if lease_valid {
+            Ok(())
+        } else {
+            Err(AuthorError::Conflict)
+        }
     }
 
     /// Internal worker primitive. The caller supplies its trusted clock, not a
@@ -122,7 +190,8 @@ impl PgAuthoring {
             "WITH next AS (
                  SELECT book_id,policy_revision,target_at
                  FROM book_paid_free_opening_slots
-                 WHERE closed_at IS NULL AND verified_chapters<planned_chapters
+                 WHERE closed_at IS NULL AND policy_invalidated_at IS NULL
+                   AND verified_chapters<planned_chapters
                    AND COALESCE(lease_expires_at,target_at)<=to_timestamp($1::bigint::double precision)
                    AND claim_epoch<9223372036854775807
                  ORDER BY COALESCE(lease_expires_at,target_at),target_at,book_id,policy_revision
