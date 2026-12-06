@@ -52,7 +52,7 @@ pub(super) async fn assert_paid_opening_provenance(
 }
 
 #[cfg(feature = "s3-free")]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PG18 and local isolated MinIO"]
 async fn enot_opening_single_stages_exact_text_without_releasing_it() {
     use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
@@ -184,6 +184,44 @@ async fn verify_opening_source(
         .unwrap()
         .unwrap();
     assert_eq!(claim.book_id, book);
+    let chapter = current.chapter_id.get();
+    let draft = scalar(
+        url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES({chapter},2,'Private author draft') RETURNING id"
+        ),
+    );
+    let hold_draft = || {
+        pg(
+            url,
+            &format!(
+                "INSERT INTO chapter_working_drafts(chapter_id,version_id)
+                 VALUES({chapter},{draft})"
+            ),
+        );
+    };
+    let clear_draft = || {
+        pg(
+            url,
+            &format!("DELETE FROM chapter_working_drafts WHERE chapter_id={chapter}"),
+        );
+    };
+    hold_draft();
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, current).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM book_paid_opening_preparations WHERE chapter_id={chapter}"),
+        ),
+        0
+    );
+    clear_draft();
     let mut tx = pool.begin().await.unwrap();
     let reserved = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, current)
         .await
@@ -201,6 +239,33 @@ async fn verify_opening_source(
             .await,
         Err(AuthorError::Conflict)
     );
+    hold_draft();
+    assert_eq!(
+        publisher
+            .stage_paid_opening_single_text(&claim, current, reserved, body)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT version_id,(SELECT count(*) FROM book_paid_opening_verified_single_sources WHERE reserved_free_version_id={})
+                 FROM chapter_working_drafts WHERE chapter_id={chapter}",
+                reserved.get()
+            ),
+        ),
+        format!("{draft}|0")
+    );
+    clear_draft();
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, current)
+            .await
+            .unwrap(),
+        reserved
+    );
+    tx.commit().await.unwrap();
     for _ in 0..2 {
         publisher
             .stage_paid_opening_single_text(&claim, current, reserved, body)
@@ -307,6 +372,11 @@ async fn verify_opening_source(
     writeln!(
         std::io::stdout().lock(),
         "ENOT_OPENING_SINGLE_REQUIRES_LIVE_GET_AFTER_OBJECT_LOSS_OK"
+    )
+    .unwrap();
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_SKIPS_WORKING_DRAFT_AND_REUSES_RESERVED_ID_AFTER_RESOLUTION_OK"
     )
     .unwrap();
 }
