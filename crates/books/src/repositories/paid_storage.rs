@@ -13,6 +13,7 @@ mod delivery;
 mod edit;
 mod opening_provenance;
 mod opening_reservation;
+mod opening_source;
 mod owner;
 mod ports;
 pub use owner::OwnedPaidBodylessMetadata;
