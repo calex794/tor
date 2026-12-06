@@ -20,6 +20,7 @@ impl PgPaidStorage {
         claim: &PaidOpeningSlotClaim,
         current: ChapterVersionRef,
         reserved: PositiveId,
+        require_bound: bool,
     ) -> Result<bool, AuthorError> {
         sqlx::query_scalar(
             "SELECT EXISTS (
@@ -29,6 +30,7 @@ impl PgPaidStorage {
                    AND p.target_at=to_timestamp($3::bigint::double precision)
                    AND r.claim_epoch=$4 AND r.chapter_id=$5 AND r.paid_version_id=$6
                    AND r.free_version_id=$7
+                   AND (NOT $8 OR r.authorization_id=p.policy_revision)
              )",
         )
         .bind(claim.book_id)
@@ -38,6 +40,7 @@ impl PgPaidStorage {
         .bind(current.chapter_id.get())
         .bind(current.version_id.get())
         .bind(reserved.get())
+        .bind(require_bound)
         .fetch_one(pool)
         .await
         .map_err(|_| AuthorError::Unavailable)
@@ -46,17 +49,55 @@ impl PgPaidStorage {
     /// G has independently fetched the exact bytes immediately before this
     /// transaction. B rechecks the digest, live occurrence, rights provenance,
     /// cap and working-draft exclusion while holding Book -> Slot locks.
+    #[doc(hidden)]
     pub async fn finalize_paid_single_opening(
-        mut tx: PaidOpeningTransaction,
+        tx: PaidOpeningTransaction,
         claim: &PaidOpeningSlotClaim,
         current: ChapterVersionRef,
         reserved: PositiveId,
         bucket: &str,
         markdown: &str,
     ) -> Result<(), AuthorError> {
-        if let Err(error) =
-            Self::apply_paid_single_opening(&mut tx, claim, current, reserved, bucket, markdown)
-                .await
+        Self::finalize_paid_single_opening_inner(
+            tx, claim, current, reserved, bucket, markdown, false,
+        )
+        .await
+    }
+
+    /// The configured worker must use this entry; no unbound cap can publish.
+    pub async fn finalize_bound_paid_single_opening(
+        tx: PaidOpeningTransaction,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+        reserved: PositiveId,
+        bucket: &str,
+        markdown: &str,
+    ) -> Result<(), AuthorError> {
+        Self::finalize_paid_single_opening_inner(
+            tx, claim, current, reserved, bucket, markdown, true,
+        )
+        .await
+    }
+
+    async fn finalize_paid_single_opening_inner(
+        mut tx: PaidOpeningTransaction,
+        claim: &PaidOpeningSlotClaim,
+        current: ChapterVersionRef,
+        reserved: PositiveId,
+        bucket: &str,
+        markdown: &str,
+        require_bound: bool,
+    ) -> Result<(), AuthorError> {
+        if let Err(error) = Self::apply_paid_single_opening(
+            &mut tx,
+            claim,
+            current,
+            reserved,
+            bucket,
+            markdown,
+            require_bound,
+        )
+        .await
         {
             tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
             return Err(error);
@@ -71,6 +112,7 @@ impl PgPaidStorage {
         reserved: PositiveId,
         bucket: &str,
         markdown: &str,
+        require_bound: bool,
     ) -> Result<(), AuthorError> {
         let edition =
             Self::load_paid_opening_single_source(tx, claim, current, reserved, bucket).await?;
@@ -83,8 +125,8 @@ impl PgPaidStorage {
         {
             return Err(AuthorError::Conflict);
         }
-        let cap: Option<i32> = sqlx::query_scalar(
-            "SELECT remaining_openings FROM book_paid_opening_execution_caps
+        let cap: Option<Option<i64>> = sqlx::query_scalar(
+            "SELECT authorization_id FROM book_paid_opening_execution_caps
              WHERE book_id=$1 AND policy_revision=$2 AND enabled AND remaining_openings<>0
              FOR UPDATE",
         )
@@ -93,8 +135,13 @@ impl PgPaidStorage {
         .fetch_optional(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        if cap.is_none() {
+        let authorization = cap.ok_or(AuthorError::Conflict)?;
+        if require_bound && authorization.is_none() {
             return Err(AuthorError::Conflict);
+        }
+        if let Some(authorization) = authorization {
+            PgAuthoring::require_live_paid_opening_authorization(tx, claim.book_id, authorization)
+                .await?;
         }
         let chapter = current.chapter_id.get();
         let paid = current.version_id.get();
@@ -151,13 +198,15 @@ impl PgPaidStorage {
             return Err(AuthorError::Conflict);
         }
         sqlx::query(
-            "INSERT INTO book_paid_opening_transition_receipts(free_version_id,chapter_id,paid_version_id,claim_epoch)
-             VALUES($1,$2,$3,$4)",
+            "INSERT INTO book_paid_opening_transition_receipts
+                 (free_version_id,chapter_id,paid_version_id,claim_epoch,authorization_id)
+             VALUES($1,$2,$3,$4,$5)",
         )
         .bind(free)
         .bind(chapter)
         .bind(paid)
         .bind(claim.claim_epoch)
+        .bind(authorization)
         .execute(&mut **tx)
         .await
         .map_err(|_| AuthorError::Conflict)?;

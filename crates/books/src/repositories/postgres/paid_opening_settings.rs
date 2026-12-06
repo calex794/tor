@@ -54,7 +54,7 @@ pub enum PaidOpeningWrite {
     Override(PaidOpeningCadence),
 }
 
-async fn lock_owned_book(
+pub(super) async fn lock_owned_book(
     tx: &mut Transaction<'_, Postgres>,
     book: i64,
     actor: i64,
@@ -236,7 +236,7 @@ impl PgAuthoring {
 
 /// Book already locked. An inherited snapshot is usable until this
 /// transaction commits or rolls back, not after returning from it.
-async fn resolve_locked_selection(
+pub(super) async fn resolve_locked_selection(
     tx: &mut Transaction<'_, Postgres>,
     book: i64,
     actor: i64,

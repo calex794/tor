@@ -186,7 +186,12 @@ pub(super) async fn verify_orders(
             );
             timeout(Duration::from_secs(30), async {
                 tokio::join!(open, async {
-                    let opener = waiting_for(url, pid, "SELECT remaining_openings").await;
+                    let opener = waiting_for(
+                        url,
+                        pid,
+                        "SELECT authorization_id FROM book_paid_opening_execution_caps",
+                    )
+                    .await;
                     let (purchase, ()) = tokio::join!(buy, async {
                         let checkout = waiting_for(url, opener, "SELECT b.id FROM books b").await;
                         assert_ne!(checkout, pid);
