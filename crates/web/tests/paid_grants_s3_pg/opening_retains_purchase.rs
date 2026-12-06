@@ -4,6 +4,12 @@ use std::process::Stdio;
 use tor_books::repositories::{
     free_s3_publish::PgFreeS3Publication, paid_assets::PgPaidAssets, postgres::PgAuthoring,
 };
+use tor_commerce::{
+    domain::money::{
+        CheckoutError, CheckoutRepository, IdempotencyKey, MoneyMinor, PurchaseCommand, WalletId,
+    },
+    repositories::checkout::PgCheckout,
+};
 use tor_storage::{
     repositories::free_chapter_s3::S3FreeChapterStore,
     services::crypto::{seal_asset, ContentKeyring},
@@ -51,11 +57,11 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     let accounts = PgAccounts::from_pool(pool.clone());
     let (owner, _) = user(&accounts, "opening-history-owner@tor-ci.example").await;
     let (buyer, session) = user(&accounts, "opening-history-buyer@tor-ci.example").await;
-    let (_, outsider) = user(&accounts, "opening-history-outsider@tor-ci.example").await;
+    let (outsider_id, outsider) = user(&accounts, "opening-history-outsider@tor-ci.example").await;
     let csrf = generate_session_token();
     pg(
         &url,
-        &format!("INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency) VALUES({buyer},600,'RUB')"),
+        &format!("INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency) VALUES({buyer},600,'RUB'),({outsider_id},600,'RUB')"),
     );
     let book = scalar(
         &url,
@@ -204,15 +210,91 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
          INSERT INTO book_paid_opening_execution_caps(book_id,policy_revision,enabled,remaining_openings)
          VALUES({book},1,true,1)"
     ));
-    for _ in 0..2 {
-        assert_eq!(
-            publisher
-                .promote_paid_opening_single(&claim, updated.0, reserved)
-                .await
-                .unwrap(),
-            reserved.get()
-        );
-    }
+    // The test-only cap constraint forces failure at the debit statement,
+    // after the writer reached the pointer and immutable-receipt inserts.
+    opening_test_constraint(Some(book));
+    let rolled_back = publisher
+        .promote_paid_opening_single(&claim, updated.0, reserved)
+        .await;
+    opening_test_constraint(None);
+    assert_eq!(
+        rolled_back,
+        Err(tor_books::services::authoring::AuthorError::Unavailable)
+    );
+    let version = updated.0.version_id.get();
+    let free = reserved.get();
+    let state = pg(
+        &url,
+        &format!(
+            "SELECT c.access_level,c.price_amount,p.version_id,cap.remaining_openings,
+                    s.verified_chapters,s.closed_at IS NULL,
+                    (SELECT count(*) FROM chapter_versions WHERE id={free}),
+                    (SELECT count(*) FROM free_chapter_storage_objects WHERE version_id={free}),
+                    (SELECT count(*) FROM book_paid_opening_transition_receipts WHERE free_version_id={free}),
+                    (SELECT count(*) FROM outbox_events WHERE aggregate_kind='chapter' AND aggregate_id={chapter}
+                       AND payload->>'version_id'='{free}')
+             FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+             JOIN book_paid_opening_execution_caps cap ON cap.book_id=c.book_id
+             JOIN book_paid_free_opening_slots s ON s.book_id=cap.book_id AND s.policy_revision=cap.policy_revision
+             WHERE c.id={chapter}",
+        ),
+    );
+    assert_eq!(state, format!("paid|175|{version}|1|0|t|0|0|0|0"));
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_ROLLS_BACK_POINTER_RECEIPT_BYTES_METADATA_AND_CAP_OK"
+    )
+    .unwrap();
+
+    // Capture the real paid confirmation before the opening. The second
+    // actor has sufficient funds but has not acquired any edition.
+    let offer = purchase_offer(&app, chapter, (&outsider, &csrf)).await;
+    assert!(offer.contains(&format!(
+        "expected_version_id={}",
+        updated.0.version_id.get()
+    )));
+    let original_money = money_snapshot(&url, buyer);
+    let outsider_money = money_snapshot(&url, outsider_id);
+    assert_eq!(outsider_money, "600|0|0|0");
+
+    // Two workers retry the same exact claim concurrently. One commit and
+    // one exact replay must return the same reserved FREE identity.
+    let (first, second) = tokio::join!(
+        publisher.promote_paid_opening_single(&claim, updated.0, reserved),
+        publisher.promote_paid_opening_single(&claim, updated.0, reserved),
+    );
+    assert_eq!(first.unwrap(), reserved.get());
+    assert_eq!(second.unwrap(), reserved.get());
+    assert_eq!(
+        publisher
+            .promote_paid_opening_single(&claim, updated.0, reserved)
+            .await
+            .unwrap(),
+        reserved.get()
+    );
+
+    // Check both the native HTTP confirmation and the authoritative D
+    // repository, not just the earlier UI readiness gate.
+    let rejected = post_purchase_offer(&app, chapter, (&outsider, &csrf), &offer).await;
+    assert_eq!(rejected.status(), StatusCode::CONFLICT);
+    let key = offer
+        .split('&')
+        .find_map(|part| part.strip_prefix("command_key="))
+        .unwrap();
+    let command = PurchaseCommand::new(
+        PositiveId::new(outsider_id).unwrap(),
+        WalletId::new(outsider_id).unwrap(),
+        updated.0,
+        MoneyMinor::new(175).unwrap(),
+        IdempotencyKey::parse(key).unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        PgCheckout::new(pool.clone()).checkout_once(&command).await,
+        Err(CheckoutError::Inaccessible)
+    ));
+    assert_eq!(money_snapshot(&url, outsider_id), outsider_money);
+    assert_eq!(money_snapshot(&url, buyer), original_money);
     assert_eq!(
         pg(&url, &format!(
             "SELECT cap.remaining_openings,s.verified_chapters,s.closed_at IS NOT NULL,
@@ -243,6 +325,38 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         "ENOT_OPENING_PRESERVES_PURCHASED_V1_TEXT_AND_PNG_WHILE_GUEST_GETS_V3_OK"
     )
     .unwrap();
+}
+
+fn opening_test_constraint(book: Option<i64>) {
+    // Migrations own the test tables. This reversible fault injection must
+    // never run against an operator connection, even with an explicit URL.
+    assert_eq!(env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let migrator = env::var("MIGRATOR_URL").expect("disposable CI migrator");
+    assert!(
+        migrator.starts_with("postgresql://tor_migrator:")
+            && migrator.ends_with("@127.0.0.1:5432/tor_ci")
+    );
+    let ddl = match book {
+        Some(id) => format!(
+            "ALTER TABLE book_paid_opening_execution_caps ADD CONSTRAINT enot_ci_reject_cap_zero
+             CHECK (book_id<>{id} OR remaining_openings<>0) NOT VALID"
+        ),
+        None => concat!(
+            "ALTER TABLE book_paid_opening_execution_caps ",
+            "DROP CONSTRAINT enot_ci_reject_cap_zero"
+        )
+        .to_owned(),
+    };
+    let output = Command::new("psql")
+        .args(["-X", "-q", "-v", "ON_ERROR_STOP=1", "--dbname", &migrator])
+        .arg("--command")
+        .arg(format!("SET lock_timeout='5s'; {ddl}"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "isolated cap fault injection failed"
+    );
 }
 
 async fn write_encrypted_edition(
@@ -281,6 +395,16 @@ async fn buy_v1(
     (session, csrf): (&str, &str),
 ) -> i64 {
     let (chapter, buyer, v1) = ids;
+    let data = purchase_offer(app, chapter, (session, csrf)).await;
+    assert!(data.contains(&format!("expected_version_id={v1}")));
+    let result = post_purchase_offer(app, chapter, (session, csrf), &data).await;
+    assert_eq!(result.status(), StatusCode::SEE_OTHER);
+    scalar(url, &format!(
+        "SELECT id FROM chapter_purchase_facts WHERE chapter_id={chapter} AND user_id={buyer} AND version_id={v1}"
+    ))
+}
+
+async fn purchase_offer(app: &Router, chapter: i64, (session, csrf): (&str, &str)) -> String {
     let route = format!("/me/chapters/{chapter}/buy");
     let cookie = format!("tor-dev-session={session}; tor-dev-csrf={csrf}");
     let form = app
@@ -305,29 +429,51 @@ async fn buy_v1(
             .next()
             .unwrap()
     };
-    let data = format!(
-        "csrf_token={}&command_key={}&expected_version_id={v1}&expected_price_minor=175",
+    assert_eq!(field("expected_price_minor"), "175");
+    format!(
+        "csrf_token={}&command_key={}&expected_version_id={}&expected_price_minor={}",
         field("csrf_token"),
         field("command_key"),
-    );
-    let result = app
-        .clone()
+        field("expected_version_id"),
+        field("expected_price_minor"),
+    )
+}
+
+async fn post_purchase_offer(
+    app: &Router,
+    chapter: i64,
+    (session, csrf): (&str, &str),
+    data: &str,
+) -> Response {
+    app.clone()
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri(&route)
-                .header(header::COOKIE, cookie)
+                .uri(format!("/me/chapters/{chapter}/buy"))
+                .header(
+                    header::COOKIE,
+                    format!("tor-dev-session={session}; tor-dev-csrf={csrf}"),
+                )
                 .header(header::ORIGIN, ORIGIN)
                 .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(Body::from(data))
+                .body(Body::from(data.to_owned()))
                 .unwrap(),
         )
         .await
-        .unwrap();
-    assert_eq!(result.status(), StatusCode::SEE_OTHER);
-    scalar(url, &format!(
-        "SELECT id FROM chapter_purchase_facts WHERE chapter_id={chapter} AND user_id={buyer} AND version_id={v1}"
-    ))
+        .unwrap()
+}
+
+fn money_snapshot(url: &str, actor: i64) -> String {
+    pg(
+        url,
+        &format!(
+            "SELECT balance_minor,
+               (SELECT count(*) FROM chapter_purchase_facts WHERE user_id={actor}),
+               (SELECT count(*) FROM reader_wallet_entries WHERE user_id={actor}),
+               (SELECT count(*) FROM chapter_purchase_commands WHERE user_id={actor})
+             FROM reader_wallet_accounts WHERE user_id={actor}"
+        ),
+    )
 }
 
 async fn verify_buyer_and_guest(
