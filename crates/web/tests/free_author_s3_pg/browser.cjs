@@ -81,7 +81,32 @@ let stage = 'launch';
         assert.equal(await article.getAttribute('data-free-open-confirmed'), null);
         stage = 'D-001 author publishes V2 with V1 acknowledgement held';
       }
-      await page.goto(url);
+      // BOOK-02/03: enter the real FREE editor from the same Book URL
+      // while the prior edition's reader acknowledgement is still held.
+      const bookPage = `${config.origin}/books/${config.book}`;
+      const editorLink = `#chapters a[href="/me/books/${config.book}/chapters/${config.chapter}/edit"]`;
+      const settingsLink = `a[href="/me/books/${config.book}/settings"]`;
+      const ownerPage = await page.goto(bookPage);
+      assert.equal(ownerPage.status(), 200);
+      assert.equal(ownerPage.headers()['cache-control'], 'no-store');
+      assert.equal(await page.locator(editorLink).count(), 1);
+      assert.equal(await page.locator(settingsLink).count(), 1);
+      assert(!(await page.content()).includes(config.marker), 'TOC must not inline chapter body');
+      await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
+      assert.equal(await page.locator(editorLink).count(), 0, 'reader view must hide edit');
+      assert.equal(await page.locator(settingsLink).count(), 0, 'reader view must hide settings');
+      await page.getByRole('link', { name: 'Вернуться к управлению главами', exact: true }).click();
+      const guest = await browser.newContext({ javaScriptEnabled: false });
+      try {
+        const guestPage = await guest.newPage();
+        assert.equal((await guestPage.goto(bookPage)).status(), 200);
+        assert.equal(await guestPage.locator(editorLink).count(), 0);
+        assert.equal(await guestPage.locator(settingsLink).count(), 0);
+      } finally {
+        await guest.close();
+      }
+      await page.locator(editorLink).click();
+      await page.waitForURL(url);
       const form = page.locator(`form[action="/me/books/${config.book}/chapters/${config.chapter}/edit"]`);
       assert.equal(await form.locator('[name="body"]').inputValue(), config.previous);
       await form.locator('[name="body"]').fill(config.markdown);
