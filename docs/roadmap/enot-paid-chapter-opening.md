@@ -1,6 +1,6 @@
 # ENOT #1467: open a paid chapter without changing an archived purchase
 
-This is an implementation and acceptance contract, not an enabled feature. Keep the existing delayed first publication (S058), catalogue authorization, and guest-mode rollout fence separate. The first code slice provides only pure Moscow slot and budget arithmetic. No migration, automatic worker, or live activation is part of this change.
+This is an implementation and acceptance contract, not an enabled feature. Keep the existing delayed first publication (S058), catalogue authorization, and guest-mode rollout fence separate. The repository has dormant slot, staging and atomic SINGLE execution primitives. They do not activate an automatic worker, enable an account policy or authorize a live rollout.
 
 ## Why changing the chapter flag is unsafe
 
@@ -13,6 +13,10 @@ This is an implementation and acceptance contract, not an enabled feature. Keep 
 1. **Keep the historical read authorized.** Inventory the complete purchased text and asset path: D exact entitlement and live policy, B exact encrypted object/linkage, G grant and unwrap, and C browser rendering. Keep exact chapter/version/object authorization, active session/age checks, holds, deletion, revocation and refund denial. A trusted immutable receipt for the specific PAID→FREE transition must be part of any exception to the storage adapters' current-PAID filter; the generic FREE state alone is not proof. Retain all earlier valid purchased editions, not just the previously current paid version. A stranger who can open FREE is not entitled to request an old paid object.
 2. **Prepare the new public edition, then promote atomically.** Under the same book lock used by checkout, recheck the expected current paid edition/price, authoritative verified FREE source, lifecycle, policy revision, slot claim and chapter eligibility. In one commit, promote the free edition and close new paid offers, append the exact transition receipt, decrement a finite cap once per successful chapter, and enqueue permitted guest-prefix/SEO refresh. Leave historical settlement, net-price refund, pointers and pins intact. A stale paid quote must not charge; a purchase that commits first must retain the exact edition and real refund evidence. Never make paid plaintext available before the promotion commits.
 3. **Schedule independently of S058.** Keep off by default. Per account/book policy is not the same as a live slot; inherit or explicitly override. Use Moscow local-day and minute precision for the due slot, with a durable identity and idempotent retry. N is the maximum successful new openings per eligible slot; cap -1 is unlimited, 0 is off, positive cap is decremented only in the promotion transaction. No debit for failed verification, replay, a held chapter or an already completed opening. Verify eligibility under lock rather than trusting an earlier scan. Do not mix in audio or full-volume offers without their own verified contracts.
+
+### Ownership fence
+
+S030 and the opener serialize on the same Book row. A real owner change atomically invalidates all still-open slots and disables the old execution cap without resetting its counter. A no-op owner update does neither. Completed transitions and paid rights are untouched. For future inherited policy materialization, bind the resolved authorization to the owner, the monotonic S030 ownership revision and the effective policy revision under the Book lock. A stale snapshot must never insert a fresh slot or re-enable a cap after an A → B → A transfer. An explicit eligible policy under the new owner may generate a different, later occurrence; it must not clear invalidation or reuse the old target.
 
 ## Acceptance matrix
 

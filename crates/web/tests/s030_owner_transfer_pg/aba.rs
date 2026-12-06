@@ -43,6 +43,20 @@ async fn s030_pg_stale_step_up_cannot_survive_owner_aba_cycle() {
     )
     .parse()
     .unwrap();
+    // Plan under A. The genuine transfer must fence both the execution
+    // budget and the old occurrence without erasing their audit evidence.
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO book_paid_opening_execution_caps
+                 (book_id,policy_revision,enabled,remaining_openings) VALUES({book},1,true,3);
+             INSERT INTO book_paid_free_opening_slots
+                 (book_id,policy_revision,target_at,planned_chapters)
+             VALUES({book},1,'2030-01-01 09:00:00+00',2);
+             UPDATE books SET owner_user_id={first} WHERE id={book}"
+        ),
+    );
+    assert_opening_policy(&url, book, "1|t|3|0");
     let first_epoch = ownership_revision(book);
     let stale_token =
         transfer_token(&accounts, first, book, &second_name, &first_session, &hash).await;
@@ -67,6 +81,20 @@ async fn s030_pg_stale_step_up_cannot_survive_owner_aba_cycle() {
         )
         .await
         .unwrap();
+    assert_opening_policy(&url, book, "1|f|3|1");
+    // Fixture for B explicitly enabling a later policy. An A -> B -> A
+    // round trip must not revive either prior occurrence or spend the cap.
+    pg(
+        &url,
+        &format!(
+            "UPDATE book_paid_opening_execution_caps
+             SET policy_revision=2,enabled=true,remaining_openings=4 WHERE book_id={book};
+             INSERT INTO book_paid_free_opening_slots
+                 (book_id,policy_revision,target_at,planned_chapters)
+             VALUES({book},2,'2030-01-01 10:00:00+00',2)"
+        ),
+    );
+    assert_opening_policy(&url, book, "2|t|4|1");
     let second_token =
         transfer_token(&accounts, second, book, &first_name, &second_session, &hash).await;
     service
@@ -81,6 +109,7 @@ async fn s030_pg_stale_step_up_cannot_survive_owner_aba_cycle() {
         .await
         .unwrap();
     assert!(ownership_revision(book) > first_epoch);
+    assert_opening_policy(&url, book, "2|f|4|2");
     assert_eq!(
         service
             .transfer(
@@ -118,5 +147,20 @@ async fn s030_pg_stale_step_up_cannot_survive_owner_aba_cycle() {
             &format!("SELECT current_revision FROM revenue_share_states WHERE book_id={book}")
         ),
         "1",
+    );
+}
+
+fn assert_opening_policy(url: &str, book: i64, expected: &str) {
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT policy_revision,enabled,remaining_openings,
+                   (SELECT count(*) FROM book_paid_free_opening_slots
+                    WHERE book_id={book} AND policy_invalidated_at IS NOT NULL AND closed_at IS NULL)
+                 FROM book_paid_opening_execution_caps WHERE book_id={book}"
+            )
+        ),
+        expected
     );
 }
