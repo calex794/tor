@@ -16,6 +16,9 @@ use tor_storage::{
 };
 use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
+#[path = "opening_checkout_race.rs"]
+mod opening_checkout_race;
+
 const STORE: &str = "tor-opening-history-ci";
 const IMAGE: &str = "a18bf0c4-2026-4050-8354-000000000003";
 const TEXT_V1: &str =
@@ -326,6 +329,13 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     )
     .unwrap();
     verify_multiple_openings(
+        &url,
+        (&accounts, owner),
+        (&registry, &paid_store, &kek),
+        &publisher,
+    )
+    .await;
+    opening_checkout_race::verify_orders(
         &url,
         (&accounts, owner),
         (&registry, &paid_store, &kek),
