@@ -390,12 +390,51 @@ function makeDocxXml(xml) {
           buffer: Buffer.from('Глава 11: Новое продолжение\nНовый закрытый текст', 'utf8'),
         });
         await page.getByRole('button', { name: 'Проверить главы' }).click();
-        await page.getByRole('button', { name: 'Подтвердить и создать главы' }).waitFor();
-        await page.getByRole('button', { name: 'Подтвердить и создать главы' }).click();
-        await page.waitForURL(base + '/me/books/' + id);
+        const confirmAppend = page.getByRole('button', { name: 'Подтвердить и создать главы' });
+        // The real server commits before one response is deliberately lost.
+        // Leave an unmounted optional queue's real 404 alone.
+        const importPost = /\/chapters\/import-(queue|confirm)$/;
+        let lost = null;
+        let replayed = false;
+        async function dropFirstImportResponse(route) {
+          const reply = await route.fetch({ maxRetries: 0 });
+          if (!reply.ok()) return route.fulfill({ response: reply });
+          const payload = route.request().postDataJSON();
+          const body = await reply.json();
+          if (!lost) {
+            lost = { url: route.request().url(), key: payload.command_key,
+              fingerprint: payload.fingerprint, body };
+            return route.abort('failed');
+          }
+          assert(lost.url === route.request().url() && lost.key === payload.command_key
+            && lost.fingerprint === payload.fingerprint, name + ': retry replaced the approved command');
+          if (Object.hasOwn(lost.body, 'job_id')) {
+            assert(body.job_id === lost.body.job_id, name + ': retry started a new job');
+          } else {
+            assert(body.saved === lost.body.saved, name + ': retry changed the result');
+          }
+          replayed = true;
+          return route.fulfill({ response: reply });
+        }
+        await page.route(importPost, dropFirstImportResponse);
+        try {
+          await confirmAppend.click();
+          await page.getByText('Не обновляйте страницу:', { exact: false }).waitFor();
+          assert(lost && !(await confirmAppend.isDisabled()),
+            name + ': confirmation did not remain available for the same-form retry');
+          await confirmAppend.click();
+          await page.waitForURL(base + '/me/books/' + id);
+          assert(replayed, name + ': same-form confirmation did not replay');
+          console.log('TOR_IMPORT_LOST_RESPONSE_REPLAY_OK', name,
+            Object.hasOwn(lost.body, 'job_id') ? 'queue' : 'sync');
+        } finally {
+          await page.unroute(importPost, dropFirstImportResponse);
+        }
         const pendingAppend = page.locator('.author-chapter-row').filter({
           has: page.getByText('№11', { exact: true }),
         });
+        assert(await pendingAppend.count() === 1,
+          name + ': lost-response replay must not create another chapter');
         assert(await pendingAppend.getByText('Черновик (не виден читателям)', { exact: true }).isVisible(),
           name + ': append must remain private');
         const publicReader = await browser.newContext({ viewport: { width, height } });
