@@ -42,6 +42,9 @@ use tor_storage::{
 };
 use tower::ServiceExt;
 
+#[cfg(feature = "s3-free")]
+#[path = "paid_grants_s3_pg/opening_retains_purchase.rs"]
+mod opening_retains_purchase;
 #[path = "paid_grants_s3_pg/asset_fixture.rs"]
 mod asset_fixture;
 #[path = "paid_grants_s3_pg/br060_layer_after_delete.rs"]
