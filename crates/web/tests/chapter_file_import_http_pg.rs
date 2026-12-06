@@ -422,6 +422,28 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
             .is_none());
     }
     pool.close().await;
+
+    // Closed disposable pool: fail before writing and give the author the
+    // same retry instructions for preview and confirmation.
+    for path in [&preview_url, &confirm_url] {
+        let reply = call(
+            &app,
+            path,
+            "POST",
+            &owner_cookie,
+            ORIGIN,
+            Some(payload.clone()),
+        )
+        .await;
+        assert_eq!(reply.0, StatusCode::SERVICE_UNAVAILABLE);
+        let body: Value = serde_json::from_str(&reply.1).unwrap();
+        assert_eq!(
+            body["error"],
+            "Импорт временно недоступен. Повторите с тем же файлом; ключ подтверждения менять не нужно."
+        );
+        assert!(!reply.1.contains("Приватный текст"));
+        assert!(!reply.1.contains(&owner_token));
+    }
 }
 
 /// P1/Argon: actual authenticated TXT and ZIP preview requests against the

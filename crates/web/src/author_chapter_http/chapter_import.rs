@@ -113,6 +113,13 @@ fn fail(status: StatusCode, message: &'static str) -> Response {
     private_response((status, Json(ErrorResponse { error: message })), &[])
 }
 
+fn database_unavailable() -> Response {
+    fail(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Импорт временно недоступен. Повторите с тем же файлом; ключ подтверждения менять не нужно.",
+    )
+}
+
 fn import_error(error: ImportError) -> Response {
     let (code, message) = match error {
         ImportError::InvalidFilename => (
@@ -208,24 +215,25 @@ pub(super) async fn preview(
     let actor = match session_actor(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(StatusCode::SERVICE_UNAVAILABLE) => return database_unavailable(),
         Err(status) => return deny(status),
     };
     match state.authoring.owned_book(actor, id).await {
         Ok(Some(_)) => (),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        Err(_) => return database_unavailable(),
     }
     let mode = match state.authoring.owned_book_is_public(actor, id).await {
         Ok(false) => ChapterImportMode::DraftBook,
         Ok(true) => ChapterImportMode::PublishedAppend,
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        Err(_) => return database_unavailable(),
     };
     let last = if mode == ChapterImportMode::PublishedAppend {
         match state.authoring.public_append_last_number(actor, id).await {
             Ok(value) => Some(value),
             Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+            Err(_) => return database_unavailable(),
         }
     } else {
         None
@@ -289,18 +297,19 @@ pub(super) async fn confirm(
     let actor = match session_actor(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(StatusCode::SERVICE_UNAVAILABLE) => return database_unavailable(),
         Err(status) => return deny(status),
     };
     match state.authoring.owned_book(actor, id).await {
         Ok(Some(_)) => (),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        Err(_) => return database_unavailable(),
     }
     let mode = match state.authoring.owned_book_is_public(actor, id).await {
         Ok(false) => ChapterImportMode::DraftBook,
         Ok(true) => ChapterImportMode::PublishedAppend,
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        Err(_) => return database_unavailable(),
     };
     if input.file_base64.is_some() {
         return fail(
@@ -386,9 +395,6 @@ pub(super) async fn confirm(
             "Файл содержит недопустимые номера, названия или текст.",
         ),
         Err(AuthorError::Missing) | Err(AuthorError::Forbidden) => deny(StatusCode::NOT_FOUND),
-        Err(AuthorError::Unavailable) => fail(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "База данных недоступна. Повторите с тем же файлом без изменения ключа.",
-        ),
+        Err(AuthorError::Unavailable) => database_unavailable(),
     }
 }
