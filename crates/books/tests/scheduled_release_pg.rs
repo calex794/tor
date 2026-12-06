@@ -423,10 +423,11 @@ async fn enot_opening_resumes_committed_progress_inside_same_epoch() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let now: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let target = now / 60 * 60 - 60;
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
@@ -438,7 +439,11 @@ async fn enot_opening_resumes_committed_progress_inside_same_epoch() {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    let claim = author.claim_paid_opening_slot_at(now).await.unwrap().unwrap();
+    let claim = author
+        .claim_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(claim.book_id, book);
     assert_eq!(claim.max_work, 2);
     // This isolated scheduler fixture substitutes only the persisted progress
@@ -448,8 +453,16 @@ async fn enot_opening_resumes_committed_progress_inside_same_epoch() {
         .execute(&pool)
         .await
         .unwrap();
-    assert!(author.claim_paid_opening_slot_at(now + 1).await.unwrap().is_none());
-    let resumed = author.resume_paid_opening_claim(&claim).await.unwrap().unwrap();
+    assert!(author
+        .claim_paid_opening_slot_at(now + 1)
+        .await
+        .unwrap()
+        .is_none());
+    let resumed = author
+        .resume_paid_opening_claim(&claim)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(resumed.claim_epoch, claim.claim_epoch);
     assert_eq!(resumed.target_unix, target);
     assert_eq!(resumed.verified_chapters, 1);
@@ -464,7 +477,9 @@ async fn enot_opening_resumes_committed_progress_inside_same_epoch() {
         PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &claim).await,
         Err(AuthorError::Conflict)
     );
-    PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &resumed).await.unwrap();
+    PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &resumed)
+        .await
+        .unwrap();
     tx.rollback().await.unwrap();
     sqlx::query(
         "UPDATE book_paid_free_opening_slots SET lease_expires_at=to_timestamp($2::bigint)
@@ -475,21 +490,40 @@ async fn enot_opening_resumes_committed_progress_inside_same_epoch() {
     .execute(&pool)
     .await
     .unwrap();
-    assert!(author.resume_paid_opening_claim(&resumed).await.unwrap().is_none());
-    let reclaimed = author.claim_paid_opening_slot_at(now).await.unwrap().unwrap();
+    assert!(author
+        .resume_paid_opening_claim(&resumed)
+        .await
+        .unwrap()
+        .is_none());
+    let reclaimed = author
+        .claim_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(reclaimed.verified_chapters, 1);
     assert_eq!(reclaimed.claim_epoch, claim.claim_epoch + 1);
-    assert!(author.resume_paid_opening_claim(&resumed).await.unwrap().is_none());
+    assert!(author
+        .resume_paid_opening_claim(&resumed)
+        .await
+        .unwrap()
+        .is_none());
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
         .bind(book)
         .execute(&mut *tx)
         .await
         .unwrap();
-    assert!(PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 1, target)
-        .await.unwrap());
+    assert!(
+        PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 1, target)
+            .await
+            .unwrap()
+    );
     tx.commit().await.unwrap();
-    assert!(author.resume_paid_opening_claim(&reclaimed).await.unwrap().is_none());
+    assert!(author
+        .resume_paid_opening_claim(&reclaimed)
+        .await
+        .unwrap()
+        .is_none());
     use std::io::Write;
     writeln!(
         std::io::stdout().lock(),
