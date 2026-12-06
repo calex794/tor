@@ -593,7 +593,10 @@ async fn run_paid_attachment_race(author_first: bool) {
 
     // Normal author editing can win while storage is still preparing an
     // opening. Neither a stale replay nor a new reservation rewrites the earlier head.
-    let edited = make_edit(revision + 3, "Author edit while free opening is in preparation");
+    let edited = make_edit(
+        revision + 3,
+        "Author edit while free opening is in preparation",
+    );
     writer.publish_edit_bodyless(owner, &edited).await.unwrap();
     let revised_head = current();
     assert_ne!(revised_head, final_head);
