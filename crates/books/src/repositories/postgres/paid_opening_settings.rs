@@ -198,73 +198,114 @@ impl PgAuthoring {
             .map_err(|_| AuthorError::Unavailable)?;
         let actor = lock_session(&mut tx, digest).await?;
         let ownership = lock_owned_book(&mut tx, book, actor).await?;
-        let row = sqlx::query(
-            "SELECT owner_user_id,ownership_revision,revision,mode,cadence_enabled AS enabled,
-                    chapters_per_slot,interval_days,moscow_minute,configured_cap
-             FROM book_paid_opening_settings WHERE book_id=$1",
+        let selected = resolve_locked_selection(&mut tx, book, actor, ownership).await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(selected)
+    }
+
+    /// Finalization-side policy fence. Call inside the same short PostgreSQL
+    /// transaction that uses this permission, after object I/O. Keeping the
+    /// transaction open holds Book and, for inheritance only, the default row.
+    /// This does not claim a slot, enable work, or create an execution cap.
+    pub async fn lock_current_paid_opening_settings(
+        tx: &mut Transaction<'_, Postgres>,
+        book: i64,
+        owner: i64,
+        expected: EffectivePaidOpening,
+    ) -> Result<(), AuthorError> {
+        let ownership = lock_owned_book(tx, book, owner).await?;
+        let active: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM users WHERE id=$1 AND account_state='active' FOR SHARE",
         )
-        .bind(book)
-        .fetch_optional(&mut *tx)
+        .bind(owner)
+        .fetch_optional(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let Some(row) = row else {
-            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-            return Ok(None);
-        };
-        let owner: i64 = row
-            .try_get("owner_user_id")
-            .map_err(|_| AuthorError::Unavailable)?;
-        let revision: i64 = row
-            .try_get("revision")
-            .map_err(|_| AuthorError::Unavailable)?;
-        let epoch: i64 = row
-            .try_get("ownership_revision")
-            .map_err(|_| AuthorError::Unavailable)?;
-        let mode = if owner != actor || epoch != ownership {
-            BookPaidOpeningMode::Off
-        } else {
-            match row.try_get("mode").map_err(|_| AuthorError::Unavailable)? {
-                "off" => BookPaidOpeningMode::Off,
-                "inherit" => BookPaidOpeningMode::Inherit,
-                "override" => BookPaidOpeningMode::Override(
-                    PaidOpeningCadence::from_row(&row)?
-                        .configuration()
-                        .map_err(|_| AuthorError::Unavailable)?,
-                ),
-                _ => return Err(AuthorError::Unavailable),
-            }
-        };
-        let account = if mode == BookPaidOpeningMode::Inherit {
-            sqlx::query(
-                "SELECT revision,enabled,chapters_per_slot,interval_days,moscow_minute,configured_cap
-                 FROM author_paid_opening_defaults WHERE user_id=$1",
-            )
-            .bind(actor)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?
-            .map(|row| {
-                Ok::<_, AuthorError>(PaidOpeningAccountDefault {
-                    owner_id: actor,
-                    revision: row.try_get("revision").map_err(|_| AuthorError::Unavailable)?,
-                    configuration: PaidOpeningCadence::from_row(&row)?
-                        .configuration()
-                        .map_err(|_| AuthorError::Unavailable)?,
-                })
-            })
-            .transpose()?
-        } else {
-            None
-        };
-        let selected = PaidOpeningBookSelection {
-            book_id: book,
-            owner_id: actor,
-            ownership_revision: ownership,
-            selection_revision: revision,
-            mode,
+        if active.is_none() {
+            return Err(AuthorError::Conflict);
         }
-        .effective(account)?;
-        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-        Ok(Some(selected))
+        let live = resolve_locked_selection(tx, book, owner, ownership)
+            .await?
+            .ok_or(AuthorError::Conflict)?;
+        if live.budget(0, OpeningCap::Unlimited) == 0 {
+            return Err(AuthorError::Conflict);
+        }
+        expected.require_current(live)
     }
+}
+
+/// Book already locked. An inherited snapshot is usable until this
+/// transaction commits or rolls back, not after returning from it.
+async fn resolve_locked_selection(
+    tx: &mut Transaction<'_, Postgres>,
+    book: i64,
+    actor: i64,
+    ownership: i64,
+) -> Result<Option<EffectivePaidOpening>, AuthorError> {
+    let row = sqlx::query(
+        "SELECT owner_user_id,ownership_revision,revision,mode,cadence_enabled AS enabled,
+                chapters_per_slot,interval_days,moscow_minute,configured_cap
+         FROM book_paid_opening_settings WHERE book_id=$1",
+    )
+    .bind(book)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let owner: i64 = row
+        .try_get("owner_user_id")
+        .map_err(|_| AuthorError::Unavailable)?;
+    let revision: i64 = row
+        .try_get("revision")
+        .map_err(|_| AuthorError::Unavailable)?;
+    let epoch: i64 = row
+        .try_get("ownership_revision")
+        .map_err(|_| AuthorError::Unavailable)?;
+    let mode = if owner != actor || epoch != ownership {
+        BookPaidOpeningMode::Off
+    } else {
+        match row.try_get("mode").map_err(|_| AuthorError::Unavailable)? {
+            "off" => BookPaidOpeningMode::Off,
+            "inherit" => BookPaidOpeningMode::Inherit,
+            "override" => BookPaidOpeningMode::Override(
+                PaidOpeningCadence::from_row(&row)?
+                    .configuration()
+                    .map_err(|_| AuthorError::Unavailable)?,
+            ),
+            _ => return Err(AuthorError::Unavailable),
+        }
+    };
+    let account = if mode == BookPaidOpeningMode::Inherit {
+        sqlx::query(
+            "SELECT revision,enabled,chapters_per_slot,interval_days,moscow_minute,configured_cap
+             FROM author_paid_opening_defaults WHERE user_id=$1 FOR SHARE",
+        )
+        .bind(actor)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?
+        .map(|row| {
+            Ok::<_, AuthorError>(PaidOpeningAccountDefault {
+                owner_id: actor,
+                revision: row.try_get("revision").map_err(|_| AuthorError::Unavailable)?,
+                configuration: PaidOpeningCadence::from_row(&row)?
+                    .configuration()
+                    .map_err(|_| AuthorError::Unavailable)?,
+            })
+        })
+        .transpose()?
+    } else {
+        None
+    };
+    let selected = PaidOpeningBookSelection {
+        book_id: book,
+        owner_id: actor,
+        ownership_revision: ownership,
+        selection_revision: revision,
+        mode,
+    }
+    .effective(account)?;
+    Ok(Some(selected))
 }

@@ -158,3 +158,142 @@ async fn enot_opening_settings_save_authenticated_revisions_without_work() {
         Err(AuthorError::Forbidden)
     );
 }
+
+async fn wait_for_policy_row(pool: &PgPool, blocker: i32, prefix: &str) {
+    tokio::time::timeout(std::time::Duration::from_secs(8), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                 WHERE state='active' AND $1=ANY(pg_blocking_pids(pid)) AND query LIKE $2)",
+            )
+            .bind(blocker)
+            .bind(format!("{prefix}%"))
+            .fetch_one(pool)
+            .await
+            .unwrap();
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        }
+    })
+    .await
+    .expect("exact account-policy row lock must be observable");
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn enot_opening_settings_account_row_fences_inherit_but_not_override() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let service = PgAuthoring::new(pool.clone());
+    let (owner, digest) = actor(&pool).await;
+    let inherited = book(&pool, owner).await;
+    let independent = book(&pool, owner).await;
+    let enabled = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 2,
+        interval_days: 3,
+        moscow_minute: 10,
+        configured_cap: 4,
+    };
+    let disabled = PaidOpeningCadence {
+        enabled: false,
+        ..enabled
+    };
+    assert_eq!(
+        service
+            .save_paid_opening_account_default(&digest, 0, enabled)
+            .await,
+        Ok(1)
+    );
+    for (book, mode) in [
+        (inherited, PaidOpeningWrite::Inherit),
+        (independent, PaidOpeningWrite::Override(enabled)),
+    ] {
+        assert_eq!(
+            service
+                .save_paid_opening_book_settings(&digest, book, (1, 0), mode)
+                .await,
+            Ok(1)
+        );
+    }
+    let snapshot = service
+        .owned_paid_opening_settings(&digest, inherited)
+        .await
+        .unwrap()
+        .unwrap();
+    let custom = service
+        .owned_paid_opening_settings(&digest, independent)
+        .await
+        .unwrap()
+        .unwrap();
+
+    // Guard first: the real authenticated account save waits for the
+    // transaction holding the exact inherited policy row.
+    let mut locked = pool.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *locked)
+        .await
+        .unwrap();
+    PgAuthoring::lock_current_paid_opening_settings(&mut locked, inherited, owner, snapshot)
+        .await
+        .unwrap();
+    let (saved, ()) = tokio::join!(
+        service.save_paid_opening_account_default(&digest, 1, disabled),
+        async {
+            wait_for_policy_row(&pool, holder, "INSERT INTO author_paid_opening_defaults").await;
+            locked.commit().await.unwrap();
+        }
+    );
+    assert_eq!(saved, Ok(2));
+
+    // Account first: retain its row UPDATE until the fresh guard is waiting.
+    // The guard must see the row's new revision after this commit, not the
+    // previously prepared authorization. An override has no dependency here.
+    assert_eq!(
+        service
+            .save_paid_opening_account_default(&digest, 2, enabled)
+            .await,
+        Ok(3)
+    );
+    let snapshot = service
+        .owned_paid_opening_settings(&digest, inherited)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut update = pool.begin().await.unwrap();
+    let holder: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *update)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE author_paid_opening_defaults SET enabled=false,revision=revision+1
+         WHERE user_id=$1 AND revision=3",
+    )
+    .bind(owner)
+    .execute(&mut *update)
+    .await
+    .unwrap();
+    let mut override_tx = pool.begin().await.unwrap();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(2),
+        PgAuthoring::lock_current_paid_opening_settings(&mut override_tx, independent, owner, custom),
+    )
+    .await
+    .expect("an override must not wait on the account row")
+    .unwrap();
+    override_tx.rollback().await.unwrap();
+    let mut attempt = pool.begin().await.unwrap();
+    let (checked, ()) = tokio::join!(
+        PgAuthoring::lock_current_paid_opening_settings(&mut attempt, inherited, owner, snapshot),
+        async {
+            wait_for_policy_row(&pool, holder, "SELECT revision,enabled,chapters_per_slot").await;
+            update.commit().await.unwrap();
+        }
+    );
+    assert_eq!(checked, Err(AuthorError::Conflict));
+    attempt.rollback().await.unwrap();
+}
