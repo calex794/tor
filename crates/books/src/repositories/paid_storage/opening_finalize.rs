@@ -54,8 +54,13 @@ impl PgPaidStorage {
         bucket: &str,
         markdown: &str,
     ) -> Result<(), AuthorError> {
-        Self::apply_paid_single_opening(&mut tx, claim, current, reserved, bucket, markdown)
-            .await?;
+        if let Err(error) =
+            Self::apply_paid_single_opening(&mut tx, claim, current, reserved, bucket, markdown)
+                .await
+        {
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+            return Err(error);
+        }
         tx.commit().await.map_err(|_| AuthorError::Unavailable)
     }
 

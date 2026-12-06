@@ -20,7 +20,7 @@ const PNG: &str = concat!(
     "789c63f8cfc0f01f00050001ff89993d1d0000000049454e44ae426082"
 );
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PG18, loopback MinIO and Node WebCrypto"]
 async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     let url = env::var("TEST_DATABASE_URL").unwrap();
@@ -200,7 +200,8 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         Err(tor_books::services::authoring::AuthorError::Conflict)
     ));
     pg(&url, &format!(
-        "INSERT INTO book_paid_opening_execution_caps(book_id,policy_revision,enabled,remaining_openings)
+        "SET lock_timeout='5s';
+         INSERT INTO book_paid_opening_execution_caps(book_id,policy_revision,enabled,remaining_openings)
          VALUES({book},1,true,1)"
     ));
     for _ in 0..2 {
