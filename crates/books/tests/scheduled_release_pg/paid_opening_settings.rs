@@ -1,6 +1,8 @@
 use super::*;
 use tor_books::{
-    repositories::postgres::{PaidOpeningCadence, PaidOpeningSlotClaim, PaidOpeningWrite, PreparedPaidOpeningSlot},
+    repositories::postgres::{
+        PaidOpeningCadence, PaidOpeningSlotClaim, PaidOpeningWrite, PreparedPaidOpeningSlot,
+    },
     services::{paid_free_opening::OpeningCap, paid_opening_selection::EffectivePaidOpening},
 };
 
@@ -543,12 +545,11 @@ async fn enot_opening_closes_proven_empty_without_spending_or_skipping_paid_draf
     let service = PgAuthoring::new(pool.clone());
     let (owner, digest) = actor(&pool).await;
     let book = book(&pool, owner).await;
-    let target: i64 = sqlx::query_scalar(
-        "SELECT floor(extract(epoch FROM clock_timestamp())/60)::bigint*60-60",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let target: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())/60)::bigint*60-60")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     let cadence = PaidOpeningCadence {
         enabled: true,
         chapters_per_slot: 2,
