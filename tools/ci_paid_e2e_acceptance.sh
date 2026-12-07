@@ -56,7 +56,9 @@ if [[ "$lane" == paid ]]; then
   TOR_ENOT_AUDIT_SHOTS="${TOR_PAID_READER_SHOTS:-}" cargo test -p tor-web --features s3-paid --test g09_operator_http_pg -- --ignored --test-threads=1
   TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg --features s3-free -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
   # A green Cargo exit alone cannot stand in for the actual new browser cases.
-  for marker in DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK; do
+  for marker in DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK \
+    DROP_U_SERVER_VERIFIED_SOURCE_RESTRICTED_SESSION_NO_GUEST_FULL_TEXT_OK \
+    DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK; do
     if ! grep -Fxq "$marker" "$snapshot_log"; then
       echo "Missing required DROP-U reader proof: $marker" >&2
       exit 1

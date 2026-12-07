@@ -80,18 +80,6 @@ impl EncryptedFreeSource {
                     )
                     .await
                     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-                // As on the old same-origin source, a verified no-JS GET
-                // counts as served, while the browser can confirm its render.
-                state
-                    .opened
-                    .record_for_session(
-                        actor,
-                        chapter,
-                        initial.pinned.version_id.get(),
-                        digest,
-                    )
-                    .await
-                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             }
         }
         match authority
@@ -102,6 +90,26 @@ impl EncryptedFreeSource {
             None => return Err(StatusCode::NOT_FOUND),
             Some(current) if current != initial => return Err(StatusCode::CONFLICT),
             Some(_) => {}
+        }
+        // Do not create a historical pin and then deny the response on a
+        // subsequent authority check. The existing capture transaction
+        // repeats the session and reading eligibility checks under lock.
+        if *method == Method::GET {
+            if let Some(actor) = actor {
+                let recorded = state
+                    .opened
+                    .record_for_session(
+                        actor,
+                        chapter,
+                        initial.pinned.version_id.get(),
+                        digest,
+                    )
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                if !recorded {
+                    return Err(StatusCode::NOT_FOUND);
+                }
+            }
         }
         let size = body.len() as u64;
         Ok(Some(free_source_response_with_metadata(

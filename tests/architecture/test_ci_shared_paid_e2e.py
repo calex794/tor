@@ -46,7 +46,9 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
     # Simulated shell-control-flow output only; never actual browser proof.
     assert "--show-output" in args
     for marker in ("DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK",
-                   "DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK"):
+                   "DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK",
+                   "DROP_U_SERVER_VERIFIED_SOURCE_RESTRICTED_SESSION_NO_GUEST_FULL_TEXT_OK",
+                   "DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "node" and args[0] in (
@@ -295,6 +297,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
         for missing in (
             "DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK",
             "DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK",
+            "DROP_U_SERVER_VERIFIED_SOURCE_RESTRICTED_SESSION_NO_GUEST_FULL_TEXT_OK",
+            "DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK",
         ):
             with self.subTest(missing=missing):
                 result, calls, receipt, leftovers = self.invoke(
