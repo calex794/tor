@@ -27,8 +27,11 @@ use tor_storage::{
     services::free_chapter::{FreeChapterObject, FreeChapterStore},
 };
 
+mod encrypted_single;
 mod layer_archive;
 mod verified_grant;
+
+pub use encrypted_single::router as encrypted_single_router;
 
 #[derive(Clone)]
 struct FreeGrantState {
