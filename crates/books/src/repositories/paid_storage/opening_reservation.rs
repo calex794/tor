@@ -13,6 +13,8 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 pub struct BoundPaidOpeningReservation {
     pub current: ChapterVersionRef,
     pub has_working_draft: bool,
+    pub reserved_free_version: PositiveId,
+    pub revised_paid_head: Option<ChapterVersionRef>,
 }
 
 impl PgPaidStorage {
@@ -83,13 +85,16 @@ impl PgPaidStorage {
         if cap.is_none() {
             return Err(AuthorError::Conflict);
         }
-        let pending: Option<(i64, i64, bool)> = sqlx::query_as(
+        let pending: Option<(i64, i64, bool, i64, Option<i64>)> = sqlx::query_as(
             "SELECT p.chapter_id,p.expected_paid_version_id,
-               EXISTS(SELECT 1 FROM chapter_working_drafts d WHERE d.chapter_id=p.chapter_id)
+               EXISTS(SELECT 1 FROM chapter_working_drafts d WHERE d.chapter_id=p.chapter_id),
+               p.reserved_free_version_id,
+               (SELECT pub.version_id FROM chapter_publications pub
+                WHERE pub.chapter_id=p.chapter_id AND pub.version_id<>p.expected_paid_version_id)
              FROM book_paid_opening_preparations p
              WHERE p.book_id=$1 AND p.policy_revision=$2
                AND p.target_at=to_timestamp($3::bigint::double precision)
-               AND NOT EXISTS (
+               AND p.superseded_at IS NULL AND NOT EXISTS (
                  SELECT 1 FROM book_paid_opening_transition_receipts r
                  WHERE r.free_version_id=p.reserved_free_version_id
                )
@@ -102,15 +107,21 @@ impl PgPaidStorage {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         pending
-            .map(|(chapter, version, has_working_draft)| {
-                Ok(BoundPaidOpeningReservation {
-                    current: ChapterVersionRef {
-                        chapter_id: PositiveId::new(chapter)
-                            .map_err(|_| AuthorError::Unavailable)?,
+            .map(|(chapter, version, has_working_draft, reserved, revised)| {
+                let chapter_id = PositiveId::new(chapter).map_err(|_| AuthorError::Unavailable)?;
+                let reference = |version| -> Result<ChapterVersionRef, AuthorError> {
+                    Ok(ChapterVersionRef {
+                        chapter_id,
                         version_id: PositiveId::new(version)
                             .map_err(|_| AuthorError::Unavailable)?,
-                    },
+                    })
+                };
+                Ok(BoundPaidOpeningReservation {
+                    current: reference(version)?,
                     has_working_draft,
+                    reserved_free_version: PositiveId::new(reserved)
+                        .map_err(|_| AuthorError::Unavailable)?,
+                    revised_paid_head: revised.map(reference).transpose()?,
                 })
             })
             .transpose()
@@ -249,6 +260,8 @@ impl PgPaidStorage {
                    AND target_at=to_timestamp($3::bigint::double precision)
                    AND chapter_id=$4 AND reserved_free_version_id=$5
                    AND expected_paid_version_id<>$6 AND superseded_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM book_paid_opening_transition_receipts r
+                                   WHERE r.free_version_id=reserved_free_version_id)
                  FOR UPDATE
              ), closed AS (
                  UPDATE book_paid_free_opening_slots s

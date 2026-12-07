@@ -13,13 +13,14 @@ use tor_storage::services::{free_chapter::FreeChapterStore, provider::PrivateObj
 pub enum BoundPaidOpeningStep {
     Opened { free_version_id: i64 },
     ClosedEmpty,
+    SupersededAfterEdit,
     WorkingDraftBlocksReservedChapter,
     PaidChaptersRemain,
 }
 
 impl<P: PrivateObjectStore> PgPaidAuthorPublisher<P> {
-    /// Resume one existing exact reservation or finish a provably empty
-    /// occurrence. If PAID chapters remain without a reserve, stop without
+    /// Resume one exact reserve, retire it after a verified author edit, or
+    /// finish a provably empty slot. If PAID chapters remain, stop without
     /// selecting or changing them. No production timer or poller calls this.
     pub async fn resume_or_close_bound_paid_opening_one<F: FreeChapterStore>(
         &self,
@@ -30,6 +31,17 @@ impl<P: PrivateObjectStore> PgPaidAuthorPublisher<P> {
         let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
         let pending = PgPaidStorage::inspect_bound_paid_opening_reservation(&mut tx, claim).await?;
         if let Some(work) = pending {
+            if let Some(latest) = work.revised_paid_head {
+                PgPaidStorage::supersede_paid_opening_after_edit(
+                    &mut tx,
+                    claim,
+                    latest,
+                    work.reserved_free_version,
+                )
+                .await?;
+                tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+                return Ok(BoundPaidOpeningStep::SupersededAfterEdit);
+            }
             tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
             if work.has_working_draft {
                 return Ok(BoundPaidOpeningStep::WorkingDraftBlocksReservedChapter);
