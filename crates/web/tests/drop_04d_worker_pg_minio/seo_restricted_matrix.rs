@@ -16,6 +16,7 @@ use tor_reading::repositories::PgReader;
 use tor_search::PgSearch;
 use tor_web::{
     chapter_import_worker::ChapterImportWorkerResult,
+    guest_reading_pilot::GuestReadingPilot,
     seo_http::chapter_delivery::prepare_with_store,
 };
 use tower::ServiceExt;
@@ -50,6 +51,45 @@ async fn get(
     let headers = response.headers().clone();
     let body = to_bytes(response.into_body(), 2_000_000).await.unwrap();
     (status, headers, String::from_utf8(body.to_vec()).unwrap())
+}
+
+struct OwnerEditor {
+    cookie: String,
+    csrf: String,
+    path: String,
+}
+
+impl OwnerEditor {
+    async fn save(
+        &self,
+        app: &Router,
+        mode: &str,
+        cutoff: usize,
+        revision: i64,
+    ) -> StatusCode {
+        let form = format!(
+            "guest_read_mode={mode}&guest_open_through_chapter_no={cutoff}&guest_preview_percent=20&expected_revision={revision}&csrf_token={}",
+            self.csrf
+        );
+        post(app, &self.path, &self.cookie, ORIGIN, &form).await
+    }
+}
+
+async fn post(app: &Router, path: &str, cookie: &str, origin: &str, form: &str) -> StatusCode {
+    app.clone()
+        .oneshot(
+            Request::builder()
+                .uri(path)
+                .method(Method::POST)
+                .header(header::ORIGIN, origin)
+                .header(header::COOKIE, cookie)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .body(Body::from(form.to_owned()))
+                .unwrap(),
+        )
+        .await
+        .unwrap()
+        .status()
 }
 
 fn urls(xml: &str) -> BTreeSet<u64> {
@@ -185,7 +225,7 @@ async fn auth_read_restricted_matrix() {
         .await
         .unwrap();
     let cookie = format!("__Host-tor-session={token}");
-    let app = tor_web::router_with_postgres_reading_auth_free_s3(
+    let base_app = tor_web::router_with_postgres_reading_auth_free_s3(
         f.catalog.clone(),
         reader.clone(),
         accounts.clone(),
@@ -204,14 +244,102 @@ async fn auth_read_restricted_matrix() {
         .unwrap(),
     ));
 
-    // Actually restrict the book before checking public TOC discoverability.
+    // The test uses a real live owner session and existing settings form.
+    // The fixture grants no HTTP pilot until the disposable fence is removed
+    // and the selected book passes the actual runtime admission probe.
+    let owner_token = generate_session_token();
+    let owner_digest = session_token_digest(&owner_token);
+    sqlx::query(
+        "INSERT INTO sessions(token_hash,user_id,expires_at)
+         VALUES($1,$2,now()+INTERVAL '1 hour')",
+    )
+    .bind(owner_digest.as_slice())
+    .bind(f.actor)
+    .execute(&f.catalog.pool())
+    .await
+    .unwrap();
     pg(
         &f.url,
         &format!(
-            "UPDATE books SET guest_read_mode='login_preview',
-             guest_open_through_chapter_no=0,guest_policy_revision=2 WHERE id={}",
-            f.book
+            "INSERT INTO book_members(book_id,user_id,role)
+             VALUES({},{} ,'owner') ON CONFLICT (book_id,user_id) DO NOTHING",
+            f.book, f.actor
         ),
+    );
+    let settings = format!("/me/books/{}/settings", f.book);
+    let csrf = generate_session_token();
+    let editor = OwnerEditor {
+        cookie: format!("__Host-tor-session={owner_token}; __Host-tor-csrf={csrf}"),
+        csrf,
+        path: format!("{settings}/guest-reading"),
+    };
+    let (status, _, html) = get(&base_app, Method::GET, &settings, Some(&editor.cookie), false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("value=\"login_preview\" disabled"));
+    assert_eq!(
+        editor.save(&base_app, "login_preview", 0, 1).await,
+        StatusCode::FORBIDDEN
+    );
+    assert!(GuestReadingPilot::prepare(&f.catalog, f.book, false)
+        .await
+        .is_err());
+    let pilot = GuestReadingPilot::prepare(&f.catalog, f.book, true)
+        .await
+        .unwrap();
+    let app = base_app.layer(axum::Extension(pilot));
+    let (status, _, html) = get(&app, Method::GET, &settings, Some(&editor.cookie), false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(html.contains("value=\"login_preview\">"));
+    assert!(html.contains("name=\"expected_revision\" value=\"1\""));
+    assert!(html.contains(&format!("value=\"{}\"", editor.csrf)));
+    let forged = format!(
+        "title=AUTH-READ forged new restricted book&target_language=ru&command_key={}&guest_read_mode=login_preview&guest_open_through_chapter_no=0&guest_preview_percent=20&csrf_token={}",
+        generate_session_token(), editor.csrf
+    );
+    assert_eq!(
+        post(&app, "/me/books", &editor.cookie, ORIGIN, &forged.replace(' ', "+")).await,
+        StatusCode::FORBIDDEN
+    );
+    let other = super::support::insert_book(&f.url, f.actor, "AUTH-READ non-pilot");
+    let other_path = format!("/me/books/{other}/settings/guest-reading");
+    let denied = OwnerEditor {
+        cookie: editor.cookie.clone(),
+        csrf: editor.csrf.clone(),
+        path: other_path,
+    };
+    assert_eq!(
+        denied.save(&app, "login_preview", 0, 0).await,
+        StatusCode::FORBIDDEN
+    );
+    let wrong = OwnerEditor {
+        cookie: format!("{cookie}; __Host-tor-csrf={}", editor.csrf),
+        csrf: editor.csrf.clone(),
+        path: editor.path.clone(),
+    };
+    assert_eq!(
+        wrong.save(&app, "login_preview", 0, 1).await,
+        StatusCode::NOT_FOUND
+    );
+    let forged = format!(
+        "guest_read_mode=login_preview&guest_open_through_chapter_no=0&guest_preview_percent=20&expected_revision=1&csrf_token={}",
+        editor.csrf
+    );
+    assert_eq!(
+        post(&app, &editor.path, &editor.cookie, "https://foreign.invalid", &forged).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post(&app, &editor.path, &editor.cookie, ORIGIN, &forged.replace(&editor.csrf, "invalid")).await,
+        StatusCode::FORBIDDEN
+    );
+    // Actually restrict through the owner HTTP CAS before checking TOC.
+    assert_eq!(
+        editor.save(&app, "login_preview", 0, 1).await,
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        editor.save(&app, "login_preview", 10, 1).await,
+        StatusCode::CONFLICT
     );
     let mut cursor = None::<String>;
     let mut toc = Vec::new();
@@ -238,16 +366,16 @@ async fn auth_read_restricted_matrix() {
     assert!(cursor.is_none());
 
     for (phase, cutoff) in [0_usize, 10, 30, 10].into_iter().enumerate() {
-        pg(
-            &f.url,
-            &format!(
-                "UPDATE books SET guest_read_mode='login_preview',
-                   guest_open_through_chapter_no={cutoff},guest_preview_percent=20,
-                   guest_policy_revision={} WHERE id={}",
-                phase + 2,
-                f.book
-            ),
+        let revision = if phase == 0 { 2 } else { phase as i64 + 1 };
+        assert_eq!(
+            editor.save(&app, "login_preview", cutoff, revision).await,
+            StatusCode::SEE_OTHER
         );
+        let (status, _, html) = get(&app, Method::GET, &settings, Some(&editor.cookie), false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(html.contains("value=\"login_preview\" selected"));
+        assert!(html.contains(&format!("step=\"1\" value=\"{cutoff}\"")));
+        assert!(html.contains(&format!("name=\"expected_revision\" value=\"{}\"", phase + 2)));
         let expected: BTreeSet<_> = ids[..cutoff].iter().copied().collect();
         let candidates: BTreeSet<_> = search
             .seo_guest_full_chapter_candidates_in_bucket(0)
@@ -356,6 +484,31 @@ async fn auth_read_restricted_matrix() {
     assert!(!html.contains(&marker(11)));
     println!("AUTH_READ_RESTRICTED_MATRIX_PASS: 300 FREE, 200 PAID, 0/10/30/10, live HTTP, TOC, source and revocation");
     browser::check(&f, ids[0], ids[10], ids[300]).await;
+
+    // The same owner can explicitly restore open; the editor remains the
+    // only source of policy revisions and audit receipts in this matrix.
+    assert_eq!(
+        editor.save(&app, "open", 10, 5).await,
+        StatusCode::SEE_OTHER
+    );
+    let (status, headers, html) = get(&app, Method::GET, &path, None, false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers["x-robots-tag"], "index,follow");
+    assert!(html.contains(&marker(11)));
+    let history = pg(
+        &f.url,
+        &format!(
+            "SELECT revision||':'||new_mode||':'||new_open_through
+             FROM book_guest_read_policy_events WHERE book_id={} AND actor_id={}
+             ORDER BY revision",
+            f.book, f.actor
+        ),
+    );
+    assert_eq!(
+        history,
+        "2:login_preview:0\n3:login_preview:10\n4:login_preview:30\n5:login_preview:10\n6:open:10"
+    );
+    println!("AUTH_READ_OWNER_PILOT_PASS: owner CAS, scope, CSRF, audit, open restore");
 }
 
 #[path = "seo_restricted_browser.rs"]

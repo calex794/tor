@@ -390,6 +390,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                 if let Some(book_id) = guest_pilot_id {
                     let ready = secure
                         && pending_guest_prefix.is_some()
+                        && env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("1")
                         && pending_seo_worker.is_some()
                         && env::var("TOR_SEO_HTTP_READY").as_deref() == Ok("1")
                         && env::var("TOR_CHAPTER_SEO_HTTP_READY").as_deref() == Ok("1")
@@ -503,7 +504,9 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let app = match pending_guest_pilot {
         Some(pilot) => app.layer(axum::Extension(pilot)),
         None if guest_pilot_id.is_some() => {
-            return Err("Guest reading pilot requires authenticated PostgreSQL and verified runtime".into())
+            return Err(
+                "Guest reading pilot requires authenticated PostgreSQL and verified runtime".into(),
+            )
         }
         None => app,
     };

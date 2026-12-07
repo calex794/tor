@@ -43,6 +43,7 @@ impl GuestReadingPilot {
         }
         // Keep the existing global SQL fence until the separate operational
         // change. Merely configuring the pilot cannot lift it.
+        let pool = catalog.pool();
         let ready = tokio::time::timeout(
             Duration::from_secs(4),
             sqlx::query_scalar::<_, bool>(
@@ -58,7 +59,7 @@ impl GuestReadingPilot {
                  )",
             )
             .bind(book_id)
-            .fetch_one(&catalog.pool()),
+            .fetch_one(&pool),
         )
         .await;
         if !matches!(ready, Ok(Ok(true))) {

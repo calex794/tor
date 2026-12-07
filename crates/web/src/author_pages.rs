@@ -248,10 +248,7 @@ pub(crate) fn guest_reading_fields(policy: GuestReadingPolicy) -> String {
     guest_reading_fields_for_policy(policy, false)
 }
 
-pub(crate) fn guest_reading_fields_for_policy(
-    policy: GuestReadingPolicy,
-    pilot_enabled: bool,
-) -> String {
+pub(crate) fn guest_reading_fields_for_policy(policy: GuestReadingPolicy, pilot_enabled: bool) -> String {
     debug_assert!(pilot_enabled || policy.mode() == "open");
     let (open, restricted, label, hint) = if pilot_enabled {
         let restricted = policy.mode() == "login_preview";
