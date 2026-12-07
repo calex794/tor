@@ -77,10 +77,27 @@ pub(super) async fn verify(
     let (other_id, other_token) = user(&accounts, "drop-u-saved-other@tor-ci.example").await;
     let reader_digest = session_token_digest(&reader_token);
     let other_digest = session_token_digest(&other_token);
-    let signer =
-        PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
-    let grant = || issue_current_encrypted_free_grant(&authority, &signer, pinned.chapter_id, None);
+    let signer = Arc::new(
+        PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap(),
+    );
+    let app = tor_web::free_reader_http::encrypted_single_router(
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+        signer.clone(),
+        ENDPOINT.to_owned(),
+    )
+    .unwrap();
+    let current_path = format!("/api/v1/chapters/{chapter}/free-cipher-grant?version_id={version}");
+    let saved_path = format!("{current_path}&mode=saved");
+    let grant = || {
+        issue_current_encrypted_free_grant(&authority, signer.as_ref(), pinned.chapter_id, None)
+    };
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(
+        private_get(&app, &current_path, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
     pg(
         url,
         &format!(
@@ -100,16 +117,69 @@ pub(super) async fn verify(
     assert_eq!(issued.pinned, pinned);
     assert_eq!(issued.plaintext_sha256, authorized.plaintext_sha256);
     decrypt_current(serde_json::to_value(issued.content).unwrap());
+    let guest = private_get(&app, &current_path, None).await;
+    assert_eq!(guest.status(), StatusCode::OK);
+    assert_eq!(guest.headers()[header::CACHE_CONTROL], "no-store");
+    let guest = decode(guest).await;
+    assert_eq!(guest["schema"], "tor.free-encrypted-single-grant.v1");
+    assert_eq!(guest["chapter_id"], chapter.to_string());
+    assert_eq!(guest["version_id"], version.to_string());
+    assert_eq!(
+        guest["plaintext_sha256"],
+        hex::encode(authorized.plaintext_sha256)
+    );
+    decrypt_current(guest["content"].clone());
+    let wrong = format!(
+        "/api/v1/chapters/{chapter}/free-cipher-grant?version_id={}",
+        version + 1
+    );
+    assert_eq!(
+        private_get(&app, &wrong, None).await.status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        private_get(&app, &saved_path, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    for (name, value) in [
+        ("origin", "https://foreign.example"),
+        ("range", "bytes=0-15"),
+        ("sec-purpose", "prefetch"),
+        ("sec-fetch-site", "same-site"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&current_path)
+                    .header(name, value)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
     // Saving a book alone never grants an edition. Only a verified open
     // followed by C-08 capture creates an actor-specific pin.
     library.add_book(reader_id, book).await.unwrap();
     library.add_book(other_id, book).await.unwrap();
-    let saved = || issue_saved_encrypted_free_grant(&authority, &signer, pinned, &reader_digest);
+    let saved = || {
+        issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &reader_digest)
+    };
     assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
-    capture
-        .issue_intent(reader_id, chapter, version, authorized.plaintext_sha256)
-        .await
-        .unwrap();
+    assert_eq!(
+        private_get(&app, &saved_path, Some(&reader_token))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    // Current HTTP grant issues the real exact C-08 intent, not the pin.
+    let response = private_get(&app, &current_path, Some(&reader_token)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = decode(response).await;
+    decrypt_current(response["content"].clone());
+    assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
     assert!(capture
         .record_confirmed_for_session(
             reader_id,
@@ -122,7 +192,7 @@ pub(super) async fn verify(
         .unwrap());
     assert_eq!(saved().await.unwrap().pinned, pinned);
     assert_eq!(
-        issue_saved_encrypted_free_grant(&authority, &signer, pinned, &other_digest)
+        issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &other_digest)
             .await
             .unwrap_err(),
         DeliveryError::Hidden
@@ -156,6 +226,12 @@ pub(super) async fn verify(
     );
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
     assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(
+        private_get(&app, &saved_path, Some(&reader_token))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
     pg(
         url,
         &format!(
@@ -171,13 +247,28 @@ pub(super) async fn verify(
     assert_eq!(retained.plaintext_sha256, authorized.plaintext_sha256);
     decrypt_current(serde_json::to_value(retained.content).unwrap());
     assert_eq!(
+        private_get(&app, &current_path, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    let historical = private_get(&app, &saved_path, Some(&reader_token)).await;
+    assert_eq!(historical.status(), StatusCode::OK);
+    let historical = decode(historical).await;
+    assert_eq!(historical["version_id"], version.to_string());
+    decrypt_current(historical["content"].clone());
+    assert_eq!(
+        private_get(&app, &saved_path, Some(&other_token))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
         sync.free_source_position(chapter, version, position)
             .await
             .unwrap(),
         (true, false)
     );
     assert_eq!(
-        issue_saved_encrypted_free_grant(&authority, &signer, pinned, &other_digest)
+        issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &other_digest)
             .await
             .unwrap_err(),
         DeliveryError::Hidden
@@ -187,6 +278,17 @@ pub(super) async fn verify(
         &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={reader_id}"),
     );
     assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(
+        private_get(&app, &saved_path, Some(&reader_token))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    writeln!(
+        std::io::stdout().lock(),
+        "DROP_U_ENCRYPTED_FREE_HTTP_CURRENT_AND_SAVED_EXACT_GRANTS_OK"
+    )
+    .unwrap();
     writeln!(
         std::io::stdout().lock(),
         "DROP_U_SAVED_FREE_PIN_AND_SOURCE_POSITION_SURVIVE_PAID_TARIFF_OK"
