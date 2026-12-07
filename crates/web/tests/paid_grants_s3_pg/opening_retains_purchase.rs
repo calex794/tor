@@ -343,7 +343,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     assert_eq!(impact.chapter_id, chapter);
     assert_eq!(impact.published_version_id, reserved.get());
     assert!(impact.has_purchase_history);
-    assert_ne!(impact.published_version_id, v1.version_id.get());
+    assert_ne!(impact.published_version_id, v1);
     assert_eq!(
         authoring
             .preview_published_chapter_withdrawal(
