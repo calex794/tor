@@ -20,8 +20,14 @@ use tor_web::{
 };
 
 pub const BUCKET: &str = "tor-drop-worker-ci";
+fn disposable_database(url: &str) -> bool {
+    (url.contains("@127.0.0.1:5432/") && url.ends_with("/tor_test"))
+        || (env::var("TOR_AUTH_READ_MATRIX_CI").as_deref() == Ok("1")
+            && url == "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_auth_read_ci")
+}
+
 pub fn pg(url: &str, sql: &str) -> String {
-    assert!(url.contains("@127.0.0.1:5432/") && url.ends_with("/tor_test"));
+    assert!(disposable_database(url));
     let output = Command::new("psql")
         .args([
             "-X",
@@ -61,7 +67,7 @@ impl Fixture {
 
     pub async fn new_in_bucket(label: &str, bucket: &str) -> Self {
         let url = env::var("TEST_DATABASE_URL").unwrap();
-        assert!(url.ends_with("/tor_test"));
+        assert!(disposable_database(&url));
         assert_eq!(
             env::var("TOR_TEST_S3_ENDPOINT").unwrap(),
             "http://127.0.0.1:9000"

@@ -811,3 +811,21 @@ generation and live predicate, never source reads, with no-store.
 No public operational opt-in is changed. Real isolated HTTP/SINGLE/PACK
 acceptance, restriction matrix, shared-pool and egress load, edge headers,
 and a separate operator-reviewed generation/activation remain mandatory.
+
+04d3 acceptance fixture: after ordinary DROP import acceptance finishes,
+the existing guarded CI job retires its disposable tor_test database and
+creates a fresh database under that approved name. The ordinary migrator
+runs without changes, then the new database is renamed tor_auth_read_ci.
+Only after rename is the rollout CHECK removed for the test. The first
+tor_test and tor_ci retain the fence throughout their own lifetimes.
+The EXIT cleanup tracks the fresh database before and after rename.
+No production migration, deployment or write flag is changed.
+The real PACK import publishes 300 FREE chapters; 200 legacy PAID editions
+exercise public metadata/paywall and exclusion, not purchases. An isolated
+HTTP matrix uses a prepared prefix, checks the complete TOC and live
+candidate/XML sets at N=0/10/30/10, invalidation of prior evidence, full
+canonical no-JS GETs, sample excerpts and paid pages, held-prefix gaps,
+direct source denial, session-only same-origin delivery, Range denial and
+revocation. The new database is destroyed even after failure. The matrix
+is not a browser run, a verified paid delivery test or a 100k SEO load
+acceptance, and does not authorize removal of the production constraint.

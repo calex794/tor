@@ -90,9 +90,8 @@ pub(super) async fn verify(
     .unwrap();
     let current_path = format!("/api/v1/chapters/{chapter}/free-cipher-grant?version_id={version}");
     let saved_path = format!("{current_path}&mode=saved");
-    let grant = || {
-        issue_current_encrypted_free_grant(&authority, signer.as_ref(), pinned.chapter_id, None)
-    };
+    let grant =
+        || issue_current_encrypted_free_grant(&authority, signer.as_ref(), pinned.chapter_id, None);
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
     assert_eq!(
         private_get(&app, &current_path, None).await.status(),
@@ -164,9 +163,8 @@ pub(super) async fn verify(
     // followed by C-08 capture creates an actor-specific pin.
     library.add_book(reader_id, book).await.unwrap();
     library.add_book(other_id, book).await.unwrap();
-    let saved = || {
-        issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &reader_digest)
-    };
+    let saved =
+        || issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &reader_digest);
     assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
     assert_eq!(
         private_get(&app, &saved_path, Some(&reader_token))
@@ -334,8 +332,8 @@ await assert.rejects(() => decode(grant, version, origin, async (url, opts) => {
   return new Response(bytes);
 }));
 "#;
-    let module = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("assets/newboo-paid-reader.mjs");
+    let module =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/newboo-paid-reader.mjs");
     let mut child = Command::new("node")
         .args(["--input-type=module", "-e", VERIFY])
         .arg(module)
