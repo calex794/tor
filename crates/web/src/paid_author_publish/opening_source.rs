@@ -1,11 +1,50 @@
 //! Exact bodyless PAID-to-FREE copy preparation. No route or runtime hook.
 use super::{PgPaidAuthorPublisher, PgPaidStorage};
 use crate::free_author_publish::PgFreeAuthorPublisher;
-use tor_books::{repositories::postgres::PaidOpeningSlotClaim, services::authoring::AuthorError};
+use tor_books::{
+    repositories::postgres::{PaidOpeningSlotClaim, PgAuthoring},
+    services::authoring::AuthorError,
+};
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 use tor_storage::services::{free_chapter::FreeChapterStore, provider::PrivateObjectStore};
 
+/// One previously claimed occurrence step. This is not a chapter selector.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BoundPaidOpeningStep {
+    Opened { free_version_id: i64 },
+    ClosedEmpty,
+    PaidChaptersRemain,
+}
+
 impl<P: PrivateObjectStore> PgPaidAuthorPublisher<P> {
+    /// Resume one existing exact reservation or finish a provably empty
+    /// occurrence. If PAID chapters remain without a reserve, stop without
+    /// selecting or changing them. No production timer or poller calls this.
+    pub async fn resume_or_close_bound_paid_opening_one<F: FreeChapterStore>(
+        &self,
+        opening: &PgFreeAuthorPublisher<F>,
+        claim: &PaidOpeningSlotClaim,
+    ) -> Result<BoundPaidOpeningStep, AuthorError> {
+        let pool = self.catalog.pool();
+        let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        let pending = PgPaidStorage::pending_bound_paid_opening_reservation(&mut tx, claim).await?;
+        if let Some(current) = pending {
+            tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+            let free_version_id = self
+                .execute_bound_paid_opening_single(opening, claim, current)
+                .await?;
+            return Ok(BoundPaidOpeningStep::Opened { free_version_id });
+        }
+        let closed =
+            PgAuthoring::close_bound_paid_opening_if_no_paid_chapters(&mut tx, claim).await?;
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        if closed {
+            Ok(BoundPaidOpeningStep::ClosedEmpty)
+        } else {
+            Ok(BoundPaidOpeningStep::PaidChaptersRemain)
+        }
+    }
+
     /// Execute one exact chapter chosen by trusted orchestration. The owner
     /// comes from the bound authorization, not a caller-supplied actor.
     /// No planner or runtime task invokes this dormant entry.

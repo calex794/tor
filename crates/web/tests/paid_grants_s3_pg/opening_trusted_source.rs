@@ -167,25 +167,27 @@ pub(super) async fn verify_exact_source(
     .unwrap();
     // Advance only this disposable lease to just before the DB read, then
     // use the actual bound claimer with the exact persisted identity.
-    let mut restart_tx = pool.begin().await.unwrap();
-    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
-        .bind(book)
-        .execute(&mut *restart_tx)
-        .await
-        .unwrap();
-    let expired = sqlx::query(
-        "UPDATE book_paid_free_opening_slots SET lease_expires_at=to_timestamp($3::bigint)
-         WHERE book_id=$1 AND claim_epoch=$2 AND closed_at IS NULL
-           AND target_at<to_timestamp($3::bigint)",
-    )
-    .bind(book)
-    .bind(claim.claim_epoch)
-    .bind(now - 1)
-    .execute(&mut *restart_tx)
-    .await
-    .unwrap();
-    assert_eq!(expired.rows_affected(), 1);
-    restart_tx.commit().await.unwrap();
+    pg(
+        url,
+        &format!(
+            "DO $lease$
+             DECLARE affected integer;
+             BEGIN
+               PERFORM 1 FROM books WHERE id={book} FOR UPDATE;
+               UPDATE book_paid_free_opening_slots SET lease_expires_at=to_timestamp({expiry})
+               WHERE book_id={book} AND policy_revision={policy} AND claim_epoch={epoch}
+                 AND closed_at IS NULL AND target_at=to_timestamp({target})
+                 AND target_at<to_timestamp({expiry});
+               GET DIAGNOSTICS affected = ROW_COUNT;
+               IF affected<>1 THEN RAISE EXCEPTION 'expected one exact fixture lease'; END IF;
+             END
+             $lease$",
+            expiry = now - 1,
+            policy = claim.policy_revision,
+            epoch = claim.claim_epoch,
+            target = claim.target_unix
+        ),
+    );
     let new_worker = PgAuthoring::new(pool.clone());
     let replacement = new_worker
         .claim_bound_paid_opening_slot_at(now)

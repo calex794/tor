@@ -4,7 +4,7 @@ use tor_books::{
     repositories::postgres::{PaidOpeningCadence, PaidOpeningWrite},
     services::authoring::{save_chapter, AuthorError, SaveChapterRequest},
 };
-use tor_web::PgPaidAuthorPublisher;
+use tor_web::{paid_author_publish::BoundPaidOpeningStep, PgPaidAuthorPublisher};
 
 pub(super) async fn verify_two(
     url: &str,
@@ -103,10 +103,25 @@ pub(super) async fn verify_two(
     assert_eq!(claim.verified_chapters, 0);
     // Exact chapter IDs are supplied by the test. This is not a chapter
     // selection rule or a permissive fallback for blocked editions.
-    let first = paid
-        .execute_bound_paid_opening_single(free, &claim, editions[0])
-        .await
-        .unwrap();
+    assert_eq!(
+        paid.resume_or_close_bound_paid_opening_one(free, &claim)
+            .await,
+        Ok(BoundPaidOpeningStep::PaidChaptersRemain)
+    );
+    let mut tx = pool.begin().await.unwrap();
+    let (_, reserved) =
+        PgPaidStorage::reserve_bound_paid_opening_free_version(&mut tx, &claim, editions[0])
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    let first = reserved.get();
+    assert_eq!(
+        paid.resume_or_close_bound_paid_opening_one(free, &claim)
+            .await,
+        Ok(BoundPaidOpeningStep::Opened {
+            free_version_id: first,
+        })
+    );
     assert_eq!(
         paid.execute_bound_paid_opening_single(free, &claim, editions[0])
             .await,
@@ -161,6 +176,64 @@ pub(super) async fn verify_two(
     writeln!(
         std::io::stdout().lock(),
         "ENOT_OPENING_TWO_BOUND_EDITIONS_RESUME_AND_DEBIT_EXACTLY_TWICE_OK"
+    )
+    .unwrap();
+
+    let empty = scalar(
+        url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:opening-empty-bound','ru','Empty opening','public',{owner},'basic') RETURNING id"
+        ),
+    );
+    assert_eq!(
+        schedule
+            .save_paid_opening_book_settings(
+                &digest,
+                empty,
+                (1, 0),
+                PaidOpeningWrite::Override(cadence)
+            )
+            .await,
+        Ok(1)
+    );
+    let empty_view = schedule
+        .owned_paid_opening_settings(&digest, empty)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    PgAuthoring::prepare_paid_opening_due_slot_at(&mut tx, empty_view, target)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    let empty_claim = schedule
+        .claim_bound_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(empty_claim.book_id, empty);
+    assert_eq!(
+        paid.resume_or_close_bound_paid_opening_one(free, &empty_claim)
+            .await,
+        Ok(BoundPaidOpeningStep::ClosedEmpty)
+    );
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT cap.remaining_openings,s.verified_chapters,s.closed_at IS NOT NULL
+                 FROM book_paid_opening_execution_caps cap
+                 JOIN book_paid_free_opening_slots s USING(book_id,policy_revision)
+                 WHERE cap.book_id={empty}"
+            )
+        ),
+        "2|0|t"
+    );
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_DORMANT_STEP_RESUMES_OR_CLOSES_WITHOUT_PICKING_OK"
     )
     .unwrap();
 }
