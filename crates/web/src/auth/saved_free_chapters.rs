@@ -190,19 +190,32 @@ pub(super) async fn read(
             items,
             next_cursor: None,
         };
-        pages::saved_free_reader_with_transport(
-            &saved,
-            &csrf,
-            Some((
+        if let Some(origin) = cipher_origin {
+            pages::saved_free_reader_with_transport(
+                &saved,
+                &csrf,
+                Some((
+                    &page,
+                    state.paid_reader_available,
+                    previous.next_cursor.as_deref(),
+                    following.next_cursor.as_deref(),
+                )),
+                Some(origin),
+            )
+        } else {
+            pages::saved_free_reader_with_paginated_toc(
+                &saved,
+                &csrf,
                 &page,
                 state.paid_reader_available,
                 previous.next_cursor.as_deref(),
                 following.next_cursor.as_deref(),
-            )),
-            cipher_origin,
-        )
+            )
+        }
+    } else if let Some(origin) = cipher_origin {
+        pages::saved_free_reader_with_transport(&saved, &csrf, None, Some(origin))
     } else {
-        pages::saved_free_reader_with_transport(&saved, &csrf, None, cipher_origin)
+        pages::saved_free_reader(&saved, &csrf)
     };
     let mut response = private_response(html, &cookies);
     // Only the finalized archive opts into the self-hosted cursor script.

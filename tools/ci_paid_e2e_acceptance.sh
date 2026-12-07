@@ -47,13 +47,21 @@ node --check tools/d05_layer_toc_chromium.cjs
 node --check tools/d05_layer_free_live_chromium.cjs
 node --check tools/d05_four_live_layer_chromium.cjs
 node --check tools/d05_four_archived_layer_live_chromium.cjs
+node --check tools/drop_u_encrypted_free_browser.cjs
 if [[ "$lane" == paid ]]; then
   node tools/drop_06b_pack_chromium.cjs
   # True Chromium validates 2 archived FREE + 2 Layer PAID TOC
   # without public /reader links, escaped titles, or full PACK URLs.
   node tools/d05_layer_toc_chromium.cjs
   TOR_ENOT_AUDIT_SHOTS="${TOR_PAID_READER_SHOTS:-}" cargo test -p tor-web --features s3-paid --test g09_operator_http_pg -- --ignored --test-threads=1
-  TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg --features s3-free -- --ignored --test-threads=1
+  TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg --features s3-free -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
+  # A green Cargo exit alone cannot stand in for the actual new browser cases.
+  for marker in DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK; do
+    if ! grep -Fxq "$marker" "$snapshot_log"; then
+      echo "Missing required DROP-U reader proof: $marker" >&2
+      exit 1
+    fi
+  done
   node tools/layer_reader_minio_chromium_e2e.cjs
   # Keep the 30s S3 URL checks next to their fixture, never after slow Cargo tests.
   node tools/paid_grant_webcrypto_e2e.mjs
