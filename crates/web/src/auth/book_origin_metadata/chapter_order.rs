@@ -15,6 +15,7 @@ mod bulk_publish_form;
 mod bulk_schedule_change_form;
 mod bulk_schedule_form;
 mod group_form;
+mod opening_pause;
 mod withdrawal_preview_form;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
@@ -178,7 +179,11 @@ async fn page(
                         .await;
                     match archived {
                         Ok(archived) => {
-                            let panel = group_form::history_panel(&history)
+                            let pause = match opening_pause::panel(&state, &headers, book).await {
+                                Ok(pause) => pause,
+                                Err(err) => return error(err),
+                            };
+                            let panel = pause + &group_form::history_panel(&history)
                                 + &bulk_archive_form::controls(
                                     book,
                                     &csrf,

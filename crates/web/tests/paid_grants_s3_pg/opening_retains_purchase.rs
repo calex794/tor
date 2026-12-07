@@ -399,6 +399,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     .await;
     opening_two_configured::verify_two(
         &url,
+        &app,
         (owner, &owner_session),
         (&paid_store, &kek),
         &publisher,

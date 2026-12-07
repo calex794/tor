@@ -8,6 +8,7 @@ use tor_web::{paid_author_publish::BoundPaidOpeningStep, PgPaidAuthorPublisher};
 
 pub(super) async fn verify_two(
     url: &str,
+    app: &Router,
     (owner, session): (i64, &str),
     (paid_store, kek): (&S3PrivateStore, &Arc<ContentKek>),
     free: &PgFreeAuthorPublisher<S3FreeChapterStore>,
@@ -122,6 +123,10 @@ pub(super) async fn verify_two(
         schedule.owned_paid_opening_draft_pause(&digest, book).await,
         Ok(None)
     );
+    let actions = format!("/me/books/{book}/settings/chapter-order");
+    let before = private_get(app, &actions, Some(session)).await;
+    assert_eq!(before.status(), StatusCode::OK);
+    assert!(!html_body(before).await.contains("paid-opening-draft-pause"));
     let draft = scalar(
         url,
         &format!(
@@ -154,6 +159,16 @@ pub(super) async fn verify_two(
             .await,
         Err(AuthorError::Missing)
     );
+    let owner_page = private_get(app, &actions, Some(session)).await;
+    assert_eq!(owner_page.status(), StatusCode::OK);
+    assert_eq!(owner_page.headers()[header::CACHE_CONTROL], "no-store");
+    let page = html_body(owner_page).await;
+    assert!(page.contains("paid-opening-draft-pause"));
+    assert!(page.contains("У главы №1 есть рабочий черновик"));
+    assert!(!page.contains("Synthetic private working draft"));
+    let other_page = private_get(app, &actions, Some(&outsider_session)).await;
+    assert_eq!(other_page.status(), StatusCode::NOT_FOUND);
+    assert!(!html_body(other_page).await.contains("paid-opening-draft-pause"));
     for _ in 0..2 {
         assert_eq!(
             paid.resume_or_close_bound_paid_opening_one(free, &claim)
@@ -193,6 +208,14 @@ pub(super) async fn verify_two(
         schedule.owned_paid_opening_draft_pause(&digest, book).await,
         Ok(None)
     );
+    let after = private_get(app, &actions, Some(session)).await;
+    assert_eq!(after.status(), StatusCode::OK);
+    assert!(!html_body(after).await.contains("paid-opening-draft-pause"));
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_OWNER_PAGE_SHOWS_PRIVATE_EXACT_DRAFT_PAUSE_OK"
+    )
+    .unwrap();
     writeln!(
         std::io::stdout().lock(),
         "ENOT_OPENING_OWNER_SEES_ONLY_LIVE_EXACT_DRAFT_PAUSE_OK"
