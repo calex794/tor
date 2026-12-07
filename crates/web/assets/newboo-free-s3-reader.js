@@ -263,93 +263,120 @@
         credentials: "same-origin", cache: "no-store", redirect: "error",
         referrerPolicy: "no-referrer", signal: controller.signal
       };
-      const parsePlan = async response => {
+      let bytes, expected;
+      const cipherOrigin = article.dataset.freeCipherOrigin;
+      if (cipherOrigin !== undefined) {
+        // Only a server-selected exact encrypted SINGLE shell may use this
+        // transport. Never downgrade a denied or restricted source to S3.
+        if (!cipherOrigin || requiresSameOrigin || article.dataset.freePackReader === "1") {
+          throw Error("invalid encrypted reader policy");
+        }
+        const cipherQuery = "?version_id=" + version +
+          (article.dataset.freeS3Saved === "1" ? "&mode=saved" : "");
+        const response = await fetch(
+          "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-cipher-grant" + cipherQuery,
+          { ...common, headers: { "Accept": "application/json" } }
+        );
         if (response.status !== 200 || response.redirected ||
             !/^application\/json\b/i.test(response.headers.get("content-type") || "")) {
-          throw Error("source plan denied");
+          throw Error("encrypted grant denied");
         }
-        const plan = JSON.parse(new TextDecoder("utf-8", { fatal: true })
-          .decode(await readBounded(response, 4096)));
-        if (plan?.schema !== "tor.free-source-plan.v1" ||
-            plan.chapter_id !== chapter || plan.version_id !== version ||
-            !["gateway", "signed-single", "same-origin-single"].includes(plan.transport) ||
-            !Number.isInteger(plan.size_bytes) || plan.size_bytes < 1 ||
-            plan.size_bytes > 200000 ||
-            !/^[a-f0-9]{64}$/.test(plan.sha256 || "")) throw Error("invalid plan");
-        return plan;
-      };
-      const plan = article.dataset.freePackReader === "1"
-        ? await parsePlan(await fetch(
-            "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-source-plan" + query,
-            { ...common, headers: { "Accept": "application/json" } }))
-        : null;
-      // A stale restricted shell must never switch to a transferable S3
-      // capability even if the book becomes open while the plan is resolved.
-      if (requiresSameOrigin && plan?.transport === "signed-single") {
-        throw Error("reader policy changed");
-      }
-      let bytes, expected;
-      if (plan?.transport === "gateway" || plan?.transport === "same-origin-single" ||
-          (requiresSameOrigin && !plan)) {
-        const path = plan?.transport === "gateway"
-          ? "/free-pack-source" + query
-          : "/free-grant" + (query ? query + "&format=source" : "?format=source");
-        const response = await fetch(
-          "/api/v1/chapters/" + encodeURIComponent(chapter) + path,
-          { ...common, headers: { "Accept": "text/plain" } });
-        const sha256 = response.headers.get("x-tor-free-sha256") || "";
-        const size = response.headers.get("x-tor-free-size") || "";
-        const sizeBytes = Number(size);
-        if (response.status !== 200 || response.redirected ||
-            !/^text\/plain\b/i.test(response.headers.get("content-type") || "") ||
-            response.headers.get("x-tor-free-version-id") !== version ||
-            !/^[a-f0-9]{64}$/.test(sha256) || !/^[1-9]\d*$/.test(size) ||
-            !Number.isSafeInteger(sizeBytes) || sizeBytes > 200000 ||
-            (plan && (sha256 !== plan.sha256 || size !== String(plan.size_bytes)))) {
-          throw Error("invalid same-origin source");
-        }
-        bytes = await readBounded(response, sizeBytes);
-        expected = { sha256, size_bytes: sizeBytes };
-      } else {
-        // A signed SINGLE is permitted only on the ordinary open transport.
-        // Failure to fetch a selected same-origin source never downgrades here.
-        const grantResponse = await fetch(
-          "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-grant" + query,
-          { ...common, headers: { "Accept": "application/json" } });
-        if (grantResponse.status !== 200 || grantResponse.redirected) throw Error("grant denied");
         const grant = JSON.parse(new TextDecoder("utf-8", { fatal: true })
-          .decode(await readBounded(grantResponse, 16384)));
-        if (grant?.schema !== "tor.free-s3-grant.v1" ||
-            grant.chapter_id !== chapter || grant.version_id !== version ||
-            !Number.isInteger(grant.size_bytes) || grant.size_bytes < 1 ||
-            grant.size_bytes > 200000 ||
-            typeof grant.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(grant.sha256) ||
-            typeof grant.url !== "string" || grant.url.length > 4096 ||
-            (plan && (plan.transport !== "signed-single" ||
-              plan.sha256 !== grant.sha256 || plan.size_bytes !== grant.size_bytes))) {
-          throw Error("invalid grant");
+          .decode(await readBounded(response, 16384)));
+        const { decryptFreeGrant } = await import("/assets/newboo-paid-reader.mjs");
+        const verified = await decryptFreeGrant(grant, chapter, version, cipherOrigin,
+          (url, options) => fetch(url, { ...options, signal: controller.signal }));
+        if (controller.signal.aborted) throw Error("encrypted source timed out");
+        bytes = new TextEncoder().encode(verified.text);
+        expected = { sha256: verified.plaintextSha256, size_bytes: bytes.length };
+      } else {
+        const parsePlan = async response => {
+          if (response.status !== 200 || response.redirected ||
+              !/^application\/json\b/i.test(response.headers.get("content-type") || "")) {
+            throw Error("source plan denied");
+          }
+          const plan = JSON.parse(new TextDecoder("utf-8", { fatal: true })
+            .decode(await readBounded(response, 4096)));
+          if (plan?.schema !== "tor.free-source-plan.v1" ||
+              plan.chapter_id !== chapter || plan.version_id !== version ||
+              !["gateway", "signed-single", "same-origin-single"].includes(plan.transport) ||
+              !Number.isInteger(plan.size_bytes) || plan.size_bytes < 1 ||
+              plan.size_bytes > 200000 ||
+              !/^[a-f0-9]{64}$/.test(plan.sha256 || "")) throw Error("invalid plan");
+          return plan;
+        };
+        const plan = article.dataset.freePackReader === "1"
+          ? await parsePlan(await fetch(
+              "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-source-plan" + query,
+              { ...common, headers: { "Accept": "application/json" } }))
+          : null;
+        // A stale restricted shell must never switch to a transferable S3
+        // capability even if the book becomes open while the plan is resolved.
+        if (requiresSameOrigin && plan?.transport === "signed-single") {
+          throw Error("reader policy changed");
         }
-        const target = new URL(grant.url);
-        const expires = target.searchParams.get("X-Amz-Expires");
-        if ((target.protocol !== "https:" &&
-             !(target.protocol === "http:" &&
-               (target.hostname === "localhost" || target.hostname === "127.0.0.1"))) ||
-            target.username || target.password || target.hash ||
-            !target.pathname.endsWith("/private/free-chapters/" + chapter + "/" + version + ".md") ||
-            target.searchParams.getAll("X-Amz-Signature").length !== 1 ||
-            !/^[a-f0-9]{64}$/.test(target.searchParams.get("X-Amz-Signature") || "") ||
-            !/^\d+$/.test(expires || "") || Number(expires) < 30 || Number(expires) > 120) {
-          throw Error("unsafe storage capability");
+        if (plan?.transport === "gateway" || plan?.transport === "same-origin-single" ||
+            (requiresSameOrigin && !plan)) {
+          const path = plan?.transport === "gateway"
+            ? "/free-pack-source" + query
+            : "/free-grant" + (query ? query + "&format=source" : "?format=source");
+          const response = await fetch(
+            "/api/v1/chapters/" + encodeURIComponent(chapter) + path,
+            { ...common, headers: { "Accept": "text/plain" } });
+          const sha256 = response.headers.get("x-tor-free-sha256") || "";
+          const size = response.headers.get("x-tor-free-size") || "";
+          const sizeBytes = Number(size);
+          if (response.status !== 200 || response.redirected ||
+              !/^text\/plain\b/i.test(response.headers.get("content-type") || "") ||
+              response.headers.get("x-tor-free-version-id") !== version ||
+              !/^[a-f0-9]{64}$/.test(sha256) || !/^[1-9]\d*$/.test(size) ||
+              !Number.isSafeInteger(sizeBytes) || sizeBytes > 200000 ||
+              (plan && (sha256 !== plan.sha256 || size !== String(plan.size_bytes)))) {
+            throw Error("invalid same-origin source");
+          }
+          bytes = await readBounded(response, sizeBytes);
+          expected = { sha256, size_bytes: sizeBytes };
+        } else {
+          // A signed SINGLE is permitted only on the ordinary open transport.
+          // Failure to fetch a selected same-origin source never downgrades here.
+          const grantResponse = await fetch(
+            "/api/v1/chapters/" + encodeURIComponent(chapter) + "/free-grant" + query,
+            { ...common, headers: { "Accept": "application/json" } });
+          if (grantResponse.status !== 200 || grantResponse.redirected) throw Error("grant denied");
+          const grant = JSON.parse(new TextDecoder("utf-8", { fatal: true })
+            .decode(await readBounded(grantResponse, 16384)));
+          if (grant?.schema !== "tor.free-s3-grant.v1" ||
+              grant.chapter_id !== chapter || grant.version_id !== version ||
+              !Number.isInteger(grant.size_bytes) || grant.size_bytes < 1 ||
+              grant.size_bytes > 200000 ||
+              typeof grant.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(grant.sha256) ||
+              typeof grant.url !== "string" || grant.url.length > 4096 ||
+              (plan && (plan.transport !== "signed-single" ||
+                plan.sha256 !== grant.sha256 || plan.size_bytes !== grant.size_bytes))) {
+            throw Error("invalid grant");
+          }
+          const target = new URL(grant.url);
+          const expires = target.searchParams.get("X-Amz-Expires");
+          if ((target.protocol !== "https:" &&
+               !(target.protocol === "http:" &&
+                 (target.hostname === "localhost" || target.hostname === "127.0.0.1"))) ||
+              target.username || target.password || target.hash ||
+              !target.pathname.endsWith("/private/free-chapters/" + chapter + "/" + version + ".md") ||
+              target.searchParams.getAll("X-Amz-Signature").length !== 1 ||
+              !/^[a-f0-9]{64}$/.test(target.searchParams.get("X-Amz-Signature") || "") ||
+              !/^\d+$/.test(expires || "") || Number(expires) < 30 || Number(expires) > 120) {
+            throw Error("unsafe storage capability");
+          }
+          const response = await fetch(target, {
+            method: "GET", mode: "cors", credentials: "omit", cache: "no-store",
+            redirect: "error", referrerPolicy: "no-referrer", signal: controller.signal
+          });
+          if (response.status !== 200 || response.type === "opaque" || response.redirected) {
+            throw Error("storage unavailable");
+          }
+          bytes = await readBounded(response, grant.size_bytes);
+          expected = grant;
         }
-        const response = await fetch(target, {
-          method: "GET", mode: "cors", credentials: "omit", cache: "no-store",
-          redirect: "error", referrerPolicy: "no-referrer", signal: controller.signal
-        });
-        if (response.status !== 200 || response.type === "opaque" || response.redirected) {
-          throw Error("storage unavailable");
-        }
-        bytes = await readBounded(response, grant.size_bytes);
-        expected = grant;
       }
       if (bytes.length !== expected.size_bytes) throw Error("size mismatch");
       const digest = await crypto.subtle.digest("SHA-256", bytes);
