@@ -70,6 +70,64 @@ async fn b12_bulk_author_draft_archive_is_reversible_and_never_releases() {
     .execute(&pool)
     .await
     .unwrap();
+    // A real, exact saved-edition witness; the preview cannot touch the pin
+    // or make a reader's identity part of the author's review.
+    let version: i64 =
+        sqlx::query_scalar("SELECT version_id FROM chapter_publications WHERE chapter_id=$1")
+            .bind(published)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO reader_saved_free_chapters(user_id,chapter_id,version_id) VALUES($1,$2,$3)",
+    )
+    .bind(other)
+    .bind(published)
+    .bind(version)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        repo.preview_published_chapter_withdrawal(owner, &other_digest, book, &[1])
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    assert_eq!(
+        repo.preview_published_chapter_withdrawal(other, &other_digest, book, &[1])
+            .await,
+        Err(AuthorError::Missing)
+    );
+    assert_eq!(
+        repo.preview_published_chapter_withdrawal(owner, &digest, book, &[1, 2])
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let impact = repo
+        .preview_published_chapter_withdrawal(owner, &digest, book, &[1])
+        .await
+        .unwrap();
+    assert_eq!(impact.book_id, book);
+    assert_eq!(impact.chapters.len(), 1);
+    let exact = &impact.chapters[0];
+    assert_eq!(
+        (exact.chapter_id, exact.published_version_id),
+        (published, version)
+    );
+    assert!(exact.has_saved_free_pin);
+    assert!(!exact.has_purchase_history);
+    let unchanged: (i64, i64, bool, bool) = sqlx::query_as(
+        "SELECT p.version_id,r.version_id,c.is_deleted,c.admin_hold
+         FROM chapters c JOIN chapter_publications p ON p.chapter_id=c.id
+         JOIN reader_saved_free_chapters r ON r.chapter_id=c.id AND r.user_id=$2
+         WHERE c.id=$1",
+    )
+    .bind(published)
+    .bind(other)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(unchanged, (version, version, false, false));
+    println!("BOOK_07_PUBLISHED_PREVIEW_IS_EXACT_AND_READ_ONLY_OK");
     let original: Vec<(i64, i32, i64, i64)> = sqlx::query_as(
         "SELECT c.id,c.chapter_no,d.version_id,
                 COALESCE(c.display_order_key,c.chapter_no::bigint*4294967296)

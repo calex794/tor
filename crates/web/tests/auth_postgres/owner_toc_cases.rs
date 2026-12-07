@@ -5,6 +5,8 @@ use super::*;
 mod roles;
 #[path = "owner_toc_cases/scale.rs"]
 mod scale;
+#[path = "owner_toc_cases/withdrawal_preview.rs"]
+mod withdrawal_preview;
 
 /// BOOK-04: real owner metadata on the same book URL, never in the guest
 /// TOC, a revoked session, or the owner's explicit reader view.
@@ -135,6 +137,7 @@ pub(super) async fn verify_shared_owner_toc(
     assert!(next.contains("OWNER_TOC_SCHEDULE"));
     roles::verify_owner_only_group_surface(app, accounts, book, actor, start, saved[0].chapter_id)
         .await;
+    withdrawal_preview::verify_preview(app, book, session, revoked, start).await;
     verify_public_display_order(app, book, session, revoked).await;
     scale::verify_book_pages(
         app,
