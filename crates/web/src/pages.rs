@@ -29,8 +29,8 @@ mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
 mod reader_guest;
-pub(crate) use reader_free::reader_with_public_transport;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
+pub(crate) use reader_free::{reader_with_public_transport, FreeReaderTransport};
 pub(crate) use reader_guest::guest_chapter;
 mod reader_private;
 #[allow(unused_imports)]
@@ -429,6 +429,7 @@ mod library;
 pub use library::library_revision_cards;
 pub use library::my_library_with_updates_and_layers_and_purchased_only_selected;
 mod library_saved_free;
+pub(crate) use library_saved_free::saved_free_reader_with_transport;
 pub use library_saved_free::{
     saved_archive_list, saved_free_reader, saved_free_reader_with_paginated_toc,
 };

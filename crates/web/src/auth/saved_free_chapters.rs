@@ -92,6 +92,7 @@ pub(super) async fn read(
     State(state): State<AuthState>,
     Path(chapter_id): Path<i64>,
     headers: HeaderMap,
+    cipher_reader: Option<axum::Extension<crate::public_reader_http::EncryptedFreeShell>>,
 ) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
@@ -114,6 +115,21 @@ pub(super) async fn read(
             return deny(StatusCode::NOT_FOUND);
         }
         Err(LibraryError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let cipher_origin = if saved.body_markdown.is_empty() {
+        match cipher_reader.as_ref() {
+            Some(reader) => match reader
+                .0
+                .saved_origin(actor, chapter_id, saved.version_id, &session_digest)
+                .await
+            {
+                Ok(origin) => origin,
+                Err(status) => return deny(status),
+            },
+            None => None,
+        }
+    } else {
+        None
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let html = if saved.ordinary_deleted {
@@ -174,14 +190,30 @@ pub(super) async fn read(
             items,
             next_cursor: None,
         };
-        pages::saved_free_reader_with_paginated_toc(
-            &saved,
-            &csrf,
-            &page,
-            state.paid_reader_available,
-            previous.next_cursor.as_deref(),
-            following.next_cursor.as_deref(),
-        )
+        if let Some(origin) = cipher_origin {
+            pages::saved_free_reader_with_transport(
+                &saved,
+                &csrf,
+                Some((
+                    &page,
+                    state.paid_reader_available,
+                    previous.next_cursor.as_deref(),
+                    following.next_cursor.as_deref(),
+                )),
+                Some(origin),
+            )
+        } else {
+            pages::saved_free_reader_with_paginated_toc(
+                &saved,
+                &csrf,
+                &page,
+                state.paid_reader_available,
+                previous.next_cursor.as_deref(),
+                following.next_cursor.as_deref(),
+            )
+        }
+    } else if let Some(origin) = cipher_origin {
+        pages::saved_free_reader_with_transport(&saved, &csrf, None, Some(origin))
     } else {
         pages::saved_free_reader(&saved, &csrf)
     };
@@ -197,7 +229,11 @@ pub(super) async fn read(
         .headers_mut()
         .insert("content-security-policy", csp.parse().expect("static CSP"));
     if cfg!(feature = "s3-free") && saved.body_markdown.is_empty() {
-        let csp = match crate::public_reader_http::free_reader_csp(true) {
+        let policy = match cipher_origin {
+            Some(origin) => crate::public_reader_http::free_reader_csp_for_origin(Some(origin)),
+            None => crate::public_reader_http::free_reader_csp(true),
+        };
+        let csp = match policy {
             Ok(value) => value,
             Err(error) => return deny(error),
         };

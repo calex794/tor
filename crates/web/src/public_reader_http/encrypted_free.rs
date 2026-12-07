@@ -1,0 +1,85 @@
+//! Explicitly attached encrypted FREE reader shell configuration.
+//! A shell exposes no key or text; the actual grant always repeats the ACL.
+use axum::http::StatusCode;
+use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
+use tor_reading::{
+    repositories::free_s3_ref::PgFreeS3Ref,
+    services::paid_delivery::{
+        CurrentEncryptedFreePort, CurrentFreeAccess, SavedEncryptedFreePort,
+    },
+};
+
+#[derive(Clone)]
+pub(crate) struct EncryptedFreeShell {
+    references: PgFreeS3Ref,
+    origin: String,
+}
+
+impl EncryptedFreeShell {
+    #[cfg(feature = "s3-free")]
+    pub(crate) fn new(references: PgFreeS3Ref, origin: String) -> Self {
+        Self { references, origin }
+    }
+
+    pub(crate) async fn current_origin(
+        &self,
+        chapter: u64,
+        version: u64,
+        digest: Option<&[u8; 32]>,
+        requires_same_origin: bool,
+    ) -> Result<Option<&str>, StatusCode> {
+        let pinned = identity(
+            i64::try_from(chapter).map_err(|_| StatusCode::NOT_FOUND)?,
+            i64::try_from(version).map_err(|_| StatusCode::NOT_FOUND)?,
+        )?;
+        let Some(record) = self
+            .references
+            .current_encrypted_free(pinned.chapter_id, digest)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        else {
+            // Existing plaintext SINGLE/PACK transports stay unchanged.
+            return Ok(None);
+        };
+        if record.pinned != pinned {
+            return Err(StatusCode::CONFLICT);
+        }
+        // Never downgrade a restricted shell to a bearer capability.
+        if requires_same_origin || record.access == CurrentFreeAccess::Restricted {
+            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        }
+        if record.access == CurrentFreeAccess::Authenticated && digest.is_none() {
+            return Err(StatusCode::NOT_FOUND);
+        }
+        Ok(Some(&self.origin))
+    }
+
+    pub(crate) async fn saved_origin(
+        &self,
+        actor: i64,
+        chapter: i64,
+        version: i64,
+        digest: &[u8; 32],
+    ) -> Result<Option<&str>, StatusCode> {
+        let pinned = identity(chapter, version)?;
+        let Some(record) = self
+            .references
+            .saved_encrypted_free(pinned, digest)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        else {
+            return Ok(None);
+        };
+        if record.pinned != pinned || record.actor.get() != actor {
+            return Err(StatusCode::CONFLICT);
+        }
+        Ok(Some(&self.origin))
+    }
+}
+
+fn identity(chapter: i64, version: i64) -> Result<ChapterVersionRef, StatusCode> {
+    Ok(ChapterVersionRef {
+        chapter_id: PositiveId::new(chapter).map_err(|_| StatusCode::NOT_FOUND)?,
+        version_id: PositiveId::new(version).map_err(|_| StatusCode::NOT_FOUND)?,
+    })
+}

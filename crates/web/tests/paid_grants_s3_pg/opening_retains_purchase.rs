@@ -416,7 +416,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         &publisher,
     )
     .await;
-    drop_u_current_encrypted::verify(&url, owner, (&paid_store, &kek)).await;
+    drop_u_current_encrypted::verify(&url, owner, (&paid_store, &kek), &app).await;
     opening_checkout_race::verify_orders(
         &url,
         (&accounts, owner),
