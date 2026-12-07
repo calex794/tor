@@ -4,7 +4,7 @@ use super::{
     paid_opening_settings::{lock_owned_book, resolve_locked_selection},
     PgAuthoring,
 };
-use crate::services::authoring::AuthorError;
+use crate::services::{authoring::AuthorError, paid_opening_selection::EffectivePaidOpening};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, sqlx::FromRow)]
 pub struct PaidOpeningDraftPause {
@@ -33,7 +33,7 @@ impl PgAuthoring {
         let ownership = lock_owned_book(&mut tx, book, actor).await?;
         let Some((stamp, _)) = resolve_locked_selection(&mut tx, book, actor, ownership)
             .await?
-            .and_then(|selection| selection.execution_source())
+            .and_then(EffectivePaidOpening::execution_source)
         else {
             return Ok(None);
         };
@@ -43,10 +43,12 @@ impl PgAuthoring {
                  FROM book_paid_opening_execution_caps cap
                  JOIN book_paid_opening_authorizations a
                    ON a.book_id=cap.book_id AND a.id=cap.authorization_id
+                 JOIN books b ON b.id=a.book_id
                  JOIN book_paid_free_opening_slots s
                    ON s.book_id=a.book_id AND s.policy_revision=a.id
                  WHERE a.book_id=$1 AND a.owner_user_id=$2 AND a.ownership_revision=$3
                    AND a.selection_revision=$4 AND a.account_revision IS NOT DISTINCT FROM $5
+                   AND b.visibility='public' AND b.visibility_status='active'
                    AND cap.policy_revision=a.id AND cap.enabled AND cap.remaining_openings<>0
                    AND s.closed_at IS NULL AND s.policy_invalidated_at IS NULL
                    AND s.verified_chapters<s.planned_chapters AND s.target_at<=clock_timestamp()

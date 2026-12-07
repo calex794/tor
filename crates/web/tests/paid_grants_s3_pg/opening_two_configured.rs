@@ -151,7 +151,7 @@ pub(super) async fn verify_two(
          VALUES('enot-opening-pause-outsider@tor-ci.example','Pause outsider','$argon2id$test')
          RETURNING id",
     )
-    .fetch_one(pool)
+    .fetch_one(&pool)
     .await
     .unwrap();
     sqlx::query(
@@ -160,7 +160,7 @@ pub(super) async fn verify_two(
     )
     .bind(outsider_id)
     .bind(outsider.as_slice())
-    .execute(pool)
+    .execute(&pool)
     .await
     .unwrap();
     assert_eq!(
