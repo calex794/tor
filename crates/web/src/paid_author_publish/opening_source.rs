@@ -35,8 +35,8 @@ impl<P: PrivateObjectStore> PgPaidAuthorPublisher<P> {
                 .await?;
             return Ok(BoundPaidOpeningStep::Opened { free_version_id });
         }
-        let closed = PgAuthoring::close_bound_paid_opening_if_no_paid_chapters(&mut tx, claim)
-            .await?;
+        let closed =
+            PgAuthoring::close_bound_paid_opening_if_no_paid_chapters(&mut tx, claim).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         if closed {
             Ok(BoundPaidOpeningStep::ClosedEmpty)
