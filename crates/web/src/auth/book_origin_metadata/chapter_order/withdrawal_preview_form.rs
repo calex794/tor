@@ -58,8 +58,14 @@ pub(super) async fn submit(
     for row in preview.chapters {
         let facts: Vec<&str> = [
             (row.has_purchase_history, "есть история покупок"),
-            (row.has_saved_free_pin, "есть сохранённая бесплатная редакция"),
-            (row.has_layer_free_archive, "есть бесплатная редакция в архиве слоя"),
+            (
+                row.has_saved_free_pin,
+                "есть сохранённая бесплатная редакция",
+            ),
+            (
+                row.has_layer_free_archive,
+                "есть бесплатная редакция в архиве слоя",
+            ),
             (row.has_working_draft, "есть рабочий черновик"),
         ]
         .into_iter()

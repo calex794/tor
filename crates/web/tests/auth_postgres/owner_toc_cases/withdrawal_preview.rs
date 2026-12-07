@@ -23,9 +23,8 @@ pub(super) async fn verify_preview(
     let page = body_of(page).await;
     assert!(page.contains("published-withdrawal-preview"));
     let csrf = csrf_token(&page);
-    let form = format!(
-        "action=published_withdrawal_preview&bulk_numbers={published}&csrf_token={csrf}"
-    );
+    let form =
+        format!("action=published_withdrawal_preview&bulk_numbers={published}&csrf_token={csrf}");
     let cookies = format!("{session}; {csrf_cookie}");
     let no_csrf = send(app, request("POST", &route, &form, session, ORIGIN)).await;
     assert_eq!(no_csrf.status(), StatusCode::FORBIDDEN);
@@ -44,6 +43,8 @@ pub(super) async fn verify_preview(
     );
     let rejected = send(app, request("POST", &route, &mixed, &cookies, ORIGIN)).await;
     assert_eq!(rejected.status(), StatusCode::CONFLICT);
-    assert!(!body_of(rejected).await.contains(&format!("Глава №{published}:")));
+    assert!(!body_of(rejected)
+        .await
+        .contains(&format!("Глава №{published}:")));
     println!("BOOK_07_PUBLISHED_WITHDRAWAL_PREVIEW_HTTP_READ_ONLY_OK");
 }
