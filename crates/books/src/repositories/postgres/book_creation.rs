@@ -317,8 +317,7 @@ impl PgAuthoring {
             )
             .await?;
         }
-        paid_opening_settings::insert_creation_settings(&mut tx, user_id, book_id, opening)
-            .await?;
+        paid_opening_settings::insert_creation_settings(&mut tx, user_id, book_id, opening).await?;
         sqlx::query(
             "UPDATE book_create_commands SET book_id=$3 WHERE user_id=$1 AND command_key=$2",
         )

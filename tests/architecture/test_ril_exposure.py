@@ -58,7 +58,7 @@ class RilExposureTests(unittest.TestCase):
     def test_current_contract_is_loopback_and_off_by_default(self):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
-        self.assertEqual(report["route_bindings"], 482)  # Includes owner registration resubmission.
+        self.assertEqual(report["route_bindings"], 484)  # Includes both opening settings actions.
         self.assertEqual(report["route_pairs"], 479)
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)

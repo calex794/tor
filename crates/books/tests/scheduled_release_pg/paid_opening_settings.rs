@@ -709,10 +709,20 @@ async fn enot_opening_creation_is_atomic_with_exact_command_replay() {
     assert_eq!(before, 0);
     let (a, b) = tokio::join!(
         service.create_owned_book_with_opening_settings(
-            owner, &digest, &command, None, Some(25), choice,
+            owner,
+            &digest,
+            &command,
+            None,
+            Some(25),
+            choice,
         ),
         service.create_owned_book_with_opening_settings(
-            owner, &digest, &command, None, Some(25), choice,
+            owner,
+            &digest,
+            &command,
+            None,
+            Some(25),
+            choice,
         ),
     );
     let id = a.unwrap();

@@ -138,9 +138,12 @@ pub(super) async fn creation_related_selection(
     let valid = format!("{form}&related_book_ids={target}&chapter_price_override_minor=175");
     let invalid = valid.replace("opening_cap=-1", "opening_cap=-2");
     assert_eq!(
-        send(app, request("POST", "/me/books", &invalid, &cookies, ORIGIN))
-            .await
-            .status(),
+        send(
+            app,
+            request("POST", "/me/books", &invalid, &cookies, ORIGIN)
+        )
+        .await
+        .status(),
         StatusCode::BAD_REQUEST
     );
     let created = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
@@ -154,9 +157,12 @@ pub(super) async fn creation_related_selection(
     assert_eq!(replay.headers()[header::LOCATION], location.as_str());
     let changed = valid.replace("opening_cap=-1", "opening_cap=9");
     assert_eq!(
-        send(app, request("POST", "/me/books", &changed, &cookies, ORIGIN))
-            .await
-            .status(),
+        send(
+            app,
+            request("POST", "/me/books", &changed, &cookies, ORIGIN)
+        )
+        .await
+        .status(),
         StatusCode::CONFLICT
     );
     let settings = format!("{location}/settings");
