@@ -56,6 +56,11 @@ fn csrf(headers: &axum::http::HeaderMap, body: &str) -> (String, String) {
 }
 
 pub(super) async fn exercise(url: &str, app: &Router, fence: Arc<LaunchFence>) {
+    exercise_case(url, app, fence.clone(), false).await;
+    exercise_case(url, app, fence, true).await;
+}
+
+async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_context: bool) {
     assert_eq!(
         url.rsplit_once('@').map(|(_, target)| target),
         Some("127.0.0.1:5432/tor_ci")
@@ -123,9 +128,9 @@ pub(super) async fn exercise(url: &str, app: &Router, fence: Arc<LaunchFence>) {
     let (status, headers, page) = request(app, "GET", VERIFY, "", "").await;
     assert_eq!(status, StatusCode::OK);
     assert!(!page.contains(proof.as_str()));
-    let (scanner, scanner_form) = csrf(&headers, &page);
+    let (scanner, scanner_csrf) = csrf(&headers, &page);
     let scanner_form = zeroize::Zeroizing::new(format!(
-        "{scanner_form}&token={}&mode=automatic",
+        "{scanner_csrf}&token={}&mode=automatic",
         proof.as_str()
     ));
     assert_eq!(
@@ -135,19 +140,58 @@ pub(super) async fn exercise(url: &str, app: &Router, fence: Arc<LaunchFence>) {
         StatusCode::UNAUTHORIZED
     );
 
-    let form_with_proof =
-        zeroize::Zeroizing::new(format!("{form}&token={}&mode=automatic", proof.as_str()));
-    assert_eq!(
-        request(app, "POST", VERIFY, &account, form_with_proof.as_str())
+    assert!(
+        accounts
+            .verified_mail_delivery_address(id)
             .await
-            .0,
-        StatusCode::NO_CONTENT
+            .unwrap()
+            .is_none()
     );
-    assert_eq!(
-        request(app, "POST", VERIFY, &account, form_with_proof.as_str())
+    if cross_context {
+        let manual_form = zeroize::Zeroizing::new(format!(
+            "{scanner_csrf}&token={}&mode=manual",
+            proof.as_str()
+        ));
+        let (status, headers, body) =
+            request(app, "POST", VERIFY, &scanner, manual_form.as_str()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(headers.get(header::SET_COOKIE).is_none());
+        assert!(!body.contains(proof.as_str()));
+        assert_eq!(
+            request(app, "POST", VERIFY, &scanner, manual_form.as_str())
+                .await
+                .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            pg(
+                url,
+                &format!("SELECT count(*) FROM sessions WHERE user_id={id}"),
+            ),
+            "1"
+        );
+    } else {
+        let form_with_proof =
+            zeroize::Zeroizing::new(format!("{form}&token={}&mode=automatic", proof.as_str()));
+        assert_eq!(
+            request(app, "POST", VERIFY, &account, form_with_proof.as_str())
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            request(app, "POST", VERIFY, &account, form_with_proof.as_str())
+                .await
+                .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+    assert!(
+        accounts
+            .verified_mail_delivery_address(id)
             .await
-            .0,
-        StatusCode::UNPROCESSABLE_ENTITY
+            .unwrap()
+            .is_some()
     );
     let (status, _, page) = request(app, "GET", "/me", &account, "").await;
     assert_eq!(status, StatusCode::OK);
@@ -176,5 +220,9 @@ pub(super) async fn exercise(url: &str, app: &Router, fence: Arc<LaunchFence>) {
              DELETE FROM users WHERE id={id}"
         ),
     );
-    println!("TOR_ENOT03_REGISTRATION_RESEND_SMTP_HTTP_OK");
+    if cross_context {
+        println!("TOR_ENOT03_REGISTRATION_RESEND_SMTP_SIGNED_OUT_MANUAL_OK");
+    } else {
+        println!("TOR_ENOT03_REGISTRATION_RESEND_SMTP_HTTP_OK");
+    }
 }
