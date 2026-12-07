@@ -115,6 +115,59 @@ pub(super) async fn verify_two(
             .unwrap();
     tx.commit().await.unwrap();
     let first = reserved.get();
+    let first_chapter = editions[0].chapter_id.get();
+    let second_chapter = editions[1].chapter_id.get();
+    let policy = claim.policy_revision;
+    let draft = scalar(
+        url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES ({first_chapter},2,'Synthetic private working draft') RETURNING id"
+        ),
+    );
+    pg(
+        url,
+        &format!(
+            "BEGIN; SELECT id FROM books WHERE id={book} FOR UPDATE;
+             INSERT INTO chapter_working_drafts(chapter_id,version_id)
+             VALUES({first_chapter},{draft}); COMMIT"
+        ),
+    );
+    for _ in 0..2 {
+        assert_eq!(
+            paid.resume_or_close_bound_paid_opening_one(free, &claim)
+                .await,
+            Err(AuthorError::Conflict)
+        );
+    }
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT cap.remaining_openings,s.verified_chapters,s.closed_at IS NULL,
+                   (SELECT count(*) FROM book_paid_opening_transition_receipts
+                    WHERE book_id={book} AND authorization_id={policy}),
+                   (SELECT count(*) FROM book_paid_opening_preparations
+                    WHERE book_id={book} AND policy_revision={policy}
+                      AND chapter_id={first_chapter} AND reserved_free_version_id={first}),
+                   (SELECT count(*) FROM book_paid_opening_preparations
+                    WHERE book_id={book} AND policy_revision={policy}
+                      AND chapter_id={second_chapter})
+                 FROM book_paid_opening_execution_caps cap
+                 JOIN book_paid_free_opening_slots s USING(book_id,policy_revision)
+                 WHERE cap.book_id={book}"
+            )
+        ),
+        "2|0|t|0|1|0"
+    );
+    pg(
+        url,
+        &format!(
+            "BEGIN; SELECT id FROM books WHERE id={book} FOR UPDATE;
+             DELETE FROM chapter_working_drafts
+             WHERE chapter_id={first_chapter} AND version_id={draft}; COMMIT"
+        ),
+    );
     assert_eq!(
         paid.resume_or_close_bound_paid_opening_one(free, &claim)
             .await,
@@ -127,6 +180,11 @@ pub(super) async fn verify_two(
             .await,
         Ok(first)
     );
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_BLOCKED_DRAFT_KEEPS_EXACT_RESERVATION_WITHOUT_SKIP_OK"
+    )
+    .unwrap();
     assert_eq!(
         paid.execute_bound_paid_opening_single(free, &claim, editions[1])
             .await,
