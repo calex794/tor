@@ -137,7 +137,7 @@ pub(super) async fn verify_two(
         assert_eq!(
             paid.resume_or_close_bound_paid_opening_one(free, &claim)
                 .await,
-            Err(AuthorError::Conflict)
+            Ok(BoundPaidOpeningStep::WorkingDraftBlocksReservedChapter)
         );
     }
     assert_eq!(
@@ -183,6 +183,11 @@ pub(super) async fn verify_two(
     writeln!(
         std::io::stdout().lock(),
         "ENOT_OPENING_BLOCKED_DRAFT_KEEPS_EXACT_RESERVATION_WITHOUT_SKIP_OK"
+    )
+    .unwrap();
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_WORKING_DRAFT_REPORTS_SPECIFIC_SAFE_PAUSE_OK"
     )
     .unwrap();
     assert_eq!(

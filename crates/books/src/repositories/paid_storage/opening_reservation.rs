@@ -8,6 +8,13 @@ use crate::{
 use sqlx::{PgPool, Postgres, Transaction};
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
+/// Metadata for the exact existing reservation under a live bound lease.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BoundPaidOpeningReservation {
+    pub current: ChapterVersionRef,
+    pub has_working_draft: bool,
+}
+
 impl PgPaidStorage {
     /// The configured executor reserves only under enabled, bound authority.
     /// No storage traffic takes place while these locks are held.
@@ -44,6 +51,18 @@ impl PgPaidStorage {
         tx: &mut Transaction<'_, Postgres>,
         claim: &PaidOpeningSlotClaim,
     ) -> Result<Option<ChapterVersionRef>, AuthorError> {
+        Ok(Self::inspect_bound_paid_opening_reservation(tx, claim)
+            .await?
+            .map(|work| work.current))
+    }
+
+    /// The caller can report a protected draft without touching provider data
+    /// or trying a replacement chapter. Every successful execution still
+    /// rechecks the draft under its original Book lock.
+    pub async fn inspect_bound_paid_opening_reservation(
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &PaidOpeningSlotClaim,
+    ) -> Result<Option<BoundPaidOpeningReservation>, AuthorError> {
         PgAuthoring::require_live_paid_opening_authorization(
             tx,
             claim.book_id,
@@ -64,8 +83,9 @@ impl PgPaidStorage {
         if cap.is_none() {
             return Err(AuthorError::Conflict);
         }
-        let pending: Option<(i64, i64)> = sqlx::query_as(
-            "SELECT p.chapter_id,p.expected_paid_version_id
+        let pending: Option<(i64, i64, bool)> = sqlx::query_as(
+            "SELECT p.chapter_id,p.expected_paid_version_id,
+               EXISTS(SELECT 1 FROM chapter_working_drafts d WHERE d.chapter_id=p.chapter_id)
              FROM book_paid_opening_preparations p
              WHERE p.book_id=$1 AND p.policy_revision=$2
                AND p.target_at=to_timestamp($3::bigint::double precision)
@@ -82,10 +102,15 @@ impl PgPaidStorage {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         pending
-            .map(|(chapter, version)| {
-                Ok(ChapterVersionRef {
-                    chapter_id: PositiveId::new(chapter).map_err(|_| AuthorError::Unavailable)?,
-                    version_id: PositiveId::new(version).map_err(|_| AuthorError::Unavailable)?,
+            .map(|(chapter, version, has_working_draft)| {
+                Ok(BoundPaidOpeningReservation {
+                    current: ChapterVersionRef {
+                        chapter_id: PositiveId::new(chapter)
+                            .map_err(|_| AuthorError::Unavailable)?,
+                        version_id: PositiveId::new(version)
+                            .map_err(|_| AuthorError::Unavailable)?,
+                    },
+                    has_working_draft,
                 })
             })
             .transpose()
