@@ -204,7 +204,9 @@ pub(super) async fn check(f: &Fixture, total: usize) {
     }
     let mut real_urls = Vec::new();
     for part in bucket(first)..=bucket(last) {
-        real_urls.extend(chapter_urls(&real.prepare_shard(&search, part).await.unwrap()));
+        real_urls.extend(chapter_urls(
+            &real.prepare_shard(&search, part).await.unwrap(),
+        ));
     }
     assert_eq!(real_urls, samples);
 
