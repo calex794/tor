@@ -440,3 +440,38 @@ async fn auth_read_seo_anonymous_cutoff_policy_matrix() {
     .unwrap();
     assert_eq!(rows, vec![(0, 0, 300), (10, 10, 290), (30, 30, 270)]);
 }
+
+// The metadata SEO path is deliberately anonymous and basic-tier only.
+// Compare the optimized extent gate with C's canonical NULL-session
+// decision as WHERE predicates, including SQL NULL and malformed facts.
+#[tokio::test]
+#[ignore = "requires isolated tor_ci PostgreSQL and migrations"]
+async fn auth_read_seo_anonymous_extent_matches_canonical_full_decision() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable test database URL");
+    let pool = PgPool::connect(&url).await.unwrap();
+    let db: String = sqlx::query_scalar("SELECT current_database()")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(db, "tor_ci");
+
+    let (total, differences): (i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(*) FILTER (WHERE
+              ((auth_read_free_decision(m.mode,n.cutoff,p.percent::smallint,r.revision,
+                    c.number,t.tier,NULL::bytea)='full_open') IS TRUE)
+              IS DISTINCT FROM
+              ((t.tier='basic' AND auth_read_guest_extent(
+                    m.mode,n.cutoff,p.percent::smallint,r.revision,c.number)='full') IS TRUE))
+         FROM (VALUES ('open'::text),('login_preview'),('unknown'),(NULL)) m(mode)
+         CROSS JOIN (VALUES (-1),(0),(10),(NULL::integer)) n(cutoff)
+         CROSS JOIN (VALUES (10::smallint),(20),(30),(50),(15),(NULL)) p(percent)
+         CROSS JOIN (VALUES (-1::bigint),(0),(1),(NULL)) r(revision)
+         CROSS JOIN (VALUES (-1),(0),(1),(10),(11),(300),(NULL::integer)) c(number)
+         CROSS JOIN (VALUES ('basic'::text),('adult'),('pro_adult'),('unknown'),(NULL)) t(tier)",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(total, 13_440);
+    assert_eq!(differences, 0, "SEO must not broaden anonymous full access");
+}
