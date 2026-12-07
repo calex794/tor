@@ -1,7 +1,7 @@
 //! Actual bound Moscow occurrence opening two verified private editions.
 use super::*;
 use tor_books::{
-    repositories::postgres::{PaidOpeningCadence, PaidOpeningWrite},
+    repositories::postgres::{PaidOpeningCadence, PaidOpeningDraftPause, PaidOpeningWrite},
     services::authoring::{save_chapter, AuthorError, SaveChapterRequest},
 };
 use tor_web::{paid_author_publish::BoundPaidOpeningStep, PgPaidAuthorPublisher};
@@ -118,6 +118,10 @@ pub(super) async fn verify_two(
     let first_chapter = editions[0].chapter_id.get();
     let second_chapter = editions[1].chapter_id.get();
     let policy = claim.policy_revision;
+    assert_eq!(
+        schedule.owned_paid_opening_draft_pause(&digest, book).await,
+        Ok(None)
+    );
     let draft = scalar(
         url,
         &format!(
@@ -132,6 +136,38 @@ pub(super) async fn verify_two(
              INSERT INTO chapter_working_drafts(chapter_id,version_id)
              VALUES({first_chapter},{draft}); COMMIT"
         ),
+    );
+    assert_eq!(
+        schedule.owned_paid_opening_draft_pause(&digest, book).await,
+        Ok(Some(PaidOpeningDraftPause {
+            chapter_id: first_chapter,
+            chapter_no: 1,
+            target_unix: target,
+        }))
+    );
+    let outsider = session_token_digest(&generate_session_token());
+    let outsider_id: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES('enot-opening-pause-outsider@tor-ci.example','Pause outsider','$argon2id$test')
+         RETURNING id",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO sessions(user_id,token_hash,expires_at)
+         VALUES($1,$2,now()+interval '1 hour')",
+    )
+    .bind(outsider_id)
+    .bind(outsider.as_slice())
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        schedule
+            .owned_paid_opening_draft_pause(&outsider, book)
+            .await,
+        Err(AuthorError::Missing)
     );
     for _ in 0..2 {
         assert_eq!(
@@ -168,6 +204,15 @@ pub(super) async fn verify_two(
              WHERE chapter_id={first_chapter} AND version_id={draft}; COMMIT"
         ),
     );
+    assert_eq!(
+        schedule.owned_paid_opening_draft_pause(&digest, book).await,
+        Ok(None)
+    );
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_OWNER_SEES_ONLY_LIVE_EXACT_DRAFT_PAUSE_OK"
+    )
+    .unwrap();
     assert_eq!(
         paid.resume_or_close_bound_paid_opening_one(free, &claim)
             .await,
