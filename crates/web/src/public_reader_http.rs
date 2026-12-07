@@ -337,19 +337,30 @@ pub(super) async fn reader_page(
     } else {
         None
     };
-    let transport = match cipher_origin {
-        Some(origin) => pages::FreeReaderTransport::Cipher(origin),
-        None => pages::FreeReaderTransport::Legacy(requires_same_origin),
+    let html = if cipher_origin.is_none() && !requires_same_origin {
+        pages::reader_with_public_discussions(
+            &chapter,
+            Some(id),
+            progress_csrf.as_deref(),
+            query.issue.as_deref(),
+            discussion.as_ref(),
+            query.comment.as_deref(),
+        )
+    } else {
+        let transport = match cipher_origin {
+            Some(origin) => pages::FreeReaderTransport::Cipher(origin),
+            None => pages::FreeReaderTransport::Legacy(requires_same_origin),
+        };
+        pages::reader_with_public_transport(
+            &chapter,
+            Some(id),
+            progress_csrf.as_deref(),
+            query.issue.as_deref(),
+            discussion.as_ref(),
+            query.comment.as_deref(),
+            transport,
+        )
     };
-    let html = pages::reader_with_public_transport(
-        &chapter,
-        Some(id),
-        progress_csrf.as_deref(),
-        query.issue.as_deref(),
-        discussion.as_ref(),
-        query.comment.as_deref(),
-        transport,
-    );
     let html = if let Some(editorial) = &state.editorial {
         editorial
             .attach(
