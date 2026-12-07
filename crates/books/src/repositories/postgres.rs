@@ -50,8 +50,8 @@ pub use chapter_bulk_draft_archive::{
 pub use chapter_bulk_publish::BulkFreePublishPreview;
 pub use chapter_bulk_schedule::{BulkFreeSchedulePreview, BulkScheduleChapter, MAX_BULK_SCHEDULE};
 pub use chapter_bulk_schedule_change::{BulkScheduleChange, BulkScheduleChangePreview};
-pub use chapter_withdrawal_preview::{PublishedWithdrawalImpact, PublishedWithdrawalPreview};
 pub use chapter_schedule::DueReleaseOutcome;
+pub use chapter_withdrawal_preview::{PublishedWithdrawalImpact, PublishedWithdrawalPreview};
 mod legacy_title_guard;
 mod mail_aliases;
 mod origin_metadata;
