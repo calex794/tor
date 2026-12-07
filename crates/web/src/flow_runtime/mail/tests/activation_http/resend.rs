@@ -140,13 +140,11 @@ async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_c
         StatusCode::UNAUTHORIZED
     );
 
-    assert!(
-        accounts
-            .verified_mail_delivery_address(id)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(accounts
+        .verified_mail_delivery_address(id)
+        .await
+        .unwrap()
+        .is_none());
     if cross_context {
         let manual_form = zeroize::Zeroizing::new(format!(
             "{scanner_csrf}&token={}&mode=manual",
@@ -186,13 +184,11 @@ async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_c
             StatusCode::UNPROCESSABLE_ENTITY
         );
     }
-    assert!(
-        accounts
-            .verified_mail_delivery_address(id)
-            .await
-            .unwrap()
-            .is_some()
-    );
+    assert!(accounts
+        .verified_mail_delivery_address(id)
+        .await
+        .unwrap()
+        .is_some());
     let (status, _, page) = request(app, "GET", "/me", &account, "").await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("Электронная почта подтверждена."));
