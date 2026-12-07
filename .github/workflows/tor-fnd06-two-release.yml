@@ -140,6 +140,8 @@ jobs:
           assert report["same_binary_both_slots"] is False
           required = {int(value) for value in os.environ["TOR_S061_REQUIRED_MIGRATIONS"].split()}
           assert required and required.issubset(report["added_migrations"]), report["added_migrations"]
+          if os.environ["TOR_S061_PROFILE"] == "legacy-bodyless":
+              assert 202998431705 in report["added_migrations"]
           candidate_sha = os.environ["GITHUB_SHA"]
           assert report["checked_out_sha"] == candidate_sha, report["checked_out_sha"]
           assert report["populated_catalog_verified"] is True
