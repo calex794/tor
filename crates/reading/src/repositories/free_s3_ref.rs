@@ -3,6 +3,7 @@
 use sqlx::{PgPool, Row};
 
 mod current;
+mod current_encrypted;
 pub use current::CurrentFreeStorageRef;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
