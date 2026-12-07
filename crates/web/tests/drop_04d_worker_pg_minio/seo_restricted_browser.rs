@@ -14,9 +14,7 @@ pub(super) async fn check(f: &Fixture, open: u64, restricted: u64, paid: u64) {
         "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_auth_read_ci"
     );
     assert_eq!(std::env::var("TOR_AUTH_READ_MATRIX_CI").as_deref(), Ok("1"));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-        .await
-        .unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let pool = f.catalog.pool();
     let accounts = PgAccounts::from_pool(pool.clone());
