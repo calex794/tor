@@ -128,7 +128,7 @@ pub(super) async fn verify(
         guest["plaintext_sha256"],
         hex::encode(authorized.plaintext_sha256)
     );
-    decrypt_current(guest["content"].clone());
+    decrypt_wire(guest, chapter, version);
     let wrong = format!(
         "/api/v1/chapters/{chapter}/free-cipher-grant?version_id={}",
         version + 1
@@ -254,7 +254,7 @@ pub(super) async fn verify(
     assert_eq!(historical.status(), StatusCode::OK);
     let historical = decode(historical).await;
     assert_eq!(historical["version_id"], version.to_string());
-    decrypt_current(historical["content"].clone());
+    decrypt_wire(historical, chapter, version);
     assert_eq!(
         private_get(&app, &saved_path, Some(&other_token))
             .await
@@ -299,6 +299,66 @@ pub(super) async fn verify(
         "DROP_U_CURRENT_FREE_REUSES_VERIFIED_CIPHERTEXT_WITHOUT_NEW_EDITION_OK"
     )
     .unwrap();
+}
+
+/// Exercise the actual browser module, not a second hand-written decoder.
+fn decrypt_wire(grant: Value, chapter: i64, version: i64) {
+    const VERIFY: &str = r#"
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { webcrypto } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+globalThis.crypto ??= webcrypto;
+const { decryptFreeGrant } = await import(pathToFileURL(process.argv[1]).href);
+const { grant, chapter, version, text, origin } = JSON.parse(readFileSync(0,'utf8'));
+const decode = (value, id = version, host = origin, retrieve = fetch) =>
+  decryptFreeGrant(value, chapter, id, host, retrieve);
+const opened = await decode(grant);
+assert.equal(opened.versionId, version);
+assert.equal(opened.text, text);
+assert.equal(opened.plaintextSha256, grant.plaintext_sha256);
+let requests = 0;
+const never = async () => { requests++; throw Error('unexpected GET'); };
+for (const changed of [
+  {...grant, schema:'tor.paid_delivery.v1'},
+  {...grant, version_id:String(BigInt(version)+1n)},
+  {...grant, plaintext_sha256:'0'.repeat(64)},
+  {...grant, expires_at:'2000-01-01T00:00:00Z'},
+]) await assert.rejects(() => decode(changed, version, origin, never));
+await assert.rejects(() => decode(grant, version, 'https://wrong.example', never));
+assert.equal(requests, 0);
+await assert.rejects(() => decode(grant, version, origin, async (url, opts) => {
+  const reply = await fetch(url, opts);
+  const bytes = new Uint8Array(await reply.arrayBuffer());
+  bytes[bytes.length-1] ^= 1;
+  return new Response(bytes);
+}));
+"#;
+    let module = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("assets/newboo-paid-reader.mjs");
+    let mut child = Command::new("node")
+        .args(["--input-type=module", "-e", VERIFY])
+        .arg(module)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        serde_json::to_writer(
+            &mut input,
+            &json!({
+                "grant":grant,"chapter":chapter.to_string(),"version":version.to_string(),
+                "text":TEXT_V2,"origin":ENDPOINT
+            }),
+        )
+        .unwrap();
+    }
+    assert!(
+        child.wait().unwrap().success(),
+        "the real FREE browser decoder must verify the exact edition and reject tampering"
+    );
 }
 
 fn decrypt_current(content: Value) {
