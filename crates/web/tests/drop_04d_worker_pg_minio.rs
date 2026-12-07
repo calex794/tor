@@ -13,6 +13,8 @@ mod guest_prefix;
 mod public_append;
 #[path = "drop_04d_worker_pg_minio/seo_chapter_http.rs"]
 mod seo_chapter_http;
+#[path = "drop_04d_worker_pg_minio/seo_restricted_matrix.rs"]
+mod seo_restricted_matrix;
 #[path = "drop_04d_worker_pg_minio/support.rs"]
 mod support;
 use std::time::Instant;
