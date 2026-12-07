@@ -1,10 +1,10 @@
 //! DROP-U1c: opt-in HTTP adapter for exact encrypted FREE SINGLE editions.
 //! Constructor is explicit; production activation remains a separate gate.
-use super::{free_response, is_valid_cipher_origin};
+use super::free_response;
 use crate::auth_cookies::{private_response, CookiePolicy};
 use axum::{
     extract::{Path, Query, State},
-    http::{header, HeaderMap, Method, StatusCode},
+    http::{header, HeaderMap, Method, StatusCode, Uri},
     response::Response,
     routing::get,
     Json, Router,
@@ -15,6 +15,7 @@ use tokio::sync::Semaphore;
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_contracts::paid_delivery::{
     ChapterVersionRef, DeliveryError, GrantedContent, PositiveId, PrivateObjectDeliveryPort,
+    SecretValue,
 };
 use tor_reading::{
     repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref},
@@ -251,6 +252,25 @@ async fn saved_grant(
         grant.expires_at,
         grant.content,
     ))
+}
+
+/// G already validates the object key; additionally pin the browser's
+/// destination to the operator-configured public S3 origin.
+fn is_valid_cipher_origin(signed: &SecretValue, expected: &str) -> bool {
+    let Ok(value) = serde_json::to_value(signed) else {
+        return false;
+    };
+    let Some(raw) = value.as_str() else {
+        return false;
+    };
+    let Ok(uri) = raw.parse::<Uri>() else {
+        return false;
+    };
+    let actual = uri
+        .authority()
+        .zip(uri.scheme_str())
+        .map(|(authority, scheme)| format!("{scheme}://{authority}"));
+    actual.as_deref() == Some(expected)
 }
 
 fn wire(
