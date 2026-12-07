@@ -67,7 +67,7 @@ pub use paid_opening_execution::PreparedPaidOpeningExecution;
 mod paid_opening_pause;
 pub use paid_opening_pause::PaidOpeningDraftPause;
 mod paid_opening_settings;
-pub use paid_opening_settings::{PaidOpeningCadence, PaidOpeningWrite};
+pub use paid_opening_settings::{PaidOpeningBookForm, PaidOpeningCadence, PaidOpeningWrite};
 mod paid_opening_slots;
 pub use paid_opening_slots::PaidOpeningSlotClaim;
 mod paid_free_opening;

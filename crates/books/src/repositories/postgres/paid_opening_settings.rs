@@ -10,6 +10,8 @@ use crate::services::{
     },
 };
 use sqlx::{Postgres, Row, Transaction};
+mod form_view;
+pub use form_view::PaidOpeningBookForm;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PaidOpeningCadence {

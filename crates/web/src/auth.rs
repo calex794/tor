@@ -42,6 +42,7 @@ mod admin_traffic;
 mod audience_http;
 pub(crate) mod auth_observation;
 mod author_book_page;
+mod author_opening_settings;
 mod author_price_defaults;
 mod batch_checkout_browser;
 pub(crate) mod behavior_consent;
@@ -291,6 +292,7 @@ fn router_inner(
         .merge(book_ordinary_deletion::router())
         .merge(book_ownership_finance::router())
         .merge(author_price_defaults::router())
+        .merge(author_opening_settings::router())
         .merge(book_related::router().merge(book_origin_metadata::router()))
         .merge(admin_mail_routes::member_routes())
         .route(

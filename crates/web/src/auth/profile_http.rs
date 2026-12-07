@@ -104,6 +104,12 @@ async fn author_publication_settings(
     html.push_str(
         &super::author_price_defaults::delayed_template::account_form(template.as_ref(), csrf),
     );
+    let opening = state
+        .authoring
+        .author_paid_opening_form(actor)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    html.push_str(&super::author_opening_settings::account_form(opening, csrf));
     Ok(html)
 }
 
