@@ -1,4 +1,4 @@
-//! #1522: exercise the real owner HTML and cursors on a 500+ chapter book.
+//! #1522: exercise the real owner HTML and cursors on 500+ and 100k chapter books.
 use super::*;
 
 const ADDED: i32 = 517;
@@ -106,4 +106,80 @@ pub(super) async fn verify_book_pages(
            AND title='{PRIVATE_TITLE}' AND visibility='draft'"
     ));
     println!("BOOK_04_OWNER_TOC_517_DRAFTS_HTTP_OK");
+    verify_large_book_pages(
+        app,
+        book,
+        session,
+        revoked,
+        revision,
+        (after_number, after_id),
+    )
+    .await;
+}
+
+async fn verify_large_book_pages(
+    app: &Router,
+    book: i64,
+    session: &str,
+    revoked: &str,
+    revision: i64,
+    (anchor_number, anchor_id): (i32, i64),
+) {
+    const LARGE: i32 = 100_000;
+    const LABEL: &str = "OWNER_TOC_100K_DRAFT_PRIVATE";
+    let first = anchor_number + 1;
+    let last = anchor_number + LARGE;
+    let base: i64 = fixture_sql("SELECT COALESCE(max(id),0)+1000000 FROM chapters")
+        .parse()
+        .unwrap();
+    fixture_sql(&format!(
+        "INSERT INTO chapters (id,book_id,chapter_no,title,visibility,access_level,price_amount)
+         SELECT {base}+n,{book},n,'{LABEL}','draft','free',0
+         FROM generate_series({first},{last}) n"
+    ));
+    let book_url = format!("/books/{book}");
+    for (after, id) in [
+        (anchor_number, anchor_id),
+        (
+            anchor_number + LARGE / 2,
+            base + i64::from(anchor_number + LARGE / 2),
+        ),
+        (last - 7, base + i64::from(last - 7)),
+    ] {
+        let url = format!("{book_url}?limit={PAGE}&after={revision}:{after}.{id}");
+        let response = send(app, request("GET", &url, "", session, ORIGIN)).await;
+        assert_eq!(response.status(), StatusCode::OK, "cursor after {after}");
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let html = body_of(response).await;
+        let actual: Vec<i32> = html
+            .split("name=\"toc_chapter\" type=\"checkbox\" value=\"")
+            .skip(1)
+            .map(|part| part.split_once('"').unwrap().0.parse().unwrap())
+            .collect();
+        let end = last.min(after + i32::try_from(PAGE).unwrap());
+        assert_eq!(actual, ((after + 1)..=end).collect::<Vec<_>>());
+        assert_eq!(html.matches(LABEL).count(), actual.len());
+        let next = format!("href=\"{book_url}?limit={PAGE}&amp;after=");
+        if end == last {
+            assert_eq!(html.matches(&next).count(), 0);
+        } else {
+            assert_eq!(html.matches(&next).count(), 1);
+            let expected = format!("{next}{revision}:{end}.{}#chapters", base + i64::from(end));
+            assert!(html.contains(&expected), "next cursor must stay exact");
+        }
+    }
+
+    for cookies in ["", revoked] {
+        let url = format!("{book_url}?limit={PAGE}");
+        let response = send(app, request("GET", &url, "", cookies, ORIGIN)).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let html = body_of(response).await;
+        assert!(!html.contains(LABEL));
+        assert!(!html.contains("owner-toc-selection"));
+    }
+    fixture_sql(&format!(
+        "DELETE FROM chapters WHERE book_id={book} AND chapter_no BETWEEN {first} AND {last}
+           AND title='{LABEL}' AND visibility='draft'"
+    ));
+    println!("BOOK_08_OWNER_TOC_100K_FIRST_MIDDLE_TAIL_HTTP_OK");
 }
