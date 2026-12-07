@@ -134,6 +134,34 @@
             </div>
           </div>
         </fieldset>
+        <fieldset class="author-editor__panel" id="book-opening-panel"><legend>Автооткрытие платных глав</legend>
+          <div class="author-editor__fields">
+            <div class="author-editor__field is-wide">
+              <label for="create-opening-mode">Режим автооткрытия</label>
+              <select class="ui-select" id="create-opening-mode" name="opening_mode"><option value="off" selected>Выключено</option><option value="inherit">Наследовать шаблон автора</option><option value="override">Собственное расписание книги</option></select>
+              <p><!--AUTHOR_OPENING_TEMPLATE--> <a href="/me/settings#author-paid-opening">Шаблон автора</a>.</p>
+              <p>Поля ниже применяются только в режиме собственного расписания.</p>
+            </div>
+            <label class="author-editor__field is-wide author-editor__check"><input type="checkbox" name="opening_enabled" value="on"> Разрешить автооткрытие по этой настройке</label>
+            <div class="author-editor__field">
+              <label for="create-opening-count">Глав за один запуск</label>
+              <input class="ui-input" id="create-opening-count" name="opening_count" type="number" min="1" value="1" required>
+            </div>
+            <div class="author-editor__field">
+              <label for="create-opening-days">Интервал в днях</label>
+              <input class="ui-input" id="create-opening-days" name="opening_days" type="number" min="1" value="1" required>
+            </div>
+            <div class="author-editor__field">
+              <label for="create-opening-time">Время по Москве</label>
+              <input class="ui-input" id="create-opening-time" name="opening_time" type="time" step="60" value="06:00" required>
+            </div>
+            <div class="author-editor__field">
+              <label for="create-opening-cap">Общий лимит открытий</label>
+              <input class="ui-input" id="create-opening-cap" name="opening_cap" type="number" min="-1" value="0" required>
+            </div>
+            <p class="author-editor__field is-wide">−1 — без ограничения, 0 — выключено. Создание черновика не запускает обработчик, публикацию или продажи. Наследование использует действующую настройку автора.</p>
+          </div>
+        </fieldset>
         <fieldset class="author-editor__panel" id="book-schedule-panel"><legend>Отложенная публикация</legend>
           <p class="author-editor__hint">По умолчанию выключена. Если включить, незаполненные поля означают одну главу ежедневно в 06:00 по Москве. Расписание не публикует саму книгу и не обходит модерацию.</p>
           <div class="author-editor__fields">

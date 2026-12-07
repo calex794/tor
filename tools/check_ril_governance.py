@@ -2572,10 +2572,13 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and all(_contains_scoped_call(submit, {operation}) for operation in (
                     "create_owned_book", "create_owned_book_with_session",
                     "create_owned_book_with_schedule_template",
+                    "create_owned_book_with_opening_settings",
                 ))
                 and "session_token_digest(&token)" in submit
                 and "book_guest_reading::lock_session(&mut tx, session).await? != user_id" in repo
                 and "author_delayed_template::select_revision(&mut tx, user_id, revision)" in repo
+                and "paid_opening_settings::insert_creation_settings(&mut tx, user_id, book_id, opening)" in repo
+                and "opening != PaidOpeningWrite::Off" in repo
             )
         elif entry["source"] == "crates/web/src/auth/author_opening_settings.rs":
             repo = _production((root / "crates/books/src/repositories/postgres/paid_opening_settings.rs")

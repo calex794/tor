@@ -1,5 +1,5 @@
 //! ENOT #1467: native draft configuration forms. No execution or rollout.
-use super::{deny, session_user, AuthState};
+use super::{deny, session_user, AuthState, NewBookForm};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
     extract::{Form, Path, State},
@@ -70,6 +70,53 @@ impl OpeningForm {
             _ => Err(AuthorError::Invalid),
         }
     }
+}
+
+/// Omitted fields from an older client mean Off. A new complete form
+/// uses the same validation as the existing-book settings.
+pub(super) fn creation_selection(form: &NewBookForm) -> Result<PaidOpeningWrite, AuthorError> {
+    if form.opening_mode.is_none()
+        && form.opening_enabled.is_none()
+        && form.opening_count.is_none()
+        && form.opening_days.is_none()
+        && form.opening_time.is_none()
+        && form.opening_cap.is_none()
+    {
+        return Ok(PaidOpeningWrite::Off);
+    }
+    let input = OpeningForm {
+        expected_revision: 0,
+        expected_ownership: None,
+        mode: form.opening_mode.clone(),
+        enabled: form.opening_enabled.clone(),
+        chapters_per_slot: form.opening_count.ok_or(AuthorError::Invalid)?,
+        interval_days: form.opening_days.ok_or(AuthorError::Invalid)?,
+        moscow_time: form.opening_time.clone().ok_or(AuthorError::Invalid)?,
+        configured_cap: form.opening_cap.ok_or(AuthorError::Invalid)?,
+        csrf_token: None,
+    };
+    input.selection()
+}
+
+pub(super) fn template_summary(saved: Option<(i64, PaidOpeningCadence)>) -> String {
+    saved.map_or_else(
+        || "Шаблон автора ещё не задан. Открытия выключены.".to_owned(),
+        |(_, value)| {
+            let enabled = if value.enabled && value.configured_cap != 0 {
+                "разрешено настройкой"
+            } else {
+                "выключено настройкой"
+            };
+            format!(
+                "Шаблон: {enabled}; глав за запуск: {}; интервал: {} дн.; время: {:02}:{:02}; исходный лимит: {}.",
+                value.chapters_per_slot,
+                value.interval_days,
+                value.moscow_minute / 60,
+                value.moscow_minute % 60,
+                value.configured_cap
+            )
+        },
+    )
 }
 
 pub(super) fn router() -> Router<AuthState> {
