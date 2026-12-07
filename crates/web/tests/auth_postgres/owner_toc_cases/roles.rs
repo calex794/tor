@@ -21,13 +21,18 @@ pub(super) async fn verify_owner_only_group_surface(
         "email={}&display_name=Book08Reader&password=LongSecurePassword2026&csrf_token={csrf}",
         email.replace('@', "%40")
     );
-    let response = send(app, request("POST", "/register", &form, &csrf_cookie, ORIGIN)).await;
+    let response = send(
+        app,
+        request("POST", "/register", &form, &csrf_cookie, ORIGIN),
+    )
+    .await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
     let session = cookie(&response, "tor-dev-session=");
     let user = accounts.find_user(&email).await.unwrap().unwrap().id;
     let members = PgBookMembers::new(accounts.pool().clone());
     let path = format!("/books/{book}");
-    let author_route = format!("/me/books/{book}/settings/chapter-order?toc_chapter={draft_number}");
+    let author_route =
+        format!("/me/books/{book}/settings/chapter-order?toc_chapter={draft_number}");
     let reader = format!("/reader/{draft_id}");
     for role in [None, Some(BookRole::Translator), Some(BookRole::Moderator)] {
         match role {
@@ -52,11 +57,7 @@ pub(super) async fn verify_owner_only_group_surface(
         assert!(!html.contains("Действия с группой глав"));
         for url in [&author_route, &reader] {
             let response = send(app, request("GET", url, "", &session, ORIGIN)).await;
-            assert_eq!(
-                response.status(),
-                StatusCode::NOT_FOUND,
-                "{role:?} {url}"
-            );
+            assert_eq!(response.status(), StatusCode::NOT_FOUND, "{role:?} {url}");
             assert!(!body_of(response).await.contains("OWNER_TOC_PRIVATE_BODY"));
         }
     }

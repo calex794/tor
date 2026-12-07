@@ -133,15 +133,8 @@ pub(super) async fn verify_shared_owner_toc(
     let next = body_of(next).await;
     assert!(!next.contains("OWNER_TOC_DRAFT"));
     assert!(next.contains("OWNER_TOC_SCHEDULE"));
-    roles::verify_owner_only_group_surface(
-        app,
-        accounts,
-        book,
-        actor,
-        start,
-        saved[0].chapter_id,
-    )
-    .await;
+    roles::verify_owner_only_group_surface(app, accounts, book, actor, start, saved[0].chapter_id)
+        .await;
     verify_public_display_order(app, book, session, revoked).await;
     scale::verify_book_pages(
         app,
