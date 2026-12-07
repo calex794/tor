@@ -1,6 +1,8 @@
 //! BOOK-04: isolated shared owner TOC acceptance.
 use super::*;
 
+#[path = "owner_toc_cases/roles.rs"]
+mod roles;
 #[path = "owner_toc_cases/scale.rs"]
 mod scale;
 
@@ -131,6 +133,15 @@ pub(super) async fn verify_shared_owner_toc(
     let next = body_of(next).await;
     assert!(!next.contains("OWNER_TOC_DRAFT"));
     assert!(next.contains("OWNER_TOC_SCHEDULE"));
+    roles::verify_owner_only_group_surface(
+        app,
+        accounts,
+        book,
+        actor,
+        start,
+        saved[0].chapter_id,
+    )
+    .await;
     verify_public_display_order(app, book, session, revoked).await;
     scale::verify_book_pages(
         app,
