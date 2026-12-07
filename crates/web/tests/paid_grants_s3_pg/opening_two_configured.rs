@@ -118,6 +118,15 @@ pub(super) async fn verify_two(
     let first_chapter = editions[0].chapter_id.get();
     let second_chapter = editions[1].chapter_id.get();
     let policy = claim.policy_revision;
+    let settings_app = tor_web::router_with_postgres_reading_auth(
+        PgCatalog::connect(url).await.unwrap(),
+        PgReader::new(pool.clone()),
+        PgAccounts::from_pool(pool.clone()),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let settings_route = format!("/me/books/{book}/settings");
+    verify_pause_html(&settings_app, &settings_route, session, false).await;
     assert_eq!(
         schedule.owned_paid_opening_draft_pause(&digest, book).await,
         Ok(None)
@@ -146,7 +155,8 @@ pub(super) async fn verify_two(
         }))
     );
     let accounts = PgAccounts::from_pool(pool.clone());
-    let (_, outsider_session) = user(&accounts, "enot-opening-pause-outsider@tor-ci.example").await;
+    let (outsider_id, outsider_session) =
+        user(&accounts, "enot-opening-pause-outsider@tor-ci.example").await;
     let outsider = session_token_digest(&outsider_session);
     assert_eq!(
         schedule
@@ -154,6 +164,22 @@ pub(super) async fn verify_two(
             .await,
         Err(AuthorError::Missing)
     );
+    verify_pause_html(&settings_app, &settings_route, session, true).await;
+    let guest = private_get(&settings_app, &settings_route, None).await;
+    assert_eq!(guest.status(), StatusCode::SEE_OTHER);
+    assert!(!html_body(guest).await.contains("paid-opening-draft-pause"));
+    let denied = private_get(&settings_app, &settings_route, Some(&outsider_session)).await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+    assert!(!html_body(denied).await.contains("paid-opening-draft-pause"));
+    // An active collaborator may see the general settings, not the owner's
+    // private opening diagnostics.
+    pg(
+        url,
+        &format!(
+            "INSERT INTO book_members(book_id,user_id,role) VALUES({book},{outsider_id},'translator')"
+        ),
+    );
+    verify_pause_html(&settings_app, &settings_route, &outsider_session, false).await;
     for _ in 0..2 {
         assert_eq!(
             paid.resume_or_close_bound_paid_opening_one(free, &claim)
@@ -193,6 +219,12 @@ pub(super) async fn verify_two(
         schedule.owned_paid_opening_draft_pause(&digest, book).await,
         Ok(None)
     );
+    verify_pause_html(&settings_app, &settings_route, session, false).await;
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_OWNER_SETTINGS_HIDE_AND_SHOW_EXACT_PAUSE_OK"
+    )
+    .unwrap();
     writeln!(
         std::io::stdout().lock(),
         "ENOT_OPENING_OWNER_SEES_ONLY_LIVE_EXACT_DRAFT_PAUSE_OK"
@@ -329,4 +361,18 @@ pub(super) async fn verify_two(
         "ENOT_OPENING_DORMANT_STEP_RESUMES_OR_CLOSES_WITHOUT_PICKING_OK"
     )
     .unwrap();
+}
+
+async fn verify_pause_html(app: &Router, route: &str, session: &str, expected: bool) {
+    let response = private_get(app, route, Some(session)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let html = html_body(response).await;
+    assert_eq!(html.contains("id=\"paid-opening-draft-pause\""), expected);
+    assert!(!html.contains("Synthetic private working draft"));
+    if expected {
+        assert!(html.contains("Глава №1:"));
+        assert!(html.contains("Автооткрытие приостановлено"));
+        assert!(html.contains("лимит открытия не расходуется"));
+    }
 }
