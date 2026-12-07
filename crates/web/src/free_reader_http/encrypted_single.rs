@@ -82,6 +82,24 @@ pub fn router(
         .with_state(state))
 }
 
+/// Explicit opt-in assembly for a complete reader router with C-08 routes.
+/// The normal startup path does not call this until rollout is accepted.
+pub fn with_reader(
+    app: Router,
+    accounts: PgAccounts,
+    secure: bool,
+    public_origin: String,
+    storage: Arc<dyn PrivateObjectDeliveryPort>,
+    s3_origin: String,
+) -> Result<Router, &'static str> {
+    let shell = crate::public_reader_http::EncryptedFreeShell::new(
+        PgFreeS3Ref::new(accounts.pool().clone()),
+        s3_origin.clone(),
+    );
+    let grants = router(accounts, secure, public_origin, storage, s3_origin)?;
+    Ok(app.merge(grants).layer(axum::Extension(shell)))
+}
+
 fn deny(status: StatusCode) -> Response {
     free_response(private_response(status, &[]))
 }

@@ -4,6 +4,8 @@ use axum::response::Html;
 use std::fmt::Write;
 use tor_reading::services::library::SavedFreeChapter;
 
+mod source_shell;
+
 /// Chapter navigation is actor-scoped metadata. Both choices are displayed
 /// when a reader owns two distinct immutable editions of the same chapter.
 pub fn saved_archive_list(
@@ -164,7 +166,7 @@ fn anchor_saved_offset(
 }
 
 pub fn saved_free_reader(chapter: &SavedFreeChapter, csrf: &str) -> Html<String> {
-    saved_free_reader_internal(chapter, csrf, None)
+    saved_free_reader_with_transport(chapter, csrf, None, None)
 }
 
 /// Finalized ordinary-deletion archive only. Earlier saved-free views remain
@@ -192,10 +194,11 @@ pub fn saved_free_reader_with_paginated_toc(
     if !chapter.ordinary_deleted {
         return saved_free_reader(chapter, csrf);
     }
-    saved_free_reader_internal(
+    saved_free_reader_with_transport(
         chapter,
         csrf,
         Some((page, paid_reader_available, before, after)),
+        None,
     )
 }
 
@@ -312,7 +315,7 @@ fn archive_toc_markup(
     )
 }
 
-fn saved_free_reader_internal(
+pub(crate) fn saved_free_reader_with_transport(
     chapter: &SavedFreeChapter,
     csrf: &str,
     toc: Option<(
@@ -321,6 +324,7 @@ fn saved_free_reader_internal(
         Option<&str>,
         Option<&str>,
     )>,
+    cipher_origin: Option<&str>,
 ) -> Html<String> {
     let normalized = chapter
         .body_markdown
@@ -360,33 +364,8 @@ fn saved_free_reader_internal(
     }
 
     let s3 = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
-    let pack_attr = if s3 && std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1") {
-        " data-free-pack-reader=\"1\""
-    } else {
-        ""
-    };
     if s3 {
-        let token = if chapter.ordinary_deleted { csrf } else { "" };
-        progress_attributes=format!("id=\"chapter-text\" data-free-s3-chapter=\"{}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\" data-free-s3-saved=\"1\" data-free-s3-archive=\"{}\"{pack_attr}",chapter.chapter_id,chapter.version_id,escape_html(token),if chapter.ordinary_deleted {"1"}else{"0"});
-        if let Some(place) = chapter.saved_place {
-            write!(
-                progress_attributes,
-                " data-free-saved-block=\"{}\" data-free-saved-offset=\"{}\"",
-                place.block_index, place.char_offset
-            )
-            .expect("saved source position");
-        }
-        let source = if pack_attr.is_empty() {
-            "free-grant"
-        } else {
-            "free-source"
-        };
-        let format_arg = if pack_attr.is_empty() {
-            "&amp;format=source"
-        } else {
-            ""
-        };
-        body=format!("<p role=\"status\">Загружаем сохранённую редакцию…</p><noscript><a href=\"/api/v1/chapters/{}/{source}?mode=saved&amp;version_id={}{format_arg}\">Открыть текст без JavaScript</a></noscript>",chapter.chapter_id,chapter.version_id);
+        (progress_attributes, body) = source_shell::build(chapter, csrf, cipher_origin);
         script = "<script defer src=\"/assets/newboo-free-s3-reader.js\"></script>".to_owned();
     }
     let resume = if chapter
