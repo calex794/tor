@@ -4,9 +4,15 @@ use super::*;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_contracts::paid_delivery::{ChapterVersionPort, DeliveryError};
 use tor_reading::{
-    repositories::free_s3_ref::PgFreeS3Ref,
-    services::paid_delivery::{
-        issue_current_encrypted_free_grant, CurrentEncryptedFreePort, CurrentFreeAccess,
+    repositories::{
+        free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary, PgReadingSync,
+    },
+    services::{
+        paid_delivery::{
+            issue_current_encrypted_free_grant, issue_saved_encrypted_free_grant,
+            CurrentEncryptedFreePort, CurrentFreeAccess,
+        },
+        progress::ReadingPlace,
     },
 };
 use tor_web::PgPaidAuthorPublisher;
@@ -63,6 +69,14 @@ pub(super) async fn verify(
         .unwrap()
         .unwrap();
     let authority = PgFreeS3Ref::new(pool.clone());
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let library = PgLibrary::new(pool.clone());
+    let capture = PgFreeOpenCapture::new(pool.clone());
+    let sync = PgReadingSync::new(pool.clone());
+    let (reader_id, reader_token) = user(&accounts, "drop-u-saved-reader@tor-ci.example").await;
+    let (other_id, other_token) = user(&accounts, "drop-u-saved-other@tor-ci.example").await;
+    let reader_digest = session_token_digest(&reader_token);
+    let other_digest = session_token_digest(&other_token);
     let signer =
         PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
     let grant = || issue_current_encrypted_free_grant(&authority, &signer, pinned.chapter_id, None);
@@ -86,6 +100,43 @@ pub(super) async fn verify(
     assert_eq!(issued.pinned, pinned);
     assert_eq!(issued.plaintext_sha256, authorized.plaintext_sha256);
     decrypt_current(serde_json::to_value(issued.content).unwrap());
+    // Saving a book alone never grants an edition. Only a verified open
+    // followed by C-08 capture creates an actor-specific pin.
+    library.add_book(reader_id, book).await.unwrap();
+    library.add_book(other_id, book).await.unwrap();
+    let saved = || issue_saved_encrypted_free_grant(&authority, &signer, pinned, &reader_digest);
+    assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
+    capture
+        .issue_intent(reader_id, chapter, version, authorized.plaintext_sha256)
+        .await
+        .unwrap();
+    assert!(capture
+        .record_confirmed_for_session(
+            reader_id,
+            chapter,
+            version,
+            &hex::encode(authorized.plaintext_sha256),
+            Some(&reader_digest),
+        )
+        .await
+        .unwrap());
+    assert_eq!(saved().await.unwrap().pinned, pinned);
+    assert_eq!(
+        issue_saved_encrypted_free_grant(&authority, &signer, pinned, &other_digest)
+            .await
+            .unwrap_err(),
+        DeliveryError::Hidden
+    );
+    let position = ReadingPlace {
+        block_index: 1,
+        char_offset: 1,
+    };
+    assert_eq!(
+        sync.free_source_position(chapter, version, position)
+            .await
+            .unwrap(),
+        (true, false)
+    );
     assert_eq!(
         pg(
             url,
@@ -104,6 +155,7 @@ pub(super) async fn verify(
         &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
     );
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
     pg(
         url,
         &format!(
@@ -113,6 +165,33 @@ pub(super) async fn verify(
         ),
     );
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    // The historical pin remains readable even when the chapter is PAID.
+    let retained = saved().await.unwrap();
+    assert_eq!(retained.pinned, pinned);
+    assert_eq!(retained.plaintext_sha256, authorized.plaintext_sha256);
+    decrypt_current(serde_json::to_value(retained.content).unwrap());
+    assert_eq!(
+        sync.free_source_position(chapter, version, position)
+            .await
+            .unwrap(),
+        (true, false)
+    );
+    assert_eq!(
+        issue_saved_encrypted_free_grant(&authority, &signer, pinned, &other_digest)
+            .await
+            .unwrap_err(),
+        DeliveryError::Hidden
+    );
+    pg(
+        url,
+        &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={reader_id}"),
+    );
+    assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
+    writeln!(
+        std::io::stdout().lock(),
+        "DROP_U_SAVED_FREE_PIN_AND_SOURCE_POSITION_SURVIVE_PAID_TARIFF_OK"
+    )
+    .unwrap();
     writeln!(
         std::io::stdout().lock(),
         "DROP_U_CURRENT_FREE_REUSES_VERIFIED_CIPHERTEXT_WITHOUT_NEW_EDITION_OK"
