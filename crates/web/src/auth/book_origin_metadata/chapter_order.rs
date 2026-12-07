@@ -15,6 +15,7 @@ mod bulk_publish_form;
 mod bulk_schedule_change_form;
 mod bulk_schedule_form;
 mod group_form;
+mod withdrawal_preview_form;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
     repositories::postgres::{ChapterDisplayMove, ChapterDisplayMovePreview},
@@ -241,6 +242,9 @@ async fn submit(
     ) {
         return bulk_archive_form::submit(&state, &headers, actor, book, input).await;
     }
+    if input.action == "published_withdrawal_preview" {
+        return withdrawal_preview_form::submit(&state, &headers, actor, book, input).await;
+    }
     if input.bulk_numbers.is_some() || input.bulk_utc.is_some() || input.bulk_plan.is_some() {
         return error(AuthorError::Invalid);
     }
@@ -403,13 +407,15 @@ fn form(
 <a href="#bulk-free-publish">Публикация</a> ·
 <a href="#bulk-free-schedule">Новая отложка</a> ·
 <a href="#bulk-schedule-change">Перенос или отмена срока</a> ·
-<a href="#bulk-draft-archive">Архив черновиков</a>
+<a href="#bulk-draft-archive">Архив черновиков</a> ·
+<a href="#published-withdrawal-preview">Проверка опубликованных глав</a>
 </nav>"##;
         let group = group_form::controls(book, csrf, selected);
         format!(r#"{sections}<section id="chapter-order">{html}{group}</section>"#)
             + &bulk_publish_form::controls(book, csrf, selected)
             + &bulk_schedule_form::controls(book, csrf, selected)
             + &bulk_schedule_change_form::controls(book, csrf, selected)
+            + &withdrawal_preview_form::controls(book, csrf, selected)
             + history
     } else {
         html
