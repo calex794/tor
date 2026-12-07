@@ -7,10 +7,15 @@
 //! limiting, private S3 and the protected browser are verified end-to-end.
 mod assets;
 mod current_free;
+mod saved_free;
 pub use assets::{issue_paid_admin_asset_grant, issue_paid_asset_grant};
 pub use current_free::{
     issue_current_encrypted_free_grant, CurrentEncryptedFreeGrant, CurrentEncryptedFreePort,
     CurrentEncryptedFreeRef, CurrentFreeAccess,
+};
+pub use saved_free::{
+    issue_saved_encrypted_free_grant, SavedEncryptedFreeGrant, SavedEncryptedFreePort,
+    SavedEncryptedFreeRef,
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};

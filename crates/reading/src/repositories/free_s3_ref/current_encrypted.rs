@@ -72,14 +72,8 @@ impl CurrentEncryptedFreePort for PgFreeS3Ref {
 }
 
 fn decode(row: PgRow) -> Result<CurrentEncryptedFreeRef, DeliveryError> {
+    let (pinned, encrypted, plaintext_sha256) = decode_edition(&row)?;
     let unavailable = |_| DeliveryError::Unavailable;
-    let chapter: i64 = row.try_get("chapter_id").map_err(unavailable)?;
-    let version: i64 = row.try_get("version_id").map_err(unavailable)?;
-    let digest: Vec<u8> = row.try_get("content_sha256").map_err(unavailable)?;
-    let ciphertext: Vec<u8> = row.try_get("sha256_ciphertext").map_err(unavailable)?;
-    let nonce: Vec<u8> = row.try_get("object_nonce").map_err(unavailable)?;
-    let object_id: String = row.try_get("object_id").map_err(unavailable)?;
-    let size: i64 = row.try_get("size_bytes").map_err(unavailable)?;
     let decision: String = row.try_get("decision").map_err(unavailable)?;
     let access = match decision.as_str() {
         "full_open" => CurrentFreeAccess::Open,
@@ -92,6 +86,28 @@ fn decode(row: PgRow) -> Result<CurrentEncryptedFreeRef, DeliveryError> {
     if chapter_revision < 0 || policy_revision < 0 {
         return Err(DeliveryError::Unavailable);
     }
+    Ok(CurrentEncryptedFreeRef {
+        pinned,
+        encrypted,
+        plaintext_sha256,
+        chapter_revision,
+        policy_revision,
+        access,
+    })
+}
+
+/// Shared decoding of a previously authorized exact edition; not an ACL.
+pub(super) fn decode_edition(
+    row: &PgRow,
+) -> Result<(ChapterVersionRef, EncryptedObjectRef, [u8; 32]), DeliveryError> {
+    let unavailable = |_| DeliveryError::Unavailable;
+    let chapter: i64 = row.try_get("chapter_id").map_err(unavailable)?;
+    let version: i64 = row.try_get("version_id").map_err(unavailable)?;
+    let digest: Vec<u8> = row.try_get("content_sha256").map_err(unavailable)?;
+    let ciphertext: Vec<u8> = row.try_get("sha256_ciphertext").map_err(unavailable)?;
+    let nonce: Vec<u8> = row.try_get("object_nonce").map_err(unavailable)?;
+    let object_id: String = row.try_get("object_id").map_err(unavailable)?;
+    let size: i64 = row.try_get("size_bytes").map_err(unavailable)?;
     let object = ObjectRef::new(
         ObjectId::parse(&object_id).map_err(|_| DeliveryError::Unavailable)?,
         EncryptedObjectKind::Chapter,
@@ -101,21 +117,20 @@ fn decode(row: PgRow) -> Result<CurrentEncryptedFreeRef, DeliveryError> {
         size.try_into().map_err(|_| DeliveryError::Unavailable)?,
     )
     .map_err(|_| DeliveryError::Unavailable)?;
-    Ok(CurrentEncryptedFreeRef {
-        pinned: ChapterVersionRef {
-            chapter_id: PositiveId::new(chapter).map_err(|_| DeliveryError::Unavailable)?,
-            version_id: PositiveId::new(version).map_err(|_| DeliveryError::Unavailable)?,
-        },
-        encrypted: EncryptedObjectRef {
-            object,
-            nonce: nonce.try_into().map_err(|_| DeliveryError::Unavailable)?,
-            aad: row.try_get("object_aad").map_err(unavailable)?,
-            wrapped_key_id: row.try_get("kek_id").map_err(unavailable)?,
-            codec: ContentCodec::Gzip,
-        },
-        plaintext_sha256: digest.try_into().map_err(|_| DeliveryError::Unavailable)?,
-        chapter_revision,
-        policy_revision,
-        access,
-    })
+    let pinned = ChapterVersionRef {
+        chapter_id: PositiveId::new(chapter).map_err(|_| DeliveryError::Unavailable)?,
+        version_id: PositiveId::new(version).map_err(|_| DeliveryError::Unavailable)?,
+    };
+    let encrypted = EncryptedObjectRef {
+        object,
+        nonce: nonce.try_into().map_err(|_| DeliveryError::Unavailable)?,
+        aad: row.try_get("object_aad").map_err(unavailable)?,
+        wrapped_key_id: row.try_get("kek_id").map_err(unavailable)?,
+        codec: ContentCodec::Gzip,
+    };
+    Ok((
+        pinned,
+        encrypted,
+        digest.try_into().map_err(|_| DeliveryError::Unavailable)?,
+    ))
 }
