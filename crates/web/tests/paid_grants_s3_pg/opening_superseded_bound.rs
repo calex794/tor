@@ -138,8 +138,8 @@ pub(super) async fn verify(
             &format!(
                 "SELECT cap.remaining_openings,s.verified_chapters,
                         p.superseded_at=s.policy_invalidated_at,p.superseded_by_paid_version_id,
-                        (SELECT count(*) FROM book_paid_opening_transition_receipts
-                         WHERE book_id={book}),
+                        (SELECT count(*) FROM book_paid_opening_transition_receipts r
+                         WHERE r.chapter_id={chapter}),
                         (SELECT count(*) FROM free_chapter_storage_objects WHERE version_id={})
                  FROM book_paid_opening_preparations p
                  JOIN book_paid_free_opening_slots s USING(book_id,policy_revision,target_at)
