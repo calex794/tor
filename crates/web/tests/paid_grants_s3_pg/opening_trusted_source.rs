@@ -165,6 +165,62 @@ pub(super) async fn verify_exact_source(
         "ENOT_OPENING_RECOVERS_EXACT_RESERVATION_WITHOUT_NEW_WORK_OK"
     )
     .unwrap();
+    // Advance only this disposable lease to just before the DB read, then
+    // use the actual bound claimer with the exact persisted identity.
+    pg(
+        url,
+        &format!(
+            "DO $lease$
+             DECLARE affected integer;
+             BEGIN
+               PERFORM 1 FROM books WHERE id={book} FOR UPDATE;
+               UPDATE book_paid_free_opening_slots SET lease_expires_at=to_timestamp({expiry})
+               WHERE book_id={book} AND policy_revision={policy} AND claim_epoch={epoch}
+                 AND closed_at IS NULL AND target_at=to_timestamp({target})
+                 AND target_at<to_timestamp({expiry});
+               GET DIAGNOSTICS affected = ROW_COUNT;
+               IF affected<>1 THEN RAISE EXCEPTION 'expected one exact fixture lease'; END IF;
+             END
+             $lease$",
+            expiry = now - 1,
+            policy = claim.policy_revision,
+            epoch = claim.claim_epoch,
+            target = claim.target_unix
+        ),
+    );
+    let new_worker = PgAuthoring::new(pool.clone());
+    let replacement = new_worker
+        .claim_bound_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(replacement.target_unix, claim.target_unix);
+    assert_eq!(replacement.policy_revision, claim.policy_revision);
+    assert_eq!(replacement.claim_epoch, claim.claim_epoch + 1);
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        PgPaidStorage::pending_bound_paid_opening_reservation(&mut tx, &claim).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.rollback().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let resumed = PgPaidStorage::pending_bound_paid_opening_reservation(&mut tx, &replacement)
+        .await
+        .unwrap()
+        .unwrap();
+    let (_, resumed_free) =
+        PgPaidStorage::reserve_bound_paid_opening_free_version(&mut tx, &replacement, resumed)
+            .await
+            .unwrap();
+    assert_eq!(resumed, current);
+    assert_eq!(resumed_free, reserved);
+    tx.commit().await.unwrap();
+    let claim = replacement;
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_REPLACEMENT_LEASE_REUSES_EXACT_RESERVATION_OK"
+    )
+    .unwrap();
     let next = reserved.get();
     assert_eq!(
         paid.stage_owned_paid_opening_single(free, foreign, &claim, current, reserved)
