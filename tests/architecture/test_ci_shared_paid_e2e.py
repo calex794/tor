@@ -43,6 +43,12 @@ if os.environ["FAIL_MATCH"] and os.environ["FAIL_MATCH"] in label:
     sys.exit(17)
 if name == "cargo" and "paid_grants_s3_pg" in args:
     Path(os.environ["TOR_PAID_GRANT_FIXTURE_PATH"]).write_text("test fixture")
+    # Simulated shell-control-flow output only; never actual browser proof.
+    assert "--show-output" in args
+    for marker in ("DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK",
+                   "DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK"):
+        if os.environ.get("OMIT_EVIDENCE") != marker:
+            print(marker)
 if name == "node" and args[0] in (
     "tools/layer_reader_minio_chromium_e2e.cjs",
     "tools/paid_grant_webcrypto_e2e.mjs",
@@ -284,6 +290,21 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 self.assertIsNone(receipt)
                 self.assertEqual(leftovers, [])
                 self.assertIn(fail, calls[-1][0] + " " + " ".join(calls[-1][1]))
+
+    def test_missing_drop_u_browser_evidence_stops_even_successful_cargo(self):
+        for missing in (
+            "DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK",
+            "DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK",
+        ):
+            with self.subTest(missing=missing):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override={"OMIT_EVIDENCE": missing})
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(missing, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
+                self.assertIn("paid_grants_s3_pg", calls[-1][1])
+                self.assertFalse(any("record-paid-lane" in c[1] for c in calls))
 
     def test_missing_snapshot_evidence_stops_even_successful_cargo(self):
         for missing in (
