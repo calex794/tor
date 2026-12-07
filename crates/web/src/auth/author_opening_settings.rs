@@ -62,10 +62,11 @@ impl OpeningForm {
     }
 
     fn selection(&self) -> Result<PaidOpeningWrite, AuthorError> {
+        let cadence = self.cadence()?;
         match self.mode.as_deref() {
             Some("off") => Ok(PaidOpeningWrite::Off),
             Some("inherit") => Ok(PaidOpeningWrite::Inherit),
-            Some("override") => Ok(PaidOpeningWrite::Override(self.cadence()?)),
+            Some("override") => Ok(PaidOpeningWrite::Override(cadence)),
             _ => Err(AuthorError::Invalid),
         }
     }
