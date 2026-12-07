@@ -17,6 +17,7 @@ mod opening_reservation;
 mod opening_source;
 mod owner;
 mod ports;
+pub use opening_reservation::BoundPaidOpeningReservation;
 pub use owner::OwnedPaidBodylessMetadata;
 pub(crate) mod scheduled;
 pub use admin_delivery::PgAdminPaidStorage;

@@ -13,6 +13,7 @@ use tor_storage::services::{free_chapter::FreeChapterStore, provider::PrivateObj
 pub enum BoundPaidOpeningStep {
     Opened { free_version_id: i64 },
     ClosedEmpty,
+    WorkingDraftBlocksReservedChapter,
     PaidChaptersRemain,
 }
 
@@ -27,11 +28,14 @@ impl<P: PrivateObjectStore> PgPaidAuthorPublisher<P> {
     ) -> Result<BoundPaidOpeningStep, AuthorError> {
         let pool = self.catalog.pool();
         let mut tx = pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
-        let pending = PgPaidStorage::pending_bound_paid_opening_reservation(&mut tx, claim).await?;
-        if let Some(current) = pending {
+        let pending = PgPaidStorage::inspect_bound_paid_opening_reservation(&mut tx, claim).await?;
+        if let Some(work) = pending {
             tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+            if work.has_working_draft {
+                return Ok(BoundPaidOpeningStep::WorkingDraftBlocksReservedChapter);
+            }
             let free_version_id = self
-                .execute_bound_paid_opening_single(opening, claim, current)
+                .execute_bound_paid_opening_single(opening, claim, work.current)
                 .await?;
             return Ok(BoundPaidOpeningStep::Opened { free_version_id });
         }
