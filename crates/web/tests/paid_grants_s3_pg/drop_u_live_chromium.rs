@@ -2,13 +2,7 @@
 //! Only the disposable PG/MinIO fixture and loopback are used.
 use super::*;
 
-pub(super) async fn verify(
-    app: &Router,
-    chapter: i64,
-    version: i64,
-    session: &str,
-    saved: bool,
-) {
+pub(super) async fn verify(app: &Router, chapter: i64, version: i64, session: &str, saved: bool) {
     assert_eq!(ORIGIN, "http://127.0.0.1:3098");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3098")
         .await
@@ -49,7 +43,9 @@ pub(super) async fn verify(
     .await;
     server.abort();
     let _ = server.await;
-    let output = result.expect("DROP-U browser runner").expect("DROP-U browser process");
+    let output = result
+        .expect("DROP-U browser runner")
+        .expect("DROP-U browser process");
     assert!(
         output.status.success(),
         "DROP-U Chromium acceptance failed; saved={saved}, exit={:?}",
