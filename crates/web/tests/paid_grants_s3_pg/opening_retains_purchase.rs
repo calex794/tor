@@ -18,6 +18,8 @@ use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
 #[path = "opening_checkout_race.rs"]
 mod opening_checkout_race;
+#[path = "opening_superseded_bound.rs"]
+mod opening_superseded_bound;
 #[path = "opening_trusted_source.rs"]
 mod opening_trusted_source;
 #[path = "opening_two_configured.rs"]
@@ -399,6 +401,14 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     .await;
     opening_two_configured::verify_two(
         &url,
+        (owner, &owner_session),
+        (&paid_store, &kek),
+        &publisher,
+    )
+    .await;
+    opening_superseded_bound::verify(
+        &url,
+        (&app, buyer, &fresh_session, &csrf),
         (owner, &owner_session),
         (&paid_store, &kek),
         &publisher,

@@ -12,6 +12,7 @@ use serde::Deserialize;
 mod chapter_order;
 mod delayed_publication;
 mod guest_reading;
+mod opening_pause;
 use tor_books::{
     repositories::postgres::{ManagedOriginMetadata, OriginFields},
     services::authoring::{AuthorError, DiscoveryFields},
@@ -213,7 +214,7 @@ fn render_index(
     age_editor_enabled: bool,
     csrf: &str,
     guest_section: &str,
-    price_section: &str,
+    owner_sections: &str,
     owner: bool,
 ) -> Html<String> {
     let age_link = if age_editor_enabled {
@@ -258,7 +259,7 @@ fn render_index(
         <section class="book-section-card"><h2>Владение</h2><p><a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a></p></section>
         </div>
         {guest_section}
-        {price_section}
+        {owner_sections}
         </div></div></section>"#,
         navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
         title = pages::escape_html(title)
@@ -308,9 +309,23 @@ pub(super) async fn index(
     } else {
         None
     };
-    let price_section = price.map_or_else(String::new, |value| {
+    let mut owner_sections = price.map_or_else(String::new, |value| {
         super::author_price_defaults::book_form(id, value, volume, &csrf)
     });
+    if owner {
+        match state
+            .authoring
+            .owned_paid_opening_draft_pause(&digest, id)
+            .await
+        {
+            Ok(Some(pause)) => owner_sections.push_str(&opening_pause::render(pause)),
+            Ok(None) => {}
+            Err(AuthorError::Missing | AuthorError::Forbidden) => {
+                return deny(StatusCode::NOT_FOUND);
+            }
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    }
     let guest_section = guest.map_or_else(String::new, |policy| {
         guest_reading::render_form(id, policy, &csrf)
     });
@@ -321,7 +336,7 @@ pub(super) async fn index(
             state.age_editor_enabled,
             &csrf,
             &guest_section,
-            &price_section,
+            &owner_sections,
             owner,
         ),
         &cookies,

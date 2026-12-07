@@ -266,8 +266,12 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         &url,
         &format!("UPDATE chapter_publications SET version_id={v2} WHERE chapter_id={chapter}"),
     );
-    withdrawal_preview::verify(&app, (book, chapter), (&reader_cookie, &outsider_cookie, &csrf))
-        .await;
+    withdrawal_preview::verify(
+        &app,
+        (book, chapter),
+        (&reader_cookie, &outsider_cookie, &csrf),
+    )
+    .await;
     let deletion = format!("/me/books/{book}/settings/delete");
     assert_eq!(
         call(&app, "GET", &deletion, &outsider_cookie, "")

@@ -21,12 +21,21 @@ pub(super) async fn verify(
 
     let denied = call(app, "POST", &path, outsider, &form).await;
     assert_eq!(denied.status(), StatusCode::NOT_FOUND);
-    assert!(!html(denied).await.contains("есть сохранённая бесплатная редакция"));
+    assert!(!html(denied)
+        .await
+        .contains("есть сохранённая бесплатная редакция"));
 
     let canonical = call(app, "GET", &format!("/reader/{chapter}"), "", "").await;
     assert_eq!(canonical.status(), StatusCode::OK);
     assert!(html(canonical).await.contains("Current V2"));
-    let saved = call(app, "GET", &format!("/me/library/saved/{chapter}"), owner, "").await;
+    let saved = call(
+        app,
+        "GET",
+        &format!("/me/library/saved/{chapter}"),
+        owner,
+        "",
+    )
+    .await;
     assert_eq!(saved.status(), StatusCode::OK);
     let bytes = html(saved).await;
     assert!(bytes.contains("Pinned ORIGINAL V1"));
