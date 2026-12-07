@@ -1,6 +1,9 @@
 //! DROP-U1: real PG/MinIO current FREE authorization for the unchanged cipher.
 //! A synthetic tariff update is confined to this disposable fixture.
 use super::*;
+
+#[path = "drop_u_live_chromium.rs"]
+mod live_chromium;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_contracts::paid_delivery::{ChapterVersionPort, DeliveryError};
 use tor_reading::{
@@ -73,6 +76,8 @@ pub(super) async fn verify(
     let sync = PgReadingSync::new(pool.clone());
     let (reader_id, reader_token) = user(&accounts, "drop-u-saved-reader@tor-ci.example").await;
     let (other_id, other_token) = user(&accounts, "drop-u-saved-other@tor-ci.example").await;
+    let (browser_id, browser_token) = user(&accounts, "drop-u-browser-reader@tor-ci.example").await;
+    let browser_digest = session_token_digest(&browser_token);
     let reader_digest = session_token_digest(&reader_token);
     let other_digest = session_token_digest(&other_token);
     let signer = Arc::new(
@@ -119,6 +124,22 @@ pub(super) async fn verify(
     decrypt_current(serde_json::to_value(issued.content).unwrap());
     let page = private_get(&app, &page_path, None).await;
     assert_cipher_page(page, version, false).await;
+    // The guest shell and the signed-in browser must use the actual reader JS.
+    library.add_book(browser_id, book).await.unwrap();
+    assert_eq!(
+        issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &browser_digest)
+            .await
+            .unwrap_err(),
+        DeliveryError::Hidden
+    );
+    live_chromium::verify(&app, chapter, version, &browser_token, false).await;
+    assert_eq!(
+        issue_saved_encrypted_free_grant(&authority, signer.as_ref(), pinned, &browser_digest)
+            .await
+            .unwrap()
+            .pinned,
+        pinned
+    );
     let guest = private_get(&app, &current_path, None).await;
     assert_eq!(guest.status(), StatusCode::OK);
     assert_eq!(guest.headers()[header::CACHE_CONTROL], "no-store");
@@ -267,6 +288,7 @@ pub(super) async fn verify(
         private_get(&app, &current_path, None).await.status(),
         StatusCode::NOT_FOUND
     );
+    live_chromium::verify(&app, chapter, version, &browser_token, true).await;
     let archived = private_get(&app, &archive_path, Some(&reader_token)).await;
     assert_cipher_page(archived, version, true).await;
     assert_eq!(
