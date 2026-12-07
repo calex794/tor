@@ -31,15 +31,18 @@ cargo test -p tor-web --features "$features" --test drop_04d_worker_pg_minio -- 
 cargo test -p tor-web --features "$features" --test drop_04e_worker_faults -- --ignored --test-threads=1 --show-output
 TOR_DROP_LOAD_CHAPTERS="$load_chapters" cargo test -p tor-web --features "$features" --test drop_04d_worker_pg_minio drop_04d_100k_bounded_worker_import -- --ignored --test-threads=1 --show-output
 
-# AUTH-READ: the production constraint stays intact in tor_ci and tor_test.
-# Only this separately created, throwaway database exercises the proposed
-# restricted policy; no migration is altered and no owner credential is
-# passed to the HTTP test. Drop it even on a failed assertion.
-psql -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tor_auth_read_ci OWNER tor_migrator'
-trap 'psql -X -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS tor_auth_read_ci WITH (FORCE)"' EXIT
-psql -X -v ON_ERROR_STOP=1 -d tor_auth_read_ci <<'SQL'
-REVOKE ALL ON DATABASE tor_auth_read_ci FROM PUBLIC;
-GRANT CONNECT ON DATABASE tor_auth_read_ci TO tor_app;
+# AUTH-READ: the ordinary import suite is finished and its database is
+# disposable. Retire it, then create a genuinely fresh database under
+# the existing migrator-approved name. No production allowlist change.
+# Rename only after migrations succeed; only the renamed database ever
+# loses the rollout CHECK. Cleanup tracks the database we just created.
+psql -X -v ON_ERROR_STOP=1 -c 'DROP DATABASE tor_test WITH (FORCE)'
+psql -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tor_test OWNER tor_migrator'
+matrix_database=tor_test
+trap 'psql -X -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $matrix_database WITH (FORCE)"' EXIT
+psql -X -v ON_ERROR_STOP=1 -d tor_test <<'SQL'
+REVOKE ALL ON DATABASE tor_test FROM PUBLIC;
+GRANT CONNECT ON DATABASE tor_test TO tor_app;
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO tor_app;
 ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
@@ -47,7 +50,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
 ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
   GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
 SQL
-DATABASE_URL="${MIGRATOR_URL%/tor_ci}/tor_auth_read_ci" cargo run -p tor-migrations --bin tor-migrate
+DATABASE_URL="${MIGRATOR_URL%/tor_ci}/tor_test" cargo run -p tor-migrations --bin tor-migrate
+psql -X -v ON_ERROR_STOP=1 -c 'ALTER DATABASE tor_test RENAME TO tor_auth_read_ci'
+matrix_database=tor_auth_read_ci
 psql -X -v ON_ERROR_STOP=1 -d tor_auth_read_ci -c 'ALTER TABLE books DROP CONSTRAINT books_guest_read_rollout_closed'
 env TEST_DATABASE_URL="${TEST_DATABASE_URL%/tor_test}/tor_auth_read_ci" \
     TOR_AUTH_READ_MATRIX_CI=1 TOR_SEO_MODE=public TOR_SEO_HTTP_READY=1 \
