@@ -67,15 +67,8 @@ pub async fn issue_current_encrypted_free_grant(
     if initial.pinned.chapter_id != chapter {
         return Err(DeliveryError::Conflict);
     }
-    if initial.encrypted.object.kind != EncryptedObjectKind::Chapter
-        || initial.encrypted.codec != ContentCodec::Gzip
-        || initial.encrypted.wrapped_key_id.is_empty()
-        || initial.encrypted.aad.is_empty()
-        || initial.encrypted.object.size_bytes > 16 * 1024 * 1024
-        || initial.plaintext_sha256 == [0; 32]
-        || initial.chapter_revision < 0
-        || initial.policy_revision < 0
-    {
+    validate_encrypted_free(&initial.encrypted, &initial.plaintext_sha256)?;
+    if initial.chapter_revision < 0 || initial.policy_revision < 0 {
         return Err(DeliveryError::Unavailable);
     }
 
@@ -99,4 +92,20 @@ pub async fn issue_current_encrypted_free_grant(
         expires_at: grant_expiry(issued_at)?,
         content,
     })
+}
+
+pub(super) fn validate_encrypted_free(
+    encrypted: &EncryptedObjectRef,
+    plaintext_sha256: &[u8; 32],
+) -> Result<(), DeliveryError> {
+    if encrypted.object.kind != EncryptedObjectKind::Chapter
+        || encrypted.codec != ContentCodec::Gzip
+        || encrypted.wrapped_key_id.is_empty()
+        || encrypted.aad.is_empty()
+        || encrypted.object.size_bytes > 16 * 1024 * 1024
+        || *plaintext_sha256 == [0; 32]
+    {
+        return Err(DeliveryError::Unavailable);
+    }
+    Ok(())
 }
