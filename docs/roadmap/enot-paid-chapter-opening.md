@@ -2,7 +2,11 @@
 
 This is an implementation and acceptance contract, not an enabled feature. Keep the existing delayed first publication (S058), catalogue authorization, and guest-mode rollout fence separate. The repository has dormant slot, staging and atomic SINGLE execution primitives. They do not activate an automatic worker, enable an account policy or authorize a live rollout.
 
-## Why changing the chapter flag is unsafe
+## DROP-U / #1613 — target amendment (2026-12-07)
+
+The owner approved decoupling tariff from physical storage. The existing conversion below remains the verified legacy executor; do not extend it to PACK/Layer or activate the worker until the replacement passes acceptance. DROP-U1 first reuses the existing bodyless encrypted SINGLE with an independently authorized current FREE resolver and the existing G signer. Its internal grant rechecks chapter revision, policy revision, exact edition, object identity and guest access after signing. Restricted same-origin reading and images are deliberately denied in this first text-only slice; the new service is not mounted. No purchase/Layer grant or existing FREE route is changed. The isolated test may change the tariff directly solely to prove the resolver with the same version and object; this is not a supported production transition. DROP-U2 will replace the old conversion with a metadata-only transaction after all reader paths have been proven. [Task #1613](https://github.com/calex794/tor/issues/1613).
+
+## Why changing the chapter flag is unsafe (legacy executor)
 
 - Commerce's `tor_purchase_version_readable` and purchased library rows identify an exact purchase and version independently of the current chapter tariff. In the mixed TOC, a valid purchase takes precedence over the public-free entry.
 - The storage adapters are stricter today: `PgPaidStorage::encrypted_chapter` and `PgPaidAssets::encrypted_for_pinned` require the chapter's current access to be PAID. Merely changing the chapter flag can leave a visible library entry whose old encrypted text and illustrations can no longer be delivered.

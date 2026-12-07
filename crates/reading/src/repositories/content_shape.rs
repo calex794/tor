@@ -1,7 +1,9 @@
 //! C validates source coordinates under its existing access transaction.
 //! A shape alone grants neither reading access nor a completion event.
 use sqlx::{PgConnection, Row};
-use tor_contracts::reader_manifest::{reader_blocks, ReaderVersionManifestV1};
+use tor_contracts::reader_manifest::{
+    reader_blocks, ReaderVersionManifestV1, READER_PARSER_SCHEMA_V1,
+};
 
 impl super::PgReadingSync {
     /// Source-coordinate preflight, never an authorization or a write.
@@ -61,10 +63,28 @@ pub(crate) async fn load(
         FROM chapter_version_content_shapes s
         JOIN chapter_versions v ON v.chapter_id=s.chapter_id AND v.id=s.version_id
           AND v.content_sha256=s.content_sha256
-        WHERE s.chapter_id=$1 AND s.version_id=$2",
+        WHERE s.chapter_id=$1 AND s.version_id=$2
+        UNION ALL
+        SELECT m.block_utf16_lengths,
+               m.last_readable_block_index,m.last_readable_char_offset
+        FROM chapter_reader_manifests m
+        JOIN chapter_versions v ON v.chapter_id=m.chapter_id AND v.id=m.version_id
+          AND v.content_sha256=m.content_sha256 AND v.storage_object_id=m.storage_object_id
+        JOIN storage_objects o ON o.id=v.storage_object_id
+          AND o.plaintext_sha256=v.content_sha256
+        JOIN chapter_encrypted_release_events released
+          ON released.chapter_id=v.chapter_id AND released.version_id=v.id
+          AND released.storage_object_id=o.id
+        WHERE m.chapter_id=$1 AND m.version_id=$2 AND m.parser_schema=$3
+          AND v.body_markdown IS NULL AND o.state='attached'
+          AND o.object_kind='chapter' AND o.codec='gzip'
+          AND o.verified_at IS NOT NULL AND o.attached_at IS NOT NULL
+          AND NOT EXISTS (SELECT 1 FROM chapter_version_content_shapes s
+            WHERE s.chapter_id=v.chapter_id AND s.version_id=v.id)",
     )
     .bind(chapter)
     .bind(version)
+    .bind(READER_PARSER_SCHEMA_V1)
     .fetch_one(connection)
     .await?;
     Ok(ReaderVersionManifestV1 {

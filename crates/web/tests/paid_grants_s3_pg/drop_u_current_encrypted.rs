@@ -1,0 +1,236 @@
+//! DROP-U1: real PG/MinIO current FREE authorization for the unchanged cipher.
+//! A synthetic tariff update is confined to this disposable fixture.
+use super::*;
+use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
+use tor_contracts::paid_delivery::{ChapterVersionPort, DeliveryError};
+use tor_reading::{
+    repositories::{
+        free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary, PgReadingSync,
+    },
+    services::{
+        paid_delivery::{
+            issue_current_encrypted_free_grant, issue_saved_encrypted_free_grant,
+            CurrentEncryptedFreePort, CurrentFreeAccess,
+        },
+        progress::ReadingPlace,
+    },
+};
+use tor_web::PgPaidAuthorPublisher;
+
+pub(super) async fn verify(
+    url: &str,
+    owner: i64,
+    (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let publisher = PgPaidAuthorPublisher::new(
+        catalog,
+        store.clone(),
+        Arc::new(ContentKeyring::v1_only(kek.clone())),
+        STORE.to_owned(),
+    )
+    .unwrap();
+    let book = scalar(
+        url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:drop-u-current-cipher','ru','DROP-U','public',{owner},'basic') RETURNING id"
+        ),
+    );
+    let entry = save_chapter(SaveChapterRequest {
+        book_id: book as u64,
+        chapter_id: None,
+        number: 1,
+        expected_revision: 0,
+        title: "Current immutable ciphertext",
+        body: TEXT_V2,
+        access: "paid",
+        price_amount: 175,
+        command_key: &generate_session_token(),
+    })
+    .unwrap();
+    publisher.publish_bodyless(owner, &entry).await.unwrap();
+    let chapter = scalar(
+        url,
+        &format!("SELECT id FROM chapters WHERE book_id={book}"),
+    );
+    let version = scalar(
+        url,
+        &format!("SELECT version_id FROM chapter_publications WHERE chapter_id={chapter}"),
+    );
+    let pinned = ChapterVersionRef {
+        chapter_id: PositiveId::new(chapter).unwrap(),
+        version_id: PositiveId::new(version).unwrap(),
+    };
+    let before = PgPaidStorage::new(pool.clone())
+        .encrypted_chapter(pinned)
+        .await
+        .unwrap()
+        .unwrap();
+    let authority = PgFreeS3Ref::new(pool.clone());
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let library = PgLibrary::new(pool.clone());
+    let capture = PgFreeOpenCapture::new(pool.clone());
+    let sync = PgReadingSync::new(pool.clone());
+    let (reader_id, reader_token) = user(&accounts, "drop-u-saved-reader@tor-ci.example").await;
+    let (other_id, other_token) = user(&accounts, "drop-u-saved-other@tor-ci.example").await;
+    let reader_digest = session_token_digest(&reader_token);
+    let other_digest = session_token_digest(&other_token);
+    let signer =
+        PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
+    let grant = || issue_current_encrypted_free_grant(&authority, &signer, pinned.chapter_id, None);
+    assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    pg(
+        url,
+        &format!(
+            "UPDATE chapters SET access_level='free',price_amount=0,edit_revision=edit_revision+1
+             WHERE id={chapter}"
+        ),
+    );
+    let authorized = authority
+        .current_encrypted_free(pinned.chapter_id, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(authorized.pinned, pinned);
+    assert_eq!(authorized.encrypted, before);
+    assert_eq!(authorized.access, CurrentFreeAccess::Open);
+    let issued = grant().await.unwrap();
+    assert_eq!(issued.pinned, pinned);
+    assert_eq!(issued.plaintext_sha256, authorized.plaintext_sha256);
+    decrypt_current(serde_json::to_value(issued.content).unwrap());
+    // Saving a book alone never grants an edition. Only a verified open
+    // followed by C-08 capture creates an actor-specific pin.
+    library.add_book(reader_id, book).await.unwrap();
+    library.add_book(other_id, book).await.unwrap();
+    let saved = || issue_saved_encrypted_free_grant(&authority, &signer, pinned, &reader_digest);
+    assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
+    capture
+        .issue_intent(reader_id, chapter, version, authorized.plaintext_sha256)
+        .await
+        .unwrap();
+    assert!(capture
+        .record_confirmed_for_session(
+            reader_id,
+            chapter,
+            version,
+            &hex::encode(authorized.plaintext_sha256),
+            Some(&reader_digest),
+        )
+        .await
+        .unwrap());
+    assert_eq!(saved().await.unwrap().pinned, pinned);
+    assert_eq!(
+        issue_saved_encrypted_free_grant(&authority, &signer, pinned, &other_digest)
+            .await
+            .unwrap_err(),
+        DeliveryError::Hidden
+    );
+    let position = ReadingPlace {
+        block_index: 1,
+        char_offset: 1,
+    };
+    assert_eq!(
+        sync.free_source_position(chapter, version, position)
+            .await
+            .unwrap(),
+        (true, false)
+    );
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT p.version_id,v.body_markdown IS NULL,v.storage_object_id,
+                    (SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}),
+                    (SELECT count(*) FROM free_chapter_storage_objects WHERE chapter_id={chapter})
+                 FROM chapter_publications p JOIN chapter_versions v ON v.id=p.version_id
+                 WHERE p.chapter_id={chapter}"
+            ),
+        ),
+        format!("{version}|t|{}|1|0", before.object.object_id.as_str())
+    );
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
+    );
+    assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET admin_hold=false WHERE id={book};
+             UPDATE chapters SET access_level='paid',price_amount=175,edit_revision=edit_revision+1
+             WHERE id={chapter}"
+        ),
+    );
+    assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
+    // The historical pin remains readable even when the chapter is PAID.
+    let retained = saved().await.unwrap();
+    assert_eq!(retained.pinned, pinned);
+    assert_eq!(retained.plaintext_sha256, authorized.plaintext_sha256);
+    decrypt_current(serde_json::to_value(retained.content).unwrap());
+    assert_eq!(
+        sync.free_source_position(chapter, version, position)
+            .await
+            .unwrap(),
+        (true, false)
+    );
+    assert_eq!(
+        issue_saved_encrypted_free_grant(&authority, &signer, pinned, &other_digest)
+            .await
+            .unwrap_err(),
+        DeliveryError::Hidden
+    );
+    pg(
+        url,
+        &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={reader_id}"),
+    );
+    assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
+    writeln!(
+        std::io::stdout().lock(),
+        "DROP_U_SAVED_FREE_PIN_AND_SOURCE_POSITION_SURVIVE_PAID_TARIFF_OK"
+    )
+    .unwrap();
+    writeln!(
+        std::io::stdout().lock(),
+        "DROP_U_CURRENT_FREE_REUSES_VERIFIED_CIPHERTEXT_WITHOUT_NEW_EDITION_OK"
+    )
+    .unwrap();
+}
+
+fn decrypt_current(content: Value) {
+    const VERIFY: &str = r#"
+const {readFileSync}=require('node:fs');
+const {webcrypto,createHash}=require('node:crypto');
+const {gunzipSync}=require('node:zlib');
+const norm=x=>Buffer.from(x,'base64url');
+(async()=>{
+  const {content:c,text}=JSON.parse(readFileSync(0,'utf8'));
+  if(new URL(c.ciphertext_url).origin!=='http://127.0.0.1:9000') throw 0;
+  const r=await fetch(c.ciphertext_url);
+  if(!r.ok) throw 0;
+  const bytes=Buffer.from(await r.arrayBuffer());
+  if(createHash('sha256').update(bytes).digest('hex')!==c.object_sha256) throw 0;
+  const key=await webcrypto.subtle.importKey('raw',norm(c.dek_b64u),'AES-GCM',false,['decrypt']);
+  const clear=Buffer.from(await webcrypto.subtle.decrypt(
+    {name:'AES-GCM',iv:norm(c.nonce_b64u),additionalData:norm(c.aad_b64u)},key,bytes));
+  if(c.codec!=='gzip' || !gunzipSync(clear).equals(Buffer.from(text))) throw 0;
+})().catch(()=>process.exitCode=1);
+"#;
+    let mut child = Command::new("node")
+        .args(["-e", VERIFY])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        serde_json::to_writer(&mut input, &json!({"content":content,"text":TEXT_V2})).unwrap();
+    }
+    assert!(
+        child.wait().unwrap().success(),
+        "current exact ciphertext must decrypt"
+    );
+}
