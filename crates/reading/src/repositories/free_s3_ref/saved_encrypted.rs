@@ -60,7 +60,9 @@ impl SavedEncryptedFreePort for PgFreeS3Ref {
         .await
         .map_err(|_| DeliveryError::Unavailable)?;
         row.map(|row| {
-            let actor: i64 = row.try_get("actor").map_err(|_| DeliveryError::Unavailable)?;
+            let actor: i64 = row
+                .try_get("actor")
+                .map_err(|_| DeliveryError::Unavailable)?;
             let (pinned, encrypted, plaintext_sha256) = decode_edition(&row)?;
             Ok(SavedEncryptedFreeRef {
                 actor: PositiveId::new(actor).map_err(|_| DeliveryError::Unavailable)?,
