@@ -6,6 +6,7 @@ GET	/api/v1/books	crates/books/src/api/mod.rs	list_books	api
 GET	/api/v1/books/{id}/recommendations	crates/web/src/recommendation_http/mod.rs	api::book_feed	api	
 GET	/api/v1/books/{id}/toc	crates/web/src/lib.rs	book_toc	api	
 GET	/api/v1/books/{id}/toc/window	crates/web/src/lib.rs	toc_window_http::book_toc_window	api	
+GET	/api/v1/chapters/{id}/free-cipher-grant	crates/web/src/free_reader_http/encrypted_single.rs	grant	api	
 GET	/api/v1/chapters/{id}/free-grant	crates/web/src/free_reader_http.rs	grant	api	
 GET	/api/v1/chapters/{id}/free-pack-source	crates/web/src/free_pack_http.rs	source	api	
 GET	/api/v1/chapters/{id}/free-source	crates/web/src/free_pack_http.rs	no_js_source	api	
