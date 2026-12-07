@@ -90,7 +90,11 @@ fn error(err: AuthorError) -> Response {
 
 fn cadence_fields(prefix: &str, value: PaidOpeningCadence) -> String {
     let checked = if value.enabled { " checked" } else { "" };
-    let time = format!("{:02}:{:02}", value.moscow_minute / 60, value.moscow_minute % 60);
+    let time = format!(
+        "{:02}:{:02}",
+        value.moscow_minute / 60,
+        value.moscow_minute % 60
+    );
     format!(
         r#"<label><input type="checkbox" name="enabled" value="on"{checked}> Разрешить автооткрытие по этой настройке</label>
 <label for="{prefix}-opening-count">Глав за один запуск</label>
@@ -249,7 +253,12 @@ async fn save_book(
     };
     match state
         .authoring
-        .save_paid_opening_book_settings(&digest, id, (ownership, form.expected_revision), selection)
+        .save_paid_opening_book_settings(
+            &digest,
+            id,
+            (ownership, form.expected_revision),
+            selection,
+        )
         .await
     {
         Ok(_) => private_response(

@@ -314,9 +314,9 @@ pub(super) async fn index(
     });
     if owner {
         match state.authoring.owned_paid_opening_form(&digest, id).await {
-            Ok(view) => owner_sections.push_str(&super::author_opening_settings::book_form(
-                id, view, &csrf,
-            )),
+            Ok(view) => {
+                owner_sections.push_str(&super::author_opening_settings::book_form(id, view, &csrf))
+            }
             Err(AuthorError::Missing | AuthorError::Forbidden) => {
                 return deny(StatusCode::NOT_FOUND);
             }

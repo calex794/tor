@@ -169,7 +169,12 @@ async fn opening_forms(app: &Router, session: &str, revoked: &str, location: &st
     let path = "/me/settings/paid-opening";
     for (body, cookie, origin, status) in [
         (payload.as_str(), session, ORIGIN, StatusCode::FORBIDDEN),
-        (payload.as_str(), cookies.as_str(), "https://evil.example", StatusCode::FORBIDDEN),
+        (
+            payload.as_str(),
+            cookies.as_str(),
+            "https://evil.example",
+            StatusCode::FORBIDDEN,
+        ),
     ] {
         assert_eq!(
             send(app, request("POST", path, body, cookie, origin))
@@ -251,6 +256,8 @@ async fn opening_forms(app: &Router, session: &str, revoked: &str, location: &st
         StatusCode::SEE_OTHER
     );
     let saved = send(app, request("GET", &settings, "", &cookies, ORIGIN)).await;
-    assert!(body_of(saved).await.contains("<option value=\"off\" selected>"));
+    assert!(body_of(saved)
+        .await
+        .contains("<option value=\"off\" selected>"));
     println!("ENOT_OPENING_NATIVE_SETTINGS_REVISION_AND_INHERITANCE_HTTP_OK");
 }

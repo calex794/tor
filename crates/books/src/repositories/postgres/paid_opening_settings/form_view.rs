@@ -22,7 +22,8 @@ fn account_form(
             .configuration()
             .map_err(|_| AuthorError::Unavailable)?;
         Ok((
-            row.try_get("revision").map_err(|_| AuthorError::Unavailable)?,
+            row.try_get("revision")
+                .map_err(|_| AuthorError::Unavailable)?,
             cadence,
         ))
     })
