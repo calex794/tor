@@ -26,6 +26,21 @@ Serialize any future activation migration with the release lock and
 stop all serving/worker processes as required. Do not remove the fence
 in this PR. No production service or environment is modified.
 
-Architecture tests exercise the real shell function with a stubbed
-database result and fake systemctl. Live PostgreSQL catalog predicate
-and disposable VM acceptance must still be confirmed in CI.
+The independently installed v2 executor's normal and outage restore
+methods enforce the same predicate before switching the pointer (even a
+stopped pointer may be started on reboot). A missing fence stops the
+service, verifies the stopped state and raises an error, preserving
+the recovery journal rather than recording a verified rollback.
+An explicit compatible upgrade of the root-installed v2 module is needed
+before the production fence can be removed; a regular app bundle alone
+does not replace this trusted helper.
+
+Architecture tests exercise both real implementations with controlled
+database results and fake systemctl, including query parity, no pointer
+switch and a distinct stop-failure diagnostic. The guarded disposable
+VM now requires AUTH_READ_ROLLBACK_CATALOG_PASS: real installed open-only
+fence checked read-only in the service database; missing table, absent,
+unvalidated, validated and wrong constraints tested in an independent
+temporary DB with the actual SQL and shell. That database is dropped
+in finally. No constraint in the service DB is changed. All VM/CI
+results must be accepted before operational use.

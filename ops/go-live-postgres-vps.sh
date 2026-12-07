@@ -604,7 +604,7 @@ fi
 # Query only catalog metadata, with a bounded local owner connection.
 rollback_policy_fence_closed() {
   local closed
-  closed=$(runuser -u postgres -- timeout 8s psql -X -w -v ON_ERROR_STOP=1 -d tor -Atqc \
+  closed=$(runuser -u postgres -- timeout 8s psql -X -w -v ON_ERROR_STOP=1 -h /var/run/postgresql -p 5432 -d tor -Atqc \
     "SELECT EXISTS (
        SELECT 1 FROM pg_catalog.pg_constraint c
        WHERE c.conrelid = pg_catalog.to_regclass('public.books')

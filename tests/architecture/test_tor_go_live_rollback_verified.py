@@ -58,7 +58,7 @@ exit 0
 """)
             executable(bin_dir / "runuser", """#!/usr/bin/env bash
 # Reject a query against any database other than the intended local catalog.
-[[ "$*" == *"postgres -- timeout 8s psql -X -w -v ON_ERROR_STOP=1 -d tor -Atqc"* ]] || exit 98
+[[ "$*" == *"postgres -- timeout 8s psql -X -w -v ON_ERROR_STOP=1 -h /var/run/postgresql -p 5432 -d tor -Atqc"* ]] || exit 98
 [[ "$*" == *"pg_catalog.to_regclass('public.books')"* ]] || exit 98
 [[ "$*" == *"books_guest_read_rollout_closed"* ]] || exit 98
 [[ "$*" == *"c.convalidated AND c.conenforced"* ]] || exit 98
