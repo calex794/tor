@@ -325,6 +325,43 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         )),
         "0|1|t|1"
     );
+    // The impact check is about historical copies, not the current tariff.
+    // The existing purchase below must still decrypt the original text/PNG.
+    let authoring = PgAuthoring::new(pool.clone());
+    let preview = authoring
+        .preview_published_chapter_withdrawal(
+            owner,
+            &session_token_digest(&owner_session),
+            book,
+            &[1],
+        )
+        .await
+        .unwrap();
+    let [impact] = preview.chapters.as_slice() else {
+        panic!("one chapter selected");
+    };
+    assert_eq!(impact.chapter_id, chapter);
+    assert_eq!(impact.published_version_id, reserved.get());
+    assert!(impact.has_purchase_history);
+    assert_ne!(impact.published_version_id, v1.version_id.get());
+    assert_eq!(
+        authoring
+            .preview_published_chapter_withdrawal(
+                owner,
+                &session_token_digest(&outsider),
+                book,
+                &[1],
+            )
+            .await,
+        Err(tor_books::services::authoring::AuthorError::Forbidden)
+    );
+    assert_eq!(money_snapshot(&url, buyer), original_money);
+    assert_eq!(money_snapshot(&url, outsider_id), outsider_money);
+    writeln!(
+        std::io::stdout().lock(),
+        "BOOK_07_PREVIEW_SEES_OLD_PURCHASE_WITH_FREE_CURRENT_OK"
+    )
+    .unwrap();
     let fresh_session = generate_session_token();
     accounts
         .insert_session(
