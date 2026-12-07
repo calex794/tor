@@ -811,3 +811,17 @@ generation and live predicate, never source reads, with no-store.
 No public operational opt-in is changed. Real isolated HTTP/SINGLE/PACK
 acceptance, restriction matrix, shared-pool and egress load, edge headers,
 and a separate operator-reviewed generation/activation remain mandatory.
+
+04d3 acceptance fixture: the existing guarded DROP CI job creates a second
+disposable loopback database, migrates it normally, and removes only the
+rollout CHECK there as a test setup step. The ordinary CI databases retain
+the fence; no production migration, deployment or write flag is changed.
+The real PACK import publishes 300 FREE chapters; 200 legacy PAID editions
+exercise public metadata/paywall and exclusion, not purchases. An isolated
+HTTP matrix uses a prepared prefix, checks the complete TOC and live
+candidate/XML sets at N=0/10/30/10, invalidation of prior evidence, full
+canonical no-JS GETs, sample excerpts and paid pages, held-prefix gaps,
+direct source denial, session-only same-origin delivery, Range denial and
+revocation. The new database is destroyed even after failure. The matrix
+is not a browser run, a verified paid delivery test or a 100k SEO load
+acceptance, and does not authorize removal of the production constraint.
