@@ -38,7 +38,10 @@ pub(super) async fn verify(
     .await;
     assert_eq!(saved.status(), StatusCode::OK);
     let bytes = html(saved).await;
-    assert!(bytes.contains("Pinned ORIGINAL V1"));
+    assert!(bytes.contains("<span id=\"saved-resume\"></span>"));
+    assert!(bytes
+        .replace("<span id=\"saved-resume\"></span>", "")
+        .contains("Pinned ORIGINAL V1"));
     assert!(!bytes.contains("Current V2"));
     println!("BOOK_07_PREVIEW_PRESERVES_REAL_SAVED_FREE_V1_AND_PUBLIC_V2_OK");
 }
