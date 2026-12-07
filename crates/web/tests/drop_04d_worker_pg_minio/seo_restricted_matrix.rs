@@ -15,7 +15,8 @@ use tor_books::repositories::guest_prefix::{GuestPrefixTarget, PgGuestPrefix};
 use tor_reading::repositories::PgReader;
 use tor_search::PgSearch;
 use tor_web::{
-    chapter_import_worker::ChapterImportWorkerResult, seo_http::chapter_delivery::prepare_with_store,
+    chapter_import_worker::ChapterImportWorkerResult,
+    seo_http::chapter_delivery::prepare_with_store,
 };
 use tower::ServiceExt;
 
@@ -73,10 +74,7 @@ async fn auth_read_restricted_matrix() {
         std::env::var("TEST_DATABASE_URL").as_deref(),
         Ok("postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_auth_read_ci")
     );
-    assert_eq!(
-        std::env::var("TOR_AUTH_READ_MATRIX_CI").as_deref(),
-        Ok("1")
-    );
+    assert_eq!(std::env::var("TOR_AUTH_READ_MATRIX_CI").as_deref(), Ok("1"));
     let f = Fixture::new_in_bucket("AUTH-READ 500 chapter matrix", BUCKET).await;
     assert_eq!(
         pg(
@@ -138,10 +136,7 @@ async fn auth_read_restricted_matrix() {
     let mut ids = Vec::new();
     let mut versions = Vec::new();
     for (i, row) in rows.lines().enumerate() {
-        let values: Vec<i64> = row
-            .split(':')
-            .map(|value| value.parse().unwrap())
-            .collect();
+        let values: Vec<i64> = row.split(':').map(|value| value.parse().unwrap()).collect();
         assert_eq!(values[0], i as i64 + 1);
         ids.push(values[1] as u64);
         versions.push(values[2]);
@@ -209,7 +204,15 @@ async fn auth_read_restricted_matrix() {
         .unwrap(),
     ));
 
-    // The book card and the full permitted TOC remain discoverable even N=0.
+    // Actually restrict the book before checking public TOC discoverability.
+    pg(
+        &f.url,
+        &format!(
+            "UPDATE books SET guest_read_mode='login_preview',
+             guest_open_through_chapter_no=0,guest_policy_revision=2 WHERE id={}",
+            f.book
+        ),
+    );
     let mut cursor = None::<String>;
     let mut toc = Vec::new();
     let mut paid_count = 0;
@@ -219,7 +222,11 @@ async fn auth_read_restricted_matrix() {
             .await
             .unwrap()
             .unwrap();
-        paid_count += page.chapters.iter().filter(|chapter| chapter.is_paid).count();
+        paid_count += page
+            .chapters
+            .iter()
+            .filter(|chapter| chapter.is_paid)
+            .count();
         toc.extend(page.chapters.into_iter().map(|chapter| chapter.id));
         cursor = page.next_cursor;
         if cursor.is_none() {
@@ -250,7 +257,10 @@ async fn auth_read_restricted_matrix() {
             .map(|candidate| candidate.chapter_id)
             .collect();
         assert_eq!(candidates, expected);
-        assert!(search.seo_public_book_indexable(f.book as u64).await.unwrap());
+        assert!(search
+            .seo_public_book_indexable(f.book as u64)
+            .await
+            .unwrap());
         let (status, _, xml) = get(&app, Method::GET, "/sitemaps/chapters/0", None, false).await;
         assert_eq!(status, StatusCode::OK);
         assert!(urls(&xml).is_empty(), "old policy evidence must vanish");
@@ -306,7 +316,7 @@ async fn auth_read_restricted_matrix() {
         }
     }
 
-    // A held chapter and a gap in the numeric prefix do not shift N.
+    // A held chapter must not shift the numeric prefix to chapter 11.
     pg(
         &f.url,
         &format!("UPDATE chapters SET admin_hold=TRUE WHERE id={}", ids[1]),

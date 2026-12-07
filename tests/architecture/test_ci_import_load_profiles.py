@@ -12,7 +12,7 @@ WORKER = ROOT / "tools/drop_04d_worker_ci.sh"
 
 
 class CIImportProfileTests(unittest.TestCase):
-    def invoke_worker(self, event):
+    def invoke_worker(self, event, fail_matrix=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             trace = root / "trace"
@@ -21,6 +21,10 @@ class CIImportProfileTests(unittest.TestCase):
                 stub.write_text(
                     '#!/bin/bash\n'
                     'printf "%s %s %s\\n" "${0##*/}" "${TOR_DROP_LOAD_CHAPTERS:-}" "$*" >> "$TRACE"\n'
+                    'if [[ ${TOR_AUTH_READ_MATRIX_CI:-} == 1 && ${0##*/} == cargo ]]; then\n'
+                    '  printf "matrix %s %s %s %s\\n" "${TEST_DATABASE_URL##*/}" "${TOR_SEO_MODE:-}" "${TOR_CHAPTER_SEO_HTTP_READY:-}" "${TOR_CHAPTER_SEO_RENDER_GENERATION:-}" >> "$TRACE"\n'
+                    '  if [[ ${FAIL_MATRIX:-} == 1 ]]; then exit 23; fi\n'
+                    'fi\n'
                 )
                 stub.chmod(0o700)
             env = dict(os.environ, PATH=temp + ":/usr/bin:/bin",
@@ -29,7 +33,9 @@ class CIImportProfileTests(unittest.TestCase):
                        TEST_DATABASE_URL="postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci",
                        MIGRATOR_URL="postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_ci",
                        TOR_TEST_S3_ENDPOINT="http://127.0.0.1:9000",
-                       TOR_DROP_LOAD_CHAPTERS="1", TRACE=str(trace))
+                       TOR_DROP_LOAD_CHAPTERS="1", TRACE=str(trace),
+                       FAIL_MATRIX="1" if fail_matrix else "0",
+                       TOR_AUTH_READ_MATRIX_CI="0")
             if event is None:
                 env.pop("GITHUB_EVENT_NAME", None)
             else:
@@ -45,13 +51,32 @@ class CIImportProfileTests(unittest.TestCase):
                 result, calls = self.invoke_worker(event)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 cargo = [line for line in calls if line.startswith("cargo ")]
-                self.assertEqual(len(cargo), 5)
+                self.assertEqual(len(cargo), 7)
                 self.assertIn("free_import_transport_pg", cargo[1])
                 self.assertIn("--skip drop_04d_100k_bounded_worker_import", cargo[2])
                 self.assertIn("drop_04e_worker_faults", cargo[3])
                 self.assertTrue(cargo[4].startswith(f"cargo {chapters} "))
                 self.assertIn("drop_04d_100k_bounded_worker_import", cargo[4])
                 self.assertNotIn("--skip", cargo[4])
+                self.assertIn("--skip auth_read_restricted_matrix", cargo[2])
+                self.assertIn("run -p tor-migrations --bin tor-migrate", cargo[5])
+                self.assertIn("seo_restricted_matrix::auth_read_restricted_matrix", cargo[6])
+                self.assertIn("--exact --ignored", cargo[6])
+                self.assertIn("matrix tor_auth_read_ci public 1 1", calls)
+                fence = [line for line in calls
+                         if "DROP CONSTRAINT books_guest_read_rollout_closed" in line]
+                self.assertEqual(len(fence), 1)
+                self.assertIn("-d tor_auth_read_ci", fence[0])
+                self.assertIn("DROP DATABASE IF EXISTS tor_auth_read_ci WITH (FORCE)", calls[-1])
+
+    def test_matrix_failure_still_destroys_only_dedicated_database(self):
+        result, calls = self.invoke_worker("pull_request", fail_matrix=True)
+        self.assertEqual(result.returncode, 23, result.stderr)
+        self.assertIn("matrix tor_auth_read_ci public 1 1", calls)
+        self.assertIn("DROP DATABASE IF EXISTS tor_auth_read_ci WITH (FORCE)", calls[-1])
+        self.assertFalse(any("DROP DATABASE IF EXISTS tor_ci " in line
+                             or "DROP DATABASE IF EXISTS tor_test " in line
+                             for line in calls))
 
     def test_missing_or_unknown_event_refused_before_any_pg_or_cargo(self):
         for event in (None, "", "pull_request_target", "merge_group"):
