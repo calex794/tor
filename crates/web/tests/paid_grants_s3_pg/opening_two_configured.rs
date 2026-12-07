@@ -145,24 +145,9 @@ pub(super) async fn verify_two(
             target_unix: target,
         }))
     );
-    let outsider = session_token_digest(&generate_session_token());
-    let outsider_id: i64 = sqlx::query_scalar(
-        "INSERT INTO users(email_normalized,display_name,password_hash)
-         VALUES('enot-opening-pause-outsider@tor-ci.example','Pause outsider','$argon2id$test')
-         RETURNING id",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO sessions(user_id,token_hash,expires_at)
-         VALUES($1,$2,now()+interval '1 hour')",
-    )
-    .bind(outsider_id)
-    .bind(outsider.as_slice())
-    .execute(&pool)
-    .await
-    .unwrap();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let (_, outsider_session) = user(&accounts, "enot-opening-pause-outsider@tor-ci.example").await;
+    let outsider = session_token_digest(&outsider_session);
     assert_eq!(
         schedule
             .owned_paid_opening_draft_pause(&outsider, book)
