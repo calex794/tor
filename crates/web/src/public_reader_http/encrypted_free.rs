@@ -1,5 +1,6 @@
 //! Explicitly attached encrypted FREE reader shell configuration.
 //! A shell exposes no key or text; the actual grant always repeats the ACL.
+use crate::pages::FreeReaderTransport;
 use axum::http::StatusCode;
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 use tor_reading::{
@@ -13,21 +14,26 @@ use tor_reading::{
 pub(crate) struct EncryptedFreeShell {
     references: PgFreeS3Ref,
     origin: String,
+    source_available: bool,
 }
 
 impl EncryptedFreeShell {
     #[cfg(feature = "s3-free")]
-    pub(crate) fn new(references: PgFreeS3Ref, origin: String) -> Self {
-        Self { references, origin }
+    pub(crate) fn new(references: PgFreeS3Ref, origin: String, source_available: bool) -> Self {
+        Self {
+            references,
+            origin,
+            source_available,
+        }
     }
 
-    pub(crate) async fn current_origin(
+    pub(crate) async fn current_transport(
         &self,
         chapter: u64,
         version: u64,
         digest: Option<&[u8; 32]>,
         requires_same_origin: bool,
-    ) -> Result<Option<&str>, StatusCode> {
+    ) -> Result<FreeReaderTransport<'_>, StatusCode> {
         let pinned = identity(
             i64::try_from(chapter).map_err(|_| StatusCode::NOT_FOUND)?,
             i64::try_from(version).map_err(|_| StatusCode::NOT_FOUND)?,
@@ -39,19 +45,29 @@ impl EncryptedFreeShell {
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         else {
             // Existing plaintext SINGLE/PACK transports stay unchanged.
-            return Ok(None);
+            return Ok(FreeReaderTransport::Legacy(requires_same_origin));
         };
-        if record.pinned != pinned {
+        if record.pinned != pinned
+            || requires_same_origin != (record.access == CurrentFreeAccess::Restricted)
+        {
             return Err(StatusCode::CONFLICT);
         }
-        // Never downgrade a restricted shell to a bearer capability.
-        if requires_same_origin || record.access == CurrentFreeAccess::Restricted {
-            return Err(StatusCode::SERVICE_UNAVAILABLE);
+        // Never downgrade a restricted shell to a bearer capability or to
+        // a PACK plan for a different physical representation.
+        if requires_same_origin {
+            return if self.source_available && digest.is_some() {
+                Ok(FreeReaderTransport::CipherRestricted)
+            } else {
+                Err(StatusCode::SERVICE_UNAVAILABLE)
+            };
         }
         if record.access == CurrentFreeAccess::Authenticated && digest.is_none() {
             return Err(StatusCode::NOT_FOUND);
         }
-        Ok(Some(&self.origin))
+        Ok(FreeReaderTransport::Cipher {
+            origin: &self.origin,
+            source_available: self.source_available,
+        })
     }
 
     pub(crate) async fn saved_origin(
