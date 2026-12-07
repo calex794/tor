@@ -11,11 +11,7 @@ use tor_reading::{
 };
 use tor_web::PgPaidAuthorPublisher;
 
-pub(super) async fn verify(
-    url: &str,
-    owner: i64,
-    (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
-) {
+pub(super) async fn verify(url: &str, owner: i64, (store, kek): (&S3PrivateStore, &Arc<ContentKek>)) {
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let publisher = PgPaidAuthorPublisher::new(
@@ -45,7 +41,10 @@ pub(super) async fn verify(
     })
     .unwrap();
     publisher.publish_bodyless(owner, &entry).await.unwrap();
-    let chapter = scalar(url, &format!("SELECT id FROM chapters WHERE book_id={book}"));
+    let chapter = scalar(
+        url,
+        &format!("SELECT id FROM chapters WHERE book_id={book}"),
+    );
     let version = scalar(
         url,
         &format!("SELECT version_id FROM chapter_publications WHERE chapter_id={chapter}"),
@@ -146,5 +145,8 @@ const norm=x=>Buffer.from(x,'base64url');
         let mut input = child.stdin.take().unwrap();
         serde_json::to_writer(&mut input, &json!({"content":content,"text":TEXT_V2})).unwrap();
     }
-    assert!(child.wait().unwrap().success(), "current exact ciphertext must decrypt");
+    assert!(
+        child.wait().unwrap().success(),
+        "current exact ciphertext must decrypt"
+    );
 }
