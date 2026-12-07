@@ -176,6 +176,47 @@ impl PgAuthoring {
         }
     }
 
+    /// Retire this due occurrence only when no PAID chapter exists at all.
+    /// A hold, draft, unsupported source, or scan failure is not exhaustion.
+    /// The caller commits this transaction; no cap, receipt, or edition changes.
+    pub async fn close_bound_paid_opening_if_no_paid_chapters(
+        tx: &mut Transaction<'_, Postgres>,
+        claim: &PaidOpeningSlotClaim,
+    ) -> Result<bool, AuthorError> {
+        Self::require_live_paid_opening_authorization(tx, claim.book_id, claim.policy_revision)
+            .await?;
+        Self::lock_paid_opening_slot_for_commit(tx, claim).await?;
+        let cap: Option<i32> = sqlx::query_scalar(
+            "SELECT remaining_openings FROM book_paid_opening_execution_caps
+             WHERE book_id=$1 AND policy_revision=$2 AND authorization_id=$2
+               AND enabled AND remaining_openings<>0 FOR SHARE",
+        )
+        .bind(claim.book_id)
+        .bind(claim.policy_revision)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if cap.is_none() {
+            return Err(AuthorError::Conflict);
+        }
+        let updated = sqlx::query(
+            "UPDATE book_paid_free_opening_slots s SET closed_at=clock_timestamp()
+             WHERE s.book_id=$1 AND s.policy_revision=$2
+               AND s.target_at=to_timestamp($3::bigint::double precision)
+               AND s.lease_expires_at>clock_timestamp()
+               AND NOT EXISTS (
+                 SELECT 1 FROM chapters c WHERE c.book_id=s.book_id AND c.access_level='paid'
+               )",
+        )
+        .bind(claim.book_id)
+        .bind(claim.policy_revision)
+        .bind(claim.target_unix)
+        .execute(&mut **tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        Ok(updated.rows_affected() == 1)
+    }
+
     /// Recover committed progress under the same live epoch after a successful
     /// opening or a lost response. This read never renews the lease, claims a
     /// later occurrence, or authorizes a write. Promotion compares the returned

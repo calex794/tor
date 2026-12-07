@@ -1,0 +1,166 @@
+//! Actual bound Moscow occurrence opening two verified private editions.
+use super::*;
+use tor_books::{
+    repositories::postgres::{PaidOpeningCadence, PaidOpeningWrite},
+    services::authoring::{save_chapter, AuthorError, SaveChapterRequest},
+};
+use tor_web::PgPaidAuthorPublisher;
+
+pub(super) async fn verify_two(
+    url: &str,
+    (owner, session): (i64, &str),
+    (paid_store, kek): (&S3PrivateStore, &Arc<ContentKek>),
+    free: &PgFreeAuthorPublisher<S3FreeChapterStore>,
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let pool = catalog.pool();
+    let paid = PgPaidAuthorPublisher::new(
+        catalog,
+        paid_store.clone(),
+        Arc::new(ContentKeyring::v1_only(kek.clone())),
+        STORE.to_owned(),
+    )
+    .unwrap();
+    let book = scalar(
+        url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:opening-two-bound','ru','Two configured openings','public',{owner},'basic') RETURNING id"
+        ),
+    );
+    let mut editions = Vec::new();
+    for (number, title) in [(1, "First bound opening"), (2, "Second bound opening")] {
+        let entry = save_chapter(SaveChapterRequest {
+            book_id: book as u64,
+            chapter_id: None,
+            number,
+            expected_revision: 0,
+            title,
+            body: TEXT_V2,
+            access: "paid",
+            price_amount: 175,
+            command_key: &generate_session_token(),
+        })
+        .unwrap();
+        paid.publish_bodyless(owner, &entry).await.unwrap();
+        let chapter = scalar(
+            url,
+            &format!("SELECT id FROM chapters WHERE book_id={book} AND chapter_no={number}"),
+        );
+        let version = scalar(
+            url,
+            &format!("SELECT version_id FROM chapter_publications WHERE chapter_id={chapter}"),
+        );
+        editions.push(ChapterVersionRef {
+            chapter_id: PositiveId::new(chapter).unwrap(),
+            version_id: PositiveId::new(version).unwrap(),
+        });
+    }
+    let now = scalar(
+        url,
+        "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint",
+    );
+    let target = now / 60 * 60 - 60;
+    let cadence = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 2,
+        interval_days: 1,
+        moscow_minute: i32::try_from((target / 60 + 180).rem_euclid(1440)).unwrap(),
+        configured_cap: 2,
+    };
+    let schedule = PgAuthoring::new(pool.clone());
+    let digest = session_token_digest(session);
+    assert_eq!(
+        schedule
+            .save_paid_opening_book_settings(
+                &digest,
+                book,
+                (1, 0),
+                PaidOpeningWrite::Override(cadence)
+            )
+            .await,
+        Ok(1)
+    );
+    let view = schedule
+        .owned_paid_opening_settings(&digest, book)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    let planned = PgAuthoring::prepare_paid_opening_due_slot_at(&mut tx, view, target)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!((planned.target_unix, planned.planned_chapters), (target, 2));
+    let claim = schedule
+        .claim_bound_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claim.book_id, book);
+    assert_eq!(claim.policy_revision, planned.policy_revision);
+    assert_eq!(claim.verified_chapters, 0);
+    // Exact chapter IDs are supplied by the test. This is not a chapter
+    // selection rule or a permissive fallback for blocked editions.
+    let first = paid
+        .execute_bound_paid_opening_single(free, &claim, editions[0])
+        .await
+        .unwrap();
+    assert_eq!(
+        paid.execute_bound_paid_opening_single(free, &claim, editions[0])
+            .await,
+        Ok(first)
+    );
+    assert_eq!(
+        paid.execute_bound_paid_opening_single(free, &claim, editions[1])
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let resumed = schedule
+        .resume_paid_opening_claim(&claim)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.claim_epoch, claim.claim_epoch);
+    assert_eq!(resumed.target_unix, target);
+    assert_eq!(resumed.verified_chapters, 1);
+    let second = paid
+        .execute_bound_paid_opening_single(free, &resumed, editions[1])
+        .await
+        .unwrap();
+    assert_eq!(
+        paid.execute_bound_paid_opening_single(free, &resumed, editions[1])
+            .await,
+        Ok(second)
+    );
+    assert_ne!(first, second);
+    assert!(schedule
+        .resume_paid_opening_claim(&resumed)
+        .await
+        .unwrap()
+        .is_none());
+    let authorization = claim.policy_revision;
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT cap.remaining_openings,s.verified_chapters,s.closed_at IS NOT NULL,
+                   (SELECT count(*) FROM book_paid_opening_transition_receipts
+                    WHERE book_id={book} AND authorization_id={authorization}
+                      AND free_version_id IN ({first},{second})),
+                   (SELECT count(*) FROM chapter_publications
+                    WHERE version_id IN ({first},{second}))
+                 FROM book_paid_opening_execution_caps cap
+                 JOIN book_paid_free_opening_slots s USING(book_id,policy_revision)
+                 WHERE cap.book_id={book}"
+            )
+        ),
+        "0|2|t|2|2"
+    );
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_TWO_BOUND_EDITIONS_RESUME_AND_DEBIT_EXACTLY_TWICE_OK"
+    )
+    .unwrap();
+}
