@@ -57,6 +57,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let seo_worker_config = chapter_seo_bootstrap::requested(demo)?;
     let seo_worker_requested = seo_worker_config.is_some();
     let mut pending_seo_worker = None;
+    let guest_pilot_id = tor_web::guest_reading_pilot::requested()?;
+    let mut pending_guest_pilot = None;
     // Optional numeric-only SQLx telemetry. Never enables raw SQL logs.
     if !demo && env::var("DATABASE_URL").is_ok() && !tor_web::activate_ril_sqlx_observation() {
         eprintln!("RIL SQLx completion telemetry disabled (subscriber unavailable)");
@@ -385,6 +387,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     free_author.as_ref(),
                 )
                 .await?;
+                if let Some(book_id) = guest_pilot_id {
+                    let ready = secure
+                        && pending_guest_prefix.is_some()
+                        && pending_seo_worker.is_some()
+                        && env::var("TOR_SEO_HTTP_READY").as_deref() == Ok("1")
+                        && env::var("TOR_CHAPTER_SEO_HTTP_READY").as_deref() == Ok("1")
+                        && env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
+                    pending_guest_pilot = Some(
+                        tor_web::guest_reading_pilot::GuestReadingPilot::prepare(
+                            &catalog, book_id, ready,
+                        )
+                        .await?,
+                    );
+                }
                 #[cfg(feature = "s3-free")]
                 if drop_pack_worker_enabled
                     || drop_pack_planner_enabled
@@ -484,6 +500,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
             // late-bound route group with the same process recorder before merge.
             app.merge(tor_web::instrument_additional_routes(routes))
         });
+    let app = match pending_guest_pilot {
+        Some(pilot) => app.layer(axum::Extension(pilot)),
+        None if guest_pilot_id.is_some() => {
+            return Err("Guest reading pilot requires authenticated PostgreSQL and verified runtime".into())
+        }
+        None => app,
+    };
     worker_runtime::record_startup(
         Worker::Moderation,
         overdue_setting.as_deref() == Some("0"),
