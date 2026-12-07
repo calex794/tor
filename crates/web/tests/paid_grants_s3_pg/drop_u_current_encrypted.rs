@@ -11,7 +11,11 @@ use tor_reading::{
 };
 use tor_web::PgPaidAuthorPublisher;
 
-pub(super) async fn verify(url: &str, owner: i64, (store, kek): (&S3PrivateStore, &Arc<ContentKek>)) {
+pub(super) async fn verify(
+    url: &str,
+    owner: i64,
+    (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
+) {
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let publisher = PgPaidAuthorPublisher::new(
@@ -59,7 +63,8 @@ pub(super) async fn verify(url: &str, owner: i64, (store, kek): (&S3PrivateStore
         .unwrap()
         .unwrap();
     let authority = PgFreeS3Ref::new(pool.clone());
-    let signer = PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
+    let signer =
+        PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
     let grant = || issue_current_encrypted_free_grant(&authority, &signer, pinned.chapter_id, None);
     assert_eq!(grant().await.unwrap_err(), DeliveryError::Hidden);
     pg(
