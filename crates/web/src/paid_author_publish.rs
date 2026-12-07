@@ -6,6 +6,8 @@ mod illustrated;
 #[cfg(feature = "s3-free")]
 mod opening_source;
 use async_trait::async_trait;
+#[cfg(feature = "s3-free")]
+pub use opening_source::BoundPaidOpeningStep;
 use std::sync::Arc;
 use tor_books::{
     repositories::{
