@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "drop_u_live_chromium.rs"]
 mod live_chromium;
+#[path = "drop_u_server_source.rs"]
+mod server_source;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_contracts::paid_delivery::{ChapterVersionPort, DeliveryError};
 use tor_reading::{
@@ -118,6 +120,7 @@ pub(super) async fn verify(
     assert_eq!(authorized.pinned, pinned);
     assert_eq!(authorized.encrypted, before);
     assert_eq!(authorized.access, CurrentFreeAccess::Open);
+    server_source::verify(url, book, pinned, &authority, signer.as_ref(), &reader_digest).await;
     let issued = grant().await.unwrap();
     assert_eq!(issued.pinned, pinned);
     assert_eq!(issued.plaintext_sha256, authorized.plaintext_sha256);
