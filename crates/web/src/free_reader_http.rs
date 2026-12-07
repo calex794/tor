@@ -31,7 +31,9 @@ mod encrypted_single;
 mod layer_archive;
 mod verified_grant;
 
-pub use encrypted_single::router as encrypted_single_router;
+pub use encrypted_single::{
+    router as encrypted_single_router, with_reader as with_encrypted_single_reader,
+};
 
 #[derive(Clone)]
 struct FreeGrantState {

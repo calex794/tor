@@ -102,8 +102,13 @@ pub fn reader_with_public_discussions(
         issue_feedback,
         comments,
         comment_feedback,
-        false,
+        FreeReaderTransport::Legacy(false),
     )
+}
+
+pub(crate) enum FreeReaderTransport<'a> {
+    Legacy(bool),
+    Cipher(&'a str),
 }
 
 pub(crate) fn reader_with_public_transport(
@@ -113,8 +118,12 @@ pub(crate) fn reader_with_public_transport(
     issue_feedback: Option<&str>,
     comments: Option<&ChapterCommentPage>,
     comment_feedback: Option<&str>,
-    requires_same_origin: bool,
+    transport: FreeReaderTransport<'_>,
 ) -> Html<String> {
+    let (requires_same_origin, cipher_origin) = match transport {
+        FreeReaderTransport::Legacy(restricted) => (restricted, None),
+        FreeReaderTransport::Cipher(origin) => (false, Some(origin)),
+    };
     let previous = chapter
         .previous_chapter_id
         .map(|id| format!("<a rel=\"prev\" href=\"/reader/{id}\">Предыдущая глава</a>"))
@@ -162,14 +171,23 @@ pub(crate) fn reader_with_public_transport(
         .map(|id| format!("<p class=\"reader-page__thanks\"><a class=\"text-link\" href=\"/reader/{id}/thanks\">Сказать «Спасибо» за главу</a></p>"))
         .unwrap_or_default();
     let s3_reader = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
-    let pack_reader =
-        s3_reader && std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
+    let pack_reader = s3_reader
+        && cipher_origin.is_none()
+        && std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
+    let cipher_attr = cipher_origin.map_or_else(String::new, |origin| {
+        format!(" data-free-cipher-origin=\"{}\"", escape_html(origin))
+    });
     let progress = if s3_reader {
+        let no_script = if cipher_origin.is_some() {
+            "<noscript>Для чтения этой редакции требуется JavaScript.</noscript>".to_owned()
+        } else {
+            format!("<noscript><a href=\"/api/v1/chapters/{}/{}\">Открыть текст без JavaScript</a></noscript>", chapter_id.unwrap_or(0), if pack_reader { "free-source" } else { "free-grant?format=source" })
+        };
         ProgressView {
-            html: format!("<p role=\"status\">Загружаем текст главы…</p><noscript><a href=\"/api/v1/chapters/{}/{}\">Открыть текст без JavaScript</a></noscript>", chapter_id.unwrap_or(0), if pack_reader { "free-source" } else { "free-grant?format=source" }),
+            html: format!("<p role=\"status\">Загружаем текст главы…</p>{no_script}"),
             attributes: chapter_id.map_or_else(String::new, |id| {
                 format!(
-                    "data-free-s3-chapter=\"{id}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\"{}{}",
+                    "data-free-s3-chapter=\"{id}\" data-free-s3-version=\"{}\" data-free-s3-csrf=\"{}\"{}{}{cipher_attr}",
                     chapter.version_id,
                     escape_html(csrf.unwrap_or("")),
                     if pack_reader { " data-free-pack-reader=\"1\"" } else { "" },
@@ -266,7 +284,7 @@ mod progress_tests {
             None,
             None,
             None,
-            true,
+            super::FreeReaderTransport::Legacy(true),
         );
         let open_head = open.0.split_once("</head>").unwrap().0;
         let restricted_head = restricted.0.split_once("</head>").unwrap().0;
@@ -309,7 +327,7 @@ mod progress_tests {
             None,
             None,
             None,
-            true,
+            super::FreeReaderTransport::Legacy(true),
         );
         assert!(!open.0.contains("data-free-same-origin=\"1\""));
         assert!(restricted.0.contains("data-free-same-origin=\"1\""));
