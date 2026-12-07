@@ -597,9 +597,42 @@ if [[ -e $dropin ]]; then
   cp -a "$dropin" "$backup_dropin"
 fi
 
+# TOR_AUTH_READ_ROLLBACK_GUARD_BEGIN
+# A healthy old executable may not enforce AUTH-READ. Absence of the
+# validated, enforced open-only CHECK (even with zero restricted rows)
+# must never authorize automatic rollback to an unreviewed executable.
+# Query only catalog metadata, with a bounded local owner connection.
+rollback_policy_fence_closed() {
+  local closed
+  closed=$(runuser -u postgres -- timeout 8s psql -X -w -v ON_ERROR_STOP=1 -d tor -Atqc \
+    "SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_constraint c
+       WHERE c.conrelid = pg_catalog.to_regclass('public.books')
+         AND c.conname = 'books_guest_read_rollout_closed'
+         AND c.contype = 'c' AND c.convalidated AND c.conenforced
+         AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+             '(guest_read_mode = ''open''::text)'
+     )" 2>/dev/null) || return 1
+  [[ "$closed" == t ]]
+}
+# TOR_AUTH_READ_ROLLBACK_GUARD_END
+
 switched=0
 undo() {
   trap - ERR
+  if ! rollback_policy_fence_closed; then
+    # Leave the candidate pointer/config intact. In particular do not
+    # restore an older executable before attempting a fail-closed stop.
+    # No automatic policy rewrite, migration rollback or receipt deletion.
+    echo "ROLLBACK_UNVERIFIED: AUTH-READ open-only constraint not verified; refusing automatic rollback." >&2
+    if systemctl stop tor-web.service; then
+      echo "TOR_ROLLBACK_SERVICE_STOPPED: manual compatible recovery required" >&2
+    else
+      echo "TOR_ROLLBACK_STOP_FAILED: immediate operator intervention required" >&2
+      return 1
+    fi
+    return 0
+  fi
   echo "Production cutover failed. Returning to prior service configuration." >&2
   if [[ -n $backup_dropin ]]; then
     cp -a "$backup_dropin" "$dropin"
