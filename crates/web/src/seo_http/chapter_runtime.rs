@@ -6,9 +6,10 @@ use crate::{
     free_author_publish::S3FreeAuthor,
     worker_runtime::{self, Outcome, Worker},
 };
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::{task::JoinHandle, time::Instant};
-use tor_reading::repositories::PgReader;
+use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
+use tor_reading::repositories::{free_s3_ref::PgFreeS3Ref, PgReader};
 use tor_search::{
     domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
     PgSearch,
@@ -32,6 +33,29 @@ pub fn start(
     origin: TrustedSeoOrigin,
     generation: i64,
 ) -> JoinHandle<()> {
+    start_inner(search, reader, author, origin, generation, None)
+}
+
+/// Explicit opt-in; production startup still selects the existing runner.
+pub fn start_with_encrypted(
+    search: PgSearch,
+    reader: PgReader,
+    author: S3FreeAuthor,
+    origin: TrustedSeoOrigin,
+    generation: i64,
+    encrypted: (PgFreeS3Ref, Arc<dyn VerifiedChapterSourcePort>),
+) -> JoinHandle<()> {
+    start_inner(search, reader, author, origin, generation, Some(encrypted))
+}
+
+fn start_inner(
+    search: PgSearch,
+    reader: PgReader,
+    author: S3FreeAuthor,
+    origin: TrustedSeoOrigin,
+    generation: i64,
+    encrypted: Option<(PgFreeS3Ref, Arc<dyn VerifiedChapterSourcePort>)>,
+) -> JoinHandle<()> {
     worker_runtime::started(Worker::ChapterSeo);
     tokio::spawn(async move {
         tracing::info!("chapter SEO preparation worker started");
@@ -41,14 +65,32 @@ pub fn start(
             let cycle = worker_runtime::cycle(Worker::ChapterSeo);
             let result = tokio::time::timeout(
                 Duration::from_secs(45),
-                chapter_checkpoint::advance_with_store(
-                    &search,
-                    &reader,
-                    SeoMode::Public,
-                    &origin,
-                    generation,
-                    &author,
-                ),
+                async {
+                    match encrypted.as_ref() {
+                        Some((authority, source)) => {
+                            chapter_checkpoint::advance(
+                                &search,
+                                &reader,
+                                SeoMode::Public,
+                                &origin,
+                                generation,
+                                (Some(&author), Some((authority, source.as_ref()))),
+                            )
+                            .await
+                        }
+                        None => {
+                            chapter_checkpoint::advance_with_store(
+                                &search,
+                                &reader,
+                                SeoMode::Public,
+                                &origin,
+                                generation,
+                                &author,
+                            )
+                            .await
+                        }
+                    }
+                },
             )
             .await;
             counts.cycles += 1;

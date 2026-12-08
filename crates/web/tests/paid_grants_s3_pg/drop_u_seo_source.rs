@@ -4,11 +4,13 @@ use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
 use tor_reading::repositories::PgReader;
 use tor_search::{
     domain::{seo::SeoMode, seo_urls::TrustedSeoOrigin},
+    repositories::seo_chapter_evidence::SeoEvidenceWindow,
     PgSearch,
 };
 use tor_web::seo_http::{
     chapter_delivery::{prepare_pg, prepare_with_encrypted_source},
     chapter_page::prepare_page,
+    chapter_refresh::{refresh_with_encrypted_source, RefreshOutcome},
     chapter_sitemap::ChapterSitemap,
 };
 
@@ -68,13 +70,27 @@ pub(super) async fn verify(
     );
     assert!(!shard().await.unwrap().contains(&canonical));
     assert!(!page.persist_evidence(&search, generation).await.unwrap());
-    let refreshed = prepare().await.unwrap().unwrap();
-    assert!(prepare_page(&refreshed, SeoMode::Public, &origin, &path)
-        .unwrap()
-        .persist_evidence(&search, generation)
-        .await
-        .unwrap());
+    let window = SeoEvidenceWindow {
+        render_generation: generation,
+        after: id - 1,
+        through: id,
+    };
+    let refresh = || {
+        refresh_with_encrypted_source(
+            &search,
+            &reader,
+            SeoMode::Public,
+            &origin,
+            window,
+            (authority, store),
+        )
+    };
+    let step = refresh().await.unwrap();
+    assert_eq!(step.scan.chapter_id, Some(id));
+    assert_eq!(step.scan.next_after, id);
+    assert_eq!(step.outcome, RefreshOutcome::Stored);
     assert!(shard().await.unwrap().contains(&canonical));
+    assert_eq!(refresh().await.unwrap().outcome, RefreshOutcome::NoCandidate);
     pg(
         url,
         &format!(
@@ -109,4 +125,5 @@ pub(super) async fn verify(
     );
     assert_eq!(prepare().await.unwrap().unwrap().chapter().body_markdown, TEXT_V2);
     println!("DROP_U_ENCRYPTED_SEO_EXACT_SSR_AND_LIVE_MAP_OK");
+    println!("DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK");
 }
