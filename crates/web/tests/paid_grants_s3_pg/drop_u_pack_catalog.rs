@@ -2,10 +2,10 @@
 //! identity, become partial, overlap, or alter existing SINGLE references.
 use super::*;
 
-#[path = "drop_u_pack_selection.rs"]
-mod selection;
 #[path = "drop_u_pack_source.rs"]
 mod selected_source;
+#[path = "drop_u_pack_selection.rs"]
+mod selection;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_storage::{
     domain::provider::StorageError,

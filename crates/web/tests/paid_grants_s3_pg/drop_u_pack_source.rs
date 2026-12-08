@@ -15,10 +15,7 @@ struct FailingRange;
 
 #[async_trait::async_trait]
 impl EncryptedPackFrameStore for FailingRange {
-    async fn fetch_encrypted_frame(
-        &self,
-        _: &EncryptedPackFrame,
-    ) -> Result<Vec<u8>, StorageError> {
+    async fn fetch_encrypted_frame(&self, _: &EncryptedPackFrame) -> Result<Vec<u8>, StorageError> {
         Err(StorageError::Unavailable)
     }
 }
@@ -39,19 +36,21 @@ impl EncryptedPackFrameStore for MovingRange {
         // Restore and reselect the same PACK before the caller rechecks.
         // Object, version, digest and range all remain equal; only generation
         // differs. A stale read must return no plaintext.
-        assert!(self
-            .catalog
-            .compare_and_select(frame.member(), STORE, self.generation, None)
-            .await?);
-        assert!(self
-            .catalog
-            .compare_and_select(
-                frame.member(),
-                STORE,
-                self.generation + 1,
-                Some(frame.target().id()),
-            )
-            .await?);
+        assert!(
+            self.catalog
+                .compare_and_select(frame.member(), STORE, self.generation, None)
+                .await?
+        );
+        assert!(
+            self.catalog
+                .compare_and_select(
+                    frame.member(),
+                    STORE,
+                    self.generation + 1,
+                    Some(frame.target().id()),
+                )
+                .await?
+        );
         Ok(bytes)
     }
 }
@@ -77,8 +76,7 @@ pub(super) async fn verify(
     let selections = PgEncryptedPackCatalog::new(pool.clone());
     let authority = PgFreeS3Ref::new(pool.clone());
     let delivery = Arc::new(
-        PgPrivateDelivery::new(pool.clone(), store.clone(), kek.clone(), STORE.to_owned())
-            .unwrap(),
+        PgPrivateDelivery::new(pool.clone(), store.clone(), kek.clone(), STORE.to_owned()).unwrap(),
     );
     let source = PgSelectedChapterSource::new(delivery.clone(), Arc::new(packs.clone()));
     let failed = PgSelectedChapterSource::new(delivery.clone(), Arc::new(FailingRange));
