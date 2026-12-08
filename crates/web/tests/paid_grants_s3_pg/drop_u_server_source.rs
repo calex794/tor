@@ -150,7 +150,7 @@ async fn assert_source(response: Response, version: i64, body: &str) {
     assert_eq!(html_body(response).await, body);
 }
 
-fn fixture_policy_fence(book: Option<i64>) {
+pub(in super::super) fn fixture_policy_fence(book: Option<i64>) {
     assert_eq!(env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
     let migrator = env::var("MIGRATOR_URL").expect("disposable CI migrator");
     assert!(

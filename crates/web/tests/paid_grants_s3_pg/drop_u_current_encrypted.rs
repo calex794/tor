@@ -7,7 +7,7 @@ mod live_chromium;
 #[path = "drop_u_seo_source.rs"]
 mod seo_source;
 #[path = "drop_u_server_source.rs"]
-mod server_source;
+pub(super) mod server_source;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_contracts::paid_delivery::{ChapterVersionPort, DeliveryError};
 use tor_reading::{

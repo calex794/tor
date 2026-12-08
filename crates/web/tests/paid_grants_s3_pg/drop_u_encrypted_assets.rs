@@ -1,5 +1,5 @@
 //! Real PG/MinIO proof for exact current/saved FREE encrypted image rights.
-//! No public asset route or reader activation in this package.
+//! Explicit opt-in image source is exercised without reader activation.
 use super::*;
 use tor_contracts::paid_delivery::{
     ChapterAssetPort, ChapterVersionPort, DeliveryError, FreeEditionAssetPort,
@@ -34,6 +34,20 @@ pub(super) async fn verify(
     let authority = PgFreeS3Ref::new(pool.clone());
     let signer =
         PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
+    let app = tor_web::free_reader_http::encrypted_free_asset_source_router(
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+        Arc::new(
+            PgPrivateDelivery::new(
+                accounts.pool().clone(),
+                store.clone(),
+                kek.clone(),
+                STORE.to_owned(),
+            )
+            .unwrap(),
+        ),
+    );
     let (reader, token) = user(&accounts, "drop-u-image-reader@tor-ci.example").await;
     let (other, other_token) = user(&accounts, "drop-u-image-other@tor-ci.example").await;
     let digest = session_token_digest(&token);
@@ -154,6 +168,68 @@ pub(super) async fn verify(
         .unwrap()
         .unwrap();
     assert_eq!(current.encrypted, before);
+    let path = format!(
+        "/api/v1/chapters/{chapter}/free-assets/{ASSET}?version_id={}",
+        pinned.version_id.get()
+    );
+    let saved_path = format!("{path}&mode=saved");
+    assert_image(private_get(&app, &path, None).await).await;
+    let wrong = format!(
+        "/api/v1/chapters/{chapter}/free-assets/{BODY}?version_id={}",
+        pinned.version_id.get()
+    );
+    assert_eq!(
+        private_get(&app, &wrong, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    super::drop_u_current_encrypted::server_source::fixture_policy_fence(Some(book));
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET guest_read_mode='login_preview',
+             guest_open_through_chapter_no=0,guest_policy_revision=guest_policy_revision+1
+             WHERE id={book}"
+        ),
+    );
+    assert_eq!(
+        private_get(&app, &path, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        issue(FreeAssetAccess::Current(Some(&digest)))
+            .await
+            .unwrap_err(),
+        DeliveryError::Denied
+    );
+    assert_image(private_get(&app, &path, Some(&token)).await).await;
+    for (name, value) in [
+        ("origin", "https://foreign.example"),
+        ("range", "bytes=0-15"),
+        ("sec-purpose", "prefetch"),
+        ("sec-fetch-site", "same-site"),
+    ] {
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(&path)
+                    .header(header::COOKIE, format!("tor-dev-session={token}"))
+                    .header(name, value)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET guest_read_mode='open',
+             guest_policy_revision=guest_policy_revision+1 WHERE id={book}"
+        ),
+    );
+    super::drop_u_current_encrypted::server_source::fixture_policy_fence(None);
     let source = |access| {
         read_free_edition_asset_source(&authority, &assets, &signer, pinned, &asset, access)
     };
@@ -239,6 +315,17 @@ pub(super) async fn verify(
     assert_eq!(retained.version_id, guest.version_id);
     assert_eq!(retained.content.object_sha256, guest.content.object_sha256);
     decrypt_png(serde_json::to_value(&retained.content).unwrap());
+    assert_eq!(
+        private_get(&app, &path, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        private_get(&app, &saved_path, Some(&other_token))
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_image(private_get(&app, &saved_path, Some(&token)).await).await;
     assert!(matches!(
         source(FreeAssetAccess::Current(None)).await,
         Err(DeliveryError::Hidden)
@@ -282,7 +369,30 @@ pub(super) async fn verify(
         Err(DeliveryError::Hidden)
     ));
     println!("DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK");
+    assert_eq!(
+        private_get(&app, &saved_path, Some(&token)).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
     println!("DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK");
+    println!("DROP_U_FREE_ASSET_VERIFIED_SAME_ORIGIN_OK");
+}
+
+async fn assert_image(response: Response) {
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(response.headers()["x-content-type-options"], "nosniff");
+    assert_eq!(
+        response.headers()["cross-origin-resource-policy"],
+        "same-origin"
+    );
+    assert_eq!(
+        to_bytes(response.into_body(), 8 * 1024 * 1024)
+            .await
+            .unwrap()
+            .as_ref(),
+        hex::decode(PNG).unwrap().as_slice()
+    );
 }
 
 fn decrypt_png(content: Value) {
