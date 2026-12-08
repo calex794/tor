@@ -39,3 +39,21 @@ marker. Keep parent environment untouched, preserve CSP/URL/private-key
 checks and all existing publication/withdrawal steps. No production config
 path or route changes. Four additional environment-mutation call sites are
 removed; diagnostic reductions still require a fresh compiler audit.
+
+## Follow-up — historical FREE SINGLE/PACK and mixed Layer purchases
+
+Eight additional mutation sites removed. The standalone SINGLE and mixed PAID
+scenarios opt in via the environment of their exact child before any runtime
+or database work; the optional paid-reader flag is set only when s3-paid is
+compiled. Each continues using the existing production router constructors.
+The preceding public PACK scenario retains its original environment. Only
+its archive stage runs in a child, with the original immutable placement
+receipt, owner/book IDs and two bounded synthetic bodies passed as a fixture.
+The child reconnects using the same loopback PG/MinIO configuration and
+executes the original archive, Range-revocation, Chromium and retention
+assertions against the same objects. The parent awaits it before proceeding.
+No database/production source/permission/configuration API change. Existing
+fixture file and log outputs still use inherited RUNNER_TEMP and are emitted
+by the exact child. The three historical reader scenario names are retained.
+The earlier SINGLE/PAID fixture environment is now constant for the entire
+exact scenario instead of toggled around router construction.
