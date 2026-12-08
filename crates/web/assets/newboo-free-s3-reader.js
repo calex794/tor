@@ -9,6 +9,8 @@
   const version = article.dataset.freeS3Version;
   const csrf = article.dataset.freeS3Csrf || "";
   const requiresSameOrigin = article.dataset.freeSameOrigin === "1";
+  const assetSource = article.dataset.freeAssetSource === "1";
+  let assetCount = 0;
   if (!/^[1-9]\d*$/.test(chapter || "") ||
       !/^[1-9]\d*$/.test(version || "")) return;
 
@@ -75,7 +77,19 @@
       const rest = text.slice(i), candidate = rest.slice(0, 2048);
       let consumed = 0;
       if (depth < 6) {
-        if (rest[0] === "[" && (i === 0 || text[i - 1] !== "!")) {
+        if (assetSource && assetCount < 64 && rest.startsWith("![")) {
+          const image = /^!\[([^\]\r\n]{0,256})\]\(asset:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\)/.exec(candidate);
+          if (image) {
+            segment(parent, text.slice(plain, i), base + plain);
+            const node = document.createElement("img");
+            node.alt = image[1];
+            node.dataset.freeAssetId = image[2];
+            node.referrerPolicy = "no-referrer";
+            node.decoding = "async";
+            parent.append(node); consumed = image[0].length; assetCount++;
+          }
+        }
+        if (!consumed && rest[0] === "[" && (i === 0 || text[i - 1] !== "!")) {
           const labelEnd = candidate.indexOf("]("), end = candidate.indexOf(")", labelEnd + 2);
           if (labelEnd > 1 && end > labelEnd && safeLink(candidate.slice(labelEnd + 2, end))) {
             segment(parent, text.slice(plain, i), base + plain);
@@ -168,6 +182,32 @@
     });
     article.append(form);
   };
+  // Admit two visible images at a time: one reader must not exhaust
+  // the server's four source slots with an illustrated chapter.
+  const loadImages = () => {
+    const images = [...article.querySelectorAll("img[data-free-asset-id]")];
+    const queued = [];
+    let active = 0;
+    const drain = () => {
+      while (active < 2 && queued.length) {
+        const image = queued.shift();
+        active++;
+        image.src = "/api/v1/chapters/" + chapter + "/free-assets/" +
+          image.dataset.freeAssetId + "?version_id=" + version;
+        image.decode().catch(() => {}).finally(() => { active--; drain(); });
+      }
+    };
+    if (!("IntersectionObserver" in window)) {
+      queued.push(...images); drain(); return;
+    }
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) {
+        observer.unobserve(entry.target); queued.push(entry.target);
+      }
+      drain();
+    }, { rootMargin: "400px" });
+    images.forEach(image => observer.observe(image));
+  };
   const render = (text) => {
     const fragment = document.createDocumentFragment();
     let offset = 0;
@@ -211,6 +251,7 @@
       fragment.append(node);
     }
     article.replaceChildren(fragment);
+    if (assetSource) loadImages();
     savedAnchor(text);
     const panel = article.closest?.("[data-free-reader]")?.querySelector("[data-chapter-comments]");
     if (panel) {
@@ -268,7 +309,7 @@
       if (cipherOrigin !== undefined) {
         // Only a server-selected exact encrypted SINGLE shell may use this
         // transport. Never downgrade a denied or restricted source to S3.
-        if (!cipherOrigin || requiresSameOrigin || article.dataset.freePackReader === "1") {
+        if (!cipherOrigin || requiresSameOrigin || assetSource || article.dataset.freePackReader === "1") {
           throw Error("invalid encrypted reader policy");
         }
         const cipherQuery = "?version_id=" + version +
@@ -312,11 +353,14 @@
           : null;
         // A stale restricted shell must never switch to a transferable S3
         // capability even if the book becomes open while the plan is resolved.
+        if (assetSource && (plan || article.dataset.freeS3Saved === "1")) {
+          throw Error("invalid image source shell");
+        }
         if (requiresSameOrigin && plan?.transport === "signed-single") {
           throw Error("reader policy changed");
         }
         if (plan?.transport === "gateway" || plan?.transport === "same-origin-single" ||
-            (requiresSameOrigin && !plan)) {
+            ((requiresSameOrigin || assetSource) && !plan)) {
           const path = plan?.transport === "gateway"
             ? "/free-pack-source" + query
             : "/free-grant" + (query ? query + "&format=source" : "?format=source");

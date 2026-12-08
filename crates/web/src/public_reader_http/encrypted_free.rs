@@ -7,7 +7,7 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId, VerifiedChapte
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
     services::paid_delivery::{
-        CurrentEncryptedFreePort, CurrentFreeAccess, SavedEncryptedFreePort,
+        AssetBearingFreePort, CurrentEncryptedFreePort, CurrentFreeAccess, SavedEncryptedFreePort,
     },
 };
 
@@ -16,6 +16,7 @@ pub(crate) struct EncryptedFreeShell {
     references: PgFreeS3Ref,
     origin: String,
     source: Option<Arc<dyn VerifiedChapterSourcePort>>,
+    allow_assets: bool,
 }
 
 impl EncryptedFreeShell {
@@ -24,11 +25,13 @@ impl EncryptedFreeShell {
         references: PgFreeS3Ref,
         origin: String,
         source: Option<Arc<dyn VerifiedChapterSourcePort>>,
+        allow_assets: bool,
     ) -> Self {
         Self {
             references,
             origin,
             source,
+            allow_assets,
         }
     }
 
@@ -55,6 +58,28 @@ impl EncryptedFreeShell {
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         else {
+            if self.allow_assets {
+                if let Some(record) = self
+                    .references
+                    .current_with_assets(pinned.chapter_id, digest)
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+                {
+                    if record.pinned != pinned
+                        || requires_same_origin != (record.access == CurrentFreeAccess::Restricted)
+                    {
+                        return Err(StatusCode::CONFLICT);
+                    }
+                    if self.source.is_none()
+                        || (record.access != CurrentFreeAccess::Open && digest.is_none())
+                    {
+                        return Err(StatusCode::SERVICE_UNAVAILABLE);
+                    }
+                    return Ok(FreeReaderTransport::CipherAssets {
+                        restricted: requires_same_origin,
+                    });
+                }
+            }
             // Existing plaintext SINGLE/PACK transports stay unchanged.
             return Ok(FreeReaderTransport::Legacy(requires_same_origin));
         };

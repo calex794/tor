@@ -114,6 +114,9 @@ pub(crate) enum FreeReaderTransport<'a> {
         source_available: bool,
     },
     CipherRestricted,
+    CipherAssets {
+        restricted: bool,
+    },
 }
 
 pub(crate) fn reader_with_public_transport(
@@ -125,6 +128,7 @@ pub(crate) fn reader_with_public_transport(
     comment_feedback: Option<&str>,
     transport: FreeReaderTransport<'_>,
 ) -> Html<String> {
+    let asset_source = matches!(transport, FreeReaderTransport::CipherAssets { .. });
     let (requires_same_origin, cipher_origin, cipher_source) = match transport {
         FreeReaderTransport::Legacy(restricted) => (restricted, None, false),
         FreeReaderTransport::Cipher {
@@ -132,6 +136,7 @@ pub(crate) fn reader_with_public_transport(
             source_available,
         } => (false, Some(origin), source_available),
         FreeReaderTransport::CipherRestricted => (true, None, true),
+        FreeReaderTransport::CipherAssets { restricted } => (restricted, None, true),
     };
     let previous = chapter
         .previous_chapter_id
@@ -184,9 +189,13 @@ pub(crate) fn reader_with_public_transport(
         && cipher_origin.is_none()
         && !cipher_source
         && std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
-    let cipher_attr = cipher_origin.map_or_else(String::new, |origin| {
-        format!(" data-free-cipher-origin=\"{}\"", escape_html(origin))
-    });
+    let cipher_attr = if asset_source {
+        " data-free-asset-source=\"1\"".to_owned()
+    } else {
+        cipher_origin.map_or_else(String::new, |origin| {
+            format!(" data-free-cipher-origin=\"{}\"", escape_html(origin))
+        })
+    };
     let progress = if s3_reader {
         let no_script = if cipher_origin.is_some() && !cipher_source {
             "<noscript>Для чтения этой редакции требуется JavaScript.</noscript>".to_owned()

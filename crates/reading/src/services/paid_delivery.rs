@@ -23,7 +23,9 @@ pub use saved_free::{
     issue_saved_encrypted_free_grant, SavedEncryptedFreeGrant, SavedEncryptedFreePort,
     SavedEncryptedFreeRef,
 };
-pub use verified_source::read_current_encrypted_free_source;
+pub use verified_source::{
+    read_current_encrypted_free_asset_body, read_current_encrypted_free_source,
+};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};

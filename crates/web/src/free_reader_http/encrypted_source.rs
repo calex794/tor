@@ -8,11 +8,15 @@ use axum::{
 use std::{sync::Arc, time::Duration};
 use tor_contracts::paid_delivery::{DeliveryError, PositiveId, VerifiedChapterSourcePort};
 use tor_reading::services::paid_delivery::{
-    read_current_encrypted_free_source, CurrentEncryptedFreePort, CurrentFreeAccess,
+    read_current_encrypted_free_asset_body, read_current_encrypted_free_source, AssetBearingFreePort,
+    CurrentEncryptedFreePort, CurrentEncryptedFreeRef, CurrentFreeAccess,
 };
 
 #[derive(Clone)]
-pub(super) struct EncryptedFreeSource(pub(super) Arc<dyn VerifiedChapterSourcePort>);
+pub(super) struct EncryptedFreeSource {
+    pub(super) source: Arc<dyn VerifiedChapterSourcePort>,
+    pub(super) allow_assets: bool,
+}
 
 fn status(error: DeliveryError) -> StatusCode {
     match error {
@@ -23,6 +27,19 @@ fn status(error: DeliveryError) -> StatusCode {
 }
 
 impl EncryptedFreeSource {
+    async fn lookup(
+        &self,
+        state: &FreeGrantState,
+        chapter: PositiveId,
+        digest: Option<&[u8; 32]>,
+    ) -> Result<Option<CurrentEncryptedFreeRef>, DeliveryError> {
+        if self.allow_assets {
+            state.references.current_with_assets(chapter, digest).await
+        } else {
+            state.references.current_encrypted_free(chapter, digest).await
+        }
+    }
+
     pub(super) async fn serve_current(
         &self,
         state: &FreeGrantState,
@@ -32,8 +49,8 @@ impl EncryptedFreeSource {
     ) -> Result<Option<Response>, StatusCode> {
         let chapter_id = PositiveId::new(chapter).map_err(|_| StatusCode::NOT_FOUND)?;
         let authority = &state.references;
-        let Some(initial) = authority
-            .current_encrypted_free(chapter_id, digest)
+        let Some(initial) = self
+            .lookup(state, chapter_id, digest)
             .await
             .map_err(status)?
         else {
@@ -43,7 +60,25 @@ impl EncryptedFreeSource {
         // source after policy change, corruption or provider failure.
         let body = tokio::time::timeout(
             Duration::from_secs(10),
-            read_current_encrypted_free_source(authority, self.0.as_ref(), initial.pinned, digest),
+            async {
+                if self.allow_assets {
+                    read_current_encrypted_free_asset_body(
+                        authority,
+                        self.source.as_ref(),
+                        initial.pinned,
+                        digest,
+                    )
+                    .await
+                } else {
+                    read_current_encrypted_free_source(
+                        authority,
+                        self.source.as_ref(),
+                        initial.pinned,
+                        digest,
+                    )
+                    .await
+                }
+            },
         )
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
@@ -75,8 +110,8 @@ impl EncryptedFreeSource {
                     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
             }
         }
-        match authority
-            .current_encrypted_free(chapter_id, digest)
+        match self
+            .lookup(state, chapter_id, digest)
             .await
             .map_err(status)?
         {

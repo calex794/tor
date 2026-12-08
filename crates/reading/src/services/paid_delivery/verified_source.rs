@@ -1,9 +1,15 @@
 //! C authorizes server-side full reading of the exact current encrypted
 //! FREE edition. Unlike direct S3 grants, restricted full reading is allowed
 //! here for a live authorized session. No guest excerpt or SEO policy bypass.
-use super::{current_free::validate_encrypted_free, CurrentEncryptedFreePort, CurrentFreeAccess};
+use super::{
+    current_free::validate_encrypted_free, AssetBearingFreePort, CurrentEncryptedFreePort,
+    CurrentEncryptedFreeRef, CurrentFreeAccess,
+};
+use async_trait::async_trait;
 use sha2::{Digest, Sha256};
-use tor_contracts::paid_delivery::{ChapterVersionRef, DeliveryError, VerifiedChapterSourcePort};
+use tor_contracts::paid_delivery::{
+    ChapterVersionRef, DeliveryError, PositiveId, VerifiedChapterSourcePort,
+};
 
 /// For trusted same-origin/SSR callers only. No HTTP route or cache is
 /// created here. Caller must apply its independent SEO/preview policy and
@@ -50,4 +56,29 @@ pub async fn read_current_encrypted_free_source(
         Some(current) if current != initial => Err(DeliveryError::Conflict),
         Some(_) => Ok(Some(body)),
     }
+}
+
+// Private adapter, used only for the verified same-origin source. Never
+// export it to the bearer-grant or anonymous SEO interfaces.
+struct AssetBodyAuthority<'a>(&'a dyn AssetBearingFreePort);
+
+#[async_trait]
+impl CurrentEncryptedFreePort for AssetBodyAuthority<'_> {
+    async fn current_encrypted_free(
+        &self,
+        chapter: PositiveId,
+        digest: Option<&[u8; 32]>,
+    ) -> Result<Option<CurrentEncryptedFreeRef>, DeliveryError> {
+        self.0.current_with_assets(chapter, digest).await
+    }
+}
+
+pub async fn read_current_encrypted_free_asset_body(
+    authority: &dyn AssetBearingFreePort,
+    storage: &dyn VerifiedChapterSourcePort,
+    pinned: ChapterVersionRef,
+    digest: Option<&[u8; 32]>,
+) -> Result<Option<String>, DeliveryError> {
+    read_current_encrypted_free_source(&AssetBodyAuthority(authority), storage, pinned, digest)
+        .await
 }
