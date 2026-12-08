@@ -213,12 +213,11 @@ pub(super) async fn verify(
         issue(FreeAssetAccess::Current(Some(&digest))).await,
         Err(DeliveryError::Denied)
     ));
-    let restricted = read(FreeAssetAccess::Current(Some(&digest)))
-        .await
-        .unwrap();
+    let restricted = read(FreeAssetAccess::Current(Some(&digest))).await.unwrap();
     assert_eq!(restricted.media_type, "image/png");
     assert_eq!(restricted.bytes, expected_png);
-    let (revoked_actor, revoked_token) = user(&accounts, "drop-u-image-revoked@tor-ci.example").await;
+    let (revoked_actor, revoked_token) =
+        user(&accounts, "drop-u-image-revoked@tor-ci.example").await;
     let revoked = session_token_digest(&revoked_token);
     pg(
         url,
