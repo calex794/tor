@@ -9,8 +9,7 @@ use tor_reading::{
     repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary},
     services::paid_delivery::{
         issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
-        CurrentEncryptedFreePort,
-        FreeAssetAccess,
+        CurrentEncryptedFreePort, FreeAssetAccess,
     },
 };
 
