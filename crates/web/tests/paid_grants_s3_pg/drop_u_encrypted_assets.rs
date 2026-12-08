@@ -269,7 +269,10 @@ pub(super) async fn verify(
             .unwrap();
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-        assert!(to_bytes(response.into_body(), 8192).await.unwrap().is_empty());
+        assert!(to_bytes(response.into_body(), 8192)
+            .await
+            .unwrap()
+            .is_empty());
     }
     let (revoked_actor, revoked_token) =
         user(&accounts, "drop-u-image-revoked@tor-ci.example").await;
