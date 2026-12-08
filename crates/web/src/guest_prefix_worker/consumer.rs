@@ -80,10 +80,19 @@ impl GuestPrefixConsumer {
             Admission::Finished(outcome) => Ok(outcome),
             Admission::Ready(claim, job) => {
                 let result = match encrypted {
-                    Some(source) => super::prepare_verified_job_with_encrypted(
-                        &self.repo, &job, store, trusted_bucket, source,
-                    ).await,
-                    None => super::prepare_verified_job(&self.repo, &job, store, trusted_bucket).await,
+                    Some(source) => {
+                        super::prepare_verified_job_with_encrypted(
+                            &self.repo,
+                            &job,
+                            store,
+                            trusted_bucket,
+                            source,
+                        )
+                        .await
+                    }
+                    None => {
+                        super::prepare_verified_job(&self.repo, &job, store, trusted_bucket).await
+                    }
                 };
                 self.settle(&claim, &job, result).await
             }

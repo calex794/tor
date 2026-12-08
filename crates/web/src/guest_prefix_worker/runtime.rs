@@ -2,9 +2,9 @@
 use super::{GuestPrefixConsumer, GuestPrefixWorkerOutcome, PgGuestPrefix};
 use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
-use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
 use tokio::task::JoinHandle;
 use tor_books::repositories::{guest_prefix::GuestPrefixCheckpointOutcome, PgCatalog};
+use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
 use tor_storage::services::free_chapter::FreeChapterStore;
 
 /// Start only from the process entry point after listener/provider readiness.

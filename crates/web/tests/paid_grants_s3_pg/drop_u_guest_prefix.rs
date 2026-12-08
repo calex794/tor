@@ -72,7 +72,10 @@ pub(super) async fn verify(
     );
     let raced = PolicyChangeAfterRead { source, url, book };
     assert_eq!(
-        worker.run_one_verified_with_encrypted(legacy, STORE, &raced).await.unwrap(),
+        worker
+            .run_one_verified_with_encrypted(legacy, STORE, &raced)
+            .await
+            .unwrap(),
         GuestPrefixWorkerOutcome::Superseded
     );
     assert!(excerpt().await.unwrap().unwrap().text.is_empty());
@@ -84,21 +87,27 @@ pub(super) async fn verify(
         1
     );
     assert_eq!(
-        worker.run_one_verified_with_encrypted(legacy, STORE, source).await.unwrap(),
+        worker
+            .run_one_verified_with_encrypted(legacy, STORE, source)
+            .await
+            .unwrap(),
         GuestPrefixWorkerOutcome::Prepared(GuestPrefixPreparation::Stored)
     );
     let ready = excerpt().await.unwrap().unwrap();
     assert_eq!(ready.version_id, version as u64);
     assert_eq!(ready.text, expected);
     assert_eq!(
-        scalar(url, &format!(
-            "SELECT count(*) FROM chapter_version_guest_prefixes g
+        scalar(
+            url,
+            &format!(
+                "SELECT count(*) FROM chapter_version_guest_prefixes g
              JOIN chapter_versions v ON v.chapter_id=g.chapter_id AND v.id=g.version_id
              WHERE g.chapter_id={chapter} AND g.version_id={version}
                AND v.body_markdown IS NULL AND g.source_sha256=v.content_sha256
                AND g.projection_status='ready' AND octet_length(g.prefix_text)<=8000
                AND char_length(g.prefix_text)<=LEAST(2000,g.visible_scalar_count/2)"
-        )),
+            )
+        ),
         1
     );
     let response = private_get(app, &format!("/reader/{chapter}"), None).await;

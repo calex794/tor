@@ -70,7 +70,11 @@ async fn prepare_with_sources<S: FreeChapterStore>(
                 .map_err(|_| AuthorError::Unavailable)?
                 .map_err(|_| AuthorError::Unavailable)?;
             let actual: [u8; 32] = Sha256::digest(body.as_bytes()).into();
-            if actual != *sha256 || body.len() > 200_000 || body.contains('\0') {
+            if actual != *sha256
+                || body.len() > 200_000
+                || body.contains('\0')
+                || !tor_contracts::reader_text::valid_reader_length(&body)
+            {
                 return Err(AuthorError::Conflict);
             }
             return finish_verified(repo, job, &selected, &body, &deadline).await;
