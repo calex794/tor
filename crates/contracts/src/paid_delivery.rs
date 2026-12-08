@@ -293,6 +293,19 @@ pub trait ChapterAssetPort: Send + Sync {
     ) -> Result<Option<EncryptedObjectRef>, DeliveryError>;
 }
 
+/// Exact B membership for an already C-authorized encrypted FREE edition.
+/// This is not a reader entitlement. Unlike the old paid image lookup, the
+/// current tariff is not part of this physical identity.
+#[async_trait]
+pub trait FreeEditionAssetPort: Send + Sync {
+    async fn encrypted_free_edition_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        asset: &ObjectId,
+    ) -> Result<Option<EncryptedObjectRef>, DeliveryError>;
+}
+
 /// G checks attached private object state before signing; never accepts an
 /// arbitrary browser-provided object key, host, bucket or version.
 #[async_trait]
@@ -302,6 +315,19 @@ pub trait PrivateObjectDeliveryPort: Send + Sync {
         object: &EncryptedObjectRef,
         ttl: Duration,
     ) -> Result<GrantedContent, DeliveryError>;
+
+    /// Separate internal grant for a C-authorized exact current or saved
+    /// FREE edition. The body and asset must share a verified release.
+    /// C repeats its live entitlement after this operation returns.
+    async fn grant_verified_free_edition_asset(
+        &self,
+        _pinned: ChapterVersionRef,
+        _body: &ObjectId,
+        _object: &EncryptedObjectRef,
+        _ttl: Duration,
+    ) -> Result<GrantedContent, DeliveryError> {
+        Err(DeliveryError::Denied)
+    }
 
     /// An exceptional G operation for an already A-session-authorized site
     /// administrator inspecting a B-attached private image during a hold.

@@ -16,6 +16,8 @@ use tor_storage::{
 };
 use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
+#[path = "drop_u_encrypted_assets.rs"]
+mod drop_u_encrypted_assets;
 #[path = "drop_u_current_encrypted.rs"]
 mod drop_u_current_encrypted;
 #[path = "opening_checkout_race.rs"]
@@ -417,6 +419,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     )
     .await;
     drop_u_current_encrypted::verify(&url, owner, (&paid_store, &kek), &app).await;
+    drop_u_encrypted_assets::verify(&url, owner, (&registry, &paid_store, &kek)).await;
     opening_checkout_race::verify_orders(
         &url,
         (&accounts, owner),

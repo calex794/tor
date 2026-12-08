@@ -18,6 +18,18 @@ impl CurrentEncryptedFreePort for PgFreeS3Ref {
         chapter: PositiveId,
         session_digest: Option<&[u8; 32]>,
     ) -> Result<Option<CurrentEncryptedFreeRef>, DeliveryError> {
+        self.current_encrypted_scope(chapter, session_digest, false)
+            .await
+    }
+}
+
+impl PgFreeS3Ref {
+    pub(super) async fn current_encrypted_scope(
+        &self,
+        chapter: PositiveId,
+        session_digest: Option<&[u8; 32]>,
+        include_assets: bool,
+    ) -> Result<Option<CurrentEncryptedFreeRef>, DeliveryError> {
         // Use the existing AUTH-READ decision in the same PG snapshot as
         // the current publication. Do not select an arbitrary version, a
         // staged object, plaintext fallback or a second physical placement.
@@ -59,11 +71,12 @@ impl CurrentEncryptedFreePort for PgFreeS3Ref {
                  WHERE f.chapter_id=c.id AND f.version_id=v.id)
                AND NOT EXISTS (SELECT 1 FROM free_edition_active_storage a
                  WHERE a.chapter_id=c.id AND a.version_id=v.id)
-               AND NOT EXISTS (SELECT 1 FROM chapter_version_assets image
-                 WHERE image.chapter_id=c.id AND image.version_id=v.id)",
+               AND ($3 OR NOT EXISTS (SELECT 1 FROM chapter_version_assets image
+                 WHERE image.chapter_id=c.id AND image.version_id=v.id))",
         )
         .bind(chapter.get())
         .bind(session_digest.map(|digest| digest.as_slice()))
+        .bind(include_assets)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| DeliveryError::Unavailable)?;
