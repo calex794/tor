@@ -6,10 +6,13 @@ use axum::{
     response::Response,
 };
 use std::{sync::Arc, time::Duration};
-use tor_contracts::paid_delivery::{DeliveryError, PositiveId, VerifiedChapterSourcePort};
+use tor_contracts::paid_delivery::{
+    ChapterVersionRef, DeliveryError, PositiveId, VerifiedChapterSourcePort,
+};
 use tor_reading::services::paid_delivery::{
     read_current_encrypted_free_asset_body, read_current_encrypted_free_source,
-    AssetBearingFreePort, CurrentEncryptedFreePort, CurrentEncryptedFreeRef, CurrentFreeAccess,
+    read_saved_encrypted_free_asset_body, AssetBearingFreePort, CurrentEncryptedFreePort,
+    CurrentEncryptedFreeRef, CurrentFreeAccess,
 };
 
 #[derive(Clone)]
@@ -27,6 +30,39 @@ fn status(error: DeliveryError) -> StatusCode {
 }
 
 impl EncryptedFreeSource {
+    pub(super) async fn serve_saved(
+        &self,
+        state: &FreeGrantState,
+        chapter: i64,
+        version: i64,
+        digest: Option<&[u8; 32]>,
+    ) -> Result<Option<Response>, StatusCode> {
+        if !self.allow_assets {
+            return Ok(None);
+        }
+        let digest = digest.ok_or(StatusCode::NOT_FOUND)?;
+        let pinned = ChapterVersionRef {
+            chapter_id: PositiveId::new(chapter).map_err(|_| StatusCode::NOT_FOUND)?,
+            version_id: PositiveId::new(version).map_err(|_| StatusCode::NOT_FOUND)?,
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(10),
+            read_saved_encrypted_free_asset_body(
+                &state.references,
+                self.source.as_ref(),
+                pinned,
+                digest,
+            ),
+        )
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .map_err(status)?;
+        Ok(result.map(|(body, sha)| {
+            let size = body.len() as u64;
+            free_source_response_with_metadata(body.into_bytes(), version, &sha, size)
+        }))
+    }
+
     async fn lookup(
         &self,
         state: &FreeGrantState,

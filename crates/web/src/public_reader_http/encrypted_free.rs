@@ -1,6 +1,6 @@
 //! Explicitly attached encrypted FREE reader shell configuration.
 //! A shell exposes no key or text; the actual grant always repeats the ACL.
-use crate::pages::FreeReaderTransport;
+use crate::pages::{FreeReaderTransport, SavedFreeTransport};
 use axum::http::StatusCode;
 use std::sync::Arc;
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId, VerifiedChapterSourcePort};
@@ -106,13 +106,13 @@ impl EncryptedFreeShell {
         })
     }
 
-    pub(crate) async fn saved_origin(
+    pub(crate) async fn saved_transport(
         &self,
         actor: i64,
         chapter: i64,
         version: i64,
         digest: &[u8; 32],
-    ) -> Result<Option<&str>, StatusCode> {
+    ) -> Result<SavedFreeTransport<'_>, StatusCode> {
         let pinned = identity(chapter, version)?;
         let Some(record) = self
             .references
@@ -120,12 +120,28 @@ impl EncryptedFreeShell {
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         else {
-            return Ok(None);
+            if self.allow_assets {
+                if let Some(record) = self
+                    .references
+                    .saved_with_assets(pinned, digest)
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+                {
+                    if record.pinned != pinned || record.actor.get() != actor {
+                        return Err(StatusCode::CONFLICT);
+                    }
+                    if self.source.is_none() {
+                        return Err(StatusCode::SERVICE_UNAVAILABLE);
+                    }
+                    return Ok(SavedFreeTransport::CipherAssets);
+                }
+            }
+            return Ok(SavedFreeTransport::Legacy);
         };
         if record.pinned != pinned || record.actor.get() != actor {
             return Err(StatusCode::CONFLICT);
         }
-        Ok(Some(&self.origin))
+        Ok(SavedFreeTransport::Cipher(&self.origin))
     }
 }
 

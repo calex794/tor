@@ -39,15 +39,7 @@ pub async fn read_current_encrypted_free_source(
     let body = storage
         .read_verified_chapter(pinned, &initial.encrypted, &initial.plaintext_sha256)
         .await?;
-    let hash: [u8; 32] = Sha256::digest(body.as_bytes()).into();
-    if body.is_empty()
-        || body.len() > 200_000
-        || body.contains('\0')
-        || body.chars().count() > 50_000
-        || hash != initial.plaintext_sha256
-    {
-        return Err(DeliveryError::Unavailable);
-    }
+    validate_body(&body, &initial.plaintext_sha256)?;
     match authority
         .current_encrypted_free(pinned.chapter_id, session_digest)
         .await?
@@ -81,4 +73,45 @@ pub async fn read_current_encrypted_free_asset_body(
 ) -> Result<Option<String>, DeliveryError> {
     read_current_encrypted_free_source(&AssetBodyAuthority(authority), storage, pinned, digest)
         .await
+}
+
+
+fn validate_body(body: &str, expected: &[u8; 32]) -> Result<(), DeliveryError> {
+    let hash: [u8; 32] = Sha256::digest(body.as_bytes()).into();
+    if body.is_empty()
+        || body.len() > 200_000
+        || body.contains('\0')
+        || body.chars().count() > 50_000
+        || &hash != expected
+    {
+        return Err(DeliveryError::Unavailable);
+    }
+    Ok(())
+}
+
+/// Read a historical illustrated FREE edition only via the live actor's exact
+/// saved pin. Absence before I/O permits legacy lookup; lost authority after
+/// selection is terminal. This operation never records a new open or pin.
+pub async fn read_saved_encrypted_free_asset_body(
+    authority: &dyn AssetBearingFreePort,
+    storage: &dyn VerifiedChapterSourcePort,
+    pinned: ChapterVersionRef,
+    digest: &[u8; 32],
+) -> Result<Option<(String, [u8; 32])>, DeliveryError> {
+    let Some(initial) = authority.saved_with_assets(pinned, digest).await? else {
+        return Ok(None);
+    };
+    if initial.pinned != pinned {
+        return Err(DeliveryError::Conflict);
+    }
+    validate_encrypted_free(&initial.encrypted, &initial.plaintext_sha256)?;
+    let body = storage
+        .read_verified_chapter(pinned, &initial.encrypted, &initial.plaintext_sha256)
+        .await?;
+    validate_body(&body, &initial.plaintext_sha256)?;
+    match authority.saved_with_assets(pinned, digest).await? {
+        None => Err(DeliveryError::Hidden),
+        Some(current) if current != initial => Err(DeliveryError::Conflict),
+        Some(_) => Ok(Some((body, initial.plaintext_sha256))),
+    }
 }

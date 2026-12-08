@@ -193,7 +193,8 @@
         const image = queued.shift();
         active++;
         image.src = "/api/v1/chapters/" + chapter + "/free-assets/" +
-          image.dataset.freeAssetId + "?version_id=" + version;
+          image.dataset.freeAssetId + "?version_id=" + version +
+          (article.dataset.freeS3Saved === "1" ? "&mode=saved" : "");
         image.decode().catch(() => {}).finally(() => { active--; drain(); });
       }
     };
@@ -353,7 +354,7 @@
           : null;
         // A stale restricted shell must never switch to a transferable S3
         // capability even if the book becomes open while the plan is resolved.
-        if (assetSource && (plan || article.dataset.freeS3Saved === "1")) {
+        if (assetSource && plan) {
           throw Error("invalid image source shell");
         }
         if (requiresSameOrigin && plan?.transport === "signed-single") {

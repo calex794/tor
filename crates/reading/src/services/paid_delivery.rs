@@ -25,6 +25,7 @@ pub use saved_free::{
 };
 pub use verified_source::{
     read_current_encrypted_free_asset_body, read_current_encrypted_free_source,
+    read_saved_encrypted_free_asset_body,
 };
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
