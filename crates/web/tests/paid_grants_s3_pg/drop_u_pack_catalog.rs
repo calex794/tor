@@ -18,7 +18,15 @@ const OVERLAP: &str = "a18bf0c4-2026-4050-8354-00000000b004";
 
 fn denied(url: &str, sql: &str, message: &str) {
     let output = Command::new("psql")
-        .args(["-X", "-v", "ON_ERROR_STOP=1", "--dbname", url, "--command", sql])
+        .args([
+            "-X",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "--dbname",
+            url,
+            "--command",
+            sql,
+        ])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -127,7 +135,10 @@ pub(super) async fn verify(url: &str, owner: i64, store: &S3PrivateStore, kek: &
     );
     for (member, original) in &sources {
         assert_eq!(
-            packs.fetch_frame(proof.frame(member).unwrap()).await.unwrap(),
+            packs
+                .fetch_frame(proof.frame(member).unwrap())
+                .await
+                .unwrap(),
             *original
         );
         assert_eq!(store.get_verified(&member.object).await.unwrap(), *original);
