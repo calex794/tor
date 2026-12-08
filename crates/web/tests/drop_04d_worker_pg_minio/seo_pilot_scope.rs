@@ -3,8 +3,7 @@
 use super::{Fixture, GuestReadingPilot};
 use std::process::{Command, Output};
 
-const MIGRATOR: &str =
-    "postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_auth_read_ci";
+const MIGRATOR: &str = "postgresql://tor_migrator:tor-ci-migrate@127.0.0.1:5432/tor_auth_read_ci";
 const CLOSED: &str = "books_guest_read_rollout_closed";
 const SCOPED: &str = "books_guest_read_pilot_scope";
 
@@ -46,8 +45,14 @@ fn ddl(f: &Fixture, sql: &str) {
 fn rejected(f: &Fixture, url: &str, sql: &str, constraint: &str) {
     let output = execute(f, url, sql);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "unexpected successful scoped write");
-    assert!(stderr.contains("23514") && stderr.contains(constraint), "{stderr}");
+    assert!(
+        !output.status.success(),
+        "unexpected successful scoped write"
+    );
+    assert!(
+        stderr.contains("23514") && stderr.contains(constraint),
+        "{stderr}"
+    );
 }
 
 fn replace_scope(f: &Fixture, expression: &str, suffix: &str) {
@@ -104,7 +109,10 @@ pub(super) async fn install(f: &Fixture) {
         .is_ok());
 
     // Deliberately malformed catalog states in this isolated CI DB only.
-    ddl(f, &format!("ALTER TABLE public.books DROP CONSTRAINT {SCOPED}"));
+    ddl(
+        f,
+        &format!("ALTER TABLE public.books DROP CONSTRAINT {SCOPED}"),
+    );
     denied(f).await;
     replace_scope(f, &predicate(f.book.checked_add(1).unwrap()), "");
     denied(f).await;

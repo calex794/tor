@@ -54,10 +54,19 @@ SQL
 DATABASE_URL="${MIGRATOR_URL%/tor_ci}/tor_test" cargo run -p tor-migrations --bin tor-migrate
 psql -X -v ON_ERROR_STOP=1 -c 'ALTER DATABASE tor_test RENAME TO tor_auth_read_ci'
 matrix_database=tor_auth_read_ci
+matrix_log="$(mktemp)"
+trap 'rm -f "$matrix_log"; psql -X -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS $matrix_database WITH (FORCE)"' EXIT
 env TEST_DATABASE_URL="${TEST_DATABASE_URL%/tor_test}/tor_auth_read_ci" \
     TOR_AUTH_READ_MATRIX_CI=1 TOR_SEO_MODE=public TOR_SEO_HTTP_READY=1 \
     TOR_CHAPTER_SEO_HTTP_READY=1 TOR_CHAPTER_SEO_RENDER_GENERATION=1 \
     TOR_PUBLIC_ORIGIN=https://pandaolate.ru TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 \
     TOR_FREE_PACK_READER_ENABLED=1 \
     cargo test -p tor-web --features "$features" --test drop_04d_worker_pg_minio \
-        seo_restricted_matrix::auth_read_restricted_matrix -- --exact --ignored --test-threads=1 --show-output
+        seo_restricted_matrix::auth_read_restricted_matrix -- --exact --ignored --test-threads=1 --show-output | tee "$matrix_log"
+for marker in 'AUTH_READ_OWNER_PILOT_PASS: owner CAS, scope, CSRF, audit, open restore' \
+              'AUTH_READ_DB_SCOPE_PASS: exact validated scope, direct SQL denial, closed restore'; do
+  if ! grep -Fxq "$marker" "$matrix_log"; then
+    echo "Missing AUTH-READ matrix proof: $marker" >&2
+    exit 1
+  fi
+done
