@@ -20,7 +20,7 @@ pub use asset::seal_asset_with_keyring;
 pub use asset::{asset_aad, seal_asset, EncryptedAsset};
 #[cfg(feature = "pg")]
 pub(crate) use asset::{open_registered_asset, RegisteredAsset};
-#[cfg(feature = "pg")]
+#[cfg(any(feature = "pg", test))]
 pub(crate) use open::{open_registered_paid_chapter, RegisteredPaidChapter};
 
 use zeroize::Zeroizing;
