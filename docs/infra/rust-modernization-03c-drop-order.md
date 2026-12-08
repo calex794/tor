@@ -107,3 +107,19 @@ These are baseline target counts, not measured compiler reductions.
 The static pilot's prior failure occurred at immutable snapshot preparation
 before analysis; do not weaken that integrity check or infer a regression
 from the failed setup. Required CI and a new compiler audit are pending.
+
+## CI repair and main synchronization
+
+The third slice passed formatting, release compilation, S3/reader, commerce,
+reading and other selected integration jobs. Accounts scoped-action testing
+failed to compile because one Result layer was not unwrapped; restore the
+original success assertion, including both JoinError and SQL error checks.
+The RIL mail probe validator uses an exact normalized function body. Update
+its canonical body to the equivalent explicit successful return, preserving
+its exact equality (credentials, transport probe and BAD_GATEWAY propagation).
+New negative controls prove that bypassing the probe, swallowing its failure,
+or changing the mapped failure still fails the validator. No broader allow.
+The PERF-STATIC run stopped before analysis because the recorded event base
+was stale relative to the actual merge parent. Synchronize with main, without
+changing the snapshot validation or claiming the pilot passed. The two sets
+of file changes from the previous main ancestor were disjoint.

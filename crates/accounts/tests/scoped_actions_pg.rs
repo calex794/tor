@@ -49,7 +49,7 @@ async fn a09_pg_scoped_comment_budget_is_atomic_across_pools_and_replay_safe() {
     }
     while !tasks.is_empty() {
         let task = tasks.join_next().await.unwrap();
-        assert_eq!(task.unwrap(), ScopedActionAdmission::Allowed);
+        assert_eq!(task.unwrap().unwrap(), ScopedActionAdmission::Allowed);
     }
 
     let blocked = b

@@ -529,7 +529,7 @@ def _mail_probe_guard(helper: str) -> bool:
         ".map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;"
         "lettransport=PostboxTransport::new(candidate.identity().sender())"
         ".map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;"
-        "transport.probe(&credentials).await.map_err(|_|StatusCode::BAD_GATEWAY)}"
+        "transport.probe(&credentials).await.map_err(|_|StatusCode::BAD_GATEWAY)?;Ok(())}"
     )
 
 
