@@ -1,7 +1,7 @@
 //! Operator-admitted single existing-book policy editor, not reader authority.
 //! Default off. Reader enforcement never depends on this capability.
 use std::{env, time::Duration};
-use tor_books::repositories::PgCatalog;
+use tor_books::repositories::{postgres::PgAuthoring, PgCatalog};
 
 #[derive(Clone, Copy)]
 pub struct GuestReadingPilot {
@@ -43,23 +43,10 @@ impl GuestReadingPilot {
         }
         // Keep the existing global SQL fence until the separate operational
         // change. Merely configuring the pilot cannot lift it.
-        let pool = catalog.pool();
+        let authoring = PgAuthoring::new(catalog.pool());
         let ready = tokio::time::timeout(
             Duration::from_secs(4),
-            sqlx::query_scalar::<_, bool>(
-                "SELECT NOT EXISTS (
-                     SELECT 1 FROM pg_catalog.pg_constraint
-                     WHERE conrelid='public.books'::regclass
-                       AND conname='books_guest_read_rollout_closed'
-                 ) AND EXISTS (
-                     SELECT 1 FROM books
-                     WHERE id=$1 AND visibility='public' AND visibility_status='active'
-                       AND access_level='basic' AND NOT admin_hold AND NOT is_deleted
-                       AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-                 )",
-            )
-            .bind(book_id)
-            .fetch_one(&pool),
+            authoring.probe_guest_reading_pilot(book_id),
         )
         .await;
         if !matches!(ready, Ok(Ok(true))) {

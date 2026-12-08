@@ -4,6 +4,7 @@ mod chapter_seo_bootstrap;
 mod drop_pack_bootstrap;
 mod g09_bootstrap;
 mod guest_prefix_bootstrap;
+mod guest_reading_pilot_bootstrap;
 mod moderation_overdue_bell_worker;
 mod moderation_overdue_worker;
 mod paid_author_bootstrap;
@@ -373,35 +374,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             storage,
                         ));
                 }
-                pending_seo_worker = chapter_seo_bootstrap::prepare(
-                    seo_worker_config,
-                    &catalog,
-                    #[cfg(feature = "s3-free")]
-                    free_author.as_ref(),
-                )
-                .await?;
-                pending_guest_prefix = guest_prefix_bootstrap::prepare(
-                    guest_prefix_mode,
-                    &catalog,
-                    #[cfg(feature = "s3-free")]
-                    free_author.as_ref(),
-                )
-                .await?;
-                if let Some(book_id) = guest_pilot_id {
-                    let ready = secure
-                        && pending_guest_prefix.is_some()
-                        && env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("1")
-                        && pending_seo_worker.is_some()
-                        && env::var("TOR_SEO_HTTP_READY").as_deref() == Ok("1")
-                        && env::var("TOR_CHAPTER_SEO_HTTP_READY").as_deref() == Ok("1")
-                        && env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1");
-                    pending_guest_pilot = Some(
-                        tor_web::guest_reading_pilot::GuestReadingPilot::prepare(
-                            &catalog, book_id, ready,
-                        )
-                        .await?,
-                    );
-                }
+                (pending_seo_worker, pending_guest_prefix, pending_guest_pilot) =
+                    guest_reading_pilot_bootstrap::prepare(
+                        &catalog, secure, seo_worker_config, guest_prefix_mode, guest_pilot_id,
+                        #[cfg(feature = "s3-free")]
+                        free_author.as_ref(),
+                    )
+                    .await?;
                 #[cfg(feature = "s3-free")]
                 if drop_pack_worker_enabled
                     || drop_pack_planner_enabled
@@ -501,15 +480,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             // late-bound route group with the same process recorder before merge.
             app.merge(tor_web::instrument_additional_routes(routes))
         });
-    let app = match pending_guest_pilot {
-        Some(pilot) => app.layer(axum::Extension(pilot)),
-        None if guest_pilot_id.is_some() => {
-            return Err(
-                "Guest reading pilot requires authenticated PostgreSQL and verified runtime".into(),
-            )
-        }
-        None => app,
-    };
+    let app = guest_reading_pilot_bootstrap::attach(app, guest_pilot_id, pending_guest_pilot)?;
     worker_runtime::record_startup(
         Worker::Moderation,
         overdue_setting.as_deref() == Some("0"),
