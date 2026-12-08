@@ -15,7 +15,7 @@ pub(super) async fn verify(
     version: i64,
     buyer_session: &str,
     outsider_session: &str,
-    expected_text: &str,
+    (expected_text, selected): (&str, bool),
 ) {
     let temp = env::var("RUNNER_TEMP").expect("isolated CI temp directory");
     let fixture_path = Path::new(&temp).join("d05-layer-free-live-chromium.json");
@@ -32,6 +32,7 @@ pub(super) async fn verify(
         "buyer_session": buyer_session,
         "outsider_session": outsider_session,
         "expected_text": expected_text,
+        "selected": selected,
     });
     let mut options = OpenOptions::new();
     options.create_new(true).write(true);

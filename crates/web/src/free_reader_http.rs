@@ -34,6 +34,7 @@ mod layer_archive;
 mod verified_grant;
 
 pub use encrypted_asset::router as encrypted_asset_source_router;
+pub use layer_archive::with_encrypted_layer_source;
 pub use encrypted_single::{
     router as encrypted_single_router, with_reader as with_encrypted_single_reader,
     with_reader_and_assets as with_encrypted_single_reader_and_assets,
