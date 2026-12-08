@@ -9,7 +9,13 @@ use crate::{
     services::authoring::AuthorError,
 };
 use sha2::{Digest, Sha256};
-use tor_contracts::reader_text::valid_reader_length;
+use tor_contracts::{
+    paid_delivery::{
+        ChapterVersionRef, ContentCodec, EncryptedObjectKind, EncryptedObjectRef, ObjectId,
+        ObjectRef, PositiveId,
+    },
+    reader_text::valid_reader_length,
+};
 
 #[derive(Eq, PartialEq)]
 pub struct GuestPrefixStoredSource {
@@ -29,19 +35,81 @@ pub enum GuestPrefixSource {
         edition: GuestPrefixStoredSource,
         frame: VerifiedFreePackCandidate,
     },
+    Encrypted {
+        pinned: ChapterVersionRef,
+        encrypted: EncryptedObjectRef,
+        sha256: [u8; 32],
+        chapter_revision: i64,
+    },
 }
 
-type SourceRow = (
-    Option<String>,
-    Option<Vec<u8>>,
-    Option<i64>,
-    Option<String>,
-    Option<i64>,
-    Option<String>,
-    Option<String>,
-    Option<i64>,
-    bool,
-);
+#[derive(PartialEq, sqlx::FromRow)]
+struct SourceRow {
+    body: Option<String>,
+    hash: Option<Vec<u8>>,
+    generation: Option<i64>,
+    kind: Option<String>,
+    gen_size: Option<i64>,
+    pack_bucket: Option<String>,
+    single_bucket: Option<String>,
+    single_size: Option<i64>,
+    hash_matches: bool,
+    cipher_id: Option<String>,
+    cipher_sha: Option<Vec<u8>>,
+    cipher_size: Option<i64>,
+    cipher_nonce: Option<Vec<u8>>,
+    cipher_aad: Option<Vec<u8>>,
+    cipher_kek: Option<String>,
+    cipher_revision: Option<i64>,
+}
+
+impl SourceRow {
+    fn encrypted_source(
+        &self,
+        job: &GuestPrefixJob,
+        sha256: [u8; 32],
+    ) -> Result<GuestPrefixSource, AuthorError> {
+        let target = job.target();
+        let unavailable = AuthorError::Unavailable;
+        let object_id = ObjectId::parse(self.cipher_id.as_deref().ok_or(unavailable)?)
+            .map_err(|_| unavailable)?;
+        let object = ObjectRef::new(
+            object_id,
+            EncryptedObjectKind::Chapter,
+            self.cipher_sha
+                .as_deref()
+                .ok_or(unavailable)?
+                .try_into()
+                .map_err(|_| unavailable)?,
+            u64::try_from(self.cipher_size.ok_or(unavailable)?).map_err(|_| unavailable)?,
+        )
+        .map_err(|_| unavailable)?;
+        let chapter_revision = self.cipher_revision.ok_or(unavailable)?;
+        if chapter_revision < 0 {
+            return Err(unavailable);
+        }
+        Ok(GuestPrefixSource::Encrypted {
+            pinned: ChapterVersionRef {
+                chapter_id: PositiveId::new(target.chapter_id).map_err(|_| unavailable)?,
+                version_id: PositiveId::new(target.version_id).map_err(|_| unavailable)?,
+            },
+            encrypted: EncryptedObjectRef {
+                object,
+                nonce: self
+                    .cipher_nonce
+                    .as_deref()
+                    .ok_or(unavailable)?
+                    .try_into()
+                    .map_err(|_| unavailable)?,
+                aad: self.cipher_aad.clone().ok_or(unavailable)?,
+                wrapped_key_id: self.cipher_kek.clone().ok_or(unavailable)?,
+                codec: ContentCodec::Gzip,
+            },
+            sha256,
+            chapter_revision,
+        })
+    }
+}
 
 impl PgGuestPrefix {
     async fn claimed_source_row(
@@ -52,10 +120,15 @@ impl PgGuestPrefix {
         // One exact claim/edition snapshot. Only the legacy row can contain a
         // PG body. S3 lookup and GET happen outside any book or outbox lock.
         sqlx::query_as(
-            "SELECT v.body_markdown,v.content_sha256,a.generation,
-                    g.placement_kind,g.size_bytes,pack.bucket,s.bucket,s.size_bytes,
+            "SELECT v.body_markdown AS body,v.content_sha256 AS hash,a.generation,
+                    g.placement_kind AS kind,g.size_bytes AS gen_size,
+                    pack.bucket AS pack_bucket,s.bucket AS single_bucket,s.size_bytes AS single_size,
                     (e.payload->>'source_sha256' IS NOT DISTINCT FROM
-                     encode(v.content_sha256,'hex'))
+                     encode(v.content_sha256,'hex')) AS hash_matches,
+                    cipher.id::text AS cipher_id,cipher.sha256_ciphertext AS cipher_sha,
+                    cipher.size_bytes AS cipher_size,cipher.object_nonce AS cipher_nonce,
+                    cipher.object_aad AS cipher_aad,cipher.kek_id AS cipher_kek,
+                    CASE WHEN cipher.id IS NOT NULL THEN c.edit_revision::bigint END AS cipher_revision
              FROM outbox_events e
              JOIN chapters c ON c.id=e.aggregate_id
              JOIN books b ON b.id=c.book_id
@@ -72,6 +145,24 @@ impl PgGuestPrefix {
               AND EXISTS(SELECT 1 FROM d001_free_single_admission_gates gate
                          WHERE gate.chapter_id=s.chapter_id AND gate.version_id=s.version_id
                            AND gate.sealed_at IS NULL)
+             LEFT JOIN storage_objects cipher
+               ON v.body_markdown IS NULL AND a.generation IS NULL
+              AND cipher.id=v.storage_object_id
+              AND cipher.state='attached' AND cipher.object_kind='chapter' AND cipher.codec='gzip'
+              AND cipher.plaintext_sha256=v.content_sha256
+              AND cipher.verified_at IS NOT NULL AND cipher.attached_at IS NOT NULL
+              AND NOT EXISTS(SELECT 1 FROM free_chapter_storage_objects existing
+                         WHERE existing.chapter_id=c.id AND existing.version_id=v.id)
+              AND NOT EXISTS(SELECT 1 FROM chapter_version_assets image
+                         WHERE image.chapter_id=c.id AND image.version_id=v.id)
+              AND EXISTS(SELECT 1 FROM chapter_encrypted_release_events released
+                         WHERE released.chapter_id=c.id AND released.version_id=v.id
+                           AND released.storage_object_id=cipher.id)
+              AND EXISTS(SELECT 1 FROM chapter_reader_manifests manifest
+                         WHERE manifest.chapter_id=c.id AND manifest.version_id=v.id
+                           AND manifest.storage_object_id=cipher.id
+                           AND manifest.content_sha256=v.content_sha256
+                           AND manifest.parser_schema=1)
              WHERE e.id=$1::uuid AND e.lease_epoch=$2 AND e.payload=$3
                AND e.event_type=$4 AND e.required_consumers=ARRAY[$5::text]
                AND e.schema_version=1 AND e.aggregate_kind='chapter'
@@ -114,7 +205,7 @@ impl PgGuestPrefix {
         let Some(row) = self.claimed_source_row(job).await? else {
             return Ok(None);
         };
-        let (
+        let SourceRow {
             body,
             hash,
             generation,
@@ -123,9 +214,10 @@ impl PgGuestPrefix {
             pack_bucket,
             single_bucket,
             single_size,
-            matches,
-        ) = &row;
-        if !matches {
+            hash_matches,
+            ..
+        } = &row;
+        if !hash_matches {
             return Err(AuthorError::Conflict);
         }
         let registered: Option<[u8; 32]> = hash
@@ -152,6 +244,11 @@ impl PgGuestPrefix {
         let sha256 = registered.ok_or(AuthorError::Unavailable)?;
         if sha256 == [0; 32] {
             return Err(AuthorError::Unavailable);
+        }
+        // A live leased B job, not the public C ACL, is the source
+        // authority for this bounded internal derivative.
+        if row.cipher_id.is_some() {
+            return row.encrypted_source(job, sha256).map(Some);
         }
         let (packed, size, bucket) = match (*generation, kind.as_deref()) {
             (None, None) => (false, *single_size, single_bucket.as_ref()),
