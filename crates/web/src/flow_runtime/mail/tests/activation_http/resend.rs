@@ -2,6 +2,7 @@
 use super::*;
 use axum::extract::ConnectInfo;
 use std::{net::SocketAddr, num::NonZeroU32};
+use tor_contracts::auth::UserId;
 use tor_mail::services::launch::LaunchFence;
 
 const RESEND: &str = "/me/email-confirmation/resend";
@@ -84,6 +85,7 @@ async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_c
         )
         .await
         .unwrap();
+    let user_id = UserId::new(id).unwrap();
     let expired = generate_session_token();
     let digest = hex::encode(session_token_digest(&expired));
     pg(
@@ -141,7 +143,7 @@ async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_c
     );
 
     assert!(accounts
-        .verified_mail_delivery_address(id)
+        .verified_mail_delivery_address(user_id)
         .await
         .unwrap()
         .is_none());
@@ -185,7 +187,7 @@ async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_c
         );
     }
     assert!(accounts
-        .verified_mail_delivery_address(id)
+        .verified_mail_delivery_address(user_id)
         .await
         .unwrap()
         .is_some());
