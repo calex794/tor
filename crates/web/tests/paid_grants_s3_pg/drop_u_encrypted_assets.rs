@@ -3,13 +3,13 @@
 use super::*;
 use tor_contracts::paid_delivery::{
     ChapterAssetPort, ChapterVersionPort, DeliveryError, FreeEditionAssetPort,
-    PrivateObjectDeliveryPort,
+    PrivateObjectDeliveryPort, VerifiedAssetSourcePort,
 };
 use tor_reading::{
     repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary},
     services::paid_delivery::{
-        issue_free_edition_asset_grant, AssetBearingFreePort, CurrentEncryptedFreePort,
-        FreeAssetAccess,
+        issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
+        CurrentEncryptedFreePort, FreeAssetAccess,
     },
 };
 
@@ -179,6 +179,63 @@ pub(super) async fn verify(
         )
         .await
         .is_err());
+    let read = |access| {
+        read_free_edition_asset_source(&authority, &assets, &signer, pinned, &asset, access)
+    };
+    let expected_png = hex::decode(PNG).unwrap();
+    let open = read(FreeAssetAccess::Current(None)).await.unwrap();
+    assert_eq!(open.media_type, "image/png");
+    assert_eq!(open.bytes, expected_png);
+    assert!(signer
+        .read_verified_free_edition_asset(pinned, &asset, &image_before)
+        .await
+        .is_err());
+
+    // The existing guarded one-book CI fixture never changes production DDL.
+    super::drop_u_current_encrypted::fixture_policy_fence(Some(book));
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET guest_read_mode='login_preview',
+             guest_open_through_chapter_no=0,guest_policy_revision=guest_policy_revision+1
+             WHERE id={book}"
+        ),
+    );
+    assert!(matches!(
+        read(FreeAssetAccess::Current(None)).await,
+        Err(DeliveryError::Hidden)
+    ));
+    assert!(matches!(
+        read(FreeAssetAccess::Current(Some(&[0; 32]))).await,
+        Err(DeliveryError::Hidden)
+    ));
+    assert!(matches!(
+        issue(FreeAssetAccess::Current(Some(&digest))).await,
+        Err(DeliveryError::Denied)
+    ));
+    let restricted = read(FreeAssetAccess::Current(Some(&digest)))
+        .await
+        .unwrap();
+    assert_eq!(restricted.media_type, "image/png");
+    assert_eq!(restricted.bytes, expected_png);
+    let (revoked_actor, revoked_token) = user(&accounts, "drop-u-image-revoked@tor-ci.example").await;
+    let revoked = session_token_digest(&revoked_token);
+    pg(
+        url,
+        &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={revoked_actor}"),
+    );
+    assert!(matches!(
+        read(FreeAssetAccess::Current(Some(&revoked))).await,
+        Err(DeliveryError::Hidden)
+    ));
+    pg(
+        url,
+        &format!(
+            "UPDATE books SET guest_read_mode='open',
+             guest_policy_revision=guest_policy_revision+1 WHERE id={book}"
+        ),
+    );
+    super::drop_u_current_encrypted::fixture_policy_fence(None);
     let guest = issue(FreeAssetAccess::Current(None)).await.unwrap();
     assert_eq!(guest.schema, "tor.free_asset_delivery.v1");
     assert_eq!(guest.version_id, pinned.version_id.wire());
@@ -228,6 +285,16 @@ pub(super) async fn verify(
         issue(FreeAssetAccess::Current(None)).await.unwrap_err(),
         DeliveryError::Hidden
     );
+    assert!(matches!(
+        read(FreeAssetAccess::Current(None)).await,
+        Err(DeliveryError::Hidden)
+    ));
+    let saved_source = read(FreeAssetAccess::Saved(&digest)).await.unwrap();
+    assert_eq!(saved_source.bytes, expected_png);
+    assert!(matches!(
+        read(FreeAssetAccess::Saved(&foreign)).await,
+        Err(DeliveryError::Hidden)
+    ));
     let retained = issue(FreeAssetAccess::Saved(&digest)).await.unwrap();
     assert_eq!(retained.version_id, guest.version_id);
     assert_eq!(retained.content.object_sha256, guest.content.object_sha256);
@@ -259,7 +326,12 @@ pub(super) async fn verify(
         issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
         DeliveryError::Hidden
     );
+    assert!(matches!(
+        read(FreeAssetAccess::Saved(&digest)).await,
+        Err(DeliveryError::Hidden)
+    ));
     println!("DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK");
+    println!("DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK");
 }
 
 fn decrypt_png(content: Value) {

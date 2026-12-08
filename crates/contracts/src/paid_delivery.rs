@@ -354,3 +354,21 @@ pub trait VerifiedChapterSourcePort: Send + Sync {
         plaintext_sha256: &[u8; 32],
     ) -> Result<String, DeliveryError>;
 }
+
+/** Server-only verified image, never an S3 URL or a browser decryption key. */
+pub struct VerifiedAssetSource {
+    pub media_type: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+/// G verifies exact body/asset membership and reads authenticated image bytes.
+/// C must authorize and recheck the complete reading identity around this I/O.
+#[async_trait]
+pub trait VerifiedAssetSourcePort: Send + Sync {
+    async fn read_verified_free_edition_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        encrypted: &EncryptedObjectRef,
+    ) -> Result<VerifiedAssetSource, DeliveryError>;
+}

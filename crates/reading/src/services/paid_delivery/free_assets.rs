@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 use tor_contracts::paid_delivery::{
     AssetDeliveryGrant, ChapterVersionRef, ContentCodec, DeliveryError, EncryptedObjectKind,
     EncryptedObjectRef, FreeEditionAssetPort, ObjectId, PositiveId, PrivateObjectDeliveryPort,
-    DEFAULT_SIGNED_GET_TTL,
+    VerifiedAssetSource, VerifiedAssetSourcePort, DEFAULT_SIGNED_GET_TTL,
 };
 
 #[async_trait]
@@ -54,6 +54,7 @@ async fn resolve(
     port: &dyn AssetBearingFreePort,
     pinned: ChapterVersionRef,
     access: FreeAssetAccess<'_>,
+    server_source: bool,
 ) -> Result<Authority, DeliveryError> {
     let authority = match access {
         FreeAssetAccess::Current(digest) => {
@@ -64,8 +65,8 @@ async fn resolve(
             if r.pinned != pinned {
                 return Err(DeliveryError::Conflict);
             }
-            if r.access == CurrentFreeAccess::Restricted
-                || (r.access == CurrentFreeAccess::Authenticated && digest.is_none())
+            if (r.access != CurrentFreeAccess::Open && digest.is_none())
+                || (r.access == CurrentFreeAccess::Restricted && !server_source)
             {
                 return Err(DeliveryError::Denied);
             }
@@ -98,7 +99,7 @@ pub async fn issue_free_edition_asset_grant(
     asset_id: &ObjectId,
     access: FreeAssetAccess<'_>,
 ) -> Result<AssetDeliveryGrant, DeliveryError> {
-    let initial = resolve(authority, pinned, access).await?;
+    let initial = resolve(authority, pinned, access, false).await?;
     let body_id = &initial.body().0.object.object_id;
     let encrypted = assets
         .encrypted_free_edition_asset(pinned, body_id, asset_id)
@@ -123,7 +124,7 @@ pub async fn issue_free_edition_asset_grant(
         .await?
         .as_ref()
         != Some(&encrypted)
-        || resolve(authority, pinned, access).await? != initial
+        || resolve(authority, pinned, access, false).await? != initial
     {
         return Err(DeliveryError::Conflict);
     }
@@ -131,4 +132,50 @@ pub async fn issue_free_edition_asset_grant(
         AssetDeliveryGrant::for_pinned_asset(pinned, asset_id, grant_expiry(issued_at)?, signed);
     grant.schema = "tor.free_asset_delivery.v1";
     Ok(grant)
+}
+
+/// Trusted same-origin callers only. Restricted current access is allowed
+/// only for a live session. Unlike a grant, no provider URL or key escapes.
+pub async fn read_free_edition_asset_source(
+    authority: &dyn AssetBearingFreePort,
+    assets: &dyn FreeEditionAssetPort,
+    storage: &dyn VerifiedAssetSourcePort,
+    pinned: ChapterVersionRef,
+    asset_id: &ObjectId,
+    access: FreeAssetAccess<'_>,
+) -> Result<VerifiedAssetSource, DeliveryError> {
+    let initial = resolve(authority, pinned, access, true).await?;
+    let body_id = &initial.body().0.object.object_id;
+    let encrypted = assets
+        .encrypted_free_edition_asset(pinned, body_id, asset_id)
+        .await?
+        .ok_or(DeliveryError::Hidden)?;
+    if encrypted.object.object_id != *asset_id
+        || encrypted.object.kind != EncryptedObjectKind::ChapterAsset
+        || encrypted.codec != ContentCodec::None
+        || encrypted.wrapped_key_id.is_empty()
+        || encrypted.aad.is_empty()
+        || !(32..=8 * 1024 * 1024 + 16).contains(&encrypted.object.size_bytes)
+    {
+        return Err(DeliveryError::Unavailable);
+    }
+    let image = storage
+        .read_verified_free_edition_asset(pinned, body_id, &encrypted)
+        .await?;
+    if !(16..=8 * 1024 * 1024).contains(&image.bytes.len())
+        || image.bytes.len() as u64 + 16 != encrypted.object.size_bytes
+        || !matches!(image.media_type, "image/png" | "image/jpeg" | "image/webp")
+    {
+        return Err(DeliveryError::Unavailable);
+    }
+    if assets
+        .encrypted_free_edition_asset(pinned, body_id, asset_id)
+        .await?
+        .as_ref()
+        != Some(&encrypted)
+        || resolve(authority, pinned, access, true).await? != initial
+    {
+        return Err(DeliveryError::Conflict);
+    }
+    Ok(image)
 }
