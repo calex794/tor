@@ -123,3 +123,38 @@ The PERF-STATIC run stopped before analysis because the recorded event base
 was stale relative to the actual merge parent. Synchronize with main, without
 changing the snapshot validation or claiming the pilot passed. The two sets
 of file changes from the previous main ancestor were disjoint.
+
+
+## Fourth slice — remaining Web runtime and worker locations
+
+Addresses 46 further baseline diagnostic coordinates in 26 source files
+(including the duplicate diagnostic path for verified_grant.rs included
+in the test target). The old audit also has 21 remaining example/integration
+test coordinates. The count is coverage of reviewed source locations,
+not a measured lint reduction.
+
+- Complete the registration lookup and handle the existing error before
+  queueing. Preserve resend priority, intent selection and batch limit.
+- Await lookup, read, proof, grant and comment results before matching.
+  Preserve every response arm, authorization and final version check.
+- Complete or cancel timeout futures before continuing shutdown, lease
+  renewal and worker iterations; keep original deadlines, backoff and
+  fenced commit behavior.
+- Keep the existing inventory reservation, exact-byte verification,
+  encrypted storage audit, and public/paid chapter separation. No new
+  SQL or S3 requests, fan-out, retry or dependency.
+- Keep original paid opening reserve/stage/promote ordering and propagate
+  the same errors; no fallback to another source.
+
+CI repair: integration run 48146843905 passed 23/25 jobs, with the
+demo lints and required aggregate failing because the auth-spray JoinSet
+drain did not unwrap the inner repository Result. Restore the original
+two error checks after selecting the completed task; do not ignore the
+Result. Repository rules, REC feedback acceptance and PERF-STATIC passed
+on the preceding commit. The new revision requires independent acceptance.
+
+Coverage after this slice: 126 of 147 tail_expr_drop_order baseline
+coordinates (46 non-Web, 80 Web). All working Web source files in the
+original report have been reviewed. Remaining: 21 example/test coordinates,
+then a fresh audit on the integrated current main. No edition switch,
+lint suppression or deployment in this slice.

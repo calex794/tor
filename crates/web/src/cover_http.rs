@@ -250,7 +250,8 @@ pub(super) async fn cover_image(
         "main.webp" => tor_books::repositories::cover_slots::PublicCoverKind::Main,
         _ => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
     };
-    match covers.read(id, kind).await {
+    let read = covers.read(id, kind).await;
+    match read {
         Ok(Some(bytes)) => {
             auth_cookies::private_response(([(header::CONTENT_TYPE, "image/webp")], bytes), &[])
         }
@@ -286,7 +287,8 @@ pub(super) async fn cover_direct_grant(
     let Some(covers) = state.covers else {
         return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
     };
-    match covers.direct_grant(id, kind).await {
+    let grant = covers.direct_grant(id, kind).await;
+    match grant {
         Ok(Some((url, digest, size))) => {
             let sha256 = digest
                 .iter()

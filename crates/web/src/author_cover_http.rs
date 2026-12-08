@@ -200,7 +200,7 @@ async fn upload_cover(
         Err(CoverError::Forbidden) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    match state
+    let queued = state
         .jobs
         .enqueue(
             source_id,
@@ -213,8 +213,8 @@ async fn upload_cover(
                     .as_deref(),
             ),
         )
-        .await
-    {
+        .await;
+    match queued {
         Ok(_) => private_response(
             Redirect::to(&format!("/me/books/{id}/settings/covers")),
             &[],
