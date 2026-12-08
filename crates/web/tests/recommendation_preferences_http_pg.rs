@@ -1,6 +1,8 @@
 //! Explicit book choices are account settings, independent of optional analytics.
 //! Real A/F HTTP and PostgreSQL; no fake preference store or disabled ACL.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 #[path = "recommendation_preferences_http_pg/fixtures.rs"]
 mod fixtures;
 
@@ -52,6 +54,12 @@ fn contains_book(feed: &Value, book: i64) -> bool {
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn explicit_choice_without_subject_has_real_replay_cas_and_actor_isolation() {
+    if isolated_env::ran_in_child_with_env(
+        "explicit_choice_without_subject_has_real_replay_cas_and_actor_isolation",
+        &preference_settings(true),
+    ) {
+        return;
+    }
     let h = Harness::new(true).await;
     let actor = &h.actor;
     let auth = (ORIGIN, actor.csrf.as_str());
@@ -160,6 +168,12 @@ async fn explicit_choice_without_subject_has_real_replay_cas_and_actor_isolation
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn explicit_choice_survives_database_retirement_and_old_client_commands() {
+    if isolated_env::ran_in_child_with_env(
+        "explicit_choice_survives_database_retirement_and_old_client_commands",
+        &preference_settings(true),
+    ) {
+        return;
+    }
     let h = Harness::new(true).await;
     let actor = &h.actor;
     let auth = (ORIGIN, actor.csrf.as_str());
@@ -218,6 +232,12 @@ async fn explicit_choice_survives_database_retirement_and_old_client_commands() 
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn preferences_keep_origin_csrf_live_acl_and_work_with_operator_collection_off() {
+    if isolated_env::ran_in_child_with_env(
+        "preferences_keep_origin_csrf_live_acl_and_work_with_operator_collection_off",
+        &preference_settings(false),
+    ) {
+        return;
+    }
     let h = Harness::new(false).await;
     let actor = &h.actor;
     let hide = choice(h.book, true, 0);

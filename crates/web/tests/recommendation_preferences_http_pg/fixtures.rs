@@ -35,25 +35,32 @@ pub struct Harness {
     pub url: String,
 }
 
+// Preserve the distinction between the absent product default and explicit stop.
+pub(super) fn preference_settings(enabled: bool) -> [(&'static str, Option<&'static str>); 8] {
+    let setting = Some(if enabled { "1" } else { "0" });
+    [
+        (
+            "TOR_RECOMMENDATIONS_ENABLED",
+            if enabled { None } else { Some("0") },
+        ),
+        ("TOR_REC_ATTRIBUTION_ENABLED", setting),
+        ("TOR_ORGANIC_ATTRIBUTION_ENABLED", setting),
+        ("TOR_FLOW_VISITS_ENABLED", setting),
+        ("TOR_READING_RETURNS_ENABLED", setting),
+        ("TOR_BOOK_READING_RETURNS_ENABLED", setting),
+        ("TOR_RIL_SINGLE_INSTANCE", setting),
+        ("TOR_FLOW_PUBLIC_OPT_IN_ENABLED", setting),
+    ]
+}
+
 impl Harness {
     pub async fn new(enabled: bool) -> Self {
-        let setting = if enabled { "1" } else { "0" };
-        // Exercise the product default, not an opt-in supplied by the test runner.
-        if enabled {
-            std::env::remove_var("TOR_RECOMMENDATIONS_ENABLED");
-        } else {
-            std::env::set_var("TOR_RECOMMENDATIONS_ENABLED", "0");
-        }
-        for name in [
-            "TOR_REC_ATTRIBUTION_ENABLED",
-            "TOR_ORGANIC_ATTRIBUTION_ENABLED",
-            "TOR_FLOW_VISITS_ENABLED",
-            "TOR_READING_RETURNS_ENABLED",
-            "TOR_BOOK_READING_RETURNS_ENABLED",
-            "TOR_RIL_SINGLE_INSTANCE",
-            "TOR_FLOW_PUBLIC_OPT_IN_ENABLED",
-        ] {
-            std::env::set_var(name, setting);
+        for (name, expected) in preference_settings(enabled) {
+            assert_eq!(
+                std::env::var_os(name).as_deref(),
+                expected.map(std::ffi::OsStr::new),
+                "{name}"
+            );
         }
         let url = std::env::var("TEST_DATABASE_URL").expect("isolated test database");
         assert!(
