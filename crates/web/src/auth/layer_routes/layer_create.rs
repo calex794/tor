@@ -58,7 +58,8 @@ pub(super) async fn index(State(state): State<AuthState>, headers: HeaderMap) ->
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
-    match service.owned_layers(actor, 100).await {
+    let owned = service.owned_layers(actor, 100).await;
+    match owned {
         Ok(layers) => {
             let can_create = match service.author_has_book(actor).await {
                 Ok(can_create) => can_create,
@@ -103,7 +104,7 @@ pub(super) async fn update_metadata(
         return deny(StatusCode::NOT_FOUND);
     };
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
-    match service
+    let updated = service
         .update_metadata_if_current(
             actor,
             layer,
@@ -112,8 +113,8 @@ pub(super) async fn update_metadata(
             &form.description,
             &form.status,
         )
-        .await
-    {
+        .await;
+    match updated {
         Ok(()) => private_response(Redirect::to(&format!("/me/layers/{raw_layer}/books")), &[]),
         Err(error) => deny(layer_books::status(error)),
     }
@@ -190,7 +191,8 @@ pub(super) async fn create(
         Ok(false) => return deny(StatusCode::FORBIDDEN),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    match service.create_once(actor, &form.title, &key).await {
+    let created = service.create_once(actor, &form.title, &key).await;
+    match created {
         Ok(receipt) => private_response(
             Redirect::to(&format!("/me/layers/{}/books", receipt.layer_id)),
             &[],

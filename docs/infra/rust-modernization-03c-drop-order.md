@@ -86,3 +86,24 @@ Also applied the exact CI rustfmt diff to paid_free_opening.rs.
 
 Remaining baseline: 101 Web locations, subject to fresh compiler evidence.
 Do not merge until current CI has passed.
+
+
+## Third slice — Web HTTP and administrative handlers
+
+Addresses 34 baseline diagnostic locations in 23 Web production files:
+admin mail/storage/refunds and SEO, comments and ratings, registration
+resend, Layer authoring, library views, cover moderation, reply read state,
+retention, Surprise, text issues and chapter/package image publication.
+
+The changes bind each completed operation result before matching it; the
+existing match arms, request/session checks, CSRF, timeout parameters, error
+mapping, redirects and database/service calls are retained. The mail
+transport probe maps the original failure before returning success.
+
+Coverage accounting: 46 non-Web + 34 Web = 80 of 147 baseline
+tail_expr_drop_order locations addressed in this PR. 67 Web locations
+remain to review, including workers, S3/reading paths and integration tests.
+These are baseline target counts, not measured compiler reductions.
+The static pilot's prior failure occurred at immutable snapshot preparation
+before analysis; do not weaken that integrity check or infer a regression
+from the failed setup. Required CI and a new compiler audit are pending.

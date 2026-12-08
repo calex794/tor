@@ -92,7 +92,8 @@ pub(super) async fn refresh(
         return secure(StatusCode::BAD_REQUEST);
     };
     let store = PgSeoAnalytics::new(state.accounts.pool().clone());
-    match timeout_at(deadline, store.request_refresh(provider)).await {
+    let refreshed = timeout_at(deadline, store.request_refresh(provider)).await;
+    match refreshed {
         Ok(Ok(_)) => secure(Redirect::to(&format!(
             "/odmen/audience/seo?provider={}",
             provider.key()
