@@ -1,4 +1,6 @@
 //! D-05/S031: real NEwBOO browser path against disposable PostgreSQL.
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -17,6 +19,20 @@ use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
 const ORIGIN: &str = "http://127.0.0.1:3098";
+const TEST_NAME: &str = "d_05_newboo_layer_offer_form_ledger_and_private_library";
+const PAGE_FLAG: &str = "TOR_LAYER_PAGES_ENABLED";
+const PHASE: &str = "TOR_TEST_LAYER_STOREFRONT_PHASE";
+
+fn run_disabled_phase(phase: &str, values: &[(&str, Option<&str>)]) {
+    let mut settings = vec![
+        (PAGE_FLAG, (phase == "stopped").then_some("0")),
+        ("TOR_LAYER_CHECKOUT_ENABLED", Some("0")),
+        ("TOR_PAID_CHECKOUT_ENABLED", Some("0")),
+        (PHASE, Some(phase)),
+    ];
+    settings.extend_from_slice(values);
+    isolated_env::run_in_child_with_env(TEST_NAME, &settings);
+}
 
 fn pg(url: &str, sql: &str) -> i64 {
     assert!(
@@ -126,10 +142,106 @@ fn input(html: &str, field: &str) -> String {
         .to_owned()
 }
 
+async fn check_disabled_phase(url: &str, phase: &str) {
+    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
+        assert_eq!(std::env::var(name).as_deref(), Ok("0"));
+    }
+    let page_setting = std::env::var(PAGE_FLAG);
+    if phase == "stopped" {
+        assert_eq!(page_setting.as_deref(), Ok("0"));
+    } else {
+        assert!(std::env::var_os(PAGE_FLAG).is_none());
+    }
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let read_only = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool.clone()),
+        PgAccounts::from_pool(pool.clone()),
+        false,
+        ORIGIN.to_owned(),
+    );
+    let buyer_token = std::env::var("TOR_TEST_LAYER_BUYER_SESSION").expect("fixture session");
+    match phase {
+        "read_only" => {
+            let path = std::env::var("TOR_TEST_LAYER_PATH").expect("fixture route");
+            let buyer: i64 = std::env::var("TOR_TEST_LAYER_BUYER_ID").unwrap().parse().unwrap();
+            let fields = std::env::var("TOR_TEST_LAYER_FORM").expect("fixture form");
+            let csrf = std::env::var("TOR_TEST_LAYER_CSRF").expect("fixture CSRF");
+            let response = get(&read_only, &path, None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let read_only_offer = html(response).await;
+            assert!(read_only_offer.contains("Покупка временно отключена"));
+            assert!(!read_only_offer.contains("layer-purchase-form"));
+            assert!(!read_only_offer.contains("SECRET-DRAFT-LAYER"));
+            let library = get(&read_only, "/me/library", Some(&buyer_token)).await;
+            assert_eq!(library.status(), StatusCode::OK);
+            assert!(html(library).await.contains("href=\"/me/library/layers\""));
+            assert_eq!(
+                form(
+                    &read_only,
+                    &format!("{path}/purchase"),
+                    &fields,
+                    &buyer_token,
+                    &csrf,
+                    Some(ORIGIN)
+                )
+                .await
+                .status(),
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                pg(
+                    url,
+                    &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+                ),
+                450
+            );
+        }
+        "stopped" => {
+            let path = std::env::var("TOR_TEST_LAYER_PATH").expect("fixture route");
+            assert_eq!(
+                get(&read_only, &path, None).await.status(),
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                get(&read_only, "/me/library/layers", Some(&buyer_token))
+                    .await
+                    .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        "historical" => {
+            let chapter: i64 = std::env::var("TOR_TEST_LAYER_CHAPTER").unwrap().parse().unwrap();
+            let historical = get(&read_only, "/me/library/layers", Some(&buyer_token)).await;
+            assert_eq!(historical.status(), StatusCode::OK);
+            let historical = html(historical).await;
+            assert!(historical.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
+            assert!(historical.contains("Доступен"));
+            assert!(!historical.contains(&format!("/read/layer/{chapter}")));
+        }
+        _ => panic!("unknown Layer fixture phase"),
+    }
+    pool.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable tor_ci and explicitly enabled Layer storefront"]
 async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
-    std::env::remove_var("TOR_LAYER_PAGES_ENABLED");
+    if !isolated_env::is_child(TEST_NAME) {
+        for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
+            assert_eq!(std::env::var(name).as_deref(), Ok("1"));
+        }
+        isolated_env::run_in_child_with_env(TEST_NAME, &[(PAGE_FLAG, None), (PHASE, None)]);
+        return;
+    }
+    if let Ok(phase) = std::env::var(PHASE) {
+        let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+        assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("/tor_ci"));
+        check_disabled_phase(&url, &phase).await;
+        return;
+    }
+    assert!(std::env::var_os(PAGE_FLAG).is_none());
     for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
         assert_eq!(
             std::env::var(name).as_deref(),
@@ -219,73 +331,29 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         .unwrap();
     let path = format!("/layers/{layer}");
     // Public offers and owned terms do not require financial activation.
-    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
-        std::env::set_var(name, "0");
-    }
-    let read_only = tor_web::router_with_postgres_reading_auth(
-        catalog.clone(),
-        PgReader::new(pool.clone()),
-        accounts.clone(),
-        false,
-        ORIGIN.to_owned(),
-    );
-    let response = get(&read_only, &path, None).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let read_only_offer = html(response).await;
-    assert!(read_only_offer.contains("Покупка временно отключена"));
-    assert!(!read_only_offer.contains("layer-purchase-form"));
-    assert!(!read_only_offer.contains("SECRET-DRAFT-LAYER"));
-    let library = get(&read_only, "/me/library", Some(&buyer_token)).await;
-    assert_eq!(library.status(), StatusCode::OK);
-    assert!(html(library).await.contains("href=\"/me/library/layers\""));
     let csrf = generate_session_token();
     let command_key = generate_session_token();
     let fields = format!(
         "csrf_token={csrf}&idempotency_key={command_key}&expected_offer_id={offer}&expected_version_id={current}&expected_price_minor=125&confirm=1"
     );
-    assert_eq!(
-        form(
-            &read_only,
-            &format!("{path}/purchase"),
-            &fields,
-            &buyer_token,
-            &csrf,
-            Some(ORIGIN)
-        )
-        .await
-        .status(),
-        StatusCode::NOT_FOUND
+    let buyer_id = buyer.to_string();
+    run_disabled_phase(
+        "read_only",
+        &[
+            ("TOR_TEST_LAYER_PATH", Some(path.as_str())),
+            ("TOR_TEST_LAYER_BUYER_SESSION", Some(buyer_token.as_str())),
+            ("TOR_TEST_LAYER_BUYER_ID", Some(buyer_id.as_str())),
+            ("TOR_TEST_LAYER_FORM", Some(fields.as_str())),
+            ("TOR_TEST_LAYER_CSRF", Some(csrf.as_str())),
+        ],
     );
-    assert_eq!(
-        pg(
-            &url,
-            &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
-        ),
-        450
+    run_disabled_phase(
+        "stopped",
+        &[
+            ("TOR_TEST_LAYER_PATH", Some(path.as_str())),
+            ("TOR_TEST_LAYER_BUYER_SESSION", Some(buyer_token.as_str())),
+        ],
     );
-
-    std::env::set_var("TOR_LAYER_PAGES_ENABLED", "0");
-    let stopped = tor_web::router_with_postgres_reading_auth(
-        catalog.clone(),
-        PgReader::new(pool.clone()),
-        accounts.clone(),
-        false,
-        ORIGIN.to_owned(),
-    );
-    assert_eq!(
-        get(&stopped, &path, None).await.status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        get(&stopped, "/me/library/layers", Some(&buyer_token))
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
-    );
-    std::env::remove_var("TOR_LAYER_PAGES_ENABLED");
-    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
-        std::env::set_var(name, "1");
-    }
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         reader,
@@ -444,12 +512,14 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     let terms = html(terms).await;
     assert!(terms.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
     assert!(terms.contains("Доступен"));
-    let historical = get(&read_only, "/me/library/layers", Some(&buyer_token)).await;
-    assert_eq!(historical.status(), StatusCode::OK);
-    let historical = html(historical).await;
-    assert!(historical.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
-    assert!(historical.contains("Доступен"));
-    assert!(!historical.contains(&format!("/read/layer/{chapter}")));
+    let historical_chapter = chapter.to_string();
+    run_disabled_phase(
+        "historical",
+        &[
+            ("TOR_TEST_LAYER_BUYER_SESSION", Some(buyer_token.as_str())),
+            ("TOR_TEST_LAYER_CHAPTER", Some(historical_chapter.as_str())),
+        ],
+    );
     assert!(
         !terms.contains(&format!("/read/layer/{chapter}")),
         "no link to unmounted S3 reader"
