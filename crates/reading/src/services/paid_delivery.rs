@@ -15,7 +15,10 @@ pub use current_free::{
     issue_current_encrypted_free_grant, CurrentEncryptedFreeGrant, CurrentEncryptedFreePort,
     CurrentEncryptedFreeRef, CurrentFreeAccess,
 };
-pub use free_assets::{issue_free_edition_asset_grant, AssetBearingFreePort, FreeAssetAccess};
+pub use free_assets::{
+    issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
+    FreeAssetAccess,
+};
 pub use saved_free::{
     issue_saved_encrypted_free_grant, SavedEncryptedFreeGrant, SavedEncryptedFreePort,
     SavedEncryptedFreeRef,
