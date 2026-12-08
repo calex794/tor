@@ -142,6 +142,65 @@ def parse_diagnostics(events, workspace, root):
     return list(rows.values()), finished, targets, dependency_messages
 
 
+# A review queue, not a severity or correctness verdict. Keep all raw rows.
+REVIEW_GROUPS = {
+    "edition-compatibility": {
+        "deprecated_safe_2024", "if_let_rescope", "impl_trait_overcaptures",
+        "tail_expr_drop_order", "unsafe_op_in_unsafe_fn",
+        "rust_2024_incompatible_pat", "rust_2024_prelude_collisions",
+        "keyword_idents_2024", "missing_unsafe_on_extern",
+        "unsafe_attr_outside_unsafe",
+    },
+    "resource-lifetime": {
+        "clippy::significant_drop_tightening", "clippy::await_holding_lock",
+        "clippy::await_holding_refcell_ref", "clippy::future_not_send",
+        "clippy::large_futures",
+    },
+    "memory-and-work": {
+        "clippy::redundant_clone", "clippy::assigning_clones",
+        "clippy::needless_collect", "clippy::format_push_string",
+        "clippy::format_collect", "clippy::or_fun_call", "clippy::unnecessary_join",
+        "clippy::needless_pass_by_value",
+    },
+    "numeric-review": {
+        "clippy::cast_possible_truncation", "clippy::cast_possible_wrap",
+        "clippy::cast_sign_loss", "clippy::cast_precision_loss",
+        "clippy::unchecked_time_subtraction", "clippy::float_cmp",
+    },
+    "syntax-and-api": {
+        "clippy::manual_let_else", "clippy::map_unwrap_or",
+        "clippy::option_if_let_else", "clippy::manual_is_variant_and",
+        "clippy::collapsible_if", "clippy::collapsible_else_if",
+        "clippy::missing_const_for_fn", "clippy::elidable_lifetime_names",
+        "clippy::redundant_closure_for_method_calls",
+    },
+}
+CODE_GROUP = {code: group for group, codes in REVIEW_GROUPS.items() for code in codes}
+
+
+def review_queue(rows):
+    by_group = Counter()
+    by_domain = Counter()
+    selected = []
+    for row in rows:
+        code = row["code"]
+        group = CODE_GROUP.get(code, "other")
+        parts = Path(row["path"]).parts
+        domain = parts[1] if len(parts) > 2 and parts[0] == "crates" else "other"
+        kind = source_kind(row["path"]) if parts else "no-location"
+        by_group[group] += 1
+        by_domain[(group, domain, kind)] += 1
+        if group != "other":
+            selected.append(dict(row, review_group=group, domain=domain, kind=kind))
+    selected.sort(key=lambda r: (r["review_group"], r["domain"], r["path"],
+                                 r["line"], r["column"], r["code"]))
+    return selected, {
+        "by_group": dict(by_group),
+        "by_domain": [{"group": g, "domain": d, "kind": k, "count": n}
+                      for (g, d, k), n in sorted(by_domain.items())],
+    }
+
+
 def diagnostics(out, exit_code, profile):
     metadata = json.loads((out / "metadata.json").read_text(encoding="utf-8"))
     workspace = set(metadata["workspace_members"])
@@ -166,6 +225,16 @@ def diagnostics(out, exit_code, profile):
     }
     dump(out / "diagnostics.json", rows)
     dump(out / "targets.json", sorted(targets))
+    queue, review = review_queue(rows)
+    dump(out / "review-queue.json", queue)
+    dump(out / "review-summary.json", review)
+    summary["review_groups"] = review["by_group"]
+    # Edition diagnostics are small enough to inspect without downloading the
+    # large raw Cargo stream. Source snippets are not emitted.
+    for row in queue:
+        if row["review_group"] == "edition-compatibility":
+            print("EDITION_REVIEW", row["code"], row["path"],
+                  row["line"], row["column"])
     dump(out / "summary.json", summary)
     show(summary)
     if not complete:

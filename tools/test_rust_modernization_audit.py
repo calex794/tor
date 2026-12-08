@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 
-from rust_modernization_audit import parse_diagnostics, scan_text, source_kind
+from rust_modernization_audit import parse_diagnostics, review_queue, scan_text, source_kind
 
 
 class ModernizationAuditTests(unittest.TestCase):
@@ -34,6 +34,25 @@ class ModernizationAuditTests(unittest.TestCase):
         self.assertEqual(finished, [True])
         self.assertEqual(len(targets), 1)
         self.assertEqual(external, 1)
+
+    def test_review_groups_do_not_promote_cosmetic_diagnostics(self):
+        rows = [
+            {"code": "if_let_rescope", "path": "crates/books/src/lib.rs",
+             "line": 7, "column": 1},
+            {"code": "clippy::cast_sign_loss", "path": "crates/commerce/tests/a.rs",
+             "line": 8, "column": 2},
+            {"code": "clippy::missing_errors_doc", "path": "crates/web/src/lib.rs",
+             "line": 9, "column": 3},
+            {"code": "no-code", "path": "", "line": 0, "column": 0},
+        ]
+        queue, summary = review_queue(rows)
+        self.assertEqual(len(queue), 2)
+        self.assertEqual(queue[0]["review_group"], "edition-compatibility")
+        self.assertEqual(queue[0]["domain"], "books")
+        self.assertEqual(queue[1]["kind"], "test-bench-example")
+        self.assertEqual(summary["by_group"], {
+            "edition-compatibility": 1, "numeric-review": 1, "other": 2,
+        })
 
     def test_incomplete_stream_not_success(self):
         rows, finished, targets, external = parse_diagnostics(

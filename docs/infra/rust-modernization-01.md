@@ -45,3 +45,23 @@ Repository rules and integration checks remain unchanged.
    removal; check dyn compatibility, Send futures and borrowing first.
 4. Only promote individually validated rules to CI policy. Track precise
    before/after diagnostics and measured impact, not reduced LOC alone.
+
+## First observed baseline
+
+PR #1638, merge snapshot 6e8297ea7ba0e3ccfc052b2f8f8c0e2c332ba6eb:
+1802 tracked Rust files, 418533 lines, 9635 lexical matches. Default and
+production scans completed with 21 workspace members and 301 reported targets
+in each profile. Unique diagnostics: default 6403, production 7320.
+Production edition compatibility: 147 tail_expr_drop_order, 52
+ deprecated_safe_2024, 4 if_let_rescope, 1 impl_trait_overcaptures.
+These are per-profile diagnostic locations, not confirmed defects. The
+all-features scan was not yet complete when these values were recorded.
+
+The first mandatory rules run failed because the new workflow was not in
+the strict workflow inventory. Register it explicitly with a policy test;
+keep the exact inventory assertion and mandatory CI unchanged.
+
+Review queue groups: edition compatibility, resource lifetime, memory/work,
+numeric review, syntax/API, other. Keep all raw diagnostics and location
+metadata. Source paths may include inline tests. The queue is a triage aid,
+not a reason to bulk-fix warnings or alter production contracts.
