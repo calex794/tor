@@ -1,6 +1,6 @@
 //! DROP-U1q: explicit private archived Layer FREE source, no new route.
-use super::super::{free_source_response_with_metadata, FreeGrantState};
 use super::actor;
+use super::super::{free_source_response_with_metadata, FreeGrantState};
 use axum::{
     http::{header, HeaderMap, StatusCode},
     response::Response,
@@ -17,10 +17,7 @@ pub(in super::super) struct LayerEncryptedSource(Arc<dyn VerifiedChapterSourcePo
 
 /// No normal startup caller. Attach only to an explicitly enabled
 /// private archive router, never to public or paid grant authorization.
-pub fn with_encrypted_layer_source(
-    app: Router,
-    source: Arc<dyn VerifiedChapterSourcePort>,
-) -> Router {
+pub fn with_encrypted_layer_source(app: Router, source: Arc<dyn VerifiedChapterSourcePort>) -> Router {
     app.layer(Extension(LayerEncryptedSource(source)))
 }
 

@@ -60,7 +60,10 @@ impl PgFreeS3Ref {
         .await
         .map_err(|_| DeliveryError::Unavailable)?;
         row.map(|row| {
-            if !row.try_get::<bool, _>("valid").map_err(|_| DeliveryError::Unavailable)? {
+            if !row
+                .try_get::<bool, _>("valid")
+                .map_err(|_| DeliveryError::Unavailable)?
+            {
                 return Err(DeliveryError::Unavailable);
             }
             decode_edition(&row)
