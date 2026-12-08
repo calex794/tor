@@ -46,13 +46,7 @@ impl EncryptedPackFrameStore for RevokingRange {
     }
 }
 
-async fn request(
-    app: &Router,
-    chapter: i64,
-    session: &str,
-    csrf: &str,
-    body: &str,
-) -> Response {
+async fn request(app: &Router, chapter: i64, session: &str, csrf: &str, body: &str) -> Response {
     app.clone()
         .oneshot(
             Request::builder()
@@ -85,7 +79,10 @@ async fn exact(response: Response, version: PositiveId) {
         version.wire().as_str()
     );
     assert_eq!(
-        to_bytes(response.into_body(), 200_000).await.unwrap().as_ref(),
+        to_bytes(response.into_body(), 200_000)
+            .await
+            .unwrap()
+            .as_ref(),
         "PACK catalog member 2 😀".as_bytes()
     );
 }
@@ -126,14 +123,22 @@ pub(super) async fn verify(
     .unwrap();
     let app = tor_web::with_paid_verified_source(
         base.clone(),
-        Arc::new(PgSelectedChapterSource::new(delivery.clone(), Arc::new(packs.clone()))),
+        Arc::new(PgSelectedChapterSource::new(
+            delivery.clone(),
+            Arc::new(packs.clone()),
+        )),
     );
     let failing = tor_web::with_paid_verified_source(
         base.clone(),
-        Arc::new(PgSelectedChapterSource::new(delivery.clone(), Arc::new(FailingRange))),
+        Arc::new(PgSelectedChapterSource::new(
+            delivery.clone(),
+            Arc::new(FailingRange),
+        )),
     );
     assert_eq!(
-        request(&app, chapter, &token, &csrf, "{}").await.status(),
+        request(&app, chapter, &token, &csrf, "{}")
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
     let purchase = PgCheckout::new(pool.clone())
@@ -160,21 +165,34 @@ pub(super) async fn verify(
     };
     assert_eq!(exposure(), 0);
     let selections = PgEncryptedPackCatalog::new(pool.clone());
-    assert!(selections.compare_and_select(member, STORE, 0, Some(pack)).await.unwrap());
+    assert!(selections
+        .compare_and_select(member, STORE, 0, Some(pack))
+        .await
+        .unwrap());
     assert_eq!(
-        request(&failing, chapter, &token, &csrf, &body).await.status(),
+        request(&failing, chapter, &token, &csrf, &body)
+            .await
+            .status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
     assert_eq!(exposure(), 0);
     assert_eq!(
-        request(&base, chapter, &token, &csrf, &body).await.status(),
+        request(&base, chapter, &token, &csrf, &body)
+            .await
+            .status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        request(&app, chapter, &outsider, &csrf, &body).await.status(),
+        request(&app, chapter, &outsider, &csrf, &body)
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
-    exact(request(&app, chapter, &token, &csrf, &body).await, member.pinned.version_id).await;
+    exact(
+        request(&app, chapter, &token, &csrf, &body).await,
+        member.pinned.version_id,
+    )
+    .await;
     assert_eq!(exposure(), 1);
     // Existing JSON clients keep the signed SINGLE compatibility transport.
     let legacy = post_grant(&app, chapter, Some(&token), Some(&csrf), ORIGIN, &body).await;
@@ -183,24 +201,40 @@ pub(super) async fn verify(
 
     let layers = PgLayers::new(pool.clone());
     let actor = PositiveId::new(owner).unwrap();
-    let layer = PositiveId::new(layers.create_layer(actor, "PACK paid source").await.unwrap()).unwrap();
-    let version = layers.add_book(actor, layer, PositiveId::new(book).unwrap()).await.unwrap();
+    let layer = PositiveId::new(
+        layers
+            .create_layer(actor, "PACK paid source")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    let version = layers
+        .add_book(actor, layer, PositiveId::new(book).unwrap())
+        .await
+        .unwrap();
     let offer = layers.publish_offer(actor, layer, 90, false).await.unwrap();
-    let purchased = layers.buy(&LayerCheckoutCommand {
-        actor: PositiveId::new(subscriber).unwrap(),
-        wallet: WalletId::new(subscriber).unwrap(),
-        layer,
-        offer: PositiveId::new(offer).unwrap(),
-        version: PositiveId::new(version).unwrap(),
-        expected_price: MoneyMinor::new(90).unwrap(),
-        key: IdempotencyKey::parse(&generate_session_token()).unwrap(),
-    }).await.unwrap();
+    let purchased = layers
+        .buy(&LayerCheckoutCommand {
+            actor: PositiveId::new(subscriber).unwrap(),
+            wallet: WalletId::new(subscriber).unwrap(),
+            layer,
+            offer: PositiveId::new(offer).unwrap(),
+            version: PositiveId::new(version).unwrap(),
+            expected_price: MoneyMinor::new(90).unwrap(),
+            key: IdempotencyKey::parse(&generate_session_token()).unwrap(),
+        })
+        .await
+        .unwrap();
     exact(
         request(&app, chapter, &layer_token, &csrf, r#"{"source":"layer"}"#).await,
         member.pinned.version_id,
-    ).await;
+    )
+    .await;
     assert_eq!(
-        scalar(url, &format!("SELECT count(*) FROM chapter_purchase_facts WHERE user_id={subscriber}")),
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM chapter_purchase_facts WHERE user_id={subscriber}")
+        ),
         0
     );
     pg(
@@ -210,14 +244,26 @@ pub(super) async fn verify(
                   purchased.term_id,purchased.term_id),
     );
     assert_eq!(
-        request(&app, chapter, &layer_token, &csrf, r#"{"source":"layer"}"#).await.status(),
+        request(&app, chapter, &layer_token, &csrf, r#"{"source":"layer"}"#)
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
 
-    assert!(selections.compare_and_select(member, STORE, 1, None).await.unwrap());
-    exact(request(&app, chapter, &token, &csrf, &body).await, member.pinned.version_id).await;
+    assert!(selections
+        .compare_and_select(member, STORE, 1, None)
+        .await
+        .unwrap());
+    exact(
+        request(&app, chapter, &token, &csrf, &body).await,
+        member.pinned.version_id,
+    )
+    .await;
     assert_eq!(exposure(), 1);
-    assert!(selections.compare_and_select(member, STORE, 2, Some(pack)).await.unwrap());
+    assert!(selections
+        .compare_and_select(member, STORE, 2, Some(pack))
+        .await
+        .unwrap());
     let race = tor_web::with_paid_verified_source(
         base,
         Arc::new(PgSelectedChapterSource::new(
@@ -233,6 +279,9 @@ pub(super) async fn verify(
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     assert!(to_bytes(denied.into_body(), 8192).await.unwrap().is_empty());
     assert_eq!(exposure(), 1);
-    assert!(selections.compare_and_select(member, STORE, 3, None).await.unwrap());
+    assert!(selections
+        .compare_and_select(member, STORE, 3, None)
+        .await
+        .unwrap());
     println!("DROP_U_PAID_SELECTED_SOURCE_HTTP_OK");
 }
