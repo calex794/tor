@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from typing import Iterable
 
-from ci_test_map import PAID_E2E_LANES, SUITE_JOB_IDS
+from ci_test_map import PAID_E2E_LANES, SUITE_JOB_IDS, acceptance_event
 
 
 class GateError(ValueError):
@@ -18,10 +18,10 @@ class GateError(ValueError):
 
 
 def import_load_chapters(event_name: str) -> int:
-    """Only PRs use the regression load; exact-main push remains release-grade."""
+    """Ordinary PRs use reduced load; full PRs and main use release-grade load."""
     if event_name == "pull_request":
         return 25_000
-    if event_name in {"push", "workflow_dispatch", "schedule"}:
+    if event_name in {"push", "workflow_dispatch", "schedule", "pull_request_full"}:
         return 100_000
     raise GateError("unsupported workflow event")
 
@@ -185,8 +185,9 @@ def verify(event_name: str, needs: dict, sha: str) -> dict:
 
 def main() -> int:
     try:
+        event = acceptance_event(os.environ["GITHUB_EVENT_NAME"], os.environ.get("GITHUB_HEAD_REF", ""))
         if sys.argv[1:] == ["import-load-chapters"]:
-            print(import_load_chapters(os.environ["GITHUB_EVENT_NAME"]))
+            print(import_load_chapters(event))
             return 0
         sha = os.environ["GITHUB_SHA"]
         if len(sys.argv) == 3 and sys.argv[1] == "record-paid-lane":
@@ -203,14 +204,14 @@ def main() -> int:
             if subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() != sha:
                 raise GateError("foundation test checkout does not match workflow SHA")
             with Path(path).open(encoding="utf-8", errors="replace") as log:
-                receipt = verify_foundation_log(job_id, log, sha, os.environ["GITHUB_EVENT_NAME"])
+                receipt = verify_foundation_log(job_id, log, sha, event)
             with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as output:
                 output.write(f"foundation_evidence={receipt}\n")
             print(f"TOR_FND07_EVIDENCE_OK job={job_id} cases={len(FOUNDATION_MARKERS[job_id])}")
             return 0
         if len(sys.argv) != 1:
             raise GateError("expected import-load-chapters, record-foundation JOB LOG, record-paid-lane LANE or no arguments")
-        report = verify(os.environ["GITHUB_EVENT_NAME"], json.loads(os.environ["TOR_CI_NEEDS_JSON"]), sha)
+        report = verify(event, json.loads(os.environ["TOR_CI_NEEDS_JSON"]), sha)
     except (OSError, subprocess.SubprocessError, KeyError, TypeError, ValueError) as exc:
         print(f"TOR_CI_REQUIRED_BLOCKED: {exc}", file=sys.stderr)
         return 1
