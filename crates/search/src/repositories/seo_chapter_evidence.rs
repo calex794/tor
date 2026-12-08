@@ -20,7 +20,12 @@ const SOURCE_JOINS: &str = "
     LEFT JOIN free_chapter_storage_objects s3
       ON s3.chapter_id=c.id AND s3.version_id=v.id
     LEFT JOIN d001_free_single_admission_gates admission
-      ON admission.chapter_id=c.id AND admission.version_id=v.id
+      ON admission.chapter_id=c.id AND admission.version_id=v.id";
+
+// The full encrypted join is needed for exact evidence writes, not for
+// every row of the dense legacy PACK catalog. The same join fragment is
+// evaluated inside a correlated scalar expression only for encrypted editions.
+const ENCRYPTED_SOURCE_JOINS: &str = "
     LEFT JOIN storage_objects cipher
       ON v.body_markdown IS NULL AND a.generation IS NULL
      AND s3.chapter_id IS NULL AND cipher.id=v.storage_object_id
@@ -31,9 +36,7 @@ const SOURCE_JOINS: &str = "
       ON cipher.id IS NOT NULL AND manifest.chapter_id=c.id
      AND manifest.version_id=v.id AND manifest.storage_object_id=cipher.id";
 
-// Append encrypted facts only for bodyless editions without a legacy
-// placement. Concatenating an empty array preserves existing legacy hashes.
-const FACT_HASH: &str = "sha256(convert_to((jsonb_build_array(
+const LEGACY_FACT_ARRAY: &str = "jsonb_build_array(
     b.id,c.id,v.id,c.chapter_no,b.guest_policy_revision,
     b.guest_read_mode,b.guest_open_through_chapter_no,b.guest_preview_percent,
     b.seo_index_owner,b.shadow_enabled,
@@ -44,9 +47,9 @@ const FACT_HASH: &str = "sha256(convert_to((jsonb_build_array(
     encode(pack.manifest_sha256,'hex'),
     s3.bucket,encode(s3.sha256,'hex'),s3.size_bytes,
     admission.chapter_id IS NOT NULL,admission.sealed_at IS NOT NULL
-) || CASE WHEN v.body_markdown IS NULL AND a.generation IS NULL
-              AND s3.chapter_id IS NULL AND v.storage_object_id IS NOT NULL
-    THEN jsonb_build_array('drop-u-encrypted-single-v1',c.edit_revision,
+)";
+
+const ENCRYPTED_FACT_ARRAY: &str = "jsonb_build_array('drop-u-encrypted-single-v1',c.edit_revision,
         v.storage_object_id,cipher.id,cipher.state,cipher.object_kind,cipher.codec,
         cipher.bucket,cipher.object_key,cipher.size_bytes,
         encode(cipher.sha256_ciphertext,'hex'),encode(cipher.plaintext_sha256,'hex'),
@@ -54,8 +57,24 @@ const FACT_HASH: &str = "sha256(convert_to((jsonb_build_array(
         cipher.verified_at IS NOT NULL,cipher.attached_at IS NOT NULL,
         released.version_id,manifest.parser_schema,encode(manifest.content_sha256,'hex'),
         EXISTS(SELECT 1 FROM chapter_version_assets image
-                WHERE image.chapter_id=c.id AND image.version_id=v.id))
-    ELSE '[]'::jsonb END)::text,'UTF8'))";
+                WHERE image.chapter_id=c.id AND image.version_id=v.id))";
+
+// Preserve byte-for-byte legacy fingerprints and the encrypted U1f array.
+// CASE short-circuits the encrypted registry/release/manifest/asset lookup
+// for legacy rows. A one-row seed preserves the original LEFT JOIN null
+// semantics, including missing encrypted facts. Multiple matches fail closed.
+fn fact_hash() -> String {
+    format!(
+        "sha256(convert_to((CASE WHEN v.body_markdown IS NULL
+              AND a.generation IS NULL AND s3.chapter_id IS NULL
+              AND v.storage_object_id IS NOT NULL
+            THEN {LEGACY_FACT_ARRAY} || (
+                SELECT {ENCRYPTED_FACT_ARRAY}
+                FROM (VALUES (1)) AS seed(dummy)
+                {ENCRYPTED_SOURCE_JOINS}
+            ) ELSE {LEGACY_FACT_ARRAY} END)::text,'UTF8'))"
+    )
+}
 
 /// An exact F candidate plus an opaque fingerprint of current source facts.
 /// Neither the source location nor text is exposed by this type.
@@ -132,6 +151,7 @@ impl PgSearch {
         if self.viewer_digest.is_some() || window.render_generation <= 0 || after > through {
             return Err(SearchError::Invalid);
         }
+        let fact_hash = fact_hash();
         let joins = format!(
             "JOIN scanned ON scanned.id=c.id
              {SOURCE_JOINS}
@@ -146,7 +166,7 @@ impl PgSearch {
                    AND (evidence.chapter_id IS NULL
                      OR evidence.book_id<>b.id OR evidence.version_id<>v.id
                      OR evidence.policy_revision<>b.guest_policy_revision
-                     OR evidence.fact_sha256 IS DISTINCT FROM {FACT_HASH}
+                     OR evidence.fact_sha256 IS DISTINCT FROM {fact_hash}
                      OR evidence.verified_at<now()-interval '3 days'
                      OR evidence.verified_at>now())
                  ORDER BY c.id LIMIT 1
@@ -180,8 +200,9 @@ impl PgSearch {
         if self.viewer_digest.is_some() || id <= 0 {
             return Err(SearchError::Invalid);
         }
+        let fact_hash = fact_hash();
         let sql = format!(
-            "SELECT c.id,b.id,v.id,b.guest_policy_revision,{FACT_HASH}
+            "SELECT c.id,b.id,v.id,b.guest_policy_revision,{fact_hash}
              {} AND c.id=$1",
             live_guest_chapter_from(SOURCE_JOINS)
         );
@@ -219,6 +240,8 @@ impl PgSearch {
         {
             return Err(SearchError::Invalid);
         }
+        let fact_hash = fact_hash();
+        let joins = format!("{SOURCE_JOINS}{ENCRYPTED_SOURCE_JOINS}");
         let sql = format!(
             "INSERT INTO seo_chapter_delivery_evidence(
                  render_generation,chapter_id,book_id,version_id,policy_revision,
@@ -226,7 +249,7 @@ impl PgSearch {
              SELECT $1,c.id,b.id,v.id,b.guest_policy_revision,$6,$7,$8
              {}
                AND c.id=$2 AND b.id=$3 AND v.id=$4 AND b.guest_policy_revision=$5
-               AND {FACT_HASH}=$6
+               AND {fact_hash}=$6
                AND CASE WHEN v.body_markdown IS NOT NULL THEN
                     octet_length(v.body_markdown)=$8
                     AND sha256(convert_to(v.body_markdown,'UTF8'))=$7
@@ -252,7 +275,7 @@ impl PgSearch {
                  body_sha256=EXCLUDED.body_sha256,body_bytes=EXCLUDED.body_bytes,
                  verified_at=EXCLUDED.verified_at
              WHERE seo_chapter_delivery_evidence.verified_at<=EXCLUDED.verified_at",
-            live_guest_chapter_from(SOURCE_JOINS)
+            live_guest_chapter_from(&joins)
         );
         let result = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(render_generation)
@@ -356,6 +379,7 @@ impl PgSearch {
 // Shared live intersection for index discovery and individual shard reads.
 // All interpolated fragments are fixed; the renderer generation is bound.
 fn live_verified_chapter_from() -> String {
+    let fact_hash = fact_hash();
     let joins = format!(
         "{SOURCE_JOINS}
          JOIN seo_chapter_delivery_evidence evidence
@@ -365,7 +389,7 @@ fn live_verified_chapter_from() -> String {
     );
     format!(
         "{}
-           AND evidence.fact_sha256={FACT_HASH}
+           AND evidence.fact_sha256={fact_hash}
            AND evidence.verified_at>=now()-interval '7 days'
            AND evidence.verified_at<=now()",
         live_guest_chapter_from(&joins)
