@@ -16,10 +16,10 @@ use tor_storage::{
 };
 use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
-#[path = "drop_u_encrypted_assets.rs"]
-mod drop_u_encrypted_assets;
 #[path = "drop_u_current_encrypted.rs"]
 mod drop_u_current_encrypted;
+#[path = "drop_u_encrypted_assets.rs"]
+mod drop_u_encrypted_assets;
 #[path = "opening_checkout_race.rs"]
 mod opening_checkout_race;
 #[path = "opening_superseded_bound.rs"]

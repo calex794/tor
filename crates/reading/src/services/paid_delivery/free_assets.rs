@@ -127,12 +127,8 @@ pub async fn issue_free_edition_asset_grant(
     {
         return Err(DeliveryError::Conflict);
     }
-    let mut grant = AssetDeliveryGrant::for_pinned_asset(
-        pinned,
-        asset_id,
-        grant_expiry(issued_at)?,
-        signed,
-    );
+    let mut grant =
+        AssetDeliveryGrant::for_pinned_asset(pinned, asset_id, grant_expiry(issued_at)?, signed);
     grant.schema = "tor.free_asset_delivery.v1";
     Ok(grant)
 }

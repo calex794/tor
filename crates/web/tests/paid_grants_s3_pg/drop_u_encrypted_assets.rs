@@ -6,9 +6,7 @@ use tor_contracts::paid_delivery::{
     PrivateObjectDeliveryPort,
 };
 use tor_reading::{
-    repositories::{
-        free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary,
-    },
+    repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary},
     services::paid_delivery::{
         issue_free_edition_asset_grant, AssetBearingFreePort, CurrentEncryptedFreePort,
         FreeAssetAccess,
@@ -32,7 +30,8 @@ pub(super) async fn verify(
     let books = PgPaidStorage::new(pool.clone());
     let assets = PgPaidAssets::new(pool.clone());
     let authority = PgFreeS3Ref::new(pool.clone());
-    let signer = PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
+    let signer =
+        PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
     let (reader, token) = user(&accounts, "drop-u-image-reader@tor-ci.example").await;
     let (other, other_token) = user(&accounts, "drop-u-image-other@tor-ci.example").await;
     let digest = session_token_digest(&token);
@@ -63,26 +62,43 @@ pub(super) async fn verify(
     )
     .unwrap();
     let ring = ContentKeyring::v1_only(kek.clone());
-    let object = registry.reserve_pending_asset(&image, &ring, STORE).await.unwrap();
-    let receipt = upload_and_verify(store, &object, &image.ciphertext).await.unwrap();
+    let object = registry
+        .reserve_pending_asset(&image, &ring, STORE)
+        .await
+        .unwrap();
+    let receipt = upload_and_verify(store, &object, &image.ciphertext)
+        .await
+        .unwrap();
     registry.mark_ready(&receipt).await.unwrap();
-    assets.attach_prepared(owner, pinned, 1, "image/png", &asset).await.unwrap();
+    assets
+        .attach_prepared(owner, pinned, 1, "image/png", &asset)
+        .await
+        .unwrap();
     books
         .attach_verified_and_publish(
             owner,
             book,
             pinned,
             &body,
-            PaidPublication::Publish { expected_current: None },
+            PaidPublication::Publish {
+                expected_current: None,
+            },
         )
         .await
         .unwrap();
     let before = books.encrypted_chapter(pinned).await.unwrap().unwrap();
-    let image_before = assets.encrypted_asset(pinned, &asset).await.unwrap().unwrap();
-    let issue = |access| issue_free_edition_asset_grant(
-        &authority, &assets, &signer, pinned, &asset, access
+    let image_before = assets
+        .encrypted_asset(pinned, &asset)
+        .await
+        .unwrap()
+        .unwrap();
+    let issue = |access| {
+        issue_free_edition_asset_grant(&authority, &assets, &signer, pinned, &asset, access)
+    };
+    assert_eq!(
+        issue(FreeAssetAccess::Current(None)).await.unwrap_err(),
+        DeliveryError::Hidden
     );
-    assert_eq!(issue(FreeAssetAccess::Current(None)).await.unwrap_err(), DeliveryError::Hidden);
     pg(
         url,
         &format!(
@@ -90,35 +106,81 @@ pub(super) async fn verify(
              WHERE id={chapter}"
         ),
     );
-    assert!(authority.current_encrypted_free(pinned.chapter_id, None).await.unwrap().is_none());
-    let current = authority.current_with_assets(pinned.chapter_id, None).await.unwrap().unwrap();
+    assert!(authority
+        .current_encrypted_free(pinned.chapter_id, None)
+        .await
+        .unwrap()
+        .is_none());
+    let current = authority
+        .current_with_assets(pinned.chapter_id, None)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(current.encrypted, before);
     assert_eq!(
-        assets.encrypted_free_edition_asset(pinned, &body, &asset).await.unwrap().unwrap(),
+        assets
+            .encrypted_free_edition_asset(pinned, &body, &asset)
+            .await
+            .unwrap()
+            .unwrap(),
         image_before
     );
-    assert!(assets.encrypted_free_edition_asset(pinned, &asset, &asset).await.unwrap().is_none());
-    assert!(signer.grant_verified_object(&image_before, std::time::Duration::from_secs(90)).await.is_err());
-    assert!(signer.grant_verified_free_edition_asset(
-        pinned, &asset, &image_before, std::time::Duration::from_secs(90)
-    ).await.is_err());
+    assert!(assets
+        .encrypted_free_edition_asset(pinned, &asset, &asset)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(signer
+        .grant_verified_object(&image_before, std::time::Duration::from_secs(90))
+        .await
+        .is_err());
+    assert!(signer
+        .grant_verified_free_edition_asset(
+            pinned,
+            &asset,
+            &image_before,
+            std::time::Duration::from_secs(90)
+        )
+        .await
+        .is_err());
     let guest = issue(FreeAssetAccess::Current(None)).await.unwrap();
     assert_eq!(guest.schema, "tor.free_asset_delivery.v1");
     assert_eq!(guest.version_id, pinned.version_id.wire());
     assert_eq!(guest.object_id, asset.as_str());
-    assert_eq!(guest.content.object_sha256, hex::encode(image_before.object.sha256_ciphertext));
+    assert_eq!(
+        guest.content.object_sha256,
+        hex::encode(image_before.object.sha256_ciphertext)
+    );
     decrypt_png(serde_json::to_value(&guest.content).unwrap());
     library.add_book(reader, book).await.unwrap();
     library.add_book(other, book).await.unwrap();
-    assert_eq!(issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(), DeliveryError::Hidden);
-    capture.issue_intent(
-        reader, chapter, pinned.version_id.get(), current.plaintext_sha256
-    ).await.unwrap();
-    assert!(capture.record_confirmed_for_session(
-        reader, chapter, pinned.version_id.get(),
-        &hex::encode(current.plaintext_sha256), Some(&digest)
-    ).await.unwrap());
-    assert_eq!(issue(FreeAssetAccess::Saved(&foreign)).await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(
+        issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    capture
+        .issue_intent(
+            reader,
+            chapter,
+            pinned.version_id.get(),
+            current.plaintext_sha256,
+        )
+        .await
+        .unwrap();
+    assert!(capture
+        .record_confirmed_for_session(
+            reader,
+            chapter,
+            pinned.version_id.get(),
+            &hex::encode(current.plaintext_sha256),
+            Some(&digest)
+        )
+        .await
+        .unwrap());
+    assert_eq!(
+        issue(FreeAssetAccess::Saved(&foreign)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
     pg(
         url,
         &format!(
@@ -126,20 +188,41 @@ pub(super) async fn verify(
              WHERE id={chapter}"
         ),
     );
-    assert_eq!(issue(FreeAssetAccess::Current(None)).await.unwrap_err(), DeliveryError::Hidden);
+    assert_eq!(
+        issue(FreeAssetAccess::Current(None)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
     let retained = issue(FreeAssetAccess::Saved(&digest)).await.unwrap();
     assert_eq!(retained.version_id, guest.version_id);
     assert_eq!(retained.content.object_sha256, guest.content.object_sha256);
     decrypt_png(serde_json::to_value(&retained.content).unwrap());
     assert_eq!(
-        scalar(url, &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}")),
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}")
+        ),
         1
     );
-    pg(url, &format!("UPDATE books SET admin_hold=true WHERE id={book}"));
-    assert_eq!(issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(), DeliveryError::Hidden);
-    pg(url, &format!("UPDATE books SET admin_hold=false WHERE id={book}"));
-    pg(url, &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={reader}"));
-    assert_eq!(issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(), DeliveryError::Hidden);
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
+    );
+    assert_eq!(
+        issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
+    );
+    pg(
+        url,
+        &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={reader}"),
+    );
+    assert_eq!(
+        issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
     println!("DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK");
 }
 
@@ -166,10 +249,14 @@ const {webcrypto,createHash}=require('node:crypto');
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .spawn().unwrap();
+        .spawn()
+        .unwrap();
     {
         let mut input = child.stdin.take().unwrap();
         serde_json::to_writer(&mut input, &json!({"content":content,"png":PNG})).unwrap();
     }
-    assert!(child.wait().unwrap().success(), "exact image ciphertext must decrypt");
+    assert!(
+        child.wait().unwrap().success(),
+        "exact image ciphertext must decrypt"
+    );
 }
