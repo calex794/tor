@@ -5,6 +5,7 @@
 //! HTTP endpoint, arbitrary S3 key, unverified HEAD or plaintext fallback.
 mod verified_asset;
 mod verified_source;
+pub use verified_source::PgSelectedChapterSource;
 
 use crate::{
     domain::{

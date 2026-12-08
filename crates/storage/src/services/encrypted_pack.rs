@@ -139,6 +139,15 @@ impl EncryptedPackFrame {
     }
 }
 
+/// Trusted server-only range transport, independent of signed object delivery.
+#[async_trait::async_trait]
+pub trait EncryptedPackFrameStore: Send + Sync {
+    async fn fetch_encrypted_frame(
+        &self,
+        frame: &EncryptedPackFrame,
+    ) -> Result<Vec<u8>, StorageError>;
+}
+
 pub struct PreparedEncryptedPack {
     target: EncryptedPackTarget,
     members: Vec<EncryptedPackMember>,

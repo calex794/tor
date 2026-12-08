@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "drop_u_pack_selection.rs"]
 mod selection;
+#[path = "drop_u_pack_source.rs"]
+mod selected_source;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_storage::{
     domain::provider::StorageError,
@@ -220,5 +222,6 @@ pub(super) async fn verify(url: &str, owner: i64, store: &S3PrivateStore, kek: &
         sources[0].1
     );
     selection::verify(url, &candidate, &packs, store, &sources, &id).await;
+    selected_source::verify(url, store, kek, &packs, &sources[0].0, &id).await;
     println!("DROP_U_ENCRYPTED_PACK_CATALOG_OK");
 }
