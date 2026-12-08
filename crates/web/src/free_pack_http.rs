@@ -381,15 +381,14 @@ async fn pack_response(
         }
         // Only a verified full Range GET can create an ACK intent. A plan
         // and HEAD have no reader side effects. Saved pins remain separate.
-        if let Some(actor) = actor {
-            if state
+        if let Some(actor) = actor
+            && state
                 .opened
                 .issue_intent(actor, chapter, edition.version_id, edition.sha256)
                 .await
                 .is_err()
-            {
-                return deny(StatusCode::SERVICE_UNAVAILABLE);
-            }
+        {
+            return deny(StatusCode::SERVICE_UNAVAILABLE);
         }
         if record_open {
             record_served_open(&state.accounts, &state.opened, digest.as_ref(), edition).await;
