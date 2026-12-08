@@ -422,12 +422,22 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     let terms = html(terms).await;
     assert!(terms.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
     assert!(terms.contains("Доступен"));
-    let historical = get(&read_only, "/me/library/layers", Some(&buyer_token)).await;
-    assert_eq!(historical.status(), StatusCode::OK);
-    let historical = html(historical).await;
-    assert!(historical.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
-    assert!(historical.contains("Доступен"));
-    assert!(!historical.contains(&format!("/read/layer/{chapter}")));
+    let historical_buyer = buyer_token.clone();
+    let historical_chapter = chapter.to_string();
+    tokio::task::spawn_blocking(move || {
+        isolated_env::run_child(
+            "layer_historical_read_only_child",
+            &[
+                ("TOR_LAYER_CHECKOUT_ENABLED", "0"),
+                ("TOR_PAID_CHECKOUT_ENABLED", "0"),
+                ("TOR_TEST_LAYER_BUYER", &historical_buyer),
+                ("TOR_TEST_LAYER_CHAPTER", &historical_chapter),
+            ],
+            &["TOR_LAYER_PAGES_ENABLED"],
+        );
+    })
+    .await
+    .expect("purchased terms must remain readable with checkout stopped");
     assert!(
         !terms.contains(&format!("/read/layer/{chapter}")),
         "no link to unmounted S3 reader"
@@ -798,4 +808,41 @@ async fn layer_checkout_stopped_child() {
         }
         _ => panic!("unexpected Layer page setting"),
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "private child after a real Layer purchase"]
+async fn layer_historical_read_only_child() {
+    if !isolated_env::selected_child("layer_historical_read_only_child") {
+        return;
+    }
+    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
+        assert_eq!(std::env::var(name).as_deref(), Ok("0"));
+    }
+    assert_eq!(std::env::var_os("TOR_LAYER_PAGES_ENABLED"), None);
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:"));
+    assert!(url.contains("@127.0.0.1:5432/") && url.ends_with("/tor_ci"));
+    let buyer_token = std::env::var("TOR_TEST_LAYER_BUYER").unwrap();
+    let chapter: i64 = std::env::var("TOR_TEST_LAYER_CHAPTER")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(chapter > 0);
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool),
+        accounts,
+        false,
+        ORIGIN.to_owned(),
+    );
+    let historical = get(&app, "/me/library/layers", Some(&buyer_token)).await;
+    assert_eq!(historical.status(), StatusCode::OK);
+    let historical = html(historical).await;
+    assert!(historical.contains("Пакет &lt;b&gt;автора&lt;/b&gt;"));
+    assert!(historical.contains("Доступен"));
+    assert!(!historical.contains(&format!("/read/layer/{chapter}")));
 }

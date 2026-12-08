@@ -100,3 +100,15 @@ also execute in the original explicit-stop configuration. All 52 production
 baseline deprecated_safe_2024 diagnostic locations were assigned to these
 fixture packages; actual new diagnostic count must be established by rerun,
 not by subtracting lexical sites from compiler diagnostics.
+
+## CI repair — nested harness and historical purchase
+
+The first compiling CI exposed a stale reference to the old read-only Layer
+router in the post-purchase check (E0425). Run those same historical term
+assertions in an exact child with checkout stopped, after the real purchase.
+The PACK scenario is also mounted as a module of free_author_s3_pg. Qualify
+child names with the helper's actual module path (without the crate name),
+for both libtest exact filtering and execution markers. The zero-test guard
+remains mandatory. Private probe entry points never start another child in a
+broad ignored-test run. Added a module-path qualification control. The
+changes are based on observed CI failures, not a confirmed green rerun.
