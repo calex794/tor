@@ -842,3 +842,28 @@ body, native same-origin source link, actual logout and renewed denial.
 External browser requests are blocked and fail the test. Diagnostics
 report only the fixture phase, never credentials, cookies or source
 URLs. No production flags or constraints are changed.
+
+05f prepares a single existing-book owner pilot. Absent or 0
+TOR_GUEST_READING_PILOT_BOOK_ID keeps the editor open-only. A positive
+canonical book ID requires an authenticated HTTPS PG runtime, actually
+prepared verified FREE prefix and chapter SEO workers, explicit prefix
+worker opt-in, PACK reader and both SEO publication flags. Startup also
+requires the separately reviewed schema (the original open-only CHECK
+must be absent) and an eligible public basic book. Startup does no DDL.
+Only the resulting server-side router extension can enable the existing
+settings view and audited owner CAS for that exact ID. It is not a reader
+access flag. All creation commands now independently reject restricted
+initial settings even if SQL would permit them; no new-book bypass.
+Other books and routers without the extension retain open-only
+preparation. No automatic opening occurs when the editor is disabled.
+A restricted book must be explicitly reopened through an authorized
+compatible editor if desired before ending its pilot.
+
+The isolated 500-chapter matrix now switches the actual owner form,
+not raw policy UPDATEs, with valid session/CSRF, revision conflicts,
+forged creation, another book, outsider and cross-origin denial.
+It checks exact receipt history and restoration of full open reading.
+Production SQL fence, deployment and operational approvals remain
+unchanged. This is a preparatory implementation, not permission to
+remove the fence. A database-enforced one-book activation scope and
+installed trusted rollback helper acceptance are still required.

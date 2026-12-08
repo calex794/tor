@@ -12,7 +12,8 @@ WORKER = ROOT / "tools/drop_04d_worker_ci.sh"
 
 
 class CIImportProfileTests(unittest.TestCase):
-    def invoke_worker(self, event, fail_matrix=False, fail_matrix_migrate=False, head_ref=""):
+    def invoke_worker(self, event, fail_matrix=False, fail_matrix_migrate=False,
+                      head_ref="", omit_scope_proof=False):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             trace = root / "trace"
@@ -28,6 +29,10 @@ class CIImportProfileTests(unittest.TestCase):
                     'if [[ ${TOR_AUTH_READ_MATRIX_CI:-} == 1 && ${0##*/} == cargo ]]; then\n'
                     '  printf "matrix %s %s %s %s\\n" "${TEST_DATABASE_URL##*/}" "${TOR_SEO_MODE:-}" "${TOR_CHAPTER_SEO_HTTP_READY:-}" "${TOR_CHAPTER_SEO_RENDER_GENERATION:-}" >> "$TRACE"\n'
                     '  if [[ ${FAIL_MATRIX:-} == 1 ]]; then exit 23; fi\n'
+                    '  echo "AUTH_READ_OWNER_PILOT_PASS: owner CAS, scope, CSRF, audit, open restore"\n'
+                    '  if [[ ${OMIT_SCOPE_PROOF:-} != 1 ]]; then\n'
+                    '    echo "AUTH_READ_DB_SCOPE_PASS: exact validated scope, direct SQL denial, closed restore"\n'
+                    '  fi\n'
                     'fi\n'
                 )
                 stub.chmod(0o700)
@@ -40,6 +45,7 @@ class CIImportProfileTests(unittest.TestCase):
                        TOR_DROP_LOAD_CHAPTERS="1", TRACE=str(trace),
                        FAIL_MATRIX="1" if fail_matrix else "0",
                        FAIL_MATRIX_MIGRATE="1" if fail_matrix_migrate else "0",
+                       OMIT_SCOPE_PROOF="1" if omit_scope_proof else "0",
                        TOR_AUTH_READ_MATRIX_CI="0")
             if event is None:
                 env.pop("GITHUB_EVENT_NAME", None)
@@ -86,10 +92,11 @@ class CIImportProfileTests(unittest.TestCase):
                 self.assertLess(migrations[1], rename)
                 fence = [line for line in calls
                          if "DROP CONSTRAINT books_guest_read_rollout_closed" in line]
-                self.assertEqual(len(fence), 1)
-                self.assertIn("-d tor_auth_read_ci", fence[0])
-                self.assertLess(rename, calls.index(fence[0]))
-                self.assertLess(calls.index(fence[0]), calls.index(cargo[6]))
+                # The shell must not remove the fence. The guarded matrix
+                # verifies the closed schema and performs the scoped transition.
+                self.assertEqual(fence, [])
+                self.assertLess(rename, calls.index(cargo[6]))
+                self.assertIn("AUTH_READ_DB_SCOPE_PASS:", result.stdout)
                 self.assertIn("DROP DATABASE IF EXISTS tor_auth_read_ci WITH (FORCE)", calls[-1])
 
     def test_full_pr_branch_uses_100k_in_real_worker(self):
@@ -102,6 +109,12 @@ class CIImportProfileTests(unittest.TestCase):
         result, calls = self.invoke_worker("pull_request", head_ref="fix/seo-100kb")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(line.startswith("cargo 25000 ") for line in calls))
+
+    def test_missing_scope_proof_fails_even_when_matrix_exit_is_green(self):
+        result, calls = self.invoke_worker("pull_request", omit_scope_proof=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Missing AUTH-READ matrix proof", result.stderr)
+        self.assertIn("DROP DATABASE IF EXISTS tor_auth_read_ci WITH (FORCE)", calls[-1])
 
     def test_matrix_failure_still_destroys_only_dedicated_database(self):
         result, calls = self.invoke_worker("pull_request", fail_matrix=True)
