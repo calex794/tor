@@ -23,3 +23,25 @@ No additional bulk import, production code change, feature activation or
 migration. The test is not a full 100k remote render sweep, browser load
 test, production egress measurement or multi-replica SLO certification.
 The recorded timings must be reviewed before activation.
+
+## 100k baseline and anonymous predicate optimization
+
+The exact main post-merge run 47848924254 on 24396646 reported:
+100,000 chapters in 200 import batches / 226.220 s; SEO index 3412 ms,
+shard p95 376 ms, mixed 3397 ms, all-stale index 3675 ms, sparse index
+3665 ms, sampled actual PACK delivery maximum 33 ms. The index passed
+the four-second deadline, but has inadequate production headroom.
+
+The follow-up removes the per-row session/account decision call from the
+anonymous basic-tier SEO projection. All existing book/chapter gates,
+current edition and evidence fingerprint, freshness, ordering, exact
+high-water semantics and timeout are unchanged. The shared immutable
+auth_read_guest_extent function remains the source of the policy extent.
+A PostgreSQL truth-table test compares 13,440 combinations of valid,
+invalid and NULL facts with the canonical decision for NULL digest.
+The 500-chapter real matrix and catalog-scale fixture remain required.
+
+This is a candidate optimization, not measured improvement yet. Review
+25k PR and 100k post-merge timings against the baseline. Do not raise the
+four-second budget or permit stale chapter links to pass. Further query
+plan work may still be necessary. No migration or activation.

@@ -28,10 +28,14 @@ use tor_storage::{
 };
 
 mod encrypted_single;
+mod encrypted_source;
 mod layer_archive;
 mod verified_grant;
 
-pub use encrypted_single::router as encrypted_single_router;
+pub use encrypted_single::{
+    router as encrypted_single_router, with_reader as with_encrypted_single_reader,
+    with_reader_and_source as with_encrypted_single_reader_and_source,
+};
 
 #[derive(Clone)]
 struct FreeGrantState {
@@ -147,6 +151,7 @@ async fn grant(
     Query(query): Query<Lookup>,
     headers: HeaderMap,
     method: Method,
+    encrypted_source: Option<axum::Extension<encrypted_source::EncryptedFreeSource>>,
 ) -> Response {
     if id <= 0 {
         return private_response(StatusCode::NOT_FOUND, &[]);
@@ -199,6 +204,22 @@ async fn grant(
         let Ok(_slot) = state.source_slots.try_acquire() else {
             return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
         };
+        // Optional encrypted SINGLE source shares the existing same-origin
+        // origin, Range, speculation and concurrency gates. A selected
+        // encrypted source error is terminal; only absence permits legacy.
+        if !saved {
+            if let Some(source) = encrypted_source.as_ref() {
+                match source
+                    .0
+                    .serve_current(&state, id, digest.as_ref(), &method)
+                    .await
+                {
+                    Ok(Some(response)) => return response,
+                    Ok(None) => {}
+                    Err(status) => return free_response(private_response(status, &[])),
+                }
+            }
+        }
         let (record, bytes) = match verified_grant::issue(resolve, |record| {
             read_source(&state, record.edition().clone())
         })
@@ -295,16 +316,25 @@ async fn issue_open_intent(
 /// Both same-origin transports return only verified edition metadata.
 /// No storage key, provider URL, physical generation or policy is exposed.
 pub(crate) fn free_source_response_with_identity(bytes: Vec<u8>, edition: &FreeS3Ref) -> Response {
+    free_source_response_with_metadata(
+        bytes,
+        edition.version_id,
+        &edition.sha256,
+        edition.size_bytes,
+    )
+}
+
+fn free_source_response_with_metadata(
+    bytes: Vec<u8>,
+    version: i64,
+    sha256: &[u8; 32],
+    size: u64,
+) -> Response {
     let mut response = free_source_response(bytes);
-    let sha = edition
-        .sha256
-        .iter()
-        .map(|octet| format!("{octet:02x}"))
-        .collect::<String>();
     for (key, value) in [
-        ("x-tor-free-version-id", edition.version_id.to_string()),
-        ("x-tor-free-sha256", sha),
-        ("x-tor-free-size", edition.size_bytes.to_string()),
+        ("x-tor-free-version-id", version.to_string()),
+        ("x-tor-free-sha256", hex::encode(sha256)),
+        ("x-tor-free-size", size.to_string()),
     ] {
         let Ok(value) = HeaderValue::from_str(&value) else {
             return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);

@@ -315,3 +315,16 @@ pub trait PrivateObjectDeliveryPort: Send + Sync {
         Err(DeliveryError::Denied)
     }
 }
+
+/// Server-only G source port. C resolves and revalidates the live exact
+/// reading authority before and after the call. No user-provided object key,
+/// URL or wrapping material, no browser capability, no persistent plaintext.
+#[async_trait]
+pub trait VerifiedChapterSourcePort: Send + Sync {
+    async fn read_verified_chapter(
+        &self,
+        pinned: ChapterVersionRef,
+        encrypted: &EncryptedObjectRef,
+        plaintext_sha256: &[u8; 32],
+    ) -> Result<String, DeliveryError>;
+}

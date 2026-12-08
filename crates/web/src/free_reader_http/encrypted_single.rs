@@ -1,6 +1,6 @@
 //! DROP-U1c: opt-in HTTP adapter for exact encrypted FREE SINGLE editions.
 //! Constructor is explicit; production activation remains a separate gate.
-use super::free_response;
+use super::{encrypted_source::EncryptedFreeSource, free_response};
 use crate::auth_cookies::{private_response, CookiePolicy};
 use axum::{
     extract::{Path, Query, State},
@@ -15,7 +15,7 @@ use tokio::sync::Semaphore;
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_contracts::paid_delivery::{
     ChapterVersionRef, DeliveryError, GrantedContent, PositiveId, PrivateObjectDeliveryPort,
-    SecretValue,
+    SecretValue, VerifiedChapterSourcePort,
 };
 use tor_reading::{
     repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref},
@@ -80,6 +80,71 @@ pub fn router(
     Ok(Router::new()
         .route("/api/v1/chapters/{id}/free-cipher-grant", get(grant))
         .with_state(state))
+}
+
+/// Explicit opt-in assembly for a complete reader router with C-08 routes.
+/// The normal startup path does not call this until rollout is accepted.
+pub fn with_reader(
+    app: Router,
+    accounts: PgAccounts,
+    secure: bool,
+    public_origin: String,
+    storage: Arc<dyn PrivateObjectDeliveryPort>,
+    s3_origin: String,
+) -> Result<Router, &'static str> {
+    assemble_reader(
+        app,
+        accounts,
+        secure,
+        public_origin,
+        storage,
+        s3_origin,
+        None,
+    )
+}
+
+/// Explicit opt-in assembly with a verified same-origin source for restricted
+/// encrypted SINGLE. This does not enable any tariff changes.
+pub fn with_reader_and_source(
+    app: Router,
+    accounts: PgAccounts,
+    secure: bool,
+    public_origin: String,
+    storage: Arc<dyn PrivateObjectDeliveryPort>,
+    s3_origin: String,
+    source: Arc<dyn VerifiedChapterSourcePort>,
+) -> Result<Router, &'static str> {
+    assemble_reader(
+        app,
+        accounts,
+        secure,
+        public_origin,
+        storage,
+        s3_origin,
+        Some(source),
+    )
+}
+
+fn assemble_reader(
+    app: Router,
+    accounts: PgAccounts,
+    secure: bool,
+    public_origin: String,
+    storage: Arc<dyn PrivateObjectDeliveryPort>,
+    s3_origin: String,
+    source: Option<Arc<dyn VerifiedChapterSourcePort>>,
+) -> Result<Router, &'static str> {
+    let shell = crate::public_reader_http::EncryptedFreeShell::new(
+        PgFreeS3Ref::new(accounts.pool().clone()),
+        s3_origin.clone(),
+        source.clone(),
+    );
+    let grants = router(accounts, secure, public_origin, storage, s3_origin)?;
+    let app = app.merge(grants).layer(axum::Extension(shell));
+    Ok(match source {
+        Some(source) => app.layer(axum::Extension(EncryptedFreeSource(source))),
+        None => app,
+    })
 }
 
 fn deny(status: StatusCode) -> Response {

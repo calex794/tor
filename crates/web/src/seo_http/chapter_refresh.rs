@@ -1,7 +1,7 @@
 //! AUTH-READ-04c2b1: one bounded refresh step, not a mounted runtime.
 //! The caller owns scheduling and a durable sweep checkpoint. No second
 //! queue, reader grant, signed URL or full text is persisted here.
-use super::{chapter_delivery, chapter_page};
+use super::{chapter_delivery, chapter_delivery::EncryptedSeoSource, chapter_page};
 use crate::author_chapter_http::FreeChapterPublisher;
 use std::time::Duration;
 use tor_reading::repositories::PgReader;
@@ -31,7 +31,7 @@ pub async fn refresh_pg(
     origin: &TrustedSeoOrigin,
     window: SeoEvidenceWindow,
 ) -> Result<RefreshStep, SearchError> {
-    refresh(search, reader, mode, origin, window, None).await
+    refresh(search, reader, mode, origin, window, (None, None)).await
 }
 
 #[cfg(feature = "s3-free")]
@@ -43,8 +43,33 @@ pub async fn refresh_with_store<S: tor_storage::services::free_chapter::FreeChap
     window: SeoEvidenceWindow,
     store: &crate::free_author_publish::PgFreeAuthorPublisher<S>,
 ) -> Result<RefreshStep, SearchError> {
-    refresh(search, reader, mode, origin, window, Some(store)).await
+    refresh(search, reader, mode, origin, window, (Some(store), None)).await
 }
+
+/// Explicit verified encrypted source, with the same bounded scan and evidence write.
+pub async fn refresh_with_encrypted_source(
+    search: &PgSearch,
+    reader: &PgReader,
+    mode: SeoMode,
+    origin: &TrustedSeoOrigin,
+    window: SeoEvidenceWindow,
+    encrypted: EncryptedSeoSource<'_>,
+) -> Result<RefreshStep, SearchError> {
+    refresh(
+        search,
+        reader,
+        mode,
+        origin,
+        window,
+        (None, Some(encrypted)),
+    )
+    .await
+}
+
+pub(super) type RefreshSources<'a> = (
+    Option<&'a dyn FreeChapterPublisher>,
+    Option<EncryptedSeoSource<'a>>,
+);
 
 pub(super) async fn refresh(
     search: &PgSearch,
@@ -52,7 +77,7 @@ pub(super) async fn refresh(
     mode: SeoMode,
     origin: &TrustedSeoOrigin,
     window: SeoEvidenceWindow,
-    source: Option<&dyn FreeChapterPublisher>,
+    sources: RefreshSources<'_>,
 ) -> Result<RefreshStep, SearchError> {
     // Disabled or unapproved pilot cannot even scan or read a source.
     if mode != SeoMode::Public {
@@ -69,7 +94,9 @@ pub(super) async fn refresh(
         Some(id) => {
             // A source failure must not starve later chapters. The next
             // sweep revisits this chapter; the live map gate stays closed.
-            match chapter_delivery::prepare(search, reader, id, source).await {
+            match chapter_delivery::prepare_with_sources(search, reader, id, sources.0, sources.1)
+                .await
+            {
                 Ok(Some(proof)) => {
                     let path = format!("/reader/{id}");
                     match chapter_page::prepare_page(&proof, mode, origin, &path) {
