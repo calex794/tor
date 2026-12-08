@@ -25,6 +25,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: '1.100.1'
           components: rustfmt
       - name: Record revisions and build Release test
         shell: bash
