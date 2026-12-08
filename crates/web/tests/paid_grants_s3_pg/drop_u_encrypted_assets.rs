@@ -212,7 +212,7 @@ pub(super) async fn verify(
         pinned.version_id.get()
     );
     assert_image(http_get(&http, &path, None, false).await, &expected_png).await;
-    browser::verify(&http, pinned, &browser_token, false).await;
+    browser::verify(&http, pinned, &browser_token, "open").await;
     let open = read(FreeAssetAccess::Current(None)).await.unwrap();
     assert_eq!(open.media_type, "image/png");
     assert_eq!(open.bytes, expected_png);
@@ -246,7 +246,7 @@ pub(super) async fn verify(
     let restricted = read(FreeAssetAccess::Current(Some(&digest))).await.unwrap();
     assert_eq!(restricted.media_type, "image/png");
     assert_eq!(restricted.bytes, expected_png);
-    browser::verify(&http, pinned, &browser_token, true).await;
+    browser::verify(&http, pinned, &browser_token, "restricted").await;
     assert_eq!(
         http_get(&http, &path, None, false).await.status(),
         StatusCode::NOT_FOUND
@@ -374,6 +374,34 @@ pub(super) async fn verify(
             .status(),
         StatusCode::NOT_FOUND
     );
+    browser::verify(&http, pinned, &token, "saved").await;
+    let saved_body_path = format!(
+        "/api/v1/chapters/{chapter}/free-grant?mode=saved&version_id={}&format=source",
+        pinned.version_id.get()
+    );
+    let response = http_get(&http, &saved_body_path, Some(&token), false).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        response.headers()["x-tor-free-version-id"],
+        pinned.version_id.wire().as_str()
+    );
+    assert_eq!(
+        response.headers()["x-tor-free-sha256"],
+        hex::encode(current.plaintext_sha256).as_str()
+    );
+    assert_eq!(
+        to_bytes(response.into_body(), 200_000).await.unwrap().as_ref(),
+        TEXT.as_bytes()
+    );
+    for unauthorized in [None, Some(other_token.as_str())] {
+        assert_eq!(
+            http_get(&http, &saved_body_path, unauthorized, false)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+    }
     let saved_source = read(FreeAssetAccess::Saved(&digest)).await.unwrap();
     assert_eq!(saved_source.bytes, expected_png);
     assert!(matches!(
@@ -415,6 +443,12 @@ pub(super) async fn verify(
         read(FreeAssetAccess::Saved(&digest)).await,
         Err(DeliveryError::Hidden)
     ));
+    assert_eq!(
+        http_get(&http, &saved_body_path, Some(&token), false)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
     println!("DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK");
     println!("DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK");
     assert_eq!(

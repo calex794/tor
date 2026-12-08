@@ -10,14 +10,17 @@ assert.match(f.chapter, /^[1-9]\d*$/);
 assert.match(f.version, /^[1-9]\d*$/);
 assert.match(f.asset, /^[0-9a-f-]{36}$/);
 assert.match(f.token, /^[A-Za-z0-9_-]{43}$/);
-const pagePath = "/reader/" + f.chapter;
+assert(["open", "restricted", "saved"].includes(f.mode));
+const saved = f.mode === "saved";
+const restricted = f.mode === "restricted";
+const pagePath = (saved ? "/me/library/saved/" : "/reader/") + f.chapter;
 const imagePath = "/api/v1/chapters/" + f.chapter + "/free-assets/" + f.asset;
-const imageUrl = imagePath + "?version_id=" + f.version;
+const imageUrl = imagePath + "?version_id=" + f.version + (saved ? "&mode=saved" : "");
 
 async function full(browser, viewport) {
   const context = await browser.newContext({ viewport });
   try {
-    if (f.restricted) await context.addCookies([{
+    if (restricted || saved) await context.addCookies([{
       url: SITE, name: "tor-dev-session", value: f.token, httpOnly: true, sameSite: "Strict"
     }]);
     const page = await context.newPage();
@@ -43,7 +46,8 @@ async function full(browser, viewport) {
     const article = page.locator("#chapter-text[data-free-asset-source='1']");
     assert.equal(await article.count(), 1);
     assert.equal(await article.getAttribute("data-free-s3-version"), f.version);
-    assert.equal(await article.getAttribute("data-free-same-origin"), f.restricted ? "1" : null);
+    assert.equal(await article.getAttribute("data-free-same-origin"), restricted ? "1" : null);
+    assert.equal(await article.getAttribute("data-free-s3-saved"), saved ? "1" : null);
     await page.waitForFunction(() => document.querySelector("#chapter-text")?.textContent
       .includes("DROP-U image witness"), null, { timeout: 30000 });
     const img = article.locator("img");
@@ -81,9 +85,9 @@ async function run() {
   try {
     await full(browser, { width: 1440, height: 900 });
     await full(browser, { width: 390, height: 844 });
-    if (f.restricted) await deniedGuest(browser);
-    console.log(f.restricted ? "DROP_U_FREE_ASSET_CHROMIUM_RESTRICTED_OK" :
-      "DROP_U_FREE_ASSET_CHROMIUM_OPEN_OK");
+    if (restricted) await deniedGuest(browser);
+    console.log(saved ? "DROP_U_FREE_ASSET_CHROMIUM_SAVED_OK" : restricted ?
+      "DROP_U_FREE_ASSET_CHROMIUM_RESTRICTED_OK" : "DROP_U_FREE_ASSET_CHROMIUM_OPEN_OK");
   } finally { await browser.close(); }
 }
 run().catch(() => { console.error("DROP-U image browser failed"); process.exitCode = 1; });
