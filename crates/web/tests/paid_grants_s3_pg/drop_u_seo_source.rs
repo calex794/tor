@@ -51,7 +51,10 @@ pub(super) async fn verify(
     assert!(page.persist_evidence(&search, generation).await.unwrap());
     assert!(shard().await.unwrap().contains(&canonical));
     assert_eq!(
-        search.seo_max_verified_chapter_id(generation).await.unwrap(),
+        search
+            .seo_max_verified_chapter_id(generation)
+            .await
+            .unwrap(),
         id
     );
     let response = page.into_response();
@@ -72,7 +75,10 @@ pub(super) async fn verify(
     );
     assert!(!shard().await.unwrap().contains(&canonical));
     assert_eq!(
-        search.seo_max_verified_chapter_id(generation).await.unwrap(),
+        search
+            .seo_max_verified_chapter_id(generation)
+            .await
+            .unwrap(),
         0
     );
     assert!(!page.persist_evidence(&search, generation).await.unwrap());
