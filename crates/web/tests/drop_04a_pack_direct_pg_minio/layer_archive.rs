@@ -354,16 +354,16 @@ pub(super) async fn verify(
             })
             .build(),
     );
-    std::env::set_var("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1");
-    let pack_app = tor_web::free_pack_http::router(
+    let pack_app = tor_web::free_pack_http::router_with_archive_setting(
         accounts.clone(),
         false,
         "http://127.0.0.1:3098".into(),
         pack_client,
         BUCKET.into(),
+        Ok("1".to_owned()),
     )
     .unwrap();
-    let free_app = tor_web::free_reader_http::router(
+    let free_app = tor_web::free_reader_http::router_with_archive_setting(
         accounts.clone(),
         false,
         "http://127.0.0.1:3098".into(),
@@ -374,10 +374,10 @@ pub(super) async fn verify(
         .unwrap(),
         BUCKET.into(),
         super::ENDPOINT.into(),
+        Ok("1".to_owned()),
     )
     .unwrap();
     let app = pack_app.merge(free_app);
-    std::env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
     // No PAID chapters remain in this book. Start with the same private
     // projection the library renders, and follow its entry to the shell.
     let terms = tor_commerce::repositories::layer_storefront::purchased_terms(buyer, &pool)

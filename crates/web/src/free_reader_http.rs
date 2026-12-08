@@ -102,12 +102,34 @@ pub fn router(
     bucket: String,
     s3_origin: String,
 ) -> Result<Router, &'static str> {
+    router_with_archive_setting(
+        accounts,
+        secure,
+        public_origin,
+        store,
+        bucket,
+        s3_origin,
+        std::env::var("TOR_LAYER_FREE_ARCHIVE_ENABLED"),
+    )
+}
+
+/// Construct the same routes from an explicit operator configuration snapshot.
+/// The setting has the same fail-closed validation as the environment entry point.
+pub fn router_with_archive_setting(
+    accounts: PgAccounts,
+    secure: bool,
+    public_origin: String,
+    store: S3FreeChapterStore,
+    bucket: String,
+    s3_origin: String,
+    archive_setting: Result<String, std::env::VarError>,
+) -> Result<Router, &'static str> {
     if !valid_reader_s3_origin(&s3_origin) {
         return Err("Invalid TOR_FREE_S3_PUBLIC_ORIGIN");
     }
     // A private historical FREE route is opt-in, independently from the
     // ordinary public S349 grant and the paid Layer reader.
-    let archive_enabled = match std::env::var("TOR_LAYER_FREE_ARCHIVE_ENABLED") {
+    let archive_enabled = match archive_setting {
         Ok(value) if value == "1" => true,
         Ok(value) if value == "0" => false,
         Err(std::env::VarError::NotPresent) => false,

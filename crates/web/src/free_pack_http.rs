@@ -58,12 +58,31 @@ pub fn router(
     s3: aws_sdk_s3::Client,
     bucket: String,
 ) -> Result<Router, &'static str> {
+    router_with_archive_setting(
+        accounts,
+        secure,
+        origin,
+        s3,
+        bucket,
+        std::env::var("TOR_LAYER_FREE_ARCHIVE_ENABLED"),
+    )
+}
+
+/// Explicit operator setting; shares the production route and flag validation.
+pub fn router_with_archive_setting(
+    accounts: PgAccounts,
+    secure: bool,
+    origin: String,
+    s3: aws_sdk_s3::Client,
+    bucket: String,
+    archive_setting: Result<String, std::env::VarError>,
+) -> Result<Router, &'static str> {
     if !valid_private_bucket(&bucket) {
         return Err("Invalid private FREE PACK bucket");
     }
     // This historical PACK route is an independent, disabled-by-default
     // capability. The existing public/saved FREE PACK gateway is unaffected.
-    let layer_archive_enabled = match std::env::var("TOR_LAYER_FREE_ARCHIVE_ENABLED") {
+    let layer_archive_enabled = match archive_setting {
         Ok(value) if value == "1" => true,
         Ok(value) if value == "0" => false,
         Err(std::env::VarError::NotPresent) => false,

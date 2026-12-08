@@ -274,17 +274,16 @@ async fn d05_layer_free_single_historical_buyer_signed_read_and_denials() {
         .unwrap();
 
     // This branch's private capability is an explicit operator opt-in.
-    env::set_var("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1");
-    let free_app = tor_web::free_reader_http::router(
+    let free_app = tor_web::free_reader_http::router_with_archive_setting(
         accounts.clone(),
         false,
         ORIGIN.to_owned(),
         store,
         BUCKET.to_owned(),
         ENDPOINT.to_owned(),
+        Ok("1".to_owned()),
     )
     .unwrap();
-    env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
     #[cfg(feature = "s3-paid")]
     let app = free_app.merge(four_live::paid_router(&url, &accounts, &client).await);
     #[cfg(not(feature = "s3-paid"))]

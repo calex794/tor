@@ -22,18 +22,16 @@ pub(super) async fn create_store(client: Client) -> S3FreeChapterStore {
 
 pub(super) fn router(accounts: &PgAccounts, store: S3FreeChapterStore) -> Router {
     // The operator capability is captured by the private route constructor.
-    env::set_var("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1");
-    let routes = tor_web::free_reader_http::router(
+    tor_web::free_reader_http::router_with_archive_setting(
         accounts.clone(),
         false,
         ORIGIN.to_owned(),
         store,
         FREE_BUCKET.to_owned(),
         ENDPOINT.to_owned(),
+        Ok("1".to_owned()),
     )
-    .unwrap();
-    env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
-    routes
+    .unwrap()
 }
 
 pub(super) async fn publish(url: &str, book: i64, store: &S3FreeChapterStore) -> [i64; 2] {
