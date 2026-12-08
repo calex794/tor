@@ -139,7 +139,7 @@ pub(super) async fn verify(
         pinned,
         &authority,
         signer.as_ref(),
-        accounts.pool().clone(),
+        &accounts,
     )
     .await;
     let issued = grant().await.unwrap();
