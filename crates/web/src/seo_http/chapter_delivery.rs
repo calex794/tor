@@ -4,8 +4,14 @@
 use crate::author_chapter_http::FreeChapterPublisher;
 use std::time::{Duration, Instant};
 use tokio::sync::Semaphore;
+use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId, VerifiedChapterSourcePort};
 use tor_reading::{
-    domain::renderer::valid_reader_length, repositories::PgReader, services::PublicChapterPage,
+    domain::renderer::valid_reader_length,
+    repositories::PgReader,
+    services::{
+        paid_delivery::{read_current_encrypted_free_source, CurrentEncryptedFreePort},
+        PublicChapterPage,
+    },
 };
 use tor_search::{
     repositories::{
@@ -67,15 +73,40 @@ pub async fn prepare_with_store<S: tor_storage::services::free_chapter::FreeChap
     prepare(search, reader, chapter_id, Some(store)).await
 }
 
+/// Explicit, trusted server-side capability. This is not a browser grant.
+pub type EncryptedSeoSource<'a> = (
+    &'a dyn CurrentEncryptedFreePort,
+    &'a dyn VerifiedChapterSourcePort,
+);
+
+pub async fn prepare_with_encrypted_source(
+    search: &PgSearch,
+    reader: &PgReader,
+    chapter_id: u64,
+    encrypted: EncryptedSeoSource<'_>,
+) -> Result<Option<VerifiedGuestChapter>, SearchError> {
+    prepare_with_sources(search, reader, chapter_id, None, Some(encrypted)).await
+}
+
 pub(crate) async fn prepare(
     search: &PgSearch,
     reader: &PgReader,
     chapter_id: u64,
     source: Option<&dyn FreeChapterPublisher>,
 ) -> Result<Option<VerifiedGuestChapter>, SearchError> {
+    prepare_with_sources(search, reader, chapter_id, source, None).await
+}
+
+pub(crate) async fn prepare_with_sources(
+    search: &PgSearch,
+    reader: &PgReader,
+    chapter_id: u64,
+    source: Option<&dyn FreeChapterPublisher>,
+    encrypted: Option<EncryptedSeoSource<'_>>,
+) -> Result<Option<VerifiedGuestChapter>, SearchError> {
     tokio::time::timeout(
         Duration::from_secs(20),
-        prepare_inner(search, reader, chapter_id, source),
+        prepare_inner(search, reader, chapter_id, source, encrypted),
     )
     .await
     .map_err(|_| SearchError::Unavailable)?
@@ -86,6 +117,7 @@ async fn prepare_inner(
     reader: &PgReader,
     chapter_id: u64,
     source: Option<&dyn FreeChapterPublisher>,
+    encrypted: Option<EncryptedSeoSource<'_>>,
 ) -> Result<Option<VerifiedGuestChapter>, SearchError> {
     let started_at = Instant::now();
     let Some(identity) = search.seo_delivery_identity(chapter_id).await? else {
@@ -106,19 +138,12 @@ async fn prepare_inner(
         return Ok(None);
     }
     if chapter.body_markdown.is_empty() {
-        let Some(source) = source else {
-            return Ok(None);
-        };
         let _slot = REMOTE_SSR_SLOTS
             .try_acquire()
             .map_err(|_| SearchError::Unavailable)?;
         let id = i64::try_from(candidate.chapter_id).map_err(|_| SearchError::Unavailable)?;
         let version = i64::try_from(candidate.version_id).map_err(|_| SearchError::Unavailable)?;
-        let Some(body) = source
-            .source_for_session(id, version, None)
-            .await
-            .map_err(|_| SearchError::Unavailable)?
-        else {
+        let Some(body) = remote_body(id, version, source, encrypted).await? else {
             return Ok(None);
         };
         chapter.body_markdown = body;
@@ -142,4 +167,38 @@ async fn prepare_inner(
         started_at,
         chapter,
     }))
+}
+
+async fn remote_body(
+    chapter: i64,
+    version: i64,
+    legacy: Option<&dyn FreeChapterPublisher>,
+    encrypted: Option<EncryptedSeoSource<'_>>,
+) -> Result<Option<String>, SearchError> {
+    if let Some((authority, source)) = encrypted {
+        let pinned = ChapterVersionRef {
+            chapter_id: PositiveId::new(chapter).map_err(|_| SearchError::Unavailable)?,
+            version_id: PositiveId::new(version).map_err(|_| SearchError::Unavailable)?,
+        };
+        if let Some(record) = authority
+            .current_encrypted_free(pinned.chapter_id, None)
+            .await
+            .map_err(|_| SearchError::Unavailable)?
+        {
+            if record.pinned != pinned {
+                return Ok(None);
+            }
+            // A selected encrypted source never downgrades on failure.
+            return read_current_encrypted_free_source(authority, source, pinned, None)
+                .await
+                .map_err(|_| SearchError::Unavailable);
+        }
+    }
+    match legacy {
+        Some(source) => source
+            .source_for_session(chapter, version, None)
+            .await
+            .map_err(|_| SearchError::Unavailable),
+        None => Ok(None),
+    }
 }

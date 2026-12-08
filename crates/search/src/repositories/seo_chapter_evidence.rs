@@ -20,9 +20,20 @@ const SOURCE_JOINS: &str = "
     LEFT JOIN free_chapter_storage_objects s3
       ON s3.chapter_id=c.id AND s3.version_id=v.id
     LEFT JOIN d001_free_single_admission_gates admission
-      ON admission.chapter_id=c.id AND admission.version_id=v.id";
+      ON admission.chapter_id=c.id AND admission.version_id=v.id
+    LEFT JOIN storage_objects cipher
+      ON v.body_markdown IS NULL AND a.generation IS NULL
+     AND s3.chapter_id IS NULL AND cipher.id=v.storage_object_id
+    LEFT JOIN chapter_encrypted_release_events released
+      ON cipher.id IS NOT NULL AND released.chapter_id=c.id
+     AND released.version_id=v.id AND released.storage_object_id=cipher.id
+    LEFT JOIN chapter_reader_manifests manifest
+      ON cipher.id IS NOT NULL AND manifest.chapter_id=c.id
+     AND manifest.version_id=v.id AND manifest.storage_object_id=cipher.id";
 
-const FACT_HASH: &str = "sha256(convert_to(jsonb_build_array(
+// Append encrypted facts only for bodyless editions without a legacy
+// placement. Concatenating an empty array preserves existing legacy hashes.
+const FACT_HASH: &str = "sha256(convert_to((jsonb_build_array(
     b.id,c.id,v.id,c.chapter_no,b.guest_policy_revision,
     b.guest_read_mode,b.guest_open_through_chapter_no,b.guest_preview_percent,
     b.seo_index_owner,b.shadow_enabled,
@@ -33,7 +44,18 @@ const FACT_HASH: &str = "sha256(convert_to(jsonb_build_array(
     encode(pack.manifest_sha256,'hex'),
     s3.bucket,encode(s3.sha256,'hex'),s3.size_bytes,
     admission.chapter_id IS NOT NULL,admission.sealed_at IS NOT NULL
-)::text,'UTF8'))";
+) || CASE WHEN v.body_markdown IS NULL AND a.generation IS NULL
+              AND s3.chapter_id IS NULL AND v.storage_object_id IS NOT NULL
+    THEN jsonb_build_array('drop-u-encrypted-single-v1',
+        v.storage_object_id,cipher.id,cipher.state,cipher.object_kind,cipher.codec,
+        cipher.bucket,cipher.object_key,cipher.size_bytes,
+        encode(cipher.sha256_ciphertext,'hex'),encode(cipher.plaintext_sha256,'hex'),
+        encode(cipher.object_nonce,'hex'),encode(cipher.object_aad,'hex'),cipher.kek_id,
+        cipher.verified_at IS NOT NULL,cipher.attached_at IS NOT NULL,
+        released.version_id,manifest.parser_schema,encode(manifest.content_sha256,'hex'),
+        EXISTS(SELECT 1 FROM chapter_version_assets image
+                WHERE image.chapter_id=c.id AND image.version_id=v.id))
+    ELSE '[]'::jsonb END)::text,'UTF8'))";
 
 /// An exact F candidate plus an opaque fingerprint of current source facts.
 /// Neither the source location nor text is exposed by this type.
@@ -174,6 +196,9 @@ impl PgSearch {
     /// Recheck live facts in the write statement. The trusted H caller must
     /// already have rendered this exact full source. Legacy PG bytes are
     /// hashed only on this individual evidence write, never in the map.
+    /// For encrypted SINGLE the trusted H renderer proves exact plaintext
+    /// size and SHA after authenticated decompression. The registry stores
+    /// ciphertext size, not plaintext size; never compare those two sizes.
     pub async fn record_seo_delivery_evidence(
         &self,
         render_generation: i64,
@@ -208,7 +233,18 @@ impl PgSearch {
                     AND (v.content_sha256 IS NULL OR v.content_sha256=$7)
                  ELSE v.content_sha256=$7
                     AND CASE WHEN g.placement_kind='pack' THEN g.size_bytes=$8
-                             ELSE s3.size_bytes=$8 END
+                             WHEN s3.chapter_id IS NOT NULL THEN s3.size_bytes=$8
+                             ELSE a.generation IS NULL
+                               AND cipher.id IS NOT NULL
+                               AND cipher.state='attached' AND cipher.object_kind='chapter'
+                               AND cipher.codec='gzip'
+                               AND cipher.plaintext_sha256=$7
+                               AND cipher.verified_at IS NOT NULL AND cipher.attached_at IS NOT NULL
+                               AND released.version_id=v.id
+                               AND manifest.content_sha256=$7 AND manifest.parser_schema=1
+                               AND NOT EXISTS(SELECT 1 FROM chapter_version_assets image
+                                 WHERE image.chapter_id=c.id AND image.version_id=v.id)
+                         END
                  END
              ON CONFLICT (render_generation,chapter_id) DO UPDATE SET
                  book_id=EXCLUDED.book_id,version_id=EXCLUDED.version_id,

@@ -2,7 +2,8 @@
 //! A shell exposes no key or text; the actual grant always repeats the ACL.
 use crate::pages::FreeReaderTransport;
 use axum::http::StatusCode;
-use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
+use std::sync::Arc;
+use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId, VerifiedChapterSourcePort};
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
     services::paid_delivery::{
@@ -14,17 +15,27 @@ use tor_reading::{
 pub(crate) struct EncryptedFreeShell {
     references: PgFreeS3Ref,
     origin: String,
-    source_available: bool,
+    source: Option<Arc<dyn VerifiedChapterSourcePort>>,
 }
 
 impl EncryptedFreeShell {
     #[cfg(feature = "s3-free")]
-    pub(crate) fn new(references: PgFreeS3Ref, origin: String, source_available: bool) -> Self {
+    pub(crate) fn new(
+        references: PgFreeS3Ref,
+        origin: String,
+        source: Option<Arc<dyn VerifiedChapterSourcePort>>,
+    ) -> Self {
         Self {
             references,
             origin,
-            source_available,
+            source,
         }
+    }
+
+    pub(crate) fn seo_source(
+        &self,
+    ) -> Option<crate::seo_http::chapter_delivery::EncryptedSeoSource<'_>> {
+        Some((&self.references, self.source.as_deref()?))
     }
 
     pub(crate) async fn current_transport(
@@ -55,7 +66,7 @@ impl EncryptedFreeShell {
         // Never downgrade a restricted shell to a bearer capability or to
         // a PACK plan for a different physical representation.
         if requires_same_origin {
-            return if self.source_available && digest.is_some() {
+            return if self.source.is_some() && digest.is_some() {
                 Ok(FreeReaderTransport::CipherRestricted)
             } else {
                 Err(StatusCode::SERVICE_UNAVAILABLE)
@@ -66,7 +77,7 @@ impl EncryptedFreeShell {
         }
         Ok(FreeReaderTransport::Cipher {
             origin: &self.origin,
-            source_available: self.source_available,
+            source_available: self.source.is_some(),
         })
     }
 
