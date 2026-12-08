@@ -216,12 +216,54 @@ class ExecutorTests(unittest.TestCase):
         self.store.switch(B, A)
         app = executor.Application(self.store, self.root / "signers", 9)
         with patch.object(executor, "trace_inactive"), \
+             patch.object(executor, "rollback_policy_fence_closed", return_value=True), \
              patch.object(executor, "require_stopped_web") as stopped, \
              patch.object(executor, "command") as cmd:
             app.restore_outage(A, B)
             cmd.assert_called_once_with("systemctl", "stop", executor.APP, timeout=210)
             self.assertEqual(stopped.call_count, 2)
             self.assertEqual(self.store.current(), A)
+
+    def test_rollback_fence_query_matches_signed_shell_and_fails_closed(self):
+        shell = (ROOT / "ops/go-live-postgres-vps.sh").read_text()
+        self.assertIn(executor.AUTH_READ_ROLLBACK_FENCE_SQL, shell)
+        for status, value, allowed in ((0, b"t\n", True), (0, b"f\n", False),
+                                       (0, b"t extra\n", False), (1, b"t\n", False)):
+            with self.subTest(status=status, value=value):
+                with patch.object(executor, "command",
+                                  return_value=subprocess.CompletedProcess([], status, value)) as cmd:
+                    self.assertEqual(executor.rollback_policy_fence_closed(), allowed)
+                    self.assertIn("/var/run/postgresql", cmd.call_args.args)
+                    self.assertIn(executor.AUTH_READ_ROLLBACK_FENCE_SQL, cmd.call_args.args)
+                    self.assertEqual(cmd.call_args.kwargs["timeout"], 10)
+        for error in (OSError("database unavailable"), subprocess.TimeoutExpired("psql", 10)):
+            with patch.object(executor, "command", side_effect=error):
+                self.assertFalse(executor.rollback_policy_fence_closed())
+
+    def test_both_v2_restore_paths_refuse_pointer_switch_if_fence_not_proven(self):
+        self.store.switch(B, A)
+        app = executor.Application(self.store, self.root / "signers", 9)
+        for method in (app.restore, app.restore_outage):
+            with self.subTest(method=method.__name__):
+                with patch.object(executor, "trace_inactive"), \
+                     patch.object(executor, "rollback_policy_fence_closed", return_value=False), \
+                     patch.object(executor, "require_stopped_web") as stopped, \
+                     patch.object(executor, "command") as cmd:
+                    with self.assertRaisesRegex(executor.ExecutorError, "compatible recovery required"):
+                        method(A, B)
+                    cmd.assert_called_once_with("systemctl", "stop", executor.APP, timeout=210)
+                    stopped.assert_called_once()
+                    self.assertEqual(self.store.current(), B)
+
+    def test_rollback_stop_failure_keeps_candidate_pointer(self):
+        self.store.switch(B, A)
+        app = executor.Application(self.store, self.root / "signers", 9)
+        with patch.object(executor, "trace_inactive"), \
+             patch.object(executor, "rollback_policy_fence_closed", return_value=False), \
+             patch.object(executor, "command", side_effect=subprocess.CalledProcessError(1, "stop")):
+            with self.assertRaisesRegex(executor.ExecutorError, "service stop not verified"):
+                app.restore(A, B)
+        self.assertEqual(self.store.current(), B)
 
     def test_outage_activation_uses_signed_recovery_shell_and_lock(self):
         app = executor.Application(self.store, self.root / "signers", 9)
