@@ -1,6 +1,8 @@
 //! F-SURPRISE: actual A/F HTTP + PostgreSQL acceptance with the opt-in gate ON.
 //! Only run against isolated tor_ci; no deployment or production actors.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 
 use axum::{
     body::{to_bytes, Body},
@@ -100,9 +102,51 @@ async fn parse(response: Response) -> Value {
     serde_json::from_slice(&to_bytes(response.into_body(), 512 * 1024).await.unwrap()).unwrap()
 }
 
+async fn check_operator_off(url: &str, cookie: &str, csrf: &str) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool.clone()),
+        PgAccounts::from_pool(pool.clone()),
+        false,
+        ORIGIN.into(),
+    );
+    // The runtime opt-in is independent of the schema kill switch.
+    let response = http(
+        &app,
+        "GET",
+        "/api/v1/me/surprises/plan",
+        cookie,
+        (ORIGIN, csrf),
+        "",
+        true,
+    )
+    .await;
+    private(&response, StatusCode::NOT_FOUND);
+    pool.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires migrated disposable PostgreSQL 18 tor_ci"]
 async fn surprise_http_opt_in_admin_controls_and_reader_one_shot_are_live() {
+    const TEST: &str = "surprise_http_opt_in_admin_controls_and_reader_one_shot_are_live";
+    const FLAG: &str = "TOR_SURPRISE_HTTP_ENABLED";
+    const PHASE: &str = "TOR_TEST_SURPRISE_OFF_PHASE";
+    let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0x43_u8; 32]);
+    if !isolated_env::is_child(TEST) {
+        isolated_env::run_in_child_with_env(
+            TEST,
+            &[
+                (FLAG, Some("1")),
+                ("TOR_SURPRISE_HMAC_KEY", Some(key.as_str())),
+                (PHASE, None),
+                ("TOR_TEST_SURPRISE_COOKIE", None),
+                ("TOR_TEST_SURPRISE_CSRF", None),
+            ],
+        );
+        return;
+    }
     let url = std::env::var("TEST_DATABASE_URL").expect("isolated tor_ci only");
     assert!(
         url.starts_with("postgresql://")
@@ -110,11 +154,18 @@ async fn surprise_http_opt_in_admin_controls_and_reader_one_shot_are_live() {
             && url.ends_with("/tor_ci"),
         "refuse non-isolated database"
     );
-    std::env::set_var(
-        "TOR_SURPRISE_HMAC_KEY",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0x43_u8; 32]),
+    assert_eq!(
+        std::env::var("TOR_SURPRISE_HMAC_KEY").as_deref(),
+        Ok(key.as_str())
     );
-    std::env::set_var("TOR_SURPRISE_HTTP_ENABLED", "0");
+    if std::env::var(PHASE).as_deref() == Ok("1") {
+        assert_eq!(std::env::var(FLAG).as_deref(), Ok("0"));
+        let cookie = std::env::var("TOR_TEST_SURPRISE_COOKIE").expect("fixture session");
+        let csrf = std::env::var("TOR_TEST_SURPRISE_CSRF").expect("fixture form");
+        check_operator_off(&url, &cookie, &csrf).await;
+        return;
+    }
+    assert_eq!(std::env::var(FLAG).as_deref(), Ok("1"));
 
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool().clone();
@@ -143,19 +194,15 @@ async fn surprise_http_opt_in_admin_controls_and_reader_one_shot_are_live() {
         false,
         ORIGIN.into(),
     );
-    // The runtime opt-in is independent of the schema kill switch.
-    let response = http(
-        &app,
-        "GET",
-        "/api/v1/me/surprises/plan",
-        &cookie,
-        (ORIGIN, &csrf),
-        "",
-        true,
-    )
-    .await;
-    private(&response, StatusCode::NOT_FOUND);
-    std::env::set_var("TOR_SURPRISE_HTTP_ENABLED", "1");
+    isolated_env::run_in_child_with_env(
+        TEST,
+        &[
+            (FLAG, Some("0")),
+            (PHASE, Some("1")),
+            ("TOR_TEST_SURPRISE_COOKIE", Some(cookie.as_str())),
+            ("TOR_TEST_SURPRISE_CSRF", Some(csrf.as_str())),
+        ],
+    );
 
     pg(&url, "UPDATE surprise_runtime_policy SET enabled=false,probability_per_mille=350 WHERE singleton");
     let response = http(

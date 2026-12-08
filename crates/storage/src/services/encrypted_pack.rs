@@ -1,0 +1,228 @@
+//! DROP-U1m: inert physical packing of existing encrypted chapter envelopes.
+//! No new crypto format, tariff, SQL placement, reader grant or live worker.
+//! Input members are trusted B/G inventory, never browser-selected metadata.
+use crate::{
+    domain::provider::{valid_ciphertext_size, valid_private_bucket, StorageError},
+    services::{
+        crypto::sha256_bytes, free_pack_proof::MAX_PROOF_MEMBERS,
+        free_placement::MAX_FREE_PACK_BYTES,
+    },
+};
+use std::collections::HashSet;
+use tor_contracts::paid_delivery::{ChapterVersionRef, EncryptedObjectKind, ObjectId, ObjectRef};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EncryptedPackMember {
+    pub pinned: ChapterVersionRef,
+    pub object: ObjectRef,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EncryptedPackTarget {
+    bucket: String,
+    key: String,
+    size: u64,
+    sha256: [u8; 32],
+}
+
+impl EncryptedPackTarget {
+    pub fn bucket(&self) -> &str {
+        &self.bucket
+    }
+
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn size(&self) -> u64 {
+        self.size
+    }
+
+    pub fn sha256(&self) -> &[u8; 32] {
+        &self.sha256
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EncryptedPackFrame {
+    target: EncryptedPackTarget,
+    member: EncryptedPackMember,
+    offset: u64,
+}
+
+impl EncryptedPackFrame {
+    pub fn target(&self) -> &EncryptedPackTarget {
+        &self.target
+    }
+
+    pub fn member(&self) -> &EncryptedPackMember {
+        &self.member
+    }
+
+    pub fn size(&self) -> u64 {
+        self.member.object.size_bytes
+    }
+
+    fn last_byte(&self) -> u64 {
+        self.offset + self.size() - 1
+    }
+
+    pub fn gateway_range(&self) -> String {
+        format!("bytes={}-{}", self.offset, self.last_byte())
+    }
+
+    pub fn content_range(&self) -> String {
+        format!(
+            "bytes {}-{}/{}",
+            self.offset,
+            self.last_byte(),
+            self.target.size
+        )
+    }
+
+    /// This proves only exact ciphertext, not authorization or valid plaintext.
+    /// The existing registered AES-GCM opener still checks AAD, KEK and digest.
+    pub fn verify_ciphertext(&self, bytes: &[u8]) -> Result<(), StorageError> {
+        if bytes.len() as u64 != self.size()
+            || sha256_bytes(bytes) != self.member.object.sha256_ciphertext
+        {
+            return Err(StorageError::Corrupt);
+        }
+        Ok(())
+    }
+}
+
+pub struct PreparedEncryptedPack {
+    target: EncryptedPackTarget,
+    members: Vec<EncryptedPackMember>,
+    bytes: Vec<u8>,
+}
+
+/// A receipt exists only after whole-object readback of the exact proposal.
+/// Persistence/activation must later bind this to the approved B inventory.
+#[derive(Debug)]
+pub struct VerifiedEncryptedPack {
+    target: EncryptedPackTarget,
+    frames: Vec<EncryptedPackFrame>,
+}
+
+impl VerifiedEncryptedPack {
+    pub fn target(&self) -> &EncryptedPackTarget {
+        &self.target
+    }
+
+    pub fn frame(
+        &self,
+        authoritative: &EncryptedPackMember,
+    ) -> Result<&EncryptedPackFrame, StorageError> {
+        self.frames
+            .iter()
+            .find(|frame| &frame.member == authoritative)
+            .ok_or(StorageError::Conflict)
+    }
+}
+
+fn approved_size(members: &[EncryptedPackMember]) -> Result<u64, StorageError> {
+    if members.is_empty() || members.len() > MAX_PROOF_MEMBERS {
+        return Err(StorageError::Invalid);
+    }
+    let mut versions = HashSet::new();
+    let mut objects = HashSet::new();
+    let mut total = 0_u64;
+    for member in members {
+        if member.object.kind != EncryptedObjectKind::Chapter
+            || !valid_ciphertext_size(&member.object)
+            || member.object.sha256_ciphertext == [0; 32]
+            || !versions.insert(member.pinned.version_id.get())
+            || !objects.insert(member.object.object_id.as_str())
+        {
+            return Err(StorageError::Invalid);
+        }
+        total = total
+            .checked_add(member.object.size_bytes)
+            .filter(|sum| *sum <= MAX_FREE_PACK_BYTES)
+            .ok_or(StorageError::Invalid)?;
+    }
+    Ok(total)
+}
+
+/// Concatenate already independently encrypted, gzip-compressed chapter
+/// bytes. Do not inflate, re-compress, decrypt, re-encrypt or change IDs.
+/// The ordered in-memory descriptor is a prototype, not a persisted format.
+pub fn prepare_encrypted_pack(
+    bucket: &str,
+    pack_id: &ObjectId,
+    sources: &[(EncryptedPackMember, Vec<u8>)],
+) -> Result<PreparedEncryptedPack, StorageError> {
+    if !valid_private_bucket(bucket) || sources.len() > MAX_PROOF_MEMBERS {
+        return Err(StorageError::Invalid);
+    }
+    let members: Vec<_> = sources.iter().map(|(member, _)| member.clone()).collect();
+    let size = approved_size(&members)?;
+    for (member, bytes) in sources {
+        if bytes.len() as u64 != member.object.size_bytes
+            || sha256_bytes(bytes) != member.object.sha256_ciphertext
+        {
+            return Err(StorageError::Corrupt);
+        }
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    for (_, ciphertext) in sources {
+        bytes.extend_from_slice(ciphertext);
+    }
+    let target = EncryptedPackTarget {
+        bucket: bucket.to_owned(),
+        key: format!("private/encrypted-packs/{}.bin", pack_id.as_str()),
+        size,
+        sha256: sha256_bytes(&bytes),
+    };
+    Ok(PreparedEncryptedPack {
+        target,
+        members,
+        bytes,
+    })
+}
+
+impl PreparedEncryptedPack {
+    pub fn target(&self) -> &EncryptedPackTarget {
+        &self.target
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    /// G's offline proof: actual independently downloaded bytes must agree
+    /// with the complete original inventory and the entire immutable object.
+    pub fn verify_download(
+        &self,
+        downloaded: &[u8],
+    ) -> Result<VerifiedEncryptedPack, StorageError> {
+        if approved_size(&self.members)? != self.target.size
+            || downloaded.len() as u64 != self.target.size
+            || sha256_bytes(downloaded) != self.target.sha256
+        {
+            return Err(StorageError::Corrupt);
+        }
+        let mut frames = Vec::with_capacity(self.members.len());
+        let mut offset = 0_u64;
+        for member in &self.members {
+            let frame = EncryptedPackFrame {
+                target: self.target.clone(),
+                member: member.clone(),
+                offset,
+            };
+            let end = offset + frame.size();
+            frame.verify_ciphertext(&downloaded[offset as usize..end as usize])?;
+            frames.push(frame);
+            offset = end;
+        }
+        Ok(VerifiedEncryptedPack {
+            target: self.target.clone(),
+            frames,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;

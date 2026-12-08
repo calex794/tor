@@ -1,5 +1,7 @@
 //! FLOW-08: native admin forms, real three-slot delivery and fail-soft outages.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -131,7 +133,34 @@ impl Drop for LockedEditorial {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn native_management_authority_three_real_placements_and_optional_failure() {
+    const TEST: &str = "native_management_authority_three_real_placements_and_optional_failure";
+    const FLAG: &str = "TOR_EDITORIAL_PROMOTION_ENABLED";
+    const PHASE: &str = "TOR_TEST_EDITORIAL_STOP_PATH";
+    if !isolated_env::is_child(TEST) {
+        isolated_env::run_in_child_with_env(TEST, &[(FLAG, None), (PHASE, None)]);
+        return;
+    }
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("/tor_ci"));
+    if let Ok(path) = std::env::var(PHASE) {
+        assert_eq!(std::env::var(FLAG).as_deref(), Ok("0"));
+        let catalog = PgCatalog::connect(&url).await.unwrap();
+        let pool = catalog.pool();
+        let app = tor_web::router_with_postgres_reading_auth(
+            catalog.clone(),
+            PgReader::new(pool.clone()),
+            PgAccounts::from_pool(pool.clone()),
+            false,
+            ORIGIN.into(),
+        );
+        let stopped = html(call(&app, "GET", &path, "", ORIGIN, "").await).await;
+        assert!(!stopped.contains("editorial-promotion"));
+        if path == "/" {
+            assert!(!stopped.contains("data-promo-strip"));
+        }
+        return;
+    }
+    assert!(std::env::var_os(FLAG).is_none());
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -165,7 +194,6 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     }
     let csrf = generate_session_token();
     let cookie = format!("tor-dev-session={}; tor-dev-csrf={csrf}", tokens[0]);
-    std::env::remove_var("TOR_EDITORIAL_PROMOTION_ENABLED");
     let app = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
         PgReader::new(pool.clone()),
@@ -337,18 +365,7 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     let homepage = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
     assert!(homepage.contains("data-promo-strip"));
     // The same active, approved campaign must disappear on an explicit stop.
-    std::env::set_var("TOR_EDITORIAL_PROMOTION_ENABLED", "0");
-    let stopped_display = tor_web::router_with_postgres_reading_auth(
-        catalog.clone(),
-        PgReader::new(pool.clone()),
-        accounts.clone(),
-        false,
-        ORIGIN.into(),
-    );
-    let stopped_home = html(call(&stopped_display, "GET", "/", "", ORIGIN, "").await).await;
-    assert!(!stopped_home.contains("data-promo-strip"));
-    assert!(!stopped_home.contains("editorial-promotion"));
-    std::env::remove_var("TOR_EDITORIAL_PROMOTION_ENABLED");
+    isolated_env::run_in_child_with_env(TEST, &[(FLAG, Some("0")), (PHASE, Some("/"))]);
     assert!(homepage.contains("aria-label=\"Специальное предложение\""));
     assert!(homepage.contains("&lt;script&gt;safe&lt;/script&gt;"));
     assert!(!homepage.contains("book-related-grid"));
@@ -470,18 +487,10 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
         private(&response);
     }
-    std::env::set_var("TOR_EDITORIAL_PROMOTION_ENABLED", "0");
-    let disabled = tor_web::router_with_postgres_reading_auth(
-        catalog,
-        PgReader::new(pool),
-        accounts,
-        false,
-        ORIGIN.into(),
-    );
-    assert!(
-        !html(call(&disabled, "GET", &format!("/books/{host}"), "", ORIGIN, "").await)
-            .await
-            .contains("editorial-promotion")
+    let stopped_path = format!("/books/{host}");
+    isolated_env::run_in_child_with_env(
+        TEST,
+        &[(FLAG, Some("0")), (PHASE, Some(stopped_path.as_str()))],
     );
     pg(
         &url,

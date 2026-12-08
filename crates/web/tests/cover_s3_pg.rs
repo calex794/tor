@@ -1,7 +1,8 @@
 //! OBS-09: REAL private S3 (MinIO) + REAL PostgreSQL + asynchronous worker
 //! + public HTTP, all on a disposable local CI instance. Never run on a VPS.
 #![cfg(feature = "s3-covers")]
-
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Credentials, Region},
     primitives::ByteStream,
@@ -159,6 +160,9 @@ fn local_client() -> Client {
 #[tokio::test]
 #[ignore = "requires isolated PG18, seeded owner/book 950 and private loopback MinIO"]
 async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
+    if cdn_html::run_phase_if_requested().await {
+        return;
+    }
     let url = std::env::var("TEST_DATABASE_URL").expect("isolated PostgreSQL URL");
     assert!(
         url.contains("/tor_ci"),
@@ -713,7 +717,7 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
         assert_eq!(urls.get(&(BOOK_ID as u64)), Some(expected_url));
         assert!(!urls.contains_key(&951));
     }
-    cdn_html::verify(&catalog, &publisher, &public_urls).await;
+    cdn_html::verify(&public_urls);
     let card_original = store
         .get_bounded(&card.storage_key, card.size_bytes as usize)
         .await
