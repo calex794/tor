@@ -10,6 +10,12 @@ async fn assert_retired(response: Response) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn valid_ticket_payloads_and_forged_navigation_cannot_restart_individual_attribution() {
+    if isolated_env::ran_in_child(
+        "proofs::valid_ticket_payloads_and_forged_navigation_cannot_restart_individual_attribution",
+        FLOW_FLAGS,
+    ) {
+        return;
+    }
     let h = setup().await;
     let (browser, reader) = registration(
         &h.app,

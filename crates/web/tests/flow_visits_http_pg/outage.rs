@@ -50,12 +50,15 @@ impl Drop for VisitLock {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn locked_visit_storage_does_not_block_reading_and_report_fails_explicitly() {
-    for name in [
-        "TOR_FLOW_VISITS_ENABLED",
-        "TOR_RECOMMENDATIONS_ENABLED",
-        "TOR_REC_ATTRIBUTION_ENABLED",
-    ] {
-        std::env::set_var(name, "1");
+    if isolated_env::ran_in_child(
+        "outage::locked_visit_storage_does_not_block_reading_and_report_fails_explicitly",
+        &[
+            "TOR_FLOW_VISITS_ENABLED",
+            "TOR_RECOMMENDATIONS_ENABLED",
+            "TOR_REC_ATTRIBUTION_ENABLED",
+        ],
+    ) {
+        return;
     }
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     let catalog = PgCatalog::connect(&url).await.unwrap();

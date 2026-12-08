@@ -1,6 +1,8 @@
 //! Retained source aggregates stay historical while ordinary navigation and C reading continue.
 //! Positive report rows below are explicit old-model fixtures, never evidence of new capture.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 #[path = "support/legacy_analytics.rs"]
 mod legacy_analytics;
 use axum::{
@@ -272,13 +274,16 @@ async fn retired_command(app: &Router, auth: (&str, &str), path: &str, payload: 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires explicit legacy analytics baseline 191"]
 async fn audience_sources_http_retained_history_real_reading_and_retired_capture() {
-    for name in [
-        "TOR_RECOMMENDATIONS_ENABLED",
-        "TOR_REC_ATTRIBUTION_ENABLED",
-        "TOR_ORGANIC_ATTRIBUTION_ENABLED",
-        "TOR_FLOW_VISITS_ENABLED",
-    ] {
-        std::env::set_var(name, "1");
+    if isolated_env::ran_in_child(
+        "audience_sources_http_retained_history_real_reading_and_retired_capture",
+        &[
+            "TOR_RECOMMENDATIONS_ENABLED",
+            "TOR_REC_ATTRIBUTION_ENABLED",
+            "TOR_ORGANIC_ATTRIBUTION_ENABLED",
+            "TOR_FLOW_VISITS_ENABLED",
+        ],
+    ) {
+        return;
     }
     let url = legacy_analytics::url();
     let catalog = PgCatalog::connect(&url).await.unwrap();

@@ -1,6 +1,8 @@
 //! Current retired FLOW-02: old flags cannot re-enable HTTP tracking.
 //! Existing-installation evidence is exercised by the separate migration harness.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -84,17 +86,20 @@ fn assert_report(html: &str, report: &FlowVisitsReport) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn retired_flow_keeps_navigation_historical_reports_and_live_admin_guards() {
-    for name in [
-        "TOR_FLOW_VISITS_ENABLED",
-        "TOR_RECOMMENDATIONS_ENABLED",
-        "TOR_REC_ATTRIBUTION_ENABLED",
-        "TOR_ORGANIC_ATTRIBUTION_ENABLED",
-        "TOR_READING_RETURNS_ENABLED",
-        "TOR_BOOK_READING_RETURNS_ENABLED",
-        "TOR_RIL_SINGLE_INSTANCE",
-        "TOR_FLOW_PUBLIC_OPT_IN_ENABLED",
-    ] {
-        std::env::set_var(name, "1");
+    if isolated_env::ran_in_child(
+        "retired_flow_keeps_navigation_historical_reports_and_live_admin_guards",
+        &[
+            "TOR_FLOW_VISITS_ENABLED",
+            "TOR_RECOMMENDATIONS_ENABLED",
+            "TOR_REC_ATTRIBUTION_ENABLED",
+            "TOR_ORGANIC_ATTRIBUTION_ENABLED",
+            "TOR_READING_RETURNS_ENABLED",
+            "TOR_BOOK_READING_RETURNS_ENABLED",
+            "TOR_RIL_SINGLE_INSTANCE",
+            "TOR_FLOW_PUBLIC_OPT_IN_ENABLED",
+        ],
+    ) {
+        return;
     }
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
     let catalog = PgCatalog::connect(&url).await.unwrap();

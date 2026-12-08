@@ -1,6 +1,8 @@
 //! Retired FLOW-03: genuine C reading/library/follow commands remain functional.
 //! Current schema 192: live commands create no optional identity or proof.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -52,19 +54,18 @@ struct Harness {
     stamp: u128,
 }
 
+const FLOW_FLAGS: &[&str] = &[
+    "TOR_FLOW_VISITS_ENABLED",
+    "TOR_RECOMMENDATIONS_ENABLED",
+    "TOR_REC_ATTRIBUTION_ENABLED",
+    "TOR_ORGANIC_ATTRIBUTION_ENABLED",
+    "TOR_READING_RETURNS_ENABLED",
+    "TOR_BOOK_READING_RETURNS_ENABLED",
+    "TOR_RIL_SINGLE_INSTANCE",
+    "TOR_FLOW_PUBLIC_OPT_IN_ENABLED",
+];
+
 async fn setup() -> Harness {
-    for name in [
-        "TOR_FLOW_VISITS_ENABLED",
-        "TOR_RECOMMENDATIONS_ENABLED",
-        "TOR_REC_ATTRIBUTION_ENABLED",
-        "TOR_ORGANIC_ATTRIBUTION_ENABLED",
-        "TOR_READING_RETURNS_ENABLED",
-        "TOR_BOOK_READING_RETURNS_ENABLED",
-        "TOR_RIL_SINGLE_INSTANCE",
-        "TOR_FLOW_PUBLIC_OPT_IN_ENABLED",
-    ] {
-        std::env::set_var(name, "1");
-    }
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool().clone();
@@ -223,6 +224,12 @@ fn assert_report(html: &str, report: &FlowFunnelReport) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn reading_library_and_follows_survive_retirement_without_linked_collection() {
+    if isolated_env::ran_in_child(
+        "reading_library_and_follows_survive_retirement_without_linked_collection",
+        FLOW_FLAGS,
+    ) {
+        return;
+    }
     let h = setup().await;
     let admin_email = format!("funnel-admin-{}@tor-ci.example", h.stamp);
     let (_, admin) = registration(&h.app, &h.url, &admin_email).await;
