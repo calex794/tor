@@ -3,6 +3,7 @@
 //! This is an internal port. C must first get D Allowed(pinned V1), then B's
 //! exact immutable object and re-check D after this method returns. No public
 //! HTTP endpoint, arbitrary S3 key, unverified HEAD or plaintext fallback.
+mod verified_asset;
 mod verified_source;
 
 use crate::{

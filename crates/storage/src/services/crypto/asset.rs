@@ -124,6 +124,56 @@ fn seal_with_key(
     })
 }
 
+/// Trusted registry identity, not browser input.
+#[cfg(feature = "pg")]
+pub(crate) struct RegisteredAsset<'a> {
+    pub pinned: ChapterVersionRef,
+    pub encrypted: &'a tor_contracts::paid_delivery::EncryptedObjectRef,
+    pub plaintext_sha256: &'a [u8; 32],
+    pub mime: &'static str,
+    pub wrapped_dek: &'a [u8],
+    pub wrap_nonce: &'a [u8; 12],
+}
+
+/// Check both hashes, exact version AAD, authenticated encryption and MIME.
+#[cfg(feature = "pg")]
+pub(crate) fn open_registered_asset(
+    registry: RegisteredAsset<'_>,
+    ciphertext: &[u8],
+    keyring: &ContentKeyring,
+) -> Result<Vec<u8>, CryptoError> {
+    let encrypted = registry.encrypted;
+    if !(32..=8 * 1024 * 1024 + 16).contains(&ciphertext.len())
+        || ciphertext.len() as u64 != encrypted.object.size_bytes
+        || sha256_bytes(ciphertext) != encrypted.object.sha256_ciphertext
+        || encrypted.aad
+            != asset_aad(
+                registry.pinned,
+                &encrypted.object.object_id,
+                registry.plaintext_sha256,
+            )
+    {
+        return Err(CryptoError::AuthenticationFailed);
+    }
+    let dek = unwrap_registered_dek_from_keyring(
+        &encrypted.object.object_id,
+        registry.wrapped_dek,
+        registry.wrap_nonce,
+        &encrypted.wrapped_key_id,
+        keyring,
+    )?;
+    let plain = Zeroizing::new(decrypt_raw(
+        &dek,
+        &encrypted.nonce,
+        &encrypted.aad,
+        ciphertext,
+    )?);
+    if sha256_bytes(&plain) != *registry.plaintext_sha256 || !valid_media(&plain, registry.mime) {
+        return Err(CryptoError::AuthenticationFailed);
+    }
+    Ok(plain.to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

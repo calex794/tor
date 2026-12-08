@@ -8,7 +8,8 @@ use tor_contracts::paid_delivery::{
 use tor_reading::{
     repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary},
     services::paid_delivery::{
-        issue_free_edition_asset_grant, AssetBearingFreePort, CurrentEncryptedFreePort,
+        issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
+        CurrentEncryptedFreePort,
         FreeAssetAccess,
     },
 };
@@ -153,6 +154,12 @@ pub(super) async fn verify(
         .unwrap()
         .unwrap();
     assert_eq!(current.encrypted, before);
+    let source = |access| {
+        read_free_edition_asset_source(&authority, &assets, &signer, pinned, &asset, access)
+    };
+    let opened = source(FreeAssetAccess::Current(None)).await.unwrap();
+    assert_eq!(opened.mime, "image/png");
+    assert_eq!(opened.bytes, hex::decode(PNG).unwrap());
     assert_eq!(
         assets
             .encrypted_free_edition_asset(pinned, &body, &asset)
@@ -232,6 +239,17 @@ pub(super) async fn verify(
     assert_eq!(retained.version_id, guest.version_id);
     assert_eq!(retained.content.object_sha256, guest.content.object_sha256);
     decrypt_png(serde_json::to_value(&retained.content).unwrap());
+    assert!(matches!(
+        source(FreeAssetAccess::Current(None)).await,
+        Err(DeliveryError::Hidden)
+    ));
+    assert!(matches!(
+        source(FreeAssetAccess::Saved(&foreign)).await,
+        Err(DeliveryError::Hidden)
+    ));
+    let opened = source(FreeAssetAccess::Saved(&digest)).await.unwrap();
+    assert_eq!(opened.mime, "image/png");
+    assert_eq!(opened.bytes, hex::decode(PNG).unwrap());
     assert_eq!(
         scalar(
             url,
@@ -259,7 +277,12 @@ pub(super) async fn verify(
         issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
         DeliveryError::Hidden
     );
+    assert!(matches!(
+        source(FreeAssetAccess::Saved(&digest)).await,
+        Err(DeliveryError::Hidden)
+    ));
     println!("DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK");
+    println!("DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK");
 }
 
 fn decrypt_png(content: Value) {

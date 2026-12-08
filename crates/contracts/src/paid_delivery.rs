@@ -354,3 +354,20 @@ pub trait VerifiedChapterSourcePort: Send + Sync {
         plaintext_sha256: &[u8; 32],
     ) -> Result<String, DeliveryError>;
 }
+
+/// Server-only verified raster bytes; never serialize or log this payload.
+pub struct VerifiedAssetSource {
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+/// G authenticates an exact body/asset pair; C owns the reading authority.
+#[async_trait]
+pub trait VerifiedAssetSourcePort: Send + Sync {
+    async fn read_verified_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        encrypted: &EncryptedObjectRef,
+    ) -> Result<VerifiedAssetSource, DeliveryError>;
+}
