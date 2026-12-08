@@ -13,9 +13,10 @@ use tor_reading::{
     },
 };
 
-const ASSET: &str = "a18bf0c4-2026-4050-8354-000000000033";
-const BODY: &str = "a18bf0c4-2026-4050-8354-000000000031";
-const TEXT: &str = "DROP-U image witness\n\n![Image](asset:a18bf0c4-2026-4050-8354-000000000033)";
+// Separate UUID range from opening checkout-race and cap fixtures.
+const ASSET: &str = "a18bf0c4-2026-4050-8354-00000000a003";
+const BODY: &str = "a18bf0c4-2026-4050-8354-00000000a001";
+const TEXT: &str = "DROP-U image witness\n\n![Image](asset:a18bf0c4-2026-4050-8354-00000000a003)";
 
 pub(super) async fn verify(
     url: &str,
