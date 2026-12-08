@@ -330,16 +330,44 @@ impl PgSearch {
         if self.viewer_digest.is_some() || render_generation <= 0 {
             return Err(SearchError::Invalid);
         }
+        // Probe the indexed evidence tail first. A valid hit there is
+        // necessarily newer than every receipt outside the tail. Only an
+        // entirely invalid tail needs a set-based MAX over the live join.
+        // OFFSET 0 keeps each tail probe tied to its exact chapter ID.
+        // Both paths share a single statement snapshot and the same gates.
+        let live = live_verified_chapter_from();
         let sql = format!(
-            "SELECT COALESCE((SELECT evidence.chapter_id {}
-                ORDER BY evidence.chapter_id DESC LIMIT 1),0)",
-            live_verified_chapter_from()
+            "WITH tail AS MATERIALIZED (
+                 SELECT chapter_id FROM seo_chapter_delivery_evidence
+                 WHERE render_generation=$1
+                   AND verified_at>=now()-interval '7 days' AND verified_at<=now()
+                 ORDER BY chapter_id DESC LIMIT 32
+             ), fast AS MATERIALIZED (
+                 SELECT MAX(hit.id) AS max_id FROM tail
+                 CROSS JOIN LATERAL (
+                     SELECT c.id {live} AND c.id=tail.chapter_id OFFSET 0
+                 ) hit
+             )
+             SELECT COALESCE((SELECT max_id FROM fast),
+                 (SELECT MAX(c.id) {live}),0)"
         );
-        let max: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-            .bind(render_generation)
-            .fetch_one(&self.pool)
+        // Avoid JIT compilation of this metadata-only, latency-bounded
+        // query. Scope the setting to this transaction, never the pool.
+        let mut tx = self
+            .pool
+            .begin()
             .await
             .map_err(|_| SearchError::Unavailable)?;
+        sqlx::query("SET LOCAL jit = off")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        let max: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(render_generation)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        tx.commit().await.map_err(|_| SearchError::Unavailable)?;
         u64::try_from(max).map_err(|_| SearchError::Unavailable)
     }
 
