@@ -20,7 +20,13 @@ pub(super) fn child_ready(test_name: &str, flags: &[&str]) -> bool {
         return true;
     }
     let output = Command::new(env::current_exe().expect("test executable"))
-        .args(["--exact", test_name, "--ignored", "--nocapture", "--test-threads=1"])
+        .args([
+            "--exact",
+            test_name,
+            "--ignored",
+            "--nocapture",
+            "--test-threads=1",
+        ])
         .env(CHILD, test_name)
         .envs(flags.iter().map(|name| (*name, "1")))
         .output()
@@ -28,9 +34,14 @@ pub(super) fn child_ready(test_name: &str, flags: &[&str]) -> bool {
     let stdout = String::from_utf8_lossy(&output.stdout);
     print!("{stdout}");
     eprint!("{}", String::from_utf8_lossy(&output.stderr));
-    assert!(output.status.success(), "isolated scenario failed: {test_name}");
     assert!(
-        stdout.lines().any(|line| line.ends_with(&format!("{MARKER} {test_name}"))),
+        output.status.success(),
+        "isolated scenario failed: {test_name}"
+    );
+    assert!(
+        stdout
+            .lines()
+            .any(|line| line.ends_with(&format!("{MARKER} {test_name}"))),
         "isolated scenario did not execute: {test_name}"
     );
     false
