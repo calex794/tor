@@ -11,7 +11,8 @@ CREATE TABLE encrypted_edition_placement_selection (
     pack_id UUID REFERENCES encrypted_storage_packs(id) ON DELETE RESTRICT,
     changed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     PRIMARY KEY (chapter_id,version_id),
-    FOREIGN KEY (chapter_id,version_id)
+    CONSTRAINT encrypted_edition_placement_version_fk
+        FOREIGN KEY (chapter_id,version_id)
         REFERENCES chapter_versions(chapter_id,id) ON DELETE RESTRICT
 );
 CREATE INDEX encrypted_edition_placement_pack_idx

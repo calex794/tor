@@ -73,6 +73,14 @@ WITH actual AS (
       ('discussion_comments',
        'discussion_comments_chapter_id_version_id_fkey',
        ARRAY['chapter_id','version_id'], ARRAY['chapter_id','id'], 'r', 'historical-discussion-anchor'),
+      -- These immutable physical receipts retain the exact released encrypted
+      -- edition; they are not reader entitlements or a retirement approval.
+      ('encrypted_storage_pack_members',
+       'encrypted_storage_pack_members_chapter_id_version_id_fkey',
+       ARRAY['chapter_id','version_id'], ARRAY['chapter_id','id'], 'r', 'encrypted-pack-candidate'),
+      ('encrypted_edition_placement_selection',
+       'encrypted_edition_placement_version_fk',
+       ARRAY['chapter_id','version_id'], ARRAY['chapter_id','id'], 'r', 'encrypted-placement-selection'),
       ('finance_direct_swap_commands',
        'finance_direct_swap_commands_target_chapter_id_target_vers_fkey',
        ARRAY['target_chapter_id','target_version_id'], ARRAY['chapter_id','id'], 'r', 'swap-command-target'),
