@@ -48,7 +48,8 @@ impl PgFlowCapture {
     pub async fn maintain(&self) -> Result<(), FlowCaptureError> {
         let started = Instant::now();
         for _ in 0..16 {
-            match self.maintain_batch().await {
+            let batch = self.maintain_batch().await;
+            match batch {
                 Ok(true) => return Ok(()),
                 Ok(false) if started.elapsed() < Duration::from_millis(500) => {}
                 _ => break,

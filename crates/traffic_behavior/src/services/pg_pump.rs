@@ -259,7 +259,9 @@ impl PgRollupPump {
                     }
                 }
                 self.run_once().await;
-                match tokio::time::timeout(std::time::Duration::from_secs(10), &mut stop).await {
+                let stopped =
+                    tokio::time::timeout(std::time::Duration::from_secs(10), &mut stop).await;
+                match stopped {
                     Ok(Ok(witness)) => return self.shutdown(witness).await,
                     Ok(Err(_)) => return Err(HtmlHealthError::Unavailable),
                     Err(_) => {}
