@@ -242,15 +242,15 @@ async fn auth_read_restricted_matrix() {
     // and the selected book passes the actual runtime admission probe.
     let owner_token = generate_session_token();
     let owner_digest = session_token_digest(&owner_token);
-    sqlx::query(
-        "INSERT INTO sessions(token_hash,user_id,expires_at)
-         VALUES($1,$2,now()+INTERVAL '1 hour')",
-    )
-    .bind(owner_digest.as_slice())
-    .bind(f.actor)
-    .execute(&f.catalog.pool())
-    .await
-    .unwrap();
+    pg(
+        &f.url,
+        &format!(
+            "INSERT INTO sessions(token_hash,user_id,expires_at)
+             VALUES(decode('{}','hex'),{},now()+INTERVAL '1 hour')",
+            hex::encode(owner_digest),
+            f.actor
+        ),
+    );
     pg(
         &f.url,
         &format!(
