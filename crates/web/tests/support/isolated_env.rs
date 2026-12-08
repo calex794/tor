@@ -107,10 +107,7 @@ mod tests {
 
     #[test]
     fn qualification_matches_libtest_module_path() {
-        let expected = module_path!()
-            .split_once("::")
-            .expect("test module path")
-            .1;
+        let expected = module_path!().split_once("::").expect("test module path").1;
         assert_eq!(
             qualified_test_name("isolated_env::tests::probe_child"),
             format!("{expected}::probe_child")
