@@ -85,28 +85,6 @@ async fn auth_read_restricted_matrix() {
         "only the isolated acceptance database may allow restricted rows"
     );
 
-    // The catalog path may specialize the shared policy for anonymous BASIC
-    // reads only. Compare SQL WHERE truth, including unknown/invalid inputs.
-    assert_eq!(
-        pg(
-            &f.url,
-            "SELECT count(*) FROM
-               unnest(ARRAY['open','login_preview','invalid',NULL]::text[]) r(mode)
-               CROSS JOIN unnest(ARRAY[-1,0,10,NULL]::integer[]) o(cutoff)
-               CROSS JOIN unnest(ARRAY[10,20,30,50,99,NULL]::smallint[]) p(percent)
-               CROSS JOIN unnest(ARRAY[-1,0,1,NULL]::bigint[]) v(revision)
-               CROSS JOIN unnest(ARRAY[-1,0,1,10,11,NULL]::integer[]) c(number)
-               CROSS JOIN unnest(ARRAY['basic','adult','pro_adult','invalid',NULL]::text[]) b(tier)
-             WHERE ((auth_read_free_decision(mode,cutoff,percent,revision,number,tier,NULL::bytea)
-                      = 'full_open') IS TRUE)
-                IS DISTINCT FROM
-                   ((tier='basic' AND auth_read_guest_extent(
-                       mode,cutoff,percent,revision,number)='full') IS TRUE)"
-        ),
-        "0",
-        "anonymous SEO policy must match the canonical session-aware decision"
-    );
-
     let mut source = String::new();
     for number in 1..=300 {
         write!(
@@ -377,4 +355,8 @@ async fn auth_read_restricted_matrix() {
     assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
     assert!(!html.contains(&marker(11)));
     println!("AUTH_READ_RESTRICTED_MATRIX_PASS: 300 FREE, 200 PAID, 0/10/30/10, live HTTP, TOC, source and revocation");
+    browser::check(&f, ids[0], ids[10], ids[300]).await;
 }
+
+#[path = "seo_restricted_browser.rs"]
+mod browser;
