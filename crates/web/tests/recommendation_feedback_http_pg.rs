@@ -1,5 +1,7 @@
 //! Real A/B/C/F HTTP acceptance on disposable PG. No live user or deployment.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -126,15 +128,18 @@ async fn assert_retired(response: Response) {
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL 18 tor_ci"]
 async fn rec13_retirement_preserves_business_settings_reading_preferences_and_guards() {
-    std::env::set_var("TOR_RECOMMENDATIONS_ENABLED", "1");
-    std::env::set_var("TOR_REC_ATTRIBUTION_ENABLED", "1");
-    std::env::set_var("TOR_ORGANIC_ATTRIBUTION_ENABLED", "1");
-    for name in [
-        "TOR_FLOW_VISITS_ENABLED",
-        "TOR_READING_RETURNS_ENABLED",
-        "TOR_BOOK_READING_RETURNS_ENABLED",
-    ] {
-        std::env::set_var(name, "1");
+    if isolated_env::ran_in_child(
+        "rec13_retirement_preserves_business_settings_reading_preferences_and_guards",
+        &[
+            "TOR_RECOMMENDATIONS_ENABLED",
+            "TOR_REC_ATTRIBUTION_ENABLED",
+            "TOR_ORGANIC_ATTRIBUTION_ENABLED",
+            "TOR_FLOW_VISITS_ENABLED",
+            "TOR_READING_RETURNS_ENABLED",
+            "TOR_BOOK_READING_RETURNS_ENABLED",
+        ],
+    ) {
+        return;
     }
     let url = std::env::var("TEST_DATABASE_URL").expect("test database");
     assert!(url.ends_with("/tor_ci"));
