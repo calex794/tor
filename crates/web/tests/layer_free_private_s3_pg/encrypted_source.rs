@@ -9,7 +9,8 @@ use tor_contracts::paid_delivery::{ChapterVersionPort, ChapterVersionRef, Object
 use tor_storage::{
     domain::provider::StorageError,
     repositories::{
-        encrypted_pack_catalog::PgEncryptedPackCatalog, encrypted_pack_s3::S3EncryptedPackStore,
+        encrypted_pack_catalog::PgEncryptedPackCatalog,
+        encrypted_pack_s3::S3EncryptedPackStore,
         paid_delivery::{PgPrivateDelivery, PgSelectedChapterSource},
         s3::S3PrivateStore,
     },
@@ -291,7 +292,9 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        request(&app, &path, &csrf, Some(&token), None).await.status(),
+        request(&app, &path, &csrf, Some(&token), None)
+            .await
+            .status(),
         StatusCode::FORBIDDEN
     );
     live_chromium::verify(&app, chapter, version, &token, &outsider, (FROZEN, true)).await;
