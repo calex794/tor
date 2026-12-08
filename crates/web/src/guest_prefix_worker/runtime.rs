@@ -41,17 +41,16 @@ fn start_inner<S: FreeChapterStore + Send + Sync + 'static>(
     tokio::spawn(async move {
         loop {
             let cycle = worker_runtime::cycle(Worker::GuestPrefix);
-            let outcome = tokio::time::timeout(
-                Duration::from_secs(30),
-                async {
-                    match encrypted.as_deref() {
-                        Some(source) => consumer
+            let outcome = tokio::time::timeout(Duration::from_secs(30), async {
+                match encrypted.as_deref() {
+                    Some(source) => {
+                        consumer
                             .run_one_verified_with_encrypted(&store, &bucket, source)
-                            .await,
-                        None => consumer.run_one_verified(&store, &bucket).await,
+                            .await
                     }
-                },
-            )
+                    None => consumer.run_one_verified(&store, &bucket).await,
+                }
+            })
             .await;
             let (delay, result) = match outcome {
                 Ok(Ok(GuestPrefixWorkerOutcome::Idle)) => {

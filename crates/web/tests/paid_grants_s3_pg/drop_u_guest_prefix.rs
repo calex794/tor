@@ -22,7 +22,10 @@ impl VerifiedChapterSourcePort for PolicyChangeAfterRead<'_> {
         encrypted: &EncryptedObjectRef,
         sha256: &[u8; 32],
     ) -> Result<String, DeliveryError> {
-        let body = self.source.read_verified_chapter(pinned, encrypted, sha256).await?;
+        let body = self
+            .source
+            .read_verified_chapter(pinned, encrypted, sha256)
+            .await?;
         pg(
             self.url,
             &format!(

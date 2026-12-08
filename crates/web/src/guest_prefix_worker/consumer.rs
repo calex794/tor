@@ -60,13 +60,16 @@ impl GuestPrefixConsumer {
     }
 
     #[cfg(feature = "s3-free")]
-    pub async fn run_one_verified_with_encrypted<S: tor_storage::services::free_chapter::FreeChapterStore>(
+    pub async fn run_one_verified_with_encrypted<
+        S: tor_storage::services::free_chapter::FreeChapterStore,
+    >(
         &self,
         store: &S,
         trusted_bucket: &str,
         encrypted: &dyn tor_contracts::paid_delivery::VerifiedChapterSourcePort,
     ) -> Result<GuestPrefixWorkerOutcome, OutboxError> {
-        self.run_verified(store, trusted_bucket, Some(encrypted)).await
+        self.run_verified(store, trusted_bucket, Some(encrypted))
+            .await
     }
 
     #[cfg(feature = "s3-free")]
