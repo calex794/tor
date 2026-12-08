@@ -17,7 +17,8 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Enforce feature boundaries
         run: python3 tools/check_feature_layout.py

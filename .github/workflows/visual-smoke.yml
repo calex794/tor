@@ -22,7 +22,8 @@ jobs:
           persist-credentials: false
       - name: Prepare authenticated Ubuntu mirror fallback
         run: bash tools/ci_prepare_ubuntu_mirror.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Build HTTP and isolated trace-store binaries
         run: |

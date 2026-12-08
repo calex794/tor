@@ -30,9 +30,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - name: Feature boundaries
         run: python3 tools/check_feature_layout.py
       - name: S025 staging verifier offline unit tests (no network)
@@ -64,9 +63,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Architecture boundaries
         if: ${{ matrix.lane == 'tests' }}
@@ -169,9 +167,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: postgres-runtime-no-debug-v1
@@ -490,7 +487,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: postgres-runtime-no-debug-v1
@@ -550,7 +548,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: postgres-runtime-no-debug-v1
@@ -630,7 +629,8 @@ jobs:
           persist-credentials: false
       - name: Prepare authenticated Ubuntu mirror fallback
         run: bash tools/ci_prepare_ubuntu_mirror.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
@@ -771,7 +771,8 @@ jobs:
           persist-credentials: false
       - name: Prepare authenticated Ubuntu mirror fallback
         run: bash tools/ci_prepare_ubuntu_mirror.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Build HTTP and isolated trace-store binaries
         run: |
@@ -848,7 +849,8 @@ jobs:
           persist-credentials: false
       - name: Prepare authenticated Ubuntu mirror fallback
         run: bash tools/ci_prepare_ubuntu_mirror.sh
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:
@@ -875,9 +877,8 @@ jobs:
     timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Format G image crate
         run: cargo fmt --package tor-ingest -- --check
@@ -896,9 +897,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: TOR architecture boundaries
         run: python3 tools/check_feature_layout.py
@@ -919,9 +919,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Boundary and formatting
         run: |
@@ -1000,7 +999,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Run shared private S3 cover acceptance
         uses: ./.github/actions/pg-cover-s3
@@ -1045,7 +1045,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Create isolated PostgreSQL database and roles
         run: |
@@ -1139,9 +1140,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
         with:
           key: paid-e2e-no-debug-v1-${{ matrix.lane }}
@@ -1215,9 +1215,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Validate repository boundaries and test-only helper syntax
         run: |
@@ -1326,9 +1325,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with:

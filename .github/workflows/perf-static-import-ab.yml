@@ -60,9 +60,8 @@ jobs:
           ref: ${{ env.RESERVE_SHA }}
           path: reservation
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - name: PostgreSQL client
         run: bash tools/ci_prepare_pg_client.sh
       - name: Execute isolated release comparison

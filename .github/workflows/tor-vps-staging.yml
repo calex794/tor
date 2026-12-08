@@ -60,9 +60,8 @@ jobs:
         run: |
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$TARGET_SHA"
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
       - name: Verify architecture before packaging
         run: python3 tools/check_feature_layout.py

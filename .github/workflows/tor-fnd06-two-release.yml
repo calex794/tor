@@ -51,7 +51,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install repository-pinned Rust
+        run: python3 tools/ci_install_rust.py
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: fnd06-dual-s3-paid-free-v1
