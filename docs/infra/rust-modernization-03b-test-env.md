@@ -57,3 +57,18 @@ fixture file and log outputs still use inherited RUNNER_TEMP and are emitted
 by the exact child. The three historical reader scenario names are retained.
 The earlier SINGLE/PAID fixture environment is now constant for the entire
 exact scenario instead of toggled around router construction.
+
+## Follow-up — recommendation preferences and age editor
+
+Twelve further lexical mutation sites removed (four REC13 feedback, three
+preference fixture, two browser age-editor, three HTTP age-editor). Every
+recommendation test now starts with its actual original flag combination;
+fixtures assert configuration instead of mutating the environment. The
+recommendation default-on cases keep the primary flag absent, and the off
+cases set it to 0. Existing contextual-admin and old-client assertions remain.
+The S020 browser test runs with the flag absent; its HTTP companion runs the
+explicit-stop phase in an exact child on the same disposable database, same
+Book and owner/CSRF session, then continues with the original default-on
+checks and verifies that the stopped phase left the Book tier unchanged.
+Only synthetic fixture credentials are passed to that child, not emitted in
+logs. No production config API, routes, or DB schema changes.

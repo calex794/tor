@@ -23,12 +23,26 @@ pub(super) fn selected_child(test_name: &str) -> bool {
 
 /// True only in the selected child; false after a successful parent-side run.
 pub(super) fn child_ready(test_name: &str, flags: &[&str]) -> bool {
+    let vars: Vec<_> = flags.iter().map(|name| (*name, "1")).collect();
+    configured_child_ready(test_name, &vars, &[])
+}
+
+/// An exact scenario with explicit values and absent keys, not live mutation.
+pub(super) fn configured_child_ready(
+    test_name: &str,
+    vars: &[(&str, &str)],
+    remove: &[&str],
+) -> bool {
     if selected_child(test_name) {
-        assert_enabled(flags);
+        for (name, value) in vars {
+            assert_eq!(env::var(name).as_deref(), Ok(*value), "fixture flag: {name}");
+        }
+        for name in remove {
+            assert_eq!(env::var_os(name), None, "absent fixture flag: {name}");
+        }
         return true;
     }
-    let vars: Vec<_> = flags.iter().map(|name| (*name, "1")).collect();
-    run_child(test_name, &vars, &[]);
+    run_child(test_name, vars, remove);
     false
 }
 
