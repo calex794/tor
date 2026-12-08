@@ -30,7 +30,7 @@ class SharedCoverBrowserActionTests(unittest.TestCase):
                 ):
                     self.assertIn(required, job)
                 for before in ("uses: actions/checkout@v4", "bash tools/ci_prepare_ubuntu_mirror.sh",
-                               "uses: dtolnay/rust-toolchain@stable", "uses: Swatinem/rust-cache@v2",
+                               "run: python3 tools/ci_install_rust.py", "uses: Swatinem/rust-cache@v2",
                                "uses: actions/setup-node@v4"):
                     self.assertLess(job.index(before), job.index(COVER_ACTION_CALL))
                 self.assertLess(job.index(COVER_ACTION_CALL),

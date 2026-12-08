@@ -29,7 +29,7 @@ class SharedS3CoverActionTests(unittest.TestCase):
                 ):
                     self.assertIn(required, job)
                 self.assertEqual(job.count(S3_COVER_ACTION_CALL), 1)
-                for before in ("uses: actions/checkout@v4", "uses: dtolnay/rust-toolchain@stable",
+                for before in ("uses: actions/checkout@v4", "run: python3 tools/ci_install_rust.py",
                                "uses: Swatinem/rust-cache@v2"):
                     self.assertLess(job.index(before), job.index(S3_COVER_ACTION_CALL))
                 lint = "      - name: Combined S3 feature Clippy (paired Rust and PostgreSQL)\n"
