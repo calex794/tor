@@ -27,13 +27,16 @@ use tor_storage::{
     services::free_chapter::{FreeChapterObject, FreeChapterStore},
 };
 
+mod encrypted_asset;
 mod encrypted_single;
 mod encrypted_source;
 mod layer_archive;
 mod verified_grant;
 
+pub use encrypted_asset::router as encrypted_asset_source_router;
 pub use encrypted_single::{
     router as encrypted_single_router, with_reader as with_encrypted_single_reader,
+    with_reader_and_assets as with_encrypted_single_reader_and_assets,
     with_reader_and_source as with_encrypted_single_reader_and_source,
 };
 
@@ -207,17 +210,22 @@ async fn grant(
         // Optional encrypted SINGLE source shares the existing same-origin
         // origin, Range, speculation and concurrency gates. A selected
         // encrypted source error is terminal; only absence permits legacy.
-        if !saved {
-            if let Some(source) = encrypted_source.as_ref() {
-                match source
+        if let Some(source) = encrypted_source.as_ref() {
+            let result = if saved {
+                source
+                    .0
+                    .serve_saved(&state, id, query.version_id.unwrap_or(0), digest.as_ref())
+                    .await
+            } else {
+                source
                     .0
                     .serve_current(&state, id, digest.as_ref(), &method)
                     .await
-                {
-                    Ok(Some(response)) => return response,
-                    Ok(None) => {}
-                    Err(status) => return free_response(private_response(status, &[])),
-                }
+            };
+            match result {
+                Ok(Some(response)) => return response,
+                Ok(None) => {}
+                Err(status) => return free_response(private_response(status, &[])),
             }
         }
         let (record, bytes) = match verified_grant::issue(resolve, |record| {
