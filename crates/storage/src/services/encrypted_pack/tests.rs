@@ -6,12 +6,7 @@ use crate::services::crypto::{
 use std::sync::Arc;
 use tor_contracts::paid_delivery::PositiveId;
 
-fn sealed(
-    version: i64,
-    id: &str,
-    body: &str,
-    ring: &ContentKeyring,
-) -> EncryptedChapter {
+fn sealed(version: i64, id: &str, body: &str, ring: &ContentKeyring) -> EncryptedChapter {
     seal_chapter_with_keyring(
         ChapterVersionRef {
             chapter_id: PositiveId::new(version).unwrap(),
@@ -108,10 +103,9 @@ fn preparation_denies_invalid_inventory_before_assembly() {
     let member = source(&sealed);
     let id = ObjectId::parse("ab000000-0000-4000-8000-000000000003").unwrap();
     assert!(prepare_encrypted_pack("tor-private-ci", &id, &[]).is_err());
-    assert!(prepare_encrypted_pack("public-ci", &id, &[member.clone()]).is_err());
+    assert!(prepare_encrypted_pack("public-ci", &id, std::slice::from_ref(&member)).is_err());
     assert!(
-        prepare_encrypted_pack("tor-private-ci", &id, &[member.clone(), member.clone()])
-            .is_err()
+        prepare_encrypted_pack("tor-private-ci", &id, &[member.clone(), member.clone()]).is_err()
     );
     let mut bad = member.clone();
     bad.0.object.kind = EncryptedObjectKind::ChapterAsset;

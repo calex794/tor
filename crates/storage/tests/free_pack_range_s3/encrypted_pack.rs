@@ -1,6 +1,8 @@
 //! Uses the existing real MinIO lane, without touching any live store.
 use super::{test_client, ByteStream, Command};
-use tor_contracts::paid_delivery::{ChapterVersionRef, EncryptedObjectKind, ObjectId, ObjectRef, PositiveId};
+use tor_contracts::paid_delivery::{
+    ChapterVersionRef, EncryptedObjectKind, ObjectId, ObjectRef, PositiveId,
+};
 use tor_storage::{
     repositories::encrypted_pack_s3::{response_metadata_matches, S3EncryptedPackStore},
     services::{
@@ -44,7 +46,10 @@ async fn drop_u_encrypted_pack_exact_private_range_and_immutable_retry() {
     assert_eq!(frame, repeated.frame(&sources[1].0).unwrap());
     assert_eq!(store.fetch_frame(frame).await.unwrap(), sources[1].1);
     assert_eq!(
-        store.fetch_frame(verified.frame(&sources[0].0).unwrap()).await.unwrap(),
+        store
+            .fetch_frame(verified.frame(&sources[0].0).unwrap())
+            .await
+            .unwrap(),
         sources[0].1
     );
     assert!(!response_metadata_matches(
@@ -63,7 +68,14 @@ async fn drop_u_encrypted_pack_exact_private_range_and_immutable_retry() {
 
     let anonymous = format!("{endpoint}/{BUCKET}/{}", prepared.target().key());
     let curl = Command::new("curl")
-        .args(["--silent", "--output", "/dev/null", "--write-out", "%{http_code}", &anonymous])
+        .args([
+            "--silent",
+            "--output",
+            "/dev/null",
+            "--write-out",
+            "%{http_code}",
+            &anonymous,
+        ])
         .output()
         .unwrap();
     assert!(curl.status.success());
@@ -85,7 +97,10 @@ async fn drop_u_encrypted_pack_exact_private_range_and_immutable_retry() {
     assert!(store.upload_and_verify(&prepared).await.is_err());
     // An unchanged neighboring frame is still independently verifiable.
     assert_eq!(
-        store.fetch_frame(verified.frame(&sources[0].0).unwrap()).await.unwrap(),
+        store
+            .fetch_frame(verified.frame(&sources[0].0).unwrap())
+            .await
+            .unwrap(),
         sources[0].1
     );
     println!("DROP_U_ENCRYPTED_PACK_PRIVATE_RANGE_OK");

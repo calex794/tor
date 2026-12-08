@@ -60,8 +60,7 @@ impl S3EncryptedPackStore {
             {
                 return Err(StorageError::Corrupt);
             }
-            let bytes =
-                read_bounded_body(response.body.into_async_read(), target.size()).await?;
+            let bytes = read_bounded_body(response.body.into_async_read(), target.size()).await?;
             prepared.verify_download(&bytes)
         })
         .await
@@ -71,10 +70,7 @@ impl S3EncryptedPackStore {
     /// Trusted G callers only; C/D must separately authorize the exact
     /// edition and recheck after verified decryption. Returns ciphertext,
     /// never a bearer URL, key, whole PACK or reader entitlement.
-    pub async fn fetch_frame(
-        &self,
-        frame: &EncryptedPackFrame,
-    ) -> Result<Vec<u8>, StorageError> {
+    pub async fn fetch_frame(&self, frame: &EncryptedPackFrame) -> Result<Vec<u8>, StorageError> {
         let deadline = PackReadDeadline::start();
         let response = deadline
             .wait(
