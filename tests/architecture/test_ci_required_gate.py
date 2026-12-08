@@ -7,7 +7,7 @@ from functools import partial
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from ci_test_map import PAID_E2E_LANES, SUITE_JOB_IDS
+from ci_test_map import PAID_E2E_LANES, SUITE_JOB_IDS, acceptance_event
 from verify_ci_gate import FOUNDATION_MARKERS, GateError, verify as verify_gate, verify_foundation_log
 
 SHA = "a" * 40
@@ -49,6 +49,18 @@ class CIRequiredGateTests(unittest.TestCase):
                 self.assertEqual(report["foundation_jobs"], sorted(FOUNDATION_MARKERS))
                 with self.assertRaises(GateError):
                     verify(event, evidence({"rust"}))
+
+    def test_full_pr_profile_cannot_use_partial_selection_or_reduced_receipt(self):
+        event = acceptance_event("pull_request", "fix/seo-100k-20261208")
+        self.assertEqual(event, "pull_request_full")
+        self.assertEqual(verify(event, evidence())["verified"], len(SUITE_JOB_IDS))
+        with self.assertRaises(GateError):
+            verify(event, evidence({"rust"}))
+        with self.assertRaisesRegex(GateError, "paid-private-e2e: missing or mismatched"):
+            verify(event, evidence(event_name="pull_request"))
+        for original in ("push", "workflow_dispatch", "schedule"):
+            self.assertEqual(acceptance_event(original, "fix/100k"), original)
+        self.assertEqual(acceptance_event("pull_request", "fix/seo-100kb"), "pull_request")
 
     def test_pr_selection_can_skip_only_unselected_suites(self):
         partial = evidence({"rust", "postgres"})
