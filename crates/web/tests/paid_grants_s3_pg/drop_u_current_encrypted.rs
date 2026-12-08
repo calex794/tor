@@ -136,15 +136,7 @@ pub(super) async fn verify(
         legacy_store,
     )
     .await;
-    seo_source::verify(
-        url,
-        book,
-        pinned,
-        &authority,
-        signer.as_ref(),
-        &accounts,
-    )
-    .await;
+    seo_source::verify(url, book, pinned, &authority, signer.as_ref(), &accounts).await;
     let issued = grant().await.unwrap();
     assert_eq!(issued.pinned, pinned);
     assert_eq!(issued.plaintext_sha256, authorized.plaintext_sha256);
