@@ -173,7 +173,16 @@ pub(super) async fn reader_page(
     // session-bound reader, purchase, or excerpt decision with SEO evidence.
     let publication = publication.filter(|_| digest.is_none());
     let proof = match publication.as_ref() {
-        Some(config) => match config.prepare(&state, id).await {
+        Some(config) => match config
+            .prepare(
+                &state,
+                id,
+                cipher_reader
+                    .as_ref()
+                    .and_then(EncryptedFreeShell::seo_source),
+            )
+            .await
+        {
             Ok(proof) => proof,
             Err(_) => return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         },
@@ -236,10 +245,10 @@ pub(super) async fn reader_page(
     if !tor_reading::domain::renderer::valid_reader_length(&chapter.body_markdown) {
         return auth_cookies::private_response(StatusCode::PAYLOAD_TOO_LARGE, &[]);
     }
-    let cipher_origin = if chapter.body_markdown.is_empty() && proof.is_none() {
+    let transport = if chapter.body_markdown.is_empty() && proof.is_none() {
         match cipher_reader.as_ref() {
             Some(reader) => match reader
-                .current_origin(
+                .current_transport(
                     id,
                     chapter.version_id,
                     digest.as_ref(),
@@ -247,13 +256,17 @@ pub(super) async fn reader_page(
                 )
                 .await
             {
-                Ok(origin) => origin,
+                Ok(transport) => transport,
                 Err(status) => return auth_cookies::private_response(status, &[]),
             },
-            None => None,
+            None => pages::FreeReaderTransport::Legacy(requires_same_origin),
         }
     } else {
-        None
+        pages::FreeReaderTransport::Legacy(requires_same_origin)
+    };
+    let cipher_origin = match transport {
+        pages::FreeReaderTransport::Cipher { origin, .. } => Some(origin),
+        _ => None,
     };
     let mut verified_open_actor = None;
     let mut progress_csrf = None;
@@ -337,7 +350,7 @@ pub(super) async fn reader_page(
     } else {
         None
     };
-    let html = if cipher_origin.is_none() && !requires_same_origin {
+    let html = if matches!(transport, pages::FreeReaderTransport::Legacy(false)) {
         pages::reader_with_public_discussions(
             &chapter,
             Some(id),
@@ -347,10 +360,6 @@ pub(super) async fn reader_page(
             query.comment.as_deref(),
         )
     } else {
-        let transport = match cipher_origin {
-            Some(origin) => pages::FreeReaderTransport::Cipher(origin),
-            None => pages::FreeReaderTransport::Legacy(requires_same_origin),
-        };
         pages::reader_with_public_transport(
             &chapter,
             Some(id),

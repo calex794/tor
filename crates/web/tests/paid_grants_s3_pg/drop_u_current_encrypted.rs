@@ -4,6 +4,10 @@ use super::*;
 
 #[path = "drop_u_live_chromium.rs"]
 mod live_chromium;
+#[path = "drop_u_seo_source.rs"]
+mod seo_source;
+#[path = "drop_u_server_source.rs"]
+mod server_source;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_contracts::paid_delivery::{ChapterVersionPort, DeliveryError};
 use tor_reading::{
@@ -77,19 +81,21 @@ pub(super) async fn verify(
     let (reader_id, reader_token) = user(&accounts, "drop-u-saved-reader@tor-ci.example").await;
     let (other_id, other_token) = user(&accounts, "drop-u-saved-other@tor-ci.example").await;
     let (browser_id, browser_token) = user(&accounts, "drop-u-browser-reader@tor-ci.example").await;
+    let (_, source_token) = user(&accounts, "drop-u-source-reader@tor-ci.example").await;
     let browser_digest = session_token_digest(&browser_token);
     let reader_digest = session_token_digest(&reader_token);
     let other_digest = session_token_digest(&other_token);
     let signer = Arc::new(
         PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap(),
     );
-    let app = tor_web::free_reader_http::with_encrypted_single_reader(
+    let app = tor_web::free_reader_http::with_encrypted_single_reader_and_source(
         base_app.clone(),
         accounts.clone(),
         false,
         ORIGIN.to_owned(),
         signer.clone(),
         ENDPOINT.to_owned(),
+        signer.clone(),
     )
     .unwrap();
     let current_path = format!("/api/v1/chapters/{chapter}/free-cipher-grant?version_id={version}");
@@ -118,6 +124,16 @@ pub(super) async fn verify(
     assert_eq!(authorized.pinned, pinned);
     assert_eq!(authorized.encrypted, before);
     assert_eq!(authorized.access, CurrentFreeAccess::Open);
+    server_source::verify(
+        url,
+        book,
+        pinned,
+        &authority,
+        signer.as_ref(),
+        (&app, &source_token),
+    )
+    .await;
+    seo_source::verify(url, book, pinned, &authority, signer.as_ref(), &accounts).await;
     let issued = grant().await.unwrap();
     assert_eq!(issued.pinned, pinned);
     assert_eq!(issued.plaintext_sha256, authorized.plaintext_sha256);
@@ -362,7 +378,7 @@ async fn assert_cipher_page(response: Response, version: i64, saved: bool) {
     assert_eq!(html.contains("data-free-s3-saved=\"1\""), saved);
     assert!(!html.contains("data-free-pack-reader=\"1\""));
     assert!(!html.contains("data-free-same-origin=\"1\""));
-    assert!(!html.contains("free-grant?format=source"));
+    assert_eq!(html.contains("free-grant?format=source"), !saved);
     assert!(!html.contains(TEXT_V2));
     assert!(!html.contains("dek_b64u"));
     assert!(!html.contains("ciphertext_url"));
