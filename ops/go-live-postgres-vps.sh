@@ -91,7 +91,12 @@ origins = {"TOR_FREE_S3_PUBLIC_ORIGIN", "TOR_PAID_S3_PUBLIC_ORIGIN"}
 keyring = {"TOR_CONTENT_KEK_V1", "TOR_CONTENT_KEK_V2"}
 seo_mode = "TOR_SEO_MODE"
 seo_ready = "TOR_SEO_HTTP_READY"
-allowed = flags | buckets | origins | keyring | {seo_mode, seo_ready} | {
+chapter_seo_worker = "TOR_CHAPTER_SEO_WORKER_ENABLED"
+chapter_seo_ready = "TOR_CHAPTER_SEO_HTTP_READY"
+chapter_seo_generation = "TOR_CHAPTER_SEO_RENDER_GENERATION"
+allowed = flags | buckets | origins | keyring | {
+    seo_mode, seo_ready, chapter_seo_worker, chapter_seo_ready, chapter_seo_generation
+} | {
     "AWS_REGION", "AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY", "TOR_S3_ADMIN_MASTER_KEY",
     "TOR_CONTENT_ACTIVE_KEK_ID",
@@ -213,8 +218,12 @@ def validate(values, locations):
         return check(ok, reason, file, line, name)
 
     for name, value in values.items():
-        if name in flags or name == seo_ready:
+        if name in flags or name in {seo_ready, chapter_seo_worker, chapter_seo_ready}:
             setting(value in {"0", "1"}, name, "expected-boolean-01")
+        elif name == chapter_seo_generation:
+            setting(re.fullmatch(r"[1-9][0-9]{0,18}", value)
+                    and int(value) <= 9223372036854775807,
+                    name, "invalid-chapter-seo-generation")
         elif name == seo_mode:
             setting(value in {"disabled", "pilot", "public"}, name, "invalid-seo-mode")
         elif name in buckets:
@@ -259,6 +268,19 @@ def validate(values, locations):
     # Preserve the runtime's two independent, default-off book SEO conditions.
     if values.get(seo_ready) == "1":
         setting(values.get(seo_mode) == "public", seo_ready, "requires-public-seo-mode")
+    # Chapter preparation may prewarm receipts before chapter HTTP publication.
+    # This single-service VPS guard does not accept a detached worker profile:
+    # publication needs a managed worker, one reviewed generation and PACK
+    # fallback for full session-bound/non-SEO readers. No flags are installed.
+    for name in (chapter_seo_worker, chapter_seo_ready):
+        if values.get(name) == "1":
+            setting(values.get(seo_mode) == "public", name, "requires-public-seo-mode")
+            for required in (chapter_seo_generation, "TOR_FREE_S3_BUCKET",
+                             "TOR_FREE_S3_PUBLIC_ORIGIN"):
+                setting(required in values, name, "missing-" + required)
+    if values.get(chapter_seo_ready) == "1":
+        for required in (seo_ready, chapter_seo_worker, "TOR_FREE_PACK_READER_ENABLED"):
+            setting(values.get(required) == "1", chapter_seo_ready, "requires-" + required)
     if (mail_master in values) != (mail_version in values):
         name = mail_master if mail_master in values else mail_version
         setting(False, name, "incomplete-mail-master-key-pair")
@@ -597,9 +619,42 @@ if [[ -e $dropin ]]; then
   cp -a "$dropin" "$backup_dropin"
 fi
 
+# TOR_AUTH_READ_ROLLBACK_GUARD_BEGIN
+# A healthy old executable may not enforce AUTH-READ. Absence of the
+# validated, enforced open-only CHECK (even with zero restricted rows)
+# must never authorize automatic rollback to an unreviewed executable.
+# Query only catalog metadata, with a bounded local owner connection.
+rollback_policy_fence_closed() {
+  local closed
+  closed=$(runuser -u postgres -- timeout 8s psql -X -w -v ON_ERROR_STOP=1 -h /var/run/postgresql -p 5432 -d tor -Atqc \
+    "SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_constraint c
+       WHERE c.conrelid = pg_catalog.to_regclass('public.books')
+         AND c.conname = 'books_guest_read_rollout_closed'
+         AND c.contype = 'c' AND c.convalidated AND c.conenforced
+         AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+             '(guest_read_mode = ''open''::text)'
+     )" 2>/dev/null) || return 1
+  [[ "$closed" == t ]]
+}
+# TOR_AUTH_READ_ROLLBACK_GUARD_END
+
 switched=0
 undo() {
   trap - ERR
+  if ! rollback_policy_fence_closed; then
+    # Leave the candidate pointer/config intact. In particular do not
+    # restore an older executable before attempting a fail-closed stop.
+    # No automatic policy rewrite, migration rollback or receipt deletion.
+    echo "ROLLBACK_UNVERIFIED: AUTH-READ open-only constraint not verified; refusing automatic rollback." >&2
+    if systemctl stop tor-web.service; then
+      echo "TOR_ROLLBACK_SERVICE_STOPPED: manual compatible recovery required" >&2
+    else
+      echo "TOR_ROLLBACK_STOP_FAILED: immediate operator intervention required" >&2
+      return 1
+    fi
+    return 0
+  fi
   echo "Production cutover failed. Returning to prior service configuration." >&2
   if [[ -n $backup_dropin ]]; then
     cp -a "$backup_dropin" "$dropin"
