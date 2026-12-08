@@ -418,7 +418,8 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         &publisher,
     )
     .await;
-    drop_u_current_encrypted::verify(&url, owner, (&paid_store, &kek), &app).await;
+    let (legacy_store, _) = publisher.reader_store();
+    drop_u_current_encrypted::verify(&url, owner, (&paid_store, &kek, &legacy_store), &app).await;
     drop_u_encrypted_assets::verify(&url, owner, (&registry, &paid_store, &kek)).await;
     opening_checkout_race::verify_orders(
         &url,

@@ -199,6 +199,49 @@ def http(route, *, fail=True):
     return executor.command(*args, "https://" + executor.HOST + route).stdout
 
 
+def auth_read_rollback_catalog_probe():
+    # Real PostgreSQL 18, invoked only after hosted_guard and first migration.
+    # The actual service DB is checked read-only. Negative DDL fixtures are
+    # confined to an extra disposable DB, never the service or its schema.
+    shell = (ROOT / "ops/go-live-postgres-vps.sh").read_text()
+    guard = shell.split("# TOR_AUTH_READ_ROLLBACK_GUARD_BEGIN\n", 1)[1].split(
+        "# TOR_AUTH_READ_ROLLBACK_GUARD_END", 1)[0]
+    need(executor.AUTH_READ_ROLLBACK_FENCE_SQL in guard, "rollback predicate drift")
+    need(executor.rollback_policy_fence_closed(), "real service fence not verified")
+    result = executor.command("bash", "-c", guard + "\nrollback_policy_fence_closed",
+                              timeout=12, check=False)
+    need(result.returncode == 0, "real shell rejected installed fence")
+    database = "tor_auth_read_rollback_probe"
+    first.query("CREATE DATABASE tor_auth_read_rollback_probe")
+    try:
+        probe = guard.replace("-d tor -Atqc", "-d tor_auth_read_rollback_probe -Atqc", 1)
+        need(probe != guard, "fixture DB replacement missing")
+
+        def check(expected):
+            result = executor.command("bash", "-c", probe + "\nrollback_policy_fence_closed",
+                                      timeout=12, check=False)
+            need((result.returncode == 0) == expected, "real shell catalog result mismatch")
+            value = first.query(executor.AUTH_READ_ROLLBACK_FENCE_SQL, database)
+            need(value == (b"t" if expected else b"f"), "real catalog predicate mismatch")
+
+        check(False)
+        first.query("CREATE TABLE books(guest_read_mode text NOT NULL DEFAULT 'open')", database)
+        check(False)
+        first.query("ALTER TABLE books ADD CONSTRAINT books_guest_read_rollout_closed "
+                    "CHECK(guest_read_mode='open') NOT VALID", database)
+        check(False)
+        first.query("ALTER TABLE books VALIDATE CONSTRAINT books_guest_read_rollout_closed", database)
+        check(True)
+        first.query("ALTER TABLE books DROP CONSTRAINT books_guest_read_rollout_closed", database)
+        check(False)
+        first.query("ALTER TABLE books ADD CONSTRAINT books_guest_read_rollout_closed "
+                    "CHECK(guest_read_mode IN ('open','login_preview'))", database)
+        check(False)
+    finally:
+        first.query("DROP DATABASE tor_auth_read_rollback_probe WITH (FORCE)")
+    print("AUTH_READ_ROLLBACK_CATALOG_PASS", flush=True)
+
+
 def database_witness():
     return (
         first.query("SELECT count(*) || ':' || max(version) FROM _sqlx_migrations WHERE success", "tor"),
@@ -898,6 +941,7 @@ def run():
             app.verify(shas["A"])
             need(http("/catalog"), "missing first catalog")
             print("DEPLOY08A_REAL_FIRST_START_OK", flush=True)
+            auth_read_rollback_catalog_probe()
             # The production transition guard is read-only and must accept
             # the healthy real app. This is not a wrapper installation.
             need(transition.require_healthy_baseline(fd) == shas["A"],

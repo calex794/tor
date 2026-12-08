@@ -1,5 +1,17 @@
 """I-07: existing CI suites and their Cargo entry points (no test replacement)."""
 
+def acceptance_event(event_name: str, head_ref: str = "") -> str:
+    """A PR with a dedicated '100k' branch-name segment requests full CI.
+
+    This only escalates PR workloads; non-PR events can never be reduced.
+    GitHub supplies the head ref, consistently across selector and gate jobs.
+    """
+    segments = head_ref.replace("/", "-").split("-")
+    if event_name == "pull_request" and "100k" in segments:
+        return "pull_request_full"
+    return event_name
+
+
 # A suite consumes its roots plus their transitive local Cargo dependencies.
 SUITES = {
     "rust": ("rust-demo.yml", ("*",)),

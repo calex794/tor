@@ -51,6 +51,7 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK",
                    "DROP_U_ENCRYPTED_SEO_EXACT_SSR_AND_LIVE_MAP_OK",
                    "DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK",
+                   "DROP_U_ENCRYPTED_GUEST_PREFIX_LEASE_AND_BOUNDED_HTTP_OK",
                    "DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
@@ -304,6 +305,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK",
             "DROP_U_ENCRYPTED_SEO_EXACT_SSR_AND_LIVE_MAP_OK",
             "DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK",
+            "DROP_U_ENCRYPTED_GUEST_PREFIX_LEASE_AND_BOUNDED_HTTP_OK",
             "DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK",
         ):
             with self.subTest(missing=missing):
