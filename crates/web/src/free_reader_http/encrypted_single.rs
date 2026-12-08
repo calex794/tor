@@ -92,7 +92,15 @@ pub fn with_reader(
     storage: Arc<dyn PrivateObjectDeliveryPort>,
     s3_origin: String,
 ) -> Result<Router, &'static str> {
-    assemble_reader(app, accounts, secure, public_origin, storage, s3_origin, None)
+    assemble_reader(
+        app,
+        accounts,
+        secure,
+        public_origin,
+        storage,
+        s3_origin,
+        None,
+    )
 }
 
 /// Explicit opt-in assembly with a verified same-origin source for restricted
@@ -106,7 +114,15 @@ pub fn with_reader_and_source(
     s3_origin: String,
     source: Arc<dyn VerifiedChapterSourcePort>,
 ) -> Result<Router, &'static str> {
-    assemble_reader(app, accounts, secure, public_origin, storage, s3_origin, Some(source))
+    assemble_reader(
+        app,
+        accounts,
+        secure,
+        public_origin,
+        storage,
+        s3_origin,
+        Some(source),
+    )
 }
 
 fn assemble_reader(

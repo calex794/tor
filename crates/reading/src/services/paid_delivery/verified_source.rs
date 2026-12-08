@@ -1,13 +1,9 @@
 //! C authorizes server-side full reading of the exact current encrypted
 //! FREE edition. Unlike direct S3 grants, restricted full reading is allowed
 //! here for a live authorized session. No guest excerpt or SEO policy bypass.
-use super::{
-    current_free::validate_encrypted_free, CurrentEncryptedFreePort, CurrentFreeAccess,
-};
+use super::{current_free::validate_encrypted_free, CurrentEncryptedFreePort, CurrentFreeAccess};
 use sha2::{Digest, Sha256};
-use tor_contracts::paid_delivery::{
-    ChapterVersionRef, DeliveryError, VerifiedChapterSourcePort,
-};
+use tor_contracts::paid_delivery::{ChapterVersionRef, DeliveryError, VerifiedChapterSourcePort};
 
 /// For trusted same-origin/SSR callers only. No HTTP route or cache is
 /// created here. Caller must apply its independent SEO/preview policy and

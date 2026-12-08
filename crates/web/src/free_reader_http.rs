@@ -209,7 +209,11 @@ async fn grant(
         // encrypted source error is terminal; only absence permits legacy.
         if !saved {
             if let Some(source) = encrypted_source.as_ref() {
-                match source.0.serve_current(&state, id, digest.as_ref(), &method).await {
+                match source
+                    .0
+                    .serve_current(&state, id, digest.as_ref(), &method)
+                    .await
+                {
                     Ok(Some(response)) => return response,
                     Ok(None) => {}
                     Err(status) => return free_response(private_response(status, &[])),
@@ -312,7 +316,12 @@ async fn issue_open_intent(
 /// Both same-origin transports return only verified edition metadata.
 /// No storage key, provider URL, physical generation or policy is exposed.
 pub(crate) fn free_source_response_with_identity(bytes: Vec<u8>, edition: &FreeS3Ref) -> Response {
-    free_source_response_with_metadata(bytes, edition.version_id, &edition.sha256, edition.size_bytes)
+    free_source_response_with_metadata(
+        bytes,
+        edition.version_id,
+        &edition.sha256,
+        edition.size_bytes,
+    )
 }
 
 fn free_source_response_with_metadata(

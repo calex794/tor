@@ -70,7 +70,10 @@ pub(super) async fn verify(
     assert_eq!(authorized.access, CurrentFreeAccess::Restricted);
     assert_eq!(authorized.pinned, pinned);
     assert_eq!(authorized.encrypted, identity.encrypted);
-    assert_eq!(source(Some(&digest)).await.unwrap().as_deref(), Some(TEXT_V2));
+    assert_eq!(
+        source(Some(&digest)).await.unwrap().as_deref(),
+        Some(TEXT_V2)
+    );
     assert_eq!(source(Some(&[0; 32])).await.unwrap(), None);
     assert_eq!(
         private_get(app, &path, None).await.status(),
@@ -131,7 +134,9 @@ async fn assert_source(response: Response, version: i64, body: &str) {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(
-        response.headers()["x-tor-free-version-id"].to_str().unwrap(),
+        response.headers()["x-tor-free-version-id"]
+            .to_str()
+            .unwrap(),
         version.to_string()
     );
     assert_eq!(

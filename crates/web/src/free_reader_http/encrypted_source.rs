@@ -43,12 +43,7 @@ impl EncryptedFreeSource {
         // source after policy change, corruption or provider failure.
         let body = tokio::time::timeout(
             Duration::from_secs(10),
-            read_current_encrypted_free_source(
-                authority,
-                self.0.as_ref(),
-                initial.pinned,
-                digest,
-            ),
+            read_current_encrypted_free_source(authority, self.0.as_ref(), initial.pinned, digest),
         )
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
@@ -63,9 +58,7 @@ impl EncryptedFreeSource {
                 .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
                 .ok_or(StatusCode::UNAUTHORIZED)
                 .map(Some)?,
-            None if initial.access != CurrentFreeAccess::Open => {
-                return Err(StatusCode::NOT_FOUND)
-            }
+            None if initial.access != CurrentFreeAccess::Open => return Err(StatusCode::NOT_FOUND),
             None => None,
         };
         if *method == Method::GET {
@@ -98,12 +91,7 @@ impl EncryptedFreeSource {
             if let Some(actor) = actor {
                 let recorded = state
                     .opened
-                    .record_for_session(
-                        actor,
-                        chapter,
-                        initial.pinned.version_id.get(),
-                        digest,
-                    )
+                    .record_for_session(actor, chapter, initial.pinned.version_id.get(), digest)
                     .await
                     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
                 if !recorded {

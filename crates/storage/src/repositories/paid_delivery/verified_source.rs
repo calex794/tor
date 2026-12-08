@@ -28,15 +28,12 @@ impl<S: PrivateObjectStore> VerifiedChapterSourcePort for PgPrivateDelivery<S> {
             || encrypted.codec != ContentCodec::Gzip
             || !valid_ciphertext_size(&encrypted.object)
             || *plaintext_sha256 == [0; 32]
-            || encrypted.aad
-                != chapter_aad(pinned, &encrypted.object.object_id, plaintext_sha256)
+            || encrypted.aad != chapter_aad(pinned, &encrypted.object.object_id, plaintext_sha256)
         {
             return Err(DeliveryError::Invalid);
         }
-        let key = PrivateObjectKey::for_object(
-            EncryptedObjectKind::Chapter,
-            &encrypted.object.object_id,
-        );
+        let key =
+            PrivateObjectKey::for_object(EncryptedObjectKind::Chapter, &encrypted.object.object_id);
         // Exact edition, registry, release and manifest must agree. Neither
         // tariff nor the existence of this object is a reading entitlement.
         let row = sqlx::query(
