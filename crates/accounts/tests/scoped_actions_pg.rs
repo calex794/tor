@@ -47,8 +47,9 @@ async fn a09_pg_scoped_comment_budget_is_atomic_across_pools_and_replay_safe() {
         let command = digest(&format!("ab08-{nonce}-cmd-{i}"));
         tasks.spawn(async move { accounts.permit_comment_action(actor, &command).await });
     }
-    while let Some(task) = tasks.join_next().await {
-        assert_eq!(task.unwrap().unwrap(), ScopedActionAdmission::Allowed);
+    while !tasks.is_empty() {
+        let task = tasks.join_next().await.unwrap();
+        assert_eq!(task.unwrap(), ScopedActionAdmission::Allowed);
     }
 
     let blocked = b

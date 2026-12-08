@@ -100,8 +100,8 @@ async fn a09_spray_shared_atomic_locks_and_nat_safety() {
                 .await
         });
     }
-    while let Some(result) = jobs.join_next().await {
-        result.unwrap().unwrap();
+    while !jobs.is_empty() {
+        jobs.join_next().await.unwrap().unwrap();
     }
     let race_counts: (i32, i32) = sqlx::query_as(
         "SELECT failed_attempts,distinct_targets FROM auth_spray_windows

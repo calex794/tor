@@ -319,7 +319,11 @@ async fn s005_real_s3_head_transport_failure_never_returns_presigned_grant() {
     let breaker = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let unavailable_endpoint = format!("http://{}", breaker.local_addr().unwrap());
     let disconnect = tokio::spawn(async move {
-        while let Ok((socket, _)) = breaker.accept().await {
+        loop {
+            let accepted = breaker.accept().await;
+            let Ok((socket, _)) = accepted else {
+                break;
+            };
             drop(socket);
         }
     });
@@ -445,8 +449,8 @@ async fn g_09_reconciliation_2501_private_list_pages() {
             tasks.join_next().await.unwrap().unwrap();
         }
     }
-    while let Some(result) = tasks.join_next().await {
-        result.unwrap();
+    while !tasks.is_empty() {
+        tasks.join_next().await.unwrap().unwrap();
     }
 
     let mut continuation: Option<String> = None;

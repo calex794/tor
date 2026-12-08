@@ -34,9 +34,14 @@ impl PgAuthoring {
             .acquire()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        let opening =
-            Self::plan_paid_free_opening_on(&mut connection, policy, anchor_day, not_before_utc, cap)
-                .await;
+        let opening = Self::plan_paid_free_opening_on(
+            &mut connection,
+            policy,
+            anchor_day,
+            not_before_utc,
+            cap,
+        )
+        .await;
         drop(connection);
         opening
     }

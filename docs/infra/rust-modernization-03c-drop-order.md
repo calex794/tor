@@ -51,3 +51,38 @@ compiler diagnostic reductions per feature profile. No blanket lint allow
 and no mechanical rewriting of unmatched or ambiguous cases. Do not merge
 or deploy while required checks fail. Review remaining test and web locations
 in separate bounded groups.
+
+
+## Second slice — remaining non-Web baseline
+
+Addresses the other 23 non-Web baseline locations (46 out of the original
+147 in total for this PR). Original diagnostic coordinates are from the
+same Production audit, not a new successful compiler run.
+
+| Crate | Additional baseline locations |
+| --- | ---: |
+| Accounts | 4 |
+| Commerce | 1 |
+| Mail | 1 |
+| Reading | 2 |
+| Search | 1 |
+| Social | 5 |
+| Storage | 7 |
+| Support | 1 |
+| Traffic Behavior | 1 |
+| Total | 23 |
+
+Explicit awaited bindings preserve the order of query evaluation and
+scope of transaction locks. Social projection still takes the pair lock
+before checking a block; every membership branch and the group lock /
+offer check remain in the original order. Default denial is unchanged.
+The SEO response size limit, reconciliation cursor termination, transport
+disconnect, and worker shutdown conditions are unchanged. JoinSet drain
+loops use is_empty and join_next exclusively in the owning task; no new
+tasks are inserted during the drain. Retain all original assertions.
+No new allocations on the hot path, new dependency or lint suppression.
+The existing 999-line Social integration file remains within its limit.
+Also applied the exact CI rustfmt diff to paid_free_opening.rs.
+
+Remaining baseline: 101 Web locations, subject to fresh compiler evidence.
+Do not merge until current CI has passed.
