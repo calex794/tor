@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use tor_contracts::paid_delivery::{
     AssetDeliveryGrant, ChapterVersionRef, ContentCodec, DeliveryError, EncryptedObjectKind,
     EncryptedObjectRef, FreeEditionAssetPort, ObjectId, PositiveId, PrivateObjectDeliveryPort,
-    VerifiedAssetSource, VerifiedAssetSourcePort, DEFAULT_SIGNED_GET_TTL,
+    VerifiedAssetSource, VerifiedAssetSourcePort, VerifiedChapterSourcePort, DEFAULT_SIGNED_GET_TTL,
 };
 
 #[async_trait]
@@ -187,4 +187,34 @@ pub async fn read_free_edition_asset_source(
         return Err(DeliveryError::Conflict);
     }
     Ok(source)
+}
+
+/// Verified same-origin body of the exact current or saved encrypted edition.
+/// This is separate from bearer grants and the body-only SEO/reader source.
+/// A caller must enforce its own request and I/O budget; this function does
+/// not mount a route, issue an open intent, or record a historical pin.
+pub async fn read_free_edition_chapter_source(
+    authority: &dyn AssetBearingFreePort,
+    storage: &dyn VerifiedChapterSourcePort,
+    pinned: ChapterVersionRef,
+    access: FreeAssetAccess<'_>,
+) -> Result<String, DeliveryError> {
+    let initial = resolve(authority, pinned, access, true).await?;
+    let (encrypted, expected_sha) = initial.body();
+    let body = storage
+        .read_verified_chapter(pinned, encrypted, expected_sha)
+        .await?;
+    let hash: [u8; 32] = Sha256::digest(body.as_bytes()).into();
+    if body.is_empty()
+        || body.len() > 200_000
+        || body.contains('\0')
+        || body.chars().count() > 50_000
+        || &hash != expected_sha
+    {
+        return Err(DeliveryError::Unavailable);
+    }
+    if resolve(authority, pinned, access, true).await? != initial {
+        return Err(DeliveryError::Conflict);
+    }
+    Ok(body)
 }

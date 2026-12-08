@@ -54,7 +54,8 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_ENCRYPTED_GUEST_PREFIX_LEASE_AND_BOUNDED_HTTP_OK",
                    "DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK",
                    "DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK",
-                   "DROP_U_FREE_ASSET_VERIFIED_SAME_ORIGIN_OK"):
+                   "DROP_U_FREE_ASSET_VERIFIED_SAME_ORIGIN_OK",
+                   "DROP_U_IMAGE_BEARING_BODY_EXACT_CURRENT_SAVED_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "node" and args[0] in (
@@ -311,6 +312,7 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK",
             "DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK",
             "DROP_U_FREE_ASSET_VERIFIED_SAME_ORIGIN_OK",
+            "DROP_U_IMAGE_BEARING_BODY_EXACT_CURRENT_SAVED_OK",
         ):
             with self.subTest(missing=missing):
                 result, calls, receipt, leftovers = self.invoke(

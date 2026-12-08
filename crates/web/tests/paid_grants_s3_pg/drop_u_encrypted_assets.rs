@@ -8,8 +8,9 @@ use tor_contracts::paid_delivery::{
 use tor_reading::{
     repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary},
     services::paid_delivery::{
-        issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
-        CurrentEncryptedFreePort, FreeAssetAccess,
+        issue_free_edition_asset_grant, read_free_edition_asset_source,
+        read_free_edition_chapter_source, AssetBearingFreePort, CurrentEncryptedFreePort,
+        FreeAssetAccess,
     },
 };
 
@@ -167,6 +168,28 @@ pub(super) async fn verify(
         .unwrap()
         .unwrap();
     assert_eq!(current.encrypted, before);
+    let body_source = |access| {
+        read_free_edition_chapter_source(&authority, &signer, pinned, access)
+    };
+    assert_eq!(
+        body_source(FreeAssetAccess::Current(None)).await.unwrap(),
+        TEXT
+    );
+    let wrong_version = ChapterVersionRef {
+        chapter_id: pinned.chapter_id,
+        version_id: PositiveId::new(pinned.version_id.get() + 1).unwrap(),
+    };
+    assert_eq!(
+        read_free_edition_chapter_source(
+            &authority,
+            &signer,
+            wrong_version,
+            FreeAssetAccess::Current(None),
+        )
+        .await
+        .unwrap_err(),
+        DeliveryError::Conflict
+    );
     let path = format!(
         "/api/v1/chapters/{chapter}/free-assets/{ASSET}?version_id={}",
         pinned.version_id.get()
@@ -201,6 +224,16 @@ pub(super) async fn verify(
         DeliveryError::Denied
     );
     assert_image(private_get(&app, &path, Some(&token)).await).await;
+    assert_eq!(
+        body_source(FreeAssetAccess::Current(None)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    assert_eq!(
+        body_source(FreeAssetAccess::Current(Some(&digest)))
+            .await
+            .unwrap(),
+        TEXT
+    );
     for (name, value) in [
         ("origin", "https://foreign.example"),
         ("range", "bytes=0-15"),
@@ -276,6 +309,10 @@ pub(super) async fn verify(
         issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
         DeliveryError::Hidden
     );
+    assert_eq!(
+        body_source(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
     capture
         .issue_intent(
             reader,
@@ -325,6 +362,18 @@ pub(super) async fn verify(
         StatusCode::NOT_FOUND
     );
     assert_image(private_get(&app, &saved_path, Some(&token)).await).await;
+    assert_eq!(
+        body_source(FreeAssetAccess::Current(None)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    assert_eq!(
+        body_source(FreeAssetAccess::Saved(&foreign)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    assert_eq!(
+        body_source(FreeAssetAccess::Saved(&digest)).await.unwrap(),
+        TEXT
+    );
     assert!(matches!(
         source(FreeAssetAccess::Current(None)).await,
         Err(DeliveryError::Hidden)
@@ -351,6 +400,10 @@ pub(super) async fn verify(
         issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
         DeliveryError::Hidden
     );
+    assert_eq!(
+        body_source(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
     pg(
         url,
         &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
@@ -374,6 +427,11 @@ pub(super) async fn verify(
     );
     println!("DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK");
     println!("DROP_U_FREE_ASSET_VERIFIED_SAME_ORIGIN_OK");
+    assert_eq!(
+        body_source(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    println!("DROP_U_IMAGE_BEARING_BODY_EXACT_CURRENT_SAVED_OK");
 }
 
 async fn assert_image(response: Response) {
