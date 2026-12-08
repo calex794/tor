@@ -1,6 +1,9 @@
 //! D-05 / #1022: actual PG18, MinIO and authenticated Layer FREE SINGLE
 //! grant. Runs only against the disposable tor_ci and loopback S3 from CI.
 #![cfg(feature = "s3-free")]
+#[cfg(feature = "s3-paid")]
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Credentials, Region},
     Client,
@@ -124,6 +127,13 @@ async fn call(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PG18/MinIO, single-thread CI"]
 async fn d05_layer_free_single_historical_buyer_signed_read_and_denials() {
+    #[cfg(feature = "s3-paid")]
+    if isolated_env::ran_in_child(
+        "d05_layer_free_single_historical_buyer_signed_read_and_denials",
+        &["TOR_LAYER_READER_ENABLED"],
+    ) {
+        return;
+    }
     let url = env::var("TEST_DATABASE_URL").unwrap();
     assert!(
         url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"),

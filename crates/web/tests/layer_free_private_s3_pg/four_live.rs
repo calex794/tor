@@ -126,7 +126,7 @@ pub(super) async fn install(
 }
 
 pub(super) async fn paid_router(url: &str, accounts: &PgAccounts, client: &Client) -> Router {
-    env::set_var("TOR_LAYER_READER_ENABLED", "1");
+    assert_eq!(env::var("TOR_LAYER_READER_ENABLED").as_deref(), Ok("1"));
     let pool = accounts.pool().clone();
     let store = S3PrivateStore::new(client.clone(), BUCKET.to_owned()).unwrap();
     let signer = PgPrivateDelivery::new(
@@ -146,7 +146,6 @@ pub(super) async fn paid_router(url: &str, accounts: &PgAccounts, client: &Clien
         None,
     )
     .unwrap();
-    env::remove_var("TOR_LAYER_READER_ENABLED");
     result
 }
 
