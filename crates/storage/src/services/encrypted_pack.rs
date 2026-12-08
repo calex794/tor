@@ -56,6 +56,43 @@ pub struct EncryptedPackFrame {
 }
 
 impl EncryptedPackFrame {
+    /// Reconstruct only after an exact committed catalog join, never from
+    /// HTTP input. This checks geometry; the selected range still needs SHA.
+    #[cfg(feature = "pg")]
+    pub(crate) fn from_catalog(
+        id: ObjectId,
+        bucket: String,
+        size: u64,
+        sha256: [u8; 32],
+        member: EncryptedPackMember,
+        offset: u64,
+    ) -> Result<Self, StorageError> {
+        if !valid_private_bucket(&bucket)
+            || !(17..=MAX_FREE_PACK_BYTES).contains(&size)
+            || sha256 == [0; 32]
+            || member.object.kind != EncryptedObjectKind::Chapter
+            || !valid_ciphertext_size(&member.object)
+            || member.object.sha256_ciphertext == [0; 32]
+            || offset
+                .checked_add(member.object.size_bytes)
+                .is_none_or(|end| end > size)
+        {
+            return Err(StorageError::Invalid);
+        }
+        let target = EncryptedPackTarget {
+            key: format!("private/encrypted-packs/{}.bin", id.as_str()),
+            id,
+            bucket,
+            size,
+            sha256,
+        };
+        Ok(Self {
+            target,
+            member,
+            offset,
+        })
+    }
+
     pub fn target(&self) -> &EncryptedPackTarget {
         &self.target
     }

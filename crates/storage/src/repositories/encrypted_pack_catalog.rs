@@ -4,6 +4,9 @@ use crate::{domain::provider::StorageError, services::encrypted_pack::VerifiedEn
 use serde_json::json;
 use sqlx::PgPool;
 
+mod selection;
+pub use selection::EncryptedPlacementSelection;
+
 pub struct PgEncryptedPackCatalog {
     pool: PgPool,
 }

@@ -1,6 +1,9 @@
 //! Real isolated PG18 and MinIO: candidate rows cannot substitute logical
 //! identity, become partial, overlap, or alter existing SINGLE references.
 use super::*;
+
+#[path = "drop_u_pack_selection.rs"]
+mod selection;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_storage::{
     domain::provider::StorageError,
@@ -216,5 +219,6 @@ pub(super) async fn verify(url: &str, owner: i64, store: &S3PrivateStore, kek: &
         store.get_verified(&sources[0].0.object).await.unwrap(),
         sources[0].1
     );
+    selection::verify(url, &candidate, &packs, store, &sources, &id).await;
     println!("DROP_U_ENCRYPTED_PACK_CATALOG_OK");
 }
