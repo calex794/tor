@@ -15,8 +15,7 @@ use tor_books::repositories::guest_prefix::{GuestPrefixTarget, PgGuestPrefix};
 use tor_reading::repositories::PgReader;
 use tor_search::PgSearch;
 use tor_web::{
-    chapter_import_worker::ChapterImportWorkerResult,
-    guest_reading_pilot::GuestReadingPilot,
+    chapter_import_worker::ChapterImportWorkerResult, guest_reading_pilot::GuestReadingPilot,
     seo_http::chapter_delivery::prepare_with_store,
 };
 use tower::ServiceExt;
@@ -60,13 +59,7 @@ struct OwnerEditor {
 }
 
 impl OwnerEditor {
-    async fn save(
-        &self,
-        app: &Router,
-        mode: &str,
-        cutoff: usize,
-        revision: i64,
-    ) -> StatusCode {
+    async fn save(&self, app: &Router, mode: &str, cutoff: usize, revision: i64) -> StatusCode {
         let form = format!(
             "guest_read_mode={mode}&guest_open_through_chapter_no={cutoff}&guest_preview_percent=20&expected_revision={revision}&csrf_token={}",
             self.csrf
@@ -273,7 +266,14 @@ async fn auth_read_restricted_matrix() {
         csrf,
         path: format!("{settings}/guest-reading"),
     };
-    let (status, _, html) = get(&base_app, Method::GET, &settings, Some(&editor.cookie), false).await;
+    let (status, _, html) = get(
+        &base_app,
+        Method::GET,
+        &settings,
+        Some(&editor.cookie),
+        false,
+    )
+    .await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("value=\"login_preview\" disabled"));
     assert_eq!(
@@ -297,7 +297,14 @@ async fn auth_read_restricted_matrix() {
         generate_session_token(), editor.csrf
     );
     assert_eq!(
-        post(&app, "/me/books", &editor.cookie, ORIGIN, &forged.replace(' ', "+")).await,
+        post(
+            &app,
+            "/me/books",
+            &editor.cookie,
+            ORIGIN,
+            &forged.replace(' ', "+")
+        )
+        .await,
         StatusCode::FORBIDDEN
     );
     let other = super::support::insert_book(&f.url, f.actor, "AUTH-READ non-pilot");
@@ -325,11 +332,25 @@ async fn auth_read_restricted_matrix() {
         editor.csrf
     );
     assert_eq!(
-        post(&app, &editor.path, &editor.cookie, "https://foreign.invalid", &forged).await,
+        post(
+            &app,
+            &editor.path,
+            &editor.cookie,
+            "https://foreign.invalid",
+            &forged
+        )
+        .await,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        post(&app, &editor.path, &editor.cookie, ORIGIN, &forged.replace(&editor.csrf, "invalid")).await,
+        post(
+            &app,
+            &editor.path,
+            &editor.cookie,
+            ORIGIN,
+            &forged.replace(&editor.csrf, "invalid")
+        )
+        .await,
         StatusCode::FORBIDDEN
     );
     // Actually restrict through the owner HTTP CAS before checking TOC.
@@ -371,11 +392,15 @@ async fn auth_read_restricted_matrix() {
             editor.save(&app, "login_preview", cutoff, revision).await,
             StatusCode::SEE_OTHER
         );
-        let (status, _, html) = get(&app, Method::GET, &settings, Some(&editor.cookie), false).await;
+        let (status, _, html) =
+            get(&app, Method::GET, &settings, Some(&editor.cookie), false).await;
         assert_eq!(status, StatusCode::OK);
         assert!(html.contains("value=\"login_preview\" selected"));
         assert!(html.contains(&format!("step=\"1\" value=\"{cutoff}\"")));
-        assert!(html.contains(&format!("name=\"expected_revision\" value=\"{}\"", phase + 2)));
+        assert!(html.contains(&format!(
+            "name=\"expected_revision\" value=\"{}\"",
+            phase + 2
+        )));
         let expected: BTreeSet<_> = ids[..cutoff].iter().copied().collect();
         let candidates: BTreeSet<_> = search
             .seo_guest_full_chapter_candidates_in_bucket(0)

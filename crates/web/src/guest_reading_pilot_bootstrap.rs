@@ -55,9 +55,9 @@ pub fn attach(
 ) -> Result<axum::Router, Box<dyn Error>> {
     match pilot {
         Some(pilot) => Ok(app.layer(axum::Extension(pilot))),
-        None if book_id.is_some() => Err(
-            "Guest reading pilot requires authenticated PostgreSQL and verified runtime".into(),
-        ),
+        None if book_id.is_some() => {
+            Err("Guest reading pilot requires authenticated PostgreSQL and verified runtime".into())
+        }
         None => Ok(app),
     }
 }

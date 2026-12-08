@@ -374,13 +374,20 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             storage,
                         ));
                 }
-                (pending_seo_worker, pending_guest_prefix, pending_guest_pilot) =
-                    guest_reading_pilot_bootstrap::prepare(
-                        &catalog, secure, seo_worker_config, guest_prefix_mode, guest_pilot_id,
-                        #[cfg(feature = "s3-free")]
-                        free_author.as_ref(),
-                    )
-                    .await?;
+                (
+                    pending_seo_worker,
+                    pending_guest_prefix,
+                    pending_guest_pilot,
+                ) = guest_reading_pilot_bootstrap::prepare(
+                    &catalog,
+                    secure,
+                    seo_worker_config,
+                    guest_prefix_mode,
+                    guest_pilot_id,
+                    #[cfg(feature = "s3-free")]
+                    free_author.as_ref(),
+                )
+                .await?;
                 #[cfg(feature = "s3-free")]
                 if drop_pack_worker_enabled
                     || drop_pack_planner_enabled
