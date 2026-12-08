@@ -183,6 +183,25 @@ pub(super) async fn verify(
         read_free_edition_asset_source(&authority, &assets, &signer, pinned, &asset, access)
     };
     let expected_png = hex::decode(PNG).unwrap();
+    let http = tor_web::free_reader_http::encrypted_asset_source_router(
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+        Arc::new(
+            PgPrivateDelivery::new(
+                catalog.pool().clone(),
+                store.clone(),
+                kek.clone(),
+                STORE.to_owned(),
+            )
+            .unwrap(),
+        ),
+    );
+    let path = format!(
+        "/api/v1/chapters/{chapter}/free-assets/{ASSET}?version_id={}",
+        pinned.version_id.get()
+    );
+    assert_image(http_get(&http, &path, None, false).await, &expected_png).await;
     let open = read(FreeAssetAccess::Current(None)).await.unwrap();
     assert_eq!(open.media_type, "image/png");
     assert_eq!(open.bytes, expected_png);
@@ -216,6 +235,19 @@ pub(super) async fn verify(
     let restricted = read(FreeAssetAccess::Current(Some(&digest))).await.unwrap();
     assert_eq!(restricted.media_type, "image/png");
     assert_eq!(restricted.bytes, expected_png);
+    assert_eq!(
+        http_get(&http, &path, None, false).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_image(
+        http_get(&http, &path, Some(&token), false).await,
+        &expected_png,
+    )
+    .await;
+    assert_eq!(
+        http_get(&http, &path, Some(&token), true).await.status(),
+        StatusCode::FORBIDDEN
+    );
     let (revoked_actor, revoked_token) =
         user(&accounts, "drop-u-image-revoked@tor-ci.example").await;
     let revoked = session_token_digest(&revoked_token);
@@ -288,6 +320,22 @@ pub(super) async fn verify(
         read(FreeAssetAccess::Current(None)).await,
         Err(DeliveryError::Hidden)
     ));
+    let saved_path = format!("{path}&mode=saved");
+    assert_eq!(
+        http_get(&http, &path, Some(&token), false).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_image(
+        http_get(&http, &saved_path, Some(&token), false).await,
+        &expected_png,
+    )
+    .await;
+    assert_eq!(
+        http_get(&http, &saved_path, Some(&other_token), false)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
     let saved_source = read(FreeAssetAccess::Saved(&digest)).await.unwrap();
     assert_eq!(saved_source.bytes, expected_png);
     assert!(matches!(
@@ -331,6 +379,42 @@ pub(super) async fn verify(
     ));
     println!("DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK");
     println!("DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK");
+    assert_eq!(
+        http_get(&http, &saved_path, Some(&token), false)
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    println!("DROP_U_FREE_ASSET_SAME_ORIGIN_HTTP_OK");
+}
+
+async fn http_get(app: &Router, path: &str, token: Option<&str>, range: bool) -> Response {
+    let mut request = Request::builder().uri(path);
+    if let Some(token) = token {
+        request = request.header(header::COOKIE, format!("tor-dev-session={token}"));
+    }
+    if range {
+        request = request.header(header::RANGE, "bytes=0-5");
+    }
+    app.clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+}
+
+async fn assert_image(response: Response, expected: &[u8]) {
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(response.headers()["cross-origin-resource-policy"], "same-origin");
+    assert!(!response.headers().contains_key(header::LOCATION));
+    assert_eq!(
+        to_bytes(response.into_body(), 8 * 1024 * 1024)
+            .await
+            .unwrap()
+            .as_ref(),
+        expected
+    );
 }
 
 fn decrypt_png(content: Value) {

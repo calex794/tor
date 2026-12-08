@@ -27,11 +27,13 @@ use tor_storage::{
     services::free_chapter::{FreeChapterObject, FreeChapterStore},
 };
 
+mod encrypted_asset;
 mod encrypted_single;
 mod encrypted_source;
 mod layer_archive;
 mod verified_grant;
 
+pub use encrypted_asset::router as encrypted_asset_source_router;
 pub use encrypted_single::{
     router as encrypted_single_router, with_reader as with_encrypted_single_reader,
     with_reader_and_source as with_encrypted_single_reader_and_source,
