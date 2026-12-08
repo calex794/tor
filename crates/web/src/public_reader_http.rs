@@ -173,7 +173,16 @@ pub(super) async fn reader_page(
     // session-bound reader, purchase, or excerpt decision with SEO evidence.
     let publication = publication.filter(|_| digest.is_none());
     let proof = match publication.as_ref() {
-        Some(config) => match config.prepare(&state, id).await {
+        Some(config) => match config
+            .prepare(
+                &state,
+                id,
+                cipher_reader
+                    .as_ref()
+                    .and_then(EncryptedFreeShell::seo_source),
+            )
+            .await
+        {
             Ok(proof) => proof,
             Err(_) => return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         },

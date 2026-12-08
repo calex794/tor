@@ -58,7 +58,9 @@ if [[ "$lane" == paid ]]; then
   # A green Cargo exit alone cannot stand in for the actual new browser cases.
   for marker in DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK \
     DROP_U_SERVER_VERIFIED_SOURCE_RESTRICTED_SESSION_NO_GUEST_FULL_TEXT_OK \
-    DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK; do
+    DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK \
+    DROP_U_ENCRYPTED_SEO_EXACT_SSR_AND_LIVE_MAP_OK \
+    DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK; do
     if ! grep -Fxq "$marker" "$snapshot_log"; then
       echo "Missing required DROP-U reader proof: $marker" >&2
       exit 1
