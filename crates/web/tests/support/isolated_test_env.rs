@@ -5,14 +5,25 @@ const CHILD_TEST: &str = "TOR_ISOLATED_TEST_CHILD";
 
 /// True in the parent after the exact child test has passed; false in the child.
 pub(super) fn ran_in_child(test_name: &str, flags: &[&str]) -> bool {
+    let settings: Vec<_> = flags.iter().map(|&name| (name, Some("1"))).collect();
+    ran_in_child_with_env(test_name, &settings)
+}
+
+/// A missing value must be absent in the child, not an empty string.
+pub(super) fn ran_in_child_with_env(test_name: &str, settings: &[(&str, Option<&str>)]) -> bool {
     if std::env::var(CHILD_TEST).ok().as_deref() == Some(test_name) {
-        for &name in flags {
-            assert_eq!(std::env::var(name).ok().as_deref(), Some("1"), "{name}");
+        for &(name, value) in settings {
+            assert_eq!(
+                std::env::var_os(name).as_deref(),
+                value.map(std::ffi::OsStr::new),
+                "{name}"
+            );
         }
         return false;
     }
 
-    let output = Command::new(std::env::current_exe().expect("test executable"))
+    let mut command = Command::new(std::env::current_exe().expect("test executable"));
+    command
         .arg(test_name)
         .args([
             "--exact",
@@ -20,10 +31,18 @@ pub(super) fn ran_in_child(test_name: &str, flags: &[&str]) -> bool {
             "--nocapture",
             "--test-threads=1",
         ])
-        .env(CHILD_TEST, test_name)
-        .envs(flags.iter().map(|&name| (name, "1")))
-        .output()
-        .expect("isolated test process");
+        .env(CHILD_TEST, test_name);
+    for &(name, value) in settings {
+        match value {
+            Some(value) => {
+                command.env(name, value);
+            }
+            None => {
+                command.env_remove(name);
+            }
+        }
+    }
+    let output = command.output().expect("isolated test process");
     let stdout = String::from_utf8_lossy(&output.stdout);
     print!("{stdout}");
     eprint!("{}", String::from_utf8_lossy(&output.stderr));
@@ -37,6 +56,24 @@ pub(super) fn ran_in_child(test_name: &str, flags: &[&str]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn child_environment_can_remove_and_set_values() {
+        const FLAG: &str = "TOR_ISOLATED_TEST_VALUE";
+        let before = std::env::var_os(FLAG);
+        let path_before = std::env::var_os("PATH");
+        let settings = [(FLAG, Some("0")), ("PATH", None)];
+        if ran_in_child_with_env(
+            "isolated_env::tests::child_environment_can_remove_and_set_values",
+            &settings,
+        ) {
+            assert_eq!(std::env::var_os(FLAG), before);
+            assert_eq!(std::env::var_os("PATH"), path_before);
+        } else {
+            assert_eq!(before.as_deref(), Some(std::ffi::OsStr::new("0")));
+            assert!(path_before.is_none());
+        }
+    }
 
     #[test]
     fn child_environment_isolated() {

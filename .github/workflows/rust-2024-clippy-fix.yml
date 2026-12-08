@@ -7,7 +7,7 @@ permissions:
 jobs:
   patch:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -29,6 +29,23 @@ jobs:
           done
           cargo fmt --all
           git diff --check
+      - name: Verify strict library lints after mechanical changes
+        if: always()
+        run: cargo clippy --locked --workspace --lib --all-features --keep-going -- -D warnings
+      - name: Inventory remaining global environment writes
+        if: always()
+        shell: bash
+        run: |
+          git grep -n -E '\b(set_var|remove_var)[[:space:]]*\(' -- '*.rs' | tee env-mutations.txt || test "${PIPESTATUS[0]}" = 1
+      - name: Check all workspace targets with combined features
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          cargo check --locked --workspace --all-targets --all-features --keep-going 2>&1 | tee edition-check.log
+          status=${PIPESTATUS[0]}
+          echo "check exit: $status"
+          exit "$status"
       - name: Emit verified line patches for review
         if: always()
         shell: bash
@@ -52,6 +69,9 @@ jobs:
         if: always()
         with:
           name: rust-2024-mechanical-patch
-          path: rust-2024-clippy.patch
+          path: |
+            rust-2024-clippy.patch
+            env-mutations.txt
+            edition-check.log
           if-no-files-found: error
           retention-days: 7

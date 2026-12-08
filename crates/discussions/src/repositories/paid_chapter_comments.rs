@@ -144,8 +144,8 @@ impl PgPaidChapterComments {
         .await;
         let result = match inserted {
             Ok(Some(id)) => {
-                if let Some(a) = c.anchor {
-                    if sqlx::query(
+                if let Some(a) = c.anchor
+                    && sqlx::query(
                         "INSERT INTO discussion_anchors
                          (comment_id,chapter_id,version_id,block_key,start_utf16,end_utf16)
                          VALUES($1,$2,$3,$4,$5,$6)",
@@ -159,9 +159,8 @@ impl PgPaidChapterComments {
                     .execute(&mut *tx)
                     .await
                     .is_err()
-                    {
-                        return CreateResult::Unavailable;
-                    }
+                {
+                    return CreateResult::Unavailable;
                 }
                 CreateResult::Created(id)
             }

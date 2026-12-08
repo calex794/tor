@@ -100,15 +100,15 @@ fn render(
             )
             .expect("render message");
         }
-        if messages.len() == 50 {
-            if let Some(first) = messages.first() {
-                write!(
+        if messages.len() == 50
+            && let Some(first) = messages.first()
+        {
+            write!(
                     body,
                     r#"<nav aria-label="Страницы переписки"><a href="/books/{book_id}/room?before={}">Предыдущие сообщения</a></nav>"#,
                     first.id
                 )
                 .expect("page cursor");
-            }
         }
         write!(
             body,

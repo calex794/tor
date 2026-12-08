@@ -27,13 +27,16 @@ use tor_storage::{
     services::free_chapter::{FreeChapterObject, FreeChapterStore},
 };
 
+mod encrypted_asset;
 mod encrypted_single;
 mod encrypted_source;
 mod layer_archive;
 mod verified_grant;
 
+pub use encrypted_asset::router as encrypted_asset_source_router;
 pub use encrypted_single::{
     router as encrypted_single_router, with_reader as with_encrypted_single_reader,
+    with_reader_and_assets as with_encrypted_single_reader_and_assets,
     with_reader_and_source as with_encrypted_single_reader_and_source,
 };
 
@@ -102,12 +105,34 @@ pub fn router(
     bucket: String,
     s3_origin: String,
 ) -> Result<Router, &'static str> {
+    router_with_archive_setting(
+        accounts,
+        secure,
+        public_origin,
+        store,
+        bucket,
+        s3_origin,
+        std::env::var("TOR_LAYER_FREE_ARCHIVE_ENABLED"),
+    )
+}
+
+/// Construct the same routes from an explicit operator configuration snapshot.
+/// The setting has the same fail-closed validation as the environment entry point.
+pub fn router_with_archive_setting(
+    accounts: PgAccounts,
+    secure: bool,
+    public_origin: String,
+    store: S3FreeChapterStore,
+    bucket: String,
+    s3_origin: String,
+    archive_setting: Result<String, std::env::VarError>,
+) -> Result<Router, &'static str> {
     if !valid_reader_s3_origin(&s3_origin) {
         return Err("Invalid TOR_FREE_S3_PUBLIC_ORIGIN");
     }
     // A private historical FREE route is opt-in, independently from the
     // ordinary public S349 grant and the paid Layer reader.
-    let archive_enabled = match std::env::var("TOR_LAYER_FREE_ARCHIVE_ENABLED") {
+    let archive_enabled = match archive_setting {
         Ok(value) if value == "1" => true,
         Ok(value) if value == "0" => false,
         Err(std::env::VarError::NotPresent) => false,
@@ -207,17 +232,22 @@ async fn grant(
         // Optional encrypted SINGLE source shares the existing same-origin
         // origin, Range, speculation and concurrency gates. A selected
         // encrypted source error is terminal; only absence permits legacy.
-        if !saved {
-            if let Some(source) = encrypted_source.as_ref() {
-                match source
+        if let Some(source) = encrypted_source.as_ref() {
+            let result = if saved {
+                source
+                    .0
+                    .serve_saved(&state, id, query.version_id.unwrap_or(0), digest.as_ref())
+                    .await
+            } else {
+                source
                     .0
                     .serve_current(&state, id, digest.as_ref(), &method)
                     .await
-                {
-                    Ok(Some(response)) => return response,
-                    Ok(None) => {}
-                    Err(status) => return free_response(private_response(status, &[])),
-                }
+            };
+            match result {
+                Ok(Some(response)) => return response,
+                Ok(None) => {}
+                Err(status) => return free_response(private_response(status, &[])),
             }
         }
         let (record, bytes) = match verified_grant::issue(resolve, |record| {
@@ -232,12 +262,11 @@ async fn grant(
             // The restricted scripted reader uses the same source endpoint
             // as no-script navigation. Allow its verified render ACK only
             // after the full source was successfully retrieved and rechecked.
-            if matches!(&record, AuthorizedFree::Current(current) if current.requires_same_origin) {
-                if let Err(status) =
+            if matches!(&record, AuthorizedFree::Current(current) if current.requires_same_origin)
+                && let Err(status) =
                     issue_open_intent(&state, digest.as_ref(), record.edition(), true).await
-                {
-                    return private_response(status, &[]);
-                }
+            {
+                return private_response(status, &[]);
             }
             record_served_open(
                 &state.accounts,
@@ -260,10 +289,11 @@ async fn grant(
     let record = authorized.edition();
     // A verified signed SINGLE may finish loading after V2 is published.
     // Save an actor/version/SHA permit before releasing the signed URL.
-    if !saved && method == Method::GET {
-        if let Err(status) = issue_open_intent(&state, digest.as_ref(), record, false).await {
-            return private_response(status, &[]);
-        }
+    if !saved
+        && method == Method::GET
+        && let Err(status) = issue_open_intent(&state, digest.as_ref(), record, false).await
+    {
+        return private_response(status, &[]);
     }
     let sha256 = record
         .sha256

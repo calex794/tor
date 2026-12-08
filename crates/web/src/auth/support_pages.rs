@@ -50,10 +50,10 @@ fn support_list(rows: Option<&[(Chat, String)]>, selected: Option<&Chat>) -> Str
         r#"<aside class="mail-conversation-list" aria-label="Обращения в поддержку"><h2>Обращения</h2>"#,
     );
     let visible = rows.unwrap_or_default();
-    if let Some(chat) = selected {
-        if !visible.iter().any(|(row, _)| row.id == chat.id) {
-            support_row(&mut list, chat, &selected_name(chat, visible), true);
-        }
+    if let Some(chat) = selected
+        && !visible.iter().any(|(row, _)| row.id == chat.id)
+    {
+        support_row(&mut list, chat, &selected_name(chat, visible), true);
     }
     if rows.is_none() {
         list.push_str("<p role=\"status\">Не удалось загрузить список обращений.</p>");
@@ -71,15 +71,15 @@ fn support_list(rows: Option<&[(Chat, String)]>, selected: Option<&Chat>) -> Str
     }
     if selected.is_some() {
         list.push_str(r#"<a class="mail-list-more" href="/odmen/support">Список обращений</a>"#);
-    } else if visible.len() == 100 {
-        if let Some((last, _)) = visible.last() {
-            write!(
-                list,
-                r#"<a class="mail-list-more" href="/odmen/support?before={}">Следующие обращения</a>"#,
-                last.id
-            )
-            .expect("support next");
-        }
+    } else if visible.len() == 100
+        && let Some((last, _)) = visible.last()
+    {
+        write!(
+            list,
+            r#"<a class="mail-list-more" href="/odmen/support?before={}">Следующие обращения</a>"#,
+            last.id
+        )
+        .expect("support next");
     }
     list.push_str("</aside>");
     list
@@ -136,15 +136,15 @@ pub(super) fn chat(
         body.push_str("<p>Обращение закрыто. Новое сообщение автоматически откроет его снова.</p>");
     }
     body.push_str("</header>");
-    if data.has_more {
-        if let Some(m) = data.messages.first() {
-            write!(
-                body,
-                r#"<a class="mail-list-more" href="{base}?before_id={}">Предыдущие сообщения</a>"#,
-                m.id
-            )
-            .expect("support cursor");
-        }
+    if data.has_more
+        && let Some(m) = data.messages.first()
+    {
+        write!(
+            body,
+            r#"<a class="mail-list-more" href="{base}?before_id={}">Предыдущие сообщения</a>"#,
+            m.id
+        )
+        .expect("support cursor");
     }
     if admin {
         write!(body,r#"<div class="mail-thread-messages" id="support-messages" data-admin-support-thread data-poll-url="{base}/messages" aria-live="polite">"#).expect("support admin thread");
@@ -178,10 +178,8 @@ pub(super) fn chat(
         body.push_str(r#"<p data-admin-support-error role="alert" hidden></p>"#);
     }
     body.push_str(r#"<div class="mail-thread-actions">"#);
-    if admin {
-        if let Some(last) = data.messages.last() {
-            write!(body,r#"<form method="post" action="{base}/read"><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="message_id" value="{}"><button type="submit" class="ui-button ui-button--ghost">Отметить обращение прочитанным</button></form>"#,escape_html(csrf),last.id).expect("support read form");
-        }
+    if admin && let Some(last) = data.messages.last() {
+        write!(body,r#"<form method="post" action="{base}/read"><input type="hidden" name="csrf_token" value="{}"><input type="hidden" name="message_id" value="{}"><button type="submit" class="ui-button ui-button--ghost">Отметить обращение прочитанным</button></form>"#,escape_html(csrf),last.id).expect("support read form");
     }
     write!(
         body,

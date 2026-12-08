@@ -141,19 +141,19 @@ fn queue_body(
     if items.is_empty() {
         cards.push_str(r#"<p class="admin-report-empty">Нет обложек на проверке.</p>"#);
     }
-    if items.len() == 40 {
-        if let Some(last) = items.last() {
-            cards.push_str(&format!(
-                "<form method=\"get\" action=\"/moderation/covers\">
+    if items.len() == 40
+        && let Some(last) = items.last()
+    {
+        cards.push_str(&format!(
+            "<form method=\"get\" action=\"/moderation/covers\">
                  <input type=\"hidden\" name=\"before\" value=\"{}\">
                  <input type=\"hidden\" name=\"q\" value=\"{search}\">
                  <input type=\"hidden\" name=\"kind\" value=\"{kind}\">
                  <input type=\"hidden\" name=\"level\" value=\"{level}\">
                  <input type=\"hidden\" name=\"wait\" value=\"{wait}\">
                  <button type=\"submit\">Следующая страница</button></form>",
-                last.id
-            ));
-        }
+            last.id
+        ));
     }
     pages::layout(
         "Модерация обложек",

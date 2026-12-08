@@ -85,14 +85,14 @@ pub(super) fn cdn_image_csp(mut response: Response, origin: Option<&str>) -> Res
     let Some(origin) = origin else {
         return response;
     };
-    if let Some(previous) = response.headers().get("content-security-policy") {
-        if let Ok(policy) = previous.to_str() {
-            let updated = policy.replace("img-src 'self';", &format!("img-src 'self' {origin};"));
-            if let Ok(value) = axum::http::HeaderValue::from_str(&updated) {
-                response
-                    .headers_mut()
-                    .insert("content-security-policy", value);
-            }
+    if let Some(previous) = response.headers().get("content-security-policy")
+        && let Ok(policy) = previous.to_str()
+    {
+        let updated = policy.replace("img-src 'self';", &format!("img-src 'self' {origin};"));
+        if let Ok(value) = axum::http::HeaderValue::from_str(&updated) {
+            response
+                .headers_mut()
+                .insert("content-security-policy", value);
         }
     }
     response
@@ -189,19 +189,18 @@ pub(super) async fn book_html(
         book_follow_page::attach(&state.follow_control, headers, book_id, html, query).await;
     // Preserve the preexisting opt-in Surprise-only exception. Other real
     // book responses retain script-src 'none', just like other private pages.
-    if crate::auth::surprise_http::enabled() {
-        if let Some(value) = response.headers().get("content-security-policy") {
-            if let Ok(policy) = value.to_str() {
-                let updated = policy.replace(
-                    "script-src 'none';",
-                    "script-src 'self'; connect-src 'self';",
-                );
-                if let Ok(value) = axum::http::HeaderValue::from_str(&updated) {
-                    response
-                        .headers_mut()
-                        .insert("content-security-policy", value);
-                }
-            }
+    if crate::auth::surprise_http::enabled()
+        && let Some(value) = response.headers().get("content-security-policy")
+        && let Ok(policy) = value.to_str()
+    {
+        let updated = policy.replace(
+            "script-src 'none';",
+            "script-src 'self'; connect-src 'self';",
+        );
+        if let Ok(value) = axum::http::HeaderValue::from_str(&updated) {
+            response
+                .headers_mut()
+                .insert("content-security-policy", value);
         }
     }
     crate::recommendation_http::visits::book_response(

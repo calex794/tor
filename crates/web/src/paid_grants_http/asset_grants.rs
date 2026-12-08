@@ -82,8 +82,8 @@ pub(super) async fn grant_asset(
             let Some(version) = positive(&grant.version_id) else {
                 return deny(StatusCode::SERVICE_UNAVAILABLE);
             };
-            if body.source.is_none() {
-                if let Err(error) = state
+            if body.source.is_none()
+                && let Err(error) = state
                     .first_direct_grant
                     .record(
                         actor_id,
@@ -93,13 +93,12 @@ pub(super) async fn grant_asset(
                         DirectGrantKind::Asset,
                     )
                     .await
-                {
-                    return deny(status(error));
-                }
+            {
+                return deny(status(error));
             }
             // Persist audit before returning a signed ciphertext image URL.
-            if matches!(body.source, Some(GrantSource::Administrator)) {
-                if let Err(error) = state
+            if matches!(body.source, Some(GrantSource::Administrator))
+                && let Err(error) = state
                     .admin_audit
                     .record(
                         &session_token_digest(&session),
@@ -109,9 +108,8 @@ pub(super) async fn grant_asset(
                         AdminReadAction::SealedAssetGrant,
                     )
                     .await
-                {
-                    return deny(status(error));
-                }
+            {
+                return deny(status(error));
             }
             let mut response = private_response(Json(grant), &[]);
             response.headers_mut().insert(

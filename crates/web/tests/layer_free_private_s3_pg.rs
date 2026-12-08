@@ -1,6 +1,9 @@
 //! D-05 / #1022: actual PG18, MinIO and authenticated Layer FREE SINGLE
 //! grant. Runs only against the disposable tor_ci and loopback S3 from CI.
 #![cfg(feature = "s3-free")]
+#[cfg(feature = "s3-paid")]
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Credentials, Region},
     Client,
@@ -124,6 +127,13 @@ async fn call(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PG18/MinIO, single-thread CI"]
 async fn d05_layer_free_single_historical_buyer_signed_read_and_denials() {
+    #[cfg(feature = "s3-paid")]
+    if isolated_env::ran_in_child(
+        "d05_layer_free_single_historical_buyer_signed_read_and_denials",
+        &["TOR_LAYER_READER_ENABLED"],
+    ) {
+        return;
+    }
     let url = env::var("TEST_DATABASE_URL").unwrap();
     assert!(
         url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"),
@@ -274,17 +284,16 @@ async fn d05_layer_free_single_historical_buyer_signed_read_and_denials() {
         .unwrap();
 
     // This branch's private capability is an explicit operator opt-in.
-    env::set_var("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1");
-    let free_app = tor_web::free_reader_http::router(
+    let free_app = tor_web::free_reader_http::router_with_archive_setting(
         accounts.clone(),
         false,
         ORIGIN.to_owned(),
         store,
         BUCKET.to_owned(),
         ENDPOINT.to_owned(),
+        Ok("1".to_owned()),
     )
     .unwrap();
-    env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
     #[cfg(feature = "s3-paid")]
     let app = free_app.merge(four_live::paid_router(&url, &accounts, &client).await);
     #[cfg(not(feature = "s3-paid"))]

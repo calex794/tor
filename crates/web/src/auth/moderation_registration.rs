@@ -154,18 +154,18 @@ fn render(
     if cards.is_empty() {
         cards.push_str(r#"<p class="admin-report-empty">Нет книг, ожидающих регистрацию.</p>"#);
     }
-    if items.len() == 40 {
-        if let Some(last) = items.last() {
-            cards.push_str(&format!(
-                r#"<form method="get" action="/moderation/books/registrations">
+    if items.len() == 40
+        && let Some(last) = items.last()
+    {
+        cards.push_str(&format!(
+            r#"<form method="get" action="/moderation/books/registrations">
                 <input type="hidden" name="before" value="{}">
                 <input type="hidden" name="q" value="{search}">
                 <input type="hidden" name="level" value="{level}">
                 <input type="hidden" name="wait" value="{wait}">
                 <button type="submit">Следующие заявки</button></form>"#,
-                last.book_id
-            ));
-        }
+            last.book_id
+        ));
     }
     pages::layout(
         "Модерация регистрации книг",
