@@ -88,9 +88,15 @@ pub(super) async fn verify(
         url,
         &format!(
             "UPDATE chapters SET access_level='free',price_amount=0,edit_revision=edit_revision+1
-             WHERE id={id};
-             UPDATE books SET admin_hold=true WHERE id={book}"
+             WHERE id={id}"
         ),
+    );
+    // Returning to FREE cannot resurrect the receipt from before the
+    // intervening tariff change, even though its ciphertext is unchanged.
+    assert!(!shard().await.unwrap().contains(&canonical));
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
     );
     assert!(prepare().await.unwrap().is_none());
     assert!(!shard().await.unwrap().contains(&canonical));

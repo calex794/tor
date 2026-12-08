@@ -46,7 +46,7 @@ const FACT_HASH: &str = "sha256(convert_to((jsonb_build_array(
     admission.chapter_id IS NOT NULL,admission.sealed_at IS NOT NULL
 ) || CASE WHEN v.body_markdown IS NULL AND a.generation IS NULL
               AND s3.chapter_id IS NULL AND v.storage_object_id IS NOT NULL
-    THEN jsonb_build_array('drop-u-encrypted-single-v1',
+    THEN jsonb_build_array('drop-u-encrypted-single-v1',c.edit_revision,
         v.storage_object_id,cipher.id,cipher.state,cipher.object_kind,cipher.codec,
         cipher.bucket,cipher.object_key,cipher.size_bytes,
         encode(cipher.sha256_ciphertext,'hex'),encode(cipher.plaintext_sha256,'hex'),

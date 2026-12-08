@@ -138,6 +138,9 @@ async fn prepare_inner(
         return Ok(None);
     }
     if chapter.body_markdown.is_empty() {
+        if source.is_none() && encrypted.is_none() {
+            return Ok(None);
+        }
         let _slot = REMOTE_SSR_SLOTS
             .try_acquire()
             .map_err(|_| SearchError::Unavailable)?;
