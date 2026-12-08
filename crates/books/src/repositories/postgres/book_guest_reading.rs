@@ -66,7 +66,18 @@ impl PgAuthoring {
                  WHERE conrelid='public.books'::regclass
                    AND conname='books_guest_read_rollout_closed'
              ) AND EXISTS (
-                 SELECT 1 FROM books
+                 SELECT 1 FROM pg_catalog.pg_constraint c
+                 WHERE c.conrelid='public.books'::regclass
+                   AND c.conname='books_guest_read_pilot_scope'
+                   AND c.contype='c' AND c.convalidated AND c.conenforced
+                   AND NOT c.connoinherit
+                   AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+                       pg_catalog.format(
+                           '((guest_read_mode = ''open''::text) OR (id = %L::bigint))',
+                           $1::bigint
+                       )
+             ) AND EXISTS (
+                 SELECT 1 FROM public.books
                  WHERE id=$1 AND visibility='public' AND visibility_status='active'
                    AND access_level='basic' AND NOT admin_hold AND NOT is_deleted
                    AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
@@ -261,9 +272,10 @@ pub(super) async fn write_policy_change(
     .execute(&mut **tx)
     .await
     .map_err(|error| {
-        if error.as_database_error().and_then(|db| db.constraint())
-            == Some("books_guest_read_rollout_closed")
-        {
+        if matches!(
+            error.as_database_error().and_then(|db| db.constraint()),
+            Some("books_guest_read_rollout_closed" | "books_guest_read_pilot_scope")
+        ) {
             AuthorError::Forbidden
         } else {
             AuthorError::Unavailable

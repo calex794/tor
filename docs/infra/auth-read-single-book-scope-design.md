@@ -75,3 +75,11 @@ before restarting. Never let a flag change bypass reader enforcement.
 Before any actual production activation: exact-main 100k SEO load,
 private origin/cache/TTL, compatible serving processes, installed root
 rollback helper, explicit approval and an eligible selected book.
+
+## Implementation candidate
+
+The owner startup probe now requires the exact PG18 scoped predicate, and
+only the isolated CI matrix exercises privileged constraint transitions.
+The original migration and root rollback predicate remain unchanged.
+The CI proof must include AUTH_READ_DB_SCOPE_PASS, in addition to the
+owner and browser scenarios. Production execution remains unapproved.

@@ -114,8 +114,8 @@ async fn auth_read_restricted_matrix() {
             &f.url,
             "SELECT count(*) FROM pg_constraint WHERE conname='books_guest_read_rollout_closed'"
         ),
-        "0",
-        "only the isolated acceptance database may allow restricted rows"
+        "1",
+        "the disposable matrix must start with the closed migration fence"
     );
 
     let mut source = String::new();
@@ -283,6 +283,7 @@ async fn auth_read_restricted_matrix() {
     assert!(GuestReadingPilot::prepare(&f.catalog, f.book, false)
         .await
         .is_err());
+    scope::install(&f).await;
     let pilot = GuestReadingPilot::prepare(&f.catalog, f.book, true)
         .await
         .unwrap();
@@ -308,6 +309,7 @@ async fn auth_read_restricted_matrix() {
         StatusCode::FORBIDDEN
     );
     let other = super::support::insert_book(&f.url, f.actor, "AUTH-READ non-pilot");
+    scope::reject_other_book(&f, other);
     let other_path = format!("/me/books/{other}/settings/guest-reading");
     let denied = OwnerEditor {
         cookie: editor.cookie.clone(),
@@ -510,6 +512,8 @@ async fn auth_read_restricted_matrix() {
     println!("AUTH_READ_RESTRICTED_MATRIX_PASS: 300 FREE, 200 PAID, 0/10/30/10, live HTTP, TOC, source and revocation");
     browser::check(&f, ids[0], ids[10], ids[300]).await;
 
+    scope::reject_early_restore(&f);
+
     // The same owner can explicitly restore open; the editor remains the
     // only source of policy revisions and audit receipts in this matrix.
     assert_eq!(
@@ -534,7 +538,11 @@ async fn auth_read_restricted_matrix() {
         "2:login_preview:0\n3:login_preview:10\n4:login_preview:30\n5:login_preview:10\n6:open:10"
     );
     println!("AUTH_READ_OWNER_PILOT_PASS: owner CAS, scope, CSRF, audit, open restore");
+    scope::restore(&f).await;
 }
+
+#[path = "seo_pilot_scope.rs"]
+mod scope;
 
 #[path = "seo_restricted_browser.rs"]
 mod browser;

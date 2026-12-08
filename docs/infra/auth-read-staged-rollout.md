@@ -78,6 +78,8 @@ A positive canonical book ID is operator-owned and is admitted only after
 the required authenticated verified runtime, both managed workers,
 explicit prefix worker, PACK reader and SEO HTTP gates are prepared.
 An ineligible book or still-present global rollout CHECK refuses startup.
+The exact validated/enforced single-book CHECK matching the configured ID
+is also required; a missing or altered scoped fence refuses startup.
 Do not set the flag in production yet. It does not lift the CHECK or
 certify edge, private origin, legacy URL expiry or installed root
 rollback code. The pilot capability only mounts the existing owner CAS

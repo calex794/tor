@@ -34,8 +34,9 @@ TOR_DROP_LOAD_CHAPTERS="$load_chapters" cargo test -p tor-web --features "$featu
 # AUTH-READ: the ordinary import suite is finished and its database is
 # disposable. Retire it, then create a genuinely fresh database under
 # the existing migrator-approved name. No production allowlist change.
-# Rename only after migrations succeed; only the renamed database ever
-# loses the rollout CHECK. Cleanup tracks the database we just created.
+# Rename only after migrations succeed; the isolated Rust matrix verifies
+# and replaces the closed fence only after creating the approved book.
+# Cleanup tracks the database we just created.
 psql -X -v ON_ERROR_STOP=1 -c 'DROP DATABASE tor_test WITH (FORCE)'
 psql -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tor_test OWNER tor_migrator'
 matrix_database=tor_test
@@ -53,7 +54,6 @@ SQL
 DATABASE_URL="${MIGRATOR_URL%/tor_ci}/tor_test" cargo run -p tor-migrations --bin tor-migrate
 psql -X -v ON_ERROR_STOP=1 -c 'ALTER DATABASE tor_test RENAME TO tor_auth_read_ci'
 matrix_database=tor_auth_read_ci
-psql -X -v ON_ERROR_STOP=1 -d tor_auth_read_ci -c 'ALTER TABLE books DROP CONSTRAINT books_guest_read_rollout_closed'
 env TEST_DATABASE_URL="${TEST_DATABASE_URL%/tor_test}/tor_auth_read_ci" \
     TOR_AUTH_READ_MATRIX_CI=1 TOR_SEO_MODE=public TOR_SEO_HTTP_READY=1 \
     TOR_CHAPTER_SEO_HTTP_READY=1 TOR_CHAPTER_SEO_RENDER_GENERATION=1 \
