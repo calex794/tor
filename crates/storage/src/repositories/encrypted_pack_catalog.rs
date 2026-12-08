@@ -1,8 +1,6 @@
 //! G: record an independently read-back encrypted PACK as an inert candidate.
 //! No activation, signing, GC, scheduler, entitlement or source selection.
-use crate::{
-    domain::provider::StorageError, services::encrypted_pack::VerifiedEncryptedPack,
-};
+use crate::{domain::provider::StorageError, services::encrypted_pack::VerifiedEncryptedPack};
 use serde_json::json;
 use sqlx::PgPool;
 
@@ -28,7 +26,10 @@ impl PgEncryptedPackCatalog {
     /// independent full provider GET, not a local buffer or HTTP request.
     /// No transaction spans remote I/O. The deferred SQL trigger checks the
     /// entire candidate before commit. Replay accepts only identical data.
-    pub async fn record_candidate(&self, verified: &VerifiedEncryptedPack) -> Result<(), StorageError> {
+    pub async fn record_candidate(
+        &self,
+        verified: &VerifiedEncryptedPack,
+    ) -> Result<(), StorageError> {
         let target = verified.target();
         let frames = verified.frames();
         let count = i32::try_from(frames.len()).map_err(|_| StorageError::Invalid)?;

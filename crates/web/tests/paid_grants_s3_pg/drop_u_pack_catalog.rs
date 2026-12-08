@@ -5,8 +5,7 @@ use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_storage::{
     domain::provider::StorageError,
     repositories::{
-        encrypted_pack_catalog::PgEncryptedPackCatalog,
-        encrypted_pack_s3::S3EncryptedPackStore,
+        encrypted_pack_catalog::PgEncryptedPackCatalog, encrypted_pack_s3::S3EncryptedPackStore,
     },
     services::encrypted_pack::{prepare_encrypted_pack, EncryptedPackMember},
 };
@@ -36,12 +35,7 @@ fn copy_header(id: &str) -> String {
     )
 }
 
-pub(super) async fn verify(
-    url: &str,
-    owner: i64,
-    store: &S3PrivateStore,
-    kek: &Arc<ContentKek>,
-) {
+pub(super) async fn verify(url: &str, owner: i64, store: &S3PrivateStore, kek: &Arc<ContentKek>) {
     assert_eq!(env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
     assert_eq!(env::var("TOR_TEST_S3_ENDPOINT").as_deref(), Ok(ENDPOINT));
     assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
@@ -125,11 +119,17 @@ pub(super) async fn verify(
     candidate.record_candidate(&proof).await.unwrap();
     candidate.record_candidate(&proof).await.unwrap();
     assert_eq!(
-        scalar(url, &format!("SELECT count(*) FROM encrypted_storage_pack_members WHERE pack_id='{PACK}'")),
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM encrypted_storage_pack_members WHERE pack_id='{PACK}'")
+        ),
         2
     );
     for (member, original) in &sources {
-        assert_eq!(packs.fetch_frame(proof.frame(member).unwrap()).await.unwrap(), *original);
+        assert_eq!(
+            packs.fetch_frame(proof.frame(member).unwrap()).await.unwrap(),
+            *original
+        );
         assert_eq!(store.get_verified(&member.object).await.unwrap(), *original);
     }
 
@@ -138,9 +138,15 @@ pub(super) async fn verify(
     wrong.0.pinned = sources[1].0.pinned;
     let wrong = prepare_encrypted_pack(STORE, &ObjectId::parse(WRONG).unwrap(), &[wrong]).unwrap();
     let wrong = packs.upload_and_verify(&wrong).await.unwrap();
-    assert_eq!(candidate.record_candidate(&wrong).await, Err(StorageError::Conflict));
     assert_eq!(
-        scalar(url, &format!("SELECT count(*) FROM encrypted_storage_packs WHERE id='{WRONG}'")),
+        candidate.record_candidate(&wrong).await,
+        Err(StorageError::Conflict)
+    );
+    assert_eq!(
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM encrypted_storage_packs WHERE id='{WRONG}'")
+        ),
         0
     );
 
@@ -170,16 +176,34 @@ pub(super) async fn verify(
     // A real catalog proof is tariff-neutral. Only the disposable fixture
     // changes tariff directly; no production transition is enabled here.
     let chapter = sources[0].0.pinned.chapter_id.get();
-    pg(url, &format!("UPDATE chapters SET access_level='free',price_amount=0,edit_revision=edit_revision+1 WHERE id={chapter}"));
+    pg(
+        url,
+        &format!("UPDATE chapters SET access_level='free',price_amount=0,edit_revision=edit_revision+1 WHERE id={chapter}"),
+    );
     candidate.record_candidate(&proof).await.unwrap();
     assert_eq!(
-        scalar(url, &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}")),
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}")
+        ),
         1
     );
     assert_eq!(
-        pg(url, &format!("SELECT object_key FROM storage_objects WHERE id='{}'", sources[0].0.object.object_id.as_str())),
-        format!("private/chapter-versions/{}.enc", sources[0].0.object.object_id.as_str())
+        pg(
+            url,
+            &format!(
+                "SELECT object_key FROM storage_objects WHERE id='{}'",
+                sources[0].0.object.object_id.as_str()
+            )
+        ),
+        format!(
+            "private/chapter-versions/{}.enc",
+            sources[0].0.object.object_id.as_str()
+        )
     );
-    assert_eq!(store.get_verified(&sources[0].0.object).await.unwrap(), sources[0].1);
+    assert_eq!(
+        store.get_verified(&sources[0].0.object).await.unwrap(),
+        sources[0].1
+    );
     println!("DROP_U_ENCRYPTED_PACK_CATALOG_OK");
 }
