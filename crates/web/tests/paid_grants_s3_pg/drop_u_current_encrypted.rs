@@ -8,6 +8,8 @@ mod live_chromium;
 mod seo_source;
 #[path = "drop_u_server_source.rs"]
 mod server_source;
+#[path = "drop_u_guest_prefix.rs"]
+mod guest_prefix;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_contracts::paid_delivery::{ChapterVersionPort, DeliveryError};
 use tor_reading::{
@@ -25,7 +27,7 @@ use tor_web::PgPaidAuthorPublisher;
 pub(super) async fn verify(
     url: &str,
     owner: i64,
-    (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
+    (store, kek, legacy_store): (&S3PrivateStore, &Arc<ContentKek>, &S3FreeChapterStore),
     base_app: &Router,
 ) {
     let catalog = PgCatalog::connect(url).await.unwrap();
@@ -131,6 +133,7 @@ pub(super) async fn verify(
         &authority,
         signer.as_ref(),
         (&app, &source_token),
+        legacy_store,
     )
     .await;
     seo_source::verify(
