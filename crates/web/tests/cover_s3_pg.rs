@@ -44,11 +44,11 @@ use tower::ServiceExt;
 mod cdn_fake;
 #[path = "cover_s3_pg/cdn_html.rs"]
 mod cdn_html;
-#[path = "support/isolated_env.rs"]
-mod isolated_env;
 #[cfg(feature = "test-cdn-loopback")]
 #[path = "cover_s3_pg/cdn_wire.rs"]
 mod cdn_wire;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "cover_s3_pg/private_cleanup.rs"]
 mod private_cleanup;
 

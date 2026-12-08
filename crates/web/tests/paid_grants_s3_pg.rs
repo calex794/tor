@@ -58,12 +58,12 @@ mod d05_four_chapter_browser;
 mod d05_four_chapter_expiry;
 #[path = "paid_grants_s3_pg/d05_four_chapter_free.rs"]
 mod d05_four_chapter_free;
-#[path = "support/isolated_env.rs"]
-mod isolated_env;
 #[path = "paid_grants_s3_pg/d06_lost_ack.rs"]
 mod d06_lost_ack;
 #[path = "paid_grants_s3_pg/fixture_writer.rs"]
 mod fixture_writer;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "paid_grants_s3_pg/layer_fixtures.rs"]
 mod layer_fixtures;
 #[cfg(feature = "s3-free")]
