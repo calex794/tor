@@ -62,6 +62,7 @@ jobs:
           test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$TARGET_SHA"
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: '1.100.1'
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Verify architecture before packaging

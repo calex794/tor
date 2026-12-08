@@ -391,7 +391,10 @@ pub(super) async fn verify(
         hex::encode(current.plaintext_sha256).as_str()
     );
     assert_eq!(
-        to_bytes(response.into_body(), 200_000).await.unwrap().as_ref(),
+        to_bytes(response.into_body(), 200_000)
+            .await
+            .unwrap()
+            .as_ref(),
         TEXT.as_bytes()
     );
     for unauthorized in [None, Some(other_token.as_str())] {

@@ -75,7 +75,6 @@ pub async fn read_current_encrypted_free_asset_body(
         .await
 }
 
-
 fn validate_body(body: &str, expected: &[u8; 32]) -> Result<(), DeliveryError> {
     let hash: [u8; 32] = Sha256::digest(body.as_bytes()).into();
     if body.is_empty()
