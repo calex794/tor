@@ -8,8 +8,8 @@ use axum::{
 use std::{sync::Arc, time::Duration};
 use tor_contracts::paid_delivery::{DeliveryError, PositiveId, VerifiedChapterSourcePort};
 use tor_reading::services::paid_delivery::{
-    read_current_encrypted_free_asset_body, read_current_encrypted_free_source, AssetBearingFreePort,
-    CurrentEncryptedFreePort, CurrentEncryptedFreeRef, CurrentFreeAccess,
+    read_current_encrypted_free_asset_body, read_current_encrypted_free_source,
+    AssetBearingFreePort, CurrentEncryptedFreePort, CurrentEncryptedFreeRef, CurrentFreeAccess,
 };
 
 #[derive(Clone)]
@@ -36,7 +36,10 @@ impl EncryptedFreeSource {
         if self.allow_assets {
             state.references.current_with_assets(chapter, digest).await
         } else {
-            state.references.current_encrypted_free(chapter, digest).await
+            state
+                .references
+                .current_encrypted_free(chapter, digest)
+                .await
         }
     }
 
@@ -58,28 +61,25 @@ impl EncryptedFreeSource {
         };
         // Once selected, an encrypted edition never falls back to another
         // source after policy change, corruption or provider failure.
-        let body = tokio::time::timeout(
-            Duration::from_secs(10),
-            async {
-                if self.allow_assets {
-                    read_current_encrypted_free_asset_body(
-                        authority,
-                        self.source.as_ref(),
-                        initial.pinned,
-                        digest,
-                    )
-                    .await
-                } else {
-                    read_current_encrypted_free_source(
-                        authority,
-                        self.source.as_ref(),
-                        initial.pinned,
-                        digest,
-                    )
-                    .await
-                }
-            },
-        )
+        let body = tokio::time::timeout(Duration::from_secs(10), async {
+            if self.allow_assets {
+                read_current_encrypted_free_asset_body(
+                    authority,
+                    self.source.as_ref(),
+                    initial.pinned,
+                    digest,
+                )
+                .await
+            } else {
+                read_current_encrypted_free_source(
+                    authority,
+                    self.source.as_ref(),
+                    initial.pinned,
+                    digest,
+                )
+                .await
+            }
+        })
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         .map_err(status)?
