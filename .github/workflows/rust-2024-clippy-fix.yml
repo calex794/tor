@@ -1,0 +1,57 @@
+name: Rust 2024 mechanical Clippy patch (diagnostic only)
+on:
+  push:
+    branches: [audit/rust-2024-clippy-fix]
+permissions:
+  contents: read
+jobs:
+  patch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+          components: clippy,rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - name: Apply compiler-provided suggestions and format
+        shell: bash
+        run: |
+          for pass in 1 2 3; do
+            cargo clippy --locked --workspace --lib --all-features --fix --allow-dirty --allow-staged
+          done
+          cargo fmt --all
+          git diff --check
+      - name: Emit verified line patches for review
+        if: always()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import difflib, hashlib, json, pathlib, subprocess
+          paths = subprocess.check_output(['git', 'diff', '--name-only', '-z']).decode().split('\0')
+          for name in filter(None, paths):
+              if not name.startswith('crates/') or not name.endswith('.rs'):
+                  raise SystemExit('unexpected changed path: ' + name)
+              before = subprocess.check_output(['git','show','HEAD:'+name])
+              after = pathlib.Path(name).read_bytes()
+              old, new = before.decode().splitlines(keepends=True), after.decode().splitlines(keepends=True)
+              edits = [{'start':i1,'end':i2,'old':old[i1:i2],'new':new[j1:j2]}
+                       for op,i1,i2,j1,j2 in difflib.SequenceMatcher(None,old,new,autojunk=False).get_opcodes() if op!='equal']
+              print('RUST2024_PATCH '+json.dumps({'path':name,'old_sha256':hashlib.sha256(before).hexdigest(),'new_sha256':hashlib.sha256(after).hexdigest(),'edits':edits},ensure_ascii=True))
+          PY
+          git diff --stat
+          git diff > rust-2024-clippy.patch
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-2024-mechanical-patch
+          path: rust-2024-clippy.patch
+          if-no-files-found: error
+          retention-days: 7
