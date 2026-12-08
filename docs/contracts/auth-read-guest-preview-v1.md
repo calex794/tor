@@ -829,3 +829,16 @@ direct source denial, session-only same-origin delivery, Range denial and
 revocation. The new database is destroyed even after failure. The matrix
 is not a browser run, a verified paid delivery test or a 100k SEO load
 acceptance, and does not authorize removal of the production constraint.
+
+04d4 adds an actual Chromium journey to the same disposable restricted
+matrix after its HTTP revocation check. It binds a loopback Axum listener
+with development cookies (the preceding HTTP tests retain secure
+production-style cookies). No session is injected into the browser:
+the guest preview CTA performs a real login via the existing modal on
+desktop and mobile, and the native login page with scripts disabled.
+Each journey checks the canonical open chapter, paid paywall, preview
+without full source, return to the exact restricted chapter, live PACK
+body, native same-origin source link, actual logout and renewed denial.
+External browser requests are blocked and fail the test. Diagnostics
+report only the fixture phase, never credentials, cookies or source
+URLs. No production flags or constraints are changed.

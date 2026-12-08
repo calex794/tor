@@ -1,7 +1,8 @@
-//! Internal verified SINGLE/PACK source -> exact B preparation.
+//! Internal verified SINGLE/PACK/encrypted SINGLE source -> exact B preparation.
 //! No public URL, reader permission or acknowledgement is created here.
 use super::*;
 use sha2::{Digest, Sha256};
+use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
 use tor_storage::{
     domain::provider::valid_private_bucket,
     services::{
@@ -19,6 +20,27 @@ pub async fn prepare_verified_job<S: FreeChapterStore>(
     store: &S,
     trusted_bucket: &str,
 ) -> Result<Option<GuestPrefixPreparation>, AuthorError> {
+    prepare_with_sources(repo, job, store, trusted_bucket, None).await
+}
+
+/// Explicit opt-in; production startup still uses the existing worker.
+pub async fn prepare_verified_job_with_encrypted<S: FreeChapterStore>(
+    repo: &PgGuestPrefix,
+    job: &GuestPrefixJob,
+    store: &S,
+    trusted_bucket: &str,
+    encrypted: &dyn VerifiedChapterSourcePort,
+) -> Result<Option<GuestPrefixPreparation>, AuthorError> {
+    prepare_with_sources(repo, job, store, trusted_bucket, Some(encrypted)).await
+}
+
+async fn prepare_with_sources<S: FreeChapterStore>(
+    repo: &PgGuestPrefix,
+    job: &GuestPrefixJob,
+    store: &S,
+    trusted_bucket: &str,
+    encrypted_source: Option<&dyn VerifiedChapterSourcePort>,
+) -> Result<Option<GuestPrefixPreparation>, AuthorError> {
     let deadline = PackReadDeadline::start();
     let selected = deadline
         .wait(repo.claimed_source(job))
@@ -34,6 +56,28 @@ pub async fn prepare_verified_job<S: FreeChapterStore>(
                 .await
                 .map_err(|_| AuthorError::Unavailable)?
                 .map(Some);
+        }
+        GuestPrefixSource::Encrypted {
+            pinned,
+            encrypted,
+            sha256,
+            ..
+        } => {
+            let source = encrypted_source.ok_or(AuthorError::Unavailable)?;
+            let body = deadline
+                .wait(source.read_verified_chapter(*pinned, encrypted, sha256))
+                .await
+                .map_err(|_| AuthorError::Unavailable)?
+                .map_err(|_| AuthorError::Unavailable)?;
+            let actual: [u8; 32] = Sha256::digest(body.as_bytes()).into();
+            if actual != *sha256
+                || body.len() > 200_000
+                || body.contains('\0')
+                || !tor_contracts::reader_text::valid_reader_length(&body)
+            {
+                return Err(AuthorError::Conflict);
+            }
+            return finish_verified(repo, job, &selected, &body, &deadline).await;
         }
         GuestPrefixSource::Single(stored)
         | GuestPrefixSource::Pack {
@@ -81,7 +125,9 @@ pub async fn prepare_verified_job<S: FreeChapterStore>(
                 .map_err(|_| AuthorError::Unavailable)?
                 .map_err(|_| AuthorError::Unavailable)?
         }
-        GuestPrefixSource::Legacy(_) => return Err(AuthorError::Unavailable),
+        GuestPrefixSource::Legacy(_) | GuestPrefixSource::Encrypted { .. } => {
+            return Err(AuthorError::Unavailable)
+        }
     };
     // The provider port is not a substitute for matching B's exact receipt.
     let actual: [u8; 32] = Sha256::digest(&bytes).into();
@@ -89,6 +135,16 @@ pub async fn prepare_verified_job<S: FreeChapterStore>(
         return Err(AuthorError::Conflict);
     }
     let source = std::str::from_utf8(&bytes).map_err(|_| AuthorError::Unavailable)?;
+    finish_verified(repo, job, &selected, source, &deadline).await
+}
+
+async fn finish_verified(
+    repo: &PgGuestPrefix,
+    job: &GuestPrefixJob,
+    selected: &GuestPrefixSource,
+    source: &str,
+    deadline: &PackReadDeadline,
+) -> Result<Option<GuestPrefixPreparation>, AuthorError> {
     let fresh = deadline
         .wait(repo.claimed_source(job))
         .await
@@ -96,7 +152,7 @@ pub async fn prepare_verified_job<S: FreeChapterStore>(
     let Some(fresh) = fresh else {
         return Ok(None);
     };
-    if fresh != selected {
+    if &fresh != selected {
         return Err(AuthorError::Conflict);
     }
     // A changed policy, publication, lease or source is rejected even

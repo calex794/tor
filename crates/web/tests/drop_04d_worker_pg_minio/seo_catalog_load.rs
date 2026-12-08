@@ -119,7 +119,10 @@ pub(super) async fn check(f: &Fixture, total: usize) {
 
     seed_dense_metadata(f);
     let started = Instant::now();
-    let index = dense.prepare_index(&search, 1).await.unwrap();
+    let index = dense
+        .prepare_index(&search, 1)
+        .await
+        .expect("dense SEO index deadline");
     let index_ms = started.elapsed().as_millis();
     assert!(index.contains(&format!("/sitemaps/chapters/{}</loc>", bucket(last))));
     let mut shard_ms = Vec::new();
@@ -210,6 +213,30 @@ pub(super) async fn check(f: &Fixture, total: usize) {
     }
     assert_eq!(real_urls, samples);
 
+    // Reject a short stale tail without overlooking a lower exact receipt.
+    if total > 3 {
+        pg(
+            &f.url,
+            &format!(
+                "UPDATE seo_chapter_delivery_evidence
+                 SET fact_sha256=decode(repeat('a5',32),'hex')
+                 WHERE render_generation={DENSE} AND chapter_id IN (
+                   SELECT chapter_id FROM seo_chapter_delivery_evidence
+                   WHERE render_generation={DENSE}
+                   ORDER BY chapter_id DESC LIMIT 3
+                 )"
+            ),
+        );
+        let max = tokio::time::timeout(
+            Duration::from_secs(4),
+            search.seo_max_verified_chapter_id(DENSE),
+        )
+        .await
+        .expect("short stale tail deadline")
+        .unwrap();
+        assert_eq!(max, ids[total - 4]);
+    }
+
     // All dense receipts now mismatch the current fingerprint but retain
     // a matching policy revision and fresh timestamps. This intentionally
     // exercises the index's worst-case stale high-water discovery.
@@ -217,13 +244,20 @@ pub(super) async fn check(f: &Fixture, total: usize) {
         &f.url,
         &format!(
             "UPDATE seo_chapter_delivery_evidence
-             SET fact_sha256=decode(repeat('00',32),'hex')
+             SET fact_sha256=decode(repeat('a5',32),'hex')
              WHERE render_generation={DENSE}"
         ),
     );
+    println!(
+        "AUTH_READ_SEO_DENSE_PROBE index_ms={index_ms} shard_p95_ms={shard_p95_ms} mixed_ms={mixed_ms}"
+    );
     let stale = Instant::now();
-    let index = dense.prepare_index(&search, 1).await.unwrap();
+    let index = dense
+        .prepare_index(&search, 1)
+        .await
+        .expect("all-stale SEO index deadline");
     let stale_index_ms = stale.elapsed().as_millis();
+    println!("AUTH_READ_SEO_STALE_PROBE index_ms={stale_index_ms}");
     assert!(!index.contains("/sitemaps/chapters/"));
     assert!(chapter_urls(&dense.prepare_shard(&search, bucket(last)).await.unwrap()).is_empty());
 
@@ -244,7 +278,10 @@ pub(super) async fn check(f: &Fixture, total: usize) {
     .unwrap();
     assert_eq!(step.outcome, RefreshOutcome::Stored);
     let sparse = Instant::now();
-    let index = dense.prepare_index(&search, 1).await.unwrap();
+    let index = dense
+        .prepare_index(&search, 1)
+        .await
+        .expect("sparse SEO index deadline");
     let sparse_index_ms = sparse.elapsed().as_millis();
     assert!(index.contains(&format!("/sitemaps/chapters/{}</loc>", bucket(first))));
     assert!(!index.contains(&format!("/sitemaps/chapters/{}</loc>", bucket(first) + 1)));

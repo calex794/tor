@@ -12,6 +12,7 @@ pub(super) async fn verify(
     authority: &PgFreeS3Ref,
     store: &dyn VerifiedChapterSourcePort,
     http: (&Router, &str),
+    legacy_store: &S3FreeChapterStore,
 ) {
     let (app, token) = http;
     let digest = session_token_digest(token);
@@ -108,6 +109,12 @@ pub(super) async fn verify(
         .await
         .unwrap();
     assert_eq!(range.status(), StatusCode::BAD_REQUEST);
+    super::guest_prefix::verify(url, book, pinned, store, legacy_store, app).await;
+    assert_eq!(source(None).await.unwrap(), None);
+    assert_eq!(
+        private_get(app, &path, None).await.status(),
+        StatusCode::NOT_FOUND
+    );
     pg(
         url,
         &format!("UPDATE books SET admin_hold=true WHERE id={book}"),

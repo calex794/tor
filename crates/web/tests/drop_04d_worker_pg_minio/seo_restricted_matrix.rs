@@ -355,4 +355,8 @@ async fn auth_read_restricted_matrix() {
     assert_eq!(headers["x-robots-tag"], "noindex, nofollow");
     assert!(!html.contains(&marker(11)));
     println!("AUTH_READ_RESTRICTED_MATRIX_PASS: 300 FREE, 200 PAID, 0/10/30/10, live HTTP, TOC, source and revocation");
+    browser::check(&f, ids[0], ids[10], ids[300]).await;
 }
+
+#[path = "seo_restricted_browser.rs"]
+mod browser;
