@@ -158,15 +158,15 @@ fn comments_list(book_id: i64, comments: &[PublicComment], csrf: Option<&str>) -
         .expect("render comment");
     }
     output.push_str("</div>");
-    if comments.len() == 25 {
-        if let Some(last) = comments.last() {
-            write!(
+    if comments.len() == 25
+        && let Some(last) = comments.last()
+    {
+        write!(
                 output,
                 "<nav aria-label=\"Страницы комментариев\"><a class=\"book-section-card__link\" href=\"/books/{book_id}/comments?after={}#comments\">Предыдущие комментарии</a></nav>",
                 last.id
             )
             .expect("render pagination");
-        }
     }
     output
 }

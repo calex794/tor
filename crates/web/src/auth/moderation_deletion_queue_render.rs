@@ -60,18 +60,18 @@ pub(super) fn render_deletion_queue(
     if cards.is_empty() {
         cards.push_str(r#"<p class="admin-report-empty">Ожидающих решения заявок нет.</p>"#);
     }
-    if rows.len() == 40 {
-        if let Some(last) = rows.last() {
-            cards.push_str(&format!(
-                "<form method=\"get\" action=\"/moderation/books/deletions\">
+    if rows.len() == 40
+        && let Some(last) = rows.last()
+    {
+        cards.push_str(&format!(
+            "<form method=\"get\" action=\"/moderation/books/deletions\">
                  <input type=\"hidden\" name=\"before\" value=\"{}\">
                  <input type=\"hidden\" name=\"q\" value=\"{search}\">
                  <input type=\"hidden\" name=\"level\" value=\"{level}\">
                  <input type=\"hidden\" name=\"wait\" value=\"{wait}\">
                  <button type=\"submit\">Следующая страница</button></form>",
-                last.book_id
-            ));
-        }
+            last.book_id
+        ));
     }
     pages::layout(
         "Модерация удаления книг",
