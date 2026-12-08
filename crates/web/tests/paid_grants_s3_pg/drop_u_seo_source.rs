@@ -20,10 +20,10 @@ pub(super) async fn verify(
     pinned: ChapterVersionRef,
     authority: &PgFreeS3Ref,
     store: &dyn VerifiedChapterSourcePort,
-    pool: sqlx::PgPool,
+    accounts: &PgAccounts,
 ) {
-    let search = PgSearch::new(pool.clone());
-    let reader = PgReader::new(pool);
+    let search = PgSearch::new(accounts.pool().clone());
+    let reader = PgReader::new(accounts.pool().clone());
     let id = pinned.chapter_id.get() as u64;
     let version = pinned.version_id.get() as u64;
     let generation = i64::MAX - 3;
