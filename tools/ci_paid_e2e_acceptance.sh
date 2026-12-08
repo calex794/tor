@@ -64,7 +64,8 @@ if [[ "$lane" == paid ]]; then
     DROP_U_ENCRYPTED_GUEST_PREFIX_LEASE_AND_BOUNDED_HTTP_OK \
     DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK \
     DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK \
-    DROP_U_FREE_ASSET_SAME_ORIGIN_HTTP_OK; do
+    DROP_U_FREE_ASSET_SAME_ORIGIN_HTTP_OK \
+    DROP_U_FREE_ASSET_CHROMIUM_OPEN_OK DROP_U_FREE_ASSET_CHROMIUM_RESTRICTED_OK; do
     if ! grep -Fxq "$marker" "$snapshot_log"; then
       echo "Missing required DROP-U reader proof: $marker" >&2
       exit 1

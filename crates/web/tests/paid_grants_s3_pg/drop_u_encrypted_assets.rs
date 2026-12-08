@@ -1,5 +1,5 @@
 //! Real PG/MinIO proof for exact current/saved FREE encrypted image rights.
-//! No public asset route or reader activation in this package.
+//! Real opt-in image HTTP and reader fixture; no production activation.
 use super::*;
 use tor_contracts::paid_delivery::{
     ChapterAssetPort, ChapterVersionPort, DeliveryError, FreeEditionAssetPort,
@@ -13,6 +13,9 @@ use tor_reading::{
     },
 };
 
+#[path = "drop_u_asset_browser.rs"]
+mod browser;
+
 // Separate UUID range from opening checkout-race and cap fixtures.
 const ASSET: &str = "a18bf0c4-2026-4050-8354-00000000a003";
 const BODY: &str = "a18bf0c4-2026-4050-8354-00000000a001";
@@ -22,6 +25,7 @@ pub(super) async fn verify(
     url: &str,
     owner: i64,
     (registry, store, kek): (&PgStorageRegistry, &S3PrivateStore, &Arc<ContentKek>),
+    base_app: &Router,
 ) {
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
@@ -183,25 +187,32 @@ pub(super) async fn verify(
         read_free_edition_asset_source(&authority, &assets, &signer, pinned, &asset, access)
     };
     let expected_png = hex::decode(PNG).unwrap();
-    let http = tor_web::free_reader_http::encrypted_asset_source_router(
+    let image_source = Arc::new(
+        PgPrivateDelivery::new(
+            catalog.pool().clone(),
+            store.clone(),
+            kek.clone(),
+            STORE.to_owned(),
+        )
+        .unwrap(),
+    );
+    let http = tor_web::free_reader_http::with_encrypted_single_reader_and_assets(
+        base_app.clone(),
         accounts.clone(),
         false,
         ORIGIN.to_owned(),
-        Arc::new(
-            PgPrivateDelivery::new(
-                catalog.pool().clone(),
-                store.clone(),
-                kek.clone(),
-                STORE.to_owned(),
-            )
-            .unwrap(),
-        ),
-    );
+        image_source.clone(),
+        ENDPOINT.to_owned(),
+        (image_source.clone(), image_source),
+    )
+    .unwrap();
+    let (_, browser_token) = user(&accounts, "drop-u-image-browser@tor-ci.example").await;
     let path = format!(
         "/api/v1/chapters/{chapter}/free-assets/{ASSET}?version_id={}",
         pinned.version_id.get()
     );
     assert_image(http_get(&http, &path, None, false).await, &expected_png).await;
+    browser::verify(&http, pinned, &browser_token, false).await;
     let open = read(FreeAssetAccess::Current(None)).await.unwrap();
     assert_eq!(open.media_type, "image/png");
     assert_eq!(open.bytes, expected_png);
@@ -235,6 +246,7 @@ pub(super) async fn verify(
     let restricted = read(FreeAssetAccess::Current(Some(&digest))).await.unwrap();
     assert_eq!(restricted.media_type, "image/png");
     assert_eq!(restricted.bytes, expected_png);
+    browser::verify(&http, pinned, &browser_token, true).await;
     assert_eq!(
         http_get(&http, &path, None, false).await.status(),
         StatusCode::NOT_FOUND
