@@ -43,15 +43,39 @@ pub(super) async fn verify(
              VALUES('ci:drop-u-assets','ru','DROP-U assets','public',{owner},'basic') RETURNING id"
         ),
     );
-    let chapter = scalar(
-        url,
-        &format!(
-            "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
-             VALUES({book},1,'Exact image','public','paid',175) RETURNING id"
-        ),
-    );
-    let (pinned, body) =
-        write_encrypted_edition((registry, store, kek), url, (chapter, 1, TEXT, BODY)).await;
+    // Exercise the real bodyless reservation and publication contract.
+    // The historical helper deliberately stores PG plaintext and is not
+    // eligible for DROP-U's encrypted-only current/saved rights.
+    let entry = tor_books::services::authoring::save_chapter(
+        tor_books::services::authoring::SaveChapterRequest {
+            book_id: book as u64,
+            chapter_id: None,
+            number: 1,
+            expected_revision: 0,
+            title: "Exact image",
+            body: TEXT,
+            access: "paid",
+            price_amount: 175,
+            command_key: &generate_session_token(),
+        },
+    )
+    .unwrap();
+    let prepared = books
+        .prepare_new_paid_chapter_bodyless(owner, &entry)
+        .await
+        .unwrap();
+    let chapter = prepared.chapter_id;
+    let pinned = ChapterVersionRef {
+        chapter_id: PositiveId::new(chapter).unwrap(),
+        version_id: PositiveId::new(prepared.version_id).unwrap(),
+    };
+    let body = ObjectId::parse(BODY).unwrap();
+    let sealed = seal_chapter(pinned, body.clone(), TEXT, kek).unwrap();
+    let body_object = registry.reserve_pending(&sealed, kek, STORE).await.unwrap();
+    let body_receipt = upload_and_verify(store, &body_object, &sealed.ciphertext)
+        .await
+        .unwrap();
+    registry.mark_ready(&body_receipt).await.unwrap();
     let asset = ObjectId::parse(ASSET).unwrap();
     let image = seal_asset(
         pinned,
@@ -75,7 +99,7 @@ pub(super) async fn verify(
         .await
         .unwrap();
     books
-        .attach_verified_and_publish(
+        .attach_verified_and_publish_bodyless(
             owner,
             book,
             pinned,
@@ -83,9 +107,20 @@ pub(super) async fn verify(
             PaidPublication::Publish {
                 expected_current: None,
             },
+            TEXT,
         )
         .await
         .unwrap();
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT body_markdown IS NULL FROM chapter_versions WHERE id={}",
+                pinned.version_id.get()
+            ),
+        ),
+        "t"
+    );
     let before = books.encrypted_chapter(pinned).await.unwrap().unwrap();
     let image_before = assets
         .encrypted_asset(pinned, &asset)
