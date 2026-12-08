@@ -115,6 +115,7 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
         encrypted: &EncryptedObjectRef,
         ttl: Duration,
         admin_asset: bool,
+        free_edition: Option<(ChapterVersionRef, &ObjectId)>,
     ) -> Result<GrantedContent, DeliveryError> {
         let (kind, codec) = match (encrypted.object.kind, encrypted.codec) {
             (EncryptedObjectKind::Chapter, ContentCodec::Gzip) => ("chapter", "gzip"),
@@ -122,7 +123,8 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
             _ => return Err(DeliveryError::Invalid),
         };
         if validate_signed_get_ttl(ttl).is_err()
-            || (admin_asset && kind != "chapter_asset")
+            || ((admin_asset || free_edition.is_some()) && kind != "chapter_asset")
+            || (admin_asset && free_edition.is_some())
             || (kind == "chapter_asset" && encrypted.object.size_bytes > 8 * 1024 * 1024 + 16)
             || !valid_ciphertext_size(&encrypted.object)
             || encrypted.aad.is_empty()
@@ -158,8 +160,22 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
                     WHERE image.storage_object_id=storage_objects.id
                       AND body.state='attached'
                       AND body.object_kind='chapter'
-                      AND (c.access_level='paid' OR (NOT $9 AND c.access_level='free' AND
-                           paid_opening_exact_historical_body(c.id,v.id,body.id)))
+                      AND (
+                        ($10::bigint IS NULL AND
+                          (c.access_level='paid' OR (NOT $9 AND c.access_level='free' AND
+                           paid_opening_exact_historical_body(c.id,v.id,body.id))))
+                        OR ($10::bigint IS NOT NULL AND NOT $9
+                          AND image.chapter_id=$10 AND image.version_id=$11
+                          AND body.id=$12::uuid AND v.body_markdown IS NULL
+                          AND body.codec='gzip' AND body.plaintext_sha256=v.content_sha256
+                          AND body.verified_at IS NOT NULL AND body.attached_at IS NOT NULL
+                          AND storage_objects.verified_at IS NOT NULL
+                          AND storage_objects.attached_at IS NOT NULL
+                          AND EXISTS(SELECT 1 FROM chapter_reader_manifests m
+                              WHERE m.chapter_id=v.chapter_id AND m.version_id=v.id
+                                AND m.storage_object_id=body.id
+                                AND m.content_sha256=v.content_sha256))
+                      )
                       AND ($9 OR (
                             NOT c.admin_hold AND NOT c.is_deleted
                         AND NOT b.admin_hold AND NOT b.is_deleted
@@ -176,6 +192,9 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
         .bind(kind)
         .bind(codec)
         .bind(admin_asset)
+        .bind(free_edition.map(|(pinned, _)| pinned.chapter_id.get()))
+        .bind(free_edition.map(|(pinned, _)| pinned.version_id.get()))
+        .bind(free_edition.map(|(_, body)| body.as_str()))
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| DeliveryError::Unavailable)?
@@ -252,7 +271,18 @@ impl<S: PrivateObjectStore> PrivateObjectDeliveryPort for PgPrivateDelivery<S> {
         object: &EncryptedObjectRef,
         ttl: Duration,
     ) -> Result<GrantedContent, DeliveryError> {
-        self.sign_internal(object, ttl, false).await
+        self.sign_internal(object, ttl, false, None).await
+    }
+
+    async fn grant_verified_free_edition_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        object: &EncryptedObjectRef,
+        ttl: Duration,
+    ) -> Result<GrantedContent, DeliveryError> {
+        self.sign_internal(object, ttl, false, Some((pinned, body)))
+            .await
     }
 
     async fn grant_verified_admin_asset(
@@ -264,7 +294,7 @@ impl<S: PrivateObjectStore> PrivateObjectDeliveryPort for PgPrivateDelivery<S> {
         // C calls it only after the live administrator's A/D entitlement.
         // G still requires a canonical attached B image, exact version,
         // matching release receipt and private S3 HEAD verification.
-        self.sign_internal(object, ttl, true).await
+        self.sign_internal(object, ttl, true, None).await
     }
 }
 

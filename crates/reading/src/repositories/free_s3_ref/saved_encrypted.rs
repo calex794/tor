@@ -12,6 +12,18 @@ impl SavedEncryptedFreePort for PgFreeS3Ref {
         pinned: ChapterVersionRef,
         session_digest: &[u8; 32],
     ) -> Result<Option<SavedEncryptedFreeRef>, DeliveryError> {
+        self.saved_encrypted_scope(pinned, session_digest, false)
+            .await
+    }
+}
+
+impl PgFreeS3Ref {
+    pub(super) async fn saved_encrypted_scope(
+        &self,
+        pinned: ChapterVersionRef,
+        session_digest: &[u8; 32],
+        include_assets: bool,
+    ) -> Result<Option<SavedEncryptedFreeRef>, DeliveryError> {
         // Keep the existing saved FREE authority, independent of the current
         // publication, tariff and guest mode. No fallback to a different edition.
         let row = sqlx::query(
@@ -50,12 +62,13 @@ impl SavedEncryptedFreePort for PgFreeS3Ref {
                  WHERE f.chapter_id=c.id AND f.version_id=v.id)
                AND NOT EXISTS (SELECT 1 FROM free_edition_active_storage a
                  WHERE a.chapter_id=c.id AND a.version_id=v.id)
-               AND NOT EXISTS (SELECT 1 FROM chapter_version_assets image
-                 WHERE image.chapter_id=c.id AND image.version_id=v.id)",
+               AND ($4 OR NOT EXISTS (SELECT 1 FROM chapter_version_assets image
+                 WHERE image.chapter_id=c.id AND image.version_id=v.id))",
         )
         .bind(pinned.chapter_id.get())
         .bind(pinned.version_id.get())
         .bind(session_digest.as_slice())
+        .bind(include_assets)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| DeliveryError::Unavailable)?;

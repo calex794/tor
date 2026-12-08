@@ -1,9 +1,10 @@
 //! Internal readiness-gated runner. One source attempt at a time per process.
 use super::{GuestPrefixConsumer, GuestPrefixWorkerOutcome, PgGuestPrefix};
 use crate::worker_runtime::{self, Outcome, Worker};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use tokio::task::JoinHandle;
 use tor_books::repositories::{guest_prefix::GuestPrefixCheckpointOutcome, PgCatalog};
+use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
 use tor_storage::services::free_chapter::FreeChapterStore;
 
 /// Start only from the process entry point after listener/provider readiness.
@@ -15,16 +16,41 @@ pub fn start_verified<S: FreeChapterStore + Send + Sync + 'static>(
     store: S,
     bucket: String,
 ) -> JoinHandle<()> {
+    start_inner(catalog, store, bucket, None)
+}
+
+/// Use the same lease consumer and sweep for encrypted editions.
+pub fn start_verified_with_encrypted<S: FreeChapterStore + Send + Sync + 'static>(
+    catalog: &PgCatalog,
+    store: S,
+    bucket: String,
+    encrypted: Arc<dyn VerifiedChapterSourcePort>,
+) -> JoinHandle<()> {
+    start_inner(catalog, store, bucket, Some(encrypted))
+}
+
+fn start_inner<S: FreeChapterStore + Send + Sync + 'static>(
+    catalog: &PgCatalog,
+    store: S,
+    bucket: String,
+    encrypted: Option<Arc<dyn VerifiedChapterSourcePort>>,
+) -> JoinHandle<()> {
     let repo = PgGuestPrefix::new(catalog.pool());
     let consumer = GuestPrefixConsumer::new(catalog);
     worker_runtime::started(Worker::GuestPrefix);
     tokio::spawn(async move {
         loop {
             let cycle = worker_runtime::cycle(Worker::GuestPrefix);
-            let outcome = tokio::time::timeout(
-                Duration::from_secs(30),
-                consumer.run_one_verified(&store, &bucket),
-            )
+            let outcome = tokio::time::timeout(Duration::from_secs(30), async {
+                match encrypted.as_deref() {
+                    Some(source) => {
+                        consumer
+                            .run_one_verified_with_encrypted(&store, &bucket, source)
+                            .await
+                    }
+                    None => consumer.run_one_verified(&store, &bucket).await,
+                }
+            })
             .await;
             let (delay, result) = match outcome {
                 Ok(Ok(GuestPrefixWorkerOutcome::Idle)) => {

@@ -2,6 +2,8 @@
 //! A synthetic tariff update is confined to this disposable fixture.
 use super::*;
 
+#[path = "drop_u_guest_prefix.rs"]
+mod guest_prefix;
 #[path = "drop_u_live_chromium.rs"]
 mod live_chromium;
 #[path = "drop_u_seo_source.rs"]
@@ -25,7 +27,7 @@ use tor_web::PgPaidAuthorPublisher;
 pub(super) async fn verify(
     url: &str,
     owner: i64,
-    (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
+    (store, kek, legacy_store): (&S3PrivateStore, &Arc<ContentKek>, &S3FreeChapterStore),
     base_app: &Router,
 ) {
     let catalog = PgCatalog::connect(url).await.unwrap();
@@ -131,6 +133,7 @@ pub(super) async fn verify(
         &authority,
         signer.as_ref(),
         (&app, &source_token),
+        legacy_store,
     )
     .await;
     seo_source::verify(url, book, pinned, &authority, signer.as_ref(), &accounts).await;

@@ -189,7 +189,7 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
             assert!(match plan {
                 GuestPrefixSource::Pack { .. } => packed,
                 GuestPrefixSource::Single(_) => !packed,
-                GuestPrefixSource::Legacy(_) => false,
+                GuestPrefixSource::Legacy(_) | GuestPrefixSource::Encrypted { .. } => false,
             });
             assert_eq!(
                 prepare_verified_job(&repo, &job, &store, "tor-other-private-ci").await,

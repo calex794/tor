@@ -4,6 +4,7 @@ use sqlx::{PgPool, Row};
 
 mod current;
 mod current_encrypted;
+mod encrypted_assets;
 mod saved_encrypted;
 pub use current::CurrentFreeStorageRef;
 

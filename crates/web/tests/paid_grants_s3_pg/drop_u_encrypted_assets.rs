@@ -1,0 +1,298 @@
+//! Real PG/MinIO proof for exact current/saved FREE encrypted image rights.
+//! No public asset route or reader activation in this package.
+use super::*;
+use tor_contracts::paid_delivery::{
+    ChapterAssetPort, ChapterVersionPort, DeliveryError, FreeEditionAssetPort,
+    PrivateObjectDeliveryPort,
+};
+use tor_reading::{
+    repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary},
+    services::paid_delivery::{
+        issue_free_edition_asset_grant, AssetBearingFreePort, CurrentEncryptedFreePort,
+        FreeAssetAccess,
+    },
+};
+
+// Separate UUID range from opening checkout-race and cap fixtures.
+const ASSET: &str = "a18bf0c4-2026-4050-8354-00000000a003";
+const BODY: &str = "a18bf0c4-2026-4050-8354-00000000a001";
+const TEXT: &str = "DROP-U image witness\n\n![Image](asset:a18bf0c4-2026-4050-8354-00000000a003)";
+
+pub(super) async fn verify(
+    url: &str,
+    owner: i64,
+    (registry, store, kek): (&PgStorageRegistry, &S3PrivateStore, &Arc<ContentKek>),
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let library = PgLibrary::new(pool.clone());
+    let capture = PgFreeOpenCapture::new(pool.clone());
+    let books = PgPaidStorage::new(pool.clone());
+    let assets = PgPaidAssets::new(pool.clone());
+    let authority = PgFreeS3Ref::new(pool.clone());
+    let signer =
+        PgPrivateDelivery::new(pool, store.clone(), kek.clone(), STORE.to_owned()).unwrap();
+    let (reader, token) = user(&accounts, "drop-u-image-reader@tor-ci.example").await;
+    let (other, other_token) = user(&accounts, "drop-u-image-other@tor-ci.example").await;
+    let digest = session_token_digest(&token);
+    let foreign = session_token_digest(&other_token);
+    let book = scalar(
+        url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:drop-u-assets','ru','DROP-U assets','public',{owner},'basic') RETURNING id"
+        ),
+    );
+    // Exercise the real bodyless reservation and publication contract.
+    // The historical helper deliberately stores PG plaintext and is not
+    // eligible for DROP-U's encrypted-only current/saved rights.
+    let entry = tor_books::services::authoring::save_chapter(
+        tor_books::services::authoring::SaveChapterRequest {
+            book_id: book as u64,
+            chapter_id: None,
+            number: 1,
+            expected_revision: 0,
+            title: "Exact image",
+            body: TEXT,
+            access: "paid",
+            price_amount: 175,
+            command_key: &generate_session_token(),
+        },
+    )
+    .unwrap();
+    let prepared = books
+        .prepare_new_paid_chapter_bodyless(owner, &entry)
+        .await
+        .unwrap();
+    let chapter = prepared.chapter_id;
+    let pinned = ChapterVersionRef {
+        chapter_id: PositiveId::new(chapter).unwrap(),
+        version_id: PositiveId::new(prepared.version_id).unwrap(),
+    };
+    let body = ObjectId::parse(BODY).unwrap();
+    let sealed = seal_chapter(pinned, body.clone(), TEXT, kek).unwrap();
+    let body_object = registry.reserve_pending(&sealed, kek, STORE).await.unwrap();
+    let body_receipt = upload_and_verify(store, &body_object, &sealed.ciphertext)
+        .await
+        .unwrap();
+    registry.mark_ready(&body_receipt).await.unwrap();
+    let asset = ObjectId::parse(ASSET).unwrap();
+    let image = seal_asset(
+        pinned,
+        asset.clone(),
+        &hex::decode(PNG).unwrap(),
+        "image/png",
+        kek,
+    )
+    .unwrap();
+    let ring = ContentKeyring::v1_only(kek.clone());
+    let object = registry
+        .reserve_pending_asset(&image, &ring, STORE)
+        .await
+        .unwrap();
+    let receipt = upload_and_verify(store, &object, &image.ciphertext)
+        .await
+        .unwrap();
+    registry.mark_ready(&receipt).await.unwrap();
+    assets
+        .attach_prepared(owner, pinned, 1, "image/png", &asset)
+        .await
+        .unwrap();
+    books
+        .attach_verified_and_publish_bodyless(
+            owner,
+            book,
+            pinned,
+            &body,
+            PaidPublication::Publish {
+                expected_current: None,
+            },
+            TEXT,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        pg(
+            url,
+            &format!(
+                "SELECT body_markdown IS NULL FROM chapter_versions WHERE id={}",
+                pinned.version_id.get()
+            ),
+        ),
+        "t"
+    );
+    let before = books.encrypted_chapter(pinned).await.unwrap().unwrap();
+    let image_before = assets
+        .encrypted_asset(pinned, &asset)
+        .await
+        .unwrap()
+        .unwrap();
+    let issue = |access| {
+        issue_free_edition_asset_grant(&authority, &assets, &signer, pinned, &asset, access)
+    };
+    assert_eq!(
+        issue(FreeAssetAccess::Current(None)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    pg(
+        url,
+        &format!(
+            "UPDATE chapters SET access_level='free',price_amount=0,edit_revision=edit_revision+1
+             WHERE id={chapter}"
+        ),
+    );
+    assert!(authority
+        .current_encrypted_free(pinned.chapter_id, None)
+        .await
+        .unwrap()
+        .is_none());
+    let current = authority
+        .current_with_assets(pinned.chapter_id, None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(current.encrypted, before);
+    assert_eq!(
+        assets
+            .encrypted_free_edition_asset(pinned, &body, &asset)
+            .await
+            .unwrap()
+            .unwrap(),
+        image_before
+    );
+    assert!(assets
+        .encrypted_free_edition_asset(pinned, &asset, &asset)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(signer
+        .grant_verified_object(&image_before, std::time::Duration::from_secs(90))
+        .await
+        .is_err());
+    assert!(signer
+        .grant_verified_free_edition_asset(
+            pinned,
+            &asset,
+            &image_before,
+            std::time::Duration::from_secs(90)
+        )
+        .await
+        .is_err());
+    let guest = issue(FreeAssetAccess::Current(None)).await.unwrap();
+    assert_eq!(guest.schema, "tor.free_asset_delivery.v1");
+    assert_eq!(guest.version_id, pinned.version_id.wire());
+    assert_eq!(guest.object_id, asset.as_str());
+    assert_eq!(
+        guest.content.object_sha256,
+        hex::encode(image_before.object.sha256_ciphertext)
+    );
+    decrypt_png(serde_json::to_value(&guest.content).unwrap());
+    library.add_book(reader, book).await.unwrap();
+    library.add_book(other, book).await.unwrap();
+    assert_eq!(
+        issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    capture
+        .issue_intent(
+            reader,
+            chapter,
+            pinned.version_id.get(),
+            current.plaintext_sha256,
+        )
+        .await
+        .unwrap();
+    assert!(capture
+        .record_confirmed_for_session(
+            reader,
+            chapter,
+            pinned.version_id.get(),
+            &hex::encode(current.plaintext_sha256),
+            Some(&digest)
+        )
+        .await
+        .unwrap());
+    assert_eq!(
+        issue(FreeAssetAccess::Saved(&foreign)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    pg(
+        url,
+        &format!(
+            "UPDATE chapters SET access_level='paid',price_amount=175,edit_revision=edit_revision+1
+             WHERE id={chapter}"
+        ),
+    );
+    assert_eq!(
+        issue(FreeAssetAccess::Current(None)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    let retained = issue(FreeAssetAccess::Saved(&digest)).await.unwrap();
+    assert_eq!(retained.version_id, guest.version_id);
+    assert_eq!(retained.content.object_sha256, guest.content.object_sha256);
+    decrypt_png(serde_json::to_value(&retained.content).unwrap());
+    assert_eq!(
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}")
+        ),
+        1
+    );
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={book}"),
+    );
+    assert_eq!(
+        issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    pg(
+        url,
+        &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
+    );
+    pg(
+        url,
+        &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={reader}"),
+    );
+    assert_eq!(
+        issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
+        DeliveryError::Hidden
+    );
+    println!("DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK");
+}
+
+fn decrypt_png(content: Value) {
+    const VERIFY: &str = r#"
+const {readFileSync}=require('node:fs');
+const {webcrypto,createHash}=require('node:crypto');
+(async()=>{
+  const {content:c,png}=JSON.parse(readFileSync(0,'utf8'));
+  if(new URL(c.ciphertext_url).origin!=='http://127.0.0.1:9000') throw 0;
+  const r=await fetch(c.ciphertext_url);
+  if(!r.ok||c.codec!=='none') throw 0;
+  const bytes=Buffer.from(await r.arrayBuffer());
+  if(createHash('sha256').update(bytes).digest('hex')!==c.object_sha256) throw 0;
+  const norm=x=>Buffer.from(x,'base64url');
+  const k=await webcrypto.subtle.importKey('raw',norm(c.dek_b64u),'AES-GCM',false,['decrypt']);
+  const clear=Buffer.from(await webcrypto.subtle.decrypt(
+    {name:'AES-GCM',iv:norm(c.nonce_b64u),additionalData:norm(c.aad_b64u)},k,bytes));
+  if(!clear.equals(Buffer.from(png,'hex'))) throw 0;
+})().catch(()=>process.exitCode=1);
+"#;
+    let mut child = Command::new("node")
+        .args(["-e", VERIFY])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        serde_json::to_writer(&mut input, &json!({"content":content,"png":PNG})).unwrap();
+    }
+    assert!(
+        child.wait().unwrap().success(),
+        "exact image ciphertext must decrypt"
+    );
+}

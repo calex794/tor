@@ -56,11 +56,47 @@ impl GuestPrefixConsumer {
         store: &S,
         trusted_bucket: &str,
     ) -> Result<GuestPrefixWorkerOutcome, OutboxError> {
+        self.run_verified(store, trusted_bucket, None).await
+    }
+
+    #[cfg(feature = "s3-free")]
+    pub async fn run_one_verified_with_encrypted<
+        S: tor_storage::services::free_chapter::FreeChapterStore,
+    >(
+        &self,
+        store: &S,
+        trusted_bucket: &str,
+        encrypted: &dyn tor_contracts::paid_delivery::VerifiedChapterSourcePort,
+    ) -> Result<GuestPrefixWorkerOutcome, OutboxError> {
+        self.run_verified(store, trusted_bucket, Some(encrypted))
+            .await
+    }
+
+    #[cfg(feature = "s3-free")]
+    async fn run_verified<S: tor_storage::services::free_chapter::FreeChapterStore>(
+        &self,
+        store: &S,
+        trusted_bucket: &str,
+        encrypted: Option<&dyn tor_contracts::paid_delivery::VerifiedChapterSourcePort>,
+    ) -> Result<GuestPrefixWorkerOutcome, OutboxError> {
         match self.admit().await? {
             Admission::Finished(outcome) => Ok(outcome),
             Admission::Ready(claim, job) => {
-                let result =
-                    super::prepare_verified_job(&self.repo, &job, store, trusted_bucket).await;
+                let result = match encrypted {
+                    Some(source) => {
+                        super::prepare_verified_job_with_encrypted(
+                            &self.repo,
+                            &job,
+                            store,
+                            trusted_bucket,
+                            source,
+                        )
+                        .await
+                    }
+                    None => {
+                        super::prepare_verified_job(&self.repo, &job, store, trusted_bucket).await
+                    }
+                };
                 self.settle(&claim, &job, result).await
             }
         }
