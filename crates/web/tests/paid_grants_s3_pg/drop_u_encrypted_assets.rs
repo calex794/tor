@@ -248,6 +248,29 @@ pub(super) async fn verify(
         http_get(&http, &path, Some(&token), true).await.status(),
         StatusCode::FORBIDDEN
     );
+    for request in [
+        Request::builder().method("HEAD").uri(&path),
+        Request::builder()
+            .uri(&path)
+            .header("sec-fetch-site", "cross-site"),
+        Request::builder()
+            .uri(&path)
+            .header(header::ORIGIN, "https://foreign.example"),
+    ] {
+        let response = http
+            .clone()
+            .oneshot(
+                request
+                    .header(header::COOKIE, format!("tor-dev-session={token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert!(to_bytes(response.into_body(), 8192).await.unwrap().is_empty());
+    }
     let (revoked_actor, revoked_token) =
         user(&accounts, "drop-u-image-revoked@tor-ci.example").await;
     let revoked = session_token_digest(&revoked_token);
@@ -406,7 +429,10 @@ async fn assert_image(response: Response, expected: &[u8]) {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
-    assert_eq!(response.headers()["cross-origin-resource-policy"], "same-origin");
+    assert_eq!(
+        response.headers()["cross-origin-resource-policy"],
+        "same-origin"
+    );
     assert!(!response.headers().contains_key(header::LOCATION));
     assert_eq!(
         to_bytes(response.into_body(), 8 * 1024 * 1024)
