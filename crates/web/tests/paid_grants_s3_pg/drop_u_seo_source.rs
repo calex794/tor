@@ -50,6 +50,10 @@ pub(super) async fn verify(
     let page = prepare_page(&proof, SeoMode::Public, &origin, &path).unwrap();
     assert!(page.persist_evidence(&search, generation).await.unwrap());
     assert!(shard().await.unwrap().contains(&canonical));
+    assert_eq!(
+        search.seo_max_verified_chapter_id(generation).await.unwrap(),
+        id
+    );
     let response = page.into_response();
     assert_eq!(response.headers()["x-robots-tag"], "index,follow");
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
@@ -67,6 +71,10 @@ pub(super) async fn verify(
         &format!("UPDATE books SET guest_policy_revision=guest_policy_revision+1 WHERE id={book}"),
     );
     assert!(!shard().await.unwrap().contains(&canonical));
+    assert_eq!(
+        search.seo_max_verified_chapter_id(generation).await.unwrap(),
+        0
+    );
     assert!(!page.persist_evidence(&search, generation).await.unwrap());
     let window = SeoEvidenceWindow {
         render_generation: generation,
