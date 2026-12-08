@@ -177,7 +177,9 @@ pub(super) async fn reader_page(
             .prepare(
                 &state,
                 id,
-                cipher_reader.as_ref().and_then(EncryptedFreeShell::seo_source),
+                cipher_reader
+                    .as_ref()
+                    .and_then(EncryptedFreeShell::seo_source),
             )
             .await
         {

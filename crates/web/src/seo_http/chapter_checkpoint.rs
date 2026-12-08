@@ -22,7 +22,15 @@ pub async fn advance_pg(
     origin: &TrustedSeoOrigin,
     render_generation: i64,
 ) -> Result<SweepOutcome, SearchError> {
-    advance(search, reader, mode, origin, render_generation, (None, None)).await
+    advance(
+        search,
+        reader,
+        mode,
+        origin,
+        render_generation,
+        (None, None),
+    )
+    .await
 }
 
 #[cfg(feature = "s3-free")]
@@ -34,7 +42,15 @@ pub async fn advance_with_store<S: tor_storage::services::free_chapter::FreeChap
     render_generation: i64,
     store: &crate::free_author_publish::PgFreeAuthorPublisher<S>,
 ) -> Result<SweepOutcome, SearchError> {
-    advance(search, reader, mode, origin, render_generation, (Some(store), None)).await
+    advance(
+        search,
+        reader,
+        mode,
+        origin,
+        render_generation,
+        (Some(store), None),
+    )
+    .await
 }
 
 pub(super) async fn advance(

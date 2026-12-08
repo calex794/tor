@@ -29,8 +29,8 @@ pub(super) async fn verify(
     let generation = i64::MAX - 3;
     let bucket = ((id - 1) / 10_000) as u32;
     let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
-    let sitemap = ChapterSitemap::new(SeoMode::Public, true, true, origin.clone(), generation)
-        .unwrap();
+    let sitemap =
+        ChapterSitemap::new(SeoMode::Public, true, true, origin.clone(), generation).unwrap();
     let path = format!("/reader/{id}");
     let canonical = format!("<loc>https://pandaolate.ru{path}</loc>");
     pg(
@@ -64,9 +64,7 @@ pub(super) async fn verify(
     // Revise the live book policy: old receipts cannot re-enter the map.
     pg(
         url,
-        &format!(
-            "UPDATE books SET guest_policy_revision=guest_policy_revision+1 WHERE id={book}"
-        ),
+        &format!("UPDATE books SET guest_policy_revision=guest_policy_revision+1 WHERE id={book}"),
     );
     assert!(!shard().await.unwrap().contains(&canonical));
     assert!(!page.persist_evidence(&search, generation).await.unwrap());
@@ -90,7 +88,10 @@ pub(super) async fn verify(
     assert_eq!(step.scan.next_after, id);
     assert_eq!(step.outcome, RefreshOutcome::Stored);
     assert!(shard().await.unwrap().contains(&canonical));
-    assert_eq!(refresh().await.unwrap().outcome, RefreshOutcome::NoCandidate);
+    assert_eq!(
+        refresh().await.unwrap().outcome,
+        RefreshOutcome::NoCandidate
+    );
     pg(
         url,
         &format!(
@@ -123,7 +124,10 @@ pub(super) async fn verify(
              DELETE FROM seo_chapter_delivery_evidence WHERE render_generation={generation}"
         ),
     );
-    assert_eq!(prepare().await.unwrap().unwrap().chapter().body_markdown, TEXT_V2);
+    assert_eq!(
+        prepare().await.unwrap().unwrap().chapter().body_markdown,
+        TEXT_V2
+    );
     println!("DROP_U_ENCRYPTED_SEO_EXACT_SSR_AND_LIVE_MAP_OK");
     println!("DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK");
 }

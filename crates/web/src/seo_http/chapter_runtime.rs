@@ -63,35 +63,32 @@ fn start_inner(
         let mut counts = Counts::default();
         loop {
             let cycle = worker_runtime::cycle(Worker::ChapterSeo);
-            let result = tokio::time::timeout(
-                Duration::from_secs(45),
-                async {
-                    match encrypted.as_ref() {
-                        Some((authority, source)) => {
-                            chapter_checkpoint::advance(
-                                &search,
-                                &reader,
-                                SeoMode::Public,
-                                &origin,
-                                generation,
-                                (Some(&author), Some((authority, source.as_ref()))),
-                            )
-                            .await
-                        }
-                        None => {
-                            chapter_checkpoint::advance_with_store(
-                                &search,
-                                &reader,
-                                SeoMode::Public,
-                                &origin,
-                                generation,
-                                &author,
-                            )
-                            .await
-                        }
+            let result = tokio::time::timeout(Duration::from_secs(45), async {
+                match encrypted.as_ref() {
+                    Some((authority, source)) => {
+                        chapter_checkpoint::advance(
+                            &search,
+                            &reader,
+                            SeoMode::Public,
+                            &origin,
+                            generation,
+                            (Some(&author), Some((authority, source.as_ref()))),
+                        )
+                        .await
                     }
-                },
-            )
+                    None => {
+                        chapter_checkpoint::advance_with_store(
+                            &search,
+                            &reader,
+                            SeoMode::Public,
+                            &origin,
+                            generation,
+                            &author,
+                        )
+                        .await
+                    }
+                }
+            })
             .await;
             counts.cycles += 1;
             let (delay, mut outcome) = match result {

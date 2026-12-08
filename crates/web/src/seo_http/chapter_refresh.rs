@@ -55,7 +55,15 @@ pub async fn refresh_with_encrypted_source(
     window: SeoEvidenceWindow,
     encrypted: EncryptedSeoSource<'_>,
 ) -> Result<RefreshStep, SearchError> {
-    refresh(search, reader, mode, origin, window, (None, Some(encrypted))).await
+    refresh(
+        search,
+        reader,
+        mode,
+        origin,
+        window,
+        (None, Some(encrypted)),
+    )
+    .await
 }
 
 pub(super) type RefreshSources<'a> = (
