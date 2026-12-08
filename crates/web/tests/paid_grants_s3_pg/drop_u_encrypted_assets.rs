@@ -15,6 +15,8 @@ use tor_reading::{
 
 #[path = "drop_u_asset_browser.rs"]
 mod browser;
+#[path = "drop_u_pack_catalog.rs"]
+mod pack_catalog;
 
 // Separate UUID range from opening checkout-race and cap fixtures.
 const ASSET: &str = "a18bf0c4-2026-4050-8354-00000000a003";
@@ -27,6 +29,7 @@ pub(super) async fn verify(
     (registry, store, kek): (&PgStorageRegistry, &S3PrivateStore, &Arc<ContentKek>),
     base_app: &Router,
 ) {
+    pack_catalog::verify(url, owner, store, kek).await;
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
