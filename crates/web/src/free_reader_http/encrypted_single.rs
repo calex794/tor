@@ -137,7 +137,7 @@ fn assemble_reader(
     let shell = crate::public_reader_http::EncryptedFreeShell::new(
         PgFreeS3Ref::new(accounts.pool().clone()),
         s3_origin.clone(),
-        source.is_some(),
+        source.clone(),
     );
     let grants = router(accounts, secure, public_origin, storage, s3_origin)?;
     let app = app.merge(grants).layer(axum::Extension(shell));

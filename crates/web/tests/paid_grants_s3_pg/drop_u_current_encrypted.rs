@@ -6,6 +6,8 @@ use super::*;
 mod live_chromium;
 #[path = "drop_u_server_source.rs"]
 mod server_source;
+#[path = "drop_u_seo_source.rs"]
+mod seo_source;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_contracts::paid_delivery::{ChapterVersionPort, DeliveryError};
 use tor_reading::{
@@ -131,6 +133,8 @@ pub(super) async fn verify(
         (&app, &source_token),
     )
     .await;
+    seo_source::verify(url, book, pinned, &authority, signer.as_ref(), accounts.pool().clone())
+        .await;
     let issued = grant().await.unwrap();
     assert_eq!(issued.pinned, pinned);
     assert_eq!(issued.plaintext_sha256, authorized.plaintext_sha256);
