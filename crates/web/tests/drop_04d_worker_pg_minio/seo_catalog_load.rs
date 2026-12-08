@@ -248,12 +248,16 @@ pub(super) async fn check(f: &Fixture, total: usize) {
              WHERE render_generation={DENSE}"
         ),
     );
+    println!(
+        "AUTH_READ_SEO_DENSE_PROBE index_ms={index_ms} shard_p95_ms={shard_p95_ms} mixed_ms={mixed_ms}"
+    );
     let stale = Instant::now();
     let index = dense
         .prepare_index(&search, 1)
         .await
         .expect("all-stale SEO index deadline");
     let stale_index_ms = stale.elapsed().as_millis();
+    println!("AUTH_READ_SEO_STALE_PROBE index_ms={stale_index_ms}");
     assert!(!index.contains("/sitemaps/chapters/"));
     assert!(chapter_urls(&dense.prepare_shard(&search, bucket(last)).await.unwrap()).is_empty());
 

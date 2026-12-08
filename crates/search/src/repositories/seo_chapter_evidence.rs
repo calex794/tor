@@ -335,6 +335,7 @@ impl PgSearch {
         // entirely invalid tail needs a set-based MAX over the live join.
         // OFFSET 0 keeps each tail probe tied to its exact chapter ID.
         // Both paths share a single statement snapshot and the same gates.
+        // MAX(id + 0) explicitly avoids a min/max index row-goal rewrite.
         let live = live_verified_chapter_from();
         let sql = format!(
             "WITH tail AS MATERIALIZED (
@@ -349,7 +350,7 @@ impl PgSearch {
                  ) hit
              )
              SELECT COALESCE((SELECT max_id FROM fast),
-                 (SELECT MAX(c.id) {live}),0)"
+                 (SELECT MAX(c.id + 0) {live}),0)"
         );
         // Avoid JIT compilation of this metadata-only, latency-bounded
         // query. Scope the setting to this transaction, never the pool.

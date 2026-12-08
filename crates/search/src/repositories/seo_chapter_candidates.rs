@@ -80,8 +80,11 @@ impl PgSearch {
     }
 }
 
-/// Reuse the existing F/C guest-full intersection. The optional joins are
-/// static, reviewed SQL fragments in F's repository, never request input.
+/// Reuse the existing guest policy extent and BASIC book gate. With a NULL
+/// session, the shared auth_read_free_decision returns full_open exactly
+/// when this intersection holds. Avoid the per-row session-aware function
+/// in catalog-wide scans; parity is checked against it in the PG matrix.
+/// Optional joins are fixed F SQL fragments, never request input.
 pub(super) fn live_guest_chapter_from(extra_joins: &str) -> String {
     format!(
         "FROM chapters c
@@ -92,10 +95,9 @@ pub(super) fn live_guest_chapter_from(extra_joins: &str) -> String {
          WHERE {SEO_PUBLIC_BOOK_GATE}
            AND {SEO_PUBLIC_FREE_GATE}
            AND b.lifecycle_status<>'ordinary_deleted'
-           AND auth_read_free_decision(
+           AND auth_read_guest_extent(
                 b.guest_read_mode,b.guest_open_through_chapter_no,
-                b.guest_preview_percent,b.guest_policy_revision,
-                c.chapter_no,b.access_level,NULL::bytea
-           )='full_open'"
+                b.guest_preview_percent,b.guest_policy_revision,c.chapter_no
+           )='full'"
     )
 }
