@@ -1,10 +1,10 @@
 //! Explicit book choices are account settings, independent of optional analytics.
 //! Real A/F HTTP and PostgreSQL; no fake preference store or disabled ACL.
 #![forbid(unsafe_code)]
-#[path = "support/isolated_test_env.rs"]
-mod isolated_env;
 #[path = "recommendation_preferences_http_pg/fixtures.rs"]
 mod fixtures;
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 
 use axum::{http::StatusCode, response::Response};
 use fixtures::*;
