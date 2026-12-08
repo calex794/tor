@@ -9,9 +9,13 @@ pub(super) fn ran_in_child(test_name: &str, flags: &[&str]) -> bool {
     ran_in_child_with_env(test_name, &settings)
 }
 
+pub(super) fn is_child(test_name: &str) -> bool {
+    std::env::var(CHILD_TEST).ok().as_deref() == Some(test_name)
+}
+
 /// A missing value must be absent in the child, not an empty string.
 pub(super) fn ran_in_child_with_env(test_name: &str, settings: &[(&str, Option<&str>)]) -> bool {
-    if std::env::var(CHILD_TEST).ok().as_deref() == Some(test_name) {
+    if is_child(test_name) {
         for &(name, value) in settings {
             assert_eq!(
                 std::env::var_os(name).as_deref(),
@@ -22,6 +26,12 @@ pub(super) fn ran_in_child_with_env(test_name: &str, settings: &[(&str, Option<&
         return false;
     }
 
+    run_in_child_with_env(test_name, settings);
+    true
+}
+
+/// Run an additional isolated phase, even when the caller is itself a child.
+pub(super) fn run_in_child_with_env(test_name: &str, settings: &[(&str, Option<&str>)]) {
     let mut command = Command::new(std::env::current_exe().expect("test executable"));
     command
         .arg(test_name)
@@ -50,7 +60,6 @@ pub(super) fn ran_in_child_with_env(test_name: &str, settings: &[(&str, Option<&
         output.status.success() && stdout.contains("test result: ok. 1 passed;"),
         "expected exactly one successful child test: {test_name}"
     );
-    true
 }
 
 #[cfg(test)]
