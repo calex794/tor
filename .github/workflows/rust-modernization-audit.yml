@@ -1,0 +1,99 @@
+name: Rust modernization audit (advisory)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rust-modernization-audit.yml'
+      - 'tools/rust_modernization_audit.py'
+      - 'tools/test_rust_modernization_audit.py'
+      - 'docs/infra/rust-modernization-01.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: rust-modernization-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  inventory:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test evidence parser and lexical controls
+        run: python3 -m unittest discover -s tools -p test_rust_modernization_audit.py -v
+      - name: Inventory every tracked Rust file
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 tools/rust_modernization_audit.py inventory --out "$RUNNER_TEMP/rust-modern-inventory"
+          git diff --exit-code HEAD
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-modern-inventory
+          path: ${{ runner.temp }}/rust-modern-inventory/
+          retention-days: 14
+          if-no-files-found: error
+  compiler:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    name: Clippy and edition / ${{ matrix.profile }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - profile: default
+            features: ''
+          - profile: production
+            features: '--features tor-web/s3-covers,tor-web/s3-free,tor-web/s3-paid,tor-web/s3-chapter-import'
+          - profile: all-features
+            features: '--all-features'
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      AUDIT_TOOLCHAIN: '1.100.1'
+      AUDIT_PROFILE: ${{ matrix.profile }}
+      AUDIT_FEATURES: ${{ matrix.features }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Pin diagnostic toolchain (not the product toolchain)
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$AUDIT_TOOLCHAIN" --profile minimal --component clippy
+          mkdir -p "$RUNNER_TEMP/rust-modern"
+          rustc +"$AUDIT_TOOLCHAIN" -Vv | tee "$RUNNER_TEMP/rust-modern/rustc.txt"
+          cargo +"$AUDIT_TOOLCHAIN" clippy -V | tee "$RUNNER_TEMP/rust-modern/clippy.txt"
+      - name: Collect compiler diagnostics without source fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/rust-modern"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cargo +"$AUDIT_TOOLCHAIN" metadata --locked --no-deps --format-version 1 > "$report/metadata.json"
+          args=()
+          if [[ -n "$AUDIT_FEATURES" ]]; then read -r -a args <<< "$AUDIT_FEATURES"; fi
+          status=0
+          cargo +"$AUDIT_TOOLCHAIN" clippy --locked --workspace --all-targets "${args[@]}" --message-format=json -- \
+            -W rust-2024-compatibility -W clippy::pedantic -W clippy::nursery -W clippy::perf \
+            -W clippy::await_holding_lock -W clippy::redundant_clone -W clippy::needless_collect \
+            -W clippy::manual_let_else -W clippy::collapsible_if \
+            > "$report/cargo.jsonl" 2> "$report/cargo.stderr" || status=$?
+          printf '%s\n' "$status" > "$report/exit-code.txt"
+          tail -n 35 "$report/cargo.stderr"
+          git diff --exit-code HEAD
+          python3 tools/rust_modernization_audit.py diagnostics --out "$report" \
+            --exit-code "$status" --profile "$AUDIT_PROFILE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-modern-${{ matrix.profile }}
+          path: ${{ runner.temp }}/rust-modern/
+          retention-days: 14
+          if-no-files-found: error
