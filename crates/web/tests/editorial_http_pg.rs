@@ -556,8 +556,8 @@ async fn editorial_stopped_child() {
                 .parse()
                 .unwrap();
             assert!(host > 0);
-            let page = html(call(&app, "GET", &format!("/books/{host}"), "", ORIGIN, "").await)
-                .await;
+            let page =
+                html(call(&app, "GET", &format!("/books/{host}"), "", ORIGIN, "").await).await;
             assert!(!page.contains("editorial-promotion"));
         }
         Ok("revoked") => {

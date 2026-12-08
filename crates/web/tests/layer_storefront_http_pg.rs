@@ -780,16 +780,15 @@ async fn layer_checkout_stopped_child() {
             assert_eq!(
                 pg(
                     &url,
-                    &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+                    &format!(
+                        "SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}"
+                    )
                 ),
                 450
             );
         }
         Ok(value) if value == "0" => {
-            assert_eq!(
-                get(&app, &path, None).await.status(),
-                StatusCode::NOT_FOUND
-            );
+            assert_eq!(get(&app, &path, None).await.status(), StatusCode::NOT_FOUND);
             assert_eq!(
                 get(&app, "/me/library/layers", Some(buyer_token))
                     .await
