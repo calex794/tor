@@ -1,6 +1,8 @@
 //! F-SURPRISE: actual A/F HTTP + PostgreSQL acceptance with the opt-in gate ON.
 //! Only run against isolated tor_ci; no deployment or production actors.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 
 use axum::{
     body::{to_bytes, Body},
@@ -103,6 +105,17 @@ async fn parse(response: Response) -> Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires migrated disposable PostgreSQL 18 tor_ci"]
 async fn surprise_http_opt_in_admin_controls_and_reader_one_shot_are_live() {
+    let key = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0x43_u8; 32]);
+    if !isolated_env::configured_child_ready(
+        "surprise_http_opt_in_admin_controls_and_reader_one_shot_are_live",
+        &[
+            ("TOR_SURPRISE_HMAC_KEY", key.as_str()),
+            ("TOR_SURPRISE_HTTP_ENABLED", "1"),
+        ],
+        &[],
+    ) {
+        return;
+    }
     let url = std::env::var("TEST_DATABASE_URL").expect("isolated tor_ci only");
     assert!(
         url.starts_with("postgresql://")
@@ -110,12 +123,6 @@ async fn surprise_http_opt_in_admin_controls_and_reader_one_shot_are_live() {
             && url.ends_with("/tor_ci"),
         "refuse non-isolated database"
     );
-    std::env::set_var(
-        "TOR_SURPRISE_HMAC_KEY",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0x43_u8; 32]),
-    );
-    std::env::set_var("TOR_SURPRISE_HTTP_ENABLED", "0");
-
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -144,18 +151,21 @@ async fn surprise_http_opt_in_admin_controls_and_reader_one_shot_are_live() {
         ORIGIN.into(),
     );
     // The runtime opt-in is independent of the schema kill switch.
-    let response = http(
-        &app,
-        "GET",
-        "/api/v1/me/surprises/plan",
-        &cookie,
-        (ORIGIN, &csrf),
-        "",
-        true,
-    )
-    .await;
-    private(&response, StatusCode::NOT_FOUND);
-    std::env::set_var("TOR_SURPRISE_HTTP_ENABLED", "1");
+    let stopped_cookie = cookie.clone();
+    let stopped_csrf = csrf.clone();
+    tokio::task::spawn_blocking(move || {
+        isolated_env::run_child(
+            "surprise_disabled_child",
+            &[
+                ("TOR_SURPRISE_HTTP_ENABLED", "0"),
+                ("TOR_TEST_SURPRISE_COOKIE", &stopped_cookie),
+                ("TOR_TEST_SURPRISE_CSRF", &stopped_csrf),
+            ],
+            &[],
+        );
+    })
+    .await
+    .expect("disabled Surprise fixture must execute");
 
     pg(&url, "UPDATE surprise_runtime_policy SET enabled=false,probability_per_mille=350 WHERE singleton");
     let response = http(
@@ -542,4 +552,39 @@ fn clean(url: &str, actor: i64, item_id: i64) {
         &format!("DELETE FROM account_roles WHERE user_id={actor}"),
     );
     pg(url, &format!("DELETE FROM users WHERE id={actor}"));
+}
+
+#[tokio::test]
+#[ignore = "private child after Surprise fixture registration"]
+async fn surprise_disabled_child() {
+    if !isolated_env::selected_child("surprise_disabled_child") {
+        return;
+    }
+    assert_eq!(std::env::var("TOR_SURPRISE_HTTP_ENABLED").as_deref(), Ok("0"));
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://"));
+    assert!(url.contains("@127.0.0.1:5432/") && url.ends_with("/tor_ci"));
+    let cookie = std::env::var("TOR_TEST_SURPRISE_COOKIE").unwrap();
+    let csrf = std::env::var("TOR_TEST_SURPRISE_CSRF").unwrap();
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool),
+        accounts,
+        false,
+        ORIGIN.into(),
+    );
+    let response = http(
+        &app,
+        "GET",
+        "/api/v1/me/surprises/plan",
+        &cookie,
+        (ORIGIN, &csrf),
+        "",
+        true,
+    )
+    .await;
+    private(&response, StatusCode::NOT_FOUND);
 }

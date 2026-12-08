@@ -16,6 +16,9 @@ use tor_contracts::paid_delivery::PositiveId;
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, sql: &str) -> i64 {
@@ -129,13 +132,22 @@ fn input(html: &str, field: &str) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable tor_ci and explicitly enabled Layer storefront"]
 async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
-    std::env::remove_var("TOR_LAYER_PAGES_ENABLED");
     for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
         assert_eq!(
             std::env::var(name).as_deref(),
             Ok("1"),
             "{name} must be explicitly enabled"
         );
+    }
+    if !isolated_env::configured_child_ready(
+        "d_05_newboo_layer_offer_form_ledger_and_private_library",
+        &[
+            ("TOR_LAYER_CHECKOUT_ENABLED", "1"),
+            ("TOR_PAID_CHECKOUT_ENABLED", "1"),
+        ],
+        &["TOR_LAYER_PAGES_ENABLED"],
+    ) {
+        return;
     }
     let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
     assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("/tor_ci"));
@@ -219,43 +231,32 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         .unwrap();
     let path = format!("/layers/{layer}");
     // Public offers and owned terms do not require financial activation.
-    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
-        std::env::set_var(name, "0");
-    }
-    let read_only = tor_web::router_with_postgres_reading_auth(
-        catalog.clone(),
-        PgReader::new(pool.clone()),
-        accounts.clone(),
-        false,
-        ORIGIN.to_owned(),
-    );
-    let response = get(&read_only, &path, None).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let read_only_offer = html(response).await;
-    assert!(read_only_offer.contains("Покупка временно отключена"));
-    assert!(!read_only_offer.contains("layer-purchase-form"));
-    assert!(!read_only_offer.contains("SECRET-DRAFT-LAYER"));
-    let library = get(&read_only, "/me/library", Some(&buyer_token)).await;
-    assert_eq!(library.status(), StatusCode::OK);
-    assert!(html(library).await.contains("href=\"/me/library/layers\""));
-    let csrf = generate_session_token();
-    let command_key = generate_session_token();
-    let fields = format!(
-        "csrf_token={csrf}&idempotency_key={command_key}&expected_offer_id={offer}&expected_version_id={current}&expected_price_minor=125&confirm=1"
-    );
-    assert_eq!(
-        form(
-            &read_only,
-            &format!("{path}/purchase"),
-            &fields,
-            &buyer_token,
-            &csrf,
-            Some(ORIGIN)
-        )
-        .await
-        .status(),
-        StatusCode::NOT_FOUND
-    );
+    // Run both stop modes on this same offer and wallet before enabling checkout.
+    let fixture = serde_json::json!({
+        "layer": layer,
+        "buyer": buyer,
+        "buyer_token": buyer_token,
+        "offer": offer,
+        "current": current,
+    })
+    .to_string();
+    tokio::task::spawn_blocking(move || {
+        let flags = [
+            ("TOR_TEST_LAYER_FIXTURE", fixture.as_str()),
+            ("TOR_LAYER_CHECKOUT_ENABLED", "0"),
+            ("TOR_PAID_CHECKOUT_ENABLED", "0"),
+        ];
+        isolated_env::run_child(
+            "layer_checkout_stopped_child",
+            &flags,
+            &["TOR_LAYER_PAGES_ENABLED"],
+        );
+        let mut flags = flags.to_vec();
+        flags.push(("TOR_LAYER_PAGES_ENABLED", "0"));
+        isolated_env::run_child("layer_checkout_stopped_child", &flags, &[]);
+    })
+    .await
+    .expect("both Layer stop modes must execute");
     assert_eq!(
         pg(
             &url,
@@ -263,29 +264,6 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
         ),
         450
     );
-
-    std::env::set_var("TOR_LAYER_PAGES_ENABLED", "0");
-    let stopped = tor_web::router_with_postgres_reading_auth(
-        catalog.clone(),
-        PgReader::new(pool.clone()),
-        accounts.clone(),
-        false,
-        ORIGIN.to_owned(),
-    );
-    assert_eq!(
-        get(&stopped, &path, None).await.status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        get(&stopped, "/me/library/layers", Some(&buyer_token))
-            .await
-            .status(),
-        StatusCode::NOT_FOUND
-    );
-    std::env::remove_var("TOR_LAYER_PAGES_ENABLED");
-    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
-        std::env::set_var(name, "1");
-    }
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         reader,
@@ -737,4 +715,88 @@ async fn d_05_newboo_layer_offer_form_ledger_and_private_library() {
     assert!(!storefront_after_delete.contains(book_title));
 
     pool.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "private child on the same real Layer offer and buyer wallet"]
+async fn layer_checkout_stopped_child() {
+    if !isolated_env::selected_child("layer_checkout_stopped_child") {
+        return;
+    }
+    for name in ["TOR_LAYER_CHECKOUT_ENABLED", "TOR_PAID_CHECKOUT_ENABLED"] {
+        assert_eq!(std::env::var(name).as_deref(), Ok("0"));
+    }
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:"));
+    assert!(url.contains("@127.0.0.1:5432/") && url.ends_with("/tor_ci"));
+    let fixture: serde_json::Value =
+        serde_json::from_str(&std::env::var("TOR_TEST_LAYER_FIXTURE").unwrap()).unwrap();
+    let layer = fixture["layer"].as_i64().unwrap();
+    let buyer = fixture["buyer"].as_i64().unwrap();
+    let buyer_token = fixture["buyer_token"].as_str().unwrap();
+    let offer = fixture["offer"].as_i64().unwrap();
+    let current = fixture["current"].as_i64().unwrap();
+    assert!(layer > 0 && buyer > 0 && offer > 0 && current > 0);
+    let path = format!("/layers/{layer}");
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool),
+        accounts,
+        false,
+        ORIGIN.to_owned(),
+    );
+    match std::env::var("TOR_LAYER_PAGES_ENABLED") {
+        Err(std::env::VarError::NotPresent) => {
+            let response = get(&app, &path, None).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let read_only_offer = html(response).await;
+            assert!(read_only_offer.contains("Покупка временно отключена"));
+            assert!(!read_only_offer.contains("layer-purchase-form"));
+            assert!(!read_only_offer.contains("SECRET-DRAFT-LAYER"));
+            let library = get(&app, "/me/library", Some(buyer_token)).await;
+            assert_eq!(library.status(), StatusCode::OK);
+            assert!(html(library).await.contains("href=\"/me/library/layers\""));
+            let csrf = generate_session_token();
+            let command_key = generate_session_token();
+            let fields = format!(
+                "csrf_token={csrf}&idempotency_key={command_key}&expected_offer_id={offer}&expected_version_id={current}&expected_price_minor=125&confirm=1"
+            );
+            assert_eq!(
+                form(
+                    &app,
+                    &format!("{path}/purchase"),
+                    &fields,
+                    buyer_token,
+                    &csrf,
+                    Some(ORIGIN)
+                )
+                .await
+                .status(),
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                pg(
+                    &url,
+                    &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+                ),
+                450
+            );
+        }
+        Ok(value) if value == "0" => {
+            assert_eq!(
+                get(&app, &path, None).await.status(),
+                StatusCode::NOT_FOUND
+            );
+            assert_eq!(
+                get(&app, "/me/library/layers", Some(buyer_token))
+                    .await
+                    .status(),
+                StatusCode::NOT_FOUND
+            );
+        }
+        _ => panic!("unexpected Layer page setting"),
+    }
 }

@@ -35,7 +35,11 @@ pub(super) fn configured_child_ready(
 ) -> bool {
     if selected_child(test_name) {
         for (name, value) in vars {
-            assert_eq!(env::var(name).as_deref(), Ok(*value), "fixture flag: {name}");
+            assert_eq!(
+                env::var(name).as_deref(),
+                Ok(*value),
+                "fixture flag: {name}"
+            );
         }
         for name in remove {
             assert_eq!(env::var_os(name), None, "absent fixture flag: {name}");

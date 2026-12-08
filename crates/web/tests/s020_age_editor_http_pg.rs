@@ -645,7 +645,10 @@ async fn age_editor_stopped_child() {
     );
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PG");
     assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"));
-    let book: i64 = std::env::var("TOR_TEST_S020_BOOK").unwrap().parse().unwrap();
+    let book: i64 = std::env::var("TOR_TEST_S020_BOOK")
+        .unwrap()
+        .parse()
+        .unwrap();
     assert!(book > 0);
     let owner_cookie = std::env::var("TOR_TEST_S020_OWNER_COOKIE").unwrap();
     let csrf = std::env::var("TOR_TEST_S020_CSRF").unwrap();

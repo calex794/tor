@@ -72,3 +72,17 @@ Book and owner/CSRF session, then continues with the original default-on
 checks and verifies that the stopped phase left the Book tier unchanged.
 Only synthetic fixture credentials are passed to that child, not emitted in
 logs. No production config API, routes, or DB schema changes.
+
+## Follow-up — reset/registration mail, Surprise, editorial and Layer
+
+Sixteen further lexical mutation sites removed. The email resend and both
+mail handoff fixtures keep their original flag sets in exact children. The
+invalid quota key phase still exercises the real router and disabled handoff
+before the configured queue is used. Surprise checks the disabled gate using
+the same registered session. Editorial off phases use the same approved
+campaigns. Layer's read-only and page-stop phases use the same real offer,
+version and buyer wallet before normal checkout, with the original 450-minor
+balance checked again in the parent. Financial opt-in is still required by
+the original test runner; no production flag bypass is introduced. Test-only
+credentials stay inside child process inputs. Repaired S020 guard to assert
+the new exact child wiring and prohibit global environment mutation.
