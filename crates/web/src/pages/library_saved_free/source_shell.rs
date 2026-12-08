@@ -1,13 +1,13 @@
 //! Exact saved edition shell; physical transport does not change library rights.
-use super::{escape_html, SavedFreeChapter};
+use super::{escape_html, SavedFreeChapter, SavedFreeTransport};
 use std::fmt::Write;
 
 pub(super) fn build(
     chapter: &SavedFreeChapter,
     csrf: &str,
-    cipher_origin: Option<&str>,
+    transport: SavedFreeTransport<'_>,
 ) -> (String, String) {
-    let pack_attr = if cipher_origin.is_none()
+    let pack_attr = if matches!(transport, SavedFreeTransport::Legacy)
         && std::env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1")
     {
         " data-free-pack-reader=\"1\""
@@ -24,7 +24,7 @@ pub(super) fn build(
         )
         .expect("saved source position");
     }
-    let body = if let Some(origin) = cipher_origin {
+    let body = if let SavedFreeTransport::Cipher(origin) = transport {
         write!(
             attrs,
             " data-free-cipher-origin=\"{}\"",
@@ -33,6 +33,9 @@ pub(super) fn build(
         .expect("cipher origin");
         "<p role=\"status\">Загружаем сохранённую редакцию…</p><noscript>Для чтения этой редакции требуется JavaScript.</noscript>".to_owned()
     } else {
+        if matches!(transport, SavedFreeTransport::CipherAssets) {
+            attrs.push_str(" data-free-asset-source=\"1\"");
+        }
         let (source, format_arg) = if pack_attr.is_empty() {
             ("free-grant", "&amp;format=source")
         } else {

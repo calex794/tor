@@ -15,7 +15,7 @@ use tokio::sync::Semaphore;
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_contracts::paid_delivery::{
     ChapterVersionRef, DeliveryError, GrantedContent, PositiveId, PrivateObjectDeliveryPort,
-    SecretValue, VerifiedChapterSourcePort,
+    SecretValue, VerifiedAssetSourcePort, VerifiedChapterSourcePort,
 };
 use tor_reading::{
     repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref},
@@ -99,7 +99,7 @@ pub fn with_reader(
         public_origin,
         storage,
         s3_origin,
-        None,
+        ReaderSources::default(),
     )
 }
 
@@ -121,8 +121,45 @@ pub fn with_reader_and_source(
         public_origin,
         storage,
         s3_origin,
-        Some(source),
+        ReaderSources {
+            text: Some(source),
+            assets: None,
+        },
     )
+}
+
+/// Explicit paired source and image transport for current encrypted editions.
+/// No normal startup caller or historical/SEO behavior changes here.
+pub fn with_reader_and_assets(
+    app: Router,
+    accounts: PgAccounts,
+    secure: bool,
+    public_origin: String,
+    storage: Arc<dyn PrivateObjectDeliveryPort>,
+    s3_origin: String,
+    sources: (
+        Arc<dyn VerifiedChapterSourcePort>,
+        Arc<dyn VerifiedAssetSourcePort>,
+    ),
+) -> Result<Router, &'static str> {
+    assemble_reader(
+        app,
+        accounts,
+        secure,
+        public_origin,
+        storage,
+        s3_origin,
+        ReaderSources {
+            text: Some(sources.0),
+            assets: Some(sources.1),
+        },
+    )
+}
+
+#[derive(Default)]
+struct ReaderSources {
+    text: Option<Arc<dyn VerifiedChapterSourcePort>>,
+    assets: Option<Arc<dyn VerifiedAssetSourcePort>>,
 }
 
 fn assemble_reader(
@@ -132,17 +169,31 @@ fn assemble_reader(
     public_origin: String,
     storage: Arc<dyn PrivateObjectDeliveryPort>,
     s3_origin: String,
-    source: Option<Arc<dyn VerifiedChapterSourcePort>>,
+    sources: ReaderSources,
 ) -> Result<Router, &'static str> {
+    let allow_assets = sources.assets.is_some();
     let shell = crate::public_reader_http::EncryptedFreeShell::new(
         PgFreeS3Ref::new(accounts.pool().clone()),
         s3_origin.clone(),
-        source.clone(),
+        sources.text.clone(),
+        allow_assets,
     );
+    let app = match sources.assets {
+        Some(assets) => app.merge(super::encrypted_asset::router(
+            accounts.clone(),
+            secure,
+            public_origin.clone(),
+            assets,
+        )),
+        None => app,
+    };
     let grants = router(accounts, secure, public_origin, storage, s3_origin)?;
     let app = app.merge(grants).layer(axum::Extension(shell));
-    Ok(match source {
-        Some(source) => app.layer(axum::Extension(EncryptedFreeSource(source))),
+    Ok(match sources.text {
+        Some(source) => app.layer(axum::Extension(EncryptedFreeSource {
+            source,
+            allow_assets,
+        })),
         None => app,
     })
 }
