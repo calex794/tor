@@ -309,10 +309,10 @@ pub(super) async fn page(
         Ok(offers) => offers,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    if offers.is_empty() {
-        if let Some(alternative) = package_alternative(&state, book_id, actor).await {
-            return alternative;
-        }
+    if offers.is_empty()
+        && let Some(alternative) = package_alternative(&state, book_id, actor).await
+    {
+        return alternative;
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let exclusive = if state.layer_checkout_enabled {
@@ -469,11 +469,10 @@ pub(super) async fn submit(
                     )
                 }
                 Err(error) => {
-                    if error == BatchCheckoutError::Checkout(CheckoutError::Inaccessible) {
-                        if let Some(alternative) = package_alternative(&state, book_id, actor).await
-                        {
-                            return alternative;
-                        }
+                    if error == BatchCheckoutError::Checkout(CheckoutError::Inaccessible)
+                        && let Some(alternative) = package_alternative(&state, book_id, actor).await
+                    {
+                        return alternative;
                     }
                     failure(book_id, error)
                 }
