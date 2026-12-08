@@ -86,3 +86,17 @@ balance checked again in the parent. Financial opt-in is still required by
 the original test runner; no production flag bypass is introduced. Test-only
 credentials stay inside child process inputs. Repaired S020 guard to assert
 the new exact child wiring and prohibit global environment mutation.
+
+## Follow-up — auth spray mode transitions
+
+Seven further lexical mutation sites removed. The original enforce router
+checks CSRF and the source fence; exact off/observe children share the same
+registered actor, alias, cookie and PostgreSQL account/source counters and
+run in order. The parent then rechecks enforcement against the original
+persistent counters. Both child exit status and execution marker are
+required. No changes to the authentication guard, password handling, retry
+budget, production config or SQL. Editorial's final revoked-role checks
+also execute in the original explicit-stop configuration. All 52 production
+baseline deprecated_safe_2024 diagnostic locations were assigned to these
+fixture packages; actual new diagnostic count must be established by rerun,
+not by subtracting lexical sites from compiler diagnostics.

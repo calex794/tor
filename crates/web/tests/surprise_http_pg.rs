@@ -560,7 +560,10 @@ async fn surprise_disabled_child() {
     if !isolated_env::selected_child("surprise_disabled_child") {
         return;
     }
-    assert_eq!(std::env::var("TOR_SURPRISE_HTTP_ENABLED").as_deref(), Ok("0"));
+    assert_eq!(
+        std::env::var("TOR_SURPRISE_HTTP_ENABLED").as_deref(),
+        Ok("0")
+    );
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     assert!(url.starts_with("postgresql://"));
     assert!(url.contains("@127.0.0.1:5432/") && url.ends_with("/tor_ci"));

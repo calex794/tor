@@ -499,23 +499,24 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
             users[0]
         ),
     );
-    assert_eq!(
-        call(&app, "GET", PAGE, &cookie, ORIGIN, "").await.status(),
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        call(
-            &app,
-            "POST",
-            PAGE,
-            &cookie,
-            ORIGIN,
-            &state_form(&csrf, campaigns[1], 2, "pause")
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
+    let revoked_cookie = cookie.clone();
+    let revoked_csrf = csrf.clone();
+    let revoked_campaign = campaigns[1].to_string();
+    tokio::task::spawn_blocking(move || {
+        isolated_env::run_child(
+            "editorial_stopped_child",
+            &[
+                ("TOR_EDITORIAL_PROMOTION_ENABLED", "0"),
+                ("TOR_TEST_EDITORIAL_SURFACE", "revoked"),
+                ("TOR_TEST_EDITORIAL_COOKIE", &revoked_cookie),
+                ("TOR_TEST_EDITORIAL_CSRF", &revoked_csrf),
+                ("TOR_TEST_EDITORIAL_CAMPAIGN", &revoked_campaign),
+            ],
+            &[],
+        );
+    })
+    .await
+    .expect("revoked administrator remains denied with promotion stopped");
     assert_eq!(pg(&url,"SELECT (SELECT count(*) FROM reader_wallet_entries)||'|'||(SELECT count(*) FROM reader_chapter_completions)||'|'||(SELECT count(*) FROM rec_subjects)"),before);
     pg(&url,&format!("DELETE FROM chapter_publications WHERE chapter_id={chapter}; DELETE FROM books WHERE id IN ({promoted},{host}); DELETE FROM account_roles WHERE user_id IN ({},{},{}); DELETE FROM users WHERE id IN ({},{},{})",users[0],users[1],users[2],users[0],users[1],users[2]));
 }
@@ -558,6 +559,32 @@ async fn editorial_stopped_child() {
             let page = html(call(&app, "GET", &format!("/books/{host}"), "", ORIGIN, "").await)
                 .await;
             assert!(!page.contains("editorial-promotion"));
+        }
+        Ok("revoked") => {
+            let cookie = std::env::var("TOR_TEST_EDITORIAL_COOKIE").unwrap();
+            let csrf = std::env::var("TOR_TEST_EDITORIAL_CSRF").unwrap();
+            let campaign: i64 = std::env::var("TOR_TEST_EDITORIAL_CAMPAIGN")
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert!(campaign > 0);
+            assert_eq!(
+                call(&app, "GET", PAGE, &cookie, ORIGIN, "").await.status(),
+                StatusCode::FORBIDDEN
+            );
+            assert_eq!(
+                call(
+                    &app,
+                    "POST",
+                    PAGE,
+                    &cookie,
+                    ORIGIN,
+                    &state_form(&csrf, campaign, 2, "pause")
+                )
+                .await
+                .status(),
+                StatusCode::FORBIDDEN
+            );
         }
         _ => panic!("missing editorial surface"),
     }

@@ -369,7 +369,10 @@ async fn invalid_quota_child() {
         return;
     }
     assert_eq!(std::env::var("TOR_MAIL_QUOTA_KEY").as_deref(), Ok(""));
-    assert_eq!(std::env::var("TOR_RESET_SENDMAIL").as_deref(), Ok("/bin/false"));
+    assert_eq!(
+        std::env::var("TOR_RESET_SENDMAIL").as_deref(),
+        Ok("/bin/false")
+    );
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     assert!(url.starts_with("postgresql://tor_app:"));
     assert_eq!(
