@@ -1,6 +1,6 @@
 //! S034 / C-06: authenticated, fail-closed HTTP grant for a purchased V1.
 //! The browser supplies only the chapter and optional owned purchase id.
-//! D authorizes; B resolves; G signs. No paid plaintext crosses this endpoint.
+//! D authorizes; B resolves; G signs, or an opt-in source returns verified text.
 mod admin_history;
 mod admin_reader;
 mod admin_sealed_history;
@@ -11,9 +11,11 @@ mod layer_reader;
 mod layer_toc;
 mod paid_comment_reports;
 mod paid_comments;
+mod paid_source;
 mod request_auth;
 mod text_issues;
 mod toc_window;
+pub use paid_source::with_paid_verified_source;
 
 use crate::{
     auth_cookies::{private_response, CookiePolicy},

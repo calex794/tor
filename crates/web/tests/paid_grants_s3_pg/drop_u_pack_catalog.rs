@@ -2,6 +2,8 @@
 //! identity, become partial, overlap, or alter existing SINGLE references.
 use super::*;
 
+#[path = "drop_u_paid_source.rs"]
+mod paid_source;
 #[path = "drop_u_pack_source.rs"]
 mod selected_source;
 #[path = "drop_u_pack_selection.rs"]
@@ -223,5 +225,6 @@ pub(super) async fn verify(url: &str, owner: i64, store: &S3PrivateStore, kek: &
     );
     selection::verify(url, &candidate, &packs, store, &sources, &id).await;
     selected_source::verify(url, store, kek, &packs, &sources[0].0, &id).await;
+    paid_source::verify(url, owner, book, (store, kek, &packs), &sources[1].0, &id).await;
     println!("DROP_U_ENCRYPTED_PACK_CATALOG_OK");
 }
