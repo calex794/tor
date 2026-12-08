@@ -19,6 +19,7 @@ pub struct EncryptedPackMember {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EncryptedPackTarget {
+    id: ObjectId,
     bucket: String,
     key: String,
     size: u64,
@@ -26,6 +27,10 @@ pub struct EncryptedPackTarget {
 }
 
 impl EncryptedPackTarget {
+    pub fn id(&self) -> &ObjectId {
+        &self.id
+    }
+
     pub fn bucket(&self) -> &str {
         &self.bucket
     }
@@ -61,6 +66,11 @@ impl EncryptedPackFrame {
 
     pub fn size(&self) -> u64 {
         self.member.object.size_bytes
+    }
+
+    #[cfg(feature = "pg")]
+    pub(crate) fn offset(&self) -> u64 {
+        self.offset
     }
 
     fn last_byte(&self) -> u64 {
@@ -109,6 +119,11 @@ pub struct VerifiedEncryptedPack {
 impl VerifiedEncryptedPack {
     pub fn target(&self) -> &EncryptedPackTarget {
         &self.target
+    }
+
+    #[cfg(feature = "pg")]
+    pub(crate) fn frames(&self) -> &[EncryptedPackFrame] {
+        &self.frames
     }
 
     pub fn frame(
@@ -171,6 +186,7 @@ pub fn prepare_encrypted_pack(
         bytes.extend_from_slice(ciphertext);
     }
     let target = EncryptedPackTarget {
+        id: pack_id.clone(),
         bucket: bucket.to_owned(),
         key: format!("private/encrypted-packs/{}.bin", pack_id.as_str()),
         size,
