@@ -4,6 +4,7 @@ mod chapter_seo_bootstrap;
 mod drop_pack_bootstrap;
 mod g09_bootstrap;
 mod guest_prefix_bootstrap;
+mod guest_reading_pilot_bootstrap;
 mod moderation_overdue_bell_worker;
 mod moderation_overdue_worker;
 mod paid_author_bootstrap;
@@ -57,6 +58,8 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let seo_worker_config = chapter_seo_bootstrap::requested(demo)?;
     let seo_worker_requested = seo_worker_config.is_some();
     let mut pending_seo_worker = None;
+    let guest_pilot_id = tor_web::guest_reading_pilot::requested()?;
+    let mut pending_guest_pilot = None;
     // Optional numeric-only SQLx telemetry. Never enables raw SQL logs.
     if !demo && env::var("DATABASE_URL").is_ok() && !tor_web::activate_ril_sqlx_observation() {
         eprintln!("RIL SQLx completion telemetry disabled (subscriber unavailable)");
@@ -371,16 +374,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
                             storage,
                         ));
                 }
-                pending_seo_worker = chapter_seo_bootstrap::prepare(
+                (
+                    pending_seo_worker,
+                    pending_guest_prefix,
+                    pending_guest_pilot,
+                ) = guest_reading_pilot_bootstrap::prepare(
+                    &catalog,
+                    secure,
                     seo_worker_config,
-                    &catalog,
-                    #[cfg(feature = "s3-free")]
-                    free_author.as_ref(),
-                )
-                .await?;
-                pending_guest_prefix = guest_prefix_bootstrap::prepare(
                     guest_prefix_mode,
-                    &catalog,
+                    guest_pilot_id,
                     #[cfg(feature = "s3-free")]
                     free_author.as_ref(),
                 )
@@ -484,6 +487,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
             // late-bound route group with the same process recorder before merge.
             app.merge(tor_web::instrument_additional_routes(routes))
         });
+    let app = guest_reading_pilot_bootstrap::attach(app, guest_pilot_id, pending_guest_pilot)?;
     worker_runtime::record_startup(
         Worker::Moderation,
         overdue_setting.as_deref() == Some("0"),

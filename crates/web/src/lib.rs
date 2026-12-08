@@ -45,6 +45,7 @@ mod flow_navigation;
 pub mod flow_runtime;
 pub mod flow_signal_worker;
 pub mod guest_prefix_worker;
+pub mod guest_reading_pilot;
 mod header_nav;
 mod homepage_updates;
 mod layer_reader_assets;

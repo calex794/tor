@@ -70,3 +70,21 @@ fail-closed остановка сервиса. Текущий release guard па
 ещё не обеспечивает. Откат читательской политики — только явным
 аудированным действием, не массовым UPDATE и не удалением событий.
 При восстановлении проверять реальные ограничения, а не только health.
+
+### Prepared single-book editor profile
+
+TOR_GUEST_READING_PILOT_BOOK_ID=0 (or absent) is the default.
+A positive canonical book ID is operator-owned and is admitted only after
+the required authenticated verified runtime, both managed workers,
+explicit prefix worker, PACK reader and SEO HTTP gates are prepared.
+An ineligible book or still-present global rollout CHECK refuses startup.
+The exact validated/enforced single-book CHECK matching the configured ID
+is also required; a missing or altered scoped fence refuses startup.
+Do not set the flag in production yet. It does not lift the CHECK or
+certify edge, private origin, legacy URL expiry or installed root
+rollback code. The pilot capability only mounts the existing owner CAS
+for the selected book; new-book creation still rejects login_preview.
+The next activation step must constrain the database itself to the
+approved book and serialize changes with the release lock. To return to
+open, use the authorized owner CAS while the compatible pilot editor is
+available; turning off the flag never silently widens reader access.
