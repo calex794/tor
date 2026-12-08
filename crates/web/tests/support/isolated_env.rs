@@ -11,15 +11,32 @@ pub(super) fn assert_enabled(flags: &[&str]) {
     }
 }
 
-/// True only in the selected child; false after a successful parent-side run.
-/// Exact filtering and the child marker reject a false green zero-test run.
-pub(super) fn child_ready(test_name: &str, flags: &[&str]) -> bool {
+/// The private child entry point is not a standalone database scenario.
+pub(super) fn selected_child(test_name: &str) -> bool {
     if env::var(CHILD).ok().as_deref() == Some(test_name) {
-        assert_enabled(flags);
         println!("{MARKER} {test_name}");
+        true
+    } else {
+        false
+    }
+}
+
+/// True only in the selected child; false after a successful parent-side run.
+pub(super) fn child_ready(test_name: &str, flags: &[&str]) -> bool {
+    if selected_child(test_name) {
+        assert_enabled(flags);
         return true;
     }
-    let output = Command::new(env::current_exe().expect("test executable"))
+    let vars: Vec<_> = flags.iter().map(|name| (*name, "1")).collect();
+    run_child(test_name, &vars, &[]);
+    false
+}
+
+/// Exact filtering and the child marker reject a false green zero-test run.
+/// Overrides/removals are applied exclusively to the new process.
+pub(super) fn run_child(test_name: &str, vars: &[(&str, &str)], remove: &[&str]) {
+    let mut command = Command::new(env::current_exe().expect("test executable"));
+    command
         .args([
             "--exact",
             test_name,
@@ -27,8 +44,12 @@ pub(super) fn child_ready(test_name: &str, flags: &[&str]) -> bool {
             "--nocapture",
             "--test-threads=1",
         ])
+        .envs(vars.iter().copied());
+    for name in remove {
+        command.env_remove(name);
+    }
+    let output = command
         .env(CHILD, test_name)
-        .envs(flags.iter().map(|name| (*name, "1")))
         .output()
         .expect("isolated test child");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -44,7 +65,6 @@ pub(super) fn child_ready(test_name: &str, flags: &[&str]) -> bool {
             .any(|line| line.ends_with(&format!("{MARKER} {test_name}"))),
         "isolated scenario did not execute: {test_name}"
     );
-    false
 }
 
 #[cfg(test)]
@@ -65,6 +85,21 @@ mod tests {
     fn probe_child() {
         if child_ready("isolated_env::tests::probe_child", &[PROBE]) {
             assert_enabled(&[PROBE]);
+        }
+    }
+
+    #[test]
+    fn child_can_remove_flag_without_changing_parent() {
+        let before = env::var_os(PROBE);
+        run_child("isolated_env::tests::removed_probe_child", &[], &[PROBE]);
+        assert_eq!(env::var_os(PROBE), before);
+    }
+
+    #[test]
+    #[ignore = "isolated fixture probe"]
+    fn removed_probe_child() {
+        if selected_child("isolated_env::tests::removed_probe_child") {
+            assert_eq!(env::var_os(PROBE), None);
         }
     }
 

@@ -23,3 +23,19 @@ configuration into router construction or move the changing scenarios to
 independent children without losing database state assertions. The 147
 tail-expression destructor warnings require review of actual Drop side effects
 before rewriting. Edition and compiler settings remain unchanged in this PR.
+
+## Follow-up — dynamic CDN HTML configuration
+
+The existing OBS-09 scenario toggled TOR_CDN_COVER_HTML_ENABLED and restored
+it in Drop, even though AWS/SQLx may already have active threads. The HTML
+path reads this flag per request as well as during router construction; a
+constructor-only test override would not exercise the original contract.
+
+Reuse the actual parent-seeded publication ledger, loopback MinIO and exact
+verified immutable URL identities. Run the existing public page assertions in
+two exact child scenarios: flag absent and flag 1. The shared helper accepts
+explicit child environment overrides/removals and checks exit plus execution
+marker. Keep parent environment untouched, preserve CSP/URL/private-key
+checks and all existing publication/withdrawal steps. No production config
+path or route changes. Four additional environment-mutation call sites are
+removed; diagnostic reductions still require a fresh compiler audit.

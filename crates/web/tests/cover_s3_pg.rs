@@ -44,6 +44,8 @@ use tower::ServiceExt;
 mod cdn_fake;
 #[path = "cover_s3_pg/cdn_html.rs"]
 mod cdn_html;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[cfg(feature = "test-cdn-loopback")]
 #[path = "cover_s3_pg/cdn_wire.rs"]
 mod cdn_wire;
@@ -56,6 +58,7 @@ mod source_cleanup;
 mod withdraw_s3;
 
 const BUCKET: &str = "tor-private-obs09-ci";
+const PUBLIC_BUCKET: &str = "tor-public-cover-cdn-ci";
 const BOOK_ID: i64 = 950;
 const SOURCE_KEY: &str = "staging/covers/sources/obs09-owner-950.png";
 
@@ -644,7 +647,6 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
     assert!(ledger.publication_candidates(3).await.unwrap().is_empty());
     // The CDN bucket is a separate destination: never publish source PNGs or
     // use the private cover bucket as a publicly-readable bucket.
-    const PUBLIC_BUCKET: &str = "tor-public-cover-cdn-ci";
     client
         .create_bucket()
         .bucket(PUBLIC_BUCKET)
@@ -713,7 +715,7 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
         assert_eq!(urls.get(&(BOOK_ID as u64)), Some(expected_url));
         assert!(!urls.contains_key(&951));
     }
-    cdn_html::verify(&catalog, &publisher, &public_urls).await;
+    cdn_html::verify(&public_urls).await;
     let card_original = store
         .get_bounded(&card.storage_key, card.size_bytes as usize)
         .await
