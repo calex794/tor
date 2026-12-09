@@ -110,12 +110,7 @@ pub(super) fn section(
         )
         .expect("String");
         for value in hour.views {
-            write!(
-                body,
-                "<td>{}</td>",
-                number(value.or(missing_hour))
-            )
-            .expect("String");
+            write!(body, "<td>{}</td>", number(value.or(missing_hour))).expect("String");
         }
         body.push_str("</tr>");
     }
@@ -159,12 +154,9 @@ fn heatmap(body: &mut String, period: &ObservedPeriod, complete: bool) {
             write!(
                 body,
                 "<td>{}<br><small>{}/{}</small></td>",
-                number(
-                    period.weekday_hour[day][hour]
-                        .or_else(|| {
-                            (complete && period.expected_slots[day][hour] > 0).then_some(0)
-                        })
-                ),
+                number(period.weekday_hour[day][hour].or_else(|| {
+                    (complete && period.expected_slots[day][hour] > 0).then_some(0)
+                })),
                 period.recorded_slots[day][hour],
                 period.expected_slots[day][hour]
             )
