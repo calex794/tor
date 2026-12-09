@@ -121,6 +121,35 @@ mod tests {
     }
 
     #[test]
+    fn home_strip_fills_only_vacancies_without_fake_campaigns() {
+        struct MixedIssuer;
+        impl ObservationIssuer for MixedIssuer {
+            fn issue(&self, card: CardObservation) -> Option<String> {
+                assert_eq!(card.surface, ExposureSurface::Home);
+                assert_eq!(card.editorial.is_some(), card.book_id == 1);
+                Some(format!("proof-{}", card.book_id))
+            }
+        }
+        let cards = [EditorialCard {
+            campaign_id: 7,
+            revision: 1,
+            book_id: 1,
+            title: "Featured".into(),
+            slot: PromotionSlot::HomePromoStrip,
+        }];
+        let organic = (1..=42)
+            .map(|id| (id, format!("Organic {id}")))
+            .collect::<Vec<_>>();
+        let markup = render(&cards, &organic, &HashSet::new(), Some(&MixedIssuer));
+        assert_eq!(markup.matches("data-editorial-campaign=").count(), 1);
+        assert_eq!(markup.matches("data-home-organic-book=").count(), 39);
+        assert_eq!(markup.matches("data-flow-proof=").count(), 40);
+        assert!(!markup.contains("data-home-organic-book=\"1\""));
+        assert!(!markup.contains("data-home-organic-book=\"41\""));
+        assert!(render(&[], &organic, &HashSet::new(), None).is_empty());
+    }
+
+    #[test]
     fn home_strip_caps_and_attributes_each_card_independently() {
         struct HomeIssuer;
         impl ObservationIssuer for HomeIssuer {
