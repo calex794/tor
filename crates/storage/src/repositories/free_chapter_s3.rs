@@ -40,7 +40,7 @@ impl S3FreeChapterStore {
         content_encoding: Option<&str>,
         digest: Option<&str>,
     ) -> bool {
-        length == Some(object.size_bytes() as i64)
+        length.is_some_and(|size| u64::try_from(size) == Ok(object.size_bytes()))
             && content_type == Some(FREE_MARKDOWN_CONTENT_TYPE)
             && content_encoding.is_none()
             && digest == Some(hex::encode(object.sha256()).as_str())
