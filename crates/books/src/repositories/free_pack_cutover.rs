@@ -17,10 +17,10 @@ pub enum PackActivation {
 }
 
 fn db_error(error: sqlx::Error) -> AuthorError {
-    if let sqlx::Error::Database(ref db) = error {
-        if matches!(db.code().as_deref(), Some("23503" | "23505" | "23514")) {
-            return AuthorError::Conflict;
-        }
+    if let sqlx::Error::Database(ref db) = error
+        && matches!(db.code().as_deref(), Some("23503" | "23505" | "23514"))
+    {
+        return AuthorError::Conflict;
     }
     AuthorError::Unavailable
 }
@@ -88,6 +88,12 @@ impl PgFreePackCatalog {
         {
             return Err(AuthorError::Invalid);
         }
+        let pack_bytes =
+            i64::try_from(verified.target.pack_bytes).map_err(|_| AuthorError::Conflict)?;
+        let manifest_bytes =
+            i64::try_from(verified.target.manifest_bytes).map_err(|_| AuthorError::Conflict)?;
+        let seek_table_start =
+            i64::try_from(verified.target.seek_table_start).map_err(|_| AuthorError::Conflict)?;
         let fingerprint = Self::fingerprint(verified);
         let mut seen = HashSet::with_capacity(verified.frames.len());
         for frame in &verified.frames {
@@ -123,7 +129,7 @@ impl PgFreePackCatalog {
         let count: i32 = column(&job, "expected_chapter_count")?;
         if epoch != expected_epoch
             || approved.as_slice() != fingerprint.as_slice()
-            || count as usize != verified.frames.len()
+            || usize::try_from(count).ok() != Some(verified.frames.len())
         {
             return Err(AuthorError::Conflict);
         }
@@ -164,9 +170,9 @@ impl PgFreePackCatalog {
         .bind(&verified.target.manifest_key)
         .bind(verified.target.pack_sha256.as_slice())
         .bind(verified.target.manifest_sha256.as_slice())
-        .bind(verified.target.pack_bytes as i64)
-        .bind(verified.target.manifest_bytes as i64)
-        .bind(verified.target.seek_table_start as i64)
+        .bind(pack_bytes)
+        .bind(manifest_bytes)
+        .bind(seek_table_start)
         .fetch_one(&mut *tx)
         .await
         .map_err(db_error)?;
@@ -222,6 +228,11 @@ impl PgFreePackCatalog {
         let mut already = 0_usize;
 
         for frame in ordered {
+            let size_bytes = i64::try_from(frame.size_bytes).map_err(|_| AuthorError::Conflict)?;
+            let frame_offset =
+                i64::try_from(frame.frame_offset).map_err(|_| AuthorError::Conflict)?;
+            let frame_bytes =
+                i64::try_from(frame.frame_bytes).map_err(|_| AuthorError::Conflict)?;
             // Source SINGLE receipt remains physically present. Even when the
             // active location is PACK, no deletion is authorized here.
             let source: Option<i64> = sqlx::query_scalar(
@@ -241,7 +252,7 @@ impl PgFreePackCatalog {
             .bind(book)
             .bind(frame.version_id)
             .bind(frame.content_sha256.as_slice())
-            .bind(frame.size_bytes as i64)
+            .bind(size_bytes)
             .bind(&verified.target.bucket)
             .fetch_optional(&mut *tx)
             .await
@@ -261,9 +272,9 @@ impl PgFreePackCatalog {
             .bind(frame.version_id)
             .bind(pack_id)
             .bind(frame.content_sha256.as_slice())
-            .bind(frame.size_bytes as i64)
-            .bind(frame.frame_offset as i64)
-            .bind(frame.frame_bytes as i64)
+            .bind(size_bytes)
+            .bind(frame_offset)
+            .bind(frame_bytes)
             .fetch_optional(&mut *tx)
             .await
             .map_err(db_error)?;
@@ -294,7 +305,7 @@ impl PgFreePackCatalog {
                 let active_hash: Vec<u8> = column(&active, "content_sha256")?;
                 let active_size: i64 = column(&active, "size_bytes")?;
                 if active_hash.as_slice() != frame.content_sha256.as_slice()
-                    || active_size != frame.size_bytes as i64
+                    || active_size != size_bytes
                 {
                     return Err(AuthorError::Conflict);
                 }

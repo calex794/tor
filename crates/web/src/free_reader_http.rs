@@ -27,15 +27,16 @@ use tor_storage::{
     services::free_chapter::{FreeChapterObject, FreeChapterStore},
 };
 
-mod encrypted_asset_source;
+mod encrypted_asset;
 mod encrypted_single;
 mod encrypted_source;
 mod layer_archive;
 mod verified_grant;
 
-pub use encrypted_asset_source::router as encrypted_free_asset_source_router;
+pub use encrypted_asset::router as encrypted_asset_source_router;
 pub use encrypted_single::{
     router as encrypted_single_router, with_reader as with_encrypted_single_reader,
+    with_reader_and_assets as with_encrypted_single_reader_and_assets,
     with_reader_and_source as with_encrypted_single_reader_and_source,
 };
 
@@ -209,17 +210,22 @@ async fn grant(
         // Optional encrypted SINGLE source shares the existing same-origin
         // origin, Range, speculation and concurrency gates. A selected
         // encrypted source error is terminal; only absence permits legacy.
-        if !saved {
-            if let Some(source) = encrypted_source.as_ref() {
-                match source
+        if let Some(source) = encrypted_source.as_ref() {
+            let result = if saved {
+                source
+                    .0
+                    .serve_saved(&state, id, query.version_id.unwrap_or(0), digest.as_ref())
+                    .await
+            } else {
+                source
                     .0
                     .serve_current(&state, id, digest.as_ref(), &method)
                     .await
-                {
-                    Ok(Some(response)) => return response,
-                    Ok(None) => {}
-                    Err(status) => return free_response(private_response(status, &[])),
-                }
+            };
+            match result {
+                Ok(Some(response)) => return response,
+                Ok(None) => {}
+                Err(status) => return free_response(private_response(status, &[])),
             }
         }
         let (record, bytes) = match verified_grant::issue(resolve, |record| {
@@ -234,12 +240,11 @@ async fn grant(
             // The restricted scripted reader uses the same source endpoint
             // as no-script navigation. Allow its verified render ACK only
             // after the full source was successfully retrieved and rechecked.
-            if matches!(&record, AuthorizedFree::Current(current) if current.requires_same_origin) {
-                if let Err(status) =
+            if matches!(&record, AuthorizedFree::Current(current) if current.requires_same_origin)
+                && let Err(status) =
                     issue_open_intent(&state, digest.as_ref(), record.edition(), true).await
-                {
-                    return private_response(status, &[]);
-                }
+            {
+                return private_response(status, &[]);
             }
             record_served_open(
                 &state.accounts,
@@ -262,16 +267,13 @@ async fn grant(
     let record = authorized.edition();
     // A verified signed SINGLE may finish loading after V2 is published.
     // Save an actor/version/SHA permit before releasing the signed URL.
-    if !saved && method == Method::GET {
-        if let Err(status) = issue_open_intent(&state, digest.as_ref(), record, false).await {
-            return private_response(status, &[]);
-        }
+    if !saved
+        && method == Method::GET
+        && let Err(status) = issue_open_intent(&state, digest.as_ref(), record, false).await
+    {
+        return private_response(status, &[]);
     }
-    let sha256 = record
-        .sha256
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let sha256 = hex::encode(record.sha256);
     let response = Json(FreeGrant {
         schema: "tor.free-s3-grant.v1",
         chapter_id: record.chapter_id.to_string(),

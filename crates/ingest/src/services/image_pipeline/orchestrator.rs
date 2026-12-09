@@ -24,6 +24,15 @@ pub struct ImageVariant {
     pub bytes: Vec<u8>,
 }
 
+// Both targets participate in the original max-scale predicate.
+// For validated sides (1..=5000), integer thresholds are equivalent
+// to the legacy f32 ratios compared with 4.0; crop rounding is unchanged.
+fn requires_cascade(width: u32, height: u32) -> bool {
+    let width_limit = COVER_MAIN.1.min(COVER_CARD.1) * 4;
+    let height_limit = COVER_MAIN.2.min(COVER_CARD.2) * 4;
+    width > width_limit || height > height_limit
+}
+
 /// Legacy-compatible entry point for direct callers (including package covers).
 /// Book-cover worker jobs use process_cover_with_recipe and a stored recipe.
 /// Caller remains responsible for storage, authorization and job fencing.
@@ -50,11 +59,7 @@ pub fn process_cover_with_recipe(
     validate_input(source, declared_content_type)?;
     let image = decode_image(source)?;
     // Preserve NEwBOO's cascading downscale for extremely large originals.
-    let max_scale = (image.width() as f32 / COVER_MAIN.1 as f32)
-        .max(image.height() as f32 / COVER_MAIN.2 as f32)
-        .max(image.width() as f32 / COVER_CARD.1 as f32)
-        .max(image.height() as f32 / COVER_CARD.2 as f32);
-    let base = if max_scale > 4.0 {
+    let base = if requires_cascade(image.width(), image.height()) {
         cascade_resize_base(&image, COVER_MAIN.1, COVER_MAIN.2)?
     } else {
         image
@@ -84,4 +89,29 @@ pub fn process_cover_with_recipe(
         });
     }
     Ok(outputs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_cascade_thresholds_are_strict_and_include_both_targets() {
+        assert!(!requires_cascade(600, 880));
+        assert!(requires_cascade(601, 880));
+        assert!(requires_cascade(600, 881));
+        assert!(requires_cascade(1, 5_000));
+        assert!(requires_cascade(5_000, 1));
+    }
+
+    #[test]
+    fn integer_thresholds_match_legacy_ratios_for_every_supported_side() {
+        for side in 1_u16..=5_000 {
+            let legacy = f32::from(side);
+            let width_cascade = (legacy / 380.0).max(legacy / 150.0) > 4.0;
+            let height_cascade = (legacy / 570.0).max(legacy / 220.0) > 4.0;
+            assert_eq!(requires_cascade(u32::from(side), 1), width_cascade);
+            assert_eq!(requires_cascade(1, u32::from(side)), height_cascade);
+        }
+    }
 }

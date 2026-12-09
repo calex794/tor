@@ -50,17 +50,14 @@ pub(super) fn save_ephemeral_fixture(
     #[cfg(unix)]
     options.mode(0o600);
     let mut file = options.open(&target).expect("private fixture output");
-    let payload = json!({
-        "grant": grant,
+    let mut payload = json!({
         "purchased_version_id": version.to_string(),
         "purchase_id": purchase.to_string(),
         "reader_html": reader_html,
         "reader_csp": reader_csp,
         "reader_script": reader_script,
         "layer_reader_html": layer_reader_html,
-        "layer_grant": layer_grant,
         "layer_reader_csp": layer_reader_csp,
-        "expiry_probe_url": expiry_probe_url,
         "expected_markdown": MARKDOWN,
         "expected_layer_markdown": "New V2, not purchased",
         "expected_book_title": BOOK_TITLE,
@@ -74,6 +71,11 @@ pub(super) fn save_ephemeral_fixture(
         "toc_locked_chapter_id": toc_target.3.to_string(),
         "toc_draft_chapter_id": toc_target.4.to_string(),
     });
+    // These values are already owned by the fixture writer. Move them into
+    // the object rather than serializing them into duplicate JSON trees.
+    payload["grant"] = grant;
+    payload["layer_grant"] = layer_grant;
+    payload["expiry_probe_url"] = expiry_probe_url;
     file.write_all(payload.to_string().as_bytes()).unwrap();
     file.sync_all().unwrap();
 }

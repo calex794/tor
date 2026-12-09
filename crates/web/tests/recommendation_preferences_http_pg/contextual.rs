@@ -70,6 +70,12 @@ impl Drop for Lock {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable tor_ci PostgreSQL current schema"]
 async fn contextual_admin_has_live_role_csrf_cas_readonly_and_outage_recovery() {
+    if !fixtures::isolated_ready(
+        "contextual::contextual_admin_has_live_role_csrf_cas_readonly_and_outage_recovery",
+        false,
+    ) {
+        return;
+    }
     let h = Harness::new(false).await;
     let snapshot = optional_snapshot(&h.url, h.actor.id);
     // This test owns its only temporary role. It also works on the empty

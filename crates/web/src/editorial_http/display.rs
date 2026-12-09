@@ -1,6 +1,6 @@
 use crate::{auth_cookies::CookiePolicy, pages};
 use axum::{http::HeaderMap, response::Html};
-use std::{sync::Arc, time::Duration};
+use std::{fmt::Write as _, sync::Arc, time::Duration};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_ads::{
     domain::editorial::{EditorialCard, Viewer},
@@ -234,12 +234,21 @@ fn render_cards_with_previews(
                     .iter()
                     .find(|preview| preview.book_id == card.book_id),
             );
-            items.push_str(&format!(
+            write!(
+                items,
                 r#"<article class="book-mini-card book-mini-card--shelf editorial-card" data-editorial-campaign="{}" data-editorial-book="{}"{proof}>{markup}</article>"#,
                 card.campaign_id, card.book_id
-            ));
+            )
+            .expect("String");
         } else {
-            items.push_str(&format!("<article class=\"book-section-card editorial-card\" data-editorial-campaign=\"{}\"{proof}><p class=\"book-section-card__kicker\">Выбор редакции</p><h3 class=\"book-section-card__title\"><a data-flow-link href=\"/books/{}\">{}</a></h3><p>Открыть книгу</p></article>",card.campaign_id,card.book_id,pages::escape_html(&card.title)));
+            write!(
+                items,
+                "<article class=\"book-section-card editorial-card\" data-editorial-campaign=\"{}\"{proof}><p class=\"book-section-card__kicker\">Выбор редакции</p><h3 class=\"book-section-card__title\"><a data-flow-link href=\"/books/{}\">{}</a></h3><p>Открыть книгу</p></article>",
+                card.campaign_id,
+                card.book_id,
+                pages::escape_html(&card.title)
+            )
+            .expect("String");
         }
     }
     if items.is_empty() {

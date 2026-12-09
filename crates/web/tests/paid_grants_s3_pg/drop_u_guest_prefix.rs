@@ -57,14 +57,15 @@ pub(super) async fn verify(
         url,
         &format!("SELECT guest_policy_revision FROM books WHERE id={book}"),
     );
-    let percent = scalar(
+    let percent = u8::try_from(scalar(
         url,
         &format!("SELECT guest_preview_percent::bigint FROM books WHERE id={book}"),
-    ) as u8;
+    ))
+    .unwrap();
     let projection = GuestPrefix::from_source(TEXT_V2).unwrap();
     let expected = projection.excerpt(percent).unwrap();
     assert!(!expected.is_empty());
-    let excerpt = || reader.guest_chapter_excerpt(chapter as u64, None);
+    let excerpt = || reader.guest_chapter_excerpt(u64::try_from(chapter).unwrap(), None);
     assert!(excerpt().await.unwrap().unwrap().text.is_empty());
     assert_eq!(
         repo.enqueue_missing_page(book, revision, 0, 64)
@@ -97,7 +98,7 @@ pub(super) async fn verify(
         GuestPrefixWorkerOutcome::Prepared(GuestPrefixPreparation::Stored)
     );
     let ready = excerpt().await.unwrap().unwrap();
-    assert_eq!(ready.version_id, version as u64);
+    assert_eq!(ready.version_id, u64::try_from(version).unwrap());
     assert_eq!(ready.text, expected);
     assert_eq!(
         scalar(

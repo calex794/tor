@@ -12,9 +12,10 @@ use tor_books::{
 #[ignore = "requires disposable PostgreSQL18 /tor_ci"]
 async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
     let (pool, actor, book, store) = fixture("perf-static-max-batch", "draft").await;
-    let sources: Vec<_> = (1..=MAX_IMPORT_CHAPTERS)
+    let max_chapters = i32::try_from(MAX_IMPORT_CHAPTERS).unwrap();
+    let sources: Vec<_> = (1..=max_chapters)
         .map(|n| ImportedChapter {
-            number: n as i32,
+            number: n,
             title: format!("Chapter {n}"),
             body: format!("Chapter {n} text."),
         })
@@ -145,7 +146,7 @@ async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(exact, MAX_IMPORT_CHAPTERS as i64);
+    assert_eq!(exact, i64::from(max_chapters));
     assert_eq!(
         count(
             &pool,
@@ -153,7 +154,7 @@ async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
             book
         )
         .await,
-        MAX_IMPORT_CHAPTERS as i64
+        i64::from(max_chapters)
     );
     let status: (String, i32) =
         sqlx::query_as("SELECT status,saved_count FROM chapter_import_jobs WHERE id=$1")
@@ -161,7 +162,7 @@ async fn s349_perf_static_max_batch_proofs_materialization_and_replay() {
             .fetch_one(&pool)
             .await
             .unwrap();
-    assert_eq!(status, ("succeeded".to_owned(), MAX_IMPORT_CHAPTERS as i32));
+    assert_eq!(status, ("succeeded".to_owned(), max_chapters));
     let visibility: String = sqlx::query_scalar("SELECT visibility FROM books WHERE id=$1")
         .bind(book)
         .fetch_one(&pool)

@@ -47,6 +47,8 @@ mod cdn_html;
 #[cfg(feature = "test-cdn-loopback")]
 #[path = "cover_s3_pg/cdn_wire.rs"]
 mod cdn_wire;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "cover_s3_pg/private_cleanup.rs"]
 mod private_cleanup;
 
@@ -56,6 +58,7 @@ mod source_cleanup;
 mod withdraw_s3;
 
 const BUCKET: &str = "tor-private-obs09-ci";
+const PUBLIC_BUCKET: &str = "tor-public-cover-cdn-ci";
 const BOOK_ID: i64 = 950;
 const SOURCE_KEY: &str = "staging/covers/sources/obs09-owner-950.png";
 
@@ -566,8 +569,9 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
             .exists_verified(&variant.storage_key, &variant.sha256, variant.size_bytes)
             .await
             .expect("signed private S3 HEAD"));
+        let size = usize::try_from(variant.size_bytes).unwrap();
         let image = store
-            .get_bounded(&variant.storage_key, variant.size_bytes as usize)
+            .get_bounded(&variant.storage_key, size)
             .await
             .expect("signed bounded S3 GET");
         assert!(image.starts_with(b"RIFF"));
@@ -644,7 +648,6 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
     assert!(ledger.publication_candidates(3).await.unwrap().is_empty());
     // The CDN bucket is a separate destination: never publish source PNGs or
     // use the private cover bucket as a publicly-readable bucket.
-    const PUBLIC_BUCKET: &str = "tor-public-cover-cdn-ci";
     client
         .create_bucket()
         .bucket(PUBLIC_BUCKET)
@@ -713,9 +716,10 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
         assert_eq!(urls.get(&(BOOK_ID as u64)), Some(expected_url));
         assert!(!urls.contains_key(&951));
     }
-    cdn_html::verify(&catalog, &publisher, &public_urls).await;
+    cdn_html::verify(&public_urls).await;
+    let card_size = usize::try_from(card.size_bytes).unwrap();
     let card_original = store
-        .get_bounded(&card.storage_key, card.size_bytes as usize)
+        .get_bounded(&card.storage_key, card_size)
         .await
         .unwrap();
     let response = request(&app, "/covers/950/card.webp").await;
@@ -943,11 +947,11 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
     // adapter still checks GET bytes and refuses to leak corrupted images.
     let mut damaged = card_original.clone();
     *damaged.last_mut().unwrap() ^= 0x7f;
-    let claimed_hash: String = card
-        .sha256
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    use std::fmt::Write as _;
+    let mut claimed_hash = String::with_capacity(64);
+    for byte in &card.sha256 {
+        write!(claimed_hash, "{byte:02x}").expect("writing to String");
+    }
     client
         .put_object()
         .bucket(BUCKET)

@@ -10,6 +10,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_books::{
     repositories::postgres::{ManagedRelatedBooks, RelatedBookCard},
     services::authoring::AuthorError,
@@ -55,7 +56,8 @@ fn render(
 ) -> Html<String> {
     let mut current = String::new();
     for link in &book.linked {
-        current.push_str(&format!(
+        write!(
+            current,
             r#"<li><a href="/books/{target}">{title}</a>
               <form method="post" action="/me/books/{id}/settings/related/remove">
               <input type="hidden" name="csrf_token" value="{csrf}">
@@ -64,14 +66,16 @@ fn render(
             target = link.id,
             title = pages::escape_html(&link.title),
             csrf = pages::escape_html(csrf),
-        ));
+        )
+        .expect("String");
     }
     if current.is_empty() {
         current.push_str("<li>Связанных публичных книг пока нет.</li>");
     }
     let mut options = String::new();
     for link in candidates {
-        options.push_str(&format!(
+        write!(
+            options,
             r#"<li>{title}
                 <form method="post" action="/me/books/{id}/settings/related/add">
                 <input type="hidden" name="csrf_token" value="{csrf}">
@@ -80,7 +84,8 @@ fn render(
             title = pages::escape_html(&link.title),
             csrf = pages::escape_html(csrf),
             target = link.id,
-        ));
+        )
+        .expect("String");
     }
     let options = if options.is_empty() {
         String::new()

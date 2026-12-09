@@ -93,11 +93,16 @@ impl ChapterImportObjectStore for MemoryStore {
     ) -> Result<Vec<u8>, StoreError> {
         let store = self.0.lock().await;
         let bytes = store.get(key).ok_or(StoreError::Unavailable)?;
-        let actual: [u8; 32] = Sha256::digest(bytes).into();
-        if bytes.len() != expected_size as usize || bytes.len() > max_bytes || actual != *sha256 {
+        if usize::try_from(expected_size).ok() != Some(bytes.len()) || bytes.len() > max_bytes {
             return Err(StoreError::Corrupt);
         }
-        Ok(bytes.clone())
+        let bytes = bytes.clone();
+        drop(store);
+        let actual: [u8; 32] = Sha256::digest(&bytes).into();
+        if actual != *sha256 {
+            return Err(StoreError::Corrupt);
+        }
+        Ok(bytes)
     }
 
     async fn delete(&self, key: &str) -> Result<(), StoreError> {
@@ -143,7 +148,7 @@ impl CoverObjectStore for MemoryCoverStore {
         size: i64,
     ) -> Result<bool, CoverError> {
         Ok(self.0.lock().await.get(key).is_some_and(|bytes| {
-            bytes.len() as i64 == size && Sha256::digest(bytes).as_slice() == hash
+            i64::try_from(bytes.len()) == Ok(size) && Sha256::digest(bytes).as_slice() == hash
         }))
     }
 }
@@ -285,15 +290,18 @@ async fn s023_real_worker_and_author_previews_share_bounded_pool() {
 
     // The actual worker will deserialize, verify and atomically write
     // 400 chapters from a real S023 queue record in the disposable database.
-    let text = (1..=400)
-        .map(|number| format!("Глава {number}: Нагрузка\n{}\n", "x".repeat(1300)))
-        .collect::<String>();
+    use std::fmt::Write as _;
+    let body = "x".repeat(1300);
+    let mut text = String::with_capacity(540_000);
+    for number in 1..=400 {
+        writeln!(text, "Глава {number}: Нагрузка\n{body}").expect("writing to String");
+    }
     assert!(text.len() > 500_000 && text.len() < 700_000);
     let chapters = parse_text("load.txt", &text).unwrap();
-    let approved: String = fingerprint(book_id, &chapters)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let mut approved = String::with_capacity(64);
+    for byte in fingerprint(book_id, &chapters) {
+        write!(approved, "{byte:02x}").expect("writing to String");
+    }
     let queue_path = format!("/me/books/{book_id}/chapters/import-queue");
     let (queued_status, queued_body) = call(
         &queue_app,
@@ -472,7 +480,8 @@ async fn s023_real_worker_and_author_previews_share_bounded_pool() {
     let mut rejected = 0_usize;
     let mut http_elapsed = Vec::new();
     tokio::time::timeout(Duration::from_secs(20), async {
-        while let Some(joined) = pending.join_next().await {
+        while !pending.is_empty() {
+            let joined = pending.join_next().await.unwrap();
             let (status, body, elapsed) = joined.expect("preview task joined");
             http_elapsed.push(elapsed);
             match status {
@@ -504,11 +513,11 @@ async fn s023_real_worker_and_author_previews_share_bounded_pool() {
             .expect("recommendation worker did not hang")
             .expect("recommendation worker joined");
     let mut finance_elapsed = Vec::new();
-    while let Some(joined) =
-        tokio::time::timeout(Duration::from_secs(25), finance_tasks.join_next())
+    while !finance_tasks.is_empty() {
+        let joined = tokio::time::timeout(Duration::from_secs(25), finance_tasks.join_next())
             .await
             .expect("finance reader did not hang")
-    {
+            .unwrap();
         let (totals, elapsed) = joined.expect("finance reader joined");
         assert_eq!(totals.wallet_balance_minor, 1000);
         assert_eq!(totals.available_minor, 1000);

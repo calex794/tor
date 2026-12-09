@@ -44,18 +44,17 @@ async fn route_sqlx_completion_measurements_survive_background_pg_flush() {
             let rows = repo.read_sql_costs(1).await.unwrap();
             let catalog = rows.iter().find(|r| r.route == RouteCode::ApiBooks as i16);
             let health = rows.iter().find(|r| r.route == RouteCode::Health as i16);
-            if let (Some(catalog), Some(health)) = (catalog, health) {
-                if catalog.observed_requests >= old_catalog.0 + 2
-                    && health.observed_requests > old_health.0
-                {
-                    assert!(
-                        catalog.observed_queries >= old_catalog.1 + 2,
-                        "actual PostgreSQL queries not counted for GET /api/v1/books"
-                    );
-                    assert!(catalog.sqlx_elapsed_us >= old_catalog.2);
-                    assert_eq!(health.observed_queries - old_health.1, 0);
-                    return;
-                }
+            if let (Some(catalog), Some(health)) = (catalog, health)
+                && catalog.observed_requests >= old_catalog.0 + 2
+                && health.observed_requests > old_health.0
+            {
+                assert!(
+                    catalog.observed_queries >= old_catalog.1 + 2,
+                    "actual PostgreSQL queries not counted for GET /api/v1/books"
+                );
+                assert!(catalog.sqlx_elapsed_us >= old_catalog.2);
+                assert_eq!(health.observed_queries - old_health.1, 0);
+                return;
             }
         }
     })

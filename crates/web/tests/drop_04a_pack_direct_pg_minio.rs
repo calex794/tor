@@ -30,6 +30,8 @@ use tor_storage::{
 };
 use tor_web::free_author_publish::PgFreeAuthorPublisher;
 
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "drop_04a_pack_direct_pg_minio/layer_archive.rs"]
 mod layer_archive;
 #[path = "drop_04a_pack_direct_pg_minio/pack_editor.rs"]
@@ -166,9 +168,9 @@ async fn drop_04a_stages_direct_pack_without_any_single_and_fences_stale_epoch()
             &input_key,
             "direct-chapters.txt",
             &hash,
-            source.len() as i64,
+            i64::try_from(source.len()).unwrap(),
             &digest,
-            chapters.len() as i32,
+            i32::try_from(chapters.len()).unwrap(),
         )
         .await
         .unwrap();
@@ -190,9 +192,9 @@ async fn drop_04a_stages_direct_pack_without_any_single_and_fences_stale_epoch()
         source_key: input_key,
         source_filename: "direct-chapters.txt".into(),
         source_sha256: hash.to_vec(),
-        source_bytes: source.len() as i64,
+        source_bytes: i64::try_from(source.len()).unwrap(),
         approved_fingerprint: digest.to_vec(),
-        expected_chapter_count: chapters.len() as i32,
+        expected_chapter_count: i32::try_from(chapters.len()).unwrap(),
         attempts: 1,
         epoch: 1,
     };
@@ -366,7 +368,7 @@ async fn drop_04b_direct_pack_finalizer_is_atomic_replayable_and_stays_private()
             &input_key,
             "direct-finalize.txt",
             &source_hash,
-            source.len() as i64,
+            i64::try_from(source.len()).unwrap(),
             &source_fingerprint,
             2,
         )
@@ -388,7 +390,7 @@ async fn drop_04b_direct_pack_finalizer_is_atomic_replayable_and_stays_private()
         source_key: input_key,
         source_filename: "direct-finalize.txt".into(),
         source_sha256: source_hash.to_vec(),
-        source_bytes: source.len() as i64,
+        source_bytes: i64::try_from(source.len()).unwrap(),
         approved_fingerprint: source_fingerprint.to_vec(),
         expected_chapter_count: 2,
         attempts: 1,
@@ -992,6 +994,6 @@ async fn drop_04b_direct_pack_finalizer_is_atomic_replayable_and_stays_private()
     // D-05: the same proven, active, direct-import PACK is now acquired in
     // a paid Layer, then removed through genuine owner+moderator flows.
     // No new PACK construction or mocked S3 frame is permitted here.
-    layer_archive::verify(&url, &client, actor, book, &receipt, &chapters).await;
+    layer_archive::verify(&url, actor, book, &receipt, &chapters).await;
     pool.close().await;
 }

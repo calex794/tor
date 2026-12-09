@@ -85,14 +85,14 @@ pub(super) fn cdn_image_csp(mut response: Response, origin: Option<&str>) -> Res
     let Some(origin) = origin else {
         return response;
     };
-    if let Some(previous) = response.headers().get("content-security-policy") {
-        if let Ok(policy) = previous.to_str() {
-            let updated = policy.replace("img-src 'self';", &format!("img-src 'self' {origin};"));
-            if let Ok(value) = axum::http::HeaderValue::from_str(&updated) {
-                response
-                    .headers_mut()
-                    .insert("content-security-policy", value);
-            }
+    if let Some(previous) = response.headers().get("content-security-policy")
+        && let Ok(policy) = previous.to_str()
+    {
+        let updated = policy.replace("img-src 'self';", &format!("img-src 'self' {origin};"));
+        if let Ok(value) = axum::http::HeaderValue::from_str(&updated) {
+            response
+                .headers_mut()
+                .insert("content-security-policy", value);
         }
     }
     response
@@ -132,7 +132,7 @@ fn book_appearance_from_cookie(
     // The guest default needs no cookie. Render the same showcase composition
     // that public pages use when their appearance script is enabled.
     let style = book_cookie_mode(headers, "tor-ui-style-v1");
-    if let Some(style) = style.or(script_free.then_some("showcase")) {
+    if let Some(style) = style.or_else(|| script_free.then_some("showcase")) {
         attrs.push_str(" data-tor-style=\"");
         attrs.push_str(style);
         attrs.push('"');
@@ -189,19 +189,18 @@ pub(super) async fn book_html(
         book_follow_page::attach(&state.follow_control, headers, book_id, html, query).await;
     // Preserve the preexisting opt-in Surprise-only exception. Other real
     // book responses retain script-src 'none', just like other private pages.
-    if crate::auth::surprise_http::enabled() {
-        if let Some(value) = response.headers().get("content-security-policy") {
-            if let Ok(policy) = value.to_str() {
-                let updated = policy.replace(
-                    "script-src 'none';",
-                    "script-src 'self'; connect-src 'self';",
-                );
-                if let Ok(value) = axum::http::HeaderValue::from_str(&updated) {
-                    response
-                        .headers_mut()
-                        .insert("content-security-policy", value);
-                }
-            }
+    if crate::auth::surprise_http::enabled()
+        && let Some(value) = response.headers().get("content-security-policy")
+        && let Ok(policy) = value.to_str()
+    {
+        let updated = policy.replace(
+            "script-src 'none';",
+            "script-src 'self'; connect-src 'self';",
+        );
+        if let Ok(value) = axum::http::HeaderValue::from_str(&updated) {
+            response
+                .headers_mut()
+                .insert("content-security-policy", value);
         }
     }
     crate::recommendation_http::visits::book_response(
@@ -250,7 +249,8 @@ pub(super) async fn cover_image(
         "main.webp" => tor_books::repositories::cover_slots::PublicCoverKind::Main,
         _ => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
     };
-    match covers.read(id, kind).await {
+    let read = covers.read(id, kind).await;
+    match read {
         Ok(Some(bytes)) => {
             auth_cookies::private_response(([(header::CONTENT_TYPE, "image/webp")], bytes), &[])
         }
@@ -286,12 +286,10 @@ pub(super) async fn cover_direct_grant(
     let Some(covers) = state.covers else {
         return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
     };
-    match covers.direct_grant(id, kind).await {
+    let grant = covers.direct_grant(id, kind).await;
+    match grant {
         Ok(Some((url, digest, size))) => {
-            let sha256 = digest
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
+            let sha256 = hex::encode(digest);
             auth_cookies::private_response(
                 Json(DirectCoverGrant {
                     url,

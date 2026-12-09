@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_accounts::{
     repositories::moderation_reviewed::{ReviewedCursor, ReviewedModerationPage},
     services::security::session_token_digest,
@@ -74,7 +75,8 @@ fn render_reviewed(
         let title = pages::escape_html(&item.book_title);
         let reviewer = pages::escape_html(&item.reviewer_name);
         let reason = pages::escape_html(&item.reason);
-        entries.push_str(&format!(
+        write!(
+            entries,
             "<li class=\"admin-record\"><strong>{label}: {result}</strong>\
              <h3><a href=\"/moderation/books/{book_id}/history\">{title} (#{book_id})</a></h3>\
              <div class=\"admin-record__meta\"><p>Модератор: {reviewer} (#{reviewer_id})</p>\
@@ -82,7 +84,8 @@ fn render_reviewed(
             book_id = item.cursor.book_id,
             reviewer_id = item.reviewer_user_id,
             time = format_decision_time(item.cursor.decided_us / 1_000_000),
-        ));
+        )
+        .expect("String");
     }
     if entries.is_empty() {
         entries.push_str(
@@ -111,8 +114,7 @@ fn render_reviewed(
         };
         format!("<option value=\"{value}\"{selected}>{label}</option>")
     })
-    .collect::<Vec<_>>()
-    .join("");
+    .collect::<String>();
     let outcome_options = [
         ("all", "Все решения"),
         ("approved", "Одобрено"),
@@ -127,8 +129,7 @@ fn render_reviewed(
         };
         format!("<option value=\"{value}\"{selected}>{label}</option>")
     })
-    .collect::<Vec<_>>()
-    .join("");
+    .collect::<String>();
     pages::layout(
         "Рассмотренные заявки модерации",
         "Закрытая история решений по регистрации, обложкам и удалению.",
@@ -227,13 +228,15 @@ fn render_book_history(
         let reviewer = pages::escape_html(&item.reviewer_name);
         let reason = pages::escape_html(&item.reason);
         let decision_ref = pages::escape_html(&item.decision_ref);
-        entries.push_str(&format!(
+        write!(
+            entries,
             "<li class=\"admin-record\"><strong>{kind}: {outcome}</strong>\
              <div class=\"admin-record__meta\"><p>Модератор: {reviewer} (#{reviewer_id})</p>\
              <p>{timestamp} · Заявка/решение #{decision_ref}</p><p>Причина: {reason}</p></div></li>",
             reviewer_id = item.reviewer_user_id,
             timestamp = format_decision_time(item.decided_unix),
-        ));
+        )
+        .expect("String");
     }
     if entries.is_empty() {
         entries.push_str(r#"<li class="admin-report-empty">Подтверждённых решений пока нет.</li>"#);

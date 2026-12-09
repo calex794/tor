@@ -355,16 +355,17 @@ pub trait VerifiedChapterSourcePort: Send + Sync {
     ) -> Result<String, DeliveryError>;
 }
 
-/// Server-only verified raster bytes; never serialize or log this payload.
+/** Server-only verified image, never an S3 URL or a browser decryption key. */
 pub struct VerifiedAssetSource {
-    pub mime: &'static str,
+    pub media_type: &'static str,
     pub bytes: Vec<u8>,
 }
 
-/// G authenticates an exact body/asset pair; C owns the reading authority.
+/// G verifies exact body/asset membership and reads authenticated image bytes.
+/// C must authorize and recheck the complete reading identity around this I/O.
 #[async_trait]
 pub trait VerifiedAssetSourcePort: Send + Sync {
-    async fn read_verified_asset(
+    async fn read_verified_free_edition_asset(
         &self,
         pinned: ChapterVersionRef,
         body: &ObjectId,

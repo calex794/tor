@@ -466,6 +466,31 @@ stat() {
         self.assertIn("reason=requires-public-seo-mode", result.stderr)
         self.assertIn("reason=missing-TOR_CHAPTER_SEO_RENDER_GENERATION", result.stderr)
 
+    def test_guest_reading_pilot_requires_explicit_complete_profile(self):
+        for value in ("0", "-1", "+1", "01", "9223372036854775808", "a"):
+            self.install("TOR_GUEST_READING_PILOT_BOOK_ID=" + value + "\n")
+            result = self.guard(diagnostic=True)
+            if value == "0":
+                self.assertEqual(result.returncode, 0, result.stderr)
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reason=invalid-guest-reading-pilot-book", result.stderr)
+        self.install("TOR_GUEST_READING_PILOT_BOOK_ID=42\n")
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reason=requires-TOR_CHAPTER_SEO_HTTP_READY", result.stderr)
+        self.assertIn("reason=requires-TOR_GUEST_PREFIX_WORKER_ENABLED", result.stderr)
+        self.install(
+            "TOR_GUEST_READING_PILOT_BOOK_ID=42\n"
+            "TOR_GUEST_PREFIX_WORKER_ENABLED=1\nTOR_SEO_MODE=public\n"
+            "TOR_SEO_HTTP_READY=1\nTOR_CHAPTER_SEO_HTTP_READY=1\n"
+            "TOR_CHAPTER_SEO_WORKER_ENABLED=1\nTOR_CHAPTER_SEO_RENDER_GENERATION=1\n"
+            "TOR_FREE_PACK_READER_ENABLED=1\nTOR_FREE_S3_BUCKET=free-private-ci\n"
+            "TOR_FREE_S3_PUBLIC_ORIGIN=https://storage.yandexcloud.net\n"
+        )
+        result = self.guard(diagnostic=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_paid_grants_require_bucket_origin_and_key_before_sqlx(self):
         self.db.write_text(DB_LINE + "\nTOR_PAID_GRANTS_ENABLED=1\n")
         result = self.guard(diagnostic=True)

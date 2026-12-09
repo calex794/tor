@@ -300,7 +300,10 @@ pub(super) async fn page(
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
-    let book = match state.reader.public_book_page(book_id as u64, 1, None).await {
+    let Ok(reader_book_id) = u64::try_from(book_id) else {
+        return deny(StatusCode::NOT_FOUND);
+    };
+    let book = match state.reader.public_book_page(reader_book_id, 1, None).await {
         Ok(Some(book)) => book,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -309,10 +312,10 @@ pub(super) async fn page(
         Ok(offers) => offers,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    if offers.is_empty() {
-        if let Some(alternative) = package_alternative(&state, book_id, actor).await {
-            return alternative;
-        }
+    if offers.is_empty()
+        && let Some(alternative) = package_alternative(&state, book_id, actor).await
+    {
+        return alternative;
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let exclusive = if state.layer_checkout_enabled {
@@ -360,7 +363,10 @@ pub(super) async fn submit(
             let Some(ids) = selected(&fields) else {
                 return deny(StatusCode::UNPROCESSABLE_ENTITY);
             };
-            let book = match state.reader.public_book_page(book_id as u64, 1, None).await {
+            let Ok(reader_book_id) = u64::try_from(book_id) else {
+                return deny(StatusCode::NOT_FOUND);
+            };
+            let book = match state.reader.public_book_page(reader_book_id, 1, None).await {
                 Ok(Some(book)) => book,
                 Ok(None) => return deny(StatusCode::NOT_FOUND),
                 Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -469,11 +475,10 @@ pub(super) async fn submit(
                     )
                 }
                 Err(error) => {
-                    if error == BatchCheckoutError::Checkout(CheckoutError::Inaccessible) {
-                        if let Some(alternative) = package_alternative(&state, book_id, actor).await
-                        {
-                            return alternative;
-                        }
+                    if error == BatchCheckoutError::Checkout(CheckoutError::Inaccessible)
+                        && let Some(alternative) = package_alternative(&state, book_id, actor).await
+                    {
+                        return alternative;
                     }
                     failure(book_id, error)
                 }

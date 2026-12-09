@@ -2,7 +2,7 @@
 //! Both the existing global and separate chapter publication gates must
 //! be satisfied. The reviewed generation is server-owned, never a request.
 use super::{base_url, sitemap_parts, xml_for_index, MAX_SITEMAP_PARTS};
-use std::time::Duration;
+use std::{fmt::Write as _, time::Duration};
 use tor_search::{
     domain::{
         seo::SeoMode,
@@ -93,10 +93,12 @@ fn xml_for_chapters(
     );
     for candidate in candidates {
         let chapter = ChapterUrl::from_id(candidate.chapter_id).ok_or(SearchError::Unavailable)?;
-        xml.push_str(&format!(
-            "  <url><loc>{}</loc></url>\n",
+        writeln!(
+            xml,
+            "  <url><loc>{}</loc></url>",
             origin.chapter_url(chapter)
-        ));
+        )
+        .expect("String");
     }
     xml.push_str("</urlset>\n");
     Ok(xml)

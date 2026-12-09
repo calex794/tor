@@ -139,6 +139,8 @@ impl PgFreeKeyQuarantine {
         if !observation.valid() {
             return Err(FreeQuarantineError::Invalid);
         }
+        let size_bytes =
+            i64::try_from(observation.size).map_err(|_| FreeQuarantineError::Invalid)?;
         let mut tx = self.pool.begin().await.map_err(sql_error)?;
         let inserted = sqlx::query(
             "INSERT INTO free_storage_key_fences
@@ -151,7 +153,7 @@ impl PgFreeKeyQuarantine {
         .bind(observation.version)
         .bind(observation.etag)
         .bind(observation.sha256.as_slice())
-        .bind(observation.size as i64)
+        .bind(size_bytes)
         .execute(&mut *tx)
         .await
         .map_err(sql_error)?;
@@ -166,7 +168,7 @@ impl PgFreeKeyQuarantine {
             .bind(observation.version)
             .bind(observation.etag)
             .bind(observation.sha256.as_slice())
-            .bind(observation.size as i64)
+            .bind(size_bytes)
             .fetch_one(&mut *tx)
             .await
             .map_err(sql_error)?;
@@ -198,6 +200,8 @@ impl PgFreeKeyQuarantine {
         {
             return Err(FreeQuarantineError::Invalid);
         }
+        let size_bytes =
+            i64::try_from(observation.size).map_err(|_| FreeQuarantineError::Invalid)?;
         let mut tx = self.pool.begin().await.map_err(sql_error)?;
         let ready: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM free_storage_key_fences
@@ -210,7 +214,7 @@ impl PgFreeKeyQuarantine {
         .bind(observation.version)
         .bind(observation.etag)
         .bind(observation.sha256.as_slice())
-        .bind(observation.size as i64)
+        .bind(size_bytes)
         .fetch_one(&mut *tx)
         .await
         .map_err(sql_error)?;

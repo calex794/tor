@@ -45,7 +45,7 @@ fn html_pump_does_not_lose_or_delay_fifo_barriers_on_a_saturated_blocking_execut
             "SELECT coalesce(sum(html_requests),0)::bigint FROM ril_flow_observed_hourly"
         ).fetch_one(&f.app).await.unwrap(), 3,
             "releasing the blocked executor must not consume a newer batch");
-        pump.shutdown(HtmlIngressStopped::after_http_stopped_and_drained()).await.unwrap();
+        Box::pin(pump.shutdown(HtmlIngressStopped::after_http_stopped_and_drained())).await.unwrap();
         f.finish().await;
     });
 }

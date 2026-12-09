@@ -171,6 +171,9 @@ async fn upload_cover(
     ) {
         return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
+    let Ok(source_bytes) = i64::try_from(bytes.len()) else {
+        return deny(StatusCode::PAYLOAD_TOO_LARGE);
+    };
     let checksum: [u8; 32] = Sha256::digest(&bytes).into();
     let key = format!("staging/covers/sources/{id}/{}", generate_session_token());
     match tokio::time::timeout(
@@ -193,14 +196,14 @@ async fn upload_cover(
     };
     let source_id = match state
         .jobs
-        .register_verified_source(id, actor, &key, mime, bytes.len() as i64, &checksum)
+        .register_verified_source(id, actor, &key, mime, source_bytes, &checksum)
         .await
     {
         Ok(source_id) => source_id,
         Err(CoverError::Forbidden) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    match state
+    let queued = state
         .jobs
         .enqueue(
             source_id,
@@ -213,8 +216,8 @@ async fn upload_cover(
                     .as_deref(),
             ),
         )
-        .await
-    {
+        .await;
+    match queued {
         Ok(_) => private_response(
             Redirect::to(&format!("/me/books/{id}/settings/covers")),
             &[],

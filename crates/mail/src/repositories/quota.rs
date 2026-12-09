@@ -106,11 +106,11 @@ impl PgMailQuota {
             }
         }
 
-        if let Some(binding) = support {
-            if !super::postbox_feedback::support_reply::eligible(&mut tx, &binding).await? {
-                tx.rollback().await?;
-                return Ok(QuotaDecision::DispatchNotAuthorized);
-            }
+        if let Some(binding) = support
+            && !super::postbox_feedback::support_reply::eligible(&mut tx, &binding).await?
+        {
+            tx.rollback().await?;
+            return Ok(QuotaDecision::DispatchNotAuthorized);
         }
 
         let active = sqlx::query_scalar::<_, i64>(

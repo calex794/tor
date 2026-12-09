@@ -103,6 +103,11 @@ impl PgAuthoring {
         }
         book.creation_settings.validate()?;
         let guest = book.creation_settings.guest_reading;
+        // The first rollout admits only a selected existing book. Even if
+        // an operator later removes the global SQL fence, creation stays open.
+        if guest.mode() != "open" {
+            return Err(AuthorError::Forbidden);
+        }
         if guest != GuestReadingPolicy::default() && session_digest.is_none() {
             return Err(AuthorError::Forbidden);
         }
@@ -123,10 +128,10 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        if let Some(session) = session_digest {
-            if book_guest_reading::lock_session(&mut tx, session).await? != user_id {
-                return Err(AuthorError::Forbidden);
-            }
+        if let Some(session) = session_digest
+            && book_guest_reading::lock_session(&mut tx, session).await? != user_id
+        {
+            return Err(AuthorError::Forbidden);
         }
         let claimed = sqlx::query_scalar::<_, i64>(
             "INSERT INTO book_create_commands (user_id, command_key, payload_hash)

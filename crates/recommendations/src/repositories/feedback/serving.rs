@@ -35,15 +35,14 @@ impl PgRecommendations {
         }
         // Only an explicit visible page context can select the metadata/manual model.
         // Optional model storage contention must not block ordinary catalogue discovery.
-        if let Some(seed) = seed {
-            if let Ok(Ok(Some(feed))) = tokio::time::timeout(
+        if let Some(seed) = seed
+            && let Ok(Ok(Some(feed))) = tokio::time::timeout(
                 std::time::Duration::from_millis(400),
                 self.contextual_feed(actor, seed, limit),
             )
             .await
-            {
-                return Ok(feed);
-            }
+        {
+            return Ok(feed);
         }
         // The actor is used only for current discovery rights and explicit
         // exclusions. Their absence does not create a preference or REC scope.

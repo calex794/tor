@@ -62,6 +62,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: '1.100.1'
           components: rustfmt
       - name: PostgreSQL client
         run: bash tools/ci_prepare_pg_client.sh

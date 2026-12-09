@@ -17,7 +17,7 @@ mod seo_chapter_http;
 mod seo_restricted_matrix;
 #[path = "drop_04d_worker_pg_minio/support.rs"]
 mod support;
-use std::time::Instant;
+use std::{fmt::Write as _, time::Instant};
 use support::{pg, Fixture, BUCKET};
 use tor_books::services::chapter_file_import::{parse_text, MAX_IMPORT_BYTES};
 use tor_storage::repositories::free_pack_write_s3::S3FreePackWriter;
@@ -144,9 +144,11 @@ async fn drop_04d_100k_bounded_worker_import() {
         let count = 500.min(total - start);
         let mut source = String::new();
         for number in (start + 1)..=(start + count) {
-            source.push_str(&format!(
-                "# Глава {number}: Испытание {number}\n{body}{number}\n\n"
-            ));
+            writeln!(
+                source,
+                "# Глава {number}: Испытание {number}\n{body}{number}\n"
+            )
+            .expect("String");
         }
         assert!(source.len() <= MAX_IMPORT_BYTES);
         let (job, _) = f.enqueue(&source).await;
@@ -173,10 +175,11 @@ async fn drop_04d_100k_bounded_worker_import() {
             );
         }
     }
-    assert_eq!(f.count("chapters"), total as i64);
-    assert_eq!(f.count("chapter_publications"), total as i64);
-    assert_eq!(f.count("chapter_versions"), total as i64);
-    assert_eq!(f.count("free_edition_active_storage"), total as i64);
+    let total_count = i64::try_from(total).unwrap();
+    assert_eq!(f.count("chapters"), total_count);
+    assert_eq!(f.count("chapter_publications"), total_count);
+    assert_eq!(f.count("chapter_versions"), total_count);
+    assert_eq!(f.count("free_edition_active_storage"), total_count);
     assert_eq!(f.count("free_chapter_storage_objects"), 0);
     assert_eq!(
         worker.run_one().await.unwrap(),

@@ -5,6 +5,7 @@
 //! HTTP endpoint, arbitrary S3 key, unverified HEAD or plaintext fallback.
 mod verified_asset;
 mod verified_source;
+pub use verified_source::PgSelectedChapterSource;
 
 use crate::{
     domain::{
@@ -137,6 +138,8 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
             return Err(DeliveryError::Invalid);
         }
 
+        let object_bytes =
+            i64::try_from(encrypted.object.size_bytes).map_err(|_| DeliveryError::Invalid)?;
         // The whole trusted B ObjectRef must match a G attached registry
         // row. A pending, ready, deleted, rekeyed or tampered row cannot sign.
         let row = sqlx::query(
@@ -185,7 +188,7 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
                ))",
         )
         .bind(encrypted.object.object_id.as_str())
-        .bind(encrypted.object.size_bytes as i64)
+        .bind(object_bytes)
         .bind(encrypted.object.sha256_ciphertext.as_slice())
         .bind(encrypted.nonce.as_slice())
         .bind(&encrypted.aad)

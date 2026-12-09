@@ -629,7 +629,7 @@ async fn group_returns_http_exact_periods_complete_sums_current_metadata_and_pri
             ("tags", &label, vec![unrelated]),
         ] {
             let html = report(&app, &cookies[0], kind, Some(selected_label), days).await;
-            assert_eq!(book_count(&html), members.len() as i64);
+            assert_eq!(book_count(&html), i64::try_from(members.len()).unwrap());
             return_dates::assert_period_bounds(
                 &html,
                 period(&html, "current"),

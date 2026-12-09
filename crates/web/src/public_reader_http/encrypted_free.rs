@@ -1,13 +1,13 @@
 //! Explicitly attached encrypted FREE reader shell configuration.
 //! A shell exposes no key or text; the actual grant always repeats the ACL.
-use crate::pages::FreeReaderTransport;
+use crate::pages::{FreeReaderTransport, SavedFreeTransport};
 use axum::http::StatusCode;
 use std::sync::Arc;
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId, VerifiedChapterSourcePort};
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
     services::paid_delivery::{
-        CurrentEncryptedFreePort, CurrentFreeAccess, SavedEncryptedFreePort,
+        AssetBearingFreePort, CurrentEncryptedFreePort, CurrentFreeAccess, SavedEncryptedFreePort,
     },
 };
 
@@ -16,6 +16,7 @@ pub(crate) struct EncryptedFreeShell {
     references: PgFreeS3Ref,
     origin: String,
     source: Option<Arc<dyn VerifiedChapterSourcePort>>,
+    allow_assets: bool,
 }
 
 impl EncryptedFreeShell {
@@ -24,11 +25,13 @@ impl EncryptedFreeShell {
         references: PgFreeS3Ref,
         origin: String,
         source: Option<Arc<dyn VerifiedChapterSourcePort>>,
+        allow_assets: bool,
     ) -> Self {
         Self {
             references,
             origin,
             source,
+            allow_assets,
         }
     }
 
@@ -55,6 +58,27 @@ impl EncryptedFreeShell {
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         else {
+            if self.allow_assets
+                && let Some(record) = self
+                    .references
+                    .current_with_assets(pinned.chapter_id, digest)
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            {
+                if record.pinned != pinned
+                    || requires_same_origin != (record.access == CurrentFreeAccess::Restricted)
+                {
+                    return Err(StatusCode::CONFLICT);
+                }
+                if self.source.is_none()
+                    || (record.access != CurrentFreeAccess::Open && digest.is_none())
+                {
+                    return Err(StatusCode::SERVICE_UNAVAILABLE);
+                }
+                return Ok(FreeReaderTransport::CipherAssets {
+                    restricted: requires_same_origin,
+                });
+            }
             // Existing plaintext SINGLE/PACK transports stay unchanged.
             return Ok(FreeReaderTransport::Legacy(requires_same_origin));
         };
@@ -81,13 +105,13 @@ impl EncryptedFreeShell {
         })
     }
 
-    pub(crate) async fn saved_origin(
+    pub(crate) async fn saved_transport(
         &self,
         actor: i64,
         chapter: i64,
         version: i64,
         digest: &[u8; 32],
-    ) -> Result<Option<&str>, StatusCode> {
+    ) -> Result<SavedFreeTransport<'_>, StatusCode> {
         let pinned = identity(chapter, version)?;
         let Some(record) = self
             .references
@@ -95,12 +119,27 @@ impl EncryptedFreeShell {
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         else {
-            return Ok(None);
+            if self.allow_assets
+                && let Some(record) = self
+                    .references
+                    .saved_with_assets(pinned, digest)
+                    .await
+                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            {
+                if record.pinned != pinned || record.actor.get() != actor {
+                    return Err(StatusCode::CONFLICT);
+                }
+                if self.source.is_none() {
+                    return Err(StatusCode::SERVICE_UNAVAILABLE);
+                }
+                return Ok(SavedFreeTransport::CipherAssets);
+            }
+            return Ok(SavedFreeTransport::Legacy);
         };
         if record.pinned != pinned || record.actor.get() != actor {
             return Err(StatusCode::CONFLICT);
         }
-        Ok(Some(&self.origin))
+        Ok(SavedFreeTransport::Cipher(&self.origin))
     }
 }
 

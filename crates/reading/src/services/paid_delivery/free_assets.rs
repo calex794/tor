@@ -55,7 +55,7 @@ async fn resolve(
     port: &dyn AssetBearingFreePort,
     pinned: ChapterVersionRef,
     access: FreeAssetAccess<'_>,
-    same_origin_source: bool,
+    server_source: bool,
 ) -> Result<Authority, DeliveryError> {
     let authority = match access {
         FreeAssetAccess::Current(digest) => {
@@ -66,8 +66,8 @@ async fn resolve(
             if r.pinned != pinned {
                 return Err(DeliveryError::Conflict);
             }
-            if (r.access == CurrentFreeAccess::Restricted && !same_origin_source)
-                || (r.access != CurrentFreeAccess::Open && digest.is_none())
+            if (r.access != CurrentFreeAccess::Open && digest.is_none())
+                || (r.access == CurrentFreeAccess::Restricted && !server_source)
             {
                 return Err(DeliveryError::Denied);
             }
@@ -135,9 +135,8 @@ pub async fn issue_free_edition_asset_grant(
     Ok(grant)
 }
 
-/// Verified source for same-origin callers, never a bearer capability.
-/// A restricted current read still requires a live authorized session.
-/// The caller must enforce admission and I/O budgets before invoking this.
+/// Trusted same-origin callers only. Restricted current access is allowed
+/// only for a live session. Unlike a grant, no provider URL or key escapes.
 pub async fn read_free_edition_asset_source(
     authority: &dyn AssetBearingFreePort,
     assets: &dyn FreeEditionAssetPort,
@@ -155,26 +154,32 @@ pub async fn read_free_edition_asset_source(
     if encrypted.object.object_id != *asset_id
         || encrypted.object.kind != EncryptedObjectKind::ChapterAsset
         || encrypted.codec != ContentCodec::None
+        || encrypted.wrapped_key_id.is_empty()
+        || encrypted.aad.is_empty()
         || !(32..=8 * 1024 * 1024 + 16).contains(&encrypted.object.size_bytes)
     {
         return Err(DeliveryError::Unavailable);
     }
-    let source = storage
-        .read_verified_asset(pinned, body_id, &encrypted)
+    let image = storage
+        .read_verified_free_edition_asset(pinned, body_id, &encrypted)
         .await?;
-    let hash: [u8; 32] = Sha256::digest(&source.bytes).into();
+    if !(16..=8 * 1024 * 1024).contains(&image.bytes.len())
+        || image.bytes.len() as u64 + 16 != encrypted.object.size_bytes
+        || !matches!(image.media_type, "image/png" | "image/jpeg" | "image/webp")
+    {
+        return Err(DeliveryError::Unavailable);
+    }
+    // Verify the identity of the bytes at C's own trust boundary as well as
+    // G's authenticated decrypt. A different same-sized raster cannot pass.
+    let hash: [u8; 32] = Sha256::digest(&image.bytes).into();
     let expected_aad = format!(
-        "tor.encrypted.asset.v1\n{}\n{}\n{}\n{}\n",
+        "tor.encrypted.asset.v1\n{}\n{}\n{}\n",
         pinned.chapter_id.get(),
         pinned.version_id.get(),
         asset_id.as_str(),
         hex::encode(hash),
     );
-    if !matches!(source.mime, "image/png" | "image/jpeg" | "image/webp")
-        || !(16..=8 * 1024 * 1024).contains(&source.bytes.len())
-        || source.bytes.len() as u64 + 16 != encrypted.object.size_bytes
-        || encrypted.aad != expected_aad.as_bytes()
-    {
+    if encrypted.aad != expected_aad.as_bytes() {
         return Err(DeliveryError::Unavailable);
     }
     if assets
@@ -186,5 +191,5 @@ pub async fn read_free_edition_asset_source(
     {
         return Err(DeliveryError::Conflict);
     }
-    Ok(source)
+    Ok(image)
 }

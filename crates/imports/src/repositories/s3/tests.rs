@@ -103,6 +103,29 @@ async fn s023_private_source_put_get_conflict_and_delete() {
 }
 
 #[test]
+fn staging_read_size_is_checked_before_network_or_allocation() {
+    for (size, limit) in [
+        (-1_i64, 700_000_usize),
+        (0, 700_000),
+        (700_001, 700_000),
+        (1, 0),
+        (1, 700_001),
+        ((1_i64 << 32) + 1, 700_000),
+        (i64::MAX, 700_000),
+    ] {
+        assert_eq!(
+            S3ChapterImportStore::validated_read_size(size, limit),
+            Err(ChapterImportStoreError::Invalid)
+        );
+    }
+    assert_eq!(S3ChapterImportStore::validated_read_size(1, 1), Ok(1));
+    assert_eq!(
+        S3ChapterImportStore::validated_read_size(700_000, 700_000),
+        Ok(700_000)
+    );
+}
+
+#[test]
 fn s3_import_store_rejects_unsafe_bucket_names() {
     let config = aws_sdk_s3::Config::builder()
         .behavior_version(BehaviorVersion::latest())

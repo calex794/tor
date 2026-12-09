@@ -429,10 +429,10 @@ mod library;
 pub use library::library_revision_cards;
 pub use library::my_library_with_updates_and_layers_and_purchased_only_selected;
 mod library_saved_free;
-pub(crate) use library_saved_free::saved_free_reader_with_transport;
 pub use library_saved_free::{
     saved_archive_list, saved_free_reader, saved_free_reader_with_paginated_toc,
 };
+pub(crate) use library_saved_free::{saved_free_reader_with_transport, SavedFreeTransport};
 
 pub async fn stylesheet() -> impl IntoResponse {
     (
@@ -564,7 +564,7 @@ pub async fn brand_logo_dark() -> impl IntoResponse {
     )
 }
 
-pub fn inactive_account_page(title: &str) -> impl IntoResponse {
+pub fn inactive_account_page(title: &str) -> impl IntoResponse + use<> {
     ([(header::CACHE_CONTROL, "no-store")],
      layout(title, "Аккаунты пока недоступны.", "<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Профиль читателя</p><h1>Аккаунты пока не открыты</h1><p class=\"page-description\">Вход и регистрация будут доступны после завершения проверки безопасности и подключения постоянной базы данных. Сейчас каталог можно просматривать без аккаунта.</p><a class=\"button\" href=\"/catalog\">Перейти в каталог</a></div></div></section>"))
 }

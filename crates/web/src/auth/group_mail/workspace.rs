@@ -30,10 +30,10 @@ fn group_list(rows: Option<&[GroupConversation]>, current: Option<&GroupConversa
         r#"<aside class="mail-conversation-list" aria-label="Групповые переписки"><h2>Группы</h2>"#,
     );
     let visible = rows.unwrap_or_default();
-    if let Some(group) = current {
-        if !visible.iter().any(|row| row.id == group.id) {
-            group_row(&mut list, group, true);
-        }
+    if let Some(group) = current
+        && !visible.iter().any(|row| row.id == group.id)
+    {
+        group_row(&mut list, group, true);
     }
     if rows.is_none() {
         list.push_str("<p role=\"status\">Не удалось загрузить список групп.</p>");
@@ -49,15 +49,15 @@ fn group_list(rows: Option<&[GroupConversation]>, current: Option<&GroupConversa
     }
     if current.is_some() {
         list.push_str(r#"<a class="mail-list-more" href="/mail/groups">Список групп</a>"#);
-    } else if visible.len() == 50 {
-        if let Some(last) = visible.last() {
-            write!(
-                list,
-                r#"<a class="mail-list-more" href="/mail/groups?before={}">Предыдущие группы</a>"#,
-                last.id
-            )
-            .expect("group cursor");
-        }
+    } else if visible.len() == 50
+        && let Some(last) = visible.last()
+    {
+        write!(
+            list,
+            r#"<a class="mail-list-more" href="/mail/groups?before={}">Предыдущие группы</a>"#,
+            last.id
+        )
+        .expect("group cursor");
     }
     list.push_str("</aside>");
     list
@@ -165,16 +165,16 @@ pub(super) fn render_detail(
         )
         .expect("group message");
     }
-    if messages.len() == 50 {
-        if let Some(first) = messages.first() {
-            write!(
+    if messages.len() == 50
+        && let Some(first) = messages.first()
+    {
+        write!(
                 body,
                 r#"<a id="group-load-older" data-before-id="{}" href="/mail/groups/{id}?before={}">Предыдущие сообщения</a>"#,
                 first.id,
                 first.id
             )
             .expect("group message cursor");
-        }
     }
     let csrf = escape_html(csrf);
     write!(

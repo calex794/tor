@@ -420,7 +420,13 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     .await;
     let (legacy_store, _) = publisher.reader_store();
     drop_u_current_encrypted::verify(&url, owner, (&paid_store, &kek, &legacy_store), &app).await;
-    drop_u_encrypted_assets::verify(&url, owner, (&registry, &paid_store, &kek)).await;
+    Box::pin(drop_u_encrypted_assets::verify(
+        &url,
+        owner,
+        (&registry, &paid_store, &kek),
+        &app,
+    ))
+    .await;
     opening_checkout_race::verify_orders(
         &url,
         (&accounts, owner),
@@ -831,6 +837,12 @@ async fn post_image(app: &Router, chapter: i64, session: &str, csrf: &str, data:
 }
 
 fn verify_signed_plaintext(grants: [Value; 2]) {
+    #[derive(serde::Serialize)]
+    struct Input {
+        grants: [Value; 2],
+        text: &'static str,
+        png: &'static str,
+    }
     const VERIFY: &str = r#"
 const {readFileSync}=require('node:fs');
 const {webcrypto,createHash}=require('node:crypto');
@@ -864,7 +876,11 @@ const norm=x=>Buffer.from(x,'base64url');
         let mut input = child.stdin.take().unwrap();
         serde_json::to_writer(
             &mut input,
-            &json!({"grants":grants,"text":TEXT_V1,"png":PNG}),
+            &Input {
+                grants,
+                text: TEXT_V1,
+                png: PNG,
+            },
         )
         .unwrap();
     }

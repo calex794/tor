@@ -358,8 +358,8 @@ async fn e_08_membership_concurrent_replay_and_reconnect() {
         });
     }
     let mut ids = Vec::new();
-    while let Some(result) = tasks.join_next().await {
-        ids.push(result.unwrap());
+    while !tasks.is_empty() {
+        ids.push(tasks.join_next().await.unwrap().unwrap());
     }
     assert!(ids.iter().all(|n| *n == ids[0]));
     let message = ids[0];

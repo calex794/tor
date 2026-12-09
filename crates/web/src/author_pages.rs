@@ -214,8 +214,7 @@ pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<
     let options = teams
         .iter()
         .map(|(id, name)| format!("<option value=\"{id}\">{}</option>", escape_html(name)))
-        .collect::<Vec<_>>()
-        .join("");
+        .collect::<String>();
     let content = include_str!("../templates/author_new_book.html")
         .replace(
             "<!--ACCOUNT_NAVIGATION-->",
@@ -243,10 +242,32 @@ pub(crate) fn project_details_fields(details: &ProjectDetails) -> String {
         .replace("<!--PROJECT_COMMENT-->", &escape_html(comment))
 }
 
-/// Shared open-only preparation fields for creation and the owner settings page.
-/// The caller must not pass a restricted book before the separate rollout.
+/// New-book registration always remains in the open-only preparation mode.
 pub(crate) fn guest_reading_fields(policy: GuestReadingPolicy) -> String {
-    debug_assert_eq!(policy.mode(), "open");
+    guest_reading_fields_for_policy(policy, false)
+}
+
+pub(crate) fn guest_reading_fields_for_policy(
+    policy: GuestReadingPolicy,
+    pilot_enabled: bool,
+) -> String {
+    debug_assert!(pilot_enabled || policy.mode() == "open");
+    let (open, restricted, label, hint) = if pilot_enabled {
+        let restricted = policy.mode() == "login_preview";
+        (
+            if restricted { "" } else { " selected" },
+            if restricted { " selected" } else { "" },
+            "Полный текст только зарегистрированным",
+            "Платность и возрастные ограничения остаются отдельными. Изменение применяется к бесплатным главам после сохранения.",
+        )
+    } else {
+        (
+            " selected",
+            " disabled",
+            "Полный текст только зарегистрированным (пока недоступно)",
+            "Платность и возрастные ограничения глав остаются отдельными. Можно подготовить параметры предпросмотра, но до завершения системной приёмки доступен только открытый режим.",
+        )
+    };
     let mut options = String::new();
     for percent in [10, 20, 30, 50] {
         let selected = if policy.preview_percent() == percent {
@@ -261,6 +282,10 @@ pub(crate) fn guest_reading_fields(policy: GuestReadingPolicy) -> String {
         .expect("String formatting");
     }
     include_str!("../templates/author_guest_reading_fields.html")
+        .replace("<!--GUEST_OPEN_ATTR-->", open)
+        .replace("<!--GUEST_RESTRICTED_ATTR-->", restricted)
+        .replace("<!--GUEST_RESTRICTED_LABEL-->", label)
+        .replace("<!--GUEST_HINT-->", hint)
         .replace("<!--GUEST_CUTOFF-->", &policy.open_through().to_string())
         .replace("<!--GUEST_PERCENTS-->", &options)
 }

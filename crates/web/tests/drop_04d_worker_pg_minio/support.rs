@@ -91,6 +91,8 @@ impl Fixture {
         let creation = client.create_bucket().bucket(bucket).send().await;
         if bucket != BUCKET {
             creation.expect("fresh bucket for the isolated catalog");
+        } else {
+            drop(creation);
         }
         Self::with_client(url, label, bucket, client).await
     }
@@ -150,9 +152,9 @@ impl Fixture {
                 &object_key,
                 "chapters.txt",
                 &hash,
-                source.len() as i64,
+                i64::try_from(source.len()).unwrap(),
                 &fingerprint(book, &chapters),
-                chapters.len() as i32,
+                i32::try_from(chapters.len()).unwrap(),
             )
             .await
             .unwrap();

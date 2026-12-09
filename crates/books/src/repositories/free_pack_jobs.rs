@@ -54,6 +54,8 @@ impl PgFreePackCatalog {
         if spec.len() > 1_048_576 {
             return Err(AuthorError::Invalid);
         }
+        let chapter_count =
+            i32::try_from(receipt.frames.len()).map_err(|_| AuthorError::Invalid)?;
         let fingerprint = Self::fingerprint(receipt);
         let mut tx = self
             .pool
@@ -131,7 +133,7 @@ impl PgFreePackCatalog {
         .bind(actor)
         .bind(book)
         .bind(fingerprint.as_slice())
-        .bind(receipt.frames.len() as i32)
+        .bind(chapter_count)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|error| {
@@ -196,7 +198,7 @@ impl PgFreePackCatalog {
                 .try_get("spec_text")
                 .map_err(|_| AuthorError::Unavailable)?;
             if existing_actor != actor
-                || existing_count as usize != receipt.frames.len()
+                || existing_count != chapter_count
                 || existing_spec != spec
                 || !matches!(
                     existing_status.as_str(),
@@ -290,7 +292,7 @@ impl PgFreePackCatalog {
         let receipt: PackPlacementReceipt =
             serde_json::from_str(&spec).map_err(|_| AuthorError::Conflict)?;
         if Self::fingerprint(&receipt).as_slice() != fingerprint.as_slice()
-            || receipt.frames.len() != count as usize
+            || usize::try_from(count).ok() != Some(receipt.frames.len())
         {
             return Err(AuthorError::Conflict);
         }

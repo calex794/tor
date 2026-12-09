@@ -247,6 +247,15 @@ async fn enqueue(
         );
     }
 
+    let (Ok(source_bytes), Ok(chapter_count)) =
+        (i64::try_from(bytes.len()), i32::try_from(chapters.len()))
+    else {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Недопустимые данные импорта.",
+        );
+    };
+
     // Replay lookup comes before S3 so a completed retry does not recreate an
     // already-cleaned source object. A reused key with changed content is 409.
     let existing = match state
@@ -257,9 +266,9 @@ async fn enqueue(
             &input.command_key,
             &input.filename,
             &source_hash,
-            bytes.len() as i64,
+            source_bytes,
             &approved,
-            chapters.len() as i32,
+            chapter_count,
         )
         .await
     {
@@ -360,9 +369,9 @@ async fn enqueue(
             &key,
             &input.filename,
             &source_hash,
-            bytes.len() as i64,
+            source_bytes,
             &approved,
-            chapters.len() as i32,
+            chapter_count,
             trace.as_ref().map(|Extension(id)| id.0),
             published,
         )

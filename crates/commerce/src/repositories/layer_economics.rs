@@ -116,7 +116,7 @@ pub(crate) async fn preflight_term_economics(
     .fetch_all(&mut **tx)
     .await
     .map_err(|_| LayerError::Unavailable)?;
-    if required_books == 0 || economics.len() as i64 != required_books {
+    if required_books <= 0 || usize::try_from(required_books).ok() != Some(economics.len()) {
         return Err(LayerError::Inaccessible);
     }
     for record in &economics {
@@ -139,6 +139,7 @@ pub(crate) async fn freeze_term_economics(
     term: i64,
     required_books: i64,
 ) -> Result<(), LayerError> {
+    let expected = u64::try_from(required_books).map_err(|_| LayerError::Unavailable)?;
     // Freeze the actual recipient percentages and economics revision for
     // EACH Book in this purchased origin..base version range. New future
     // Layer versions may extend reader rights, but cannot silently rewrite
@@ -164,7 +165,7 @@ pub(crate) async fn freeze_term_economics(
     .await
     .map_err(|_| LayerError::Unavailable)?
     .rows_affected();
-    if inserted != required_books as u64 {
+    if inserted != expected {
         return Err(LayerError::Unavailable);
     }
     sqlx::query(

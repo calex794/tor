@@ -142,10 +142,13 @@ mod tests {
         let gate = FlowGate::default();
         gate.manage();
         assert!(gate.lock().unwrap().observation_time().is_none());
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as i64;
+        let now = i64::try_from(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis(),
+        )
+        .unwrap();
         assert!(gate.activate(now, Instant::now()));
         let guard = gate.lock().unwrap();
         assert!(guard.observation_time().is_some());
@@ -153,8 +156,12 @@ mod tests {
         drop(guard);
         assert!(gate.activate(now - 10_000, Instant::now()));
         assert!(gate.lock().unwrap().observation_time().is_none());
-        assert!(!gate.activate(now, Instant::now() - Duration::from_secs(25)));
-        assert!(!gate.activate(now, Instant::now() - Duration::from_millis(4_001)));
+        let expired = Instant::now().checked_sub(Duration::from_secs(25)).unwrap();
+        let uncertain = Instant::now()
+            .checked_sub(Duration::from_millis(4_001))
+            .unwrap();
+        assert!(!gate.activate(now, expired));
+        assert!(!gate.activate(now, uncertain));
         gate.close();
         assert!(gate.lock().unwrap().observation_time().is_none());
     }

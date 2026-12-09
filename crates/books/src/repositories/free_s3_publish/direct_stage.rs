@@ -86,6 +86,7 @@ impl PgFreeS3Publication {
         if offset != target.seek_table_start {
             return Err(AuthorError::Invalid);
         }
+        let chapter_count = i32::try_from(chapters.len()).map_err(|_| AuthorError::Invalid)?;
         let receipt_value = serde_json::to_value(receipt).map_err(|_| AuthorError::Invalid)?;
         let receipt_json =
             serde_json::to_string(&receipt_value).map_err(|_| AuthorError::Invalid)?;
@@ -118,7 +119,7 @@ impl PgFreeS3Publication {
             || job
                 .try_get::<i32, _>("expected_chapter_count")
                 .map_err(write_error)?
-                != chapters.len() as i32
+                != chapter_count
         {
             return Err(AuthorError::Conflict);
         }
@@ -173,10 +174,13 @@ impl PgFreeS3Publication {
             rows.iter().zip(chapters).zip(&receipt.frames).enumerate()
         {
             let content: [u8; 32] = Sha256::digest(chapter.body.as_bytes()).into();
+            let index = i32::try_from(i).map_err(|_| AuthorError::Conflict)?;
+            let size_bytes =
+                i64::try_from(chapter.body.len()).map_err(|_| AuthorError::Conflict)?;
             let exact = row
                 .try_get::<i32, _>("chapter_index")
                 .map_err(write_error)?
-                == i as i32
+                == index
                 && row.try_get::<i64, _>("chapter_id").map_err(write_error)? == frame.chapter_id
                 && row.try_get::<i64, _>("version_id").map_err(write_error)? == frame.version_id
                 && row.try_get::<i32, _>("chapter_no").map_err(write_error)? == chapter.number
@@ -190,9 +194,8 @@ impl PgFreeS3Publication {
                     .map_err(write_error)?
                     == content
                 && content == frame.content_sha256
-                && row.try_get::<i64, _>("size_bytes").map_err(write_error)?
-                    == chapter.body.len() as i64
-                && frame.size_bytes == chapter.body.len() as u64;
+                && row.try_get::<i64, _>("size_bytes").map_err(write_error)? == size_bytes
+                && i64::try_from(frame.size_bytes) == Ok(size_bytes);
             if !exact {
                 return Err(AuthorError::Conflict);
             }
@@ -208,7 +211,7 @@ impl PgFreeS3Publication {
         .bind(actor)
         .bind(book)
         .bind(approved.as_slice())
-        .bind(chapters.len() as i32)
+        .bind(chapter_count)
         .bind(expected_bucket)
         .bind(&target.pack_key)
         .bind(target.pack_sha256.as_slice())
@@ -238,7 +241,7 @@ impl PgFreeS3Publication {
             && row
                 .try_get::<i32, _>("chapter_count")
                 .map_err(write_error)?
-                == chapters.len() as i32
+                == chapter_count
             && row.try_get::<String, _>("bucket").map_err(write_error)? == expected_bucket
             && row
                 .try_get::<String, _>("object_key")
@@ -274,6 +277,7 @@ impl PgFreeS3Publication {
         if !still_live {
             return Err(AuthorError::Conflict);
         }
-        tx.commit().await.map_err(write_error)
+        tx.commit().await.map_err(write_error)?;
+        Ok(())
     }
 }

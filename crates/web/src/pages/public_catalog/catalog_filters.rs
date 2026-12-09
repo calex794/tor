@@ -1,4 +1,5 @@
 use super::{catalog_taxonomy_selects, escape_html, CatalogPageQuery};
+use std::fmt::Write as _;
 
 pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
     let extra_count = [request.genre, request.tag, request.fandom, request.language]
@@ -65,17 +66,17 @@ fn options(values: &[(&str, &str)], current: &str, keep_unknown: bool) -> String
     let mut out = String::new();
     for (value, label) in values {
         let selected = if *value == current { " selected" } else { "" };
-        out.push_str(&format!(
+        write!(
+            out,
             "<option value=\"{}\"{selected}>{}</option>",
             escape_html(value),
             escape_html(label),
-        ));
+        )
+        .expect("String");
     }
     if keep_unknown && !values.iter().any(|(value, _)| *value == current) {
         let safe = escape_html(current);
-        out.push_str(&format!(
-            "<option value=\"{safe}\" selected>{safe}</option>"
-        ));
+        write!(out, "<option value=\"{safe}\" selected>{safe}</option>").expect("String");
     }
     out
 }

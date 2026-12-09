@@ -259,14 +259,21 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         .unwrap();
         let search = PgSearch::new(f.catalog.pool().clone());
         let reader = PgReader::new(f.catalog.pool().clone());
-        assert!(prepare_pg(&search, &reader, chapter as u64)
-            .await
-            .unwrap()
-            .is_none());
-        let proof = prepare_with_store(&search, &reader, chapter as u64, &f.author())
-            .await
-            .unwrap()
-            .unwrap();
+        assert!(
+            prepare_pg(&search, &reader, u64::try_from(chapter).unwrap())
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let proof = prepare_with_store(
+            &search,
+            &reader,
+            u64::try_from(chapter).unwrap(),
+            &f.author(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(proof.candidate().policy_revision, 1);
         assert!(proof.chapter().body_markdown.contains("FIRST_PRIVATE_TAIL"));
         assert!(!proof
@@ -310,7 +317,7 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         )
         .unwrap();
         assert!(
-            prepare_with_store(&search, &reader, chapter as u64, &changing)
+            prepare_with_store(&search, &reader, u64::try_from(chapter).unwrap(), &changing)
                 .await
                 .unwrap()
                 .is_none()
@@ -388,15 +395,11 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
             ),
         );
         let updated = if packed {
-            references
-                .current_pack_session(chapter, None)
-                .await
-                .unwrap()
+            let current = references.current_pack_session(chapter, None).await;
+            current.unwrap()
         } else {
-            references
-                .current_single_session(chapter, None)
-                .await
-                .unwrap()
+            let current = references.current_single_session(chapter, None).await;
+            current.unwrap()
         }
         .unwrap();
         assert_eq!(updated.policy_revision, 2);

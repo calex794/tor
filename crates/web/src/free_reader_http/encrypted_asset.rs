@@ -1,10 +1,11 @@
-//! Explicit opt-in same-origin raster source. No production reader activation.
+//! Explicit opt-in same-origin raster delivery for exact encrypted FREE editions.
+//! Not mounted by normal startup; body renderer acceptance is separate.
 use super::free_response;
 use crate::auth_cookies::{private_response, CookiePolicy};
 use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
-    response::Response,
+    response::{IntoResponse, Response},
     routing::get,
     Router,
 };
@@ -25,7 +26,7 @@ use tor_reading::{
 struct AssetState {
     accounts: PgAccounts,
     cookies: CookiePolicy,
-    authority: PgFreeS3Ref,
+    references: PgFreeS3Ref,
     assets: PgPaidAssets,
     source: Arc<dyn VerifiedAssetSourcePort>,
     slots: Arc<Semaphore>,
@@ -51,7 +52,7 @@ pub fn router(
             secure,
             origin: public_origin,
         },
-        authority: PgFreeS3Ref::new(pool.clone()),
+        references: PgFreeS3Ref::new(pool.clone()),
         assets: PgPaidAssets::new(pool),
         source,
         slots: Arc::new(Semaphore::new(4)),
@@ -68,7 +69,7 @@ fn deny(status: StatusCode) -> Response {
 async fn image(
     State(state): State<AssetState>,
     Path((chapter, asset)): Path<(i64, String)>,
-    Query(query): Query<Lookup>,
+    query: Result<Query<Lookup>, axum::extract::rejection::QueryRejection>,
     headers: HeaderMap,
     method: Method,
 ) -> Response {
@@ -83,16 +84,15 @@ async fn image(
     {
         return deny(StatusCode::FORBIDDEN);
     }
+    let Ok(Query(query)) = query else {
+        return deny(StatusCode::BAD_REQUEST);
+    };
     let (Ok(chapter_id), Ok(version_id), Ok(asset_id)) = (
         PositiveId::new(chapter),
         PositiveId::new(query.version_id),
         ObjectId::parse(&asset),
     ) else {
-        return deny(StatusCode::NOT_FOUND);
-    };
-    let pinned = ChapterVersionRef {
-        chapter_id,
-        version_id,
+        return deny(StatusCode::BAD_REQUEST);
     };
     let digest = state
         .cookies
@@ -102,55 +102,58 @@ async fn image(
         None => FreeAssetAccess::Current(digest.as_ref()),
         Some("saved") => match digest.as_ref() {
             Some(digest) => FreeAssetAccess::Saved(digest),
-            None => return deny(StatusCode::UNAUTHORIZED),
+            None => return deny(StatusCode::NOT_FOUND),
         },
         _ => return deny(StatusCode::BAD_REQUEST),
-    };
-    let actor = match digest.as_ref() {
-        Some(digest) => match state.accounts.active_session_user(digest).await {
-            Ok(Some(actor)) => Some(actor),
-            Ok(None) => return deny(StatusCode::UNAUTHORIZED),
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        },
-        None => None,
     };
     let Ok(_slot) = state.slots.try_acquire() else {
         return deny(StatusCode::TOO_MANY_REQUESTS);
     };
-    let source = match tokio::time::timeout(
-        Duration::from_secs(10),
-        read_free_edition_asset_source(
-            &state.authority,
+    let result = tokio::time::timeout(Duration::from_secs(10), async {
+        let actor = match digest.as_ref() {
+            Some(digest) => match state.accounts.active_session_user(digest).await {
+                Ok(Some(actor)) => Some(actor),
+                Ok(None) => return Err(DeliveryError::Denied),
+                Err(_) => return Err(DeliveryError::Unavailable),
+            },
+            None => None,
+        };
+        let image = read_free_edition_asset_source(
+            &state.references,
             &state.assets,
             state.source.as_ref(),
-            pinned,
+            ChapterVersionRef {
+                chapter_id,
+                version_id,
+            },
             &asset_id,
             access,
-        ),
-    )
-    .await
-    {
-        Ok(Ok(source)) => source,
+        )
+        .await?;
+        // Never deliver a private response after the presented session has
+        // ceased to identify the original actor, even for an open edition.
+        if let Some(digest) = digest.as_ref() {
+            match state.accounts.active_session_user(digest).await {
+                Ok(current) if current == actor => {}
+                Ok(_) => return Err(DeliveryError::Denied),
+                Err(_) => return Err(DeliveryError::Unavailable),
+            }
+        }
+        Ok(image)
+    })
+    .await;
+    let image = match result {
+        Ok(Ok(image)) => image,
         Ok(Err(DeliveryError::Hidden | DeliveryError::Denied)) => {
-            return deny(StatusCode::NOT_FOUND)
+            return deny(StatusCode::NOT_FOUND);
         }
         Ok(Err(DeliveryError::Conflict)) => return deny(StatusCode::CONFLICT),
         _ => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    if let Some(digest) = digest.as_ref() {
-        match state.accounts.active_session_user(digest).await {
-            Ok(current) if current == actor => {}
-            Ok(_) => return deny(StatusCode::UNAUTHORIZED),
-            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-        }
-    }
-    let mut response = free_response(private_response(
-        ([(header::CONTENT_TYPE, source.mime)], source.bytes),
-        &[],
-    ));
+    let mut response = ([(header::CONTENT_TYPE, image.media_type)], image.bytes).into_response();
     response.headers_mut().insert(
         "cross-origin-resource-policy",
         HeaderValue::from_static("same-origin"),
     );
-    response
+    free_response(private_response(response, &[]))
 }

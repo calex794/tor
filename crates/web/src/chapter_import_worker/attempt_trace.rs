@@ -35,10 +35,7 @@ impl AttemptTrace {
         if (1..=4).contains(&self.phase) {
             let index = usize::from(self.phase - 1);
             self.phase_us[index] = self.phase_us[index].saturating_add(
-                self.phase_started
-                    .elapsed()
-                    .as_micros()
-                    .min(u64::MAX as u128) as u64,
+                u64::try_from(self.phase_started.elapsed().as_micros()).unwrap_or(u64::MAX),
             );
         }
     }
@@ -72,7 +69,7 @@ impl Drop for AttemptTrace {
             attempt: self.attempt,
             outcome: self.outcome,
             phase: self.phase,
-            duration_us: self.started.elapsed().as_micros().min(u64::MAX as u128) as u64,
+            duration_us: u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX),
             phase_us: self.phase_us,
         };
         crate::observability::publish_background_trace(&trace);
@@ -113,7 +110,7 @@ mod tests {
             attempt: 1,
             outcome: trace.outcome,
             phase: trace.phase,
-            duration_us: trace.started.elapsed().as_micros().min(u64::MAX as u128) as u64,
+            duration_us: u64::try_from(trace.started.elapsed().as_micros()).unwrap_or(u64::MAX),
             phase_us: trace.phase_us,
         }
         .encode()

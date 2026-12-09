@@ -134,10 +134,10 @@ async fn claim(
         Err(status) => return deny(status),
     };
     let repository = PgSurprises::new(state.accounts.pool().clone());
-    match repository
+    let claimed = repository
         .claim(actor, body.utc_day, body.active_seconds)
-        .await
-    {
+        .await;
+    match claimed {
         Ok(accepted) => private_response(Json(ClaimResponse { accepted }), &[]),
         Err(error) => problem(error),
     }
@@ -164,7 +164,8 @@ async fn open(
         Err(status) => return deny(status),
     };
     let repository = PgSurprises::new(state.accounts.pool().clone());
-    match repository.open(actor, body.utc_day).await {
+    let opened = repository.open(actor, body.utc_day).await;
+    match opened {
         Ok(Some(item)) => private_response(
             Json(OpenResponse {
                 id: item.id,

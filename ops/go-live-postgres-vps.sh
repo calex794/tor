@@ -94,8 +94,10 @@ seo_ready = "TOR_SEO_HTTP_READY"
 chapter_seo_worker = "TOR_CHAPTER_SEO_WORKER_ENABLED"
 chapter_seo_ready = "TOR_CHAPTER_SEO_HTTP_READY"
 chapter_seo_generation = "TOR_CHAPTER_SEO_RENDER_GENERATION"
+guest_reading_pilot = "TOR_GUEST_READING_PILOT_BOOK_ID"
 allowed = flags | buckets | origins | keyring | {
-    seo_mode, seo_ready, chapter_seo_worker, chapter_seo_ready, chapter_seo_generation
+    seo_mode, seo_ready, chapter_seo_worker, chapter_seo_ready, chapter_seo_generation,
+    guest_reading_pilot
 } | {
     "AWS_REGION", "AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY", "TOR_S3_ADMIN_MASTER_KEY",
@@ -224,6 +226,10 @@ def validate(values, locations):
             setting(re.fullmatch(r"[1-9][0-9]{0,18}", value)
                     and int(value) <= 9223372036854775807,
                     name, "invalid-chapter-seo-generation")
+        elif name == guest_reading_pilot:
+            setting(value == "0" or (re.fullmatch(r"[1-9][0-9]{0,18}", value)
+                    and int(value) <= 9223372036854775807),
+                    name, "invalid-guest-reading-pilot-book")
         elif name == seo_mode:
             setting(value in {"disabled", "pilot", "public"}, name, "invalid-seo-mode")
         elif name in buckets:
@@ -281,6 +287,9 @@ def validate(values, locations):
     if values.get(chapter_seo_ready) == "1":
         for required in (seo_ready, chapter_seo_worker, "TOR_FREE_PACK_READER_ENABLED"):
             setting(values.get(required) == "1", chapter_seo_ready, "requires-" + required)
+    if values.get(guest_reading_pilot, "0") != "0":
+        for required in (chapter_seo_ready, "TOR_GUEST_PREFIX_WORKER_ENABLED"):
+            setting(values.get(required) == "1", guest_reading_pilot, "requires-" + required)
     if (mail_master in values) != (mail_version in values):
         name = mail_master if mail_master in values else mail_version
         setting(False, name, "incomplete-mail-master-key-pair")

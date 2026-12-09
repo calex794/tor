@@ -29,6 +29,7 @@ impl PgGuestPrefix {
         {
             return Err(AuthorError::Invalid);
         }
+        let page_size = usize::try_from(limit).map_err(|_| AuthorError::Invalid)?;
         let mut tx = self
             .pool
             .begin()
@@ -67,7 +68,7 @@ impl PgGuestPrefix {
         .fetch_all(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let next_after_chapter_no = if rows.len() == limit as usize {
+        let next_after_chapter_no = if rows.len() == page_size {
             rows.last().map(|row| row.0)
         } else {
             None

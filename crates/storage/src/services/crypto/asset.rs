@@ -124,31 +124,30 @@ fn seal_with_key(
     })
 }
 
-/// Trusted registry identity, not browser input.
 #[cfg(feature = "pg")]
 pub(crate) struct RegisteredAsset<'a> {
-    pub pinned: ChapterVersionRef,
+    pub version: ChapterVersionRef,
     pub encrypted: &'a tor_contracts::paid_delivery::EncryptedObjectRef,
     pub plaintext_sha256: &'a [u8; 32],
-    pub mime: &'static str,
+    pub media_type: &'a str,
     pub wrapped_dek: &'a [u8],
     pub wrap_nonce: &'a [u8; 12],
 }
 
-/// Check both hashes, exact version AAD, authenticated encryption and MIME.
+/// Verify the immutable envelope and recognized raster media before exposing bytes.
 #[cfg(feature = "pg")]
 pub(crate) fn open_registered_asset(
     registry: RegisteredAsset<'_>,
     ciphertext: &[u8],
     keyring: &ContentKeyring,
-) -> Result<Vec<u8>, CryptoError> {
+) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
     let encrypted = registry.encrypted;
-    if !(32..=8 * 1024 * 1024 + 16).contains(&ciphertext.len())
-        || ciphertext.len() as u64 != encrypted.object.size_bytes
+    if ciphertext.len() as u64 != encrypted.object.size_bytes
+        || !(32..=8 * 1024 * 1024 + 16).contains(&ciphertext.len())
         || sha256_bytes(ciphertext) != encrypted.object.sha256_ciphertext
         || encrypted.aad
             != asset_aad(
-                registry.pinned,
+                registry.version,
                 &encrypted.object.object_id,
                 registry.plaintext_sha256,
             )
@@ -168,10 +167,12 @@ pub(crate) fn open_registered_asset(
         &encrypted.aad,
         ciphertext,
     )?);
-    if sha256_bytes(&plain) != *registry.plaintext_sha256 || !valid_media(&plain, registry.mime) {
+    if sha256_bytes(&plain) != *registry.plaintext_sha256
+        || !valid_media(&plain, registry.media_type)
+    {
         return Err(CryptoError::AuthenticationFailed);
     }
-    Ok(plain.to_vec())
+    Ok(plain)
 }
 
 #[cfg(test)]

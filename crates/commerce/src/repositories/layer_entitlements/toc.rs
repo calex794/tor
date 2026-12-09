@@ -221,7 +221,8 @@ impl PgLayerChapterEntitlements {
                 let chapter = PositiveId::new(id).map_err(|_| DeliveryError::Unavailable)?;
                 // A stored publication snapshot alone does not grant access.
                 // Reuse the exact historic term authority of the FREE signer.
-                match self.archived_free_version(actor, chapter).await? {
+                let archived = self.archived_free_version(actor, chapter).await?;
+                match archived {
                     Some(_) => LayerTocAccess::ArchivedFree,
                     None => return Err(DeliveryError::Denied),
                 }

@@ -9,7 +9,8 @@ mod live_chromium;
 #[path = "drop_u_seo_source.rs"]
 mod seo_source;
 #[path = "drop_u_server_source.rs"]
-pub(super) mod server_source;
+mod server_source;
+pub(super) use server_source::fixture_policy_fence;
 use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
 use tor_contracts::paid_delivery::{ChapterVersionPort, DeliveryError};
 use tor_reading::{
@@ -140,7 +141,7 @@ pub(super) async fn verify(
     let issued = grant().await.unwrap();
     assert_eq!(issued.pinned, pinned);
     assert_eq!(issued.plaintext_sha256, authorized.plaintext_sha256);
-    decrypt_current(serde_json::to_value(issued.content).unwrap());
+    decrypt_current(issued.content);
     let page = private_get(&app, &page_path, None).await;
     assert_cipher_page(page, version, false).await;
     // The guest shell and the signed-in browser must use the actual reader JS.
@@ -219,7 +220,7 @@ pub(super) async fn verify(
     let response = private_get(&app, &current_path, Some(&reader_token)).await;
     assert_eq!(response.status(), StatusCode::OK);
     let response = decode(response).await;
-    decrypt_current(response["content"].clone());
+    decrypt_current(&response["content"]);
     assert_eq!(saved().await.unwrap_err(), DeliveryError::Hidden);
     let csrf = generate_session_token();
     let ack = app
@@ -302,7 +303,7 @@ pub(super) async fn verify(
     let retained = saved().await.unwrap();
     assert_eq!(retained.pinned, pinned);
     assert_eq!(retained.plaintext_sha256, authorized.plaintext_sha256);
-    decrypt_current(serde_json::to_value(retained.content).unwrap());
+    decrypt_current(retained.content);
     assert_eq!(
         private_get(&app, &current_path, None).await.status(),
         StatusCode::NOT_FOUND
@@ -389,6 +390,14 @@ async fn assert_cipher_page(response: Response, version: i64, saved: bool) {
 
 /// Exercise the actual browser module, not a second hand-written decoder.
 fn decrypt_wire(grant: Value, chapter: i64, version: i64) {
+    #[derive(serde::Serialize)]
+    struct Input {
+        grant: Value,
+        chapter: String,
+        version: String,
+        text: &'static str,
+        origin: &'static str,
+    }
     const VERIFY: &str = r#"
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -434,10 +443,13 @@ await assert.rejects(() => decode(grant, version, origin, async (url, opts) => {
         let mut input = child.stdin.take().unwrap();
         serde_json::to_writer(
             &mut input,
-            &json!({
-                "grant":grant,"chapter":chapter.to_string(),"version":version.to_string(),
-                "text":TEXT_V2,"origin":ENDPOINT
-            }),
+            &Input {
+                grant,
+                chapter: chapter.to_string(),
+                version: version.to_string(),
+                text: TEXT_V2,
+                origin: ENDPOINT,
+            },
         )
         .unwrap();
     }
@@ -447,7 +459,12 @@ await assert.rejects(() => decode(grant, version, origin, async (url, opts) => {
     );
 }
 
-fn decrypt_current(content: Value) {
+fn decrypt_current<T: serde::Serialize>(content: T) {
+    #[derive(serde::Serialize)]
+    struct Input<T> {
+        content: T,
+        text: &'static str,
+    }
     const VERIFY: &str = r#"
 const {readFileSync}=require('node:fs');
 const {webcrypto,createHash}=require('node:crypto');
@@ -475,7 +492,14 @@ const norm=x=>Buffer.from(x,'base64url');
         .unwrap();
     {
         let mut input = child.stdin.take().unwrap();
-        serde_json::to_writer(&mut input, &json!({"content":content,"text":TEXT_V2})).unwrap();
+        serde_json::to_writer(
+            &mut input,
+            &Input {
+                content,
+                text: TEXT_V2,
+            },
+        )
+        .unwrap();
     }
     assert!(
         child.wait().unwrap().success(),
