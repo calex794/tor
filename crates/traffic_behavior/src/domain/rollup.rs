@@ -11,6 +11,17 @@ const LATENCY: usize = 4;
 const GAPS: usize = 4;
 const MAX_CELL: u64 = 1_000_000_000;
 
+// Exported SQL indices fit SMALLINT and bounded cells fit BIGINT.
+const _: () = assert!(
+    ROUTES <= 32_768
+        && STATUS <= 32_768
+        && LATENCY <= 32_768
+        && GAPS <= 32_768
+        && FLOW_SURFACES <= 32_768
+        && FLOW_SOURCES <= 32_768
+        && MAX_CELL <= 9_223_372_036_854_775_807
+);
+
 /// One completed request whose SQLx events were counted in its Tokio task.
 /// No SQL text, parameters, account, or URL fields are accepted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -262,6 +273,52 @@ mod tests {
     use super::*;
     use crate::domain::{LatencyGroup, StatusGroup};
     use std::time::Duration;
+
+    #[test]
+    fn maximum_bounded_cells_export_exact_counts() {
+        let mut delta = RollupDelta::default();
+        delta.routes[ROUTES - 1][STATUS - 1][LATENCY - 1] = MAX_CELL;
+        delta.transitions[ROUTES - 1][ROUTES - 1][GAPS - 1] = MAX_CELL;
+        delta.sql[ROUTES - 1] = SqlCell {
+            requests: MAX_CELL,
+            queries: MAX_CELL,
+            elapsed_us: MAX_CELL,
+        };
+        delta.flow[FLOW_SURFACES - 1][FLOW_SOURCES - 1] = FlowCell {
+            html_requests: MAX_CELL,
+            opted_in_html_requests: MAX_CELL,
+            opted_in_visit_starts: MAX_CELL,
+        };
+
+        let max = i64::try_from(MAX_CELL).unwrap();
+        let routes = delta.route_rows();
+        assert_eq!(routes.len(), 1);
+        assert_eq!(routes[0].route, i16::try_from(ROUTES - 1).unwrap());
+        assert_eq!(routes[0].status, i16::try_from(STATUS - 1).unwrap());
+        assert_eq!(routes[0].latency, i16::try_from(LATENCY - 1).unwrap());
+        assert_eq!(routes[0].count, max);
+        let transitions = delta.transition_rows();
+        assert_eq!(transitions.len(), 1);
+        assert_eq!(transitions[0].from, i16::try_from(ROUTES - 1).unwrap());
+        assert_eq!(transitions[0].to, i16::try_from(ROUTES - 1).unwrap());
+        assert_eq!(transitions[0].gap, i16::try_from(GAPS - 1).unwrap());
+        assert_eq!(transitions[0].count, max);
+        let sql = delta.sql_rows();
+        assert_eq!(sql.len(), 1);
+        assert_eq!(sql[0].observed_requests, max);
+        assert_eq!(sql[0].observed_queries, max);
+        assert_eq!(sql[0].sqlx_elapsed_us, max);
+        let flow = delta.flow_rows();
+        assert_eq!(flow.len(), 1);
+        assert_eq!(flow[0].surface, i16::try_from(FLOW_SURFACES - 1).unwrap());
+        assert_eq!(
+            flow[0].acquisition_hint,
+            i16::try_from(FLOW_SOURCES - 1).unwrap()
+        );
+        assert_eq!(flow[0].html_requests, max);
+        assert_eq!(flow[0].opted_in_html_requests, max);
+        assert_eq!(flow[0].observed_opted_in_visit_starts, max);
+    }
 
     #[test]
     fn bounded_sparse_cells_preserve_status_and_latency_per_route() {

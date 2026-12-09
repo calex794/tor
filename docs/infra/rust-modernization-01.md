@@ -115,6 +115,64 @@ collection and one deferred cover-key optimization. No new categories.
 Previous comparison candidate did not compile; results for that snapshot
 must not be treated as acceptance evidence for the corrected checkpoint.
 
+
+## Numeric checkpoint: resolve integration-deferred positions
+
+Combined numeric acceptance #1683 merged at
+3dfcc3286aff7dceb27e0e598581b81f56c96d2a, after Edition 2024 and the
+memory checkpoint #1681. All eleven source PRs and four combined
+acceptance workflows succeeded; 91 paths, including 12 reconciled paths.
+The original Production numeric queue (run 48298878880, artifact
+16282826115) contains 931 diagnostic coordinates.
+
+Before this slice: 417 classified, 202 prepared corrections already in
+main, 192 retained with rationale, 23 deferred. Reinspect all 23 deferred
+coordinates against the integrated source; all remain present.
+
+| Deferred source path under crates/ | Original diagnostics |
+| --- | ---: |
+| commerce/src/repositories/layer_composition.rs | 2 |
+| storage/src/repositories/encrypted_pack_s3.rs | 2 |
+| storage/src/repositories/admin_s3_profiles.rs | 1 |
+| storage/src/repositories/free_quarantine_s3.rs | 1 |
+| storage/src/repositories/reconciliation_body.rs | 4 |
+| storage/src/repositories/reconciliation_reverse.rs | 1 |
+| books/src/repositories/free_s3_publish/direct_stage.rs | 9 |
+| web/src/flow_exposure/worker.rs | 1 |
+| web/src/free_pack_worker/activation.rs | 1 |
+| web/src/free_pack_worker/runner.rs | 1 |
+| Total | 23 |
+
+D-05: checked composition counts and arithmetic; retain the 100-book cap
+and subsequent membership and authorization checks. G-09: exact
+nonnegative S3 length comparisons, checked credential envelope length,
+quarantine size conversion and body/HEAD audit page counts. Preserve
+ciphertext formats, provider request limits, lease fences, checkpoints
+and skipped-row classification. S023: checked direct-stage chapter
+counts, reservation indices and sizes. Preserve receipt/fingerprint
+verification, transaction and immutable append semantics. Web workers:
+check lease conversion before claiming; preserve heartbeat intervals.
+Treat negative or impossible oversized persistence acknowledgements
+as zero confirmed records rather than certifying an unobserved write.
+
+Boundary tests cover exact and invalid encrypted PACK content lengths,
+credential envelope maximum and limit+1, impossible persistence
+acknowledgements, malformed stage receipts and no stage/chapter creation
+on refusal. The stage fixture is a repository-only synthetic witness,
+not a new claim of physical S3 verification. Existing PG/S3, checkout,
+recommendation and worker integration tests remain required.
+
+Accounting against the original queue after this draft: 417 classified,
+225 prepared corrections (202 integrated, 23 in this candidate),
+192 retained, zero deferred, 514 not yet reviewed. These are original
+diagnostic coordinates, not proven defects or measured warning reductions.
+The updated evidence document triggers the existing three-profile
+advisory audit without changing workflow policy. Compare the completed
+candidate audit against the original and the accepted modernization
+snapshots; report newly emitted diagnostics and remaining positions.
+No new dependencies, SQL, schema, public contracts, lint suppression,
+merge or deployment in this slice.
+
 ## Continued memory review: direct string append
 
 After the accepted checkpoint (#1681), continue targeted modernization.
@@ -250,3 +308,69 @@ removals are confirmed; seven new corrections still need CI/audit.
 No public API redesign, dependency changes, lint suppression, database
 migrations or deployment. Changed production file within 600 lines
 and test files within 1000 lines. Benchmark effect not established.
+
+## Ownership review, third tranche (06F3)
+
+All four workflows passed for each independent package #1688, #1692,
+and #1694, including integration 25/25 and audit 4/4. Production
+#1694 artifact 16325438277 (run 48384547508, merge
+3117860a9924e4753ff4f9d6bfd12e00ed652cfa) reports 78
+needless_pass_by_value rows, versus 85 at its main base. #1692
+independently reports 81. A combined audit remains necessary.
+The latest main advanced during review to
+afac823200077f792e20c0cc839add1f581194c0; only the Rust configuration
+architecture test changed since 0e3815d4. Verified all six source
+blobs before editing.
+
+Thirty additional original Production sites reviewed. Six changes:
+- Add PgCatalog::into_pool to transfer its existing bounded pool.
+  Preserve the existing borrowed pool API and all constructor signatures.
+  Use the consuming operation at both import worker starts, cover CDN
+  lifecycle start, CoverRunner::new and PgPaidAuthorAssets::new.
+  Five sites avoid a redundant pool handle clone/drop at initialization.
+  The borrowed ChapterImportWorker::new still clones exactly one
+  catalogue handle as before (PgCatalog contains only that pool).
+  No new pool, connection, timeout, dependency or direct SQLx use in web.
+  No worker scheduling, lease, authorization or credential changes.
+- chapter_order/group_form.rs review consumes its owned preview rows
+  before final rendering. Encode the exact numeric POST plan directly
+  into one String rather than allocating per-row strings and a vector.
+  Preserve order, separators, revision, command, CSRF, all validation
+  and form text; extend decode/encode assertions for zero/one/two rows.
+
+Twenty-four retained sites, with rationale:
+- books services: normalize_discovery_fields, new_book_with_taxonomy,
+  save_chapter, with_registration_metadata (four borrowed-field
+  request bundles; no deep copy; keep existing public API).
+- tests: free_expected_inventory_pg/retention_race assert_lock_unavailable,
+  free_inventory_cycles_pg/pack_placement_gate assert_sqlstate,
+  collection_retirement_installed_upgrade_pg/proofs code,
+  rec_preferences_installed_upgrade_pg assert_legacy_fence (four
+  consuming final SQL error assertions, no caller clones).
+- recommendations exposure/write hourly_write_error (owned map_err
+  adapter preserves the important contention vs unavailable distinction).
+- web auth: honeypot record (fieldless enum); mail_pages conversation,
+  moderation_confirm confirmation_page, moderation_covers queue_body,
+  moderation_deletion_queue_render render, moderation_registration
+  queue_body, author_chapter_pages/book_workspace
+  detail_with_covers_with_demand_page (six presentation bundles);
+  moderation_books error_code, moderation_covers error_code,
+  moderation_registration error_code (three terminal error mappings).
+  No owned buffer to reuse or unnecessary deep copy established.
+- storage crypto asset open_registered_asset, open
+  open_registered_paid_chapter (two borrowed-field envelope bundles;
+  preserve zeroization, size checks and authentication boundary).
+- books postgres/book_guest_reading decode and reading
+  free_s3_ref/current_encrypted decode (two terminal owned SQL rows
+  consumed directly by option map/decode, no clone).
+- web observability endpoint (owned HeaderMap from extractor; no clone,
+  immediate response boundary; separate #1688 changes metric formatting).
+
+Cumulative original ownership review: 63/85, seventeen proposed
+corrections (eleven independently confirmed by earlier audits), 46
+retained. Do not equate warning counts with byte copies. Five pool
+optimizations are startup-only; group encoding is on the form path.
+All six Rust files <=600 lines. No lint allowance, policy/migration/
+manifest change or deployment. One additive ownership-transfer API;
+existing callers remain compatible. Full CI and three-profile audit
+required. Preserve all earlier evidence sections on integration.

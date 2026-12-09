@@ -68,7 +68,9 @@ pub fn offer_page(
             .expect("write book card");
         }
         list.push_str("</div>");
-        if offer.public_book_count > offer.public_books.len() as i64 {
+        if i64::try_from(offer.public_books.len())
+            .is_ok_and(|count| offer.public_book_count > count)
+        {
             list.push_str("<p class=\"layer-note\">Показаны первые 40 опубликованных книг.</p>");
         }
     }

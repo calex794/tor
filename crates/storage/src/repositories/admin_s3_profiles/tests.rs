@@ -39,6 +39,34 @@ fn validate_yandex_bucket_and_keys_without_network() {
     assert!(!valid_secret_key("bad\nsecret with spaces"));
 }
 #[test]
+fn credential_envelope_preserves_exact_maximum_key_lengths() {
+    let key = [11_u8; 32];
+    let bucket = "ci-disposable";
+    let access = "A".repeat(128);
+    let secret = "b".repeat(256);
+    let (nonce, ciphertext) = encrypt(&key, bucket, &access, &secret).unwrap();
+    assert_eq!(ciphertext.len(), 402);
+    let loaded = decode_candidate(
+        &key,
+        bucket.to_owned(),
+        &nonce,
+        &ciphertext,
+        ENVELOPE_VERSION,
+    )
+    .unwrap();
+    assert!(loaded.access_key_id() == access);
+    assert!(loaded.secret_access_key() == secret);
+    assert!(matches!(
+        encrypt(&key, bucket, &"A".repeat(129), &secret),
+        Err(AdminS3Error::Invalid)
+    ));
+    assert!(matches!(
+        encrypt(&key, bucket, &access, &"b".repeat(257)),
+        Err(AdminS3Error::Invalid)
+    ));
+}
+
+#[test]
 fn aes_256_gcm_binds_ciphertext_to_profile_and_detects_tampering() {
     let key = [11_u8; 32];
     let bucket = "ci-disposable";

@@ -152,9 +152,9 @@ impl Fixture {
                 &object_key,
                 "chapters.txt",
                 &hash,
-                source.len() as i64,
+                i64::try_from(source.len()).unwrap(),
                 &fingerprint(book, &chapters),
-                chapters.len() as i32,
+                i32::try_from(chapters.len()).unwrap(),
             )
             .await
             .unwrap();

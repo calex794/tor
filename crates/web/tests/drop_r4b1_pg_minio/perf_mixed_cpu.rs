@@ -154,9 +154,9 @@ async fn read_frames(
         let raw = decode_exact_frame(&frame, &encoded).unwrap();
         assert_eq!(raw.len() as u64, frame.edition().size_bytes());
         result.overlap += usize::from(before > 0);
-        result
-            .latencies
-            .push(Instant::now().saturating_duration_since(due).as_micros() as u64);
+        result.latencies.push(
+            u64::try_from(Instant::now().saturating_duration_since(due).as_micros()).unwrap(),
+        );
     }
     result
 }

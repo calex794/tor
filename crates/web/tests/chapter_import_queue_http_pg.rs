@@ -70,7 +70,7 @@ impl ChapterImportObjectStore for MemoryStore {
     ) -> Result<Vec<u8>, StoreError> {
         let objects = self.0.lock().await;
         let bytes = objects.get(key).ok_or(StoreError::Unavailable)?;
-        if bytes.len() != expected_size as usize || bytes.len() > max_bytes {
+        if usize::try_from(expected_size).ok() != Some(bytes.len()) || bytes.len() > max_bytes {
             return Err(StoreError::Corrupt);
         }
         let bytes = bytes.clone();
@@ -85,6 +85,25 @@ impl ChapterImportObjectStore for MemoryStore {
     async fn delete(&self, key: &str) -> Result<(), StoreError> {
         self.0.lock().await.remove(key);
         Ok(())
+    }
+}
+
+#[tokio::test]
+async fn memory_store_rejects_unrepresentable_and_mismatched_sizes() {
+    let store = MemoryStore::default();
+    let key = "staging/chapters/numeric-fixture";
+    let bytes = b"x";
+    let hash: [u8; 32] = Sha256::digest(bytes).into();
+    store.put_verified(key, bytes, &hash).await.unwrap();
+    assert_eq!(
+        store.get_verified(key, 1, &hash, 1).await.unwrap(),
+        bytes.to_vec()
+    );
+    for size in [-1, 0, 2, (1_i64 << 32) + 1, i64::MAX] {
+        assert!(matches!(
+            store.get_verified(key, size, &hash, 1).await,
+            Err(StoreError::Corrupt)
+        ));
     }
 }
 

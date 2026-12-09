@@ -9,6 +9,8 @@ use std::collections::{BTreeSet, HashMap, VecDeque};
 
 pub const PATH_VERSION: &str = "ril_paths_v1";
 pub const PATH_WINDOW: usize = 32;
+// Assessment event counts are u8 and the ring never exceeds PATH_WINDOW.
+const _: () = assert!(PATH_WINDOW <= 255);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Hygiene {

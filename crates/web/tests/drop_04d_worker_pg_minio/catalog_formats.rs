@@ -137,7 +137,12 @@ async fn fnd03_supported_uploads_publish_exact_s3_editions() {
         assert_eq!(
             fixture
                 .source
-                .get_verified(&key, normalized.len() as i64, &hash, normalized.len())
+                .get_verified(
+                    &key,
+                    i64::try_from(normalized.len()).unwrap(),
+                    &hash,
+                    normalized.len(),
+                )
                 .await
                 .unwrap()
                 .as_slice(),
