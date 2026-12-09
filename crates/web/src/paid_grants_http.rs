@@ -15,7 +15,7 @@ mod paid_source;
 mod request_auth;
 mod text_issues;
 mod toc_window;
-pub use paid_source::with_paid_verified_source;
+pub use paid_source::{with_paid_verified_asset_source, with_paid_verified_source};
 
 use crate::{
     auth_cookies::{private_response, CookiePolicy},

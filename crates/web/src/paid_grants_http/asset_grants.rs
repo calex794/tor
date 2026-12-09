@@ -8,6 +8,7 @@ pub(super) async fn grant_asset(
     State(state): State<GrantState>,
     Path((raw_chapter, raw_object)): Path<(String, String)>,
     headers: HeaderMap,
+    source: Option<axum::Extension<super::paid_source::asset::PaidVerifiedAssetSource>>,
     Json(body): Json<GrantBody>,
 ) -> Response {
     let (session, actor) = match super::request_auth::authenticate_grant(&state, &headers).await {
@@ -55,6 +56,30 @@ pub(super) async fn grant_asset(
     let Ok(_permit) = state.concurrent.clone().try_acquire_owned() else {
         return deny(StatusCode::TOO_MANY_REQUESTS);
     };
+    if headers.get(header::ACCEPT).and_then(|v| v.to_str().ok())
+        == Some(super::paid_source::asset::IMAGE_ACCEPT)
+    {
+        if matches!(body.source, Some(GrantSource::Administrator)) {
+            return deny(StatusCode::NOT_FOUND);
+        }
+        let Some(axum::Extension(source)) = source else {
+            return deny(StatusCode::NOT_FOUND);
+        };
+        return source
+            .serve(
+                &state,
+                &session,
+                &headers,
+                super::paid_source::ReadRequest {
+                    actor: actor_id,
+                    chapter: chapter_id,
+                    purchase: purchase_id,
+                    layer: matches!(body.source, Some(GrantSource::Layer)),
+                },
+                &object_id,
+            )
+            .await;
+    }
     let result = if matches!(body.source, Some(GrantSource::Administrator)) {
         issue_paid_admin_asset_grant(
             authority,

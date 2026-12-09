@@ -1,4 +1,6 @@
 //! Explicit opt-in paid verified source; never an admin or bearer grant.
+pub(super) mod asset;
+pub use asset::with_paid_verified_asset_source;
 use super::*;
 use axum::Extension;
 use tor_contracts::paid_delivery::VerifiedChapterSourcePort;

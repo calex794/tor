@@ -91,7 +91,7 @@ pub mod paid_author_publish;
 #[cfg(feature = "s3-free")]
 pub use free_s3_router::router_with_postgres_reading_auth_free_s3;
 mod paid_grants_http;
-pub use paid_grants_http::with_paid_verified_source;
+pub use paid_grants_http::{with_paid_verified_asset_source, with_paid_verified_source};
 mod paid_reader_router;
 mod public_reader_http;
 mod site_icons;
