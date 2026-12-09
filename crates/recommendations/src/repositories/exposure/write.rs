@@ -202,20 +202,6 @@ impl PgExposure {
     }
 }
 
-#[cfg(test)]
-mod capacity_tests {
-    use super::*;
-
-    #[test]
-    fn capacity_checks_reject_wrapped_or_negative_counts() {
-        assert!(fits_pending_capacity(MAX_PENDING_PROOFS - 64, 64));
-        assert!(!fits_pending_capacity(MAX_PENDING_PROOFS - 63, 64));
-        assert!(!fits_pending_capacity(-1, 1));
-        assert!(!fits_pending_capacity(i64::MAX, 1));
-        assert!(!fits_pending_capacity(0, usize::MAX));
-    }
-}
-
 fn fits_pending_capacity(live: i64, incoming: usize) -> bool {
     live >= 0
         && i64::try_from(incoming)
@@ -265,5 +251,19 @@ fn hourly_write_error(error: sqlx::Error) -> ExposureError {
         ExposureError::Contended
     } else {
         ExposureError::Unavailable
+    }
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    #[test]
+    fn capacity_checks_reject_wrapped_or_negative_counts() {
+        assert!(fits_pending_capacity(MAX_PENDING_PROOFS - 64, 64));
+        assert!(!fits_pending_capacity(MAX_PENDING_PROOFS - 63, 64));
+        assert!(!fits_pending_capacity(-1, 1));
+        assert!(!fits_pending_capacity(i64::MAX, 1));
+        assert!(!fits_pending_capacity(0, usize::MAX));
     }
 }
