@@ -66,6 +66,11 @@ pub(super) fn run_in_child_with_env(test_name: &str, settings: &[(&str, Option<&
 mod tests {
     use super::*;
 
+    fn test_name(name: &str) -> String {
+        let (_, module) = module_path!().split_once("::").expect("test module");
+        format!("{module}::{name}")
+    }
+
     #[test]
     fn child_environment_can_remove_and_set_values() {
         const FLAG: &str = "TOR_ISOLATED_TEST_VALUE";
@@ -73,7 +78,7 @@ mod tests {
         let path_before = std::env::var_os("PATH");
         let settings = [(FLAG, Some("0")), ("PATH", None)];
         if ran_in_child_with_env(
-            "isolated_env::tests::child_environment_can_remove_and_set_values",
+            &test_name("child_environment_can_remove_and_set_values"),
             &settings,
         ) {
             assert_eq!(std::env::var_os(FLAG), before);
@@ -88,7 +93,7 @@ mod tests {
     fn child_environment_isolated() {
         const FLAG: &str = "TOR_ISOLATED_TEST_PROBE";
         let before = std::env::var_os(FLAG);
-        if ran_in_child("isolated_env::tests::child_environment_isolated", &[FLAG]) {
+        if ran_in_child(&test_name("child_environment_isolated"), &[FLAG]) {
             assert_eq!(std::env::var_os(FLAG), before);
         } else {
             assert_eq!(before.as_deref(), Some(std::ffi::OsStr::new("1")));
