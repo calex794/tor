@@ -315,7 +315,10 @@ async fn verify_edition(
     let expected_hash = hex::encode(object.sha256());
     assert_eq!(edition.edition_hash, expected_hash);
     assert_eq!(edition.object_hash, expected_hash);
-    assert_eq!(u64::try_from(edition.size_bytes).unwrap(), object.size_bytes());
+    assert_eq!(
+        u64::try_from(edition.size_bytes).unwrap(),
+        object.size_bytes()
+    );
     let bytes = store.get_verified(&object).await.unwrap();
     assert_eq!(bytes.as_slice(), expected.body.as_bytes());
     edition.object_key.clone()
