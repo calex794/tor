@@ -98,7 +98,7 @@ pub(super) async fn mailbox_changed_after_auth(pool: &PgPool, fence: Arc<LaunchF
     let before = attempts(pool).await;
     let dispatch = worker(pool, fence, invalidating.clone());
     assert_eq!(
-        smtp.scope(dispatch.step()).await,
+        smtp.scope(Box::pin(dispatch.step())).await,
         WorkerStep::Terminal(MailOutcome::Cancelled)
     );
     assert_eq!(invalidating.calls.load(Ordering::SeqCst), 2);
@@ -138,12 +138,12 @@ pub(in crate::quota_pg) async fn crash_after_data(pool: &PgPool, fence: LaunchFe
         SupportFixture::start(source.address.clone(), SupportReply::HoldAcknowledgement).await;
     let dispatch = worker(pool, Arc::new(fence), source.clone());
     let wire_marker = smtp
-        .scope(async {
+        .scope(Box::pin(async {
             tokio::select! {
                 marker = smtp.wait_data() => marker,
                 step = dispatch.step() => panic!("worker ended before simulated crash: {step:?}"),
             }
-        })
+        }))
         .await;
     // The losing select branch drops the in-flight worker future after
     // real DATA and before any acknowledgement or terminal DB write.
@@ -167,7 +167,7 @@ pub(in crate::quota_pg) async fn crash_after_data(pool: &PgPool, fence: LaunchFe
     assert_eq!(row.5, 1);
     assert_eq!(attempts(pool).await, before + 1);
     let restarted = worker(pool, Arc::new(LaunchFence::new()), source);
-    assert_eq!(smtp.scope(restarted.step()).await, WorkerStep::Stopped);
+    assert_eq!(smtp.scope(Box::pin(restarted.step())).await, WorkerStep::Stopped);
     assert_eq!(smtp.finish().await, wire_marker);
 
     // Advance only this disposable lease to the expiry boundary. Do not

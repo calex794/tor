@@ -70,10 +70,10 @@ pub(crate) async fn deliver_registration_resend(
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let smtp = RegistrationFixture::start(address).await;
     assert_eq!(
-        smtp.scope(worker.step()).await,
+        smtp.scope(Box::pin(worker.step())).await,
         WorkerStep::Terminal(MailOutcome::Accepted)
     );
-    assert_eq!(smtp.scope(worker.step()).await, WorkerStep::Idle);
+    assert_eq!(smtp.scope(Box::pin(worker.step())).await, WorkerStep::Idle);
     let proof = smtp.finish().await;
     assert_eq!(
         pg(url, &format!("SELECT count(*) FROM mail_feedback_attempts f JOIN mail_outbox m ON f.outbox_id=m.id AND f.generation=m.generation WHERE m.purpose='registration_confirmation' AND m.recipient_user_id={user} AND m.status='accepted' AND f.provider_message_id='ci-registration-resend'")),
