@@ -142,6 +142,27 @@ mod tests {
     }
 
     #[test]
+    fn full_page_and_maximum_match_count_preserve_wire_limits() {
+        let mut value = page();
+        let item = value.items[0].clone();
+        value.items = (0..LIMIT)
+            .map(|index| {
+                let mut next = item.clone();
+                next.1.trace_id += u128::try_from(index).unwrap();
+                next
+            })
+            .collect();
+        value.matches = 1_000_000;
+        let frame = encode_reply(&value).unwrap();
+        assert_eq!(frame.len(), REPLY_MAX);
+        assert_eq!(decode_reply(&frame, 16), Some(value.clone()));
+        value.matches = 1_000_001;
+        assert!(encode_reply(&value).is_none());
+        value.matches = u64::MAX;
+        assert!(encode_reply(&value).is_none());
+    }
+
+    #[test]
     fn incomplete_duplicate_and_oversized_replies_fail_closed() {
         let frame = encode_reply(&page()).unwrap();
         for n in 0..frame.len() {
