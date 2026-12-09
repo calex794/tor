@@ -89,8 +89,8 @@ async fn access_audit_two_http_sessions_survive_failed_login_and_fake_forwarded_
     let url = std::env::var("TEST_DATABASE_URL").expect("CI PostgreSQL URL");
     assert!(url.ends_with("/tor_ci"), "never use production database");
     let catalog = PgCatalog::connect(&url).await.expect("catalog");
-    let reader = PgReader::new(catalog.pool().clone());
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let reader = PgReader::new(catalog.pool());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     accounts.probe().await.expect("schema and tor_app");
     let lookup = accounts.clone();
     let app = tor_web::router_with_postgres_reading_auth(
@@ -224,10 +224,10 @@ async fn auth_04_admin_session_revoke_http_pg() {
     let url = std::env::var("TEST_DATABASE_URL").expect("CI PostgreSQL URL");
     assert!(url.ends_with("/tor_ci"), "never use production database");
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let app = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
-        PgReader::new(catalog.pool().clone()),
+        PgReader::new(catalog.pool()),
         accounts.clone(),
         false,
         ORIGIN.to_owned(),

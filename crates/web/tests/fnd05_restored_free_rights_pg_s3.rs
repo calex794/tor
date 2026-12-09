@@ -296,7 +296,7 @@ async fn verify_archive(url: &str) {
         serde_json::from_slice(&fs::read(env::var_os("DROP07_RIGHTS_FILE").unwrap()).unwrap())
             .unwrap();
     let catalog = PgCatalog::connect(url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let s3 = Client::from_conf(
         aws_sdk_s3::Config::builder()
             .behavior_version(BehaviorVersion::latest())

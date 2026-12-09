@@ -240,13 +240,8 @@ pub(super) async fn verify(
     };
     let expected_png = hex::decode(PNG).unwrap();
     let image_source = Arc::new(
-        PgPrivateDelivery::new(
-            catalog.pool().clone(),
-            store.clone(),
-            kek.clone(),
-            STORE.to_owned(),
-        )
-        .unwrap(),
+        PgPrivateDelivery::new(catalog.pool(), store.clone(), kek.clone(), STORE.to_owned())
+            .unwrap(),
     );
     let http = tor_web::free_reader_http::with_encrypted_single_reader_and_assets(
         base_app.clone(),

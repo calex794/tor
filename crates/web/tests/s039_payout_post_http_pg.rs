@@ -54,7 +54,7 @@ fn pg(url: &str, sql: &str) -> String {
 }
 
 fn app(accounts: PgAccounts, catalog: PgCatalog) -> Router {
-    let reader = PgReader::new(catalog.pool().clone());
+    let reader = PgReader::new(catalog.pool());
     tor_web::router_with_postgres_reading_auth(catalog, reader, accounts, false, ORIGIN.to_owned())
 }
 
@@ -92,7 +92,7 @@ async fn s039_payout_post_http_closed_by_default() {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     assert!(url.ends_with("/tor_ci"));
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let site = app(accounts, catalog);
     let result = request(
         &site,

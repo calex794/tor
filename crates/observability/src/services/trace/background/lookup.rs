@@ -35,14 +35,16 @@ pub fn parse_query(bytes: &[u8]) -> Option<u128> {
 }
 
 pub fn encode_reply(page: &BackgroundPage) -> Option<Vec<u8>> {
-    if page.matches > 1_000_000 || page.items.len() != page.matches.min(LIMIT as u64) as usize {
+    let limit = u64::try_from(LIMIT).ok()?;
+    let expected = usize::try_from(page.matches.min(limit)).ok()?;
+    if page.matches > 1_000_000 || page.items.len() != expected {
         return None;
     }
     let mut ids = HashSet::new();
     let mut bytes = Vec::with_capacity(REPLY_MAX);
     bytes.extend_from_slice(REPLY_MAGIC);
     bytes.extend_from_slice(&page.matches.to_be_bytes());
-    bytes.push(page.items.len() as u8);
+    bytes.push(u8::try_from(page.items.len()).ok()?);
     for (at, trace) in &page.items {
         if *at < 0 || !ids.insert(trace.trace_id) {
             return None;
@@ -87,7 +89,8 @@ pub fn request(socket: &Path, parent: u128) -> Result<BackgroundPage, std::io::E
     stream.set_read_timeout(Some(Duration::from_millis(850)))?;
     stream.set_write_timeout(Some(Duration::from_millis(850)))?;
     let query = query_frame(parent);
-    stream.write_all(&(query.len() as u32).to_be_bytes())?;
+    let length = u32::try_from(query.len()).map_err(|_| invalid())?;
+    stream.write_all(&length.to_be_bytes())?;
     stream.write_all(&query)?;
     let mut size = [0_u8; 4];
     stream.read_exact(&mut size)?;
@@ -136,6 +139,27 @@ mod tests {
             decode_reply(&encode_reply(&empty).unwrap(), 16),
             Some(empty)
         );
+    }
+
+    #[test]
+    fn full_page_and_maximum_match_count_preserve_wire_limits() {
+        let mut value = page();
+        let item = value.items[0].clone();
+        value.items = (0..LIMIT)
+            .map(|index| {
+                let mut next = item.clone();
+                next.1.trace_id += u128::try_from(index).unwrap();
+                next
+            })
+            .collect();
+        value.matches = 1_000_000;
+        let frame = encode_reply(&value).unwrap();
+        assert_eq!(frame.len(), REPLY_MAX);
+        assert_eq!(decode_reply(&frame, 16), Some(value.clone()));
+        value.matches = 1_000_001;
+        assert!(encode_reply(&value).is_none());
+        value.matches = u64::MAX;
+        assert!(encode_reply(&value).is_none());
     }
 
     #[test]

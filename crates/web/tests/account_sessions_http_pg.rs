@@ -136,10 +136,10 @@ async fn a_03_bulk_session_revocation_preserves_current_and_foreign_http_pg() {
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
     assert!(url.ends_with("/tor_ci"));
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let app = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
-        PgReader::new(catalog.pool().clone()),
+        PgReader::new(catalog.pool()),
         accounts.clone(),
         false,
         ORIGIN.to_owned(),
@@ -518,10 +518,10 @@ async fn a_03_rolling_session_browser_navigation_pg() {
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
     assert!(url.ends_with("/tor_ci"));
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let app = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
-        PgReader::new(catalog.pool().clone()),
+        PgReader::new(catalog.pool()),
         accounts.clone(),
         false,
         ORIGIN.to_owned(),

@@ -45,7 +45,10 @@ impl GuestReadingPolicy {
             return Err(GuestPolicyError::InvalidOpenThrough);
         }
         let preview_percent = match preview_percent {
-            10 | 20 | 30 | 50 => preview_percent as u8,
+            10 => 10,
+            20 => 20,
+            30 => 30,
+            50 => 50,
             _ => return Err(GuestPolicyError::InvalidPreviewPercent),
         };
         Ok(Self {

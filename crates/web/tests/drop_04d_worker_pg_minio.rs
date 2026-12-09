@@ -292,7 +292,7 @@ async fn drop_04d_legacy_single_checkpoint_survives_pack_rollout() {
     let (job, _) = f.enqueue(SOURCE).await;
     let claim = f.jobs().claim_next().await.unwrap().unwrap();
     let chapters = parse_text("chapters.txt", SOURCE).unwrap();
-    let repo = PgFreeS3Publication::new(f.catalog.pool().clone());
+    let repo = PgFreeS3Publication::new(f.catalog.pool());
     let reserved = repo
         .prepare_import(f.actor, f.book, &claim.command_key, &chapters)
         .await
