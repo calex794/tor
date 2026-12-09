@@ -231,7 +231,8 @@ impl PgFreePackCatalog {
             let size_bytes = i64::try_from(frame.size_bytes).map_err(|_| AuthorError::Conflict)?;
             let frame_offset =
                 i64::try_from(frame.frame_offset).map_err(|_| AuthorError::Conflict)?;
-            let frame_bytes = i64::try_from(frame.frame_bytes).map_err(|_| AuthorError::Conflict)?;
+            let frame_bytes =
+                i64::try_from(frame.frame_bytes).map_err(|_| AuthorError::Conflict)?;
             // Source SINGLE receipt remains physically present. Even when the
             // active location is PACK, no deletion is authorized here.
             let source: Option<i64> = sqlx::query_scalar(
