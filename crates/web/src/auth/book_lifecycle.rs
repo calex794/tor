@@ -37,7 +37,11 @@ fn render(id: i64, book: &ManagedBookLifecycle, csrf: &str) -> Html<String> {
         } else {
             ""
         };
-        write!(choices, "<option value=\"{value}\"{selected}>{label}</option>").expect("String");
+        write!(
+            choices,
+            "<option value=\"{value}\"{selected}>{label}</option>"
+        )
+        .expect("String");
     }
     let editor = if matches!(
         book.status.as_str(),

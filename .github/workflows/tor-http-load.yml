@@ -652,7 +652,7 @@ jobs:
           CARGO_INCREMENTAL: '0'
           BASELINE_SHA: 8f07eac5a183967645e4f59e5979b89cea8a864c
           EDITION_SHA: dd19edb1467d694fa570e07ff94b2ffcc633cf59
-          CHECKPOINT_SHA: c9969e28b26c68ae1506c8e8653033f44c6c14cf
+          CHECKPOINT_SHA: 83a455f559449c0fa50fbb0b110f435d5f8a7568
         run: |
           set -euo pipefail
           [[ "$PGHOST" == 127.0.0.1 && "$TEST_DATABASE_URL" == */tor_ci ]]
