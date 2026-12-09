@@ -29,6 +29,8 @@ impl PgEncryptedPackCatalog {
         {
             return Err(StorageError::Invalid);
         }
+        let object_bytes =
+            i64::try_from(member.object.size_bytes).map_err(|_| StorageError::Invalid)?;
         let row = sqlx::query(
             "SELECT COALESCE(s.generation,0) AS generation,
                     s.pack_id::text AS selected_pack,
@@ -59,7 +61,7 @@ impl PgEncryptedPackCatalog {
         .bind(member.pinned.version_id.get())
         .bind(member.object.object_id.as_str())
         .bind(bucket)
-        .bind(member.object.size_bytes as i64)
+        .bind(object_bytes)
         .bind(member.object.sha256_ciphertext.as_slice())
         .fetch_optional(&self.pool)
         .await
