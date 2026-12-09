@@ -26,7 +26,7 @@ async fn auth_read_seo_sweep_recovers_and_fences_old_workers() {
     let reader = PgReader::new(pool);
     let saved = publish(&author, owner, book, 1, 's', "Exact SEO chapter.").await;
     let generation = saved.chapter_id;
-    let id = generation as u64;
+    let id = u64::try_from(generation).unwrap();
     let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
     assert!(
         advance_pg(&search, &reader, SeoMode::Disabled, &origin, generation)
