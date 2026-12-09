@@ -405,7 +405,7 @@ pub(super) async fn run(f: &Fixture, pool: &PgPool, sentinel: i64) {
     // Full acceptance reverses order to expose warm-cache and runner-order effects.
     for (round, order) in orders.iter().enumerate() {
         for &policy in order {
-            trial(f, pool, sentinel, policy, round + 1).await;
+            Box::pin(trial(f, pool, sentinel, policy, round + 1)).await;
         }
     }
     eprintln!(

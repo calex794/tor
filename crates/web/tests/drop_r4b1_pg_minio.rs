@@ -455,7 +455,7 @@ async fn drop_r4b1_real_readback_lease_and_atomic_candidate_attach() {
         finalize_one_verified_pack(&catalog, &proof, &cancel_claim).await,
         Err(AuthorError::Conflict)
     ));
-    drop_05a_cutover::verify(
+    Box::pin(drop_05a_cutover::verify(
         &url,
         &client,
         &catalog,
@@ -463,7 +463,7 @@ async fn drop_r4b1_real_readback_lease_and_atomic_candidate_attach() {
         &single,
         &claim,
         (book, pack_id, &editions),
-    )
+    ))
     .await;
     pool.close().await;
 }
