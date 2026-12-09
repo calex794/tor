@@ -361,9 +361,9 @@ pub(super) async fn upload_and_show(
     };
     assert_eq!(
         jobs.latest_for_author(book_id, owner)
-        .await
-        .unwrap()
-        .as_deref(),
+            .await
+            .unwrap()
+            .as_deref(),
         Some("done")
     );
     let queue = send(
