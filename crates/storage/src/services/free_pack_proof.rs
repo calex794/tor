@@ -438,6 +438,28 @@ mod tests {
     }
 
     #[test]
+    fn forged_seek_table_frame_count_is_rejected_with_matching_digests() {
+        let (target, editions, pack, sidecar) = fixture();
+        let footer_count = pack.len() - 9;
+        for forged_count in [0_u32, 1, 3, u32::MAX] {
+            let mut altered = pack.clone();
+            altered[footer_count..footer_count + 4]
+                .copy_from_slice(&forged_count.to_le_bytes());
+            let mut altered_target = target.clone();
+            altered_target.pack_sha256 = sha256_bytes(&altered);
+            let mut manifest: serde_json::Value = serde_json::from_slice(&sidecar).unwrap();
+            manifest["pack_sha256"] = serde_json::Value::from(hex::encode(altered_target.pack_sha256));
+            let altered_sidecar = serde_json::to_vec(&manifest).unwrap();
+            altered_target.manifest_sha256 = sha256_bytes(&altered_sidecar);
+            altered_target.manifest_bytes = u64::try_from(altered_sidecar.len()).unwrap();
+            assert_eq!(
+                verify_full_pack(&altered_target, &editions, &altered, &altered_sidecar).err(),
+                Some(StorageError::Corrupt)
+            );
+        }
+    }
+
+    #[test]
     fn altered_sidecar_semantics_are_rejected_even_when_its_digest_is_updated() {
         let (target, editions, pack, sidecar) = fixture();
         let mut manifest: serde_json::Value = serde_json::from_slice(&sidecar).unwrap();
