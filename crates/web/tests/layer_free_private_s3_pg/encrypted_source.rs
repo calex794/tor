@@ -25,6 +25,8 @@ use tor_storage::{
 };
 use tor_web::PgPaidAuthorPublisher;
 
+mod illustrated;
+
 const STORE: &str = "tor-drop-u-layer-cipher-ci";
 const FROZEN: &str = "Frozen encrypted FREE V1 <script>globalThis.__layerFreeXss=1</script>";
 
@@ -150,6 +152,7 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
             bytes,
         ));
     }
+    let illustrated = illustrated::prepare(&pool, &store, &kek, owner, book).await;
     let member = &sources[0].0;
     let chapter = member.pinned.chapter_id.get();
     let version = member.pinned.version_id.get();
@@ -234,6 +237,10 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
     .unwrap();
     env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
     let delivery = Arc::new(PgPrivateDelivery::new(pool, store, kek, STORE.to_owned()).unwrap());
+    let image_app = tor_web::free_reader_http::with_encrypted_layer_asset_source(
+        base.clone(),
+        delivery.clone(),
+    );
     let app = tor_web::free_reader_http::with_encrypted_layer_source(
         base.clone(),
         Arc::new(PgSelectedChapterSource::new(
@@ -243,6 +250,7 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
     );
     let path = format!("/api/v1/reader/layer/free/{chapter}/grant");
     let csrf = generate_session_token();
+    illustrated::verify(&base, &image_app, illustrated, &token, &outsider, &csrf).await;
     async fn request(
         app: &Router,
         path: &str,
@@ -321,5 +329,7 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
             .status(),
         StatusCode::NOT_FOUND
     );
+    illustrated::assert_revoked(&image_app, illustrated, &token, &csrf).await;
     println!("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK");
+    println!("DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK");
 }

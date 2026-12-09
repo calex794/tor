@@ -39,7 +39,7 @@ pub use encrypted_single::{
     with_reader_and_assets as with_encrypted_single_reader_and_assets,
     with_reader_and_source as with_encrypted_single_reader_and_source,
 };
-pub use layer_archive::with_encrypted_layer_source;
+pub use layer_archive::{with_encrypted_layer_asset_source, with_encrypted_layer_source};
 
 #[derive(Clone)]
 struct FreeGrantState {
@@ -140,6 +140,10 @@ pub fn router(
             .route(
                 "/api/v1/reader/layer/free/{id}/grant",
                 post(layer_archive::grant),
+            )
+            .route(
+                "/api/v1/reader/layer/free/{id}/assets/{version}/{asset}",
+                post(layer_archive::asset::image),
             )
             .route(
                 "/assets/newboo-layer-free-reader.mjs",

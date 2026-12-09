@@ -13,7 +13,9 @@ use axum::{
 use tor_contracts::paid_delivery::PositiveId;
 use tor_reading::repositories::free_s3_ref::FreeS3Ref;
 
+pub(super) mod asset;
 mod encrypted;
+pub use asset::with_encrypted_layer_asset_source;
 pub use encrypted::with_encrypted_layer_source;
 
 fn deny(code: StatusCode) -> Response {

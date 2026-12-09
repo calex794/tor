@@ -139,10 +139,12 @@ elif [[ "$lane" == free ]]; then
   # D-05/#1022: a real old Layer buyer opens immutable FREE V1
   # from private SINGLE after owner deletion and moderator approval.
   TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free,s3-paid --test layer_free_private_s3_pg -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
-  if ! grep -Fxq DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK "$snapshot_log"; then
-    echo 'Missing DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK' >&2
-    exit 1
-  fi
+  for marker in DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK; do
+    if ! grep -Fxq "$marker" "$snapshot_log"; then
+      echo "Missing $marker" >&2
+      exit 1
+    fi
+  done
   # DROP-07a: actual-byte evidence only, on this disposable PG/MinIO.
   # These checks cannot authorize orphan classification or S3 DELETE.
   cargo test -p tor-books --test free_expected_inventory_pg -- --ignored --test-threads=1 --show-output

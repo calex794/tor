@@ -14,6 +14,23 @@ impl PgFreeS3Ref {
         &self,
         pinned: ChapterVersionRef,
     ) -> Result<Option<ExactEdition>, DeliveryError> {
+        self.archived_encrypted_scope(pinned, false).await
+    }
+
+    /// Server-only asset authority. The caller must resolve the live Layer
+    /// entitlement independently and repeat it after object I/O.
+    pub async fn archived_encrypted_free_with_assets(
+        &self,
+        pinned: ChapterVersionRef,
+    ) -> Result<Option<ExactEdition>, DeliveryError> {
+        self.archived_encrypted_scope(pinned, true).await
+    }
+
+    async fn archived_encrypted_scope(
+        &self,
+        pinned: ChapterVersionRef,
+        include_assets: bool,
+    ) -> Result<Option<ExactEdition>, DeliveryError> {
         let row = sqlx::query(
             "SELECT v.chapter_id,v.id AS version_id,v.content_sha256,
                     o.id::text AS object_id,o.sha256_ciphertext,o.size_bytes,
@@ -45,8 +62,8 @@ impl PgFreeS3Ref {
                         WHERE f.chapter_id=c.id AND f.version_id=v.id)
                       AND NOT EXISTS (SELECT 1 FROM free_edition_active_storage a
                         WHERE a.chapter_id=c.id AND a.version_id=v.id)
-                      AND NOT EXISTS (SELECT 1 FROM chapter_version_assets image
-                        WHERE image.chapter_id=c.id AND image.version_id=v.id),false) AS valid
+                      AND ($3 OR NOT EXISTS (SELECT 1 FROM chapter_version_assets image
+                        WHERE image.chapter_id=c.id AND image.version_id=v.id)),false) AS valid
              FROM chapter_versions v
              JOIN chapters c ON c.id=v.chapter_id
              JOIN books b ON b.id=c.book_id
@@ -56,6 +73,7 @@ impl PgFreeS3Ref {
         )
         .bind(pinned.chapter_id.get())
         .bind(pinned.version_id.get())
+        .bind(include_assets)
         .fetch_optional(&self.pool)
         .await
         .map_err(|_| DeliveryError::Unavailable)?;

@@ -109,8 +109,9 @@ if name == "cargo" and "free_author_s3_pg" in args:
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "cargo" and "layer_free_private_s3_pg" in args:
-    if os.environ.get("OMIT_EVIDENCE") != "DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK":
-        print("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK")
+    for marker in ("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK", "DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK"):
+        if os.environ.get("OMIT_EVIDENCE") != marker:
+            print(marker)
 if name == "cargo" and "free_inventory_operator_pg_minio" in args:
     print("MOCK operator output")
 if name == "bash" and args == ["tools/drop_04d_worker_ci.sh"]:
@@ -370,15 +371,17 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 self.assertFalse(any("record-paid-lane" in c[1] for c in calls))
 
     def test_missing_layer_selected_source_proof_stops_free_lane(self):
-        marker = "DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK"
-        result, calls, receipt, leftovers = self.invoke(
-            PAID_E2E_SCRIPTS[2], override={"OMIT_EVIDENCE": marker,
-                                        "TOR_PAID_E2E_LANE": "free"})
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn(marker, result.stderr)
-        self.assertIsNone(receipt)
-        self.assertEqual(leftovers, [])
-        self.assertIn("layer_free_private_s3_pg", calls[-1][1])
+        for marker in ("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK",
+                       "DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK"):
+            with self.subTest(missing=marker):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override={"OMIT_EVIDENCE": marker,
+                                                "TOR_PAID_E2E_LANE": "free"})
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(marker, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
+                self.assertIn("layer_free_private_s3_pg", calls[-1][1])
 
     def test_unknown_lane_refused_before_any_test(self):
         for lane in ("", "all", "unknown"):
