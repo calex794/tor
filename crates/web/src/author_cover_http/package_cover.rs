@@ -123,9 +123,10 @@ pub(super) async fn upload(
     let main_key = format!("{base}/main.webp");
     let card_digest: [u8; 32] = Sha256::digest(&card.bytes).into();
     let main_digest: [u8; 32] = Sha256::digest(&main.bytes).into();
-    let (Ok(card_bytes), Ok(main_bytes)) =
-        (i64::try_from(card.bytes.len()), i64::try_from(main.bytes.len()))
-    else {
+    let (Ok(card_bytes), Ok(main_bytes)) = (
+        i64::try_from(card.bytes.len()),
+        i64::try_from(main.bytes.len()),
+    ) else {
         return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     let upload = PackageCoverUpload {
