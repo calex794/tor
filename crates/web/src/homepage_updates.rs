@@ -24,6 +24,7 @@ pub(super) async fn page(
     )
     .await?;
     let html = if let Some(editorial) = &state.editorial {
+        let editorial = editorial.clone().with_home_covers(state.covers.clone());
         // Both alternative positions share one 400 ms budget, rather than
         // independently waiting 400 ms for each failed PostgreSQL selection.
         let without_promotion = Html(
