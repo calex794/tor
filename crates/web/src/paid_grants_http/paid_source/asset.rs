@@ -1,7 +1,7 @@
 //! Explicit paid image server source on the existing authenticated POST.
 //! No default startup attachment, administrator route or bearer fallback.
-use super::{live_session, ReadRequest};
 use super::super::*;
+use super::{live_session, ReadRequest};
 use axum::Extension;
 use tor_contracts::paid_delivery::{ChapterVersionRef, ObjectId, VerifiedAssetSourcePort};
 use tor_reading::services::paid_delivery::read_paid_encrypted_asset_source;
@@ -19,7 +19,8 @@ pub fn with_paid_verified_asset_source(
 }
 
 fn expected_version(headers: &HeaderMap) -> Option<PositiveId> {
-    let mut values = headers.get_all("x-tor-paid-version-id").iter();
+    let all = headers.get_all("x-tor-paid-version-id");
+    let mut values = all.iter();
     let version = positive(values.next()?.to_str().ok()?)?;
     values.next().is_none().then_some(version)
 }
