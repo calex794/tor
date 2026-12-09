@@ -10,17 +10,27 @@ use tor_commerce::{
     },
     repositories::{checkout::PgCheckout, layers::PgLayers},
 };
-use tor_contracts::paid_delivery::{EncryptedObjectRef, VerifiedAssetSource};
+use tor_contracts::paid_delivery::{
+    EncryptedObjectRef, VerifiedAssetSource, VerifiedChapterSourcePort,
+};
+
+#[path = "drop_u_paid_asset_browser.rs"]
+mod browser;
 
 const IMAGE: &str = "a18bf0c4-2026-4050-8354-00000000d003";
 const TEXT_OBJECT: &str = "a18bf0c4-2026-4050-8354-00000000d002";
-const MARKDOWN: &str = "Paid image witness\n\n![Image](asset:a18bf0c4-2026-4050-8354-00000000d003)";
+const MARKDOWN: &str = concat!(
+    "Paid image witness\n\n![Image](asset:a18bf0c4-2026-4050-8354-00000000d003)\n\n",
+    "![External](https://evil.invalid/image.png)\n\n",
+    "<script>globalThis.__paidImageXss=1</script>"
+);
 const ACCEPT: &str = "image/png, image/jpeg, image/webp";
 
 struct Fixture<'a> {
     url: &'a str,
     base: &'a Router,
     source: Arc<dyn VerifiedAssetSourcePort>,
+    text_source: Arc<dyn VerifiedChapterSourcePort>,
     pinned: ChapterVersionRef,
     owner: i64,
     book: i64,
@@ -320,9 +330,19 @@ async fn direct(fixture: &Fixture<'_>) {
         ),
         "asset"
     );
+    // Thirteen successful raster reads in one window must not consume
+    // the legacy grant budget (which is still twelve).
+    for _ in 0..12 {
+        exact(
+            request(&app, pinned, &token, &body, ACCEPT, IMAGE).await,
+            pinned,
+        )
+        .await;
+    }
     let legacy = request(&app, pinned, &token, &body, "application/json", IMAGE).await;
     assert_eq!(legacy.status(), StatusCode::OK);
     assert_eq!(decode(legacy).await["schema"], "tor.paid_asset_delivery.v1");
+    Box::pin(browser::verify(fixture, &token, Some(id))).await;
     race(fixture, &token, &body, Revoke::Purchase(id)).await;
     assert_eq!(exposure(), 1);
 }
@@ -369,6 +389,7 @@ async fn layer(fixture: &Fixture<'_>) {
         fixture.pinned,
     )
     .await;
+    Box::pin(browser::verify(fixture, &token, None)).await;
     race(fixture, &token, body, Revoke::Layer(term.term_id)).await;
     assert_eq!(
         scalar(
@@ -399,7 +420,8 @@ pub(super) async fn verify(
     let fixture = Fixture {
         url,
         base,
-        source,
+        source: source.clone(),
+        text_source: source,
         pinned,
         owner,
         book,
@@ -407,4 +429,5 @@ pub(super) async fn verify(
     direct(&fixture).await;
     layer(&fixture).await;
     println!("DROP_U_PAID_ASSET_VERIFIED_HTTP_OK");
+    println!("DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK");
 }
