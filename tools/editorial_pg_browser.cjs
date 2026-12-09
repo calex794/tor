@@ -76,7 +76,7 @@ async function observedCard(page,card,campaign,before,response,events){
  }
 }
 (async()=>{
- let browser,actor,host,promoted,chapter,stripExtra;const campaigns=[];
+ let browser,actor,host,promoted,chapter,stripExtra,organicExtra;const campaigns=[];
  const stamp=Date.now();
  try {
   browser=await chromium.launch({headless:true});
@@ -234,6 +234,7 @@ async function observedCard(page,card,campaign,before,response,events){
   assert.equal(await stripManagement.locator('[data-flow-proof]').count(),0);
   await action(page,stripCampaign,'activate');
   stripExtra=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:strip-extra','ru','Third editorial book','public','basic') RETURNING id`);
+  organicExtra=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:organic-extra','ru','Organic shelf book','public','basic') RETURNING id`);
   const otherStripCampaigns=[];
   for(const book of [host,stripExtra]){
     await page.goto(base+PAGE);
@@ -267,6 +268,13 @@ async function observedCard(page,card,campaign,before,response,events){
     const track=strip.locator('.tor-promo-strip__track');
     const stripCards=track.locator('[data-editorial-campaign]');
     assert.equal(await stripCards.count(),3);
+    const organic=track.locator('[data-home-organic-book]');
+    assert.ok(await organic.count()>=1,'vacant places must have real catalog books');
+    assert.ok(await track.locator('article').count()<=40,'combined shelf exceeds limit');
+    assert.equal(await track.locator(`[data-home-organic-book="${organicExtra}"]`).count(),1);
+    const uniqueIds=await track.locator('article').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-editorial-book')||node.getAttribute('data-home-organic-book')));
+    assert.equal(new Set(uniqueIds).size,uniqueIds.length);
+    assert.equal(await organic.locator('[data-editorial-campaign]').count(),0);
     const first=strip.locator(`[data-editorial-campaign="${stripCampaign}"]`);
     assert.equal(await first.locator('.book-mini-card__cover').count(),1);
     assert.equal(await first.locator('a').getAttribute('href'),'/books/'+promoted);
@@ -297,7 +305,7 @@ async function observedCard(page,card,campaign,before,response,events){
   await guest.close();await admin.close();
   console.log(`PASS editorial native no-JS create/activate/pause/update/end; four real slots;390/1440;live safety;shared observations=${expectObservations}`);
  } finally {
-  const fixtureBooks=[promoted,host,stripExtra].filter(Boolean);
+  const fixtureBooks=[promoted,host,stripExtra,organicExtra].filter(Boolean);
   if(fixtureBooks.length)sql(`UPDATE books SET admin_hold=true WHERE id IN (${fixtureBooks.join(',')})`);
   if(browser)await browser.close();
   if(chapter)sql(`DELETE FROM chapter_publications WHERE chapter_id=${chapter}`);
