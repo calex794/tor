@@ -110,7 +110,9 @@ fn decode(
         guest_policy_revision: row.try_get("guest_policy_revision").map_err(unavailable)?,
         object_id: ObjectId::parse(&id).map_err(|_| AuthorError::Unavailable)?,
         plaintext_sha256: plaintext.try_into().map_err(|_| AuthorError::Unavailable)?,
-        ciphertext_sha256: ciphertext.try_into().map_err(|_| AuthorError::Unavailable)?,
+        ciphertext_sha256: ciphertext
+            .try_into()
+            .map_err(|_| AuthorError::Unavailable)?,
         ciphertext_bytes: row.try_get("size_bytes").map_err(unavailable)?,
         placement_generation: row.try_get("generation").map_err(unavailable)?,
         pack_id: pack_id
