@@ -285,15 +285,18 @@ async fn s023_real_worker_and_author_previews_share_bounded_pool() {
 
     // The actual worker will deserialize, verify and atomically write
     // 400 chapters from a real S023 queue record in the disposable database.
-    let text = (1..=400)
-        .map(|number| format!("Глава {number}: Нагрузка\n{}\n", "x".repeat(1300)))
-        .collect::<String>();
+    use std::fmt::Write as _;
+    let body = "x".repeat(1300);
+    let mut text = String::with_capacity(540_000);
+    for number in 1..=400 {
+        writeln!(text, "Глава {number}: Нагрузка\n{body}").expect("writing to String");
+    }
     assert!(text.len() > 500_000 && text.len() < 700_000);
     let chapters = parse_text("load.txt", &text).unwrap();
-    let approved: String = fingerprint(book_id, &chapters)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let mut approved = String::with_capacity(64);
+    for byte in fingerprint(book_id, &chapters) {
+        write!(approved, "{byte:02x}").expect("writing to String");
+    }
     let queue_path = format!("/me/books/{book_id}/chapters/import-queue");
     let (queued_status, queued_body) = call(
         &queue_app,

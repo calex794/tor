@@ -63,10 +63,11 @@ pub(super) async fn seed(url: &str, actor: i64, expired_book: i64) -> Probe {
         .unwrap();
     // Age only the first real command and its explicit preference, after all
     // commands are committed. No fixture helper performs expiry after this.
-    let expired_digest: String = session_token_digest(&expired_key)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    use std::fmt::Write as _;
+    let mut expired_digest = String::with_capacity(64);
+    for byte in session_token_digest(&expired_key) {
+        write!(expired_digest, "{byte:02x}").expect("writing to String");
+    }
     pg(
         url,
         &format!(
@@ -141,10 +142,11 @@ pub(super) async fn arm_next_pass(url: &str, actor: i64, book: i64, probe: &Prob
         .await
         .unwrap();
     catalog.pool().close().await;
-    let digest: String = session_token_digest(&key)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    use std::fmt::Write as _;
+    let mut digest = String::with_capacity(64);
+    for byte in session_token_digest(&key) {
+        write!(digest, "{byte:02x}").expect("writing to String");
+    }
     pg(
         url,
         &format!(
