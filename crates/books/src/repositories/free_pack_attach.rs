@@ -98,6 +98,10 @@ impl PgFreePackCatalog {
                 return Err(AuthorError::Invalid);
             }
         }
+        let manifest_bytes = i64::try_from(target.manifest_bytes).map_err(|_| AuthorError::Invalid)?;
+        let pack_bytes = i64::try_from(target.pack_bytes).map_err(|_| AuthorError::Invalid)?;
+        let seek_table_start =
+            i64::try_from(target.seek_table_start).map_err(|_| AuthorError::Invalid)?;
         let expected_fingerprint = Self::fingerprint(receipt);
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let row = sqlx::query(
@@ -121,7 +125,7 @@ impl PgFreePackCatalog {
         let lease_valid: bool = row.try_get("lease_valid").map_err(write_error)?;
         if epoch != expected_epoch
             || fingerprint != expected_fingerprint
-            || count as usize != frames.len()
+            || usize::try_from(count).ok() != Some(frames.len())
         {
             return Err(AuthorError::Conflict);
         }
@@ -151,6 +155,7 @@ impl PgFreePackCatalog {
         let mut ordered: Vec<_> = frames.iter().collect();
         ordered.sort_unstable_by_key(|f| (f.chapter_id, f.version_id));
         for frame in &ordered {
+            let size_bytes = i64::try_from(frame.size_bytes).map_err(|_| AuthorError::Invalid)?;
             let exact: Option<i64> = sqlx::query_scalar(
                 "SELECT c.id FROM chapters c
                  JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=$3
@@ -165,7 +170,7 @@ impl PgFreePackCatalog {
             .bind(book)
             .bind(frame.version_id)
             .bind(frame.content_sha256.as_slice())
-            .bind(frame.size_bytes as i64)
+            .bind(size_bytes)
             .fetch_optional(&mut *tx)
             .await
             .map_err(write_error)?;
@@ -185,13 +190,16 @@ impl PgFreePackCatalog {
         .bind(&target.manifest_key)
         .bind(target.pack_sha256.as_slice())
         .bind(target.manifest_sha256.as_slice())
-        .bind(target.manifest_bytes as i64)
-        .bind(target.pack_bytes as i64)
-        .bind(target.seek_table_start as i64)
+        .bind(manifest_bytes)
+        .bind(pack_bytes)
+        .bind(seek_table_start)
         .fetch_one(&mut *tx)
         .await
         .map_err(write_error)?;
         for frame in ordered {
+            let size_bytes = i64::try_from(frame.size_bytes).map_err(|_| AuthorError::Invalid)?;
+            let frame_offset = i64::try_from(frame.frame_offset).map_err(|_| AuthorError::Invalid)?;
+            let frame_bytes = i64::try_from(frame.frame_bytes).map_err(|_| AuthorError::Invalid)?;
             let next: i64 = sqlx::query_scalar(
                 "SELECT COALESCE(MAX(generation),0)+1
                  FROM free_edition_storage_generations
@@ -212,10 +220,10 @@ impl PgFreePackCatalog {
             .bind(frame.version_id)
             .bind(next)
             .bind(frame.content_sha256.as_slice())
-            .bind(frame.size_bytes as i64)
+            .bind(size_bytes)
             .bind(pack_id)
-            .bind(frame.frame_offset as i64)
-            .bind(frame.frame_bytes as i64)
+            .bind(frame_offset)
+            .bind(frame_bytes)
             .execute(&mut *tx)
             .await
             .map_err(write_error)?;
