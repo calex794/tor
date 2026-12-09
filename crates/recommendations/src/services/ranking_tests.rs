@@ -162,6 +162,42 @@ fn median_binary_placement_handles_multiple_existing_tiers() {
     assert_eq!(q.target_book_id, 1); // positions 0..1: midpoint 0
 }
 #[test]
+fn extreme_tiers_insert_without_overflow_or_changing_order() {
+    let mut ranks = vec![
+        BookRank {
+            book_id: 1,
+            tier: i64::MIN,
+            comparisons_count: 0,
+        },
+        BookRank {
+            book_id: 2,
+            tier: i64::MAX,
+            comparisons_count: 0,
+        },
+    ];
+    // Preserve floor-half of the positive gap, including opposite signs.
+    assert_eq!(tier_for_insert(&mut ranks, 1), Ok(-1));
+    assert_eq!(ranks[0].tier, i64::MIN);
+    assert_eq!(ranks[1].tier, i64::MAX);
+
+    let left = tier_for_insert(&mut ranks, 0).unwrap();
+    assert!(left < ranks[0].tier && ranks[0].tier < ranks[1].tier);
+    ranks[1].tier = i64::MAX;
+    let right = tier_for_insert(&mut ranks, 2).unwrap();
+    assert!(ranks[0].tier < ranks[1].tier && ranks[1].tier < right);
+}
+
+#[test]
+fn placement_rejects_extreme_signed_positions() {
+    let mut state = seed_two();
+    state.placement.as_mut().unwrap().high_position = i32::MAX;
+    assert_eq!(state.next_question(), Err(RankingError::Invalid));
+    state.placement.as_mut().unwrap().high_position = 0;
+    state.placement.as_mut().unwrap().low_position = i32::MIN;
+    assert_eq!(state.next_question(), Err(RankingError::Invalid));
+}
+
+#[test]
 fn sparse_tiers_rebalance_without_losing_ties() {
     let mut ranks = vec![
         BookRank {

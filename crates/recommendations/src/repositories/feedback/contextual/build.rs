@@ -27,7 +27,7 @@ impl PgRecommendations {
             super::super::sources::book_sources(&mut tx, &id, *book).await?;
         }
         let last = books.last().copied().unwrap_or(cursor);
-        if books.len() < BUILD_PAGE as usize {
+        if books.len() < usize::try_from(BUILD_PAGE).map_err(|_| FeedbackError::Invalid)? {
             let count: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM rec_candidate_edges WHERE generation_id=$1::uuid",
             )
