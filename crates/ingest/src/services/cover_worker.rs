@@ -106,11 +106,7 @@ impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker
                     hex_digest(&hash)
                 );
                 self.storage.put_verified(&key, &variant.bytes).await?;
-                if !self
-                    .storage
-                    .exists_verified(&key, &hash, size)
-                    .await?
-                {
+                if !self.storage.exists_verified(&key, &hash, size).await? {
                     return Err(CoverError::Unavailable);
                 }
                 pair.push(CoverVariant {
