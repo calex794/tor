@@ -119,9 +119,7 @@ impl ChapterImportObjectStore for FixtureStore {
     ) -> Result<Vec<u8>, StoreError> {
         let path = self.object(key);
         let meta = fs::metadata(&path).map_err(|_| StoreError::Unavailable)?;
-        if size <= 0
-            || u64::try_from(size).ok() != Some(meta.len())
-            || meta.len() > maximum as u64
+        if size <= 0 || u64::try_from(size).ok() != Some(meta.len()) || meta.len() > maximum as u64
         {
             return Err(StoreError::Corrupt);
         }
