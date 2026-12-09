@@ -89,11 +89,7 @@ impl DisplayRuntime {
         self
     }
 
-    async fn home_cover_ids(
-        &self,
-        cards: &[EditorialCard],
-        budget: Duration,
-    ) -> HashSet<u64> {
+    async fn home_cover_ids(&self, cards: &[EditorialCard], budget: Duration) -> HashSet<u64> {
         let Some(delivery) = self.home_covers.as_ref() else {
             return HashSet::new();
         };
