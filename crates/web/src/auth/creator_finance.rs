@@ -170,7 +170,7 @@ fn render(
     let mut details = String::new();
     match tab {
         FinanceTab::Stats => {
-            details.push_str(&format!("<h2>Резервирование</h2>{form}"));
+            write!(details, "<h2>Резервирование</h2>{form}").expect("String");
             details.push_str("<h2>Последние начисления</h2><ul>");
             for line in earnings {
                 let status = match line.status.as_str() {
@@ -216,11 +216,13 @@ fn render(
             details.push_str("</ul><p>Показаны последние 50 возвратов.</p>");
         }
         FinanceTab::Payouts => {
-            details.push_str(&format!(
+            write!(
+                details,
                 "<h2>История заявок на резерв</h2><ul>{rows}</ul>\
                  <p>Показаны последние 30 заявок. Ни одна заявка не является\
                  подтверждением банковской выплаты.</p>"
-            ));
+            )
+            .expect("String");
         }
     }
     shell(&format!(
