@@ -11,7 +11,7 @@ use crate::{
     services::reconciliation::{PrivateRegisteredHead, PrivateScope, RegisteredHeadResult},
 };
 
-const PAGE_LIMIT: i64 = 128;
+const PAGE_LIMIT: usize = 128;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RegisteredAuditProgress {
@@ -292,7 +292,7 @@ impl PgRegisteredAudit {
         .bind(counts[4])
         .bind(counts[5])
         .bind(counts[6])
-        .bind(rows.len() < PAGE_LIMIT as usize)
+        .bind(rows.len() < PAGE_LIMIT)
         .execute(&mut *tx)
         .await
         .map_err(|_| InventoryError::Unavailable)?;
