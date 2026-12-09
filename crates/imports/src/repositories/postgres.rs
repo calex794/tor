@@ -13,11 +13,41 @@ impl PgImportJobs {
     }
 
     pub async fn probe(&self) -> Result<(), ImportJobsError> {
-        sqlx::query("SELECT id FROM chapter_import_jobs LIMIT 0")
-            .execute(&self.pool)
-            .await
-            .map_err(|_| ImportJobsError::Unavailable)?;
+        sqlx::query(
+            "SELECT id,book_id,actor_user_id,command_key,source_key,source_filename,
+                    source_sha256,source_bytes,approved_fingerprint,expected_chapter_count,
+                    status,lease_epoch,locked_until,attempts,run_after,saved_count,
+                    last_error_code,created_at,updated_at,finished_at,parent_trace_id
+             FROM chapter_import_jobs LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)?;
         Ok(())
+    }
+
+    /// Capped count of queued/running jobs for operator diagnostics.
+    pub async fn diagnostic_pending_count(&self) -> Result<i64, ImportJobsError> {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM (SELECT 1 FROM chapter_import_jobs
+             WHERE status IN ('queued','running') LIMIT 1001) AS sample",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)
+    }
+
+    /// Time since the oldest job still waiting in the import queue was submitted.
+    pub async fn diagnostic_oldest_queued_age_seconds(
+        &self,
+    ) -> Result<Option<i64>, ImportJobsError> {
+        sqlx::query_scalar(
+            "SELECT floor(extract(epoch FROM statement_timestamp() - min(created_at)))::bigint
+             FROM chapter_import_jobs WHERE status = 'queued'",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| ImportJobsError::Unavailable)
     }
 
     /// Check an earlier command before S3 upload. A replay remains safe after
@@ -112,6 +142,39 @@ impl PgImportJobs {
         count: i32,
         parent_trace_id: Option<u128>,
     ) -> Result<(i64, bool), ImportJobsError> {
+        self.enqueue_verified_traced_mode(
+            actor,
+            book,
+            command_key,
+            key,
+            filename,
+            hash,
+            size,
+            fingerprint,
+            count,
+            parent_trace_id,
+            false,
+        )
+        .await
+    }
+
+    /// The caller binds the approved digest to the selected import mode.
+    /// Existing callers keep the original draft-only admission rule.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn enqueue_verified_traced_mode(
+        &self,
+        actor: i64,
+        book: i64,
+        command_key: &str,
+        key: &str,
+        filename: &str,
+        hash: &[u8; 32],
+        size: i64,
+        fingerprint: &[u8; 32],
+        count: i32,
+        parent_trace_id: Option<u128>,
+        published_append: bool,
+    ) -> Result<(i64, bool), ImportJobsError> {
         let lower = filename.to_ascii_lowercase();
         if actor <= 0
             || book <= 0
@@ -141,7 +204,7 @@ impl PgImportJobs {
               parent_trace_id)
              SELECT b.id,$2,$3,$4,$5,$6,$7,$8,$9,$10
                FROM books b WHERE b.id=$1 AND b.owner_user_id=$2
-               AND b.visibility='draft' AND NOT b.admin_hold AND NOT b.is_deleted
+               AND b.visibility=$11 AND NOT b.admin_hold AND NOT b.is_deleted
              ON CONFLICT (actor_user_id,command_key) DO NOTHING
              RETURNING id",
         )
@@ -155,6 +218,7 @@ impl PgImportJobs {
         .bind(fingerprint.as_slice())
         .bind(count)
         .bind(parent_trace_id.map(|id| id.to_be_bytes().to_vec()))
+        .bind(if published_append { "public" } else { "draft" })
         .fetch_optional(&self.pool)
         .await
         .map_err(|error| match error {

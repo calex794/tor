@@ -1,5 +1,5 @@
 //! Owner-only chapter TXT/Markdown/DOCX/ZIP import. Preview has no writes.
-//! Confirm makes one all-or-nothing draft-book transaction via the B repository.
+//! Confirm writes one atomic batch; public-book imports create private drafts.
 use super::{deny, session_actor, AuthorChapterState};
 use crate::{auth_cookies::private_response, author_chapter_pages};
 use axum::{
@@ -13,7 +13,10 @@ use std::fmt::Write;
 use tor_accounts::services::security::generate_session_token;
 use tor_books::services::{
     authoring::AuthorError,
-    chapter_file_import::{fingerprint, parse_text, ImportError, ImportedChapter},
+    chapter_file_import::{
+        fingerprint_for_mode, is_append_after, parse_text, ChapterImportMode, ImportError,
+        ImportedChapter,
+    },
     docx_import::{extract_docx_text, valid_docx_filename, MAX_DOCX_BYTES},
     zip_import::{extract_zip_text, valid_zip_filename, MAX_ZIP_BYTES},
 };
@@ -98,9 +101,9 @@ fn preview_source(
     }
 }
 
-fn digest_hex(book_id: i64, chapters: &[ImportedChapter]) -> String {
+fn digest_hex(mode: ChapterImportMode, book_id: i64, chapters: &[ImportedChapter]) -> String {
     let mut hex = String::with_capacity(64);
-    for byte in fingerprint(book_id, chapters) {
+    for byte in fingerprint_for_mode(mode, book_id, chapters) {
         write!(&mut hex, "{byte:02x}").expect("write String");
     }
     hex
@@ -108,6 +111,13 @@ fn digest_hex(book_id: i64, chapters: &[ImportedChapter]) -> String {
 
 fn fail(status: StatusCode, message: &'static str) -> Response {
     private_response((status, Json(ErrorResponse { error: message })), &[])
+}
+
+fn database_unavailable() -> Response {
+    fail(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Импорт временно недоступен. Повторите с тем же файлом; ключ подтверждения менять не нужно.",
+    )
 }
 
 fn import_error(error: ImportError) -> Response {
@@ -172,21 +182,14 @@ pub(super) async fn page(
         Ok(value) => value,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    if published {
-        return private_response(
-            (
-                StatusCode::CONFLICT,
-                "Импорт пока доступен только для черновика книги.",
-            ),
-            &[],
-        );
-    }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let key = generate_session_token();
-    let mut response = private_response(
-        author_chapter_pages::import_chapters(id, &csrf, &key),
-        &cookies,
-    );
+    let page = if published {
+        author_chapter_pages::import_chapters_for_book(id, &csrf, &key, true)
+    } else {
+        author_chapter_pages::import_chapters(id, &csrf, &key)
+    };
+    let mut response = private_response(page, &cookies);
     // Script is an external, static, same-origin file; no inline JavaScript.
     response.headers_mut().insert(
         "content-security-policy",
@@ -212,24 +215,29 @@ pub(super) async fn preview(
     let actor = match session_actor(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(StatusCode::SERVICE_UNAVAILABLE) => return database_unavailable(),
         Err(status) => return deny(status),
     };
     match state.authoring.owned_book(actor, id).await {
         Ok(Some(_)) => (),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        Err(_) => return database_unavailable(),
     }
-    match state.authoring.owned_book_is_public(actor, id).await {
-        Ok(false) => (),
-        Ok(true) => {
-            return fail(
-                StatusCode::CONFLICT,
-                "Пакетный импорт пока доступен только для неопубликованной книги.",
-            );
-        }
+    let mode = match state.authoring.owned_book_is_public(actor, id).await {
+        Ok(false) => ChapterImportMode::DraftBook,
+        Ok(true) => ChapterImportMode::PublishedAppend,
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+        Err(_) => return database_unavailable(),
+    };
+    let last = if mode == ChapterImportMode::PublishedAppend {
+        match state.authoring.public_append_last_number(actor, id).await {
+            Ok(value) => Some(value),
+            Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
+            Err(_) => return database_unavailable(),
+        }
+    } else {
+        None
+    };
     // The archive decoder, XML parser and chapter fingerprint are CPU-bound.
     // Keep them away from the HTTP runtime with a bounded, cancellation-safe
     // blocking executor. Authorization is always checked before scheduling.
@@ -244,16 +252,24 @@ pub(super) async fn preview(
                 excerpt: chapter.body.chars().take(160).collect(),
             })
             .collect();
-        Ok::<_, ImportError>(PreviewResponse {
-            fingerprint: digest_hex(id, &chapters),
-            count: chapters.len(),
-            chapters: cards,
-            extracted_text,
-        })
+        let append_valid = last.is_none_or(|number| is_append_after(number, &chapters));
+        Ok::<_, ImportError>((
+            PreviewResponse {
+                fingerprint: digest_hex(mode, id, &chapters),
+                count: chapters.len(),
+                chapters: cards,
+                extracted_text,
+            },
+            append_valid,
+        ))
     })
     .await;
     match preview {
-        Ok(Ok(data)) => private_response(Json(data), &[]),
+        Ok(Ok((data, true))) => private_response(Json(data), &[]),
+        Ok(Ok((_, false))) => fail(
+            StatusCode::CONFLICT,
+            "Новые номера должны идти после всех сохранённых глав по возрастанию.",
+        ),
         Ok(Err(error)) => import_error(error),
         Err(crate::cpu_work::CpuWorkError::Busy) => fail(
             StatusCode::TOO_MANY_REQUESTS,
@@ -281,24 +297,20 @@ pub(super) async fn confirm(
     let actor = match session_actor(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(StatusCode::SERVICE_UNAVAILABLE) => return database_unavailable(),
         Err(status) => return deny(status),
     };
     match state.authoring.owned_book(actor, id).await {
         Ok(Some(_)) => (),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        Err(_) => return database_unavailable(),
     }
-    match state.authoring.owned_book_is_public(actor, id).await {
-        Ok(false) => (),
-        Ok(true) => {
-            return fail(
-                StatusCode::CONFLICT,
-                "Пакетный импорт пока доступен только для неопубликованной книги.",
-            );
-        }
+    let mode = match state.authoring.owned_book_is_public(actor, id).await {
+        Ok(false) => ChapterImportMode::DraftBook,
+        Ok(true) => ChapterImportMode::PublishedAppend,
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
-    }
+        Err(_) => return database_unavailable(),
+    };
     if input.file_base64.is_some() {
         return fail(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -311,7 +323,7 @@ pub(super) async fn confirm(
     };
     let parsed = crate::cpu_work::run(move || {
         let chapters = parse_text(&input.filename, &input.text)?;
-        let actual = digest_hex(id, &chapters);
+        let actual = digest_hex(mode, id, &chapters);
         Ok::<_, ImportError>((chapters, actual))
     })
     .await;
@@ -338,14 +350,33 @@ pub(super) async fn confirm(
         );
     }
     let result = if let Some(publisher) = state.free_author.as_ref() {
-        publisher.import_batch(actor, id, &key, &chapters).await
+        match mode {
+            ChapterImportMode::DraftBook => {
+                publisher.import_batch(actor, id, &key, &chapters).await
+            }
+            ChapterImportMode::PublishedAppend => {
+                publisher
+                    .append_public_batch(actor, id, &key, &chapters)
+                    .await
+            }
+        }
     } else if cfg!(feature = "s3-free") {
         Err(AuthorError::Unavailable)
     } else {
-        state
-            .authoring
-            .import_draft_chapter_batch(actor, id, &key, &chapters)
-            .await
+        match mode {
+            ChapterImportMode::DraftBook => {
+                state
+                    .authoring
+                    .import_draft_chapter_batch(actor, id, &key, &chapters)
+                    .await
+            }
+            ChapterImportMode::PublishedAppend => {
+                state
+                    .authoring
+                    .append_public_chapter_batch(actor, id, &key, &chapters)
+                    .await
+            }
+        }
     };
     match result {
         Ok(saved) => private_response(
@@ -357,16 +388,13 @@ pub(super) async fn confirm(
         ),
         Err(AuthorError::Conflict) => fail(
             StatusCode::CONFLICT,
-            "Номер главы уже занят, книга опубликована или файл изменён. Ничего не сохранено.",
+            "Номер главы занят, порядок или состояние книги изменились. Ничего не сохранено.",
         ),
         Err(AuthorError::Invalid) => fail(
             StatusCode::UNPROCESSABLE_ENTITY,
             "Файл содержит недопустимые номера, названия или текст.",
         ),
         Err(AuthorError::Missing) | Err(AuthorError::Forbidden) => deny(StatusCode::NOT_FOUND),
-        Err(AuthorError::Unavailable) => fail(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "База данных недоступна. Повторите с тем же файлом без изменения ключа.",
-        ),
+        Err(AuthorError::Unavailable) => database_unavailable(),
     }
 }

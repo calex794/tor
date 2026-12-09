@@ -103,14 +103,66 @@ class OneClickReleaseTests(unittest.TestCase):
             WORKFLOW.index("Установить SSH"),
         )
         self.assertLess(
-            WORKFLOW.index("Запретить установку устаревшего коммита"),
+            WORKFLOW.index("Повторно проверить CI и принадлежность выпуска main"),
             WORKFLOW.index("sudo -n /usr/local/sbin/tor-one-click-release"),
         )
         self.assertIn("StrictHostKeyChecking=yes", WORKFLOW)
         self.assertIn("UserKnownHostsFile=", WORKFLOW)
         self.assertIn("ssh-keygen -F", WORKFLOW)
-        self.assertIn("TARGET_SHA: ${{ github.sha }}", WORKFLOW)
+        self.assertIn("TARGET_SHA: ${{ inputs.release_sha }}", WORKFLOW)
         self.assertIn('--sha "$TARGET_SHA"', WORKFLOW)
+
+    def test_dispatch_cannot_default_or_switch_to_new_main(self):
+        self.assertIn('      release_sha:\n', WORKFLOW)
+        sha_input = WORKFLOW.split("      release_sha:\n", 1)[1].split("      stage_only:", 1)[0]
+        self.assertIn("required: true", sha_input)
+        self.assertIn("type: string", sha_input)
+        self.assertNotIn("default:", sha_input)
+        self.assertIn('[[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]', WORKFLOW)
+        self.assertEqual(WORKFLOW.count("github.sha"), 1)
+        self.assertLess(WORKFLOW.index("ref: ${{ github.sha }}"),
+                        WORKFLOW.index("git archive HEAD"))
+        self.assertLess(WORKFLOW.index("git archive HEAD"),
+                        WORKFLOW.index("check_one_click_release_ci.py"))
+        self.assertLess(WORKFLOW.index("check_one_click_release_ci.py"),
+                        WORKFLOW.index("ref: ${{ env.TARGET_SHA }}"))
+        self.assertLess(WORKFLOW.index('[[ "$(git rev-parse HEAD)" == "$TARGET_SHA" ]]'),
+                        WORKFLOW.index("Установить SSH"))
+        self.assertEqual(WORKFLOW.count(
+            '$RUNNER_TEMP/tor-release-control/tools/check_one_click_release_ci.py'), 2)
+        for name in ("tor-offline-v2", "tor-one-click"):
+            self.assertIn(f"name: {name}-" + "${{ env.TARGET_SHA }}", WORKFLOW)
+        self.assertIn('TOR_DEPLOYED_OK $TARGET_SHA', WORKFLOW)
+
+    def test_pinned_gate_runs_exact_ci_after_main_moves_and_refuses_bad_versions(self):
+        argv = ["gate", "--repo", "calex794/tor", "--sha", SHA,
+                "--timeout-seconds", "0", "--pinned-main"]
+        for case in ("green_ancestor", "off_main", "red_ancestor"):
+            rows = [run("Repository rules"), run("TOR integration CI",
+                    conclusion="failure" if case == "red_ancestor" else "success")]
+            with self.subTest(case=case), \
+                 mock.patch.dict(gate.os.environ, {"GITHUB_TOKEN": "fake"}), \
+                 mock.patch.object(gate.sys, "argv", argv), \
+                 mock.patch.object(gate, "require_current_main") as current, \
+                 mock.patch.object(gate, "require_pinned_main",
+                                   side_effect=gate.EvidenceError("off main")
+                                   if case == "off_main" else None) as pinned, \
+                 mock.patch.object(gate, "verify_policy", return_value=("pass", "protected")), \
+                 mock.patch.object(gate, "fetch_runs", return_value=rows) as runs, \
+                 mock.patch.object(gate, "collect", return_value={"ci_complete": True}) as audit:
+                self.assertEqual(gate.main(), 0 if case == "green_ancestor" else 1)
+                current.assert_not_called()
+                self.assertEqual(pinned.call_args.args[1], SHA)
+                if case == "off_main":
+                    runs.assert_not_called()
+                else:
+                    runs.assert_called_once_with("calex794/tor", SHA, "fake", pinned_main=True)
+                if case == "green_ancestor":
+                    self.assertEqual(pinned.call_count, 2)
+                    self.assertEqual(audit.call_args.args[1], SHA)
+                    self.assertTrue(audit.call_args.kwargs["pinned_main"])
+                else:
+                    audit.assert_not_called()
 
     def test_only_fixed_root_owned_executor_migrates(self):
         self.assertIn("sudo -n /usr/local/sbin/tor-one-click-release", WORKFLOW)
@@ -124,10 +176,17 @@ class OneClickReleaseTests(unittest.TestCase):
         self.assertIn("flock -n 9", HELPER)
 
     def test_pinned_sha_and_hashes_before_go_live(self):
-        self.assertLess(HELPER.index("main_sha=$("), HELPER.index('bash "$runner" "$sha"'))
+        self.assertLess(HELPER.index('python3 -I "$guard" "$sha" --from-active'),
+                        HELPER.index('bash "$runner" "$sha"'))
+        self.assertEqual(WORKFLOW.count("--pinned-main"), 2)
+        self.assertNotIn("git ls-remote origin refs/heads/main", WORKFLOW)
+        self.assertIn('bash "$runner" "$sha" --forward', HELPER)
+        self.assertIn('bash "$runner" "$sha" --recover --forward', HELPER)
         self.assertLess(HELPER.index("sha256sum -c --status tor-web.sha256"), HELPER.index('bash "$runner" "$sha"'))
         self.assertLess(HELPER.index("sha256sum -c --status tor-migrate.sha256"), HELPER.index('bash "$runner" "$sha"'))
-        self.assertIn("https://api.github.com/repos/calex794/tor/git/ref/heads/main", HELPER)
+        self.assertIn("guard=/usr/local/sbin/tor-release-ancestry", HELPER)
+        self.assertIn('python3 -I "$guard" "$sha" --from-active', GO_LIVE)
+        self.assertIn('install -o root -g root -m 0755 "$guard_download" "$guard"', BOOTSTRAP)
         self.assertIn("/opt/tor/incoming/$sha", HELPER)
         self.assertIn("https://raw.githubusercontent.com/calex794/tor/$sha/ops/go-live-postgres-vps.sh", HELPER)
         self.assertIn("require_current_main_sha", GO_LIVE)
@@ -173,7 +232,7 @@ class OneClickReleaseTests(unittest.TestCase):
     def test_signed_trace_writer_reaches_root_owned_release_without_auto_start(self):
         # The exact same three hashes must be signed on Actions, checked in
         # the inbox, and checked again after root-owned installation.
-        self.assertIn("cargo build --release -p tor-observability --bin tor-trace-store", WORKFLOW)
+        self.assertIn("cargo build --release --locked -p tor-observability --bin tor-trace-store", WORKFLOW)
         self.assertIn("sha256sum target/release/tor-trace-store", WORKFLOW)
         self.assertIn('cat "$RUNNER_TEMP/tor-trace-store.sha256"', WORKFLOW)
         self.assertIn('target/release/tor-trace-store "$destination:$inbox/tor-trace-store"', WORKFLOW)

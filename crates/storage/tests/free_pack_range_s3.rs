@@ -2,6 +2,9 @@
 //! Kept isolated from production and used by the dedicated S3-provider lane.
 #![cfg(feature = "s3")]
 
+#[path = "free_pack_range_s3/encrypted_pack.rs"]
+mod encrypted_pack;
+
 use aws_sdk_s3::{
     config::{retry::RetryConfig, BehaviorVersion, Credentials, Region},
     primitives::ByteStream,

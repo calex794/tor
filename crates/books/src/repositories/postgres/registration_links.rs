@@ -109,6 +109,8 @@ impl super::PgAuthoring {
         let row = sqlx::query(
             "SELECT CASE
                  WHEN b.registration_approval_decision_id IS NOT NULL THEN 'approved'
+                 WHEN b.visibility_status='pending_moderation' AND b.registration_requires_review
+                    THEN 'pending'
                  WHEN d.outcome IN ('approved','rejected') THEN d.outcome
                  WHEN b.registration_requires_review THEN 'pending'
                  ELSE 'not_required'

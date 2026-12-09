@@ -3,7 +3,9 @@
 use super::{escape_html, layout};
 use axum::response::Html;
 use std::fmt::Write;
-use tor_commerce::repositories::layer_storefront::{LayerStorefront, LayerTermCard};
+use tor_commerce::repositories::layer_storefront::{
+    ArchivedLayerReader, LayerStorefront, LayerTermCard,
+};
 
 fn rubles(minor: i64) -> String {
     format!("{},{:02} ₽", minor / 100, minor % 100)
@@ -151,9 +153,10 @@ pub fn offer_page(
     };
     let content = format!(
         "<section class=\"layers-page\"><div class=\"container\">
-         <header class=\"ui-page-header\"><div><p class=\"ui-page-header__kicker\">Пакет доступа</p>
+         <header class=\"ui-page-header ui-page-header--stackable\"><div class=\"ui-page-header__content\"><p class=\"ui-page-header__kicker\">Пакет доступа</p>
          <h1 class=\"ui-page-header__title\">{title}</h1>
-         <p class=\"ui-page-header__text\">Книги автора в одном пакете. Условия доступа указаны до оплаты.</p></div></header>
+         <p class=\"ui-page-header__text\">Книги автора в одном пакете. Условия доступа указаны до оплаты.</p></div>
+         <a class=\"ui-button ui-button--ghost\" href=\"#layer-purchase\">К условиям покупки</a></header>
          {notice}
          {package_cover}
          <div class=\"layers-public-layout\">
@@ -162,11 +165,11 @@ pub fn offer_page(
              <p class=\"layer-note\">Опубликованных книг: {}. Состав может пополняться по правилам выбранного доступа.</p>
              {list}
            </section>
-           <aside class=\"layer-panel layer-storefront-offer\" aria-label=\"Условия покупки\">
+           <aside id=\"layer-purchase\" tabindex=\"-1\" class=\"layer-panel layer-storefront-offer\" aria-label=\"Условия покупки\">
              {static_price_card}
              {action}
              {lifetime_notice}
-             <p class=\"layer-note\">Оплата только из внутреннего кошелька. Автоматического продления нет.</p>
+             <p class=\"layer-note\">Оплата только из внутреннего кошелька.</p>
            </aside>
          </div>
          <p class=\"layer-back\"><a href=\"/catalog\">В каталог</a> · <a href=\"/me/library/layers\">Мои пакеты</a></p>
@@ -201,7 +204,12 @@ fn state_label(state: &str) -> &'static str {
     }
 }
 
-pub fn purchased_page(terms: &[LayerTermCard], paid_reader_available: bool) -> Html<String> {
+pub fn purchased_page(
+    terms: &[LayerTermCard],
+    paid_reader_available: bool,
+    free_archive_available: bool,
+    free_pack_archive_available: bool,
+) -> Html<String> {
     let mut cards = String::new();
     if terms.is_empty() {
         cards.push_str(
@@ -226,10 +234,20 @@ pub fn purchased_page(terms: &[LayerTermCard], paid_reader_available: bool) -> H
             archived_books.push_str("<div class=\"layer-term-archive\" data-layer-archive><strong>Сохранённые книги</strong><ul>");
             for book in &term.archived_books {
                 let title = escape_html(&book.title);
-                if paid_reader_available && term.state == "active" {
+                let path = match book.reader {
+                    ArchivedLayerReader::Paid if paid_reader_available => Some("/read/layer"),
+                    ArchivedLayerReader::FreeSingle if free_archive_available => {
+                        Some("/read/layer/free")
+                    }
+                    ArchivedLayerReader::FreePack if free_pack_archive_available => {
+                        Some("/read/layer/free")
+                    }
+                    _ => None,
+                };
+                if let Some(path) = path.filter(|_| term.state == "active") {
                     write!(
                         archived_books,
-                        "<li data-layer-archived-book-id=\"{}\"><a href=\"/read/layer/{}\">{title}</a> <span>Удалена с сайта</span></li>",
+                        "<li data-layer-archived-book-id=\"{}\"><a href=\"{path}/{}\">{title}</a> <span>Удалена с сайта</span></li>",
                         book.book_id,
                         book.chapter_id
                     )
@@ -290,6 +308,7 @@ pub fn purchased_page(terms: &[LayerTermCard], paid_reader_available: bool) -> H
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tor_commerce::repositories::layer_storefront::{ArchivedLayerBook, StorefrontBook};
 
     #[test]
     fn d05_offer_uses_real_newboo_components_and_escapes_untrusted_titles() {
@@ -302,13 +321,11 @@ mod tests {
             price_minor: 1234,
             term_kind: "prepaid_30d".into(),
             public_book_count: 1,
-            public_books: vec![
-                tor_commerce::repositories::layer_storefront::StorefrontBook {
-                    id: 33,
-                    title: "Книга <img src=x>".into(),
-                    has_cover: false,
-                },
-            ],
+            public_books: vec![StorefrontBook {
+                id: 33,
+                title: "Книга <img src=x>".into(),
+                has_cover: false,
+            }],
             has_package_cover: false,
             selected_book_cover_id: None,
             has_access: false,
@@ -317,6 +334,8 @@ mod tests {
         let page = offer_page(&offer, Some(40), Some("csrf"), Some("key"), false, true).0;
         assert!(page.contains("layers-public-layout"));
         assert!(page.contains("layer-storefront-books"));
+        assert!(page.contains(r##"href="#layer-purchase">К условиям покупки</a>"##));
+        assert!(page.contains(r#"id="layer-purchase" tabindex="-1""#));
         assert!(page.contains("href=\"/books/33\""));
         assert!(page.contains("12,34 ₽"));
         assert_eq!(page.matches("class=\"layer-offer__box").count(), 1);
@@ -358,26 +377,44 @@ mod tests {
             first_readable_chapter: Some(111),
             archived_books: Vec::new(),
         };
-        let enabled = purchased_page(&[term.clone()], true).0;
+        let enabled = purchased_page(&[term.clone()], true, false, false).0;
         assert!(enabled.contains("href=\"/read/layer/111\""));
         assert!(enabled.contains("Читать главу"));
         assert!(enabled.contains("Мой &lt;пакет&gt;"));
         assert!(!enabled.contains("data-layer-archive"));
         assert!(!enabled.contains("<пакет>"));
-        assert!(!purchased_page(&[term.clone()], false)
+        assert!(!purchased_page(&[term.clone()], false, false, false)
             .0
             .contains("/read/layer/"));
         term.state = "expired".into();
-        assert!(!purchased_page(&[term.clone()], true)
+        assert!(!purchased_page(&[term.clone()], true, false, false)
             .0
             .contains("/read/layer/"));
         term.state = "revoked".into();
-        assert!(!purchased_page(&[term.clone()], true)
+        assert!(!purchased_page(&[term.clone()], true, false, false)
             .0
             .contains("/read/layer/"));
         term.state = "active".into();
         term.first_readable_chapter = None;
-        assert!(!purchased_page(&[term], true).0.contains("/read/layer/"));
+        assert!(!purchased_page(&[term.clone()], true, false, false)
+            .0
+            .contains("/read/layer/"));
+        term.archived_books.push(ArchivedLayerBook {
+            book_id: 14,
+            title: "Точная <редакция>".into(),
+            chapter_id: 222,
+            reader: ArchivedLayerReader::FreePack,
+        });
+        let blocked = purchased_page(&[term.clone()], true, true, false).0;
+        assert!(blocked.contains("Точная &lt;редакция&gt;"));
+        assert!(!blocked.contains("/read/layer/free/222"));
+        assert!(purchased_page(&[term.clone()], false, true, true)
+            .0
+            .contains("href=\"/read/layer/free/222\""));
+        term.state = "revoked".into();
+        assert!(!purchased_page(&[term], true, true, true)
+            .0
+            .contains("/read/layer/free/222"));
     }
 
     #[test]
@@ -416,13 +453,11 @@ mod tests {
             price_minor: 550,
             term_kind: "lifetime".into(),
             public_book_count: 1,
-            public_books: vec![
-                tor_commerce::repositories::layer_storefront::StorefrontBook {
-                    id: 42,
-                    title: "Книга".into(),
-                    has_cover: false,
-                },
-            ],
+            public_books: vec![StorefrontBook {
+                id: 42,
+                title: "Книга".into(),
+                has_cover: false,
+            }],
             has_package_cover: false,
             selected_book_cover_id: None,
             has_access: true,

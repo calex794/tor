@@ -6,7 +6,9 @@ use tor_books::{
     repositories::free_s3_publish::{
         DirectPackFinalize, DirectPackStageRequest, FreeImportTransport, ImportTransportRequest,
     },
-    services::chapter_file_import::{fingerprint, ImportedChapter, MAX_IMPORT_CHAPTERS},
+    services::chapter_file_import::{
+        mode_for_fingerprint, ChapterImportMode, ImportedChapter, MAX_IMPORT_CHAPTERS,
+    },
 };
 use tor_contracts::drop_pack::PackPlacementReceipt;
 use tor_storage::{
@@ -69,9 +71,8 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             || claim.book_id <= 0
             || chapters.is_empty()
             || chapters.len() > MAX_IMPORT_CHAPTERS
-            || chapters.len() != claim.expected_chapter_count as usize
-            || claim.approved_fingerprint.as_slice()
-                != fingerprint(claim.book_id, chapters).as_slice()
+            || usize::try_from(claim.expected_chapter_count).ok() != Some(chapters.len())
+            || mode_for_fingerprint(claim.book_id, chapters, &claim.approved_fingerprint).is_none()
         {
             return Err(AuthorError::Conflict);
         }
@@ -92,10 +93,25 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         }
         // B reserves the exact IDs and UTF-16 shapes without writing public
         // chapters. Failed/expired uploads leave only inert reservations.
-        let pending = self
-            .repository
-            .prepare_import(claim.actor_id, claim.book_id, &claim.command_key, chapters)
-            .await?;
+        let mode = mode_for_fingerprint(claim.book_id, chapters, &claim.approved_fingerprint)
+            .ok_or(AuthorError::Conflict)?;
+        let pending = match mode {
+            ChapterImportMode::DraftBook => {
+                self.repository
+                    .prepare_import(claim.actor_id, claim.book_id, &claim.command_key, chapters)
+                    .await?
+            }
+            ChapterImportMode::PublishedAppend => {
+                self.repository
+                    .prepare_public_append(
+                        claim.actor_id,
+                        claim.book_id,
+                        &claim.command_key,
+                        chapters,
+                    )
+                    .await?
+            }
+        };
         if pending.len() != chapters.len() || pending.iter().any(|p| p.verified) {
             // Never mix a partially uploaded SINGLE import with direct PACK.
             return Err(AuthorError::Conflict);
@@ -114,7 +130,11 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             claim.book_id,
             claim.actor_id,
             &claim.command_key,
-            fingerprint(claim.book_id, chapters),
+            claim
+                .approved_fingerprint
+                .as_slice()
+                .try_into()
+                .map_err(|_| AuthorError::Conflict)?,
         );
         let bucket = self.bucket.clone();
         let packed =
@@ -164,8 +184,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             || chapters.len() != receipt.frames.len()
             || chapters.is_empty()
             || chapters.len() > MAX_IMPORT_CHAPTERS
-            || claim.approved_fingerprint.as_slice()
-                != fingerprint(claim.book_id, chapters).as_slice()
+            || mode_for_fingerprint(claim.book_id, chapters, &claim.approved_fingerprint).is_none()
             || receipt.target.bucket != self.bucket
         {
             return Err(AuthorError::Conflict);
@@ -224,11 +243,7 @@ fn direct_pack_key(book: i64, actor: i64, command_key: &str, digest: [u8; 32]) -
     hasher.update(actor.to_be_bytes());
     hasher.update(command_key.as_bytes());
     hasher.update(digest);
-    let id: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let id = hex::encode(hasher.finalize());
     format!("private/free-packs/import/{book}/{id}.zst")
 }
 

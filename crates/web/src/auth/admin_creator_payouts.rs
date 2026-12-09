@@ -202,16 +202,16 @@ async fn queue(
             .expect("bounded quote link");
         }
     }
-    if rows.len() == 30 {
-        if let Some(last) = rows.last() {
-            write!(
-                body,
-                r#"<p><a href="/odmen/finance/payouts?before={}">
+    if rows.len() == 30
+        && let Some(last) = rows.last()
+    {
+        write!(
+            body,
+            r#"<p><a href="/odmen/finance/payouts?before={}">
                 Предыдущие заявки</a></p>"#,
-                last.id
-            )
-            .expect("bounded payout cursor");
-        }
+            last.id
+        )
+        .expect("bounded payout cursor");
     }
     shell(&body, &cookies)
 }

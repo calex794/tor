@@ -1,5 +1,6 @@
 //! An explicit pre-retirement database for retained collector regressions.
-//! Current-schema business/HTTP tests must never use this database.
+//! Current-schema business tests must never use this database. The historical
+//! browser/HTTP collector fixtures use an explicit additive reader overlay.
 use sqlx::{
     migrate::Migrator,
     postgres::{PgConnectOptions, PgPoolOptions},
@@ -10,6 +11,13 @@ use tor_migrations::repositories::MIGRATOR;
 // Includes the independent anonymous observation projection, not the barrier.
 const LEGACY_LAST_VERSION: i64 = 202611163827;
 const RETIREMENT_VERSION: i64 = 202611168903;
+const READER_OVERLAY: [i64; 5] = [
+    202999100310,
+    202999100311,
+    202999100312,
+    202999100314,
+    202999100834,
+];
 
 #[tokio::test]
 #[ignore = "requires disposable loopback tor_ci_legacy_analytics owned by tor_migrator"]
@@ -40,16 +48,23 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
         migrations: Cow::Owned(
             MIGRATOR
                 .iter()
-                .filter(|migration| migration.version <= LEGACY_LAST_VERSION)
+                .filter(|migration| {
+                    migration.version <= LEGACY_LAST_VERSION
+                        || READER_OVERLAY.contains(&migration.version)
+                })
                 .cloned()
                 .collect(),
         ),
         ..Migrator::DEFAULT
     };
-    assert_eq!(baseline.migrations.len(), 192);
+    assert_eq!(baseline.migrations.len(), 192 + READER_OVERLAY.len());
+    assert_eq!(baseline.migrations[191].version, LEGACY_LAST_VERSION);
     assert_eq!(
-        baseline.migrations.last().unwrap().version,
-        LEGACY_LAST_VERSION
+        baseline.migrations[192..]
+            .iter()
+            .map(|migration| migration.version)
+            .collect::<Vec<_>>(),
+        READER_OVERLAY
     );
     assert!(MIGRATOR.version_exists(RETIREMENT_VERSION));
     assert!(!baseline.version_exists(RETIREMENT_VERSION));
@@ -64,8 +79,8 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
     .execute(&pool)
     .await?;
 
-    // SQLx refuses a database already containing a later version; do not use
-    // ignore_missing, change checksums, replay ad hoc SQL or disable triggers.
+    // SQLx rejects every unlisted migration. Keep the 192 historical checksums
+    // plus the explicit reader-only overlay; no ad hoc SQL or disabled fences.
     baseline.run(&pool).await?;
     baseline.run(&pool).await?;
     let installed: Vec<(i64, Vec<u8>, bool)> =
@@ -80,9 +95,10 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
     }
     let fenced: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM _sqlx_migrations
-         WHERE version >= $1 AND success)",
+         WHERE version >= $1 AND NOT (version=ANY($2::bigint[])))",
     )
     .bind(RETIREMENT_VERSION)
+    .bind(READER_OVERLAY.as_slice())
     .fetch_one(&pool)
     .await?;
     assert!(
@@ -92,6 +108,9 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
     let invalid_baseline: bool = sqlx::query_scalar(
         "SELECT to_regclass('public.rec_analytics_invalidations') IS NULL
          OR to_regprocedure('public.rec_retire_analytics_batch(integer)') IS NOT NULL
+         OR NOT EXISTS(SELECT 1 FROM pg_constraint
+                       WHERE conname='books_guest_read_rollout_closed'
+                         AND conrelid='public.books'::regclass AND convalidated)
          OR EXISTS(SELECT 1 FROM pg_trigger
            WHERE tgname='retired_collection_write_fence')",
     )
@@ -102,7 +121,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
         "legacy baseline requires the primitives and no installed barrier objects"
     );
     println!(
-        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 database=tor_ci_legacy_analytics barrier=absent"
+        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 reader_overlay=5/5 database=tor_ci_legacy_analytics barrier=absent"
     );
     pool.close().await;
     Ok(())

@@ -6,7 +6,8 @@ use axum::{
     response::Response,
     Router,
 };
-use tor_books::services::authoring::OwnedBook;
+use std::collections::HashSet;
+use tor_books::{repositories::cover_slots::PgCoverSlots, services::authoring::OwnedBookCard};
 use tor_commerce::{repositories::layers::PgLayers, services::layers::LayerService};
 use tor_contracts::paid_delivery::PositiveId;
 
@@ -28,24 +29,37 @@ pub(super) fn routes() -> Router<AuthState> {
 pub(super) async fn author_index(
     state: &AuthState,
     actor: i64,
-    books: &[OwnedBook],
+    books: &[OwnedBookCard],
     headers: &HeaderMap,
 ) -> Response {
     let (csrf, cookies) = state.cookies.csrf_for_page(headers);
+    let covers = if state.cover_upload_enabled && !books.is_empty() {
+        let ids: Vec<_> = books
+            .iter()
+            .filter_map(|book| u64::try_from(book.id).ok())
+            .collect();
+        PgCoverSlots::new(state.accounts.pool().clone())
+            .public_card_ids(&ids)
+            .await
+            .unwrap_or_default()
+    } else {
+        HashSet::new()
+    };
     if !layer_books::enabled() {
-        return private_response(author_pages::index(books, &csrf), &cookies);
+        return private_response(author_pages::index(books, &covers, &csrf), &cookies);
     }
     let actor = match PositiveId::new(actor) {
         Ok(id) => id,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
-    match service.owned_layers(actor, 100).await {
+    let owned = service.owned_layers(actor, 100).await;
+    match owned {
         Ok(layers) if books.is_empty() && layers.is_empty() => {
-            private_response(author_pages::index(books, &csrf), &cookies)
+            private_response(author_pages::index(books, &covers, &csrf), &cookies)
         }
         Ok(layers) => private_response(
-            author_pages::index_with_layers(books, &layers, &csrf),
+            author_pages::index_with_layers(books, &covers, &layers, &csrf),
             &cookies,
         ),
         Err(_) => deny(StatusCode::SERVICE_UNAVAILABLE),

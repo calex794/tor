@@ -180,10 +180,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             skipped += 1;
             continue;
         }
-        let id = sha256[..6]
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
+        use std::fmt::Write as _;
+        let mut id = String::with_capacity(12);
+        for byte in &sha256[..6] {
+            write!(id, "{byte:02x}").expect("writing to String");
+        }
         match compare_one(&id, &original, mime, preview.as_deref()) {
             Ok((old, new)) => {
                 old_bytes += old;

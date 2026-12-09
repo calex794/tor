@@ -40,6 +40,7 @@ struct ChapterForm {
     command_key: String,
     access: Option<String>,
     price_amount: Option<i64>,
+    default_price_amount: Option<i64>,
     save_as_draft: Option<String>,
     is_delayed_publication: Option<String>,
     csrf_token: Option<String>,
@@ -194,7 +195,14 @@ async fn create_chapter(
         Some("1") => 0,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let access = form.access.as_deref().unwrap_or("free");
+    let (access, price_amount) = match tor_books::services::chapter_price_defaults::selected_price(
+        form.access.as_deref().unwrap_or("free"),
+        form.price_amount,
+        form.default_price_amount,
+    ) {
+        Ok(value) => value,
+        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    };
     let request = match save_chapter(SaveChapterRequest {
         book_id: id,
         chapter_id: None,
@@ -203,7 +211,7 @@ async fn create_chapter(
         title: &form.title,
         body: &body,
         access,
-        price_amount: form.price_amount.unwrap_or(0),
+        price_amount,
         command_key: &form.command_key,
     }) {
         Ok(request) => request,
@@ -255,7 +263,11 @@ async fn create_chapter(
     // Saving to a published book releases the free chapter immediately.
     // The B transaction writes its immutable edition, reader pointer and
     // first-release fact together; a draft book remains hidden until release.
-    let is_public = match state.authoring.owned_book_is_public(actor, id as i64).await {
+    let is_public = match state
+        .authoring
+        .owned_book_is_public(actor, request.book_id)
+        .await
+    {
         Ok(value) => value,
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -555,7 +567,12 @@ async fn publish_book(
         Err(status) => return deny(status),
     };
     match state.authoring.release_book(actor, id).await {
-        Ok(()) => private_response(Redirect::to(&format!("/books/{id}")), &[]),
+        // The release and independent site review are different gates.
+        // A successful owner operation must not land on a public 404.
+        Ok(()) => private_response(
+            Redirect::to(&format!("/me/books/{id}/registration-status")),
+            &[],
+        ),
         Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
         Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),

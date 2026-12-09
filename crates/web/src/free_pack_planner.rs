@@ -14,10 +14,7 @@ use tor_books::{
 };
 use tor_storage::{
     domain::provider::StorageError,
-    services::{
-        free_chapter::{FreeChapterObject, FreeChapterStore},
-        free_pack_write::prepare_free_pack,
-    },
+    services::{free_chapter::FreeChapterStore, free_pack_write::prepare_free_pack},
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,7 +69,8 @@ impl<S: FreeChapterStore> DropPackPlanner<S> {
         }
         self.last_book_id = *ids.last().ok_or(AuthorError::Unavailable)?;
         for book in ids {
-            match self.plan_one_book(book).await {
+            let planned = self.plan_one_book(book).await;
+            match planned {
                 Ok(Some(id)) => return Ok(PlannerResult::Scheduled(id)),
                 Ok(None) | Err(AuthorError::Conflict) => (),
                 Err(error) => return Err(error),
@@ -94,22 +92,13 @@ impl<S: FreeChapterStore> DropPackPlanner<S> {
             return Ok(None);
         };
         let key = deterministic_pack_key(&batch);
-        let mut bytes = Vec::with_capacity(batch.sources.len());
-        for src in &batch.sources {
-            let edition = FreeChapterObject::from_metadata(
-                src.chapter_id,
-                src.version_id,
-                src.content_sha256,
-                src.size_bytes,
-            )
-            .map_err(map_storage)?;
-            let source = self
-                .single
-                .get_verified(&edition)
-                .await
-                .map_err(map_storage)?;
-            bytes.push((edition, source));
-        }
+        let bytes = crate::free_pack_worker::source_read::read_verified_sources(
+            &self.single,
+            &self.private_bucket,
+            &batch.sources,
+        )
+        .await
+        .map_err(map_storage)?;
         let bucket = self.private_bucket.clone();
         // Timeout or cancellation must not bypass CPU backpressure. The slot
         // is kept inside the blocking task until compression really finishes.
@@ -159,7 +148,7 @@ fn deterministic_pack_key(batch: &PackPlannerBatch) -> String {
         hash.update(source.size_bytes.to_be_bytes());
     }
     let digest = hash.finalize();
-    let fingerprint: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let fingerprint = hex::encode(digest);
     format!(
         "private/free-packs/auto/{}/{fingerprint}.zst",
         batch.book_id
@@ -176,7 +165,8 @@ pub fn start_background<S: FreeChapterStore + 'static>(
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
-            match tokio::time::timeout(Duration::from_secs(300), planner.run_one()).await {
+            let planned = tokio::time::timeout(Duration::from_secs(300), planner.run_one()).await;
+            match planned {
                 Ok(Ok(PlannerResult::Idle)) => (),
                 Ok(Ok(PlannerResult::Scheduled(_))) => (),
                 Ok(Err(error)) => tracing::warn!(?error, "DROP planner admission unavailable"),

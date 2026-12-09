@@ -30,6 +30,25 @@ async function verify(browser, viewport) {
     const horizontalOverflow = await page.evaluate(() =>
       document.documentElement.scrollWidth > document.documentElement.clientWidth + 1);
     assert(!horizontalOverflow, "package storefront must fit the viewport");
+    const width = viewport.width === 390 ? 390 : 1440;
+    await require('./enot_special_get_audit.cjs')(page,'/layers/{layer_id}','/layers/'+fixture.layer,width,width===390?844:900);
+    const jump = page.getByRole('link',{name:'К условиям покупки',exact:true});
+    assert(await jump.isVisible());
+    assert.equal(await jump.getAttribute('href'),'#layer-purchase');
+    if(width===390){
+      assert(await jump.evaluate(node=>{
+        const rect=node.getBoundingClientRect();
+        return rect.top>=0&&rect.bottom<=innerHeight+1;
+      }), 'mobile purchase shortcut must be visible on first screen');
+    }
+    await jump.click();
+    await page.waitForURL('**/layers/'+fixture.layer+'#layer-purchase');
+    const offer=page.locator('#layer-purchase');
+    assert(await offer.isVisible());
+    assert(await offer.evaluate(node=>{
+      const rect=node.getBoundingClientRect();
+      return rect.top<innerHeight&&rect.bottom>0;
+    }), 'purchase conditions reached without submitting a purchase');
   } finally {
     await context.close();
   }

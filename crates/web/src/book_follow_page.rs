@@ -6,11 +6,14 @@ use axum::http::{HeaderMap, StatusCode};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_social::services::follow::PgCreatorFollows;
 
+mod owner_toc;
+
 #[derive(Clone)]
 pub(super) struct FollowBookControl {
     accounts: PgAccounts,
     creator_follows: PgCreatorFollows,
     cookies: CookiePolicy,
+    paid_author_available: bool,
 }
 
 impl FollowBookControl {
@@ -20,7 +23,14 @@ impl FollowBookControl {
             accounts,
             creator_follows,
             cookies: CookiePolicy { secure, origin },
+            paid_author_available: false,
         }
+    }
+
+    /// Only the router that mounts the real paid publisher may enable links.
+    pub(super) fn with_paid_author(mut self, available: bool) -> Self {
+        self.paid_author_available = available;
+        self
     }
 
     /// Reuse the verified account session and cookie origin for public book capture.
@@ -49,13 +59,13 @@ impl FollowBookControl {
         &self,
         headers: &HeaderMap,
         book_id: u64,
-    ) -> Result<(String, Vec<String>, bool), StatusCode> {
+    ) -> Result<(String, Vec<String>, Option<i64>), StatusCode> {
         let login = || {
             (
                 "<a class=\"ui-button ui-button--ghost\" href=\"/login\">Следить за книгой</a>"
                     .to_owned(),
                 Vec::new(),
-                false,
+                None,
             )
         };
         let Some(token) = self.cookies.session_token(headers) else {
@@ -100,18 +110,26 @@ impl FollowBookControl {
                 "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
             ));
         }
-        Ok((html, cookies, state.is_owner))
+        Ok((html, cookies, state.is_owner.then_some(user_id)))
     }
 }
 
 /// Inject controls only after the real PostgreSQL owner check. Markers are
 /// generated from public TOC numeric IDs, never from submitted HTML.
-fn personalize_book_detail(html: &str, book_id: u64, follow: &str, is_owner: bool) -> String {
+fn personalize_book_detail(
+    html: &str,
+    book_id: u64,
+    follow: &str,
+    is_owner: bool,
+    paid_author_available: bool,
+) -> String {
     let owner_actions = if is_owner {
         format!(
             "<nav class=\"book-owner-actions\" aria-label=\"Управление книгой\">\
              <a class=\"ui-button ui-button--small\" href=\"/me/books/{book_id}/chapters/new\">Добавить главу</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/chapters/import\">Импорт глав</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/description\">Аннотация</a>\
+             <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}/settings\">Настройки книги</a>\
              <a class=\"ui-button ui-button--ghost ui-button--small\" href=\"/me/books/{book_id}\">Управление книгой</a>\
              </nav>"
         )
@@ -136,19 +154,22 @@ fn personalize_book_detail(html: &str, book_id: u64, follow: &str, is_owner: boo
             return output;
         };
         let raw = &input[..end];
+        let (raw, editable) = match raw.strip_prefix("paid:") {
+            Some(id) => (id, paid_author_available),
+            None => (raw, true),
+        };
         if is_owner
+            && editable
             && raw.len() <= 20
             && !raw.is_empty()
             && raw.bytes().all(|value| value.is_ascii_digit())
+            && let Ok(chapter_id) = raw.parse::<u64>()
+            && chapter_id > 0
         {
-            if let Ok(chapter_id) = raw.parse::<u64>() {
-                if chapter_id > 0 {
-                    output.push_str(&format!(
-                        "<a class=\"ui-button ui-button--ghost ui-button--small\" \
+            output.push_str(&format!(
+                "<a class=\"ui-button ui-button--ghost ui-button--small\" \
                          href=\"/me/books/{book_id}/chapters/{chapter_id}/edit\">Редактировать</a>"
-                    ));
-                }
-            }
+            ));
         }
         input = &input[end + END.len()..];
     }
@@ -163,17 +184,37 @@ pub(super) async fn attach(
     headers: &HeaderMap,
     book_id: u64,
     html: axum::response::Html<String>,
+    query: &super::TocQuery,
 ) -> axum::response::Response {
     use axum::response::IntoResponse;
     let Some(control) = control else {
-        return axum::response::Html(personalize_book_detail(&html.0, book_id, "", false))
+        let body = owner_toc::strip_markers(html.0);
+        return axum::response::Html(personalize_book_detail(&body, book_id, "", false, false))
             .into_response();
     };
     match control.render(headers, book_id).await {
-        Ok((action, cookies, is_owner)) => crate::auth_cookies::private_response(
-            axum::response::Html(personalize_book_detail(&html.0, book_id, &action, is_owner)),
-            &cookies,
-        ),
+        Ok((action, cookies, owner)) => {
+            let body = match owner {
+                Some(actor) => {
+                    match owner_toc::decorate(control, headers, book_id, actor, query, html.0).await
+                    {
+                        Ok(body) => body,
+                        Err(status) => return crate::auth_cookies::private_response(status, &[]),
+                    }
+                }
+                None => owner_toc::strip_markers(html.0),
+            };
+            crate::auth_cookies::private_response(
+                axum::response::Html(personalize_book_detail(
+                    &body,
+                    book_id,
+                    &action,
+                    owner.is_some() && query.view.as_deref() != Some("reader"),
+                    control.paid_author_available,
+                )),
+                &cookies,
+            )
+        }
         Err(status) => crate::auth_cookies::private_response(status, &[]),
     }
 }
@@ -184,32 +225,49 @@ mod tests {
 
     const DETAIL: &str = "<!--BOOK_FOLLOW_ACTION--><!--BOOK_OWNER_ACTIONS-->\
          <ol><li>Бесплатная<!--BOOK_OWNER_EDIT:12--></li>\
-         <li>Платная</li></ol>";
+         <li>Платная<!--BOOK_OWNER_EDIT:paid:13--></li></ol>";
 
     #[test]
     fn owner_can_edit_public_free_chapters_directly_from_the_book() {
-        let html = personalize_book_detail(DETAIL, 77, "Следить", true);
+        let html = personalize_book_detail(DETAIL, 77, "Следить", true, false);
         assert!(html.contains("Следить"));
         assert!(html.contains("/me/books/77/chapters/new"));
         assert!(html.contains("/me/books/77/chapters/12/edit"));
+        assert!(!html.contains("/me/books/77/chapters/13/edit"));
         assert!(html.contains("/me/books/77/description"));
         assert!(!html.contains("<!--BOOK_OWNER_"));
     }
 
     #[test]
-    fn guest_and_non_owner_never_receive_authoring_links() {
-        let html = personalize_book_detail(DETAIL, 77, "Следить", false);
-        assert!(html.contains("Следить"));
-        assert!(!html.contains("/me/books/77"));
-        assert!(!html.contains("Редактировать"));
+    fn owner_can_edit_paid_chapters_only_with_the_real_publisher() {
+        let html = personalize_book_detail(DETAIL, 77, "Следить", true, true);
+        assert!(html.contains("/me/books/77/chapters/12/edit"));
+        assert!(html.contains("/me/books/77/chapters/13/edit"));
         assert!(!html.contains("<!--BOOK_OWNER_"));
     }
 
     #[test]
+    fn guest_and_non_owner_never_receive_authoring_links() {
+        for available in [false, true] {
+            let html = personalize_book_detail(DETAIL, 77, "Следить", false, available);
+            assert!(html.contains("Следить"));
+            assert!(!html.contains("/me/books/77"));
+            assert!(!html.contains("Редактировать"));
+            assert!(!html.contains("<!--BOOK_OWNER_"));
+        }
+    }
+
+    #[test]
     fn malformed_internal_chapter_marker_is_not_an_author_link() {
-        let html =
-            personalize_book_detail("<!--BOOK_OWNER_EDIT:12%22onclick=alert(1)-->", 77, "", true);
-        assert!(!html.contains("/edit"));
-        assert!(!html.contains("onclick"));
+        for marker in [
+            "<!--BOOK_OWNER_EDIT:12%22onclick=alert(1)-->",
+            "<!--BOOK_OWNER_EDIT:paid:12%22onclick=alert(1)-->",
+            "<!--BOOK_OWNER_EDIT:paid:0-->",
+        ] {
+            let html = personalize_book_detail(marker, 77, "", true, true);
+            assert!(!html.contains("/edit"));
+            assert!(!html.contains("onclick"));
+            assert!(!html.contains("<!--BOOK_OWNER_"));
+        }
     }
 }

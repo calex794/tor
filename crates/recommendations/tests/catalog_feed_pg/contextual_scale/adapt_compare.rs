@@ -11,7 +11,7 @@ const FRESH: Duration = Duration::from_secs(1);
 const MIN_MS: u64 = 250;
 const MAX_MS: u64 = 5000;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Policy {
     Baseline,
     AgeAware,
@@ -381,19 +381,65 @@ async fn trial(f: &Fixture, pool: &PgPool, sentinel: i64, policy: Policy, round:
     stop(f, &[generation]).await;
 }
 
+const BENCHMARK_ORDERS: [[Policy; 3]; 2] = [
+    [Policy::Baseline, Policy::AgeAware, Policy::ProgressBudget],
+    [Policy::ProgressBudget, Policy::AgeAware, Policy::Baseline],
+];
+
+fn benchmark_orders(github_actions: Option<&str>, event: Option<&str>) -> &'static [[Policy; 3]] {
+    // All three policies run against the same 100k real PG fixture on every
+    // PR. Only the reverse-order repeat is reserved for full acceptance.
+    // Unknown, local, push, scheduled and manual runs retain both rounds.
+    if github_actions == Some("true") && event == Some("pull_request") {
+        &BENCHMARK_ORDERS[..1]
+    } else {
+        &BENCHMARK_ORDERS
+    }
+}
+
 pub(super) async fn run(f: &Fixture, pool: &PgPool, sentinel: i64) {
     pacing_never_accelerates_on_high_or_missing_pressure();
-    // Reverse order in round 2 to expose warm-cache and runner-order effects.
-    for (round, order) in [
-        [Policy::Baseline, Policy::AgeAware, Policy::ProgressBudget],
-        [Policy::ProgressBudget, Policy::AgeAware, Policy::Baseline],
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        for policy in order {
-            trial(f, pool, sentinel, policy, round + 1).await;
+    let actions = std::env::var("GITHUB_ACTIONS").ok();
+    let event = std::env::var("GITHUB_EVENT_NAME").ok();
+    let orders = benchmark_orders(actions.as_deref(), event.as_deref());
+    // Full acceptance reverses order to expose warm-cache and runner-order effects.
+    for (round, order) in orders.iter().enumerate() {
+        for &policy in order {
+            Box::pin(trial(f, pool, sentinel, policy, round + 1)).await;
         }
+    }
+    eprintln!(
+        "ADAPT_PG_PROFILE candidates_min=100000 rounds={} trials={} reader_offered={} probe_offered={}",
+        orders.len(),
+        orders.len() * 3,
+        orders.len() * 3 * 170,
+        orders.len() * 3 * 40,
+    );
+}
+
+#[test]
+fn benchmark_profile_keeps_all_policies_and_full_acceptance() {
+    let forward = [Policy::Baseline, Policy::AgeAware, Policy::ProgressBudget];
+    let reverse = [Policy::ProgressBudget, Policy::AgeAware, Policy::Baseline];
+    assert_eq!(
+        benchmark_orders(Some("true"), Some("pull_request")),
+        &[forward]
+    );
+    for event in [
+        None,
+        Some("push"),
+        Some("schedule"),
+        Some("workflow_dispatch"),
+        Some("workflow_call"),
+        Some("unknown"),
+    ] {
+        assert_eq!(benchmark_orders(Some("true"), event), &[forward, reverse]);
+    }
+    for actions in [None, Some("false"), Some("TRUE")] {
+        assert_eq!(
+            benchmark_orders(actions, Some("pull_request")),
+            &[forward, reverse]
+        );
     }
 }
 

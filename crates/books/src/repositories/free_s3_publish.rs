@@ -36,10 +36,10 @@ pub struct PgFreeS3Publication {
 }
 
 fn write_error(error: sqlx::Error) -> AuthorError {
-    if let sqlx::Error::Database(ref db) = error {
-        if matches!(db.code().as_deref(), Some("23503" | "23505" | "23514")) {
-            return AuthorError::Conflict;
-        }
+    if let sqlx::Error::Database(ref db) = error
+        && matches!(db.code().as_deref(), Some("23503" | "23505" | "23514"))
+    {
+        return AuthorError::Conflict;
     }
     AuthorError::Unavailable
 }
@@ -266,6 +266,7 @@ impl PgFreeS3Publication {
         {
             return Err(AuthorError::Invalid);
         }
+        let size_bytes = i64::try_from(size_bytes).map_err(|_| AuthorError::Invalid)?;
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let book_visibility: Option<String> = sqlx::query_scalar(
             "SELECT visibility FROM books WHERE id=$1 AND owner_user_id=$2
@@ -330,7 +331,7 @@ impl PgFreeS3Publication {
             .bind(private_bucket)
             .bind(&key)
             .bind(content_hash.as_slice())
-            .bind(size_bytes as i64)
+            .bind(size_bytes)
             .fetch_one(&mut *tx)
             .await
             .map_err(write_error)?;
@@ -353,7 +354,7 @@ impl PgFreeS3Publication {
         .bind(private_bucket)
         .bind(&key)
         .bind(content_hash.as_slice())
-        .bind(size_bytes as i64)
+        .bind(size_bytes)
         .execute(&mut *tx)
         .await
         .map_err(write_error)?;
@@ -384,6 +385,14 @@ impl PgFreeS3Publication {
             .execute(&mut *tx)
             .await
             .map_err(write_error)?;
+        sqlx::query(
+            "UPDATE chapters SET visibility='public'
+             WHERE id=$1 AND visibility='draft'",
+        )
+        .bind(chapter_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(write_error)?;
         if book_visibility == "public" {
             sqlx::query(
                 "INSERT INTO chapter_first_release_events
@@ -400,14 +409,6 @@ impl PgFreeS3Publication {
             )
             .await?;
         }
-        sqlx::query(
-            "UPDATE chapters SET visibility='public'
-             WHERE id=$1 AND visibility='draft'",
-        )
-        .bind(chapter_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(write_error)?;
         tx.commit().await.map_err(write_error)?;
         Ok(())
     }

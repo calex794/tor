@@ -6,7 +6,27 @@
 //! This service is NOT wired to an HTTP route until CSRF, Origin, rate
 //! limiting, private S3 and the protected browser are verified end-to-end.
 mod assets;
+mod current_free;
+mod free_assets;
+mod saved_free;
+mod verified_source;
 pub use assets::{issue_paid_admin_asset_grant, issue_paid_asset_grant};
+pub use current_free::{
+    issue_current_encrypted_free_grant, CurrentEncryptedFreeGrant, CurrentEncryptedFreePort,
+    CurrentEncryptedFreeRef, CurrentFreeAccess,
+};
+pub use free_assets::{
+    issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
+    FreeAssetAccess,
+};
+pub use saved_free::{
+    issue_saved_encrypted_free_grant, SavedEncryptedFreeGrant, SavedEncryptedFreePort,
+    SavedEncryptedFreeRef,
+};
+pub use verified_source::{
+    read_current_encrypted_free_asset_body, read_current_encrypted_free_source,
+    read_saved_encrypted_free_asset_body,
+};
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use time::{format_description::well_known::Rfc3339, Duration, OffsetDateTime};

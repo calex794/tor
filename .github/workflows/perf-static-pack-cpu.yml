@@ -1,0 +1,59 @@
+name: PERF-STATIC PACK CPU comparison (advisory)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/perf-static-pack-cpu.yml'
+      - 'crates/storage/tests/perf_static_pack_cpu.rs'
+      - 'tools/perf_static_bench/pack_cpu_report.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-static-pack-cpu-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+          components: rustfmt
+      - name: Record revisions and build Release test
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/perf-pack-cpu"
+          mkdir -p "$root"
+          git rev-parse HEAD > "$root/revision.txt"
+          rustc -Vv >> "$root/revision.txt"
+          lscpu > "$root/cpu.txt"
+          sha256sum Cargo.lock crates/storage/tests/perf_static_pack_cpu.rs > "$root/input.sha256"
+          rustfmt --edition 2021 --check crates/storage/tests/perf_static_pack_cpu.rs
+          cargo test --release --locked -p tor-storage --test perf_static_pack_cpu --no-run
+      - name: Compare inline and offloaded proof CPU
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/perf-pack-cpu"
+          /usr/bin/time -v -o "$root/process.txt" \
+            cargo test --release --locked -p tor-storage --test perf_static_pack_cpu \
+              -- --ignored --nocapture --test-threads=1 | tee "$root/results.log"
+          python3 tools/perf_static_bench/pack_cpu_report.py "$root/results.log" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Retain evidence
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: perf-static-pack-cpu
+          path: ${{ runner.temp }}/perf-pack-cpu/
+          if-no-files-found: warn
+          retention-days: 14

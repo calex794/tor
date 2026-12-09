@@ -5,6 +5,7 @@ use axum::{
 };
 use std::fmt::Write;
 mod account;
+pub(crate) mod admin_shell;
 mod layer_storefront;
 pub use layer_storefront::{
     offer_page as layer_offer_page, purchase_error as layer_purchase_error,
@@ -27,10 +28,14 @@ pub use session_security::active_sessions;
 mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
+mod reader_guest;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
+pub(crate) use reader_free::{reader_with_public_transport, FreeReaderTransport};
+pub(crate) use reader_guest::guest_chapter;
 mod reader_private;
 #[allow(unused_imports)]
 pub use reader_private::private_reader;
+pub(crate) use reader_private::private_reader_with_transport;
 pub use reader_private::{private_reader_with_options, PrivateReaderOptions};
 mod paywall;
 pub use paywall::{paid_chapter_paywall, paid_chapter_paywall_checkout};
@@ -91,14 +96,14 @@ fn layout_with_seo(
         html = html
             .replace(
                 "</head>",
-                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\\n</head>",
+                "<link rel=\"stylesheet\" href=\"/assets/surprise.css\">\n</head>",
             )
             .replace(
                 "</body>",
-                "<script src=\"/assets/surprise.js\" defer></script>\\n</body>",
+                "<script src=\"/assets/surprise.js\" defer></script>\n</body>",
             );
     }
-    Html(crate::header_nav::render(html))
+    Html(site_theme::render(crate::header_nav::render(html)))
 }
 /// The S0 demo and the PostgreSQL book view share exactly one page shell.
 pub fn book_detail(book: &PublicBookCard) -> Html<String> {
@@ -135,10 +140,12 @@ fn book_detail_with_chapters_cover_internal(
             if chapter.is_paid {
                 write!(
                     items,
-                    "<li class=\"chapter-toc__item chapter-toc__item--paid\"><a href=\"/reader/{}\">Глава {}. {title}</a><span class=\"chapter-toc__badge\">Платная · нужен доступ</span></li>",
+                    "<li class=\"chapter-toc__item chapter-toc__item--paid\"><a href=\"/reader/{}\">Глава {}. {title}</a><span class=\"chapter-toc__badge\">Платная · нужен доступ</span>",
                     chapter.id, chapter.number
                 )
                 .expect("writing String");
+                write!(items, "<!--BOOK_OWNER_EDIT:paid:{}--></li>", chapter.id)
+                    .expect("writing String");
             } else {
                 write!(
                     items,
@@ -161,7 +168,7 @@ fn book_detail_with_chapters_cover_internal(
         .expect("writing String");
     }
     let section = format!(
-        "<section class=\"book-section-card chapter-toc\" id=\"chapters\" aria-labelledby=\"toc-title\"><p class=\"book-section-card__kicker\">Оглавление</p><h2 class=\"book-section-card__title\" id=\"toc-title\">Главы книги</h2>{items}</section>"
+        "<section class=\"book-section-card chapter-toc\" id=\"chapters\" aria-labelledby=\"toc-title\"><p class=\"book-section-card__kicker\">Оглавление</p><h2 class=\"book-section-card__title\" id=\"toc-title\">Главы книги</h2><!--BOOK_TOC_ITEMS_START-->{items}<!--BOOK_TOC_ITEMS_END--></section>"
     );
     // The CTA is only a chapter already verified as public and free by PgReader.
     // A paid TOC link only opens a public metadata paywall, never a grant.
@@ -425,6 +432,7 @@ mod library_saved_free;
 pub use library_saved_free::{
     saved_archive_list, saved_free_reader, saved_free_reader_with_paginated_toc,
 };
+pub(crate) use library_saved_free::{saved_free_reader_with_transport, SavedFreeTransport};
 
 pub async fn stylesheet() -> impl IntoResponse {
     (
@@ -437,6 +445,7 @@ pub async fn stylesheet() -> impl IntoResponse {
 }
 
 mod appearance;
+pub(crate) mod site_theme;
 /// Reviewed public asset handlers stay in this module for RIL guard auditing.
 pub async fn newboo_stylesheet() -> impl IntoResponse {
     appearance::newboo_stylesheet().await
@@ -555,7 +564,7 @@ pub async fn brand_logo_dark() -> impl IntoResponse {
     )
 }
 
-pub fn inactive_account_page(title: &str) -> impl IntoResponse {
+pub fn inactive_account_page(title: &str) -> impl IntoResponse + use<> {
     ([(header::CACHE_CONTROL, "no-store")],
      layout(title, "Аккаунты пока недоступны.", "<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Профиль читателя</p><h1>Аккаунты пока не открыты</h1><p class=\"page-description\">Вход и регистрация будут доступны после завершения проверки безопасности и подключения постоянной базы данных. Сейчас каталог можно просматривать без аккаунта.</p><a class=\"button\" href=\"/catalog\">Перейти в каталог</a></div></div></section>"))
 }

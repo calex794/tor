@@ -2,6 +2,7 @@
 // Disposable process acceptance for the actual main/flow_runtime wiring.
 // Run after building tor-web with both durable H and F collectors integrated.
 const {spawn,execFileSync} = require('node:child_process');
+const {createHash} = require('node:crypto');
 const {createServer,createConnection} = require('node:net');
 const http = require('node:http');
 const fs = require('node:fs');
@@ -70,9 +71,12 @@ async function start(kind,before) {
   const name='flow_lifecycle_'+kind+'_'+Date.now();
   const url=new URL(db);url.searchParams.set('application_name',name);
   const log=fs.openSync(path.join(logs,kind+'.log'),'w');
-  const child=spawn(binary,[],{env:{...process.env,DATABASE_URL:url.toString(),
+  const env={...process.env,DATABASE_URL:url.toString(),
     TOR_AUTH_ENABLED:'1',TOR_PUBLIC_ORIGIN:base,TOR_LISTEN_ADDR:'127.0.0.1:'+listen,
-    TOR_FLOW_OBSERVATIONS_ENABLED:'1',TOR_FLOW_SIGNALS_ENABLED:'0'},stdio:['ignore',log,log]});
+    TOR_FLOW_OBSERVATIONS_ENABLED:'1',TOR_FLOW_SIGNALS_ENABLED:'0'};
+  // Run the real default-on recommendation surface, not a legacy fixture opt-in.
+  delete env.TOR_RECOMMENDATIONS_ENABLED;
+  const child=spawn(binary,[],{env,stdio:['ignore',log,log]});
   fs.closeSync(log);
   let spawnError;
   const done=new Promise(resolve=>{
@@ -169,10 +173,25 @@ function selected(snapshot,live) {
     assert.ok(stopped.cards.every(x=>x.retired));
     assert.equal(number('SELECT coalesce(sum(html_requests),0)::bigint FROM ril_flow_observed_hourly WHERE surface_code=1'),htmlBefore+1,
       'the final successful in-flight HTML response must be persisted once');
-    assert.equal(number('SELECT coalesce(sum(opportunities),0)::bigint FROM flow_observation_hourly WHERE book_id='+book),1,
-      'the final server-issued card must settle before F retires');
-    assert.equal(number('SELECT count(*) FROM flow_observation_proofs WHERE book_id='+book),1,
-      'the final server-issued proof must be registered once');
+    // The catalog card and the separate recommendation card may present the
+    // same book. A card is an opportunity, not a unique book or visitor.
+    // Match persisted proof digests to the exact rendered cards, rather than
+    // assuming one proof or accepting a larger count without provenance.
+    const bookCards=[...response.body.matchAll(/<article\b([^>]*)>([\s\S]*?)<\/article>/g)]
+      .filter(card=>card[2].includes('href="/books/'+book+'"'))
+      .map(card=>({attrs:card[1],proof:card[1].match(/\bdata-flow-proof="([A-Za-z0-9_-]{43})"/)?.[1]}));
+    const catalogCards=bookCards.filter(card=>card.attrs.includes('book-mini-card--compact'));
+    const recCards=bookCards.filter(card=>card.attrs.includes('data-rec-card'));
+    assert.equal(catalogCards.length,1,'the final catalog card must be present once');
+    assert.ok(recCards.length<=1,'the recommendation panel must not duplicate the book');
+    assert.equal(bookCards.length,catalogCards.length+recCards.length);
+    assert.ok(bookCards.every(card=>card.proof),'each final visible card must have a server-issued proof');
+    const digests=bookCards.map(card=>createHash('sha256').update(Buffer.from(card.proof,'base64url')).digest('hex')).sort();
+    assert.equal(new Set(digests).size,digests.length,'distinct placements must have distinct proofs');
+    assert.equal(number('SELECT coalesce(sum(opportunities),0)::bigint FROM flow_observation_hourly WHERE book_id='+book),digests.length,
+      'each final server-issued card must settle once before F retires');
+    assert.deepEqual(sql("SELECT encode(digest,'hex') FROM flow_observation_proofs WHERE book_id="+book+" ORDER BY digest").split('\n').sort(),digests,
+      'exactly the final rendered proofs must be registered once');
     console.log('FLOW_LIFECYCLE_AFTER_DRAIN '+JSON.stringify({status:response.status,exit,
       htmlRetired:stopped.html.map(x=>x.retired),cardsRetired:stopped.cards.map(x=>x.retired)}));
     server=null;

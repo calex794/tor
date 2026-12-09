@@ -26,6 +26,17 @@ pub(super) struct UpdateForm {
     csrf_token: Option<String>,
 }
 
+impl From<UpdateForm> for ProfileUpdate {
+    fn from(form: UpdateForm) -> Self {
+        Self {
+            display_name: form.display_name,
+            handle: form.handle,
+            adult_enabled: form.adult_enabled,
+            expected_revision: form.expected_revision,
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct ProfileJson {
     id: String,
@@ -63,6 +74,39 @@ pub(super) fn api_error(status: StatusCode, code: &'static str, message: &'stati
     )
 }
 
+async fn author_publication_settings(
+    state: &AuthState,
+    actor: i64,
+    csrf: &str,
+) -> Result<String, StatusCode> {
+    let price = state
+        .authoring
+        .author_chapter_price_default(actor)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let template = state
+        .authoring
+        .author_delayed_publication_template(actor)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let volume = if state.checkout.batch_volume_discount_enabled() {
+        Some(
+            state
+                .authoring
+                .author_volume_discount(actor)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        )
+    } else {
+        None
+    };
+    let mut html = super::author_price_defaults::account_form(price, volume, csrf);
+    html.push_str(
+        &super::author_price_defaults::delayed_template::account_form(template.as_ref(), csrf),
+    );
+    Ok(html)
+}
+
 pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
@@ -74,7 +118,15 @@ pub(super) async fn page(State(state): State<AuthState>, headers: HeaderMap) -> 
         _ => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    private_response(pages::profile_settings(&profile, &csrf, None), &cookies)
+    let publication = match author_publication_settings(&state, actor, &csrf).await {
+        Ok(html) => html,
+        Err(status) => return private_response(status, &[]),
+    };
+    let mut html = pages::profile_settings(&profile, &csrf, None, None);
+    html.0 = html
+        .0
+        .replace("<!--AUTHOR_CHAPTER_PRICE_FORM-->", &publication);
+    private_response(html, &cookies)
 }
 
 pub(super) async fn api_get(State(state): State<AuthState>, headers: HeaderMap) -> Response {
@@ -132,14 +184,8 @@ fn profile_json(p: Profile, delivery_settings: String, csrf_token: String) -> Pr
 async fn save(
     accounts: &PgAccounts,
     actor: i64,
-    form: UpdateForm,
+    mut update: ProfileUpdate,
 ) -> Result<i64, (StatusCode, &'static str, &'static str)> {
-    let mut update = ProfileUpdate {
-        display_name: form.display_name,
-        handle: form.handle,
-        adult_enabled: form.adult_enabled,
-        expected_revision: form.expected_revision,
-    };
     update
         .validate()
         .map_err(|message| (StatusCode::UNPROCESSABLE_ENTITY, "INVALID_PROFILE", message))?;
@@ -156,6 +202,16 @@ async fn save(
                 StatusCode::CONFLICT,
                 "HANDLE_UNAVAILABLE",
                 "Этот адрес профиля недоступен",
+            ),
+            ProfileError::HandleLocked => (
+                StatusCode::CONFLICT,
+                "HANDLE_LOCKED",
+                "Логин уже закреплён. Бесплатно изменить или удалить его нельзя",
+            ),
+            ProfileError::PrivateEmail => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "PRIVATE_EMAIL",
+                "Не используйте свою электронную почту в публичном имени",
             ),
             ProfileError::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -183,16 +239,22 @@ pub(super) async fn submit(
         Err(status) => return private_response(status, &[]),
     };
     let csrf = form.csrf_token.clone().unwrap_or_default();
-    match save(&state.accounts, actor, form).await {
+    let update = ProfileUpdate::from(form);
+    match save(&state.accounts, actor, update.clone()).await {
         Ok(_) => private_response(Redirect::to("/me/settings"), &[]),
         Err((status, _, message)) => match state.accounts.profile(actor).await {
-            Ok(Some(profile)) => private_response(
-                (
-                    status,
-                    pages::profile_settings(&profile, &csrf, Some(message)),
-                ),
-                &[],
-            ),
+            Ok(Some(profile)) => {
+                let publication = match author_publication_settings(&state, actor, &csrf).await {
+                    Ok(html) => html,
+                    Err(status) => return private_response(status, &[]),
+                };
+                let mut html =
+                    pages::profile_settings(&profile, &csrf, Some(message), Some(&update));
+                html.0 = html
+                    .0
+                    .replace("<!--AUTHOR_CHAPTER_PRICE_FORM-->", &publication);
+                private_response((status, html), &[])
+            }
             _ => private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         },
     }
@@ -229,7 +291,7 @@ pub(super) async fn api_patch(
         }
         Err(status) => return api_error(status, "UNAVAILABLE", "Повторите позже"),
     };
-    match save(&state.accounts, actor, form).await {
+    match save(&state.accounts, actor, form.into()).await {
         Ok(revision) => private_response(Json(RevisionJson { revision }), &[]),
         Err((status, code, message)) => api_error(status, code, message),
     }

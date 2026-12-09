@@ -34,8 +34,13 @@ const MARKER: &str = "S349_NEW_BODY_ONLY_IN_S3_47b935";
 const MARKDOWN: &str =
     "S349_NEW_BODY_ONLY_IN_S3_47b935\n\nNew chapter with Unicode: \u{1f600} \u{6587}";
 
+#[path = "support/enot_visual_capture.rs"]
+mod enot_visual_capture;
+
 #[path = "free_author_s3_pg/admin_s3.rs"]
 mod admin_s3;
+#[path = "free_author_s3_pg/d001_single_compaction_drill.rs"]
+mod d001_single_compaction_drill;
 #[path = "free_author_s3_pg/traffic.rs"]
 mod traffic;
 
@@ -261,6 +266,25 @@ async fn s349_author_form_bodyless_pg_direct_browser_and_tamper_denial() {
             .as_u16(),
         403
     );
+    // An anonymous signed grant has no reader_open_intent. Its exact
+    // SINGLE must nevertheless receive a durable delivery hold.
+    let hold_sql = format!(
+        "SELECT count(*) FROM d001_free_single_delivery_holds
+         WHERE chapter_id={chapter} AND version_id={version}
+           AND protected_until>clock_timestamp()+interval '4 minutes'"
+    );
+    assert_eq!(pg(&url, &hold_sql), "0");
+    assert_eq!(
+        http.get(format!("{ORIGIN}/api/v1/chapters/{chapter}/free-grant"))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        200
+    );
+    assert_eq!(pg(&url, &hold_sql), "1");
+    println!("D001_ANONYMOUS_SINGLE_DELIVERY_HOLD_OK");
     let read = browser(json!({
         "mode": "read", "origin": ORIGIN, "storage_origin": ENDPOINT,
         "chapter": chapter, "markdown": MARKDOWN, "marker": MARKER,
@@ -331,6 +355,17 @@ async fn s349_author_form_bodyless_pg_direct_browser_and_tamper_denial() {
     assert_eq!(plain.status().as_u16(), 200);
     assert_eq!(plain.headers()["content-type"], "text/plain; charset=utf-8");
     assert_eq!(plain.headers()["cache-control"], "no-store");
+    assert_eq!(plain.headers()["vary"], "Cookie");
+    assert_eq!(
+        plain.headers()["x-tor-free-version-id"],
+        version.to_string().as_str()
+    );
+    assert_eq!(
+        plain.headers()["x-tor-free-size"],
+        MARKDOWN.len().to_string().as_str()
+    );
+    let expected_sha = hex::encode(sha2::Sha256::digest(MARKDOWN.as_bytes()));
+    assert_eq!(plain.headers()["x-tor-free-sha256"], expected_sha.as_str());
     assert!(!plain.headers().contains_key("location"));
     assert_eq!(plain.bytes().await.unwrap().as_ref(), MARKDOWN.as_bytes());
     let grant_url = format!("{ORIGIN}/api/v1/chapters/{chapter}/free-grant");
@@ -353,7 +388,7 @@ async fn s349_author_form_bodyless_pg_direct_browser_and_tamper_denial() {
         "a held SINGLE must not retain its no-JS source"
     );
     pg(&url,&format!("INSERT INTO account_roles(user_id,role,is_active) VALUES({owner},'administrator',true)"));
-    admin_s3::check_connection_form(&http, &url, &session, &no_js_session).await;
+    admin_s3::check_connection_form(&http, &url, &session, &no_js_session, owner).await;
     let admin = browser(json!({"mode":"read","admin":true,"origin":ORIGIN,
         "storage_origin":ENDPOINT,"chapter":chapter,"session":session,"marker":MARKER}));
     assert_eq!(admin["read"], true);

@@ -1,5 +1,6 @@
 //! Validation and outputs for the first authenticated author journey.
 #![forbid(unsafe_code)]
+use super::book_registration::CreationSettings;
 use crate::domain::BookKey;
 use std::{error::Error, fmt};
 
@@ -44,6 +45,7 @@ pub struct NewBook {
     pub project_status: String,
     pub catalog_section: String,
     pub alt_titles: Vec<String>,
+    pub creation_settings: CreationSettings,
 }
 
 pub fn new_book(
@@ -81,6 +83,7 @@ pub fn new_book(
         project_status: String::new(),
         catalog_section: String::new(),
         alt_titles: Vec::new(),
+        creation_settings: CreationSettings::default(),
     })
 }
 
@@ -124,7 +127,7 @@ pub fn new_book_with_discovery(
             }
         }
     }
-    book.author_name = author.to_owned();
+    author.clone_into(&mut book.author_name);
     book.genres = labels;
     Ok(book)
 }
@@ -323,6 +326,15 @@ pub struct SavedChapter {
 pub struct OwnedBook {
     pub id: i64,
     pub title: String,
+}
+
+pub struct OwnedBookCard {
+    pub id: i64,
+    pub title: String,
+    pub visibility: String,
+    pub visibility_status: String,
+    pub awaiting_deletion: bool,
+    pub last_chapter_no: Option<i32>,
 }
 
 pub struct OwnedChapterSummary {

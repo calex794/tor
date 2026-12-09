@@ -1,4 +1,6 @@
 // Real desktop/mobile acceptance: draft-book release and immediate public free Save.
+const { randomBytes } = require('node:crypto');
+const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -6,6 +8,7 @@ const { performance } = require('node:perf_hooks');
 const { approvePendingBookForIsolatedCi } = require('./site_moderation_ci.cjs');
 
 const { inspectChapterRelease } = require('./author_release_visual.cjs');
+const { assertPinnedPublicCsp } = require('./flow_csp_fixture.cjs');
 
 const base = 'http://127.0.0.1:3098';
 const out = process.env.TOR_AUTHOR_SHOTS || 'author-chapter-shots';
@@ -34,6 +37,10 @@ async function inspect(page, viewport, name) {
     viewport + '/' + name + ': horizontal overflow ' + JSON.stringify(sizes)
   );
   assert(await page.locator('h1').isVisible(), viewport + '/' + name + ': missing heading');
+  const role=name.startsWith('book-index-')||name.startsWith('author-form-')?'page':
+    name.startsWith('book-workspace-')?'book':null;
+  if(role) await require('./enot_typography_roles.cjs').assertHeadingRole(
+    page.locator('h1'),[role],viewport+'/'+name);
   await page.screenshot({
     path: path.join(out, 'author-' + viewport + '-' + name + '.png'),
     fullPage: true,
@@ -54,6 +61,11 @@ async function inspectCompactAuthorNav(page, label) {
     label + ': redundant logout still consumes author nav space');
   assert(await page.locator('.site-header__auth').getByText('Выйти', { exact:true }).isVisible(),
     label + ': compact author navigation lost accessible logout');
+  const toggle = nav.locator('#account-workspace-nav-toggle');
+  assert(await nav.locator('.dashboard-nav').isHidden(), label + ': menu is not collapsed');
+  assert((await nav.locator('.workspace-nav-toggle__label').boundingBox()).height >= 44);
+  await toggle.focus();
+  await page.keyboard.press('Space');
   const groups = nav.locator('.account-nav-group summary');
   assert(await groups.count() === 2, label + ': native account menu groups missing');
   for (let i = 0; i < 2; i++) {
@@ -63,6 +75,9 @@ async function inspectCompactAuthorNav(page, label) {
   }
   assert(await nav.locator('.account-nav-primary a').count() >= 4,
     label + ': primary account links were removed');
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  assert(await nav.locator('.dashboard-nav').isHidden(), label + ': menu failed to close');
 }
 
 // UI-10A: the demo /books/1 card has no chapters. Verify all three
@@ -86,16 +101,12 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
     .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
   const bookResponse = await page.context().request.get(base + '/books/' + bookId);
   assert(bookResponse.status() === 200, where + ': book GET probe failed');
-  const bookCsp = bookResponse.headers()['content-security-policy'] || '';
-  assert(bookCsp.includes("default-src 'none'") &&
-    bookCsp.includes("script-src 'none'") &&
-    !bookCsp.includes('unsafe-inline') && !bookCsp.includes('unsafe-eval'),
-    where + ': real personalized book lost its strict no-script CSP');
+  await assertPinnedPublicCsp(bookResponse, [], where);
   const picker = page.locator('[data-tor-appearance]');
   assert(await picker.isHidden(),
     where + ': script-free real book shows a nonfunctional picker');
   // UI-12: native details must reveal all three distinct public actions,
-  // work from keyboard with strict no-script CSP, and return to closed state.
+  // work from keyboard without a UI script, and return to closed state.
   const more = page.locator('.book-hero-more');
   assert(await more.count() === 1, where + ': missing compact secondary actions');
   const moreSummary = more.locator('summary');
@@ -143,6 +154,8 @@ async function inspectRealBookAppearances(page, viewport, bookId, secondChapterH
       }));
       assert(view.root <= view.width + 1 && view.body <= view.width + 1,
         where + '/' + style + '/' + theme + ': horizontal overflow ' + JSON.stringify(view));
+      await require('./enot_typography_roles.cjs').assertHeadingRole(
+        page.locator('.book-hero-card__title'),['book','compact'],where+'/'+style+'/'+theme);
       const titleBox = await page.locator('.book-hero-card__title').boundingBox();
       const primaryBox = await primary.boundingBox();
       assert(titleBox && titleBox.y >= 0 && titleBox.y < view.height,
@@ -235,6 +248,10 @@ async function inspectBookIndex(page, viewport, width, height, count) {
     'author list must have exactly one current navigation item');
   assert(await page.locator('.author-workspace__book').count() === count,
     'owner list leaked another account or lost an owned book');
+  assert(await page.locator('.author-workspace__book .author-book-state').count() === count,
+    'every listed book should expose its current status');
+  assert(await page.getByRole('link', {name:'Управлять книгой', exact:true}).count() === count,
+    'every listed book should have one primary management link');
   const widths = viewport === 'desktop' ? [1440, 1024, 768, 390] : [390];
   for (const size of widths) {
     await page.setViewportSize({ width: size, height: 844 });
@@ -258,11 +275,14 @@ async function inspectBookIndex(page, viewport, width, height, count) {
   }
   await page.setViewportSize({ width, height });
   await page.emulateMedia({ colorScheme: 'light' });
+  const toggle = page.locator('#account-workspace-nav-toggle');
+  if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
   const authorMenu = page.locator('.account-nav-group').first();
   await authorMenu.locator('summary').focus();
   await page.keyboard.press('Enter');
   assert(await active.isVisible(), 'keyboard must reveal the current author page');
   await page.keyboard.press('Enter');
+  if (width <= 800) { await toggle.focus(); await page.keyboard.press('Space'); }
   if (count) {
     const more = page.locator('.author-workspace__more').first();
     assert(!await more.getByRole('link', { name: 'Удаление книги' }).isVisible(),
@@ -325,11 +345,25 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const context = await browser.newContext({ viewport: { width, height } });
       const page = await context.newPage();
       await page.goto(base + '/register');
-      await page.getByLabel('Отображаемое имя').fill('Автор ' + viewport);
       await page.getByLabel('Электронная почта').fill('author.chapter.' + viewport + '@example.test');
-      await page.getByLabel('Пароль (12–128 символов)').fill('TestAuthorPassword2026');
+      await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
       await page.getByRole('button', { name: 'Создать учётную запись' }).click();
       await page.waitForURL('**/me');
+      await setFixtureDisplayName(page, 'Автор ' + viewport);
+      await page.goto(base + '/me/settings');
+      const authorPriceForm = page.locator('form[action="/me/settings/chapter-price"]');
+      await authorPriceForm.locator('[name="price_minor"]').fill('125');
+      await authorPriceForm.getByRole('button', { name: 'Сохранить цену автора' }).click();
+      await page.waitForURL(base + '/me/settings');
+      assert(await authorPriceForm.locator('[name="price_minor"]').inputValue() === '125',
+        viewport + ': account default price was not persisted');
+      await page.goto(base + '/me/teams');
+      const teamForm = page.locator('form[action="/me/teams"]');
+      await teamForm.locator('[name="name"]').fill('Команда ' + viewport);
+      await teamForm.locator('button[type="submit"]').click();
+      await page.waitForURL(/\/me\/teams\/\d+$/);
+      const teamId = page.url().split('/').pop();
+      await page.goto(base + '/me');
 
       await page.locator('#main').getByRole('link', { name: 'Мои книги' }).click();
       await page.waitForURL('**/me/books');
@@ -337,6 +371,9 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       phaseStarted = reportPhase('registration_and_navigation', viewport, phaseStarted);
       await page.locator('.account-main').getByRole('link', { name: 'Создать книгу' }).click();
       await page.waitForURL('**/me/books/new');
+      assert(await page.locator('#book-price-panel').innerText().then(text => text.includes('125 коп.')),
+        viewport + ': inherited account price absent from unified form');
+      await page.locator('#book-chapter-price-override').fill('175');
       const emptyTitle = page.getByLabel('Название книги');
       await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
       assert(page.url() === base + '/me/books/new', 'invalid book form navigated away');
@@ -344,11 +381,118 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         && document.activeElement === input), 'native required-title validation was lost');
       await page.getByLabel('Название книги').fill('Новая книга ' + viewport);
       await page.getByLabel('Язык', { exact: true }).fill('ru');
+      const createForm = page.locator('form[action="/me/books"]');
+      assert(await createForm.locator('details').count() === 0,
+        viewport + ': metadata must not be hidden behind a disclosure');
+      const orderedFields = ['title', 'alt_title_1', 'original_title', 'description',
+        'genres', 'tags', 'fandoms', 'source_url', 'project_status',
+        'project_vk_url', 'project_telegram_url', 'project_comment'];
+      assert(await createForm.evaluate((form, names) => {
+        const controls = [...form.elements];
+        let last = -1;
+        return names.every(name => {
+          const index = controls.findIndex(control => control.name === name);
+          if (index <= last || controls[index].getClientRects().length === 0) return false;
+          last = index;
+          return true;
+        });
+      }, orderedFields), viewport + ': metadata order or visibility is incorrect');
+      await page.getByLabel('Название на английском').fill('English title ' + viewport);
+      await page.getByLabel('Оригинальное название').fill('原作 ' + viewport);
+      const source = page.getByLabel('Ссылка на первоисточник');
+      await source.fill('not-a-url');
+      await page.getByRole('button', { name: 'Создать книгу', exact: true }).click();
+      assert(page.url() === base + '/me/books/new',
+        viewport + ': invalid optional URL bypassed native validation');
+      assert(await source.evaluate(node => node.validity.typeMismatch && document.activeElement === node),
+        viewport + ': invalid optional URL must receive focus');
+      await source.fill('');
+      const initialDescription = 'Первичная аннотация ' + viewport;
+      await page.getByLabel('Аннотация книги (до 4000 символов)').fill(initialDescription);
+      await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
+      await page.getByLabel('Теги через запятую (до 8)').fill('Магия');
+      await page.getByLabel('Фэндомы через запятую (до 8)').fill('Наруто');
+      await createForm.locator('[name="team_id"]').selectOption(teamId);
+      await createForm.locator('[name="project_status"]').selectOption('ongoing');
+      await page.getByLabel('Ссылка на проект ВК').fill('https://vk.com/club123');
+      await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project');
+      const projectComment = 'Комментарий ' + viewport + ' </textarea><script>window.projectInjected=true</script>';
+      await page.getByLabel('Комментарий к состоянию проекта').fill(projectComment);
+      const publicCatalog = await context.request.get(base + '/api/v1/books?limit=1');
+      assert(publicCatalog.ok(), viewport + ': public catalog fixture unavailable');
+      const [relatedTarget] = await publicCatalog.json();
+      assert(relatedTarget && relatedTarget.title.length >= 3, 'missing public related target');
+      const relatedId = String(relatedTarget.id);
+      await page.locator('#related-title-search').fill(relatedTarget.title);
+      await page.locator('#related-language-search').fill(relatedTarget.target_language);
+      await page.locator('#related-search-button').click();
+      const selectedRow = page.locator('#related-search-results li').filter({
+        has: page.locator('a[href="/books/' + relatedId + '"]'),
+      });
+      await selectedRow.getByRole('button', { name: 'Добавить', exact: true }).click();
+      assert(await page.locator('#related-book-ids').inputValue() === relatedId,
+        viewport + ': related search did not populate explicit selection');
+      await selectedRow.getByRole('button', { name: 'Убрать', exact: true }).click();
+      assert(await page.locator('#related-book-ids').inputValue() === '',
+        viewport + ': related selection could not be removed');
+      await selectedRow.getByRole('button', { name: 'Добавить', exact: true }).click();
+      await createForm.locator('[name="schedule_count"]').fill('5');
+      await createForm.locator('[name="schedule_days"]').fill('1');
+      await createForm.locator('[name="schedule_time"]').fill('06:00');
       await inspectAuthorEditor(page, viewport, width, height, 'book');
       await page.getByRole('button', { name: 'Создать книгу' }).click();
       await page.waitForURL(/\/me\/books\/\d+$/);
 
       const bookId = page.url().split('/').pop();
+      const bookSettings = base + '/me/books/' + bookId + '/settings';
+      await page.goto(bookSettings);
+      const bookPriceForm = page.locator('form[action="/me/books/' + bookId + '/settings/chapter-price"]');
+      assert(await bookPriceForm.locator('[name="price_minor"]').inputValue() === '175',
+        viewport + ': creation override missing');
+      await bookPriceForm.locator('[name="price_minor"]').fill('');
+      await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
+      await page.waitForURL(bookSettings);
+      assert((await bookPriceForm.innerText()).includes('Действующее значение: 125 коп.'),
+        viewport + ': book did not return to account inheritance');
+      await bookPriceForm.locator('[name="price_minor"]').fill('0');
+      await bookPriceForm.getByRole('button', { name: 'Сохранить цену книги' }).click();
+      await page.waitForURL(bookSettings);
+      assert((await bookPriceForm.innerText()).includes('Действующее значение: 0 коп.'),
+        viewport + ': explicit opt-out was treated as inheritance');
+      await page.goto(base + '/me/books/' + bookId + '/settings/related');
+      assert(await page.locator('a[href="/books/' + relatedId + '"]').count() >= 1,
+        viewport + ': related selection was not persisted with creation');
+      const projectSettings = base + '/me/books/' + bookId + '/settings/project-status';
+      await page.goto(projectSettings);
+      assert(await page.getByLabel('Ссылка на проект ВК').inputValue() === 'https://vk.com/club123',
+        viewport + ': VK project link was not saved');
+      assert(await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project',
+        viewport + ': Telegram project link was not saved');
+      assert(await page.getByLabel('Комментарий к состоянию проекта').inputValue() === projectComment
+        && await page.evaluate(() => window.projectInjected === undefined),
+        viewport + ': project comment was lost or rendered as markup');
+      await inspect(page, viewport, 'book-project-settings');
+      await page.getByLabel('Состояние работы').selectOption('paused');
+      await page.getByLabel('Ссылка на проект ВК').fill('');
+      await page.getByLabel('Ссылка на проект в Telegram').fill('https://t.me/project_updated');
+      await page.getByLabel('Комментарий к состоянию проекта').fill('Выпуск приостановлен');
+      await page.getByRole('button', { name: 'Сохранить', exact: true }).click();
+      await page.waitForURL(base + '/me/books/' + bookId + '/settings');
+      await page.goto(projectSettings);
+      assert(await page.getByLabel('Состояние работы').inputValue() === 'paused'
+        && await page.getByLabel('Ссылка на проект ВК').inputValue() === ''
+        && await page.getByLabel('Ссылка на проект в Telegram').inputValue() === 'https://t.me/project_updated'
+        && await page.getByLabel('Комментарий к состоянию проекта').inputValue() === 'Выпуск приостановлен',
+        viewport + ': project changes did not survive reload');
+      await page.goto(base + '/me/teams/' + teamId + '/books');
+      assert(await page.getByText('Новая книга ' + viewport, { exact: false }).count() >= 1,
+        viewport + ': team association was not saved');
+      await page.goto(base + '/me/books/' + bookId + '/settings/delayed-publication');
+      assert(await page.locator('[name="publication_times"]').inputValue() === '06:00, 06:00, 06:00, 06:00, 06:00',
+        viewport + ': publication cadence was not saved');
+      assert(!(await page.locator('[name="enabled"]').isChecked()),
+        viewport + ': disabled schedule was enabled without consent');
+      await inspect(page, viewport, 'book-delayed-publication');
       await page.goto(base + '/me/books');
       assert(await page.locator('.author-workspace__book').count() === 1,
         'a newly created owned book must appear in the list');
@@ -379,6 +523,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const description = 'Аннотация ' + viewport + ': <script>window.seoInjected=true</script> & текст';
       await page.getByRole('link', { name: 'Редактировать аннотацию', exact: true }).click();
       await page.waitForURL(base + '/me/books/' + bookId + '/description');
+      assert(await page.getByLabel('Аннотация (до 4000 символов)').inputValue() === initialDescription,
+        viewport + ': metadata submitted from the unified form was lost');
       await page.getByLabel('Аннотация (до 4000 символов)').fill(description);
       await inspect(page, viewport, 'description-editor');
       await page.getByRole('button', { name: 'Сохранить аннотацию', exact: true }).click();
@@ -432,7 +578,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         viewport + ': saved chapter exposed before explicit publication');
       await page.goto(base + '/me/books/' + bookId);
       await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-      await page.waitForURL(base + '/books/' + bookId);
+      await page.waitForURL(base + '/me/books/' + bookId + '/registration-status');
+      assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+        'Publication must return the owner to the current review status');
+      assert(await page.getByRole('link', { name: 'Вернуться к книге', exact: true }).getAttribute('href') === '/me/books/' + bookId,
+        'Owner must be able to return to the book workspace');
       const awaitingApproval = await page.goto(base + '/books/' + bookId);
       assert(awaitingApproval && awaitingApproval.status() === 404,
         viewport + ': new book bypassed pending site review');
@@ -535,6 +685,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       assert(await page.locator('.author-release__status').filter({ hasText: 'Ожидает выпуска' }).isVisible(),
         viewport + ': scheduled release not shown as pending');
       await inspect(page, viewport, 's058-scheduled');
+      await require('./author_shared_toc_visual.cjs').verifyOwnerToc(page, base, bookId, scheduledDraftId, scheduledUtc, viewport, inspect);
       const rescheduledUtc = new Date(Date.now() + 2 * 60 * 60 * 1000)
         .toISOString().slice(0, 16);
       await page.getByLabel('Дата и время (UTC)').fill(rescheduledUtc);
@@ -599,6 +750,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': author publication is not discoverable by a guest');
         await bookCard.click();
         await guest.waitForURL(base + '/books/' + bookId);
+        await require('./author_shared_toc_visual.cjs').verifyReaderToc(guest, viewport);
         const freeLink = guest.locator('a[href="' + href + '"]');
         assert(await freeLink.isVisible(), viewport + ': published free chapter missing in guest TOC');
         await freeLink.click();
@@ -608,16 +760,18 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
 
         const reader = await readerContext.newPage();
         const readerEmail = 'reader.chapter.' + viewport + '@example.test';
+        const readerPassword = randomBytes(24).toString('hex');
         await reader.goto(base + '/register');
-        await reader.getByLabel('Отображаемое имя').fill('Читатель новой книги ' + viewport);
         await reader.getByLabel('Электронная почта').fill(readerEmail);
-        await reader.getByLabel('Пароль (12–128 символов)').fill('ReaderChapterPassword2026');
+        await reader.getByLabel('Пароль (12–128 символов)').fill(readerPassword);
         await reader.getByRole('button', { name: 'Создать учётную запись' }).click();
         await reader.waitForURL('**/me');
+        await setFixtureDisplayName(reader, 'Читатель новой книги ' + viewport);
 
         const bookResponse = await reader.goto(base + '/books/' + bookId);
         assert(bookResponse && bookResponse.status() === 200,
           viewport + ': distinct reader cannot open the book');
+        await require('./author_shared_toc_visual.cjs').verifyReaderToc(reader, viewport);
         await reader.getByRole('link', { name: 'Добавить в библиотеку' }).click();
         await reader.waitForURL(base + '/me/library/add/' + bookId);
         await reader.getByRole('button', { name: 'Сохранить книгу' }).click();
@@ -759,7 +913,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(new URL(reader.url()).searchParams.get('next') === '/me/library',
           viewport + ': library login lost its return destination');
         await reader.getByLabel('Электронная почта').fill(readerEmail);
-        await reader.getByLabel('Пароль').fill('ReaderChapterPassword2026');
+        await reader.getByLabel('Пароль').fill(readerPassword);
         await reader.getByRole('button', { name: 'Войти', exact: true }).click();
         await reader.waitForURL(base + '/me/library');
         const resume = reader.locator('a[href="/read/' + chapterId + '#p-1"]');
@@ -840,12 +994,14 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         const authorQueue = await page.goto(issueQueue);
         assert(authorQueue && authorQueue.status() === 200,
           viewport + ': E-12 owner cannot open the issue queue');
-        assert(await page.locator('.auth-card blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
+        const issueCard = page.getByTestId('author-text-issue');
+        assert(await issueCard.locator('blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
           viewport + ': E-12 author cannot see the verified quote');
-        assert(await page.locator('.auth-card').count() === 1,
+        assert(await issueCard.count() === 1,
           viewport + ': E-12 duplicate submission created two author tasks');
+        assert(await issueCard.locator('select[name="status"]').inputValue() === 'new', 'E-12 wrong initial state');
         await inspect(page, viewport, 'text-issue-author-queue');
-        await page.locator('.auth-card select[name="status"]').selectOption('fixed');
+        await issueCard.locator('select[name="status"]').selectOption('fixed');
         await page.getByRole('button', { name: 'Сохранить состояние' }).click();
         await page.waitForURL(issueQueue + '?error=revision');
         assert(await page.getByRole('alert').getByText(/Сначала опубликуйте исправленную редакцию/).isVisible(),
@@ -867,15 +1023,17 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': E-12 new published version not visible to reader');
 
         await page.goto(issueQueue);
-        await page.locator('.auth-card select[name="status"]').selectOption('fixed');
-        await page.locator('.auth-card textarea[name="resolution_note"]')
+        await issueCard.locator('select[name="status"]').selectOption('fixed');
+        await issueCard.locator('textarea[name="resolution_note"]')
           .fill('Исправлено в новой редакции');
         await page.getByRole('button', { name: 'Сохранить состояние' }).click();
         await page.waitForURL(issueQueue);
         await page.goto(issueQueue + '?status=fixed');
-        assert(await page.locator('.auth-card blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
+        assert(await issueCard.locator('blockquote').getByText('PUBLIC', { exact: true }).isVisible(),
           viewport + ': E-12 old immutable quote lost after chapter update');
-        assert(await page.getByText(/Состояние: fixed/).isVisible(),
+        assert(await issueCard.getByText(/Состояние: Исправлена/).isVisible() &&
+          await issueCard.locator('select[name="status"]').inputValue() === 'fixed' &&
+          await issueCard.locator('textarea[name="resolution_note"]').inputValue() === 'Исправлено в новой редакции',
           viewport + ': E-12 fixed status and author decision not durable');
         assert(await page.getByText(/Исправлено в опубликованной редакции №/).isVisible(),
           viewport + ': E-12 fixed issue is not linked to a published revision');
@@ -884,6 +1042,43 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': E-12 guest gained access to private author issues');
         await inspect(page, viewport, 'text-issue-fixed');
         phaseStarted = reportPhase('chapter_correction_issues', viewport, phaseStarted);
+        await require('./enot_reader_audit.cjs')(context, base, out, viewport, width, height, [
+          ['/me/books/{id}/settings', '/me/books/' + bookId + '/settings'],
+          ['/me/books/{id}/settings/access-level', '/me/books/' + bookId + '/settings/access-level'],
+          ['/me/books/{id}/settings/delete', '/me/books/' + bookId + '/settings/delete'],
+          ['/me/books/{id}/settings/lifecycle', '/me/books/' + bookId + '/settings/lifecycle'],
+          ['/me/books/{id}/settings/origin', '/me/books/' + bookId + '/settings/origin'],
+          ['/me/books/{id}/settings/ownership', '/me/books/' + bookId + '/settings/ownership'],
+          ['/me/books/{id}/settings/project-status', '/me/books/' + bookId + '/settings/project-status'],
+          ['/me/books/{id}/settings/related', '/me/books/' + bookId + '/settings/related'],
+          ['/me/books/{id}/settings/sources', '/me/books/' + bookId + '/settings/sources'],
+          ['/me/books/{id}/settings/titles', '/me/books/' + bookId + '/settings/titles'],
+          ['/me/books/{id}/preview', '/me/books/' + bookId + '/preview'],
+          ['/me/books/{id}/registration-status', '/me/books/' + bookId + '/registration-status'],
+          ['/me/books/{id}/recommendations', '/me/books/' + bookId + '/recommendations'],
+          ['/me/books/{id}/chapters/illustrated', '/me/books/' + bookId + '/chapters/illustrated'],
+          ['/books/{id}/stats', '/books/' + bookId + '/stats'],
+          ['/me/teams/{id}/books', '/me/teams/' + teamId + '/books'],
+          ['/me/teams/{id}/analytics', '/me/teams/' + teamId + '/analytics'],
+        ], 'existing-author');
+        await require('./enot_package_fixture_audit.cjs')(context,base,out,viewport,width,height);
+        // Existing real owner session, GET-only: no package, offer or grant is created.
+        for (const [route,next,name] of [
+          ['/me/layers','section[aria-labelledby="author-layers-list-heading"]','package-list-header'],
+          ['/me/layers/new','.author-layers-page__empty','package-new-header'],
+        ]) {
+          const response=await page.goto(base+route);
+          assert(response&&response.status()===200&&page.url()===base+route,
+            viewport+': owner package page unavailable');
+          await require('./enot_stackable_header.cjs').assertStackableHeader(page,next,viewport+'/'+name);
+          if(name==='package-new-header'){
+            const {assertFormControl,assertFormPanel}=require('./enot_form_roles.cjs');
+            await assertFormControl(page,'#layer-title','label[for="layer-title"]',viewport+'/package/title');
+            await assertFormControl(page,'.author-layer-card__form button[type="submit"]',null,viewport+'/package/create');
+            await assertFormPanel(page,'.author-layers-page__empty',viewport+'/package/panel');
+          }
+          await inspect(page,viewport,name);
+        }
       } finally {
         await guestContext.close();
         await readerContext.close();

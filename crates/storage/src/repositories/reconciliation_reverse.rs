@@ -297,7 +297,8 @@ impl PgRegisteredAudit {
         .await
         .map_err(|_| InventoryError::Unavailable)?;
         tx.commit().await.map_err(|_| InventoryError::Unavailable)?;
-        self.progress(bucket, scope).await
+        let progress = self.progress(bucket, scope).await?;
+        Ok(progress)
     }
 
     /// An outage is an unknown attempt, never a missing object. Keep the cursor

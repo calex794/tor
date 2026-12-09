@@ -22,6 +22,16 @@ process.stdout.write(base.port);
 JS
 )"
 mkdir -p "$TOR_AUDIENCE_SHOTS"
+# A live worker starting in the report's last closed hour makes completeness
+# genuinely unknown. Start the server just after rollover when there is too
+# little room for the full native browser journey; keep the browser assertion
+# and all real acknowledgements intact. Delay is bounded and normally zero.
+seconds_in_hour=$(( $(date -u +%s) % 3600 ))
+if (( seconds_in_hour >= 3480 )); then
+  rollover_delay=$(( 3601 - seconds_in_hour ))
+  printf 'FLOW HTML health: waiting %s seconds for a fresh UTC report hour\n' "$rollover_delay"
+  sleep "$rollover_delay"
+fi
 TOR_AUTH_ENABLED=1 TOR_PUBLIC_ORIGIN="$TOR_AUDIENCE_BASE" \
   TOR_LISTEN_ADDR="127.0.0.1:$html_health_port" DATABASE_URL="$APP_URL" \
   "${CARGO_TARGET_DIR:-target}/debug/tor-web" >"$html_health_log" 2>&1 &

@@ -1,6 +1,8 @@
 //! S020/#486: real clickable Book age editor on disposable PostgreSQL/Chromium.
-//! No server feature is enabled by default; only this in-process router opts in.
+//! Exercise the default-on product route in an isolated test process.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 use std::{
     num::NonZeroU32,
     process::Command,
@@ -44,6 +46,13 @@ fn pg(url: &str, query: &str) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable /tor_ci, Node Playwright and Chromium"]
 async fn s020_owner_age_editor_real_chromium_mobile_and_desktop() {
+    if !isolated_env::configured_child_ready(
+        "s020_owner_age_editor_real_chromium_mobile_and_desktop",
+        &[],
+        &["TOR_S020_ACCESS_EDITOR_ENABLED"],
+    ) {
+        return;
+    }
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PG URL");
     assert!(url.starts_with("postgresql://tor_app:"));
     assert!(url.contains("@127.0.0.1:5432/") && url.ends_with("/tor_ci"));
@@ -125,8 +134,7 @@ async fn s020_owner_age_editor_real_chromium_mobile_and_desktop() {
         ),
     );
 
-    // Flag affects only this disposable Axum router; always reset process env.
-    std::env::set_var("TOR_S020_ACCESS_EDITOR_ENABLED", "1");
+    // Exercise the real default without requiring an operator opt-in.
     let site = tor_web::router_with_postgres_reading_auth(
         catalog,
         PgReader::new(pool.clone()),
@@ -134,7 +142,6 @@ async fn s020_owner_age_editor_real_chromium_mobile_and_desktop() {
         false,
         ORIGIN.to_owned(),
     );
-    std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:3098")
         .await
         .unwrap();

@@ -7,6 +7,14 @@ mod candidate_profile;
 mod catalog_concurrency;
 #[path = "drop_04d_worker_pg_minio/catalog_import.rs"]
 mod catalog_import;
+#[path = "drop_04d_worker_pg_minio/guest_prefix.rs"]
+mod guest_prefix;
+#[path = "drop_04d_worker_pg_minio/public_append.rs"]
+mod public_append;
+#[path = "drop_04d_worker_pg_minio/seo_chapter_http.rs"]
+mod seo_chapter_http;
+#[path = "drop_04d_worker_pg_minio/seo_restricted_matrix.rs"]
+mod seo_restricted_matrix;
 #[path = "drop_04d_worker_pg_minio/support.rs"]
 mod support;
 use std::time::Instant;
@@ -110,6 +118,8 @@ async fn drop_04d_worker_keeps_single_default_and_denies_held_book() {
         ),
         "failed"
     );
+    public_append::verify(false).await;
+    public_append::verify(true).await;
 }
 
 /// Explicit 100k exercise, not a unit-test proxy for the real queue. The
@@ -194,6 +204,7 @@ async fn drop_04d_100k_bounded_worker_import() {
     println!("DROP04E_TIMING_PASS worker_batch_p95_s={p95:.6} worker_batch_p99_s={p99:.6} client_cpu_s={cpu_seconds:.3}");
     let peak = linux_rss("VmHWM:");
     println!("DROP04E_RESOURCE_PASS client_peak_rss_kib={peak} before_kib={rss_before} peak_growth_kib={}", peak.saturating_sub(rss_before));
+    seo_catalog_load::check(&f, total).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -357,3 +368,6 @@ fn linux_cpu_ticks() -> u64 {
     let system: u64 = fields.next().unwrap().parse().unwrap();
     user + system
 }
+
+#[path = "drop_04d_worker_pg_minio/seo_catalog_load.rs"]
+mod seo_catalog_load;

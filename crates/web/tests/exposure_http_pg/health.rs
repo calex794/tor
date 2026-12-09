@@ -3,7 +3,8 @@ use super::*;
 
 async fn accounts(f: &Fixture) -> PgAccounts {
     let catalog = PgCatalog::connect(&f.url).await.unwrap();
-    PgAccounts::from_pool(catalog.pool().clone())
+    let pool = catalog.pool().clone();
+    PgAccounts::from_pool(pool)
 }
 fn latest(f: &Fixture) -> i64 {
     sql(&f.url, "SELECT max(epoch) FROM flow_observation_epochs")

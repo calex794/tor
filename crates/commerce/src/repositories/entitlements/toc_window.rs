@@ -5,6 +5,8 @@ use super::*;
 use crate::services::reader_views::{MixedTocCursor, MixedTocSide, MixedTocWindow};
 use sqlx::postgres::PgRow;
 
+const DISPLAY_KEY: &str = "COALESCE(c.display_order_key, c.chapter_no::BIGINT * 4294967296)";
+
 const ELIGIBLE: &str = r#"
 WITH anchor AS (
     SELECT c.book_id
@@ -18,6 +20,8 @@ WITH anchor AS (
 )
 SELECT c.id AS chapter_id, c.chapter_no, c.title AS chapter_title,
        c.access_level, c.price_amount,
+       COALESCE(c.display_order_key, c.chapter_no::BIGINT * 4294967296) AS display_key,
+       b.chapter_display_order_revision,
        owned.purchase_id, owned.version_id, owned.version_no
 FROM anchor a
 JOIN chapters c ON c.book_id=a.book_id
@@ -104,43 +108,79 @@ impl PgDirectEntitlements {
         side: MixedTocSide,
         limit: u16,
     ) -> Result<MixedTocWindow, DeliveryError> {
+        self.mixed_book_toc_window_at_revision(
+            actor,
+            anchor_chapter,
+            anchor_purchase,
+            (cursor, None),
+            side,
+            limit,
+        )
+        .await
+    }
+
+    pub async fn mixed_book_toc_window_at_revision(
+        &self,
+        actor: PositiveId,
+        anchor_chapter: PositiveId,
+        anchor_purchase: PositiveId,
+        request: (MixedTocCursor, Option<i64>),
+        side: MixedTocSide,
+        limit: u16,
+    ) -> Result<MixedTocWindow, DeliveryError> {
+        let (cursor, expected_revision) = request;
         if !(1..=100).contains(&limit) || cursor.chapter_no <= 0 || cursor.chapter_id <= 0 {
             return Err(DeliveryError::Invalid);
         }
         let validate = format!("{ELIGIBLE} AND c.chapter_no=$4 AND c.id=$5 LIMIT 1");
         // ELIGIBLE is static; actor, purchase and cursor values remain bound.
-        let valid = sqlx::query(sqlx::AssertSqlSafe(validate))
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| DeliveryError::Unavailable)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| DeliveryError::Unavailable)?;
+        let edge = sqlx::query(sqlx::AssertSqlSafe(validate))
             .bind(actor.get())
             .bind(anchor_chapter.get())
             .bind(anchor_purchase.get())
             .bind(cursor.chapter_no)
             .bind(cursor.chapter_id)
-            .fetch_optional(&self.pool)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(|_| DeliveryError::Unavailable)?
-            .is_some();
-        if !valid {
-            return Err(DeliveryError::Invalid);
+            .ok_or(DeliveryError::Invalid)?;
+        let key: i64 = edge
+            .try_get("display_key")
+            .map_err(|_| DeliveryError::Unavailable)?;
+        let revision: i64 = edge
+            .try_get("chapter_display_order_revision")
+            .map_err(|_| DeliveryError::Unavailable)?;
+        if expected_revision.is_some_and(|expected| revision != expected) {
+            return Err(DeliveryError::Conflict);
         }
         let (comparison, order) = match side {
             MixedTocSide::Before => ("<", "DESC"),
             MixedTocSide::After => (">", "ASC"),
         };
         let statement = format!(
-            "{ELIGIBLE} AND (c.chapter_no, c.id) {comparison} ($4, $5) \
-             ORDER BY c.chapter_no {order}, c.id {order} LIMIT $6"
+            "{ELIGIBLE} AND {DISPLAY_KEY} {comparison} $4 \
+             ORDER BY {DISPLAY_KEY} {order} LIMIT $5"
         );
         // Only the fixed enum-selected comparison and ordering are interpolated.
         let rows = sqlx::query(sqlx::AssertSqlSafe(statement))
             .bind(actor.get())
             .bind(anchor_chapter.get())
             .bind(anchor_purchase.get())
-            .bind(cursor.chapter_no)
-            .bind(cursor.chapter_id)
+            .bind(key)
             .bind(i64::from(limit) + 1)
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *tx)
             .await
             .map_err(|_| DeliveryError::Unavailable)?;
+        tx.commit().await.map_err(|_| DeliveryError::Unavailable)?;
         let has_more = rows.len() > usize::from(limit);
         let mut chapters = rows
             .into_iter()
@@ -161,7 +201,7 @@ impl PgDirectEntitlements {
                     chapter_no: row.chapter_no,
                     chapter_id: row.chapter_id,
                 }
-                .encode()
+                .encode_at_revision(revision)
             })
         } else {
             None

@@ -4,13 +4,16 @@ use sqlx::PgPool;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tor_books::{
     repositories::free_s3_publish::{
-        FreeImportTransport, ImportTransportRequest, PgFreeS3Publication, VerifiedFreeImportEdition,
+        DirectPackFinalize, FreeImportTransport, ImportTransportRequest, PgFreeS3Publication,
+        VerifiedFreeImportEdition,
     },
     services::{
         authoring::AuthorError,
         chapter_file_import::{fingerprint, parse_text, ImportedChapter},
     },
 };
+
+use tor_contracts::drop_pack::{PackPlacementFrame, PackPlacementReceipt, PackPlacementTarget};
 
 struct Job {
     actor: i64,
@@ -125,6 +128,84 @@ async fn drop_04d_transport_is_immutable_fenced_and_adopts_legacy_single() {
         Err(AuthorError::Conflict),
         "PACK cannot record a SINGLE checkpoint"
     );
+    // Synthetic B-only receipt: no real S3 proof or verified stage exists.
+    // Malformed unsigned metadata must be rejected before materialization.
+    let receipt = PackPlacementReceipt {
+        target: PackPlacementTarget {
+            bucket: "tor-transport-ci".to_owned(),
+            pack_key: format!(
+                "private/free-packs/import/{}/{}.zst",
+                packed.book,
+                "a".repeat(64)
+            ),
+            manifest_key: format!(
+                "private/free-packs/import/{}/{}.manifest.json",
+                packed.book,
+                "a".repeat(64)
+            ),
+            pack_sha256: [7; 32],
+            manifest_sha256: [8; 32],
+            pack_bytes: 4096,
+            manifest_bytes: 512,
+            seek_table_start: 64,
+        },
+        frames: vec![PackPlacementFrame {
+            chapter_id: p.chapter_id,
+            version_id: p.version_id,
+            content_sha256: sha,
+            size_bytes: u64::try_from(packed.chapters[0].body.len()).unwrap(),
+            frame_offset: 0,
+            frame_bytes: 64,
+        }],
+    };
+    for field in 0..6 {
+        let mut malformed = receipt.clone();
+        let expected = match field {
+            0 => {
+                malformed.target.pack_bytes = u64::MAX;
+                AuthorError::Invalid
+            }
+            1 => {
+                malformed.target.manifest_bytes = u64::MAX;
+                AuthorError::Invalid
+            }
+            2 => {
+                malformed.target.seek_table_start = u64::MAX;
+                AuthorError::Invalid
+            }
+            3 => {
+                malformed.frames[0].frame_offset = u64::MAX;
+                AuthorError::Conflict
+            }
+            4 => {
+                malformed.frames[0].frame_bytes = u64::MAX;
+                AuthorError::Conflict
+            }
+            _ => {
+                malformed.frames[0].size_bytes = u64::MAX;
+                AuthorError::Conflict
+            }
+        };
+        assert_eq!(
+            repo.finish_verified_direct_pack_job(DirectPackFinalize {
+                job_id: packed.id,
+                epoch: 1,
+                actor: packed.actor,
+                book: packed.book,
+                command_key: &packed.key,
+                chapters: &packed.chapters,
+                receipt: &malformed,
+            })
+            .await,
+            Err(expected)
+        );
+    }
+    let materialized: i64 = sqlx::query_scalar("SELECT count(*) FROM chapters WHERE book_id=$1")
+        .bind(packed.book)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(materialized, 0);
     sqlx::query("UPDATE chapter_import_jobs SET locked_until=clock_timestamp()-interval '1 second' WHERE id=$1").bind(packed.id).execute(&pool).await.unwrap();
     assert_eq!(
         repo.select_import_transport(packed.request(1, false)).await,

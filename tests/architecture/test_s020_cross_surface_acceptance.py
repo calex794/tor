@@ -5,6 +5,7 @@ and the server-side age gates remain wired into required CI. It does not replace
 the tests themselves or authorize enabling the 18+/21+ editor in production.
 """
 from pathlib import Path
+from ci_workflow_sources import expand_paid_e2e, expand_pg_runtime
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -33,13 +34,13 @@ class S020CrossSurfaceCoverage(unittest.TestCase):
             ".github/workflows/tor-integration.yml",
             ".github/workflows/tor-pg-runtime.yml",
         ):
-            source = self.read(workflow)
+            source = expand_pg_runtime(self.read(workflow))
             for command in commands:
                 with self.subTest(workflow=workflow, command=command):
                     self.assertEqual(source.count(command), 1)
 
     def test_real_paid_encrypted_minio_and_live_revocation_remain_required(self):
-        workflow = self.read(".github/workflows/tor-integration.yml")
+        workflow = expand_paid_e2e(self.read(".github/workflows/tor-integration.yml"))
         self.assertIn(
             "cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg",
             workflow,
@@ -79,14 +80,26 @@ class S020CrossSurfaceCoverage(unittest.TestCase):
             with self.subTest(route=route):
                 self.assertIn(route, http)
         for token in (
-            "s020_age_editor_is_off_by_default_and_monotonic_under_live_http",
+            "s020_age_editor_defaults_on_and_respects_stop_and_monotonic_http",
+            '("TOR_S020_ACCESS_EDITOR_ENABLED", "0")',
+            '&["TOR_S020_ACCESS_EDITOR_ENABLED"]',
+            "isolated_env::configured_child_ready(",
+            "isolated_env::run_child(",
+            "async fn age_editor_stopped_child()",
+            "isolated_env::selected_child(STOPPED_CHILD)",
             '"adult"',
             '"pro_adult"',
             "adult_enabled=TRUE",
             "is_active=FALSE",
         ):
             self.assertIn(token, http)
+        for mutation in ("std::env::set_var(", "std::env::remove_var("):
+            self.assertNotIn(mutation, http)
         browser = self.read("crates/web/tests/s020_age_editor_browser_pg.rs")
+        self.assertIn("isolated_env::configured_child_ready(", browser)
+        self.assertIn('&["TOR_S020_ACCESS_EDITOR_ENABLED"]', browser)
+        for mutation in ("std::env::set_var(", "std::env::remove_var("):
+            self.assertNotIn(mutation, browser)
         self.assertIn(
             "s020_owner_age_editor_real_chromium_mobile_and_desktop", browser
         )

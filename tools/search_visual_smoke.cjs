@@ -212,7 +212,6 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
     });
     const email = 'loop2.reader.' + viewport + '.' + Date.now() + '@example.test';
     const password = 'DiscoveryReader2026Pass';
-    await reader.getByLabel('Отображаемое имя').fill('Читатель поиска');
     await reader.getByLabel('Электронная почта').fill(email);
     await reader.getByLabel('Пароль (12–128 символов)').fill(password);
     await reader.getByRole('button', { name: 'Создать учётную запись' }).click();
@@ -271,7 +270,6 @@ async function discoveryToMeaningfulRead(browser, viewport, width, height, bookI
 async function draftBook(page, viewport) {
   const title = 'Книга поиска F03 ' + viewport;
   await page.goto(base + '/register');
-  await page.getByLabel('Отображаемое имя').fill('Автор поиска ' + viewport);
   await page.getByLabel('Электронная почта').fill('f03.browser.' + viewport + '@example.test');
   await page.getByLabel('Пароль (12–128 символов)').fill('SearchBrowserPassword2026');
   await page.getByRole('button', { name: 'Создать учётную запись' }).click();
@@ -279,6 +277,7 @@ async function draftBook(page, viewport) {
 
   await page.goto(base + '/me/books/new');
   await page.getByLabel('Название книги').fill(title);
+  assert(await page.locator('#book-original-title').isVisible(), 'metadata must be visible in the unified form');
   await page.getByLabel('Автор произведения (необязательно)').fill('АвторПоиска');
   await page.getByLabel('Жанры через запятую (до 8)').fill('Фэнтези, Приключения');
   await page.getByLabel('Теги через запятую (до 8)').fill('f02tag-' + viewport);
@@ -327,7 +326,9 @@ async function draftBook(page, viewport) {
           viewport + ': private tag leaked to public options');
 
         await page.getByRole('button', { name: 'Опубликовать книгу' }).click();
-        await page.waitForURL(base + '/books/' + id);
+        await page.waitForURL(base + '/me/books/' + id + '/registration-status');
+        assert(await page.getByRole('heading', { name: 'Ожидает модерации', exact: true }).isVisible(),
+          viewport + ': publication did not return review status');
         const beforeApproval = await page.goto(base + '/books/' + id);
         assert(beforeApproval && beforeApproval.status() === 404,
           viewport + ': author release bypassed mandatory site review');

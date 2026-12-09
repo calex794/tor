@@ -1,5 +1,7 @@
 //! FLOW-08: native admin forms, real three-slot delivery and fail-soft outages.
 #![forbid(unsafe_code)]
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -131,6 +133,13 @@ impl Drop for LockedEditorial {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn native_management_authority_three_real_placements_and_optional_failure() {
+    if !isolated_env::configured_child_ready(
+        "native_management_authority_three_real_placements_and_optional_failure",
+        &[],
+        &["TOR_EDITORIAL_PROMOTION_ENABLED"],
+    ) {
+        return;
+    }
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool();
@@ -165,7 +174,6 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     }
     let csrf = generate_session_token();
     let cookie = format!("tor-dev-session={}; tor-dev-csrf={csrf}", tokens[0]);
-    std::env::set_var("TOR_EDITORIAL_PROMOTION_ENABLED", "1");
     let app = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
         PgReader::new(pool.clone()),
@@ -336,6 +344,19 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     assert_eq!(enabled.status(), StatusCode::SEE_OTHER);
     let homepage = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
     assert!(homepage.contains("data-promo-strip"));
+    // The same active, approved campaign must disappear on an explicit stop.
+    tokio::task::spawn_blocking(|| {
+        isolated_env::run_child(
+            "editorial_stopped_child",
+            &[
+                ("TOR_EDITORIAL_PROMOTION_ENABLED", "0"),
+                ("TOR_TEST_EDITORIAL_SURFACE", "home"),
+            ],
+            &[],
+        );
+    })
+    .await
+    .expect("stopped homepage fixture must execute");
     assert!(homepage.contains("aria-label=\"Специальное предложение\""));
     assert!(homepage.contains("&lt;script&gt;safe&lt;/script&gt;"));
     assert!(!homepage.contains("book-related-grid"));
@@ -457,19 +478,20 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
         private(&response);
     }
-    std::env::remove_var("TOR_EDITORIAL_PROMOTION_ENABLED");
-    let disabled = tor_web::router_with_postgres_reading_auth(
-        catalog,
-        PgReader::new(pool),
-        accounts,
-        false,
-        ORIGIN.into(),
-    );
-    assert!(
-        !html(call(&disabled, "GET", &format!("/books/{host}"), "", ORIGIN, "").await)
-            .await
-            .contains("editorial-promotion")
-    );
+    let stopped_book = host.to_string();
+    tokio::task::spawn_blocking(move || {
+        isolated_env::run_child(
+            "editorial_stopped_child",
+            &[
+                ("TOR_EDITORIAL_PROMOTION_ENABLED", "0"),
+                ("TOR_TEST_EDITORIAL_SURFACE", "book"),
+                ("TOR_TEST_EDITORIAL_BOOK", &stopped_book),
+            ],
+            &[],
+        );
+    })
+    .await
+    .expect("stopped book fixture must execute");
     pg(
         &url,
         &format!(
@@ -477,23 +499,93 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
             users[0]
         ),
     );
-    assert_eq!(
-        call(&app, "GET", PAGE, &cookie, ORIGIN, "").await.status(),
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        call(
-            &app,
-            "POST",
-            PAGE,
-            &cookie,
-            ORIGIN,
-            &state_form(&csrf, campaigns[1], 2, "pause")
-        )
-        .await
-        .status(),
-        StatusCode::FORBIDDEN
-    );
+    let revoked_cookie = cookie.clone();
+    let revoked_csrf = csrf.clone();
+    let revoked_campaign = campaigns[1].to_string();
+    tokio::task::spawn_blocking(move || {
+        isolated_env::run_child(
+            "editorial_stopped_child",
+            &[
+                ("TOR_EDITORIAL_PROMOTION_ENABLED", "0"),
+                ("TOR_TEST_EDITORIAL_SURFACE", "revoked"),
+                ("TOR_TEST_EDITORIAL_COOKIE", &revoked_cookie),
+                ("TOR_TEST_EDITORIAL_CSRF", &revoked_csrf),
+                ("TOR_TEST_EDITORIAL_CAMPAIGN", &revoked_campaign),
+            ],
+            &[],
+        );
+    })
+    .await
+    .expect("revoked administrator remains denied with promotion stopped");
     assert_eq!(pg(&url,"SELECT (SELECT count(*) FROM reader_wallet_entries)||'|'||(SELECT count(*) FROM reader_chapter_completions)||'|'||(SELECT count(*) FROM rec_subjects)"),before);
     pg(&url,&format!("DELETE FROM chapter_publications WHERE chapter_id={chapter}; DELETE FROM books WHERE id IN ({promoted},{host}); DELETE FROM account_roles WHERE user_id IN ({},{},{}); DELETE FROM users WHERE id IN ({},{},{})",users[0],users[1],users[2],users[0],users[1],users[2]));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "private child on the approved editorial fixtures"]
+async fn editorial_stopped_child() {
+    if !isolated_env::selected_child("editorial_stopped_child") {
+        return;
+    }
+    assert_eq!(
+        std::env::var("TOR_EDITORIAL_PROMOTION_ENABLED").as_deref(),
+        Ok("0")
+    );
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:"));
+    assert!(url.contains("@127.0.0.1:5432/") && url.ends_with("/tor_ci"));
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool),
+        accounts,
+        false,
+        ORIGIN.into(),
+    );
+    match std::env::var("TOR_TEST_EDITORIAL_SURFACE").as_deref() {
+        Ok("home") => {
+            let home = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
+            assert!(!home.contains("data-promo-strip"));
+            assert!(!home.contains("editorial-promotion"));
+        }
+        Ok("book") => {
+            let host: i64 = std::env::var("TOR_TEST_EDITORIAL_BOOK")
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert!(host > 0);
+            let page =
+                html(call(&app, "GET", &format!("/books/{host}"), "", ORIGIN, "").await).await;
+            assert!(!page.contains("editorial-promotion"));
+        }
+        Ok("revoked") => {
+            let cookie = std::env::var("TOR_TEST_EDITORIAL_COOKIE").unwrap();
+            let csrf = std::env::var("TOR_TEST_EDITORIAL_CSRF").unwrap();
+            let campaign: i64 = std::env::var("TOR_TEST_EDITORIAL_CAMPAIGN")
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert!(campaign > 0);
+            assert_eq!(
+                call(&app, "GET", PAGE, &cookie, ORIGIN, "").await.status(),
+                StatusCode::FORBIDDEN
+            );
+            assert_eq!(
+                call(
+                    &app,
+                    "POST",
+                    PAGE,
+                    &cookie,
+                    ORIGIN,
+                    &state_form(&csrf, campaign, 2, "pause")
+                )
+                .await
+                .status(),
+                StatusCode::FORBIDDEN
+            );
+        }
+        _ => panic!("missing editorial surface"),
+    }
 }

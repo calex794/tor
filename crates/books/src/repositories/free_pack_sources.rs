@@ -3,7 +3,6 @@
 use super::free_pack_attach::PgFreePackCatalog;
 use super::free_pack_jobs::PackJobClaim;
 use crate::services::authoring::AuthorError;
-use sqlx::Row;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ApprovedPackSource {
@@ -43,6 +42,8 @@ impl PgFreePackCatalog {
         if budget.is_none_or(|total| total > MAX_DECODED_PACK_SOURCE_BYTES) {
             return Err(AuthorError::Invalid);
         }
+        let chapter_count =
+            i32::try_from(claim.receipt.frames.len()).map_err(|_| AuthorError::Invalid)?;
         let fingerprint = PgFreePackCatalog::fingerprint(&claim.receipt);
         let valid: bool = sqlx::query_scalar(
             "SELECT EXISTS (
@@ -63,40 +64,50 @@ impl PgFreePackCatalog {
         .bind(claim.actor_user_id)
         .bind(claim.book_id)
         .bind(fingerprint.as_slice())
-        .bind(claim.receipt.frames.len() as i32)
+        .bind(chapter_count)
         .fetch_one(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         if !valid {
             return Err(AuthorError::Conflict);
         }
-        let mut sources = Vec::with_capacity(claim.receipt.frames.len());
-        for frame in &claim.receipt.frames {
-            let row = sqlx::query(
-                "SELECT s.bucket, s.object_key FROM chapters c
-                 JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=$3
-                 JOIN free_chapter_storage_objects s
-                     ON s.chapter_id=c.id AND s.version_id=v.id
-                 WHERE c.id=$1 AND c.book_id=$2 AND c.access_level='free'
-                   AND c.price_amount=0 AND NOT c.is_deleted AND NOT c.admin_hold
-                   AND v.content_sha256=$4 AND s.sha256=$4 AND s.size_bytes=$5",
-            )
-            .bind(frame.chapter_id)
-            .bind(claim.book_id)
-            .bind(frame.version_id)
-            .bind(frame.content_sha256.as_slice())
-            .bind(frame.size_bytes as i64)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?
-            .ok_or(AuthorError::Conflict)?;
-            let bucket: String = row
-                .try_get("bucket")
-                .map_err(|_| AuthorError::Unavailable)?;
-            let key: String = row
-                .try_get("object_key")
-                .map_err(|_| AuthorError::Unavailable)?;
-            if bucket != claim.receipt.target.bucket
+        // Use the immutable claimed version order, not database row order.
+        // Every previous per-member predicate is checked in one bounded read.
+        let versions: Vec<_> = claim
+            .receipt
+            .frames
+            .iter()
+            .map(|frame| frame.version_id)
+            .collect();
+        let rows = sqlx::query_as::<_, (i64, i64, String, String, Vec<u8>, i64)>(
+            "SELECT s.chapter_id,s.version_id,s.bucket,s.object_key,s.sha256,s.size_bytes
+             FROM unnest($2::bigint[]) WITH ORDINALITY AS wanted(version_id,position)
+             JOIN chapter_versions v ON v.id=wanted.version_id
+             JOIN chapters c ON c.id=v.chapter_id
+             JOIN free_chapter_storage_objects s
+               ON s.chapter_id=c.id AND s.version_id=v.id
+             WHERE c.book_id=$1 AND c.access_level='free' AND c.price_amount=0
+               AND NOT c.is_deleted AND NOT c.admin_hold
+               AND v.content_sha256=s.sha256
+             ORDER BY wanted.position",
+        )
+        .bind(claim.book_id)
+        .bind(&versions)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if rows.len() != claim.receipt.frames.len() {
+            return Err(AuthorError::Conflict);
+        }
+        let mut sources = Vec::with_capacity(rows.len());
+        for ((chapter, version, bucket, key, sha, size), frame) in
+            rows.into_iter().zip(&claim.receipt.frames)
+        {
+            if chapter != frame.chapter_id
+                || version != frame.version_id
+                || sha.as_slice() != frame.content_sha256.as_slice()
+                || u64::try_from(size).ok() != Some(frame.size_bytes)
+                || bucket != claim.receipt.target.bucket
                 || key
                     != format!(
                         "private/free-chapters/{}/{}.md",

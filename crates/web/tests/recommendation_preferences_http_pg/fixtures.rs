@@ -21,6 +21,32 @@ use tower::ServiceExt;
 pub const ORIGIN: &str = "http://127.0.0.1:3098";
 pub const FEEDBACK: &str = "/api/v1/me/recommendation-feedback";
 
+const COLLECTION_FLAGS: &[&str] = &[
+    "TOR_REC_ATTRIBUTION_ENABLED",
+    "TOR_ORGANIC_ATTRIBUTION_ENABLED",
+    "TOR_FLOW_VISITS_ENABLED",
+    "TOR_READING_RETURNS_ENABLED",
+    "TOR_BOOK_READING_RETURNS_ENABLED",
+    "TOR_RIL_SINGLE_INSTANCE",
+    "TOR_FLOW_PUBLIC_OPT_IN_ENABLED",
+];
+
+pub(super) fn isolated_ready(test_name: &str, enabled: bool) -> bool {
+    let setting = if enabled { "1" } else { "0" };
+    let mut vars: Vec<_> = COLLECTION_FLAGS
+        .iter()
+        .map(|name| (*name, setting))
+        .collect();
+    // Exercise the actual default in the enabled case, not forced opt-in.
+    let remove: &[&str] = if enabled {
+        &["TOR_RECOMMENDATIONS_ENABLED"]
+    } else {
+        vars.push(("TOR_RECOMMENDATIONS_ENABLED", "0"));
+        &[]
+    };
+    super::isolated_env::configured_child_ready(test_name, &vars, remove)
+}
+
 pub struct Actor {
     pub id: i64,
     pub cookie: String,
@@ -38,17 +64,16 @@ pub struct Harness {
 impl Harness {
     pub async fn new(enabled: bool) -> Self {
         let setting = if enabled { "1" } else { "0" };
-        for name in [
-            "TOR_RECOMMENDATIONS_ENABLED",
-            "TOR_REC_ATTRIBUTION_ENABLED",
-            "TOR_ORGANIC_ATTRIBUTION_ENABLED",
-            "TOR_FLOW_VISITS_ENABLED",
-            "TOR_READING_RETURNS_ENABLED",
-            "TOR_BOOK_READING_RETURNS_ENABLED",
-            "TOR_RIL_SINGLE_INSTANCE",
-            "TOR_FLOW_PUBLIC_OPT_IN_ENABLED",
-        ] {
-            std::env::set_var(name, setting);
+        if enabled {
+            assert_eq!(std::env::var_os("TOR_RECOMMENDATIONS_ENABLED"), None);
+        } else {
+            assert_eq!(
+                std::env::var("TOR_RECOMMENDATIONS_ENABLED").as_deref(),
+                Ok("0")
+            );
+        }
+        for name in COLLECTION_FLAGS {
+            assert_eq!(std::env::var(name).as_deref(), Ok(setting));
         }
         let url = std::env::var("TEST_DATABASE_URL").expect("isolated test database");
         assert!(
@@ -109,10 +134,11 @@ impl Harness {
     }
 
     pub fn command(&self, actor: &Actor, key: &str) -> Value {
-        let digest: String = session_token_digest(key)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        use std::fmt::Write as _;
+        let mut digest = String::with_capacity(64);
+        for byte in session_token_digest(key) {
+            write!(digest, "{byte:02x}").expect("writing to String");
+        }
         serde_json::from_str(&self.sql(&format!(
             "SELECT json_build_object('key',encode(command_key,'hex'),
                'hash',encode(payload_hash,'hex'),'revision',result_revision,

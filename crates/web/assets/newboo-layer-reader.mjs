@@ -87,10 +87,12 @@ function installLayerToc(root) {
   const validId = value => typeof value === "string" &&
     /^[1-9][0-9]{0,18}$/.test(value);
   const validCursor = value => typeof value === "string" &&
-    /^[1-9][0-9]{0,9}\.[1-9][0-9]{0,18}$/.test(value);
+    /^(?:[1-9][0-9]{0,18}:)?[1-9][0-9]{0,9}\.[1-9][0-9]{0,18}$/.test(value);
   if (!validId(id)) return;
   const endpoint = "/api/v1/reader/layer/" + id + "/toc/window";
-  const initial = current.dataset.tocNo + "." + current.dataset.tocId;
+  const revision = root.dataset.tocRevision;
+  const prefix = /^[1-9][0-9]{0,18}$/.test(revision || "") ? revision + ":" : "";
+  const initial = prefix + current.dataset.tocNo + "." + current.dataset.tocId;
   if (!validCursor(initial)) return;
   const seen = new Set([current.dataset.tocId]);
   let before = initial, after = initial;
@@ -142,6 +144,12 @@ function installLayerToc(root) {
         credentials: "same-origin", cache: "no-store",
         headers: { Accept: "application/json" }
       });
+      if (reply.status === 409) {
+        before = null;
+        after = null;
+        status.textContent = "Порядок глав изменился. Обновите страницу.";
+        return;
+      }
       if (!reply.ok) throw new Error("Layer access unavailable");
       const page = await reply.json();
       if (!page || !Array.isArray(page.items) || page.items.length > 36 ||

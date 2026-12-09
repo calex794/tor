@@ -379,3 +379,131 @@ async fn s058_empty_slot_advances_duplicate_time_and_paid_frontier_blocks() {
     assert_eq!(later_publication, None);
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn s058_archived_draft_is_not_a_cadence_frontier_but_a_bound_draft_cannot_be_archived() {
+    use tor_books::repositories::postgres::book_delayed_schedule::BookSlotReleaseOutcome;
+    use tor_books::repositories::postgres::BulkDraftArchiveAction::Archive;
+
+    let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
+    assert!(url.ends_with("/tor_ci") && url.contains("127.0.0.1:5432"));
+    let mut slot_fixture_lock = sqlx::PgConnection::connect(&url).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock(580058)")
+        .execute(&mut slot_fixture_lock)
+        .await
+        .unwrap();
+    let pool = PgPool::connect(&url).await.unwrap();
+    disable_abandoned_due_slots(&pool).await;
+    let (author, owner, book) = owner_and_book(&pool, "archived").await;
+    let reviewer: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES($1,'Independent test reviewer','$argon2id$test') RETURNING id",
+    )
+    .bind(format!("s058-archive-reviewer-{book}@tor-ci.example"))
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "WITH approval AS (
+             INSERT INTO book_registration_decisions
+                (book_id,reviewer_user_id,outcome,expected_visibility_revision,
+                 resulting_visibility_revision)
+             SELECT id,$2,'approved',visibility_status_revision,visibility_status_revision+1
+             FROM books WHERE id=$1 AND visibility_status='pending_moderation'
+             RETURNING id,book_id,resulting_visibility_revision
+         )
+         UPDATE books b SET visibility_status='active',
+             visibility_status_revision=approval.resulting_visibility_revision,
+             registration_approval_decision_id=approval.id
+         FROM approval WHERE b.id=approval.book_id",
+    )
+    .bind(book)
+    .bind(reviewer)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut digest = [0x73; 32];
+    digest[..8].copy_from_slice(&book.to_be_bytes());
+    sqlx::query(
+        "INSERT INTO sessions(user_id,token_hash,expires_at)
+         VALUES($1,$2,clock_timestamp()+interval '1 hour')",
+    )
+    .bind(owner)
+    .bind(digest.as_slice())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let archived = author
+        .create_pending_free_chapter(owner, &chapter(book, 2, "Архив", &fixture_key(book, 2)))
+        .await
+        .unwrap();
+    let pending = author
+        .create_pending_free_chapter(owner, &chapter(book, 3, "Рабочая", &fixture_key(book, 3)))
+        .await
+        .unwrap();
+    let first = author
+        .preview_bulk_draft_archive(owner, book, &[2], Archive)
+        .await
+        .unwrap();
+    assert_eq!(
+        author.apply_bulk_draft_archive(owner, &digest, first).await,
+        Ok(1)
+    );
+    let before_bind = author
+        .preview_bulk_draft_archive(owner, book, &[3], Archive)
+        .await
+        .unwrap();
+    author
+        .replace_book_delayed_schedule(owner, book, true, 2, &["09:00".to_owned()])
+        .await
+        .unwrap();
+    force_due(&pool, book).await;
+    let token = "b".repeat(43);
+    let claim = author
+        .claim_due_book_slot_scoped(&token, false)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claim.book_id, book);
+    assert_eq!(
+        author
+            .bind_book_slot_frontier_scoped(&claim, &token, false)
+            .await,
+        Ok(BookSlotFrontier::Ready(pending.chapter_id))
+    );
+    assert_eq!(
+        author
+            .apply_bulk_draft_archive(owner, &digest, before_bind)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        author
+            .preview_bulk_draft_archive(owner, book, &[3], Archive)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        author
+            .release_bound_book_slot_scoped(&claim, &token, false)
+            .await,
+        Ok(BookSlotReleaseOutcome::Released {
+            chapter_id: pending.chapter_id,
+            version_id: pending.version_id
+        })
+    );
+    let absent: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM chapter_publications WHERE chapter_id=$1")
+            .bind(archived.chapter_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(absent, 0);
+    let pending_editions = author
+        .list_archived_author_drafts(owner, book, 0)
+        .await
+        .unwrap();
+    assert_eq!(pending_editions.len(), 1);
+    assert_eq!(pending_editions[0].chapter_no, 2);
+}

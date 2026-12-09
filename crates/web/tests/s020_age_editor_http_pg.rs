@@ -1,5 +1,5 @@
 //! S020 P0: draft HTTP age settings accept only live scoped, monotonic Book tiers.
-//! Mutations are off by default; this fixture uses disposable PostgreSQL tor_ci.
+//! Default-on owner editing with explicit stop; disposable PostgreSQL tor_ci.
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -18,6 +18,9 @@ use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
 use tor_recommendations::repositories::{PgRanking, RankingCommand};
 use tower::ServiceExt;
+
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
@@ -150,7 +153,14 @@ async fn submit(
 
 #[tokio::test]
 #[ignore = "requires isolated TEST_DATABASE_URL /tor_ci"]
-async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
+async fn s020_age_editor_defaults_on_and_respects_stop_and_monotonic_http() {
+    if !isolated_env::configured_child_ready(
+        "s020_age_editor_defaults_on_and_respects_stop_and_monotonic_http",
+        &[],
+        &["TOR_S020_ACCESS_EDITOR_ENABLED"],
+    ) {
+        return;
+    }
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PG");
     assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"));
     let marker = SystemTime::now()
@@ -257,31 +267,25 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
     let owner_cookie = format!("tor-dev-session={owner_token}; tor-dev-csrf={csrf}");
     let stranger_cookie = format!("tor-dev-session={outsider_token}; tor-dev-csrf={csrf}");
 
-    std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED");
-    let disabled = tor_web::router_with_postgres_reading_auth(
-        catalog.clone(),
-        PgReader::new(pool.clone()),
-        accounts.clone(),
-        false,
-        ORIGIN.to_owned(),
-    );
-    assert_eq!(
-        get(&disabled, &path, &owner_cookie).await,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        submit(
-            &disabled,
-            &path,
-            &owner_cookie,
-            ORIGIN,
-            &csrf,
-            "basic",
-            "adult"
-        )
-        .await,
-        StatusCode::NOT_FOUND,
-    );
+    // The disabled phase uses the very same owner, book and real database.
+    // Wait for that phase to finish before exercising the default-on routes.
+    let stopped_cookie = owner_cookie.clone();
+    let stopped_csrf = csrf.clone();
+    let stopped_book = book.to_string();
+    tokio::task::spawn_blocking(move || {
+        isolated_env::run_child(
+            STOPPED_CHILD,
+            &[
+                ("TOR_S020_ACCESS_EDITOR_ENABLED", "0"),
+                ("TOR_TEST_S020_BOOK", &stopped_book),
+                ("TOR_TEST_S020_OWNER_COOKIE", &stopped_cookie),
+                ("TOR_TEST_S020_CSRF", &stopped_csrf),
+            ],
+            &[],
+        );
+    })
+    .await
+    .expect("stopped age-editor child must execute");
     assert_eq!(
         pg(
             &url,
@@ -290,9 +294,7 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
         "basic",
     );
 
-    // Tests opt into the route in this disposable process only; no production
-    // deployment or persistent DB migration is performed.
-    std::env::set_var("TOR_S020_ACCESS_EDITOR_ENABLED", "1");
+    // Exercise the actual default, with the flag absent in this process.
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         PgReader::new(pool.clone()),
@@ -300,7 +302,6 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
         false,
         ORIGIN.to_owned(),
     );
-    std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED");
 
     let ranking = PgRanking::new(pool.clone());
     let ranked = ranking
@@ -628,4 +629,62 @@ async fn s020_age_editor_is_off_by_default_and_monotonic_under_live_http() {
         "pro_adult"
     );
     pool.close().await;
+}
+
+const STOPPED_CHILD: &str = "age_editor_stopped_child";
+
+#[tokio::test]
+#[ignore = "private child after the S020 owner/book fixture is created"]
+async fn age_editor_stopped_child() {
+    if !isolated_env::selected_child(STOPPED_CHILD) {
+        return;
+    }
+    assert_eq!(
+        std::env::var("TOR_S020_ACCESS_EDITOR_ENABLED").as_deref(),
+        Ok("0")
+    );
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable PG");
+    assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"));
+    let book: i64 = std::env::var("TOR_TEST_S020_BOOK")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!(book > 0);
+    let owner_cookie = std::env::var("TOR_TEST_S020_OWNER_COOKIE").unwrap();
+    let csrf = std::env::var("TOR_TEST_S020_CSRF").unwrap();
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let path = format!("/me/books/{book}/settings/access-level");
+    let disabled = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool),
+        accounts,
+        false,
+        ORIGIN.to_owned(),
+    );
+    assert_eq!(
+        get(&disabled, &path, &owner_cookie).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        submit(
+            &disabled,
+            &path,
+            &owner_cookie,
+            ORIGIN,
+            &csrf,
+            "basic",
+            "adult"
+        )
+        .await,
+        StatusCode::NOT_FOUND,
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT access_level FROM books WHERE id={book}")
+        ),
+        "basic",
+    );
 }

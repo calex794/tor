@@ -35,9 +35,35 @@ function cookies(session) {
         assert.equal(denied.status(), 404, device + ': another user reached paid editor');
         assert(!(await stranger.content()).includes(previous),
           device + ': paid plaintext leaked to another user');
+        const bookPage = origin + '/books/' + book;
+        const editSelector = 'a[href="/me/books/' + book + '/chapters/' + chapter + '/edit"]';
+        const strangerBook = await stranger.goto(bookPage);
+        assert.equal(strangerBook.status(), 200, device + ': reader book page unavailable');
+        assert.equal(await stranger.locator(editSelector).count(), 0,
+          device + ': reader received paid author action');
+        assert(!(await stranger.content()).includes(previous),
+          device + ': public book page contains paid plaintext');
         const page = await context.newPage();
-        const response = await page.goto(editor);
-        assert.equal(response.status(), 200, device + ': owner paid editor unavailable');
+        const response = await page.goto(bookPage);
+        assert.equal(response.status(), 200, device + ': owner book page unavailable');
+        assert.equal(await page.locator(editSelector).count(), 1,
+          device + ': owner paid edit link missing or duplicated');
+        assert(!(await page.content()).includes(previous),
+          device + ': book page should contain only paid metadata');
+        const settingsSelector = 'a[href="/me/books/' + book + '/settings"]';
+        assert.equal(await page.locator(settingsSelector).count(), 1,
+          device + ': owner settings action missing or duplicated');
+        assert.equal(await stranger.locator(settingsSelector).count(), 0,
+          device + ': reader received owner settings action');
+        await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
+        assert.equal(await page.locator(editSelector).count(), 0,
+          device + ': owner reader-mode exposes paid edit');
+        assert.equal(await page.locator(settingsSelector).count(), 0,
+          device + ': owner reader-mode exposes settings');
+        await page.getByRole('link', { name: 'Вернуться к управлению главами', exact: true }).click();
+        await page.locator(editSelector).click();
+        await page.waitForURL(editor);
+        if(process.env.TOR_PAID_READER_SHOTS) await require('./enot_reader_audit.cjs')(context,origin,process.env.TOR_PAID_READER_SHOTS,device,width,width===390?844:900,[['/me/books/{id}/chapters/illustrated','/me/books/'+book+'/chapters/illustrated']],'existing-author');
         assert.equal(await page.getByLabel('Текст главы (Markdown, до 50 000 символов)').inputValue(),
           previous, device + ': expected exact current protected edition');
         assert(await page.getByLabel('Название главы').getAttribute('readonly') !== null,

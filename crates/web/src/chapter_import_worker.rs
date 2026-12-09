@@ -1,4 +1,5 @@
 //! S023: one bounded worker for owner-approved, canonical UTF-8 chapter batches.
+use crate::worker_runtime::{self, Outcome, Worker};
 use std::{sync::Arc, time::Duration};
 
 mod attempt_trace;
@@ -8,7 +9,7 @@ use tor_books::{
     repositories::{postgres::PgAuthoring, PgCatalog},
     services::{
         authoring::AuthorError,
-        chapter_file_import::{fingerprint, parse_text, MAX_IMPORT_BYTES},
+        chapter_file_import::{mode_for_fingerprint, parse_text, MAX_IMPORT_BYTES},
     },
 };
 use tor_imports::{
@@ -108,8 +109,8 @@ impl ChapterImportWorker {
         let parsed = tokio::task::spawn_blocking(move || {
             let text = String::from_utf8(bytes).map_err(|_| "source_encoding_invalid")?;
             let chapters = parse_text(&filename, &text).map_err(|_| "source_structure_invalid")?;
-            if chapters.len() != expected_count as usize
-                || fingerprint(book_id, &chapters).as_slice() != approved_fingerprint.as_slice()
+            if usize::try_from(expected_count).ok() != Some(chapters.len())
+                || mode_for_fingerprint(book_id, &chapters, &approved_fingerprint).is_none()
             {
                 return Err("preview_changed");
             }
@@ -198,7 +199,7 @@ impl ChapterImportWorker {
     }
 }
 
-/// Explicit opt-in only; a demo, missing PG, or missing private S3 fails closed.
+/// Validate the legacy explicit setting; automatic selection uses `worker_enabled`.
 pub fn worker_opt_in(
     setting: Option<&str>,
     demo: bool,
@@ -211,6 +212,49 @@ pub fn worker_opt_in(
         Some("1") if !demo && postgres_configured && authenticated && private_storage => Ok(true),
         Some("1") => Err("Chapter import worker requires authenticated PostgreSQL and private S3"),
         Some(_) => Err("TOR_CHAPTER_IMPORT_WORKER_ENABLED must be 0 or 1"),
+    }
+}
+
+/// Automatic import requires the existing authenticated private queue and
+/// a destination supported by this build. Explicit opt-in remains strict.
+pub fn worker_enabled(
+    setting: Option<&str>,
+    demo: bool,
+    postgres_configured: bool,
+    authenticated: bool,
+    private_storage: bool,
+    destination_configured: bool,
+) -> Result<bool, &'static str> {
+    let enabled = match setting {
+        None => !demo && postgres_configured && authenticated && private_storage,
+        Some(_) => worker_opt_in(
+            setting,
+            demo,
+            postgres_configured,
+            authenticated,
+            private_storage,
+        )?,
+    };
+    if enabled && !destination_configured {
+        if setting == Some("1") {
+            return Err("S3-free import worker requires configured TOR_FREE_S3_BUCKET");
+        }
+        return Ok(false);
+    }
+    Ok(enabled)
+}
+
+pub fn schema_ready(probe: Result<(), &'static str>, required: bool) -> Result<bool, &'static str> {
+    match probe {
+        Ok(()) => Ok(true),
+        Err(reason) if required => Err(reason),
+        Err(reason) => {
+            tracing::warn!(
+                reason,
+                "automatic chapter import unavailable; restart after remediation"
+            );
+            Ok(false)
+        }
     }
 }
 
@@ -251,6 +295,7 @@ pub fn start_chapter_import_worker_with_free(
 }
 
 fn start_worker(worker: ChapterImportWorker) -> JoinHandle<()> {
+    worker_runtime::started(Worker::Import);
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(3));
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -258,21 +303,21 @@ fn start_worker(worker: ChapterImportWorker) -> JoinHandle<()> {
             ticker.tick().await;
             // A timed-out task releases its database lease by expiry. Stop this
             // local runner rather than immediately claiming more work.
-            match tokio::time::timeout(Duration::from_secs(90), worker.run_one()).await {
-                Ok(Ok(
-                    ChapterImportWorkerResult::Idle
-                    | ChapterImportWorkerResult::Completed
-                    | ChapterImportWorkerResult::Retried
-                    | ChapterImportWorkerResult::Failed
-                    | ChapterImportWorkerResult::Stale,
-                )) => {}
-                Ok(Err(_)) => {}
-                Err(_) => {
-                    // The transaction may have committed or rolled back before
-                    // timeout cancellation. The job row is the source of truth;
-                    // wait briefly, then let its lease determine safe recovery.
-                    tokio::time::sleep(Duration::from_secs(30)).await;
-                }
+            let cycle = worker_runtime::cycle(Worker::Import);
+            let outcome =
+                match tokio::time::timeout(Duration::from_secs(90), worker.run_one()).await {
+                    Ok(Ok(ChapterImportWorkerResult::Idle | ChapterImportWorkerResult::Stale)) => {
+                        Outcome::Idle
+                    }
+                    Ok(Ok(ChapterImportWorkerResult::Completed)) => Outcome::Progress,
+                    Ok(Ok(ChapterImportWorkerResult::Retried)) => Outcome::Retry,
+                    Ok(Ok(ChapterImportWorkerResult::Failed)) | Ok(Err(_)) => Outcome::Failure,
+                    Err(_) => Outcome::Timeout,
+                };
+            cycle.finish(outcome);
+            if outcome == Outcome::Timeout {
+                // Preserve the existing lease-based recovery delay.
+                tokio::time::sleep(Duration::from_secs(30)).await;
             }
         }
     })
@@ -322,5 +367,35 @@ mod tests {
         for value in ["yes", "true", "", "2", "01"] {
             assert!(worker_opt_in(Some(value), false, true, true, true).is_err());
         }
+    }
+
+    #[test]
+    fn automatic_selection_requires_queue_and_destination() {
+        for demo in [false, true] {
+            for database in [false, true] {
+                for auth in [false, true] {
+                    for storage in [false, true] {
+                        for destination in [false, true] {
+                            let ready = !demo && database && auth && storage && destination;
+                            let select = |setting| {
+                                worker_enabled(setting, demo, database, auth, storage, destination)
+                            };
+                            assert_eq!(select(None), Ok(ready));
+                            assert_eq!(select(Some("0")), Ok(false));
+                            assert_eq!(select(Some("1")).is_ok(), ready);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(worker_enabled(Some("yes"), false, true, true, true, true).is_err());
+    }
+
+    #[test]
+    fn automatic_missing_schema_skips_but_required_import_refuses_startup() {
+        assert_eq!(schema_ready(Ok(()), false), Ok(true));
+        assert_eq!(schema_ready(Ok(()), true), Ok(true));
+        assert_eq!(schema_ready(Err("missing"), false), Ok(false));
+        assert_eq!(schema_ready(Err("missing"), true), Err("missing"));
     }
 }

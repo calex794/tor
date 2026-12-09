@@ -168,17 +168,16 @@ pub(super) async fn reopened_reader_has_saved_anchor(app: &Router, session: &str
     assert!(!html.contains("Место ещё не сохранено"));
 }
 
-pub(super) async fn resume_after_login(app: &Router, logged: &Response) {
-    let renewed_session = cookie(logged, "tor-dev-session=");
+pub(super) async fn resume_after_login(app: &Router, renewed_session: &str) {
     let library = send(
         app,
-        request("GET", "/me/library", "", &renewed_session, ORIGIN),
+        request("GET", "/me/library", "", renewed_session, ORIGIN),
     )
     .await;
     assert_eq!(library.status(), StatusCode::OK);
     assert_eq!(library.headers()[header::CACHE_CONTROL], "no-store");
     assert!(body_of(library).await.contains("href=\"/read/101#p-1\""));
-    reopened_reader_has_saved_anchor(app, &renewed_session).await;
+    reopened_reader_has_saved_anchor(app, renewed_session).await;
 }
 
 pub(super) async fn second_session_reads_saved_progress(app: &Router, session: &str) {
@@ -249,6 +248,13 @@ pub(super) async fn concurrent_sessions_one_progress_winner(app: &Router, sessio
         &token,
     );
     let (a, b) = tokio::join!(send(app, left_request), send(app, right_request));
+    for reply in [&a, &b] {
+        if reply.status() == StatusCode::OK {
+            assert_eq!(cookie(reply, "tor-dev-session="), session);
+        } else {
+            assert!(!reply.headers().contains_key(header::SET_COOKIE));
+        }
+    }
     let statuses = [a.status(), b.status()];
     assert_eq!(statuses.iter().filter(|&&s| s == StatusCode::OK).count(), 1);
     assert_eq!(
@@ -271,6 +277,7 @@ pub(super) async fn concurrent_sessions_one_progress_winner(app: &Router, sessio
     )
     .await;
     assert_eq!(state.status(), StatusCode::OK);
+    assert!(!state.headers().contains_key(header::SET_COOKIE));
     let body = body_of(state).await;
     assert!(body.contains(r#""revision":3"#));
     assert!(body.contains(r#""char_offset":2"#) || body.contains(r#""char_offset":3"#));

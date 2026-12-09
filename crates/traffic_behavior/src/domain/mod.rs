@@ -276,11 +276,11 @@ impl BehaviorSketch {
             let slot = &mut self.snapshot.transitions[previous.route.index()][event.route.index()]
                 [gap.index()];
             *slot = slot.saturating_add(1);
-        } else if self.current.len() >= self.max_subjects {
-            if let Some((_, oldest)) = self.recency.pop_first() {
-                self.current.remove(&oldest);
-                self.snapshot.evicted_subjects = self.snapshot.evicted_subjects.saturating_add(1);
-            }
+        } else if self.current.len() >= self.max_subjects
+            && let Some((_, oldest)) = self.recency.pop_first()
+        {
+            self.current.remove(&oldest);
+            self.snapshot.evicted_subjects = self.snapshot.evicted_subjects.saturating_add(1);
         }
 
         self.counter = self.counter.saturating_add(1);

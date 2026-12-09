@@ -414,3 +414,74 @@ async fn s058_bound_slot_does_not_release_after_hold_or_stale_lease() {
         .unwrap();
     pool.close().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
+async fn s058_schedule_diagnostics_separate_due_age_future_and_terminal() {
+    // Use real migrated queues and the normal non-DDL application role. Hold
+    // the same test lock as the S058 worker fixtures while inserting due work.
+    let (pool, _lock) = slot_test_pool().await;
+    let (author, owner, book) = fixture(&pool, "diagnostics").await;
+    let (future, future_version) = pending(&author, owner, book, 2).await;
+    let (due, due_version) = pending(&author, owner, book, 3).await;
+    let (cancelled, cancelled_version) = pending(&author, owner, book, 4).await;
+    author
+        .replace_book_delayed_schedule(owner, book, true, 1, &["09:00".to_owned()])
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query(
+        "INSERT INTO chapter_scheduled_releases
+             (chapter_id,book_id,owner_user_id,version_id,expected_revision,scheduled_at,status,lease_until)
+         VALUES
+             ($1,$7,$8,$2,1,now()+interval '1 day','pending',NULL),
+             ($3,$7,$8,$4,1,TIMESTAMPTZ '2004-01-01 00:00+00','claimed',now()+interval '1 minute'),
+             ($5,$7,$8,$6,1,TIMESTAMPTZ '2001-01-01 00:00+00','cancelled',NULL)",
+    )
+    .bind(future)
+    .bind(future_version)
+    .bind(due)
+    .bind(due_version)
+    .bind(cancelled)
+    .bind(cancelled_version)
+    .bind(book)
+    .bind(owner)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE book_delayed_publication_settings
+         SET next_slot_at=TIMESTAMPTZ '2002-01-01 00:00+00' WHERE book_id=$1",
+    )
+    .bind(book)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let actual = author.diagnostic_schedule_counts().await;
+    let expected: (i64, i64) = sqlx::query_as(
+        "SELECT
+           floor(extract(epoch FROM statement_timestamp()-TIMESTAMPTZ '2004-01-01 00:00+00'))::bigint,
+           floor(extract(epoch FROM statement_timestamp()-TIMESTAMPTZ '2002-01-01 00:00+00'))::bigint",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE chapter_scheduled_releases SET status='cancelled',lease_until=NULL
+         WHERE book_id=$1",
+    )
+    .bind(book)
+    .execute(&pool)
+    .await
+    .unwrap();
+    author
+        .replace_book_delayed_schedule(owner, book, false, 1, &["09:00".to_owned()])
+        .await
+        .unwrap();
+    let actual = actual.unwrap();
+    assert!(actual.manual_count >= 2);
+    assert!(actual.cadence_due_count >= 1);
+    assert!((expected.0 - 60..=expected.0).contains(&actual.oldest_manual_due_seconds.unwrap()));
+    assert!((expected.1 - 60..=expected.1).contains(&actual.oldest_cadence_due_seconds.unwrap()));
+}

@@ -489,3 +489,87 @@
 
 /* Preserve line breaks in escaped, plain-text support responses. */
 .support-message-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* MATCH-02A: the same conversation and message presentation for SSR and polling. */
+.mail-workspace {
+  display:grid; grid-template-columns:minmax(0,18rem) minmax(0,1fr);
+  gap:var(--tor-space-4,16px); align-items:start; min-width:0;
+}
+.mail-conversation-list,.mail-thread {
+  min-width:0; border:1px solid var(--border-color); border-radius:var(--radius-lg,12px);
+  background:var(--bg-surface); padding:var(--tor-space-4,16px);
+  overflow-wrap:anywhere;
+}
+.mail-conversation-list h2,.mail-thread h2 { margin:0 0 12px; font-size:var(--tor-type-section,18px); }
+.mail-conversation-list { display:grid; gap:4px; }
+.mail-conversation-row {
+  display:grid; gap:4px; min-height:44px; min-width:0; padding:10px 12px;
+  border:1px solid transparent; border-radius:8px; color:var(--text-main); text-decoration:none;
+}
+.mail-conversation-row:hover,.mail-conversation-row[aria-current] {
+  border-color:var(--border-color); background:var(--bg-secondary);
+}
+.mail-conversation-row[aria-current] { border-inline-start:3px solid var(--primary-color); }
+.mail-conversation-row:focus-visible,.mail-thread-back:focus-visible {
+  outline:3px solid var(--focus-ring-color,var(--primary-color)); outline-offset:2px;
+}
+.mail-conversation-preview {
+  margin:0; color:var(--text-secondary); font-size:var(--tor-type-label,14px);
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;
+}
+.mail-conversation-row time,.mail-conversation-state,.mail-thread-header p {
+  margin:0; font-size:var(--tor-type-hint,13px); color:var(--text-muted);
+}
+.mail-list-more,.mail-thread-back { display:inline-flex; align-items:center; min-height:44px; }
+.mail-thread-header { border-bottom:1px solid var(--border-color); padding-bottom:12px; }
+.mail-thread-header h1 { margin:0 0 4px; overflow-wrap:anywhere; }
+.mail-thread-messages { display:flex; flex-direction:column; gap:10px; min-width:0; padding:16px 0; }
+.mail-message {
+  display:grid; gap:5px; align-self:flex-start; min-width:0; max-width:min(82%,40rem);
+  border:1px solid var(--border-color); border-radius:14px 14px 14px 4px;
+  padding:10px 13px; background:var(--bg-secondary); color:var(--text-main);
+  overflow-wrap:anywhere;
+}
+.mail-message--outgoing {
+  align-self:flex-end; border-radius:14px 14px 4px 14px;
+  background:color-mix(in srgb,var(--primary-color) 12%,var(--bg-surface));
+}
+.mail-message strong,.mail-message time { font-size:var(--tor-type-hint,13px); color:var(--text-muted); }
+.mail-message .mail-message-body { margin:0; min-width:0; line-height:1.55; }
+.mail-message time { justify-self:end; }
+.mail-thread-empty { color:var(--text-muted); text-align:center; }
+.mail-thread-messages:has([data-message-id]) .mail-thread-empty { display:none; }
+.mail-composer { display:grid; gap:8px; margin-block:12px; padding-top:12px; border-top:1px solid var(--border-color); }
+.mail-composer textarea { width:100%; min-height:76px; resize:vertical; }
+.mail-composer .ui-button { justify-self:end; min-height:44px; }
+.mail-thread-actions { display:flex; flex-wrap:wrap; align-items:start; gap:8px; padding-top:12px; border-top:1px solid var(--border-color); }
+.mail-thread-actions form { display:grid; gap:8px; min-width:0; }
+.mail-thread-actions p { flex-basis:100%; margin:0; }
+.mail-secondary-actions > summary { min-height:44px; }
+.mail-secondary-actions > .mail-thread-actions { margin-top:8px; padding-top:0; border-top:0; }
+@media (max-width:800px) {
+  .mail-workspace { grid-template-columns:minmax(0,1fr); gap:12px; }
+  .mail-workspace--thread > .mail-conversation-list,.mail-index-hint { display:none; }
+  .mail-conversation-list,.mail-thread { padding:12px; }
+  .mail-message { max-width:90%; }
+  .mail-composer .ui-button { justify-self:stretch; }
+  .mail-thread-actions { display:grid; }
+}
+
+/* MATCH-02C: support uses the same workspace roles, within the admin shell. */
+.mail-message .support-message-body { margin:0; min-width:0; line-height:1.55; }
+.support-user-thread { max-width:52rem; margin-inline:auto; }
+.support-workspace .mail-thread-header form { margin-top:12px; }
+@media (max-width:1100px) {
+  .support-workspace { grid-template-columns:minmax(0,1fr); }
+  .support-workspace.mail-workspace--thread > .mail-conversation-list,.support-workspace .mail-index-hint { display:none; }
+}
+
+/* Long direct-message history stays inside the conversation, not the page. */
+.mail-thread-messages--scroll {
+  max-height:clamp(14rem,50vh,32rem); overflow-y:auto; overscroll-behavior-y:contain;
+  overflow-anchor:none; padding-inline:4px;
+}
+.mail-thread-messages--scroll > * { flex-shrink:0; }
+.mail-thread-messages--scroll:focus-visible { outline:2px solid var(--focus-ring-color,var(--primary-color)); outline-offset:2px; }
+#mail-latest { display:block; height:0; min-height:0; }

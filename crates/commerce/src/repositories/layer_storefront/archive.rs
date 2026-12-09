@@ -1,7 +1,7 @@
 //! D-05: private, bounded archive summary for already paid Layer terms.
 //! A historical Book title never comes from the public Layer storefront.
-//! Only live, actor-owned pre-deletion terms can enumerate its paid chapters.
-use super::{ArchivedLayerBook, LayerTermCard};
+//! Only live, actor-owned pre-deletion terms can enumerate its immutable reading entry.
+use super::{ArchivedLayerBook, ArchivedLayerReader, LayerTermCard};
 use crate::domain::layers::LayerError;
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
@@ -15,12 +15,11 @@ pub(super) async fn list_owned_archived_books(
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
-    // At most 50 terms are shown by /me/library/layers. Pick one actually
-    // published paid chapter for each archived Book; the chapter reader will
-    // still verify D, B and G before returning encrypted bytes.
+    // Keep the paid entry when one exists. Otherwise link one verifiable
+    // frozen FREE edition; the private destination independently checks D/B/G.
     let rows = sqlx::query(
-        "SELECT DISTINCT ON (t.id,b.id)
-                t.id AS term_id,b.id AS book_id,b.title,c.id AS chapter_id
+        "SELECT t.id AS term_id,b.id AS book_id,b.title,
+                entry.chapter_id,entry.reader_kind
          FROM commerce_layer_terms t
          JOIN users viewer ON viewer.id=t.user_id
               AND viewer.account_state='active'
@@ -28,11 +27,43 @@ pub(super) async fn list_owned_archived_books(
               AND b.ordinary_deleted_at IS NOT NULL
               AND b.visibility_status='active'
               AND NOT b.admin_hold AND NOT b.is_deleted
-         JOIN chapters c ON c.book_id=b.id AND c.visibility='public'
-              AND c.access_level='paid' AND c.price_amount>0
-              AND NOT c.admin_hold AND NOT c.is_deleted
-              AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-         JOIN chapter_publications cp ON cp.chapter_id=c.id
+         JOIN LATERAL (
+           SELECT c.id AS chapter_id,c.chapter_no,1 AS reader_kind
+           FROM chapters c JOIN chapter_publications cp ON cp.chapter_id=c.id
+           WHERE c.book_id=b.id AND c.visibility='public'
+             AND c.access_level='paid' AND c.price_amount>0
+             AND NOT c.admin_hold AND NOT c.is_deleted
+             AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+           UNION ALL
+           SELECT c.id,c.chapter_no,
+                  CASE WHEN g.placement_kind='pack' THEN 3 ELSE 2 END
+           FROM book_layer_free_archive_versions snapshot
+           JOIN chapters c ON c.id=snapshot.chapter_id AND c.book_id=b.id
+           JOIN chapter_versions v ON v.id=snapshot.version_id AND v.chapter_id=c.id
+           LEFT JOIN free_edition_active_storage a
+             ON a.chapter_id=c.id AND a.version_id=v.id
+           LEFT JOIN free_edition_storage_generations g
+             ON g.chapter_id=a.chapter_id AND g.version_id=a.version_id
+             AND g.generation=a.generation
+           LEFT JOIN free_storage_packs p ON p.id=g.pack_id
+           LEFT JOIN free_chapter_storage_objects f
+             ON f.chapter_id=c.id AND f.version_id=v.id AND f.sha256=v.content_sha256
+           LEFT JOIN d001_free_single_admission_gates gate
+             ON gate.chapter_id=f.chapter_id AND gate.version_id=f.version_id
+             AND gate.sealed_at IS NULL
+           WHERE snapshot.book_id=b.id AND snapshot.request_revision=b.lifecycle_revision-1
+             AND c.visibility='public' AND c.access_level='free' AND c.price_amount=0
+             AND NOT c.admin_hold AND NOT c.is_deleted
+             AND (
+                 (g.placement_kind='pack' AND p.id IS NOT NULL
+                  AND g.content_sha256=v.content_sha256 AND g.size_bytes BETWEEN 1 AND 200000)
+                 OR
+                 (g.placement_kind IS DISTINCT FROM 'pack' AND gate.chapter_id IS NOT NULL
+                  AND f.size_bytes BETWEEN 1 AND 200000)
+             )
+           ORDER BY reader_kind,chapter_no,chapter_id
+           LIMIT 1
+         ) entry ON true
          WHERE t.user_id=$1 AND t.id=ANY($2::bigint[])
            AND EXISTS (
                SELECT 1 FROM commerce_layer_terms legacy
@@ -85,7 +116,7 @@ pub(super) async fn list_owned_archived_books(
                        AND req.request_revision=b.lifecycle_revision-1
                  ),b.ordinary_deleted_at)
            )
-         ORDER BY t.id,b.id,c.chapter_no,c.id LIMIT 5000",
+         ORDER BY t.id,b.id LIMIT 5000",
     )
     .bind(actor)
     .bind(&ids)
@@ -105,6 +136,15 @@ pub(super) async fn list_owned_archived_books(
             chapter_id: row
                 .try_get("chapter_id")
                 .map_err(|_| LayerError::Unavailable)?,
+            reader: match row
+                .try_get::<i32, _>("reader_kind")
+                .map_err(|_| LayerError::Unavailable)?
+            {
+                1 => ArchivedLayerReader::Paid,
+                2 => ArchivedLayerReader::FreeSingle,
+                3 => ArchivedLayerReader::FreePack,
+                _ => return Err(LayerError::Unavailable),
+            },
         });
     }
     Ok(result)

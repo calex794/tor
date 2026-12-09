@@ -18,12 +18,14 @@ SHA = "a" * 40
 OTHER = "b" * 40
 
 # Independent fixture: the actual Jobs API shape of successful main run
-# 45645215690, NOT generated from the production registry under test.
+# 45645215690 plus the three explicitly reviewed PAID lanes, NOT generated
+# from the production registry under test.
 INTEGRATION_JOBS = (
     "preflight", "select / select", "visual", "pg-reading-analytics",
     "pg-rec-browser (current)", "migrations", "postgres-runtime (reading)",
     "postgres-runtime (foundation)", "crypto", "demo (tests)", "reader-browser",
-    "sealed-remote-copy", "pg-rec-browser (historical)", "paid-private-e2e",
+    "sealed-remote-copy", "pg-rec-browser (historical)", "paid-private-e2e (paid)",
+    "paid-private-e2e (free)", "paid-private-e2e (import)",
     "purchased-v1-recovery", "author-cover", "demo (release)",
     "postgres-runtime (commerce)", "image", "s3-cover-build", "s3-provider",
     "f02-100k", "ci-required",
@@ -122,6 +124,8 @@ class ReleaseCandidateAuditTests(unittest.TestCase):
             "postgres": ("postgres-runtime (foundation)", "postgres-runtime (reading)",
                          "postgres-runtime (commerce)"),
             "rec_browser": ("pg-rec-browser (current)", "pg-rec-browser (historical)"),
+            "paid_e2e": ("paid-private-e2e (paid)", "paid-private-e2e (free)",
+                         "paid-private-e2e (import)"),
         }
         for suite, names in children.items():
             for name in names:
@@ -152,7 +156,7 @@ class ReleaseCandidateAuditTests(unittest.TestCase):
             "postgres-runtime (commerce)": "verified",
         })
         self.assertEqual(report["verified_suites"], 16)
-        self.assertEqual(len(jobs[2]), 23)
+        self.assertEqual(len(jobs[2]), 25)
 
     def test_missing_workflow_or_stale_sha_fails(self):
         expected, runs, jobs = fixtures()
@@ -264,6 +268,44 @@ class ReleaseCandidateAuditTests(unittest.TestCase):
         with self.assertRaises(EvidenceError):
             collect(api, SHA, ROOT)
         self.assertEqual(api.main_reads, 2)
+
+    def test_pinned_main_can_advance_during_exact_ci_collection(self):
+        _, runs, jobs = fixtures()
+        for row in runs:
+            row["head_branch"] = "main"
+
+        class ForwardAPI(MockAPI):
+            def get(self, path, params=None):
+                if "/compare/" in path:
+                    self.assert_compare(path, params)
+                    return {
+                        "status": "ahead", "base_commit": {"sha": SHA},
+                        "merge_base_commit": {"sha": SHA},
+                        "ahead_by": 1, "behind_by": 0,
+                    }
+                if path.endswith("/actions/runs"):
+                    if params.get("branch") != "main":
+                        raise AssertionError("expected main push scope")
+                value = super().get(path, params)
+                if path.endswith("/git/ref/heads/main"):
+                    value["object"]["type"] = "commit"
+                return value
+
+            @staticmethod
+            def assert_compare(path, params):
+                if not path.endswith(f"/compare/{SHA}...{OTHER}") or params != {"per_page": 1}:
+                    raise AssertionError("comparison must use immutable full SHAs")
+
+        api = ForwardAPI(runs, jobs, main=SHA, main_after=OTHER)
+        self.assertTrue(collect(api, SHA, ROOT, pinned_main=True)["ci_complete"])
+        self.assertEqual(api.main_reads, 2)
+        runs[0]["head_branch"] = "feature"
+        with self.assertRaises(EvidenceError):
+            collect(ForwardAPI(runs, jobs), SHA, ROOT, pinned_main=True)
+        runs[0]["head_branch"] = "main"
+        jobs[2][-1]["conclusion"] = "failure"
+        self.assertFalse(collect(ForwardAPI(runs, jobs), SHA, ROOT,
+                                 pinned_main=True)["ci_complete"])
 
     def test_incomplete_workflow_or_job_pagination_fails_closed(self):
         _, runs, jobs = fixtures()

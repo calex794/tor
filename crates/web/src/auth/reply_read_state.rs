@@ -43,7 +43,8 @@ pub(super) async fn submit(
     let store = tor_discussions::repositories::public_book_comments::PgPublicBookComments::new(
         state.accounts.pool().clone(),
     );
-    match store.set_reply_read_state(actor, id, read).await {
+    let updated = store.set_reply_read_state(actor, id, read).await;
+    match updated {
         ReadStateResult::Updated => {
             let path = if form.return_to.as_deref() == Some("inbox") {
                 "/me/inbox"

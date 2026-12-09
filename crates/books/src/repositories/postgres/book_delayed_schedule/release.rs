@@ -29,6 +29,18 @@ impl PgAuthoring {
         claim: &BookSlotClaim,
         token: &str,
     ) -> Result<BookSlotReleaseOutcome, AuthorError> {
+        self.release_bound_book_slot_scoped(claim, token, true)
+            .await
+    }
+
+    /// Runtime capability is checked under the same locks as the actual
+    /// publication. Deferring a paid release never advances the cadence.
+    pub async fn release_bound_book_slot_scoped(
+        &self,
+        claim: &BookSlotClaim,
+        token: &str,
+        allow_paid: bool,
+    ) -> Result<BookSlotReleaseOutcome, AuthorError> {
         if !valid_command_key(token)
             || claim.book_id <= 0
             || claim.schedule_revision <= 0
@@ -136,6 +148,7 @@ impl PgAuthoring {
                   ON scheduled.chapter_id=c.id
                  AND scheduled.status IN ('pending','claimed')
              WHERE c.book_id=$1 AND NOT c.is_deleted
+               AND c.author_draft_archived_at IS NULL
                AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
                     AND NOT c.admin_hold
                     AND (c.reader_released_at IS NULL
@@ -154,6 +167,10 @@ impl PgAuthoring {
             let access: String = first
                 .try_get("access_level")
                 .map_err(|_| AuthorError::Unavailable)?;
+            if access == "paid" && !allow_paid {
+                tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+                return Err(AuthorError::Conflict);
+            }
             let price: i64 = first
                 .try_get("price_amount")
                 .map_err(|_| AuthorError::Unavailable)?;

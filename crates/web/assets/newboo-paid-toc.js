@@ -10,7 +10,7 @@
   const roots = [...reader.querySelectorAll("[data-paid-toc], [data-paid-toc-bottom]")];
   const endpoint = "/api/v1/reader/chapters/" + chapterId + "/toc/window";
   const validCursor = value => typeof value === "string" &&
-    /^[1-9]\d{0,9}\.[1-9]\d{0,18}$/.test(value);
+    /^(?:[1-9]\d{0,18}:)?[1-9]\d{0,9}\.[1-9]\d{0,18}$/.test(value);
   let originalBodyOverflow = null;
 
   for (const root of roots) {
@@ -30,7 +30,9 @@
     const cursorOf = row => {
       if (!row || !isId(row.dataset.tocId) ||
           !/^[1-9]\d*$/.test(row.dataset.tocNo || "")) return null;
-      const cursor = row.dataset.tocNo + "." + row.dataset.tocId;
+      const revision = reader.dataset.tocRevision;
+      const prefix = /^[1-9]\d{0,18}$/.test(revision || "") ? revision + ":" : "";
+      const cursor = prefix + row.dataset.tocNo + "." + row.dataset.tocId;
       return validCursor(cursor) ? cursor : null;
     };
     // The server deliberately returns the 100 closest D-scoped chapters.
@@ -103,6 +105,13 @@
           cache: "no-store",
           headers: { Accept: "application/json" }
         });
+        if (response.status === 409) {
+          before = null;
+          after = null;
+          if (progress?.firstChild) progress.firstChild.nodeValue =
+            "Порядок глав изменился. Обновите страницу. Другие покупки — в ";
+          return;
+        }
         if (!response.ok) throw new Error("TOC page " + response.status);
         const payload = await response.json();
         if (!payload || !Array.isArray(payload.items) || payload.items.length > 60 ||

@@ -25,6 +25,9 @@ use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
 
+#[path = "support/enot_visual_fixture.rs"]
+mod enot_visual_fixture;
+
 const ORIGIN: &str = "http://127.0.0.1:3098";
 
 fn pg(url: &str, sql: &str) -> String {
@@ -105,6 +108,19 @@ async fn s036_refunds_not_routed_to_buyer() {
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
     let site = app(accounts, catalog);
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            "",
+            ORIGIN,
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     for method in ["GET", "POST"] {
         assert_eq!(
             request(&site, method, "/me/refunds", "", ORIGIN, "purchase_id=1")
@@ -138,11 +154,14 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
+    let buyer_password = generate_session_token();
+    let outsider_password = generate_session_token();
+    let wrong_password = generate_session_token();
     let buyer = accounts
         .register_with_session(
             &format!("s036-buyer-{nonce}@example.invalid"),
             "Refund buyer",
-            &hash_password("S036RefundBuyerPassword2026").unwrap(),
+            &hash_password(&buyer_password).unwrap(),
             &session_token_digest(&token),
             NonZeroU32::new(3600).unwrap(),
         )
@@ -152,7 +171,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
         .register_with_session(
             &format!("s036-other-{nonce}@example.invalid"),
             "Other buyer",
-            &hash_password("S036RefundOtherPassword2026").unwrap(),
+            &hash_password(&outsider_password).unwrap(),
             &session_token_digest(&outsider_token),
             NonZeroU32::new(3600).unwrap(),
         )
@@ -312,7 +331,10 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     .await;
     assert_eq!(search.status(), StatusCode::OK);
     assert_eq!(search.headers()[header::CACHE_CONTROL], "no-store");
-    assert!(html(search).await.contains(&format!("user/{buyer}")));
+    let search_html = html(search).await;
+    assert!(search_html.contains(&format!("user/{buyer}")));
+    assert!(search_html.contains("admin-table--users"));
+    assert!(search_html.contains(r#"aria-label="Результаты поиска покупателей""#));
     let detail = request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(detail.status(), StatusCode::OK);
     assert_eq!(detail.headers()["x-robots-tag"], "noindex, nofollow");
@@ -322,6 +344,12 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     assert!(!markup.contains("<script>x</script>"));
     assert!(markup.contains(&format!("/odmen/support/{chat}")));
     assert!(markup.contains("action=\"/odmen/finance/refunds/prepare\""));
+    enot_visual_fixture::capture(
+        &site,
+        &admin_cookie,
+        &[("/odmen/finance/refunds/user/{id}", &detail_path)],
+    )
+    .await;
     let command_key = hidden(&markup, "command_key");
     let body = format!(
         "buyer_id={buyer}&purchase_id={purchase}&conversation_id={chat}&command_key={command_key}&csrf_token={csrf}&reason=Support+goodwill"
@@ -431,8 +459,158 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
     );
     let ready = html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
     assert!(ready.contains("action=\"/odmen/finance/refunds/approve\""));
+    let rejection_enabled =
+        std::env::var("TOR_REFUND_REJECTION_HTTP_ENABLED").as_deref() == Ok("1");
+    assert_eq!(
+        ready.contains("action=\"/odmen/finance/refunds/reject\""),
+        rejection_enabled
+    );
+    let rejection = format!(
+        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Denied+support+request&current_password={outsider_password}"
+    );
+    if rejection_enabled {
+        for (cookie, origin, form, status) in [
+            ("", ORIGIN, rejection.clone(), StatusCode::UNAUTHORIZED),
+            (
+                buyer_cookie.as_str(),
+                ORIGIN,
+                rejection.clone(),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                admin_cookie.as_str(),
+                "https://evil.invalid",
+                rejection.clone(),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                admin_cookie.as_str(),
+                ORIGIN,
+                rejection.replace(&csrf, "invalid"),
+                StatusCode::FORBIDDEN,
+            ),
+            (
+                admin_cookie.as_str(),
+                ORIGIN,
+                rejection.replace(&outsider_password, &wrong_password),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                admin_cookie.as_str(),
+                ORIGIN,
+                rejection.replace("expected_revision=1", "expected_revision=2"),
+                StatusCode::CONFLICT,
+            ),
+        ] {
+            assert_eq!(
+                request(
+                    &site,
+                    "POST",
+                    "/odmen/finance/refunds/reject",
+                    cookie,
+                    origin,
+                    &form
+                )
+                .await
+                .status(),
+                status
+            );
+        }
+        let denied = request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            &admin_cookie,
+            ORIGIN,
+            &rejection,
+        )
+        .await;
+        assert_eq!(denied.status(), StatusCode::OK);
+        assert!(html(denied)
+            .await
+            .contains("Финансовые операции не выполнялись"));
+        let replay = request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            &admin_cookie,
+            ORIGIN,
+            &rejection,
+        )
+        .await;
+        assert_eq!(replay.status(), StatusCode::OK);
+        assert!(html(replay).await.contains("Повтор решения"));
+        assert_eq!(
+            pg(&url, &format!("SELECT state || '/' || revision FROM finance_direct_refund_requests WHERE id={request_id}")),
+            "rejected/2"
+        );
+        assert_eq!(
+            pg(
+                &url,
+                &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+            ),
+            "700"
+        );
+        for table in [
+            "finance_direct_refund_postings",
+            "chapter_purchase_revocations",
+        ] {
+            assert_eq!(
+                pg(
+                    &url,
+                    &format!("SELECT count(*) FROM {table} WHERE purchase_id={purchase}")
+                ),
+                "0"
+            );
+        }
+        let after =
+            html(request(&site, "GET", &detail_path, &admin_cookie, ORIGIN, "").await).await;
+        assert!(!after.contains("action=\"/odmen/finance/refunds/reject\""));
+        let approval = rejection.replace("Denied+support+request", "Approved+support+goodwill");
+        assert_eq!(
+            request(
+                &site,
+                "POST",
+                "/odmen/finance/refunds/approve",
+                &admin_cookie,
+                ORIGIN,
+                &approval
+            )
+            .await
+            .status(),
+            StatusCode::CONFLICT
+        );
+        pg(&url, &format!("UPDATE account_roles SET is_active=false WHERE user_id={outsider} AND role='administrator'"));
+        assert_eq!(
+            request(
+                &site,
+                "POST",
+                "/odmen/finance/refunds/reject",
+                &admin_cookie,
+                ORIGIN,
+                &rejection
+            )
+            .await
+            .status(),
+            StatusCode::FORBIDDEN
+        );
+        return;
+    }
+    assert_eq!(
+        request(
+            &site,
+            "POST",
+            "/odmen/finance/refunds/reject",
+            &admin_cookie,
+            ORIGIN,
+            &rejection
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
     let approval = format!(
-        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Approved+support+goodwill&current_password=S036RefundOtherPassword2026"
+        "csrf_token={csrf}&request_id={request_id}&expected_revision=1&reason=Approved+support+goodwill&current_password={outsider_password}"
     );
     assert_eq!(
         request(
@@ -454,7 +632,7 @@ async fn s036_admin_support_search_exact_purchase_prepare_approve_and_replay() {
             "/odmen/finance/refunds/approve",
             &admin_cookie,
             ORIGIN,
-            &approval.replace("S036RefundOtherPassword2026", "BadPassword")
+            &approval.replace(&outsider_password, &wrong_password)
         )
         .await
         .status(),

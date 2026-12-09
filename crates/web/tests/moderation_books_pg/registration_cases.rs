@@ -101,6 +101,58 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         .status(),
         StatusCode::FORBIDDEN
     );
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO account_roles(user_id,role,is_active) VALUES({owner},'moderator',true)"
+        ),
+    );
+    let own_queue = request(
+        &app,
+        "GET",
+        &format!("{queue_path}?q={book}"),
+        &owner_cookie,
+        ORIGIN,
+        "",
+    )
+    .await;
+    assert_eq!(own_queue.status(), StatusCode::OK);
+    let own_card = html(own_queue).await;
+    assert!(own_card.contains("Заявку должен рассмотреть другой модератор"));
+    assert!(!own_card.contains(&format!("action=\"{decision_path}\"")));
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &decision_path,
+            &owner_cookie,
+            ORIGIN,
+            &format!("{body}&confirmed=yes"),
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT count(*) FROM book_registration_decisions WHERE book_id={book}")
+        ),
+        "0"
+    );
+    // Let SQLx finish releasing the row lock from the denied request while
+    // the fixture changes the role through a separate PostgreSQL connection.
+    let role_url = url.clone();
+    tokio::task::spawn_blocking(move || {
+        pg(
+            &role_url,
+            &format!(
+                "UPDATE account_roles SET is_active=false WHERE user_id={owner} AND role='moderator'"
+            ),
+        )
+    })
+    .await
+    .expect("deactivate the fixture moderator role");
     let queue = request(&app, "GET", queue_path, &admin_cookie, ORIGIN, "").await;
     assert_eq!(queue.status(), StatusCode::OK);
     assert_eq!(queue.headers()[header::CACHE_CONTROL], "no-store");
@@ -358,9 +410,9 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         &format!(
             "INSERT INTO books
              (source_identity,target_language,title,visibility,visibility_status,
-              registration_requires_review,owner_user_id,access_level)
+              registration_requires_review,owner_user_id,access_level,created_at)
              VALUES('ci:mod-reg-rejected:{nonce}','ru','Refused','draft',
-                    'pending_moderation',true,{owner},'basic') RETURNING id"
+                    'pending_moderation',true,{owner},'basic',now()-interval '4 days') RETURNING id"
         ),
     )
     .parse()
@@ -453,6 +505,15 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
     assert!(owner_reason.contains("Incorrect book"));
     assert!(owner_reason.contains("Регистрация отклонена"));
     assert!(owner_reason.contains("Текущая видимость книги: скрыта"));
+    assert!(owner_reason.contains("href=\"/support\">напишите в поддержку"));
+    assert!(owner_reason.contains(&format!("номер книги {refused}")));
+    let support = request(&app, "GET", "/support", &owner_cookie, ORIGIN, "").await;
+    assert_eq!(support.status(), StatusCode::OK);
+    assert_eq!(support.headers()[header::CACHE_CONTROL], "no-store");
+    let support_html = html(support).await;
+    assert!(
+        support_html.contains("support-user-thread") || support_html.contains("support-workspace")
+    );
     assert!(!owner_reason.contains("Site Moderator"));
     assert!(!owner_reason.contains(&format!("(#{admin})")));
     let accepted_status = html(
@@ -611,5 +672,122 @@ async fn initial_book_registration_requires_site_approval_and_keeps_private_revi
         .status(),
         StatusCode::BAD_REQUEST
     );
+    assert!(owner_reason.contains("Отправить на модерацию повторно"));
+    let resubmit = format!("csrf_token={csrf}&expected_revision=2");
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &refused_status_path,
+            &admin_cookie,
+            ORIGIN,
+            &resubmit
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &refused_status_path,
+            &owner_cookie,
+            "http://127.0.0.1:9999",
+            &resubmit
+        )
+        .await
+        .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &refused_status_path,
+            &owner_cookie,
+            ORIGIN,
+            &resubmit
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let pending =
+        html(request(&app, "GET", &refused_status_path, &owner_cookie, ORIGIN, "").await).await;
+    assert!(pending.contains("Ожидает модерации"));
+    assert!(!pending.contains("Отправить на модерацию повторно"));
+    assert!(!pending.contains("Регистрация отклонена"));
+    assert_eq!(
+        request(&app, "GET", &format!("/books/{refused}"), "", ORIGIN, "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &refused_status_path,
+            &owner_cookie,
+            ORIGIN,
+            &resubmit
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
+    assert_eq!(pg(&url, &format!(
+        "SELECT submission_revision||':'||previous_visibility_revision||':'||pending_visibility_revision
+         FROM book_registration_resubmissions WHERE book_id={refused}"
+    )), "1:2:3");
+    let recent = html(
+        request(
+            &app,
+            "GET",
+            "/moderation/books/registrations?wait=lt24",
+            &admin_cookie,
+            ORIGIN,
+            "",
+        )
+        .await,
+    )
+    .await;
+    let overdue = html(
+        request(
+            &app,
+            "GET",
+            "/moderation/books/registrations?wait=gte72",
+            &admin_cookie,
+            ORIGIN,
+            "",
+        )
+        .await,
+    )
+    .await;
+    assert!(recent.contains("Refused"));
+    assert!(!overdue.contains("Refused"));
+    let approve = format!("csrf_token={csrf}&expected_revision=3&action=approve&confirmed=yes");
+    assert_eq!(
+        request(
+            &app,
+            "POST",
+            &rejected_path,
+            &admin_cookie,
+            ORIGIN,
+            &approve
+        )
+        .await
+        .status(),
+        StatusCode::SEE_OTHER
+    );
+    let decisions = pg(
+        &url,
+        &format!(
+            "SELECT string_agg(outcome,',' ORDER BY id)
+         FROM book_registration_decisions WHERE book_id={refused}"
+        ),
+    );
+    assert_eq!(decisions, "rejected,approved");
     pool.close().await;
 }

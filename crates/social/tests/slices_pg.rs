@@ -358,8 +358,8 @@ async fn e_08_membership_concurrent_replay_and_reconnect() {
         });
     }
     let mut ids = Vec::new();
-    while let Some(result) = tasks.join_next().await {
-        ids.push(result.unwrap());
+    while !tasks.is_empty() {
+        ids.push(tasks.join_next().await.unwrap().unwrap());
     }
     assert!(ids.iter().all(|n| *n == ids[0]));
     let message = ids[0];
@@ -989,7 +989,7 @@ async fn e_05_pg_creator_follow_unfollow_refollow_source_and_no_entitlement() {
 include!("support/e08_book_rooms_pg.rs");
 include!("support/e08_group_order_pg.rs");
 include!("support/e08_group_creator_lifecycle_pg.rs");
-
+include!("support/auth_profile_notification_privacy_pg.rs");
 #[path = "support/e08_admin_mail_pg.rs"]
 mod admin_mail_pg;
 

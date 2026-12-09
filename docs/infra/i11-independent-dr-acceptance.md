@@ -43,7 +43,7 @@ Required offsite assets:
 ### B. PostgreSQL 18 physical restore and PITR
 
 - On the isolated target only, use the operator-reviewed `pgBackRest` configuration and verified empty PGDATA to restore the selected full/diff + WAL to a chosen UTC point **T1**; ensure a witness record committed before T1 exists and a second witness record **T2**, committed after T1, does **not** exist.
-- Before starting recovered PostgreSQL, independently review the staged cluster for unsafe links, inherited configuration, extensions, preload settings and executable hooks. Use trusted fresh binaries, a reviewed local-only configuration and read-only archive access, with no upstream connection or production writes. [RECOVERY-03](tor-recovery-pg-checkpoint.md) stages the files; its synthetic paused replay does **not** implement or certify a safe external startup. Do not proceed until the operator startup gate is separately implemented/reviewed and evidenced.
+- Before starting recovered PostgreSQL, independently review the staged cluster for unsafe links, inherited configuration, extensions, preload settings and executable hooks. Use trusted fresh binaries, a reviewed local-only configuration and read-only archive access, with no upstream connection or production writes. [RECOVERY-03a](tor-recovery-pg-checkpoint.md) stages the files. After RECOVERY-07 preflight and RECOVERY-08 trusted configuration preparation, use the [RECOVERY-09c guarded paused replay and shutdown procedure](tor-recovery-pg-checkpoint.md#recovery-09c-separately-authorized-paused-replay-then-shutdown) only after separate authorization and independent review of the host, archive access, and restored catalogs, extensions and WAL. Its receipt verifies stable paused replay and confirmed shutdown, **not** the exact transaction boundary, subsequent promotion, application HTTP/ACL, or offsite acceptance. The subsequent steps remain separate gates; the receipt does not authorize restarting or promoting the cluster.
 - Before any separately authorized promotion, record SQL evidence of the exclusive UTC target, actual paused recovery, earlier witness present and later witness absent; verify the replay timestamp precedes the target and no automatic promotion occurred. Then, on the isolated host only, explicitly approve the promotion step and verify `pg_is_in_recovery() = false`, permissions/role denial, SQLx history and key TOR tables. A startup return code alone proves neither replay nor readiness.
 - Include a marker committed **after the base physical backup** and before T1, so success proves actual WAL replay, not only the original base image.
 - Test negative controls on a **separate disposable copy**: removed/missing WAL, wrong repository encryption key and unreachable recovery target must fail rather than silently recover to an earlier/incorrect point. Do not tamper with retained external archives for these tests.
@@ -56,6 +56,50 @@ Required offsite assets:
 - Verify the complete historical KEK inventory against the independent pre-incident pin and recovered database usage across all storage states; include the S3 admin master when encrypted profiles require it. See [RECOVERY-04a](tor-recovery-key-bundle.md) and [RECOVERY-04b](tor-recovery-object-restore.md). A valid age digest alone does not prove the necessary keys are present.
 - Test a known wrong age identity or missing sealed bundle **against a disposable copy**: they must reject access. No plaintext KEK should be left on persistent storage.
 - This script is a **sample integrity check only**. It does not prove the full inventory, that the TOR application can decrypt and deliver the V1 or that refund/ACL state is intact.
+
+### C.1 AUTH-08c: identity reconciliation before recovered TOR startup
+
+If security-event continuity is not independently established, keep TOR
+offline. After the independently approved promotion of the recovered PG18
+cluster (the paused-replay tool does not authorize or perform promotion),
+review the restored catalog, roles, triggers, executable/configuration and
+network isolation. The only permitted client for the invalidation step is
+the local postgres OS identity via the private recovery socket. Independently
+record the approved application database, source cluster system identifier
+and SHA-256 pins of the protected staging and paused-replay receipts.
+
+On the approved isolated host, use the existing machine ID and private
+workspace boundary. Run the following with the operator's actual independently
+approved values, not values inferred from the untrusted restored database:
+
+```bash
+sudo python3 tools/tor_recovery_auth.py \
+  --source-machine-id "$SOURCE_MACHINE_ID" \
+  --target-machine-id "$TARGET_MACHINE_ID" \
+  --pg-port "$RECOVERY_PG_PORT" --database "$APP_DATABASE" \
+  --system-id "$SOURCE_PG_SYSTEM_ID" \
+  --stage-sha256 "$STAGE_RECEIPT_SHA256" \
+  --replay-sha256 "$PAUSED_REPLAY_RECEIPT_SHA256" \
+  --operator-confirm-promoted-offline-recovery
+```
+
+The default PLAN_ONLY counts live sessions without modifying the database.
+Only after reviewing that result, repeat with `--apply`. The guarded
+transaction locks the session table, rechecks the isolated database identity
+and absence of other clients, revokes live sessions and verifies none remain
+before commit. Repeat the read-only plan and require zero. Archive the
+redacted count and actual negative access evidence in the independent vault.
+Do not run against the source, a running TOR instance or an unapproved
+restore; failure or uncertain commit means keep TOR offline and inspect
+privately. Do not fabricate pins or bypass receipt/host guards.
+
+This is only a session invalidation step. The operator must separately
+reconcile account closures, password changes, role removals, password-reset
+tokens and other security events lost after the chosen recovery point,
+including any later recovery factors. A zero session count is not full
+identity reconciliation, does not establish RPO/RTO, does not authorize
+TOR startup/publication by itself, and is not a replacement for the
+independent DR evidence gate. Normal releases/restarts never call this tool.
 
 ### D. Business-level end-to-end recovery
 
@@ -182,5 +226,23 @@ remains `NOT_ACCEPTED` and must fail this gate.
 ## 5. What is already demonstrated, and what is not
 
 - Existing CI: `tools/i11_pitr_drill.py` proves PG18 physical full + WAL recovery within one isolated local container, including wrong-key/unreachable-target negative checks; `sealed-remote-copy` and `postgres-runtime` exercise disposable environment recovery. Post-merge CI on `main@ca9acb3855c298a5811455c3906c06c85ffc5fea` passed [17/17](https://github.com/calex794/tor/actions/runs/43530755043).
+- Exact `main@d4554e030b2a86c9099197743d978824bb8d5519`: [sealed-remote-copy](https://github.com/calex794/tor/actions/runs/46981912887/job/143828314157) exercised schema-8 disposable PostgreSQL WAL recovery with checkout, refund and historical rights, FREE/Layer PACK HTTP and purchased V1/V2 HTTP/WebCrypto with post-revocation denial. It is not evidence of independent backup custody or measured RPO/RTO.
 - **Still not demonstrated:** independently protected offsite PostgreSQL and S3 archives, complete inventory after partial deletion, offline custody of *real* recovery keys, full independent-host TOR/ACL recovery, real outage notifications and measured RPO/RTO.
 - No change in this document alters the live VPS, primary PostgreSQL, production S3, IAM, source objects, backup timers or migrations.
+
+## RECOVERY-10a: checkout finance after sealed logical restore (CI only)
+
+The existing sealed-remote-copy fixture additionally seeds the actual D-08
+checkout and idempotent replay using the existing commerce PostgreSQL test.
+The independently restored encrypted dump must retain the exact buyer wallet,
+debit, purchase, idempotency command, immutable posting, platform credit and
+creator earning, with the same IDs, references, amounts and timestamps as
+before backup. The source snapshot must remain unchanged. The witness is
+read-only and rejects missing or duplicate records; it checks 250 minor-unit
+gross = 50 platform + 200 creator and 750 remaining from the synthetic
+initial balance 1000. No initial funding journal is claimed. No real money,
+keys or live data are used. Reuse the existing CI job; no new workflow.
+This is a logical restore witness, not proof that those business records
+survive physical PITR. Later integrate the same real TOR schema and checkout
+witness into a disposable physical restore and add separate refund/Layer/
+creator-credit cases and HTTP decryption/ACL tests. Do not close S061.

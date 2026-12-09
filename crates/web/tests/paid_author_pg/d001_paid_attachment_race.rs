@@ -5,7 +5,7 @@ use std::{
     io::{BufRead, BufReader, Write},
     process::{Child, Stdio},
 };
-use tor_books::repositories::paid_storage::PaidPublication;
+use tor_books::repositories::{paid_storage::PaidPublication, postgres::PgAuthoring};
 use tor_commerce::{
     domain::money::{
         CheckoutError, CheckoutRepository, IdempotencyKey, MoneyMinor, PurchaseCommand, WalletId,
@@ -19,6 +19,9 @@ use tor_storage::{
         provider::upload_and_verify,
     },
 };
+
+#[path = "d001_paid_swap_attachment_race.rs"]
+mod d001_paid_swap_attachment_race;
 
 // Keep one disposable psql session alive to hold a fixture row. The web
 // crate deliberately does not depend on the PostgreSQL client library.
@@ -292,16 +295,10 @@ async fn run_paid_attachment_race(author_first: bool) {
                 )
                 .await;
                 let (purchase, ()) = tokio::join!(checkout.checkout_once(&cmd), async {
-                    // The command's chapter FK may wait before the offer read.
-                    let buyer_pid = blocked_statement(
-                        &url,
-                        author_pid,
-                        &[
-                            "INSERT INTO chapter_purchase_commands",
-                            "SELECT p.version_id, c.price_amount",
-                        ],
-                    )
-                    .await;
+                    // Checkout must wait at the Book fence, before the
+                    // command's FK can lock the chapter or expected edition.
+                    let buyer_pid =
+                        blocked_statement(&url, author_pid, &["SELECT b.id FROM books b"]).await;
                     assert_ne!(buyer_pid, row_pid);
                     row.release();
                 });
@@ -528,6 +525,180 @@ async fn run_paid_attachment_race(author_first: bool) {
     writeln!(
         std::io::stdout().lock(),
         "D001_TWO_PAID_PINS_THREE_LOGICAL_EDITIONS_OK"
+    )
+    .unwrap();
+
+    // Opening preflight retains both still-live purchased editions even though
+    // neither is the current head. It cannot grant access or open anything.
+    let mut tx = pool.begin().await.unwrap();
+    PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, final_head)
+        .await
+        .unwrap();
+    assert_eq!(
+        PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, v1).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.rollback().await.unwrap();
+
+    // Reserve a new identity on the same live Book and Slot locks as a
+    // future verified transition. A committed retry must not allocate a
+    // second version or create a FREE row, object, or counter mutation.
+    let now: i64 = pg(&url, "SELECT extract(epoch FROM clock_timestamp())::bigint")
+        .parse()
+        .unwrap();
+    let target = (now / 60) * 60 - 60;
+    let mut tx = pool.begin().await.unwrap();
+    PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, final_head)
+        .await
+        .unwrap();
+    PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, target, 1)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let scheduler = PgAuthoring::new(pool.clone());
+    let claim = scheduler
+        .claim_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claim.book_id, book);
+    let mut tx = pool.begin().await.unwrap();
+    let reserved = PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, final_head)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, final_head)
+            .await
+            .unwrap(),
+        reserved
+    );
+    tx.commit().await.unwrap();
+    assert_ne!(reserved, final_head.version_id);
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT (SELECT count(*) FROM book_paid_opening_preparations WHERE book_id={book}),
+                        (SELECT count(*) FROM chapter_versions WHERE id={}),
+                        (SELECT verified_chapters FROM book_paid_free_opening_slots WHERE book_id={book})",
+                reserved.get()
+            ),
+        ),
+        "1|0|0"
+    );
+    assert_eq!(current(), final_head);
+
+    // Normal author editing can win while storage is still preparing an
+    // opening. Neither a stale replay nor a new reservation rewrites the earlier head.
+    let edited = make_edit(
+        revision + 3,
+        "Author edit while free opening is in preparation",
+    );
+    writer.publish_edit_bodyless(owner, &edited).await.unwrap();
+    let revised_head = current();
+    assert_ne!(revised_head, final_head);
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, final_head).await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(
+        PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, revised_head).await,
+        Err(AuthorError::Conflict)
+    );
+    PgPaidStorage::supersede_paid_opening_after_edit(&mut tx, &claim, revised_head, reserved)
+        .await
+        .unwrap();
+    assert_eq!(
+        PgPaidStorage::reserve_paid_opening_free_version(&mut tx, &claim, revised_head).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.commit().await.unwrap();
+    assert_eq!(
+        pg(
+            &url,
+            &format!(
+                "SELECT prep.superseded_at IS NOT NULL,prep.superseded_by_paid_version_id,
+                        prep.superseded_at=slot.policy_invalidated_at,slot.verified_chapters,
+                        (SELECT count(*) FROM free_chapter_storage_objects WHERE version_id={}),
+                        (SELECT access_level FROM chapters WHERE id={chapter})
+                 FROM book_paid_opening_preparations prep
+                 JOIN book_paid_free_opening_slots slot USING(book_id,policy_revision,target_at)
+                 WHERE prep.book_id={book}",
+                reserved.get()
+            ),
+        ),
+        format!("t|{}|t|0|0|paid", revised_head.version_id.get())
+    );
+    assert_eq!(current(), revised_head);
+    for pinned in [v1, pinned_second] {
+        let object = paid.encrypted_chapter(pinned).await.unwrap().unwrap();
+        assert!(!store.get_verified(&object.object).await.unwrap().is_empty());
+    }
+    let other: i64 = pg(
+        &url,
+        &format!(
+            "WITH fixture AS (
+                 INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+                 VALUES('ci:opening-other-after-supersession','ru','Other opening','public',{owner},'basic')
+                 RETURNING id
+             )
+             INSERT INTO book_paid_free_opening_slots(book_id,policy_revision,target_at,planned_chapters)
+             SELECT id,1,to_timestamp({target}::double precision),1 FROM fixture RETURNING book_id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let next = scheduler
+        .claim_paid_opening_slot_at(now + 128)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(next.book_id, other);
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_PREPARATION_ONE_UNPUBLISHED_ID_CANCELLED_DENIED_OK"
+    )
+    .unwrap();
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_SUPERSEDED_PAID_EDIT_OTHER_BOOK_CONTINUES_OK"
+    )
+    .unwrap();
+
+    // Legacy-shaped pin with no encrypted release receipt: preparation must
+    // fail closed despite a valid current head and the two genuine purchases.
+    let (legacy_reader, _) = user(&accounts, "d001-opening-unproven-pin@example.invalid").await;
+    let legacy: i64 = pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_versions(chapter_id,version_no,body_markdown)
+             VALUES ({chapter},900,'Legacy edition with no release receipt') RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    pg(
+        &url,
+        &format!(
+            "INSERT INTO chapter_purchase_facts
+             (user_id,chapter_id,version_id,settlement_reference,amount_minor,currency)
+             VALUES ({legacy_reader},{chapter},{legacy},'d001-opening-unproven-{chapter}',225,'RUB')"
+        ),
+    );
+    let mut tx = pool.begin().await.unwrap();
+    assert_eq!(
+        PgPaidStorage::check_paid_opening_archive_provenance(&mut tx, book, revised_head).await,
+        Err(AuthorError::Conflict)
+    );
+    tx.rollback().await.unwrap();
+    assert_eq!(current(), revised_head);
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_ARCHIVE_PROVENANCE_PRESERVES_PINS_AND_REJECTS_MISSING_RECEIPT_OK"
     )
     .unwrap();
 }

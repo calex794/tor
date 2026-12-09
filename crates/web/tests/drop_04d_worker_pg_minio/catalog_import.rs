@@ -3,6 +3,8 @@
 mod formats;
 #[path = "catalog_provider.rs"]
 mod provider;
+#[path = "catalog_reader.rs"]
+mod reader;
 
 use super::support::{insert_book, pg, Fixture};
 use aws_sdk_s3::Client;
@@ -12,7 +14,7 @@ use axum::{
     Router,
 };
 use sha2::{Digest, Sha256};
-use std::{collections::BTreeSet, time::Duration};
+use std::collections::BTreeSet;
 use tor_accounts::repositories::PgAccounts;
 use tor_books::{
     repositories::PgCatalog,
@@ -60,14 +62,19 @@ struct Edition {
 #[ignore = "requires dedicated test PostgreSQL and S3"]
 async fn fnd07_ten_books_survive_worker_restart_and_reconcile_exact_s3_bytes() {
     let label = "FND-07 book 1";
-    let (mut fixture, bucket, endpoint) = match provider::requested_fixture(label).await {
-        Some((fixture, bucket)) => (fixture, bucket, provider::YANDEX_ENDPOINT),
-        None => (
-            provider::loopback_fixture(label, LOOPBACK_BUCKET).await,
-            LOOPBACK_BUCKET.into(),
-            LOOPBACK_ENDPOINT,
-        ),
-    };
+    reader::check_cors_contract();
+    let (mut fixture, bucket, endpoint, reader_origin) =
+        match provider::requested_fixture(label).await {
+            Some((fixture, bucket, origin)) => {
+                (fixture, bucket, provider::YANDEX_ENDPOINT, Some(origin))
+            }
+            None => (
+                provider::loopback_fixture(label, LOOPBACK_BUCKET).await,
+                LOOPBACK_BUCKET.into(),
+                LOOPBACK_ENDPOINT,
+                None,
+            ),
+        };
     let mut imports = Vec::new();
     for index in 1..=BOOKS {
         let book = if index == 1 {
@@ -210,12 +217,13 @@ async fn fnd07_ten_books_survive_worker_restart_and_reconcile_exact_s3_bytes() {
     let key = FreeChapterObject::for_markdown(chapter, version, body)
         .unwrap()
         .key();
-    verify_reader_download(
+    let cors = reader::verify_reader_download(
         endpoint,
         &bucket,
         &key,
         grant["url"].as_str().unwrap(),
         body,
+        reader_origin.as_deref(),
     )
     .await;
     if endpoint == LOOPBACK_ENDPOINT {
@@ -226,6 +234,8 @@ async fn fnd07_ten_books_survive_worker_restart_and_reconcile_exact_s3_bytes() {
     }
     println!("FND07_MULTI_BOOK_IMPORT_OK books={BOOKS} chapters={chapters} versions={chapters} objects={} missing=0 unexpected=0", expected_keys.len());
     if endpoint == provider::YANDEX_ENDPOINT {
+        let cors = cors.expect("external signed reader CORS evidence required");
+        println!("FND07_YANDEX_SIGNED_CORS_OK mode={cors}");
         println!("FND07_YANDEX_FREE_CATALOG_OK provider=Yandex versioning=never-enabled signed_download=verified");
     }
 }
@@ -335,62 +345,15 @@ async fn list_all_keys(client: &Client, bucket: &str) -> BTreeSet<String> {
         .max_keys(7)
         .into_paginator()
         .send();
-    while let Some(page) = pages.next().await {
+    loop {
+        let next = pages.next().await;
+        let Some(page) = next else {
+            break;
+        };
         for object in page.unwrap().contents() {
             assert!(keys.insert(object.key().expect("S3 key").to_owned()));
         }
         assert!(keys.len() <= BOOKS * CHAPTERS_PER_BOOK as usize);
     }
     keys
-}
-
-async fn verify_reader_download(endpoint: &str, bucket: &str, key: &str, grant: &str, body: &str) {
-    let object = reqwest::Url::parse(&format!("{endpoint}/{bucket}/{key}")).unwrap();
-    let signed = reqwest::Url::parse(grant).expect("valid signed object URL");
-    let mut unsigned = signed.clone();
-    unsigned.set_query(None);
-    assert!(
-        unsigned == object
-            && signed
-                .query_pairs()
-                .any(|(name, _)| name == "X-Amz-Signature"),
-        "grant must target the exact object on the configured provider"
-    );
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(15))
-        .build()
-        .unwrap();
-    let mut response = client
-        .get(signed)
-        .send()
-        .await
-        .map_err(reqwest::Error::without_url)
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let mut bytes = Vec::with_capacity(body.len());
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(reqwest::Error::without_url)
-        .unwrap()
-    {
-        assert!(
-            bytes.len() + chunk.len() <= body.len(),
-            "reader returned unexpected bytes"
-        );
-        bytes.extend_from_slice(&chunk);
-    }
-    assert_eq!(bytes, body.as_bytes());
-    let anonymous = client
-        .get(object)
-        .send()
-        .await
-        .map_err(reqwest::Error::without_url)
-        .unwrap();
-    assert_eq!(
-        anonymous.status(),
-        StatusCode::FORBIDDEN,
-        "storage must deny an unsigned read"
-    );
 }

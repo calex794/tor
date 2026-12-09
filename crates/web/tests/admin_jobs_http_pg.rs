@@ -138,6 +138,17 @@ async fn request(
     (status, String::from_utf8_lossy(&bytes).into_owned())
 }
 
+async fn traffic_page(app: &Router, session: Option<&str>) -> axum::response::Response {
+    let mut builder = Request::builder().uri("/odmen/security/traffic");
+    if let Some(token) = session {
+        builder = builder.header(header::COOKIE, format!("tor-dev-session={token}"));
+    }
+    app.clone()
+        .oneshot(builder.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+}
+
 #[tokio::test]
 #[ignore = "requires disposable TEST_DATABASE_URL /tor_ci"]
 async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
@@ -190,6 +201,14 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
     eprintln!("G07_RETRY_STAGE identity and outbox fixture created");
     // No session and ordinary members never receive operator rights.
     assert_eq!(
+        traffic_page(&app, None).await.status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        traffic_page(&app, Some(&session)).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
         request(&app, &event_id, None, &csrf, Some(&csrf), ORIGIN)
             .await
             .0,
@@ -208,6 +227,20 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
              VALUES({actor_id},'administrator',true)"
         ),
     );
+    let traffic = traffic_page(&app, Some(&session)).await;
+    assert_eq!(traffic.status(), StatusCode::OK);
+    assert_eq!(traffic.headers()[header::CACHE_CONTROL], "no-store");
+    assert_eq!(traffic.headers()["x-robots-tag"], "noindex, nofollow");
+    let markup = String::from_utf8(
+        to_bytes(traffic.into_body(), 128 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(markup.contains("Счётчики текущего процесса TOR."));
+    assert!(markup.contains("Это не журнал Nginx"));
+    assert!(!markup.contains(&session));
     // Credential alone is insufficient: token and same-origin are mandatory.
     assert_eq!(
         request(&app, &event_id, Some(&session), &csrf, None, ORIGIN)
@@ -438,6 +471,10 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
         "role revocation must be checked on every request"
     );
     assert_eq!(
+        traffic_page(&app, Some(&session)).await.status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
         pg(
             &url,
             &format!(
@@ -527,3 +564,6 @@ async fn g_07_admin_http_retry_is_authorized_fenced_audited_and_idempotent() {
     );
     pool.close().await;
 }
+
+#[path = "admin_jobs_http_pg/system_mail.rs"]
+mod system_mail;

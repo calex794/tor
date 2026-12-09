@@ -54,6 +54,8 @@ impl PgFreePackCatalog {
         if spec.len() > 1_048_576 {
             return Err(AuthorError::Invalid);
         }
+        let chapter_count =
+            i32::try_from(receipt.frames.len()).map_err(|_| AuthorError::Invalid)?;
         let fingerprint = Self::fingerprint(receipt);
         let mut tx = self
             .pool
@@ -74,7 +76,9 @@ impl PgFreePackCatalog {
         if !owned {
             return Err(AuthorError::Conflict);
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = std::collections::HashSet::with_capacity(receipt.frames.len());
+        let mut chapters = Vec::with_capacity(receipt.frames.len());
+        let mut versions = Vec::with_capacity(receipt.frames.len());
         for f in &receipt.frames {
             if f.chapter_id <= 0
                 || f.version_id <= 0
@@ -87,28 +91,38 @@ impl PgFreePackCatalog {
             {
                 return Err(AuthorError::Invalid);
             }
-            let exact: bool = sqlx::query_scalar(
-                "SELECT EXISTS(
-                 SELECT 1 FROM chapters c
-                 JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=$3
-                 JOIN free_chapter_storage_objects s
-                   ON s.chapter_id=c.id AND s.version_id=v.id
-                 WHERE c.id=$1 AND c.book_id=$2
-                   AND c.access_level='free' AND c.price_amount=0
-                   AND NOT c.is_deleted AND NOT c.admin_hold
-                   AND v.content_sha256=$4 AND s.sha256=$4 AND s.size_bytes=$5)",
-            )
-            .bind(f.chapter_id)
-            .bind(book)
-            .bind(f.version_id)
-            .bind(f.content_sha256.as_slice())
-            .bind(f.size_bytes as i64)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-            if !exact {
-                return Err(AuthorError::Conflict);
-            }
+            chapters.push(f.chapter_id);
+            versions.push(f.version_id);
+        }
+        // Validate the full bounded inventory in one snapshot, ordered by
+        // approved frame position. Keep all original FREE/hold/book and
+        // exact immutable hash/length predicates.
+        let sources = sqlx::query_as::<_, (i64, i64, Vec<u8>, i64)>(
+            "SELECT c.id,v.id,s.sha256,s.size_bytes
+             FROM unnest($2::bigint[],$3::bigint[]) WITH ORDINALITY
+                  AS wanted(chapter_id,version_id,position)
+             JOIN chapters c ON c.id=wanted.chapter_id
+             JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=wanted.version_id
+             JOIN free_chapter_storage_objects s ON s.chapter_id=c.id AND s.version_id=v.id
+             WHERE c.book_id=$1 AND c.access_level='free' AND c.price_amount=0
+               AND NOT c.is_deleted AND NOT c.admin_hold AND v.content_sha256=s.sha256
+             ORDER BY wanted.position",
+        )
+        .bind(book)
+        .bind(&chapters)
+        .bind(&versions)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
+        if sources.len() != receipt.frames.len()
+            || sources.iter().zip(&receipt.frames).any(|(row, frame)| {
+                row.0 != frame.chapter_id
+                    || row.1 != frame.version_id
+                    || row.2.as_slice() != frame.content_sha256.as_slice()
+                    || u64::try_from(row.3).ok() != Some(frame.size_bytes)
+            })
+        {
+            return Err(AuthorError::Conflict);
         }
         let job: Option<i64> = sqlx::query_scalar(
             "INSERT INTO free_pack_jobs
@@ -119,7 +133,7 @@ impl PgFreePackCatalog {
         .bind(actor)
         .bind(book)
         .bind(fingerprint.as_slice())
-        .bind(receipt.frames.len() as i32)
+        .bind(chapter_count)
         .fetch_optional(&mut *tx)
         .await
         .map_err(|error| {
@@ -142,17 +156,21 @@ impl PgFreePackCatalog {
                 .await
                 .map_err(|_| AuthorError::Unavailable)?;
             // Membership is committed with the immutable spec, never later.
-            for frame in &receipt.frames {
-                sqlx::query(
-                    "INSERT INTO free_pack_job_members(job_id,chapter_id,version_id)
-                     VALUES($1,$2,$3)",
-                )
-                .bind(id)
-                .bind(frame.chapter_id)
-                .bind(frame.version_id)
-                .execute(&mut *tx)
-                .await
-                .map_err(|_| AuthorError::Unavailable)?;
+            let members = sqlx::query(
+                "INSERT INTO free_pack_job_members(job_id,chapter_id,version_id)
+                 SELECT $1,chapter_id,version_id
+                 FROM unnest($2::bigint[],$3::bigint[]) WITH ORDINALITY
+                      AS wanted(chapter_id,version_id,position)
+                 ORDER BY position",
+            )
+            .bind(id)
+            .bind(&chapters)
+            .bind(&versions)
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
+            if members.rows_affected() != receipt.frames.len() as u64 {
+                return Err(AuthorError::Conflict);
             }
             id
         } else {
@@ -180,7 +198,7 @@ impl PgFreePackCatalog {
                 .try_get("spec_text")
                 .map_err(|_| AuthorError::Unavailable)?;
             if existing_actor != actor
-                || existing_count as usize != receipt.frames.len()
+                || existing_count != chapter_count
                 || existing_spec != spec
                 || !matches!(
                     existing_status.as_str(),
@@ -274,7 +292,7 @@ impl PgFreePackCatalog {
         let receipt: PackPlacementReceipt =
             serde_json::from_str(&spec).map_err(|_| AuthorError::Conflict)?;
         if Self::fingerprint(&receipt).as_slice() != fingerprint.as_slice()
-            || receipt.frames.len() != count as usize
+            || usize::try_from(count).ok() != Some(receipt.frames.len())
         {
             return Err(AuthorError::Conflict);
         }

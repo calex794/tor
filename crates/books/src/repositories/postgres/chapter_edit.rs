@@ -125,7 +125,7 @@ impl PgAuthoring {
              LEFT JOIN chapter_working_drafts d ON d.chapter_id=c.id
              JOIN chapter_versions v ON v.id=COALESCE(d.version_id,p.version_id)
                  AND v.chapter_id=c.id
-             WHERE c.id=$1 AND c.book_id=$2 AND NOT c.admin_hold AND NOT c.is_deleted
+             WHERE c.id=$1 AND c.book_id=$2 AND NOT c.admin_hold AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL
              FOR UPDATE OF c",
         )
         .bind(chapter_id)
@@ -301,7 +301,7 @@ impl PgAuthoring {
                   AND v.id=COALESCE(d.version_id,p.version_id)
              WHERE c.id=$1 AND c.book_id=$2 AND b.owner_user_id=$3
                AND NOT b.admin_hold AND NOT b.is_deleted
-               AND NOT c.admin_hold AND NOT c.is_deleted
+               AND NOT c.admin_hold AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL
                AND c.access_level='free' AND c.price_amount=0
                AND (
                  (b.visibility='draft' AND c.visibility='public'

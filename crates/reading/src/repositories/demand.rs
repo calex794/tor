@@ -5,12 +5,7 @@ use sqlx::PgPool;
 #[path = "demand_owner_signal.rs"]
 mod owner_signal;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum DemandState {
-    NotEligible,
-    Ready,
-    Recorded,
-}
+pub use crate::services::continuation_demand::DemandState;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DemandError {
@@ -64,6 +59,19 @@ impl PgContinuationDemand {
         book: i64,
         chapter: i64,
     ) -> Result<(), DemandError> {
+        self.record_verified_continuation_for_session(actor, book, chapter, None)
+            .await
+    }
+
+    /// The browser supplies its live actor-bound session. The old trusted
+    /// port is limited to guest-open current chapters, not restricted ones.
+    pub async fn record_verified_continuation_for_session(
+        &self,
+        actor: i64,
+        book: i64,
+        chapter: i64,
+        session_digest: Option<&[u8; 32]>,
+    ) -> Result<(), DemandError> {
         if actor <= 0 || book <= 0 || chapter <= 0 {
             return Err(DemandError::Invalid);
         }
@@ -74,6 +82,43 @@ impl PgContinuationDemand {
             .begin()
             .await
             .map_err(|_| DemandError::Unavailable)?;
+        if !super::free_session::lock_actor_session(&mut tx, actor, session_digest)
+            .await
+            .map_err(|_| DemandError::Unavailable)?
+        {
+            return Err(DemandError::NotEligible);
+        }
+        // Retain the current publication and policy until the request and its
+        // signal commit. No full body is needed for an existing completion.
+        let authorized: Option<i64> = sqlx::query_scalar(
+            "SELECT ch.id FROM chapters ch
+             JOIN books b ON b.id=ch.book_id
+             JOIN chapter_publications p ON p.chapter_id=ch.id
+             WHERE ch.id=$1 AND b.id=$2
+               AND b.visibility='public' AND b.visibility_status='active'
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND ch.visibility='public' AND ch.access_level='free'
+               AND ch.price_amount=0 AND NOT ch.admin_hold AND NOT ch.is_deleted
+               AND (ch.reader_released_at IS NULL OR ch.reader_released_at<=now())
+               AND (($3::bytea IS NULL AND auth_read_guest_extent(
+                        b.guest_read_mode,b.guest_open_through_chapter_no,
+                        b.guest_preview_percent,b.guest_policy_revision,ch.chapter_no)='full')
+                 OR ($3::bytea IS NOT NULL AND auth_read_free_decision(
+                        b.guest_read_mode,b.guest_open_through_chapter_no,
+                        b.guest_preview_percent,b.guest_policy_revision,
+                        ch.chapter_no,b.access_level,$3::bytea)
+                      IN ('full_open','full_authenticated','full_restricted')))
+             FOR SHARE OF b,ch,p",
+        )
+        .bind(chapter)
+        .bind(book)
+        .bind(session_digest.map(|digest| digest.as_slice()))
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|_| DemandError::Unavailable)?;
+        if authorized.is_none() {
+            return Err(DemandError::NotEligible);
+        }
         // Eligibility is rechecked in the single INSERT statement, not trusted from GET.
         let added: Option<i64> = sqlx::query_scalar("INSERT INTO reader_continuation_demand(user_id,book_id,frontier_chapter_id)\n SELECT $1, chapter.book_id, chapter.id\n FROM reader_chapter_completions AS finished\n JOIN chapters AS chapter ON chapter.id=finished.chapter_id\n JOIN books AS book ON book.id=chapter.book_id\n JOIN chapter_publications AS publication ON publication.chapter_id=chapter.id\n WHERE finished.user_id=$1 AND finished.book_id=$2 AND finished.chapter_id=$3\n   AND chapter.book_id=$2 AND book.visibility='public' AND book.visibility_status='active' AND book.lifecycle_status <> 'completed' AND NOT book.admin_hold\n   AND NOT book.is_deleted AND chapter.visibility='public'\n   AND chapter.access_level='free' AND NOT chapter.admin_hold AND NOT chapter.is_deleted\n   AND (chapter.reader_released_at IS NULL OR chapter.reader_released_at<=now())\n   AND NOT EXISTS (\n     SELECT 1 FROM chapters AS later JOIN chapter_publications AS release ON release.chapter_id=later.id\n     WHERE later.book_id=chapter.book_id AND later.chapter_no>chapter.chapter_no\n       AND later.visibility='public' AND NOT later.admin_hold AND NOT later.is_deleted\n       AND (later.reader_released_at IS NULL OR later.reader_released_at<=now())\n   )\n ON CONFLICT (user_id,book_id,frontier_chapter_id) DO NOTHING RETURNING id")
             .bind(actor).bind(book).bind(chapter).fetch_optional(&mut *tx).await

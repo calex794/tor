@@ -21,7 +21,12 @@ pub fn worker_registration_key() -> Result<String, ExposureError> {
     OsRng
         .try_fill_bytes(&mut bytes)
         .map_err(|_| ExposureError::Unavailable)?;
-    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(32);
+    for byte in bytes {
+        write!(encoded, "{byte:02x}").expect("writing to String");
+    }
+    Ok(encoded)
 }
 pub fn issue(card: CardObservation) -> Result<(String, IssuedObservation), ExposureError> {
     if !card.valid() {

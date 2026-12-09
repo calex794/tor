@@ -11,12 +11,20 @@ use tor_contracts::reader_manifest::{ReaderVersionManifestV1, READER_PARSER_SCHE
 mod admin_delivery;
 mod delivery;
 mod edit;
+mod opening_finalize;
+mod opening_provenance;
+mod opening_reservation;
+mod opening_source;
 mod owner;
 mod ports;
+pub use opening_reservation::BoundPaidOpeningReservation;
 pub use owner::OwnedPaidBodylessMetadata;
 pub(crate) mod scheduled;
 pub use admin_delivery::PgAdminPaidStorage;
 pub use edit::PreparedPaidEdit;
+
+/// Live B transaction for revalidated opening metadata and atomic promotion.
+pub type PaidOpeningTransaction = sqlx::Transaction<'static, sqlx::Postgres>;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PaidPublication {
@@ -46,10 +54,10 @@ pub struct PreparedPaidChapter {
 type PaidStoredEdition = (Option<String>, Option<String>, Option<Vec<u8>>);
 
 fn map_write(error: sqlx::Error) -> AuthorError {
-    if let sqlx::Error::Database(ref db) = error {
-        if matches!(db.code().as_deref(), Some("23503" | "23505" | "23514")) {
-            return AuthorError::Conflict;
-        }
+    if let sqlx::Error::Database(ref db) = error
+        && matches!(db.code().as_deref(), Some("23503" | "23505" | "23514"))
+    {
+        return AuthorError::Conflict;
     }
     AuthorError::Unavailable
 }

@@ -6,6 +6,7 @@ pub mod progress;
 pub use progress::PgReadingProgress;
 
 pub mod free_open_capture;
+mod free_session;
 pub mod library;
 pub use library::PgLibrary;
 
@@ -38,3 +39,4 @@ pub mod audience;
 pub mod returns;
 
 pub mod flow_capture;
+pub mod protected_fonts;

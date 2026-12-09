@@ -13,22 +13,45 @@ pub fn url(variable: &str, role: &str) -> String {
 }
 
 pub async fn assert_schema(pool: &PgPool) {
-    let (database, count, last, successful, barrier): (String, i64, i64, bool, bool) =
-        sqlx::query_as(
-            "SELECT current_database()::text,count(*),max(version),
-               bool_and(success) AND to_regclass('public.rec_analytics_invalidations') IS NOT NULL,
-               to_regprocedure('public.rec_retire_analytics_batch(integer)') IS NOT NULL
-               OR EXISTS(SELECT 1 FROM pg_trigger
-                 WHERE tgname='retired_collection_write_fence')
-             FROM public._sqlx_migrations",
-        )
-        .fetch_one(pool)
-        .await
-        .unwrap();
+    let (database, exact_ledger, primitives, barrier, reader_fence): (
+        String,
+        bool,
+        bool,
+        bool,
+        bool,
+    ) = sqlx::query_as(
+        "SELECT current_database()::text,
+           count(*)=197 AND bool_and(success)
+             AND count(*) FILTER (WHERE version<=202611163827)=192
+             AND max(version) FILTER (WHERE version<=202611163827)=202611163827
+             AND array_agg(version ORDER BY version) FILTER (WHERE version>202611163827)
+                 =ARRAY[202999100310,202999100311,202999100312,202999100314,202999100834]::bigint[],
+           to_regclass('public.rec_analytics_invalidations') IS NOT NULL,
+           to_regprocedure('public.rec_retire_analytics_batch(integer)') IS NOT NULL
+           OR EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='retired_collection_write_fence'),
+           EXISTS(SELECT 1 FROM pg_constraint
+                  WHERE conname='books_guest_read_rollout_closed'
+                    AND conrelid='public.books'::regclass AND convalidated)
+         FROM public._sqlx_migrations",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
     assert_eq!(database, "tor_ci_legacy_analytics");
-    assert_eq!((count, last, successful), (192, 202611163827, true));
+    assert!(
+        exact_ledger,
+        "exact 192 historical migrations plus five reader migrations"
+    );
+    assert!(
+        reader_fence,
+        "historical fixture cannot activate restricted reading"
+    );
+    assert!(
+        primitives,
+        "the explicit pre-barrier baseline with anonymous observation tables includes invalidation primitives"
+    );
     assert!(
         !barrier,
-        "never bypass the current retirement fence for a positive collector test"
+        "positive collector tests must never bypass installed retirement fences"
     );
 }

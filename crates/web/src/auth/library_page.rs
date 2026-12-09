@@ -81,7 +81,8 @@ pub(super) async fn my_library(
         let slots =
             tor_books::repositories::cover_slots::PgCoverSlots::new(state.accounts.pool().clone());
         for batch in cover_book_ids.chunks(100) {
-            match slots.public_card_ids(batch).await {
+            let cards = slots.public_card_ids(batch).await;
+            match cards {
                 Ok(ids) => confirmed_covers.extend(ids),
                 Err(_) => {
                     // Optional artwork failure must not prevent reading.
@@ -109,7 +110,8 @@ pub(super) async fn my_library(
         let repo = tor_social::repositories::notifications::PgNotifications::new(
             state.accounts.pool().clone(),
         );
-        match repo.list_section(user_id, None, 30, "revisions").await {
+        let listed = repo.list_section(user_id, None, 30, "revisions").await;
+        match listed {
             Ok(rows) => rows,
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         }
@@ -154,34 +156,7 @@ pub(super) async fn my_library(
 /// sensitive authenticated page. Cookie bytes never enter HTML: only a static
 /// enum label is substituted after exact matching.
 fn apply_private_library_theme(html: &mut String, headers: &HeaderMap) {
-    for raw in headers.get_all(axum::http::header::COOKIE).iter() {
-        let Ok(raw) = raw.to_str() else {
-            continue;
-        };
-        for item in raw.split(';') {
-            let Some((name, raw_mode)) = item.trim().split_once('=') else {
-                continue;
-            };
-            if name != "tor-ui-theme-v1" {
-                continue;
-            }
-            let theme = match raw_mode {
-                "system" => "system",
-                "light" => "light",
-                "dark" => "dark",
-                _ => continue,
-            };
-            *html = html.replacen(
-                "<html lang=\"ru\">",
-                &format!("<html lang=\"ru\" data-tor-theme=\"{theme}\">"),
-                1,
-            );
-            break;
-        }
-        if html.contains(" data-tor-theme=") {
-            break;
-        }
-    }
+    pages::site_theme::apply_cookie(html, headers);
     // The canonical layout contains this asset for public pages, but the
     // private library must not even request it under script-src 'none'.
     *html = html.replacen("<script src=\"/assets/tor-appearance.js\"></script>", "", 1);
@@ -257,10 +232,10 @@ fn library_layout_cookie(headers: &HeaderMap) -> Option<&'static str> {
             continue;
         };
         for item in raw.split(';') {
-            if let Some(("tor-ui-library-v1", mode)) = item.trim().split_once('=') {
-                if let Some(mode) = library_layout_mode(mode) {
-                    return Some(mode);
-                }
+            if let Some(("tor-ui-library-v1", mode)) = item.trim().split_once('=')
+                && let Some(mode) = library_layout_mode(mode)
+            {
+                return Some(mode);
             }
         }
     }

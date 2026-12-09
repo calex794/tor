@@ -142,6 +142,18 @@ impl PgAuthoring {
         claim: &BookSlotClaim,
         token: &str,
     ) -> Result<BookSlotFrontier, AuthorError> {
+        self.bind_book_slot_frontier_scoped(claim, token, true)
+            .await
+    }
+
+    /// Recheck runtime scope after claiming. A changed paid frontier must
+    /// not be terminally blocked merely because paid delivery is disabled.
+    pub async fn bind_book_slot_frontier_scoped(
+        &self,
+        claim: &BookSlotClaim,
+        token: &str,
+        allow_paid: bool,
+    ) -> Result<BookSlotFrontier, AuthorError> {
         if !valid_command_key(token)
             || claim.book_id <= 0
             || claim.schedule_revision <= 0
@@ -261,6 +273,7 @@ impl PgAuthoring {
                  ON scheduled.chapter_id=c.id
                 AND scheduled.status IN ('pending','claimed')
              WHERE c.book_id=$1 AND NOT c.is_deleted
+               AND c.author_draft_archived_at IS NULL
                AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
                         AND NOT c.admin_hold
                         AND (c.reader_released_at IS NULL
@@ -290,6 +303,10 @@ impl PgAuthoring {
         let access: String = row
             .try_get("access_level")
             .map_err(|_| AuthorError::Unavailable)?;
+        if access == "paid" && !allow_paid {
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+            return Err(AuthorError::Conflict);
+        }
         let price: i64 = row
             .try_get("price_amount")
             .map_err(|_| AuthorError::Unavailable)?;

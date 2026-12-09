@@ -129,6 +129,8 @@ impl PgFreeKeyQuarantine {
         if !observation.valid() {
             return Err(FreeQuarantineError::Invalid);
         }
+        let size_bytes =
+            i64::try_from(observation.size).map_err(|_| FreeQuarantineError::Invalid)?;
         let ready: bool = sqlx::query_scalar(
             "WITH matching_request AS (
                  SELECT f.bucket,f.object_key FROM free_storage_key_fences f
@@ -147,7 +149,7 @@ impl PgFreeKeyQuarantine {
         .bind(observation.version)
         .bind(observation.etag)
         .bind(observation.sha256.as_slice())
-        .bind(observation.size as i64)
+        .bind(size_bytes)
         .fetch_one(&self.pool)
         .await
         .map_err(sql_error)?;

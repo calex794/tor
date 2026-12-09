@@ -7,9 +7,7 @@ use tor_commerce::services::reader_views::{
     MixedBookToc, MixedTocAccess, MixedTocChapter, ReadablePurchase, ReadablePurchasesPage,
 };
 
-/// NEwBOO's hide_site_chrome mode: keep only the reader topbar.
-/// Unlike the ordinary layout, this document cannot accidentally restore
-/// global navigation, login links, or the site footer around a paid edition.
+/// The paid shell keeps the reader topbar, never global site navigation.
 fn reader_layout(title: &str, description: &str, content: &str) -> Html<String> {
     Html(
         include_str!("../../templates/reader_layout.html")
@@ -222,6 +220,7 @@ pub fn paid_reader_shell(
     toc: &MixedBookToc,
     csrf: &str,
     private_s3_origin: &str,
+    display_revision: i64,
 ) -> Html<String> {
     // D already authorized the pinned edition. Never render paid Markdown,
     // scoped S3 links, DEKs or a client-supplied title in this HTML shell.
@@ -231,7 +230,7 @@ pub fn paid_reader_shell(
     let body = format!(
         r#"<section class="section reader-page reader-private reader-paid" data-paid-chapter-reader
              data-chapter-id="{chapter_id}" data-purchase-id="{purchase_id}" data-csrf-token="{csrf}"
-             data-s3-origin="{s3_origin}" aria-labelledby="reader-title">
+             data-s3-origin="{s3_origin}" data-toc-revision="{display_revision}" aria-labelledby="reader-title">
            <header class="reader-topbar" aria-label="Панель чтения">
                <a class="reader-topbar__back" href="/me/purchases" aria-label="К купленным главам"><span aria-hidden="true">←</span><span class="reader-topbar__back-label">К купленным главам</span></a>
                <div class="reader-topbar__title">
@@ -326,8 +325,7 @@ pub fn paid_reader_shell(
     )
 }
 
-/// A paid library entry exists only for a row already authorized by D.
-/// Never interpolate chapter contents, S3 keys, DEKs or bearer links.
+/// Paid library rows contain only metadata already authorized by D.
 pub fn purchased_chapters_page(page: &ReadablePurchasesPage) -> Html<String> {
     purchased_chapters_page_with_reader(page, true)
 }
@@ -544,6 +542,7 @@ mod tests {
             &toc,
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "https://private.storage.example",
+            0,
         )
         .0;
         assert!(body.contains("reader-topbar"));

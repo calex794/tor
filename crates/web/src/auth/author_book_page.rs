@@ -127,6 +127,23 @@ pub(super) async fn registration_status(
             Ok(None) => return deny(StatusCode::NOT_FOUND),
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         };
+    let revision = if outcome == "rejected" && !held {
+        match state
+            .authoring
+            .owner_registration_retry_revision(actor, id)
+            .await
+        {
+            Ok(revision) => revision,
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        None
+    };
+    let (csrf, cookies) = if revision.is_some() {
+        state.cookies.csrf_for_page(&headers)
+    } else {
+        (String::new(), Vec::new())
+    };
     private_response(
         axum::response::Html(render_registration_result(
             id,
@@ -134,9 +151,68 @@ pub(super) async fn registration_status(
             reason.as_deref(),
             &visibility,
             held,
+            revision.map(|value| (value, csrf.as_str())),
         )),
-        &[],
+        &cookies,
     )
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct ResubmitRegistrationForm {
+    expected_revision: i64,
+    csrf_token: Option<String>,
+}
+
+pub(super) async fn resubmit_registration(
+    State(state): State<AuthState>,
+    Path(id): Path<i64>,
+    headers: HeaderMap,
+    axum::extract::Form(form): axum::extract::Form<ResubmitRegistrationForm>,
+) -> Response {
+    if !state.cookies.same_origin(&headers)
+        || !state
+            .cookies
+            .valid_csrf(&headers, form.csrf_token.as_deref().unwrap_or(""))
+    {
+        return deny(StatusCode::FORBIDDEN);
+    }
+    let actor = match session_user(&state, &headers).await {
+        Ok(Some(actor)) => actor,
+        Ok(None) => return deny(StatusCode::UNAUTHORIZED),
+        Err(status) => return deny(status),
+    };
+    let Some(token) = state.cookies.session_token(&headers) else {
+        return deny(StatusCode::UNAUTHORIZED);
+    };
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    let status_path = format!("/me/books/{id}/registration-status");
+    match state
+        .authoring
+        .resubmit_book_registration(actor, &digest, id, form.expected_revision)
+        .await
+    {
+        Ok(()) => private_response(Redirect::to(&status_path), &[]),
+        Err(AuthorError::Conflict) => private_response(
+            (
+                StatusCode::CONFLICT,
+                crate::pages::layout(
+                    "Статус заявки уже изменился",
+                    "Проверьте текущий статус регистрации книги.",
+                    &format!(
+                        r#"<section class="section"><div class="container">
+<h1>Статус заявки уже изменился</h1><p>Повторная заявка не отправлена.</p>
+<a href="{status_path}">Проверить статус заявки</a></div></section>"#
+                    ),
+                ),
+            ),
+            &[],
+        ),
+        Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
+        Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
+        Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
+        Err(AuthorError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
+    }
 }
 
 fn render_registration_result(
@@ -145,15 +221,16 @@ fn render_registration_result(
     reason: Option<&str>,
     visibility: &str,
     held: bool,
+    retry: Option<(i64, &str)>,
 ) -> String {
     let (label, explanation) = match outcome {
         "pending" => (
             "Ожидает модерации",
-            "Заявка на регистрацию ещё не рассмотрена.",
+            "Заявка ещё не рассмотрена. До одобрения книга недоступна читателям. Вы можете продолжать работу над книгой.",
         ),
         "approved" => (
             "Регистрация одобрена",
-            "Модерация регистрации завершена. Публикацию выполняет владелец.",
+            "Регистрация завершена. Доступ читателей зависит от публикации и действующих ограничений.",
         ),
         "rejected" => (
             "Регистрация отклонена",
@@ -193,14 +270,34 @@ fn render_registration_result(
     } else {
         String::new()
     };
+    let support_html = if outcome == "rejected" {
+        format!(
+            "<p>Чтобы уточнить решение, <a class=\"text-link\" href=\"/support\">напишите в поддержку</a> \
+             и укажите номер книги {book_id}.</p>"
+        )
+    } else {
+        String::new()
+    };
+    let retry_html = retry.map_or_else(String::new, |(revision, csrf)| {
+        let csrf = crate::pages::escape_html(csrf);
+        format!(
+            r#"<section aria-label="Повторная подача"><h2>Исправили книгу?</h2>
+<p><a href="/me/books/{book_id}/settings">Открыть настройки книги</a>. После отправки книга останется закрытой для читателей до решения модератора.</p>
+<form method="post" action="/me/books/{book_id}/registration-status">
+<input type="hidden" name="csrf_token" value="{csrf}">
+<input type="hidden" name="expected_revision" value="{revision}">
+<button class="ui-button" type="submit">Отправить на модерацию повторно</button>
+</form></section>"#,
+        )
+    });
     crate::pages::layout(
         "Проверка регистрации книги",
         "Результат регистрации и отдельные ограничения видимости.",
         &format!(
             "<section class=\"section auth-section\"><div class=\"container\">\
              <h1>{label}</h1><p>{explanation}</p>\
-             <p>{visibility_note}</p>{hold_note}{reason_html}\
-             <p><a href=\"/me/books/{book_id}\">Вернуться к книге</a></p>\
+             <p>{visibility_note}</p>{hold_note}{reason_html}{support_html}{retry_html}\
+             <p><a class=\"ui-button\" href=\"/me/books/{book_id}\">Вернуться к книге</a> <a class=\"text-link\" href=\"/me/books\">Мои книги</a></p>\
              </div></section>"
         ),
     )
@@ -219,6 +316,7 @@ mod tests {
             Some("<script>reason</script>"),
             "hidden",
             false,
+            Some((2, "fixture")),
         );
         assert!(html.contains("Причина отказа"));
         assert!(html.contains("&lt;script&gt;reason&lt;/script&gt;"));
@@ -226,10 +324,15 @@ mod tests {
         assert!(!html.contains("reviewer_user_id"));
         assert!(!html.contains("moderator_user_id"));
         assert!(html.contains("/me/books/51"));
-        let pending = render_registration_result(51, "pending", None, "pending_moderation", false);
+        assert!(html.contains("href=\"/support\">напишите в поддержку"));
+        assert!(html.contains("Отправить на модерацию повторно"));
+        let pending =
+            render_registration_result(51, "pending", None, "pending_moderation", false, None);
         assert!(pending.contains("Ожидает модерации"));
         assert!(!pending.contains("Причина отказа</h2>"));
-        let hidden_approved = render_registration_result(51, "approved", None, "hidden", true);
+        assert!(!pending.contains("напишите в поддержку"));
+        let hidden_approved =
+            render_registration_result(51, "approved", None, "hidden", true, None);
         assert!(hidden_approved.contains("Регистрация одобрена"));
         assert!(hidden_approved.contains("Текущая видимость книги: скрыта"));
         assert!(hidden_approved.contains("административное удержание"));

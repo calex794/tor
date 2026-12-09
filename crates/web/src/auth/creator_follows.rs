@@ -11,6 +11,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_social::services::follow::CreatorFollowError;
 
 #[derive(Default, Deserialize)]
@@ -40,7 +41,7 @@ fn profile_path(name: &str) -> String {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
             path.push(char::from(byte));
         } else {
-            path.push_str(&format!("%{byte:02X}"));
+            write!(path, "%{byte:02X}").expect("String");
         }
     }
     path
@@ -81,9 +82,10 @@ async fn write(
     if let Err(error) = result {
         return deny(error_status(error));
     }
-    let destination = match state.accounts.user_display_name(creator).await {
-        Ok(Some(name)) => profile_path(&name),
-        Ok(None) => "/me/creators".to_owned(),
+    let destination = match state.accounts.public_profile_address_parts(creator).await {
+        Ok(Some((_, Some(handle)))) => format!("/users/by-handle/{handle}"),
+        Ok(Some((Some(name), None))) => profile_path(&name),
+        Ok(_) => "/me/creators".to_owned(),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     private_response(Redirect::to(&destination), &[])

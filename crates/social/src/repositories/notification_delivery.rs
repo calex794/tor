@@ -1,7 +1,7 @@
 //! E-08/RET-R03: durable in-app projection of shared outbox events.
 //! Keeping the consumer separate preserves the notification reader's size cap.
 use super::super::mail::{blocked, pair_lock, unavailable};
-use super::{continuation, profile_url::encode_segment};
+use super::{actor_text, continuation};
 use crate::domain::MailError;
 use sqlx::PgPool;
 
@@ -63,18 +63,16 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
         .map_err(unavailable)?;
         // Use the same pair lock as send/block; a committed block cannot
         // race past an already-checked notification projection.
+        let mut is_blocked = true;
         if user_exists && actor != recipient && actor > 0 && recipient > 0 {
             pair_lock(&mut tx, actor, recipient).await?;
+            is_blocked = blocked(&mut tx, actor, recipient).await?;
         }
-        let is_blocked = if user_exists && actor != recipient && actor > 0 && recipient > 0 {
-            blocked(&mut tx, actor, recipient).await?
-        } else {
-            true
-        };
-        let member = if kind == "reader.continuation.requested" {
-            owner_demand.is_some()
+        let mut member = object_id == actor;
+        if kind == "reader.continuation.requested" {
+            member = owner_demand.is_some();
         } else if kind == "social.mail.created" {
-            sqlx::query_scalar::<_, bool>(
+            member = sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM social_conversations
                  WHERE id=$1 AND $2 IN(user_low,user_high)
                    AND $3 IN(user_low,user_high) AND $2<>$3)",
@@ -84,7 +82,7 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
             .bind(recipient)
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?
+            .map_err(unavailable)?;
         } else if kind == "social.group_mail.created" {
             // A departed member must not receive a delayed notification.
             // FOR SHARE serializes projection against member exit, and the
@@ -106,12 +104,12 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
             .fetch_optional(&mut *tx)
             .await
             .map_err(unavailable)?;
-            status.as_deref() == Some("active")
+            member = status.as_deref() == Some("active");
         } else if kind == "reader.chapter.released" || kind == "reader.chapter.updated" {
-            super::super::chapter_notifications::eligible_recipient(
+            member = super::super::chapter_notifications::eligible_recipient(
                 &mut tx, object_id, actor, recipient, &event_id,
             )
-            .await?
+            .await?;
         } else if kind == "social.group_creator_transfer.proposed" {
             // Lock the group in a separate statement BEFORE checking
             // the offer. With READ COMMITTED, joining a locked group in
@@ -126,8 +124,9 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
             .await
             .map_err(unavailable)?
             .is_some();
-            let pending: Option<i64> = if group_locked {
-                sqlx::query_scalar(
+            let mut pending: Option<i64> = None;
+            if group_locked {
+                pending = sqlx::query_scalar(
                     "SELECT t.id FROM social_group_creator_transfers t
                      JOIN social_group_conversations g ON g.id=t.group_id
                      JOIN social_group_members owner ON owner.group_id=t.group_id
@@ -150,89 +149,40 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
                 .bind(&event_id)
                 .fetch_optional(&mut *tx)
                 .await
-                .map_err(unavailable)?
-            } else {
-                None
-            };
-            pending.is_some()
-        } else {
-            object_id == actor
-        };
+                .map_err(unavailable)?;
+            }
+            member = pending.is_some();
+        }
         let allowed = if kind == "reader.continuation.requested" {
             owner_demand.is_some() && recipient > 0 && member
         } else {
             user_exists && !is_blocked && actor > 0 && recipient > 0 && actor != recipient && member
         };
         if allowed {
-            let name: String = if kind == "reader.continuation.requested" {
-                String::new()
+            let (category, title, body, url) = if kind == "reader.continuation.requested" {
+                let signal = owner_demand.as_ref().expect("validated owner demand");
+                let short_title: String = signal.title.chars().take(110).collect();
+                (
+                    "continuation_demand",
+                    "Читатели ждут продолжения",
+                    format!("Книга «{short_title}». Запросов на продолжение: {}. Подробнее — в статистике.", signal.waiting),
+                    "/me/stats/continuations".to_owned(),
+                )
             } else {
-                sqlx::query_scalar("SELECT display_name FROM users WHERE id=$1")
-                    .bind(actor)
-                    .fetch_one(&mut *tx)
-                    .await
-                    .map_err(unavailable)?
-            };
-            let (category, title, body, url) = match kind.as_str() {
-                "reader.continuation.requested" => {
-                    let signal = owner_demand.as_ref().expect("validated owner demand");
-                    let short_title: String = signal.title.chars().take(110).collect();
-                    (
-                        "continuation_demand",
-                        "Читатели ждут продолжения",
-                        format!("Книга «{short_title}». Запросов на продолжение: {}. Подробнее — в статистике.", signal.waiting),
-                        "/me/stats/continuations".to_owned(),
-                    )
-                }
-                "reader.chapter.released" => (
-                    "chapter_created",
-                    "Новая глава",
-                    format!("{name} опубликовал новую главу"),
-                    format!("/reader/{object_id}"),
-                ),
-                "reader.chapter.updated" => (
-                    "chapter_updated",
-                    "Глава обновлена",
-                    format!("{name} обновил главу"),
-                    format!("/read/{object_id}"),
-                ),
-                "social.mail.created" => (
-                    "mail",
-                    "Новое сообщение",
-                    format!("{name} написал вам"),
-                    format!("/mail/{object_id}"),
-                ),
-                "social.group_mail.created" => (
-                    "mail",
-                    "Новое сообщение в группе",
-                    format!("{name} написал в группе"),
-                    format!("/mail/groups/{object_id}"),
-                ),
-                "social.group_creator_transfer.proposed" => (
-                    "mail",
-                    "Предложение управлять группой",
-                    format!("{name} предлагает вам управление группой"),
-                    "/mail/group-transfers".to_owned(),
-                ),
-                "social.friendship.requested" => (
-                    "friendship",
-                    "Новая заявка в друзья",
-                    format!("{name} хочет добавить вас в друзья."),
-                    format!("/users/{}", encode_segment(&name)),
-                ),
-                "social.friendship.accepted" => (
-                    "friendship",
-                    "Заявка в друзья принята",
-                    format!("{name} теперь у вас в друзьях."),
-                    format!("/users/{}", encode_segment(&name)),
-                ),
-                "social.friendship.removed" => (
-                    "friendship",
-                    "Удаление из друзей",
-                    format!("{name} удалил вас из друзей."),
-                    format!("/users/{}", encode_segment(&name)),
-                ),
-                _ => unreachable!("event_type is closed by SQL"),
+                let (name, handle): (Option<String>, Option<String>) = sqlx::query_as(
+                    "SELECT CASE WHEN u.account_state='active'
+                                  AND strpos(lower(u.display_name),u.email_normalized)=0
+                                 THEN u.display_name END,
+                            CASE WHEN u.account_state='active' THEN s.handle END
+                     FROM users u LEFT JOIN account_settings s ON s.user_id=u.id
+                     WHERE u.id=$1",
+                )
+                .bind(actor)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(unavailable)?;
+                actor_text::project(&kind, name.as_deref(), handle.as_deref(), Some(object_id))
+                    .expect("event_type is closed by SQL")
             };
             sqlx::query(
                 "INSERT INTO user_notifications

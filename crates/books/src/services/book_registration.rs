@@ -1,8 +1,10 @@
 //! S019: canonical source identity and metadata for a manually registered book.
 use crate::services::authoring::{valid_command_key, AuthorError, NewBook};
+use crate::services::book_delayed_schedule::parse_publication_times;
 use axum::http::Uri;
 use sha2::{Digest, Sha256};
 use std::net::IpAddr;
+use tor_contracts::guest_reading::GuestReadingPolicy;
 
 pub struct RegistrationFields<'a> {
     pub source_url: &'a str,
@@ -12,6 +14,124 @@ pub struct RegistrationFields<'a> {
     pub project_status: &'a str,
     pub catalog_section: &'a str,
     pub alt_titles: [&'a str; 3],
+}
+
+/// Initial book settings are part of the same create command, not extra writes.
+#[derive(Debug, Default)]
+pub struct CreationSettings {
+    pub team_id: Option<i64>,
+    pub schedule: Option<CreationSchedule>,
+    pub guest_reading: GuestReadingPolicy,
+    pub project: ProjectDetails,
+    pub related_book_ids: Vec<i64>,
+    pub chapter_price_override_minor: Option<i64>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct ProjectDetails {
+    vk_url: String,
+    telegram_url: String,
+    comment: String,
+}
+
+impl ProjectDetails {
+    pub fn parse(vk_url: &str, telegram_url: &str, comment: &str) -> Result<Self, AuthorError> {
+        let comment = comment.trim().replace("\r\n", "\n");
+        if comment.chars().count() > 500
+            || comment
+                .chars()
+                .any(|ch| ch.is_control() && !matches!(ch, '\n' | '\t'))
+        {
+            return Err(AuthorError::Invalid);
+        }
+        Ok(Self {
+            vk_url: project_link(vk_url, &["vk.com", "vk.ru"])?,
+            telegram_url: project_link(telegram_url, &["t.me", "telegram.me"])?,
+            comment,
+        })
+    }
+
+    pub fn values(&self) -> [&str; 3] {
+        [&self.vk_url, &self.telegram_url, &self.comment]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.values().iter().all(|value| value.is_empty())
+    }
+}
+
+fn project_link(raw: &str, allowed_hosts: &[&str]) -> Result<String, AuthorError> {
+    if raw.trim().is_empty() {
+        return Ok(String::new());
+    }
+    let url = normalized_source_url(raw)?;
+    let uri: Uri = url.parse().map_err(|_| AuthorError::Invalid)?;
+    if url.len() > 512
+        || uri.path() == "/"
+        || !uri.host().is_some_and(|host| allowed_hosts.contains(&host))
+    {
+        return Err(AuthorError::Invalid);
+    }
+    Ok(url)
+}
+
+#[derive(Debug)]
+pub struct CreationSchedule {
+    pub enabled: bool,
+    pub interval_days: i32,
+    pub publication_times: Vec<String>,
+}
+
+pub const MAX_CREATION_RELATED_BOOKS: usize = 20;
+
+/// Explicit IDs, not inferred matches. Sorted IDs canonicalize command replay.
+pub fn parse_related_book_ids(raw: &str) -> Result<Vec<i64>, AuthorError> {
+    if raw.len() > 420 {
+        return Err(AuthorError::Invalid);
+    }
+    if raw.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut ids = Vec::new();
+    for token in raw.split(',') {
+        let token = token.trim();
+        if token.is_empty() || token.len() > 19 || !token.bytes().all(|byte| byte.is_ascii_digit())
+        {
+            return Err(AuthorError::Invalid);
+        }
+        let id = token.parse::<i64>().map_err(|_| AuthorError::Invalid)?;
+        if id <= 0 || ids.contains(&id) || ids.len() >= MAX_CREATION_RELATED_BOOKS {
+            return Err(AuthorError::Invalid);
+        }
+        ids.push(id);
+    }
+    ids.sort_unstable();
+    Ok(ids)
+}
+
+impl CreationSettings {
+    pub fn validate(&self) -> Result<(), AuthorError> {
+        if self.team_id.is_some_and(|id| id <= 0) {
+            return Err(AuthorError::Invalid);
+        }
+        if self.related_book_ids.len() > MAX_CREATION_RELATED_BOOKS
+            || self.related_book_ids.iter().any(|&id| id <= 0)
+            || self
+                .related_book_ids
+                .windows(2)
+                .any(|pair| pair[0] >= pair[1])
+        {
+            return Err(AuthorError::Invalid);
+        }
+        super::chapter_price_defaults::validate_override(self.chapter_price_override_minor)?;
+        if let Some(schedule) = &self.schedule {
+            if !(1..=3650).contains(&schedule.interval_days) {
+                return Err(AuthorError::Invalid);
+            }
+            parse_publication_times(&schedule.publication_times)?;
+        }
+        Ok(())
+    }
 }
 
 /// The command key prevents double submission, not duplicate source works.
@@ -231,12 +351,12 @@ pub fn with_registration_metadata(
             alt_titles.push(clean.to_owned());
         }
     }
-    book.original_title = original_title.to_owned();
+    original_title.clone_into(&mut book.original_title);
     book.original_language = original_language;
-    book.source_url = source_url.to_owned();
+    source_url.clone_into(&mut book.source_url);
     book.release_year = release_year;
-    book.project_status = status.to_owned();
-    book.catalog_section = catalog.to_owned();
+    status.clone_into(&mut book.project_status);
+    catalog.clone_into(&mut book.catalog_section);
     book.alt_titles = alt_titles;
     registration_titles(&book)?;
     Ok(book)
@@ -248,6 +368,67 @@ mod tests {
     use crate::services::authoring::new_book;
 
     const KEY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    #[test]
+    fn related_creation_selection_is_bounded_and_canonical() {
+        assert_eq!(parse_related_book_ids(" 17, 3, 10 ").unwrap(), [3, 10, 17]);
+        assert!(parse_related_book_ids("").unwrap().is_empty());
+        for invalid in ["0", "-1", "3,3", "3,", "3,+4", "9223372036854775808"] {
+            assert_eq!(parse_related_book_ids(invalid), Err(AuthorError::Invalid));
+        }
+        let too_many = (1..=21)
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        assert_eq!(parse_related_book_ids(&too_many), Err(AuthorError::Invalid));
+        let settings = CreationSettings {
+            related_book_ids: vec![3, 2],
+            ..CreationSettings::default()
+        };
+        assert_eq!(settings.validate(), Err(AuthorError::Invalid));
+    }
+
+    #[test]
+    fn project_details_accept_platform_links_and_normalize_multiline_comments() {
+        let project = ProjectDetails::parse(
+            "http://www.VK.com/club1/",
+            "https://t.me/+project_invite",
+            "Строка 1\r\nСтрока 2",
+        )
+        .unwrap();
+        assert_eq!(
+            project.values(),
+            [
+                "https://vk.com/club1",
+                "https://t.me/+project_invite",
+                "Строка 1\nСтрока 2",
+            ]
+        );
+        assert!(ProjectDetails::parse("", "", "").unwrap().is_empty());
+        for invalid in [
+            "https://vk.com/",
+            "https://vk.com@other.test/club1",
+            "https://vk.com.other.test/club1",
+            "javascript:alert(1)",
+        ] {
+            assert_eq!(
+                ProjectDetails::parse(invalid, "", ""),
+                Err(AuthorError::Invalid)
+            );
+        }
+        assert_eq!(
+            ProjectDetails::parse("", "https://vk.com/club1", ""),
+            Err(AuthorError::Invalid)
+        );
+        assert_eq!(
+            ProjectDetails::parse("", "", &"я".repeat(501)),
+            Err(AuthorError::Invalid)
+        );
+        assert_eq!(
+            ProjectDetails::parse("", "", "Строка\0текст"),
+            Err(AuthorError::Invalid)
+        );
+    }
 
     #[test]
     fn b_02_source_identity_uses_work_not_form_token() {

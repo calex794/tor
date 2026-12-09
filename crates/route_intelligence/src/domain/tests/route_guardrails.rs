@@ -30,3 +30,41 @@ fn per_chapter_moderation_has_no_registered_routes() {
         );
     }
 }
+
+#[test]
+fn author_publication_preferences_are_known_dashboard_writes() {
+    for (path, family) in [
+        ("/me/books/{id}/settings/chapter-price", "/me/"),
+        ("/me/settings/chapter-price", "/me/settings/"),
+        ("/me/settings/delayed-publication", "/me/settings/"),
+    ] {
+        let route = classify(Some(path), "POST");
+        assert!(route.route_known);
+        assert_eq!(route.route_family, family);
+        assert!(!classify(Some(path), "GET").route_known);
+        assert_eq!(route.product_area, ProductArea::Dashboard);
+        assert_eq!(route.cost_class, CostClass::Write);
+    }
+}
+
+#[test]
+fn encrypted_free_grant_is_a_bounded_expensive_read() {
+    let path = "/api/v1/chapters/{id}/free-cipher-grant";
+    let passport = classify(Some(path), "GET");
+    assert!(passport.route_known);
+    assert_eq!(passport.product_area, ProductArea::Reading);
+    assert_eq!(passport.traffic_surface, TrafficSurface::Api);
+    assert_eq!(passport.cost_class, CostClass::ExpensiveRead);
+    assert!(!classify(Some(path), "POST").route_known);
+}
+
+#[test]
+fn encrypted_free_image_is_a_bounded_expensive_read() {
+    let path = "/api/v1/chapters/{id}/free-assets/{asset}";
+    let passport = classify(Some(path), "GET");
+    assert!(passport.route_known);
+    assert_eq!(passport.product_area, ProductArea::Reading);
+    assert_eq!(passport.traffic_surface, TrafficSurface::Api);
+    assert_eq!(passport.cost_class, CostClass::ExpensiveRead);
+    assert!(!classify(Some(path), "POST").route_known);
+}

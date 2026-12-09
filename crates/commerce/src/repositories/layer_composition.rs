@@ -337,8 +337,12 @@ impl PgLayers {
             .begin()
             .await
             .map_err(|_| LayerError::Unavailable)?;
-        self.inspect_change(&mut tx, actor, layer, version, additions, removals)
-            .await
+        let preview = self
+            .inspect_change(&mut tx, actor, layer, version, additions, removals)
+            .await;
+        // Read-only preview: release the transaction after the inspection future.
+        drop(tx);
+        preview
     }
 
     /// One and only one immutable revision for a validated batch. The

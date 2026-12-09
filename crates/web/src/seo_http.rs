@@ -1,11 +1,21 @@
 //! SEO-06: read-only public sitemap and robots projection.
 //! Indexing stays disabled unless the operator explicitly enables the
 //! public mode AND confirms the HTTP publication barrier.
-use super::{pages, AppState};
+pub mod chapter_checkpoint;
+pub mod chapter_delivery;
+pub mod chapter_page;
+pub(crate) mod chapter_publication;
+pub mod chapter_refresh;
+#[cfg(feature = "s3-free")]
+pub mod chapter_runtime;
+pub mod chapter_sitemap;
+
+use super::{auth_cookies, author_chapter_http::FreeContent, pages, AppState};
 use axum::{
     extract::{Path, State},
     http::{header, StatusCode},
     response::{Html, IntoResponse, Response},
+    Extension,
 };
 use tor_search::{
     domain::seo::{SeoBookFacts, SeoBookView, SeoMode, SeoPage, SeoSite, SeoVisibility},
@@ -43,14 +53,16 @@ fn sitemap_parts(max_id: u64) -> Option<u64> {
     (parts <= MAX_SITEMAP_PARTS).then_some(parts)
 }
 
-fn xml_for_index(base: &str, parts: u64) -> String {
+fn xml_for_index(base: &str, book_parts: u64, chapter_parts: u64) -> String {
     let mut xml = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n",
     );
-    for index in 0..parts {
-        xml.push_str(&format!(
-            "  <sitemap><loc>{base}/sitemaps/books/{index}</loc></sitemap>\n"
-        ));
+    for (kind, parts) in [("books", book_parts), ("chapters", chapter_parts)] {
+        for index in 0..parts {
+            xml.push_str(&format!(
+                "  <sitemap><loc>{base}/sitemaps/{kind}/{index}</loc></sitemap>\n"
+            ));
+        }
     }
     xml.push_str("</sitemapindex>\n");
     xml
@@ -71,10 +83,10 @@ fn xml_for_books(base: &str, ids: &[u64]) -> String {
 
 pub(super) async fn robots_txt() -> Response {
     let mut body = String::from("User-agent: *\nAllow: /\n");
-    if indexing_active() {
-        if let Some(origin) = trusted_origin() {
-            body.push_str(&format!("Sitemap: {}/sitemap.xml\n", base_url(&origin)));
-        }
+    if indexing_active()
+        && let Some(origin) = trusted_origin()
+    {
+        body.push_str(&format!("Sitemap: {}/sitemap.xml\n", base_url(&origin)));
     }
     (
         [
@@ -86,9 +98,12 @@ pub(super) async fn robots_txt() -> Response {
         .into_response()
 }
 
-pub(super) async fn sitemap_xml(State(state): State<AppState>) -> Response {
+pub(super) async fn sitemap_xml(
+    State(state): State<AppState>,
+    source: Option<Extension<FreeContent>>,
+) -> Response {
     let Some(origin) = trusted_origin().filter(|_| indexing_active()) else {
-        return xml_response(xml_for_index("", 0));
+        return xml_response(xml_for_index("", 0, 0));
     };
     let Some(search) = state.search.as_ref() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
@@ -100,7 +115,15 @@ pub(super) async fn sitemap_xml(State(state): State<AppState>) -> Response {
         },
         Err(_) => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
     };
-    xml_response(xml_for_index(&base_url(&origin), parts))
+    if let Some(publication) =
+        chapter_publication::ChapterPublication::configured(&state, source.map(|source| source.0))
+    {
+        return match publication.sitemap().prepare_index(search, parts).await {
+            Ok(xml) => xml_response(xml),
+            Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
+        };
+    }
+    xml_response(xml_for_index(&base_url(&origin), parts, 0))
 }
 
 pub(super) async fn sitemap_books(
@@ -126,6 +149,29 @@ pub(super) async fn sitemap_books(
     match search.seo_public_book_ids_in_bucket(bucket).await {
         Ok(ids) => xml_response(xml_for_books(&base_url(&origin), &ids)),
         Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+pub(super) async fn sitemap_chapters(
+    State(state): State<AppState>,
+    Path(bucket): Path<u32>,
+    source: Option<Extension<FreeContent>>,
+) -> Response {
+    let Some(publication) =
+        chapter_publication::ChapterPublication::configured(&state, source.map(|source| source.0))
+    else {
+        return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
+    };
+    if u64::from(bucket) >= MAX_SITEMAP_PARTS {
+        return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
+    }
+    let Some(search) = state.search.as_ref() else {
+        return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+    };
+    let prepared = publication.sitemap().prepare_shard(search, bucket).await;
+    match prepared {
+        Ok(xml) => xml_response(xml),
+        Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     }
 }
 
@@ -219,7 +265,7 @@ mod tests {
         assert_eq!(sitemap_parts(100_000), Some(10));
         assert_eq!(sitemap_parts(100_001), Some(11));
         assert_eq!(sitemap_parts(100_000_001), None);
-        let xml = xml_for_index("https://pandaolate.ru", 10);
+        let xml = xml_for_index("https://pandaolate.ru", 10, 0);
         assert_eq!(xml.matches("<sitemap>").count(), 10);
         assert!(xml.contains("/sitemaps/books/9"));
     }

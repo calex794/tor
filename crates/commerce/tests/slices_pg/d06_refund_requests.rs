@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "d06_refund_reject.rs"]
+mod d06_refund_reject;
+
 /// The only approved policy below is a test fixture, not a real product
 /// policy. It must never be inserted by a production migration.
 #[tokio::test]
@@ -138,7 +141,14 @@ async fn d_06_future_policy_refund_request_idempotent_without_money_reversal() {
     let decisions = PgDirectRefundDecisions::new(pool.clone());
     assert_eq!(
         decisions
-            .reject_once(buyer, first.request_id, 1, "not eligible")
+            .reject_once(
+                buyer,
+                &[0; 32],
+                &"X".repeat(43),
+                first.request_id,
+                1,
+                "not eligible"
+            )
             .await,
         Err(DirectRefundRejectError::Forbidden)
     );
@@ -150,9 +160,38 @@ async fn d_06_future_policy_refund_request_idempotent_without_money_reversal() {
     .execute(&pool)
     .await
     .unwrap();
+    let rejection_fixture = d06_refund_approval::RefundFixture {
+        pool: pool.clone(),
+        buyer,
+        moderator: owner,
+        chapter,
+        version,
+        purchase,
+        request: first.request_id,
+    };
+    let (session, proof) = d06_refund_reject::rejection_proof(
+        &rejection_fixture,
+        "already opened",
+        "finance.refund.reject.v1",
+    )
+    .await;
     let (one, two) = tokio::join!(
-        decisions.reject_once(owner, first.request_id, 1, "already opened"),
-        decisions.reject_once(owner, first.request_id, 1, "already opened")
+        decisions.reject_once(
+            owner,
+            &session,
+            &proof,
+            first.request_id,
+            1,
+            "already opened"
+        ),
+        decisions.reject_once(
+            owner,
+            &session,
+            &proof,
+            first.request_id,
+            1,
+            "already opened"
+        )
     );
     let one = one.unwrap();
     let two = two.unwrap();
@@ -163,7 +202,14 @@ async fn d_06_future_policy_refund_request_idempotent_without_money_reversal() {
     assert_ne!(one.replayed, two.replayed);
     assert_eq!(
         decisions
-            .reject_once(owner, first.request_id, 1, "different reason")
+            .reject_once(
+                owner,
+                &session,
+                &proof,
+                first.request_id,
+                1,
+                "different reason"
+            )
             .await,
         Err(DirectRefundRejectError::Conflict)
     );

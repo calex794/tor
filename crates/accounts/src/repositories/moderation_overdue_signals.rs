@@ -10,8 +10,8 @@ pub struct OverdueScanResult {
 }
 
 impl PgAccounts {
-    /// Called only when the operator opted in to background observation.
-    /// Fail startup rather than silently operating without the additive ledger.
+    /// Called before enabling automatic or explicit background observation.
+    /// The caller decides whether an unavailable ledger is fatal.
     /// The restricted tor_app role needs read access, not schema-owner DDL.
     pub async fn probe_moderation_overdue_observations(&self) -> Result<(), sqlx::Error> {
         sqlx::query("SELECT id,signal_state FROM moderation_overdue_signals LIMIT 0")
@@ -20,12 +20,22 @@ impl PgAccounts {
         Ok(())
     }
 
+    /// Read-only capped count of unresolved observations, not a notification queue.
+    pub async fn diagnostic_overdue_count(&self) -> Result<i64, sqlx::Error> {
+        sqlx::query_scalar(
+            "SELECT count(*) FROM (SELECT 1 FROM moderation_overdue_signals
+             WHERE signal_state='open' LIMIT 1001) AS sample",
+        )
+        .fetch_one(self.pool())
+        .await
+    }
+
     /// Manually invoked internal scan; no user-supplied values are used in SQL.
     /// Serializes concurrent scanners and reconciles immutable request keys.
     ///
     /// Source revision 0 means the *initial* Book registration or a unique
     /// cover request ID. Ordinary deletion uses the exact lifecycle revision.
-    /// A later registration reapplication will require its own request key.
+    /// A repeated Book application uses its own submission revision and timestamp.
     /// This only creates/cancels internal records. No email, push, outbox
     /// delivery, UI alert, or external side effect occurs.
     pub async fn scan_moderation_overdue_observations(
@@ -46,15 +56,16 @@ impl PgAccounts {
             .await?;
         let opened = sqlx::query(
             "WITH pending(request_kind,source_id,source_revision,submitted_at) AS (
-                SELECT 'registration'::text,b.id,0::bigint,b.created_at
+                SELECT 'registration'::text,b.id,b.registration_submission_revision,
+                       COALESCE(b.registration_resubmitted_at,b.created_at)
                 FROM books b
                 WHERE b.registration_requires_review
                   AND b.visibility_status='pending_moderation'
                   AND b.registration_approval_decision_id IS NULL
                   AND NOT b.is_deleted
-                  AND NOT EXISTS (
+                  AND (b.registration_submission_revision>0 OR NOT EXISTS (
                      SELECT 1 FROM book_registration_decisions d WHERE d.book_id=b.id
-                  )
+                  ))
                 UNION ALL
                 SELECT 'cover'::text,r.id,0::bigint,r.submitted_at
                 FROM book_cover_review_requests r
@@ -104,17 +115,19 @@ impl PgAccounts {
                SELECT s.id FROM moderation_overdue_signals s
                WHERE s.signal_state='open'
                  AND NOT (
-                 (s.request_kind='registration' AND s.source_revision=0
+                 (s.request_kind='registration'
                   AND EXISTS (
                     SELECT 1 FROM books b WHERE b.id=s.source_id
                       AND b.registration_requires_review
                       AND b.visibility_status='pending_moderation'
                       AND b.registration_approval_decision_id IS NULL
                       AND NOT b.is_deleted
-                      AND b.created_at <= now()-make_interval(hours=>s.threshold_hours::integer)
-                      AND NOT EXISTS (
+                      AND b.registration_submission_revision=s.source_revision
+                      AND COALESCE(b.registration_resubmitted_at,b.created_at)
+                          <= now()-make_interval(hours=>s.threshold_hours::integer)
+                      AND (b.registration_submission_revision>0 OR NOT EXISTS (
                         SELECT 1 FROM book_registration_decisions d WHERE d.book_id=b.id
-                      )
+                      ))
                   ))
                  OR
                  (s.request_kind='cover' AND s.source_revision=0

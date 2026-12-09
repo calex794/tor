@@ -5,9 +5,12 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
-use tor_accounts::services::security::generate_session_token;
+use tor_accounts::{
+    repositories::PgAccounts,
+    services::security::{generate_session_token, session_token_digest},
+};
 
-pub(crate) const SESSION_AGE: u32 = 7 * 24 * 60 * 60;
+pub(crate) use tor_accounts::services::security::SESSION_AGE_SECONDS as SESSION_AGE;
 const CSRF_AGE: u32 = 60 * 60;
 
 #[derive(Clone)]
@@ -17,7 +20,7 @@ pub(crate) struct CookiePolicy {
 }
 
 impl CookiePolicy {
-    fn session_name(&self) -> &'static str {
+    pub(crate) fn session_name(&self) -> &'static str {
         if self.secure {
             "__Host-tor-session"
         } else {
@@ -80,7 +83,26 @@ impl CookiePolicy {
     }
 
     pub(crate) fn session_cookie(&self, token: &str) -> String {
-        self.cookie(self.session_name(), token, SESSION_AGE, "Strict")
+        self.session_cookie_with_age(token, SESSION_AGE)
+    }
+
+    /// Never advertise a lifetime beyond the current server-side session.
+    pub(crate) fn session_cookie_with_age(&self, token: &str, age: u32) -> String {
+        self.cookie(self.session_name(), token, age.min(SESSION_AGE), "Strict")
+    }
+
+    /// Best effort after accepted activity; a failed renewal never changes
+    /// the result of a reading command that has already committed.
+    pub(crate) async fn activity_cookie(
+        &self,
+        accounts: &PgAccounts,
+        token: &str,
+    ) -> Option<String> {
+        let age = accounts
+            .renew_session_on_activity(&session_token_digest(token))
+            .await
+            .ok()??;
+        Some(self.session_cookie_with_age(token, age))
     }
 
     pub(crate) fn cleared_cookies(&self) -> [String; 2] {
@@ -184,12 +206,11 @@ pub(crate) fn private_response<T: IntoResponse>(result: T, cookies: &[String]) -
         ),
     );
     for cookie in cookies {
-        if let Ok(mut value) = HeaderValue::from_str(cookie) {
-            value.set_sensitive(true);
-            response.headers_mut().append(header::SET_COOKIE, value);
-        } else {
+        let Ok(mut value) = HeaderValue::from_str(cookie) else {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        }
+        };
+        value.set_sensitive(true);
+        response.headers_mut().append(header::SET_COOKIE, value);
     }
     response
 }
@@ -217,6 +238,20 @@ mod tests {
         assert!(csp.contains("frame-ancestors 'none'"));
         assert!(csp.contains("form-action 'self'"));
         assert!(csp.contains("style-src 'self'"));
+    }
+
+    #[test]
+    fn private_response_rejects_invalid_cookie_without_partial_headers() {
+        let valid = "tor=valid; HttpOnly".to_owned();
+        let response = private_response(StatusCode::OK, std::slice::from_ref(&valid));
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response.headers().get(header::SET_COOKIE).unwrap();
+        assert_eq!(cookie.to_str().unwrap(), valid);
+        assert!(cookie.is_sensitive());
+
+        let response = private_response(StatusCode::OK, &[valid, "bad\r\nheader".to_owned()]);
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
     }
 
     #[test]

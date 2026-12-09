@@ -2,7 +2,10 @@
 //! No public funding route or payment provider. Only the owner can request a buy.
 mod age;
 mod batch;
+mod offer_locks;
 mod offers;
+mod volume_quote;
+pub use crate::domain::batch_volume_discount::VolumeCheckoutPreview;
 pub use offers::PublishedChapterOffer;
 pub(crate) mod revenue;
 pub use batch::SelectableBatchOffer;
@@ -19,6 +22,7 @@ pub struct PgCheckout {
     pool: PgPool,
     // Explicit staged activation, false for all currently exposed routes.
     creator_posting_enabled: bool,
+    batch_volume_discount_enabled: bool,
 }
 
 fn unavailable(error: sqlx::Error) -> CheckoutError {
@@ -39,7 +43,19 @@ impl PgCheckout {
         Self {
             pool,
             creator_posting_enabled: false,
+            batch_volume_discount_enabled: false,
         }
+    }
+
+    /// Keep discounted debits off until the complete offer and receipt flow
+    /// is ready. Test fixtures can opt in without exposing a public route.
+    pub fn with_batch_volume_discount(mut self, enabled: bool) -> Self {
+        self.batch_volume_discount_enabled = enabled;
+        self
+    }
+
+    pub fn batch_volume_discount_enabled(&self) -> bool {
+        self.batch_volume_discount_enabled
     }
 
     /// Only enable after operator-published, immutable revenue/refund terms.
@@ -70,6 +86,14 @@ impl CheckoutRepository for PgCheckout {
         }
 
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
+
+        // B-owned publishing takes the Book lock before Chapter/version
+        // locks. The command INSERT itself takes FK KEY SHARE locks on both
+        // Chapter and expected version, so fencing after the claim is too late.
+        // A separate statement also gives the offer read a post-wait snapshot.
+        offer_locks::lock_books(&mut tx, &[chapter])
+            .await
+            .map_err(unavailable)?;
 
         // The unique (actor, key) claim serializes concurrent retries on every
         // replica. A failed checkout rolls the claim back with the wallet.

@@ -44,16 +44,19 @@ pub mod flow_exposure;
 mod flow_navigation;
 pub mod flow_runtime;
 pub mod flow_signal_worker;
+pub mod guest_prefix_worker;
+pub mod guest_reading_pilot;
 mod header_nav;
 mod homepage_updates;
 mod layer_reader_assets;
 mod layer_reader_pages;
 pub mod package_cover_cleanup;
+mod product_defaults;
 mod recommendation_http;
 pub mod recommendation_worker;
 mod referral_book_http;
 pub mod seo_analytics_worker;
-mod seo_http;
+pub mod seo_http;
 pub use cover_http::{
     router_with_postgres_reading_auth_cover_uploads, router_with_postgres_reading_auth_covers,
     router_with_postgres_reading_covers,
@@ -113,7 +116,10 @@ pub mod referral_consumer;
 mod ril;
 mod runtime_diagnostics;
 mod worker_health;
-pub use runtime_diagnostics::ril_cost_map_for_diagnostics;
+pub use runtime_diagnostics::{
+    ril_cost_map_for_diagnostics, ril_path_report_for_diagnostics, trace_snapshots_for_diagnostics,
+    worker_runtime,
+};
 #[derive(Clone)]
 struct AppState {
     books: Arc<dyn PublicBookRepository>,
@@ -149,15 +155,15 @@ async fn health() -> &'static str {
     "ok"
 }
 async fn ready(State(state): State<AppState>) -> (StatusCode, &'static str) {
-    if let Some(catalog) = state.postgres {
-        if catalog.probe().await.is_err() {
-            return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
-        }
+    if let Some(catalog) = state.postgres
+        && catalog.probe().await.is_err()
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
     }
-    if let Some(reader) = state.reader {
-        if reader.probe().await.is_err() {
-            return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
-        }
+    if let Some(reader) = state.reader
+        && reader.probe().await.is_err()
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
     }
     (StatusCode::OK, "ok") // demo mode has neither PG adapter
 }
@@ -187,6 +193,7 @@ async fn public_cards(
 struct TocQuery {
     limit: Option<u16>,
     after: Option<String>,
+    view: Option<String>,
 }
 #[derive(Serialize)]
 struct TocItem {
@@ -251,7 +258,6 @@ async fn book_toc(
 async fn book_error(state: &AppState, status: StatusCode) -> Response {
     book_error_pages::public_book_error(state, status).await
 }
-
 async fn book_detail(
     State(state): State<AppState>,
     Path(id): Path<u64>,
@@ -275,7 +281,10 @@ async fn book_detail(
         {
             Ok(Some(book)) => book,
             Ok(None) => return book_error(&state, StatusCode::NOT_FOUND).await,
-            Err(error) => return book_error(&state, reading_status(error)).await,
+            Err(error) => {
+                let status = reading_status(error);
+                return book_error_pages::toc_error(&state, status, id, &query).await;
+            }
         };
         let has_cover = if let Some(delivery) = state.covers.as_ref() {
             match delivery.available_card_ids(&[book.id]).await {
@@ -314,12 +323,12 @@ async fn book_detail(
             };
             let html = editorial_http::display::book(&state, &headers, id, html, observation).await;
             let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
-            return cover_http::book_html(&state, &headers, book.id, html).await;
+            return cover_http::book_html(&state, &headers, book.id, html, &query).await;
         }
         let html = pages::book_detail_with_chapters_cover(&book, limit, has_cover);
         let html = Html(html.0.replace("<!--BOOK_LIKES-->", ""));
         let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
-        return cover_http::book_html(&state, &headers, book.id, html).await;
+        return cover_http::book_html(&state, &headers, book.id, html, &query).await;
     }
     let repo = state.books.as_ref();
     let book = match GetPublicBook::new(repo).execute(id).await {
@@ -341,24 +350,6 @@ async fn book_detail(
     )
     .into_response()
 }
-async fn reader_page(
-    State(state): State<AppState>,
-    Path(id): Path<u64>,
-    Query(query): Query<public_reader_http::PublicIssueQuery>,
-    headers: axum::http::HeaderMap,
-    method: axum::http::Method,
-    observation: editorial_http::display::Issuer,
-) -> Response {
-    public_reader_http::reader_page(
-        State(state),
-        Path(id),
-        Query(query),
-        headers,
-        method,
-        observation,
-    )
-    .await
-}
 async fn denied_reader_api(Path(_id): Path<u64>) -> Response {
     auth_cookies::private_response(StatusCode::NOT_FOUND, &[])
 }
@@ -367,13 +358,6 @@ async fn login() -> impl axum::response::IntoResponse {
 }
 async fn register() -> impl axum::response::IntoResponse {
     pages::inactive_account_page("Регистрация")
-}
-pub fn ril_path_report_for_diagnostics() -> Option<tor_traffic_behavior::PathReport> {
-    ril::path_report_for_diagnostics()
-}
-/// Process-local traces without user IDs or raw SQL (internal, not HTTP).
-pub fn trace_snapshots_for_diagnostics() -> Vec<tor_observability::services::trace::RequestTrace> {
-    observability::snapshot_traces()
 }
 /// Enable numeric-only SQLx metrics before PG; stays OFF if a subscriber exists.
 pub fn activate_ril_sqlx_observation() -> bool {
@@ -387,7 +371,7 @@ pub fn start_ril_pg_background(catalog: &PgCatalog) {
 /// Instrument late-bound S023 routes without adding another fallback or
 /// duplicating observations from the already-instrumented base router.
 pub fn instrument_additional_routes(router: Router) -> Router {
-    ril::instrument_additional(router)
+    pages::site_theme::instrument(ril::instrument_additional(router))
 }
 pub fn router(repo: Arc<dyn PublicBookRepository>) -> Router {
     ril::instrument(make_router(repo, None, None, false, None, None))
@@ -437,7 +421,7 @@ fn make_router(
     objects: Option<Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>>,
     follow_control: Option<book_follow_page::FollowBookControl>,
 ) -> Router {
-    make_router_with_paid_checkout(
+    pages::site_theme::instrument(make_router_with_paid_checkout(
         repo,
         postgres,
         reader,
@@ -448,7 +432,7 @@ fn make_router(
             paid_browser: false,
             admin_reader: false,
         },
-    )
+    ))
 }
 
 fn make_router_with_paid_checkout(
@@ -464,13 +448,12 @@ fn make_router_with_paid_checkout(
     // Only real authenticated PG routers may capture referral book query links.
     // This layer runs *after* book_detail has accepted public visibility.
     let book_router = Router::new().route("/books/{id}", get(book_detail));
-    let book_router = if let Some(control) = follow_control.clone() {
-        book_router.route_layer(axum::middleware::from_fn_with_state(
+    let book_router = match follow_control.clone() {
+        Some(control) => book_router.route_layer(axum::middleware::from_fn_with_state(
             control,
             referral_book_http::capture,
-        ))
-    } else {
-        book_router
+        )),
+        None => book_router,
     };
     // Public pages carry no per-account analytics identity. RIL still records
     // finite anonymous route, status, latency and HTML request counters.
@@ -480,8 +463,12 @@ fn make_router_with_paid_checkout(
         .route("/robots.txt", get(seo_http::robots_txt))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
+        .route(
+            "/sitemaps/chapters/{bucket}",
+            get(seo_http::sitemap_chapters),
+        )
         .merge(book_router)
-        .route("/reader/{id}", get(reader_page));
+        .route("/reader/{id}", get(public_reader_http::routed_reader_page));
     let mut app = Router::new()
         .merge(public_pages)
         .route("/covers/{id}/{variant}", get(cover_http::cover_image))

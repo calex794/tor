@@ -18,8 +18,10 @@ use tor_storage::{
 };
 mod admin;
 mod import;
+mod opening_source;
 mod owner_pack;
 mod pack_direct;
+mod reader_source;
 
 pub type S3FreeAuthor =
     PgFreeAuthorPublisher<tor_storage::repositories::free_chapter_s3::S3FreeChapterStore>;
@@ -124,6 +126,34 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         }
         result
     }
+
+    /// Verified edit using the same author orchestration as the HTTP adapter.
+    pub async fn publish_edit(&self, actor: i64, request: &SaveChapter) -> Result<(), AuthorError> {
+        let prepared = self.repository.prepare_edit(actor, request).await?;
+        if prepared.published {
+            return Ok(());
+        }
+        let object = FreeChapterObject::for_markdown(
+            prepared.chapter_id,
+            prepared.version_id,
+            &request.body,
+        )
+        .map_err(map_storage)?;
+        let key = object.key();
+        self.reserve_s3_keys(&[&key]).await?;
+        let verified = upload_and_verify(&self.store, &object, &request.body)
+            .await
+            .map_err(map_storage)?;
+        let actual = verified.object();
+        self.repository
+            .attach_edit(
+                actor,
+                request,
+                &prepared,
+                (&self.bucket, *actual.sha256(), actual.size_bytes()),
+            )
+            .await
+    }
 }
 
 fn map_storage(error: StorageError) -> AuthorError {
@@ -181,36 +211,7 @@ impl<S: FreeChapterStore> FreeChapterPublisher for PgFreeAuthorPublisher<S> {
         version: i64,
         digest: Option<&[u8; 32]>,
     ) -> Result<Option<String>, AuthorError> {
-        let record = self
-            .references
-            .for_session(chapter, digest)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        let Some(record) = record.filter(|r| r.version_id == version) else {
-            return Ok(None);
-        };
-        if record.bucket != self.bucket {
-            return Err(AuthorError::Unavailable);
-        }
-        let object =
-            FreeChapterObject::from_metadata(chapter, version, record.sha256, record.size_bytes)
-                .map_err(map_storage)?;
-        let bytes = self
-            .store
-            .get_verified(&object)
-            .await
-            .map_err(map_storage)?;
-        let current = self
-            .references
-            .for_session(chapter, digest)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
-        if current.as_ref() != Some(&record) {
-            return Err(AuthorError::Missing);
-        }
-        String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|_| AuthorError::Unavailable)
+        self.reader_source(chapter, version, digest).await
     }
     async fn import_batch(
         &self,
@@ -221,6 +222,16 @@ impl<S: FreeChapterStore> FreeChapterPublisher for PgFreeAuthorPublisher<S> {
     ) -> Result<usize, AuthorError> {
         self.import_free_batch(actor, book, key, chapters).await
     }
+    async fn append_public_batch(
+        &self,
+        actor: i64,
+        book: i64,
+        key: &str,
+        chapters: &[tor_books::services::chapter_file_import::ImportedChapter],
+    ) -> Result<usize, AuthorError> {
+        self.append_public_free_batch(actor, book, key, chapters)
+            .await
+    }
     async fn publish_new(&self, actor: i64, request: &SaveChapter) -> Result<(), AuthorError> {
         self.publish(actor, request).await
     }
@@ -230,30 +241,7 @@ impl<S: FreeChapterStore> FreeChapterPublisher for PgFreeAuthorPublisher<S> {
     }
 
     async fn publish_edit(&self, actor: i64, request: &SaveChapter) -> Result<(), AuthorError> {
-        let prepared = self.repository.prepare_edit(actor, request).await?;
-        if prepared.published {
-            return Ok(());
-        }
-        let object = FreeChapterObject::for_markdown(
-            prepared.chapter_id,
-            prepared.version_id,
-            &request.body,
-        )
-        .map_err(map_storage)?;
-        let key = object.key();
-        self.reserve_s3_keys(&[&key]).await?;
-        let verified = upload_and_verify(&self.store, &object, &request.body)
-            .await
-            .map_err(map_storage)?;
-        let actual = verified.object();
-        self.repository
-            .attach_edit(
-                actor,
-                request,
-                &prepared,
-                (&self.bucket, *actual.sha256(), actual.size_bytes()),
-            )
-            .await
+        PgFreeAuthorPublisher::publish_edit(self, actor, request).await
     }
 
     async fn owned(

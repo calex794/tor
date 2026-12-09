@@ -16,6 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from operator_trace_background_acceptance import run as accept_background
+
 BASE = "http://127.0.0.1:3094"
 SAMPLES = 40
 # Regression ceiling for a debug binary on a shared CI runner, not a production SLO.
@@ -116,11 +118,14 @@ def main():
         require(re.fullmatch("[0-9a-f]{32}", trace_id), "server trace ID missing")
         return trace_id, elapsed
 
-    def guest_book(book_id, session=None):
+    def guest_book(book_id, session=None, recommendations=None):
         # Fixed disposable public BASIC book. No identity or SQL text is reported.
         code, headers, body, elapsed = request(f"/books/{book_id}", session=session)
         require(code == 200 and "S059 dataset 1" in body,
                 "isolated book detail did not render")
+        if recommendations is not None:
+            require(("data-rec-panel" in body) == recommendations,
+                    "book recommendation surface does not match test profile")
         if session is not None:
             require(f'/me/books/{book_id}/' in body
                     and "book-hero-actions__follow" in body,
@@ -149,7 +154,8 @@ def main():
         env = dict(os.environ, DATABASE_URL=database, TOR_DEMO_MODE="0",
                    TOR_LISTEN_ADDR="127.0.0.1:3094", TOR_PUBLIC_ORIGIN=BASE,
                    TOR_OBS_OPERATOR_PASSWORD=password, TOR_TRACE_STORE_SOCKET=str(socket),
-                   TOR_COVER_WORKER_ENABLED="0")
+                   TOR_COVER_WORKER_ENABLED="0", TOR_AUTH_ENABLED="0")
+        env.pop("TOR_CHAPTER_IMPORT_WORKER_ENABLED", None)
         server = launch(["./target/debug/tor-web"], env=env, label="web")
 
         def ready():
@@ -281,19 +287,23 @@ def main():
         )
         require(created.returncode == 0, "isolated authenticated fixture failed")
         stop(server)
-        auth_env = dict(env, TOR_AUTH_ENABLED="1")
+        # Preserve the historical core-only ceiling with both formerly
+        # optional surfaces off in this isolated measurement process.
+        auth_env = dict(env, TOR_AUTH_ENABLED="1",
+                        TOR_RECOMMENDATIONS_ENABLED="0",
+                        TOR_EDITORIAL_PROMOTION_ENABLED="0")
         server = launch(["./target/debug/tor-web"], env=auth_env, label="web-auth")
         wait_for(ready, "authenticated TOR server did not start", 30)
 
-        def measure_book_mode(label, token):
+        def measure_book_mode(label, token, recommendations):
             # Trace sampling is deterministic, based on server-issued IDs.
             # Record every request count, not merely the chosen 16 traces.
             for _ in range(3):
-                guest_book(book_id, token)
+                guest_book(book_id, token, recommendations)
             attempts, samples = 0, []
             while len(samples) < 16 and attempts < 640:
                 attempts += 1
-                trace_id, http_ms = guest_book(book_id, token)
+                trace_id, http_ms = guest_book(book_id, token, recommendations)
                 if int(trace_id, 16) % 16:
                     continue
                 wait_for(lambda trace_id=trace_id: stored(trace_id) is not None,
@@ -316,14 +326,16 @@ def main():
                 "http_elapsed_ms_p95": percentile([x[2] for x in samples], .95),
             }
 
-        auth_guest = measure_book_mode("guest_auth_enabled", None)
-        auth_reader = measure_book_mode("authenticated_basic", secret)
+        auth_guest = measure_book_mode("guest_auth_enabled", None, False)
+        auth_reader = measure_book_mode("authenticated_basic", secret, False)
         # PERF-02c: the previous real S059 baseline was 5 guest / 20 reader
         # completed SQLx queries. Three separate social/author UI reads are
         # now one SQL projection, without changing the verified-session check.
         # This is a controlled 1000-book debug fixture guard, not a live SLO.
+        print("PERF-02c core-only", json.dumps({"guest": auth_guest, "reader": auth_reader}),
+              flush=True)
         require(auth_reader["sqlx_queries_p50"] <= 18,
-                "PERF-02c book social read batching did not reduce SQLx queries")
+                "PERF-02c core-only book social read batching exceeded 18 queries")
         auth_comparison = {
             "route_family": "books",
             "auth_enabled": True,
@@ -337,6 +349,43 @@ def main():
                      "actual cookie verified by book follow controls; "
                      "no active reader load or production CPU estimate",
         }
+        # Measure actual default-on behavior on the same book and session.
+        # Active model and campaign serving have separate PG/browser tests.
+        cold = subprocess.check_output(
+            ["psql", database, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", "-c",
+             "SELECT NOT EXISTS(SELECT 1 FROM rec_runtime_policy WHERE singleton "
+             "AND NOT hold AND rollout_percent=100 AND active_generation IS NOT NULL) "
+             "AND NOT EXISTS(SELECT 1 FROM editorial_campaigns c "
+             "JOIN rec_materializable_books b ON b.id=c.book_id "
+             "WHERE c.slot='book_detail_related' AND c.status='active' "
+             "AND c.starts_at<=now() AND c.ends_at>now() "
+             f"AND c.book_id<>{book_id})"],
+            text=True, timeout=10,
+        ).strip()
+        require(cold == "t", "PERF-AVAIL requires inactive model and empty editorial slot")
+        stop(server)
+        default_env = dict(auth_env)
+        for flag in ("TOR_RECOMMENDATIONS_ENABLED", "TOR_EDITORIAL_PROMOTION_ENABLED"):
+            default_env.pop(flag, None)
+        server = launch(["./target/debug/tor-web"], env=default_env, label="web-default")
+        wait_for(ready, "default product profile did not start", 30)
+        default_guest = measure_book_mode("guest_default_product", None, True)
+        default_reader = measure_book_mode("authenticated_default_product", secret, True)
+        # One editorial negative probe; three REC reads (seed ACL, model
+        # readiness, catalogue); authenticated REC adds at most five session
+        # transaction statements including BEGIN/COMMIT if SQLx counts them.
+        guest_delta = default_guest["sqlx_queries_p50"] - auth_guest["sqlx_queries_p50"]
+        reader_delta = default_reader["sqlx_queries_p50"] - auth_reader["sqlx_queries_p50"]
+        default_comparison = {
+            "guest": default_guest, "reader": default_reader,
+            "guest_added_queries_p50": guest_delta,
+            "reader_added_queries_p50": reader_delta,
+            "guest_added_budget": 4, "reader_added_budget": 9,
+            "profile": "defaults, inactive contextual generation, empty editorial slot",
+        }
+        print("PERF-AVAIL default-on", json.dumps(default_comparison), flush=True)
+        require(guest_delta <= 4 and reader_delta <= 9,
+                "PERF-AVAIL default-on exceeded bounded cold-surface query cost")
         secret = None
 
         for phase, values in [("normal", normal), ("writer_down", down)]:
@@ -346,6 +395,7 @@ def main():
             "dataset_added_books": 1000, "samples_per_phase": SAMPLES,
             "perf02_guest_book_sqlx_baseline": guest_book_baseline,
             "perf02_auth_enabled_book_comparison": auth_comparison,
+            "perf_avail_default_product_comparison": default_comparison,
             "debug_ci_p95_budget_ms": P95_BUDGET_MS,
             "normal_p95_ms": percentile(normal, .95),
             "writer_down_p95_ms": percentile(down, .95),
@@ -362,6 +412,9 @@ def main():
             stop(process)
         for log in logs:
             log.close()
+    background = accept_background(output, database, password)
+    report["background_import"] = background
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":

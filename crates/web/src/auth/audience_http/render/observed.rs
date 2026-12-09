@@ -18,6 +18,30 @@ fn number(value: Option<i64>) -> String {
     value.map_or_else(|| "Нет измерения".into(), |n| n.to_string())
 }
 
+pub(super) fn current_complete(
+    report: &ObservedAudienceReport,
+    quality: Option<&HtmlHealthReport>,
+) -> bool {
+    health::complete(
+        quality
+            .filter(|proof| proof.until_epoch == report.current.until_epoch)
+            .map(|proof| proof.current),
+        report.current.hours.len(),
+    )
+}
+
+pub(super) fn overview_total(
+    report: Option<&ObservedAudienceReport>,
+    quality: Option<&HtmlHealthReport>,
+) -> String {
+    number(report.and_then(|report| {
+        report
+            .current
+            .saved_total
+            .or_else(|| current_complete(report, quality).then_some(0))
+    }))
+}
+
 pub(super) fn section(
     body: &mut String,
     report: Option<&ObservedAudienceReport>,
@@ -25,7 +49,7 @@ pub(super) fn section(
 ) {
     health::section(body, report, quality);
     let Some(report) = report else {
-        body.push_str("<section class=\"book-section-card\" data-testid=\"audience-observed-unavailable\"><h2>Просмотры по времени ответа сервера</h2><p role=\"alert\">Отчет по времени просмотра недоступен. Данные не получены; нули не подставляются.</p></section>");
+        body.push_str("<section id=\"audience-observed-hours\" class=\"book-section-card\" data-testid=\"audience-observed-unavailable\"><h2>Просмотры по времени ответа сервера</h2><p role=\"alert\">Отчёт по времени просмотра недоступен. Данные не получены, нули не подставляются.</p></section>");
         return;
     };
     body.push_str("<section id=\"audience-observed-hours\" data-testid=\"audience-observed\"><h2>Просмотры по времени ответа сервера</h2><p>Успешные ответы публичных HTML-страниц, не люди, не визиты и не подтвержденное чтение. Час берется из часов сервера до очереди и записи в базу.</p><p>Новая статистика не восстанавливает историю из старых пакетов. Пропуск данных не равен нулю. Повторные открытия считаются повторно.</p><p>Сравниваются два соседних интервала завершенных часов. Текущий незавершенный час не включен. Часовой пояс меняет отображение, не границы периода.</p>");
@@ -36,11 +60,9 @@ pub(super) fn section(
     )
     .expect("String");
     body.push_str("<div class=\"audience-source-grid\">");
+    let current_complete = current_complete(report, quality);
+    let missing_hour = current_complete.then_some(0);
     let quality = quality.filter(|proof| proof.until_epoch == report.current.until_epoch);
-    let current_complete = health::complete(
-        quality.map(|proof| proof.current),
-        report.current.hours.len(),
-    );
     let previous_complete = health::complete(
         quality.map(|proof| proof.previous),
         report.previous.hours.len(),
@@ -88,12 +110,7 @@ pub(super) fn section(
         )
         .expect("String");
         for value in hour.views {
-            write!(
-                body,
-                "<td>{}</td>",
-                number(value.or(current_complete.then_some(0)))
-            )
-            .expect("String");
+            write!(body, "<td>{}</td>", number(value.or(missing_hour))).expect("String");
         }
         body.push_str("</tr>");
     }
@@ -101,14 +118,15 @@ pub(super) fn section(
 }
 
 fn period(body: &mut String, key: &str, title: &str, value: &ObservedPeriod, complete: bool) {
+    let missing = complete.then_some(0);
     write!(body,"<section class=\"book-section-card\" data-testid=\"audience-observed-{key}\"><h3>{title}</h3><p>{} &mdash; {}.</p><p>Сохраненные просмотры: <strong data-metric=\"observed-total\">{}</strong>.</p><p>Часов с записями: <span data-metric=\"observed-hours\">{}</span> из {}.</p><dl>",
-        super::time(&value.from_utc),super::time(&value.until_utc),number(value.saved_total.or(complete.then_some(0))),
+        super::time(&value.from_utc),super::time(&value.until_utc),number(value.saved_total.or(missing)),
         value.recorded_hours,value.hours.len()).expect("String");
     for (index, label) in SURFACES.iter().enumerate() {
         write!(
             body,
             "<dt>{label}</dt><dd data-observed-surface=\"{index}\">{}</dd>",
-            number(value.surfaces[index].or(complete.then_some(0)))
+            number(value.surfaces[index].or(missing))
         )
         .expect("String");
     }
@@ -117,7 +135,7 @@ fn period(body: &mut String, key: &str, title: &str, value: &ObservedPeriod, com
         write!(
             body,
             "<dt>{label}</dt><dd data-observed-source=\"{index}\">{}</dd>",
-            number(value.sources[index].or(complete.then_some(0)))
+            number(value.sources[index].or(missing))
         )
         .expect("String");
     }
@@ -136,10 +154,9 @@ fn heatmap(body: &mut String, period: &ObservedPeriod, complete: bool) {
             write!(
                 body,
                 "<td>{}<br><small>{}/{}</small></td>",
-                number(
-                    period.weekday_hour[day][hour]
-                        .or((complete && period.expected_slots[day][hour] > 0).then_some(0))
-                ),
+                number(period.weekday_hour[day][hour].or_else(|| {
+                    (complete && period.expected_slots[day][hour] > 0).then_some(0)
+                })),
                 period.recorded_slots[day][hour],
                 period.expected_slots[day][hour]
             )
@@ -190,6 +207,28 @@ mod tests {
         assert!(html.contains("data-observed-surface=\"0\">0</dd>"));
         assert!(html.contains("data-observed-surface=\"1\">Нет измерения</dd>"));
         assert!(html.contains("audience-observed-loss"));
+    }
+
+    #[test]
+    fn confirmed_period_only_fills_missing_expected_counts() {
+        let mut sample = empty();
+        sample.saved_total = None;
+        sample.surfaces[0] = Some(7);
+        sample.expected_slots[0][0] = 1;
+        sample.weekday_hour[0][1] = Some(9);
+        let mut html = String::new();
+        period(&mut html, "current", "Current", &sample, true);
+        assert!(html.contains("data-metric=\"observed-total\">0</strong>"));
+        assert!(html.contains("data-observed-surface=\"0\">7</dd>"));
+        assert!(html.contains("data-observed-surface=\"1\">0</dd>"));
+        html.clear();
+        heatmap(&mut html, &sample, true);
+        assert!(html.contains("<td>0<br><small>0/1</small></td>"));
+        assert!(html.contains("<td>9<br><small>0/0</small></td>"));
+        assert!(html.contains("<td>Нет измерения<br><small>0/0</small></td>"));
+        html.clear();
+        heatmap(&mut html, &sample, false);
+        assert!(html.contains("<td>Нет измерения<br><small>0/1</small></td>"));
     }
 
     #[test]

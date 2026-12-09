@@ -115,18 +115,44 @@ where
     Fut: Future<Output = Result<Option<FreeReadPlan>, StorageError>>,
     Store: PackFrameStore,
 {
+    let (_, source) = read_reauthorized_pack_with_identity(
+        || {
+            let lookup = resolve();
+            async move { lookup.await.map(|plan| plan.map(|plan| ((), plan))) }
+        },
+        store,
+    )
+    .await?;
+    Ok(source)
+}
+
+/// Preserve an opaque C authorization identity as well as G's exact frame.
+/// The single deadline covers both catalog resolutions and the Range GET.
+/// A changed policy/placement identity denies even byte-identical editions.
+pub async fn read_reauthorized_pack_with_identity<Lookup, Fut, Store, Identity>(
+    mut resolve: Lookup,
+    store: &Store,
+) -> Result<(Identity, Vec<u8>), StorageError>
+where
+    Lookup: FnMut() -> Fut,
+    Fut: Future<Output = Result<Option<(Identity, FreeReadPlan)>, StorageError>>,
+    Store: PackFrameStore,
+    Identity: Eq,
+{
     let deadline = PackReadDeadline::start();
     let before = deadline
         .wait(resolve())
         .await??
         .ok_or(StorageError::Invalid)?;
-    let frame = before.pack_frame().ok_or(StorageError::Invalid)?.clone();
+    let frame = before.1.pack_frame().ok_or(StorageError::Invalid)?.clone();
     let encoded = deadline.wait(store.fetch_frame(&frame)).await??;
     let source = decode_exact_frame(&frame, &encoded)?;
-    match deadline.wait(resolve()).await?? {
+    // Complete and drop the authorization future before releasing the bytes.
+    let after = deadline.wait(resolve()).await??;
+    match after {
         None => Err(StorageError::Invalid),
         Some(after) if after != before => Err(StorageError::Conflict),
-        Some(_) => Ok(source),
+        Some(_) => Ok((before.0, source)),
     }
 }
 
@@ -228,6 +254,35 @@ mod tests {
             &[format!("bytes={}-{}", offset, offset + encoded2.len() - 1)]
         );
         assert!(!String::from_utf8_lossy(&result).contains(original1));
+    }
+
+    #[tokio::test]
+    async fn identical_frame_with_changed_authority_is_not_released() {
+        let text = "Exact chapter remains unchanged";
+        let bytes = zstd::bulk::compress(text.as_bytes(), 3).unwrap();
+        let same_plan = plan(frame(edition(13, text), 0, &bytes, bytes.len()));
+        let store = FakeFrameStore::new(bytes);
+        for (first, last) in [((1, 2), (2, 2)), ((1, 2), (1, 3))] {
+            let mut identities = VecDeque::from([first, last]);
+            let result = read_reauthorized_pack_with_identity(
+                || {
+                    ready(Ok(Some((
+                        identities.pop_front().unwrap(),
+                        same_plan.clone(),
+                    ))))
+                },
+                &store,
+            )
+            .await;
+            assert_eq!(result, Err(StorageError::Conflict));
+        }
+        let result = read_reauthorized_pack_with_identity(
+            || ready(Ok(Some(((1, 2), same_plan.clone())))),
+            &store,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, ((1, 2), text.as_bytes().to_vec()));
     }
 
     #[tokio::test]

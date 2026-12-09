@@ -239,10 +239,10 @@ pub fn count_canonical_conversions(
     let mut seen = BTreeMap::new();
     for conversion in conversions {
         let evidence = (conversion.fact, conversion.channels);
-        if let Some(previous) = seen.insert(conversion.event_id, evidence) {
-            if previous != evidence {
-                return Err(FlowContractError::ConflictingCanonicalEvidence);
-            }
+        if let Some(previous) = seen.insert(conversion.event_id, evidence)
+            && previous != evidence
+        {
+            return Err(FlowContractError::ConflictingCanonicalEvidence);
         }
     }
     Ok(seen.len())

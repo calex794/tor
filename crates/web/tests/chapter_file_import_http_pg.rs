@@ -336,7 +336,114 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
         .0,
         StatusCode::CONFLICT,
     );
+    // BOOK-01: publishing invalidates the old draft-mode preview, but a
+    // new append preview allows only numbers beyond the existing chapters.
+    author.release_book(owner, id).await.unwrap();
+    let page = call(&app, &root, "GET", &owner_cookie, ORIGIN, None).await;
+    assert_eq!(page.0, StatusCode::OK);
+    assert!(page.1.contains("как черновики"));
+    assert_eq!(
+        call(
+            &app,
+            &preview_url,
+            "POST",
+            &owner_cookie,
+            ORIGIN,
+            Some(another)
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    let append = json!({
+        "filename":"append.txt",
+        "text":"Глава 3: Новая\nПриватный текст\nГлава 4: Далее\nВторой приватный текст",
+        "csrf_token":csrf,
+    });
+    let preview = call(
+        &app,
+        &preview_url,
+        "POST",
+        &owner_cookie,
+        ORIGIN,
+        Some(append.clone()),
+    )
+    .await;
+    assert_eq!(preview.0, StatusCode::OK);
+    let approved: Value = serde_json::from_str(&preview.1).unwrap();
+    let mut payload = append.as_object().unwrap().clone();
+    payload.insert("command_key".into(), json!(generate_session_token()));
+    payload.insert("fingerprint".into(), approved["fingerprint"].clone());
+    let payload = Value::Object(payload);
+    assert_eq!(
+        call(
+            &app,
+            &confirm_url,
+            "POST",
+            &other_cookie,
+            ORIGIN,
+            Some(payload.clone())
+        )
+        .await
+        .0,
+        StatusCode::NOT_FOUND
+    );
+    for _ in 0..2 {
+        let result = call(
+            &app,
+            &confirm_url,
+            "POST",
+            &owner_cookie,
+            ORIGIN,
+            Some(payload.clone()),
+        )
+        .await;
+        assert_eq!(result.0, StatusCode::OK, "{}", result.1);
+        assert_eq!(
+            serde_json::from_str::<Value>(&result.1).unwrap()["saved"],
+            2
+        );
+    }
+    let chapters = author.list_owned_chapters(owner, id).await.unwrap();
+    assert_eq!(chapters.len(), 4);
+    for (chapter, number) in chapters.iter().skip(2).zip([3, 4]) {
+        assert_eq!(chapter.number, number);
+        assert!(!chapter.published);
+        let pending = author
+            .pending_free_chapter(owner, id, chapter.id)
+            .await
+            .unwrap()
+            .expect("exact private working edition");
+        assert_eq!(pending.number, number);
+        assert!(author
+            .owned_published_free_chapter(owner, id, chapter.id)
+            .await
+            .unwrap()
+            .is_none());
+    }
     pool.close().await;
+
+    // Closed disposable pool: fail before writing and give the author the
+    // same retry instructions for preview and confirmation.
+    for path in [&preview_url, &confirm_url] {
+        let reply = call(
+            &app,
+            path,
+            "POST",
+            &owner_cookie,
+            ORIGIN,
+            Some(payload.clone()),
+        )
+        .await;
+        assert_eq!(reply.0, StatusCode::SERVICE_UNAVAILABLE);
+        let body: Value = serde_json::from_str(&reply.1).unwrap();
+        assert_eq!(
+            body["error"],
+            "Импорт временно недоступен. Повторите с тем же файлом; ключ подтверждения менять не нужно."
+        );
+        assert!(!reply.1.contains("Приватный текст"));
+        assert!(!reply.1.contains(&owner_token));
+    }
 }
 
 /// P1/Argon: actual authenticated TXT and ZIP preview requests against the
@@ -394,9 +501,12 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     // A large but valid multi-chapter TXT and a valid STORED ZIP of the same
     // material: ZIP extraction reparses the archive and checks every member.
     // STORED compression avoids tripping the intentional zip-bomb ratio guard.
-    let text = (1..=400)
-        .map(|number| format!("Глава {number}: Нагрузка\n{}\n", "x".repeat(1300)))
-        .collect::<String>();
+    use std::fmt::Write as _;
+    let body = "x".repeat(1300);
+    let mut text = String::with_capacity(540_000);
+    for number in 1..=400 {
+        writeln!(text, "Глава {number}: Нагрузка\n{body}").expect("writing to String");
+    }
     assert!(text.len() > 500_000 && text.len() < 700_000);
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     writer
@@ -487,7 +597,8 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     let mut busy = 0_usize;
     let mut import_samples = Vec::with_capacity(REQUESTS);
     tokio::time::timeout(Duration::from_secs(15), async {
-        while let Some(joined) = requests.join_next().await {
+        while !requests.is_empty() {
+            let joined = requests.join_next().await.unwrap();
             let (status, response, elapsed) = joined.expect("import task joined");
             import_samples.push(elapsed);
             match status {

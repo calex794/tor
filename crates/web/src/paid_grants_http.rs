@@ -247,9 +247,9 @@ async fn paid_reader(
         Ok(None) => return deny(StatusCode::FORBIDDEN),
         Err(error) => return deny(status(error)),
     };
-    let toc = match state
+    let (toc, display_revision) = match state
         .entitlement
-        .mixed_book_toc(actor_id, chapter_id, purchase_id)
+        .mixed_book_toc_with_revision(actor_id, chapter_id, purchase_id)
         .await
     {
         Ok(toc) => toc,
@@ -272,7 +272,7 @@ async fn paid_reader(
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let mut response = private_response(
-        pages::paid_reader_shell(&details, &toc, &csrf, s3_origin),
+        pages::paid_reader_shell(&details, &toc, &csrf, s3_origin, display_revision),
         &cookies,
     );
     let csp = format!(

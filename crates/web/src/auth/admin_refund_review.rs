@@ -1,8 +1,8 @@
-//! S036: site-administrator-only, audited and read-only refund review.
-//! Never expose an approve/reject operation until the separate step-up and
-//! approved commercial refund policy requirements are implemented.
+//! S036: audited administrator refund review and independently gated decisions.
+//! A rejection records the terminal request state without moving money.
 mod approval;
 mod prepare;
+mod rejection;
 use super::{deny, session_user, AuthState};
 use crate::{auth_cookies::private_response, pages};
 use axum::{
@@ -39,6 +39,10 @@ pub(super) fn router() -> Router<AuthState> {
             "/odmen/finance/refunds/approve",
             post(approval::submit).layer(DefaultBodyLimit::max(4096)),
         )
+        .route(
+            "/odmen/finance/refunds/reject",
+            post(rejection::submit).layer(DefaultBodyLimit::max(4096)),
+        )
 }
 
 fn page_shell(content: &str, cookies: &[String]) -> Response {
@@ -46,15 +50,18 @@ fn page_shell(content: &str, cookies: &[String]) -> Response {
         pages::layout(
             "Возвраты — администратор",
             "Административное рассмотрение конкретных покупок.",
-            &format!(
-                r#"<section class="me-page"><div class="container">
-                <header class="ui-page-header"><h1>Возвраты покупок</h1></header>
-                <p>Доступно только действующему администратору.
-                Выбирайте точный идентификатор покупки, а не произвольную сумму.
-                Внутренний возврат в кошелёк не является возвратом через банк
-                или платёжного провайдера.</p>
-                {content}<p><a href="/me">Кабинет</a></p>
-                </div></section>"#
+            &pages::admin_shell::render(
+                "/odmen/finance/refunds",
+                &format!(
+                    r#"<section class="me-page"><div class="container">
+                    <header class="ui-page-header"><h1>Возвраты покупок</h1></header>
+                    <p>Доступно только действующему администратору.
+                    Выбирайте точный идентификатор покупки, а не произвольную сумму.
+                    Внутренний возврат в кошелёк не является возвратом через банк
+                    или платёжного провайдера.</p>
+                    {content}<p><a href="/me">Кабинет</a></p>
+                    </div></section>"#
+                ),
             ),
         ),
         cookies,
@@ -98,10 +105,10 @@ pub(super) async fn page(
         Err(status) => return deny(status),
     };
     let mut body = String::from(
-        "<form method=\"get\" action=\"/odmen/finance/refunds\" class=\"auth-form\">
+        "<form method=\"get\" action=\"/odmen/finance/refunds\" class=\"admin-form ui-form-panel\">
          <label for=\"refund-user-search\">Пользователь: имя, @handle или ID</label>
-         <input id=\"refund-user-search\" name=\"q\" maxlength=\"80\" required>
-         <button type=\"submit\">Найти</button></form>
+         <input class=\"ui-input\" id=\"refund-user-search\" name=\"q\" maxlength=\"80\" required>
+         <button class=\"ui-button\" type=\"submit\">Найти</button></form>
          <p><a href=\"/odmen/support\">Обращения в поддержку</a></p>",
     );
     if let Some(term) = query.q.as_deref() {
@@ -111,20 +118,27 @@ pub(super) async fn page(
         {
             Ok(users) => {
                 if users.is_empty() {
-                    body.push_str("<p>Совпадений нет.</p>");
-                }
-                for user in users {
-                    let handle = user.handle.unwrap_or_default();
-                    write!(
-                        body,
-                        "<p><a href=\"/odmen/finance/refunds/user/{}\">{}
-                         (@{}) · ID {}</a></p>",
-                        user.id,
-                        pages::escape_html(&user.name),
-                        pages::escape_html(&handle),
-                        user.id
-                    )
-                    .expect("render user");
+                    body.push_str(r#"<p class="admin-report-empty">Совпадений нет.</p>"#);
+                } else {
+                    body.push_str(r#"<h2>Результаты поиска</h2><p>До 12 совпадений. Выберите точного пользователя по имени и ID.</p>
+                    <div class="admin-table-scroll" tabindex="0" role="region" aria-label="Результаты поиска покупателей">
+                    <table class="admin-table--users"><thead><tr><th scope="col">Пользователь</th><th scope="col">Логин</th><th scope="col">ID</th></tr></thead><tbody>"#);
+                    for user in users {
+                        let handle = user.handle.as_deref().map_or_else(
+                            || "Не задан".to_owned(),
+                            |value| format!("@{}", pages::escape_html(value)),
+                        );
+                        write!(
+                            body,
+                            r#"<tr><td><a href="/odmen/finance/refunds/user/{}">{}</a></td><td>{}</td><td>{}</td></tr>"#,
+                            user.id,
+                            pages::escape_html(&user.name),
+                            handle,
+                            user.id
+                        )
+                        .expect("render user");
+                    }
+                    body.push_str("</tbody></table></div>");
                 }
             }
             Err(error) => return response_error(error),
@@ -150,17 +164,19 @@ fn render_purchase(
     support: Option<i64>,
     csrf: &str,
     enabled: bool,
+    rejection_enabled: bool,
 ) -> String {
     let mut body = format!(
-        "<article class=\"me-now-card\"><h2>Покупка №{} — {} / {}</h2>
-         <p>Стоимость: {}.{:02} ₽ · {} UTC</p>
-         <p>Доступ к главе: {} · Возврат/отзыв: {}</p>",
-        p.id,
+        "<article class=\"admin-record\"><h2>{} / {}</h2>
+         <div class=\"admin-record__meta\"><p><code>Покупка №{}</code> · {} UTC</p>
+         <p>Стоимость: {},{:02} ₽</p>
+         <p>Доступ к главе: {} · Возврат/отзыв: {}</p></div>",
         pages::escape_html(&p.book),
         pages::escape_html(&p.chapter),
+        p.id,
+        pages::escape_html(&p.acquired),
         p.amount_minor / 100,
         p.amount_minor % 100,
-        pages::escape_html(&p.acquired),
         if p.first_exposed {
             "выдавался"
         } else {
@@ -177,12 +193,13 @@ fn render_purchase(
         .expect("batch label");
     }
     if let Some(status) = &p.request_state {
-        write!(
-            body,
-            "<p>Последний запрос: {}</p>",
-            pages::escape_html(status)
-        )
-        .expect("refund state");
+        let label = match status.as_str() {
+            "pending" => "Ожидает решения",
+            "approved" => "Одобрен",
+            "rejected" => "Отклонён",
+            _ => "Неизвестное состояние",
+        };
+        write!(body, "<p>Последний запрос: {label}</p>").expect("refund state");
     }
     if enabled && !p.revoked {
         match (
@@ -198,16 +215,17 @@ fn render_purchase(
                 if let Some(conversation) = support {
                     write!(
                         body,
-                        "<form method=\"post\" action=\"/odmen/finance/refunds/prepare\" autocomplete=\"off\">
+                        "<details><summary>Подготовить возврат</summary>
+                         <form class=\"admin-form\" method=\"post\" action=\"/odmen/finance/refunds/prepare\" autocomplete=\"off\">
                          <input type=\"hidden\" name=\"buyer_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"purchase_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"conversation_id\" value=\"{}\">
                          <input type=\"hidden\" name=\"command_key\" value=\"{}\">
                          <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">
                          <label>Основание исключительного возврата через поддержку
-                           <textarea name=\"reason\" maxlength=\"1000\" required></textarea>
+                           <textarea class=\"ui-textarea\" name=\"reason\" maxlength=\"1000\" required></textarea>
                          </label>
-                         <button type=\"submit\">Подготовить возврат этой покупки</button></form>",
+                         <button class=\"ui-button\" type=\"submit\">Подготовить возврат этой покупки</button></form></details>",
                         buyer_id, p.id, conversation,
                         tor_accounts::services::security::generate_session_token(),
                         pages::escape_html(csrf),
@@ -216,6 +234,15 @@ fn render_purchase(
             }
             _ => {}
         }
+    }
+    if let (true, false, Some("pending"), Some(request), Some(revision)) = (
+        rejection_enabled,
+        p.revoked,
+        p.request_state.as_deref(),
+        p.request_id,
+        p.request_revision,
+    ) {
+        body.push_str(&rejection::form(request, revision, csrf));
     }
     body.push_str("</article>");
     body
@@ -249,7 +276,8 @@ pub(super) async fn buyer(
         Err(err) => return response_error(err),
     };
     let enabled = approval::enabled(&state);
-    let (csrf, cookies) = if enabled {
+    let rejection_enabled = rejection::enabled(&state);
+    let (csrf, cookies) = if enabled || rejection_enabled {
         state.cookies.csrf_for_page(&headers)
     } else {
         (String::new(), Vec::new())
@@ -275,7 +303,7 @@ pub(super) async fn buyer(
         );
     }
     if detail.purchases.is_empty() {
-        body.push_str("<p>Покупок глав нет.</p>");
+        body.push_str(r#"<p class="admin-report-empty">Покупок глав нет.</p>"#);
     }
     let next = detail.purchases.last().map(|p| p.id);
     let count = detail.purchases.len();
@@ -286,17 +314,18 @@ pub(super) async fn buyer(
             detail.support_conversation_id,
             &csrf,
             enabled,
+            rejection_enabled,
         ));
     }
-    if count == 30 {
-        if let Some(last) = next {
-            write!(
+    if count == 30
+        && let Some(last) = next
+    {
+        write!(
                 body,
-                "<p><a href=\"/odmen/finance/refunds/user/{}?before={}\">Следующие покупки</a></p>",
+                "<p class=\"admin-report-pagination\"><a href=\"/odmen/finance/refunds/user/{}?before={}\">Следующие покупки</a></p>",
                 user_id, last
             )
             .expect("purchase cursor");
-        }
     }
     page_shell(&body, &cookies)
 }
@@ -321,7 +350,7 @@ mod tests {
             request_revision: None,
             support_intent: false,
         };
-        let html = render_purchase(&row, 12, Some(7), "csrf", true);
+        let html = render_purchase(&row, 12, Some(7), "csrf", true, false);
         assert!(html.contains("&lt;script&gt;"));
         assert!(html.contains("&lt;img src=x&gt;"));
         assert!(!html.contains("<script>"));
@@ -331,5 +360,16 @@ mod tests {
         assert!(!html.contains("name=\"amount_minor\""));
         assert!(html.contains("Позиция 2"));
         assert!(html.contains("action=\"/odmen/finance/refunds/prepare\""));
+        let mut pending = row;
+        pending.request_id = Some(31);
+        pending.request_revision = Some(1);
+        pending.request_state = Some("pending".into());
+        let off = render_purchase(&pending, 12, Some(7), "csrf", true, false);
+        assert!(!off.contains("/odmen/finance/refunds/reject"));
+        let on = render_purchase(&pending, 12, Some(7), "csrf", true, true);
+        assert!(on.contains("/odmen/finance/refunds/reject"));
+        pending.request_state = Some("rejected".into());
+        assert!(!render_purchase(&pending, 12, Some(7), "csrf", true, true)
+            .contains("/odmen/finance/refunds/reject"));
     }
 }

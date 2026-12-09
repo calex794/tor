@@ -10,6 +10,7 @@ use axum::{
     Json,
 };
 use serde::{Deserialize, Serialize};
+use tor_books::repositories::postgres::AuthorDelayedTemplate;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -85,8 +86,45 @@ pub(super) async fn script() -> Response {
 }
 
 /// This page alone is permitted the first-party suggestion script and API.
-pub(super) fn registration_page(csrf: &str, key: &str, cookies: &[String]) -> Response {
-    let mut response = private_response(author_pages::new_book(csrf, key), cookies);
+pub(super) fn registration_page(
+    csrf: &str,
+    key: &str,
+    teams: &[(i64, String)],
+    cookies: &[String],
+    author_price_minor: i64,
+    author_volume_percent: Option<i16>,
+    template: Option<&AuthorDelayedTemplate>,
+) -> Response {
+    let mut html = author_pages::new_book(csrf, key, teams);
+    html.0 = html.0.replace(
+        "<!--AUTHOR_DEFAULT_CHAPTER_PRICE-->",
+        &author_price_minor.to_string(),
+    );
+    let volume = author_volume_percent.map_or_else(String::new, |percent| {
+        format!(
+            r#"<label for="book-volume-override">Скидка за покупку от 10 глав одной книги, %</label>
+<input id="book-volume-override" class="ui-input" name="batch_discount_override_percent" type="number" min="0" max="99" placeholder="Наследовать настройку автора">
+<p>Пусто — наследовать настройку автора ({percent}%). 0 — выключить скидку для этой книги. Создание черновика не запускает продажи.</p>"#,
+        )
+    });
+    html.0 = html
+        .0
+        .replace("<!--AUTHOR_VOLUME_DISCOUNT_CHOICE-->", &volume);
+    let choice = template.map_or_else(String::new, |template| {
+        format!(
+            r#"<label class="author-editor__field is-wide author-editor__check">
+<input type="checkbox" name="schedule_template_revision" value="{revision}">
+Использовать личный шаблон: каждые {days} дн., {times} по Москве
+</label><p>Если выбран шаблон, оставьте собственные интервал, число глав и время пустыми. Публикация включается только отдельной отметкой выше.</p>"#,
+            revision = template.revision,
+            days = template.interval_days,
+            times = crate::pages::escape_html(&template.publication_times.join(", ")),
+        )
+    });
+    html.0 = html
+        .0
+        .replace("<!--AUTHOR_DELAYED_TEMPLATE_CHOICE-->", &choice);
+    let mut response = private_response(html, cookies);
     response.headers_mut().insert(
         "content-security-policy",
         HeaderValue::from_static(

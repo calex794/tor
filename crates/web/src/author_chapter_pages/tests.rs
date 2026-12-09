@@ -423,6 +423,9 @@ fn author_book_draft_guidance_does_not_invent_metadata_readiness() {
     assert_eq!(html.matches(">Редактировать аннотацию</a>").count(), 1);
     assert!(html.contains(">Проверить описание</a>"));
     assert!(html.contains(">Создать главу</a>"));
+    let import = "href=\"/me/books/42/chapters/import\"";
+    assert_eq!(html.matches(import).count(), 1);
+    assert!(html.find(import).unwrap() < html.find("id=\"author-book-chapters\"").unwrap());
     assert!(!html.contains("action=\"/me/books/42/publish\""));
     assert!(!html.contains("src=\"/covers/42/main.webp\""));
     assert!(html.contains("author-book-workspace__cover-placeholder"));
@@ -495,7 +498,7 @@ fn author_book_published_state_does_not_show_draft_checklist() {
     .0;
     assert!(html.contains("Публикация включена"));
     assert!(!html.contains("Подготовка к публикации"));
-    assert!(!html.contains("href=\"/me/books/42/chapters/import\""));
+    assert!(html.contains("href=\"/me/books/42/chapters/import\""));
     assert!(html.contains("Читатели ждут продолжения"));
     assert!(html.contains("href=\"/books/42\""));
 }
@@ -522,6 +525,7 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
         "chapter-import-results",
         "chapter-import-confirm",
         "chapter-import-cancel",
+        "chapter-import-restart",
     ] {
         assert!(
             page.contains(&format!("id=\"{id}\"")),
@@ -530,13 +534,14 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     }
     assert_eq!(page.matches("id=\"chapter-import-file\"").count(), 1);
     assert_eq!(page.matches("id=\"chapter-import-confirm\"").count(), 1);
-    assert!(page.contains("id=\"chapter-import-preview\" class=\"ui-button ui-button--ghost\" type=\"button\" disabled"));
+    assert!(page.contains("id=\"chapter-import-preview\" class=\"ui-button ui-button--primary\" type=\"button\" disabled"));
     assert!(
         page.contains("id=\"chapter-import-confirm\" class=\"ui-button\" type=\"button\" disabled")
     );
     assert!(page.contains(
         "id=\"chapter-import-cancel\" class=\"ui-button ui-button--ghost\" type=\"button\" hidden"
     ));
+    assert!(page.contains("id=\"chapter-import-restart\" class=\"ui-button\" href=\"/me/books/42/chapters/import\" hidden"));
     assert!(page.contains("role=\"status\" aria-live=\"polite\""));
     assert!(page.contains("src=\"/assets/newboo-chapter-import.js\""));
     let file_step = page.find("id=\"author-import-file-heading\"").unwrap();
@@ -544,6 +549,11 @@ fn chapter_import_preserves_owner_shell_preview_and_explicit_confirmation() {
     let confirm_step = page.find("id=\"author-import-confirm-heading\"").unwrap();
     assert!(file_step < preview_step && preview_step < confirm_step);
     assert!(page.contains("Исправить текст и ошибочные границы глав перед импортом"));
-    assert!(page.contains("Новые главы будут записаны в черновик книги"));
+    assert!(page.contains("Новые главы добавятся в конец черновика после подтверждения."));
+    assert!(page.contains("Существующие главы сохранятся."));
+    assert!(page.contains("Книга и главы публикуются отдельно."));
     assert!(!page.contains("action=\"/me/books/42/publish\""));
+    let public = import_chapters_for_book(42, "<csrf>", "<command>", true).0;
+    assert!(public.contains("как черновики"));
+    assert!(public.contains("Публикация выполняется отдельно."));
 }

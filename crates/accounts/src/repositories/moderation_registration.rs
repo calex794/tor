@@ -12,6 +12,7 @@ pub struct RegistrationCandidate {
     pub title: String,
     pub owner_user_id: Option<i64>,
     pub revision: i64,
+    pub can_review: bool,
 }
 
 #[derive(Debug)]
@@ -87,7 +88,7 @@ impl PgAccounts {
             .begin()
             .await
             .map_err(|_| ModerationBooksError::Unavailable)?;
-        current_moderator(&mut tx, session).await?;
+        let reviewer = current_moderator(&mut tx, session).await?;
         let rows = sqlx::query(
             "SELECT id,title,owner_user_id,visibility_status_revision
              FROM books
@@ -99,9 +100,9 @@ impl PgAccounts {
                AND ($3::text IS NULL OR access_level=$3
                     OR ($3='legacy' AND access_level IS NULL))
                AND ($4::text IS NULL
-                    OR ($4='lt24' AND created_at > now() - interval '24 hours')
-                    OR ($4='gte24' AND created_at <= now() - interval '24 hours')
-                    OR ($4='gte72' AND created_at <= now() - interval '72 hours'))
+                    OR ($4='lt24' AND COALESCE(registration_resubmitted_at,created_at) > now() - interval '24 hours')
+                    OR ($4='gte24' AND COALESCE(registration_resubmitted_at,created_at) <= now() - interval '24 hours')
+                    OR ($4='gte72' AND COALESCE(registration_resubmitted_at,created_at) <= now() - interval '72 hours'))
              ORDER BY id DESC LIMIT 40",
         )
         .bind(before)
@@ -116,16 +117,18 @@ impl PgAccounts {
             .map_err(|_| ModerationBooksError::Unavailable)?;
         rows.into_iter()
             .map(|r| {
+                let owner_user_id: Option<i64> = r
+                    .try_get("owner_user_id")
+                    .map_err(|_| ModerationBooksError::Unavailable)?;
                 Ok(RegistrationCandidate {
+                    can_review: owner_user_id != Some(reviewer),
                     book_id: r
                         .try_get("id")
                         .map_err(|_| ModerationBooksError::Unavailable)?,
                     title: r
                         .try_get("title")
                         .map_err(|_| ModerationBooksError::Unavailable)?,
-                    owner_user_id: r
-                        .try_get("owner_user_id")
-                        .map_err(|_| ModerationBooksError::Unavailable)?,
+                    owner_user_id,
                     revision: r
                         .try_get("visibility_status_revision")
                         .map_err(|_| ModerationBooksError::Unavailable)?,

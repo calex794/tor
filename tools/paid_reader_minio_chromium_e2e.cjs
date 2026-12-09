@@ -43,6 +43,8 @@ const orderedNewbooFiles = [
   "author-layers.css",
   "newboo-library.css",
   "tor-appearance.css",
+  "tor-auth-dialog.css",
+  "admin-reports.css",
 ];
 // Extract the actual Rust handler's include_str! order, so future changes
 // cannot silently turn this Chromium smoke into a stale visual fixture.
@@ -925,6 +927,24 @@ async function run() {
           });
           await page.keyboard.press("Escape");
           assert(await panel.isHidden(), "320px Escape failed to close modal");
+          for (const width of [390, 1440]) {
+            const height = width === 390 ? 844 : 900;
+            await page.setViewportSize({ width, height });
+            await page.screenshot({
+              path: path.join(screenshotRoot, `s065-reader-quick-theme-${width}.png`),
+              fullPage: true, mask, maskColor: "#e5e7eb",
+            });
+            await control.click();
+            const bounds = await dialog.boundingBox();
+            assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width + 1 &&
+              bounds.height <= height, `${width}px settings extend outside the viewport`);
+            await page.screenshot({
+              path: path.join(screenshotRoot, `s065-reader-modal-${width}.png`),
+              fullPage: true, mask, maskColor: "#e5e7eb",
+            });
+            await page.keyboard.press("Escape");
+            assert(await panel.isHidden(), `${width}px Escape failed to close modal`);
+          }
         }
       } finally {
         await page.close();
@@ -934,6 +954,15 @@ async function run() {
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));
+  }
+
+  // No UI work or server on port 3098 remains. Signal the CI harness that
+  // independent author tests can run while the real signed URLs expire.
+  const readyPath = process.env.TOR_PAID_BROWSER_READY_PATH;
+  if (readyPath) {
+    assert(path.resolve(readyPath).startsWith(path.resolve(process.env.RUNNER_TEMP) + path.sep),
+      "Browser phase marker must stay inside the temporary CI directory");
+    fs.writeFileSync(readyPath, "ui-complete\n", { flag: "wx", mode: 0o600 });
   }
 
   // One deadline wait verifies BOTH real MinIO TTLs without an added 90s

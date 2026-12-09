@@ -51,6 +51,7 @@ validate_runtime_configuration() {
 import base64
 import binascii
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -59,18 +60,49 @@ flags = {
     "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "TOR_FREE_PACK_READER_ENABLED",
     "TOR_CHAPTER_IMPORT_PACK_DIRECT_ENABLED", "TOR_DROP_PACK_WORKER_ENABLED",
     "TOR_DROP_PACK_PLANNER_ENABLED", "TOR_DROP_PACK_CUTOVER_ENABLED",
-    "TOR_COVER_WORKER_ENABLED",
+    # AVAIL: compatible 0/1 overrides for default-on product capabilities.
+    # This list does not admit financial, external delivery or storage cutover gates.
+    "TOR_RECOMMENDATIONS_ENABLED", "TOR_EDITORIAL_PROMOTION_ENABLED",
+    "TOR_LAYER_PAGES_ENABLED", "TOR_S020_ACCESS_EDITOR_ENABLED",
+    "TOR_MOD_OVERDUE_OBSERVER_ENABLED", "TOR_COVER_WORKER_ENABLED",
+    "TOR_CHAPTER_IMPORT_WORKER_ENABLED", "TOR_SCHEDULED_RELEASE_WORKER_ENABLED",
+    "TOR_GUEST_PREFIX_WORKER_ENABLED",
+    "TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
+    "TOR_MAIL_DISPATCH_WORKER_ENABLED",
+    "TOR_MAIL_CAPTURE_REGISTRATION", "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED",
+    "TOR_MAIL_SUPPORT_DISPATCH_ENABLED",
 }
+mail_capture = "TOR_MAIL_CAPTURE_REGISTRATION"
+mail_registration = "TOR_MAIL_REGISTRATION_DISPATCH_ENABLED"
+mail_support = "TOR_MAIL_SUPPORT_DISPATCH_ENABLED"
+mail_flags = (
+    "TOR_PASSWORD_RESET_ENABLED", "TOR_PASSWORD_RESET_QUEUE_ENABLED",
+    "TOR_MAIL_DISPATCH_WORKER_ENABLED",
+)
+mail_key = "TOR_MAIL_QUOTA_KEY"
+mail_master = "TOR_POSTBOX_PROFILE_MASTER_KEY"
+mail_version = "TOR_POSTBOX_PROFILE_KEY_VERSION"
+mail_recipient = "TOR_MAIL_OPERATOR_TEST_RECIPIENT"
 buckets = {
     "TOR_FREE_S3_BUCKET", "TOR_CHAPTER_IMPORT_S3_BUCKET",
     "TOR_COVER_S3_BUCKET", "TOR_PAID_S3_BUCKET",
 }
 origins = {"TOR_FREE_S3_PUBLIC_ORIGIN", "TOR_PAID_S3_PUBLIC_ORIGIN"}
 keyring = {"TOR_CONTENT_KEK_V1", "TOR_CONTENT_KEK_V2"}
+seo_mode = "TOR_SEO_MODE"
+seo_ready = "TOR_SEO_HTTP_READY"
+chapter_seo_worker = "TOR_CHAPTER_SEO_WORKER_ENABLED"
+chapter_seo_ready = "TOR_CHAPTER_SEO_HTTP_READY"
+chapter_seo_generation = "TOR_CHAPTER_SEO_RENDER_GENERATION"
+guest_reading_pilot = "TOR_GUEST_READING_PILOT_BOOK_ID"
 allowed = flags | buckets | origins | keyring | {
+    seo_mode, seo_ready, chapter_seo_worker, chapter_seo_ready, chapter_seo_generation,
+    guest_reading_pilot
+} | {
     "AWS_REGION", "AWS_ENDPOINT_URL_S3", "AWS_ACCESS_KEY_ID",
     "AWS_SECRET_ACCESS_KEY", "TOR_S3_ADMIN_MASTER_KEY",
     "TOR_CONTENT_ACTIVE_KEK_ID",
+    mail_key, mail_master, mail_version, mail_recipient,
 }
 
 # Report only fixed filenames, line numbers, reviewed variable names and
@@ -135,7 +167,10 @@ def read_env(path, *, app):
         else:
             if not check(name in allowed, "unsupported-parameter", file, number, name):
                 continue
-            if not check(re.fullmatch(r"[A-Za-z0-9+/=_:.-]{1,2048}", value),
+            # Only the explicitly allowlisted operator mailbox admits '@'.
+            syntax = (r"[a-z0-9._+@-]{1,254}" if name == mail_recipient
+                      else r"[A-Za-z0-9+/=_:.-]{1,2048}")
+            if not check(re.fullmatch(syntax, value),
                          "invalid-value-syntax", file, number, name):
                 continue
         values[name] = value
@@ -144,14 +179,59 @@ def read_env(path, *, app):
     return values, locations
 
 
+def valid_mail_recipient(value):
+    # Conservative subset of the application's canonical ASCII transport
+    # address policy. Syntax does NOT establish ownership or deliverability.
+    local, sep, domain = value.partition("@")
+    if (not sep or not re.fullmatch(r"[a-z0-9._+-]{1,64}", local)
+            or local.startswith(".") or local.endswith(".") or ".." in local
+            or "." not in domain or domain.rsplit(".", 1)[-1].isdigit()):
+        return False
+    return all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label)
+               for label in domain.split("."))
+
+
+def mail_stop_budget_ok():
+    # Read effective service configuration, never the environment/credentials.
+    # systemctl formats integral seconds as e.g. "2min 30s".
+    try:
+        result = subprocess.run(
+            ["systemctl", "show", "tor-web.service", "--property=TimeoutStopUSec", "--value"],
+            capture_output=True, text=True, timeout=5, check=True,
+        )
+        match = re.fullmatch(r"(?:(\d{1,3})min(?: (\d{1,2})s)?|(\d{1,3})s)\n?",
+                             result.stdout)
+        if not match:
+            return False
+        minutes, seconds, total = match.groups()
+        if seconds and int(seconds) >= 60:
+            return False
+        duration = int(total) if total else int(minutes) * 60 + int(seconds or "0")
+        # A bounded 130–180s stop budget leaves room for the 95s mail
+        # drain and other collectors, without an unbounded release stop.
+        return 130 <= duration <= 180
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def validate(values, locations):
     def setting(ok, name, reason):
         file, line = locations[name]
         return check(ok, reason, file, line, name)
 
     for name, value in values.items():
-        if name in flags:
+        if name in flags or name in {seo_ready, chapter_seo_worker, chapter_seo_ready}:
             setting(value in {"0", "1"}, name, "expected-boolean-01")
+        elif name == chapter_seo_generation:
+            setting(re.fullmatch(r"[1-9][0-9]{0,18}", value)
+                    and int(value) <= 9223372036854775807,
+                    name, "invalid-chapter-seo-generation")
+        elif name == guest_reading_pilot:
+            setting(value == "0" or (re.fullmatch(r"[1-9][0-9]{0,18}", value)
+                    and int(value) <= 9223372036854775807),
+                    name, "invalid-guest-reading-pilot-book")
+        elif name == seo_mode:
+            setting(value in {"disabled", "pilot", "public"}, name, "invalid-seo-mode")
         elif name in buckets:
             setting(re.fullmatch(r"[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]", value)
                     and ".." not in value, name, "invalid-bucket-name")
@@ -166,21 +246,81 @@ def validate(values, locations):
             setting(8 <= len(value) <= 128, name, "invalid-access-key-length")
         elif name == "AWS_SECRET_ACCESS_KEY":
             setting(16 <= len(value) <= 256, name, "invalid-secret-key-length")
-        elif name == "TOR_S3_ADMIN_MASTER_KEY" or name in keyring:
+        elif name == mail_key:
+            setting(re.fullmatch(r"[0-9a-f]{64}", value) and value != "0" * 64,
+                    name, "invalid-mail-quota-key")
+        elif name == mail_version:
+            setting(re.fullmatch(r"[1-9][0-9]{0,9}", value)
+                    and int(value) <= 2147483647, name, "invalid-mail-key-version")
+        elif name == mail_recipient:
+            setting(valid_mail_recipient(value), name, "invalid-operator-mailbox")
+        elif name in {"TOR_S3_ADMIN_MASTER_KEY", mail_master} or name in keyring:
             try:
-                if name == "TOR_S3_ADMIN_MASTER_KEY":
+                if name in {"TOR_S3_ADMIN_MASTER_KEY", mail_master}:
                     key = base64.b64decode(value, validate=True)
                     canonical = base64.b64encode(key).decode()
                 else:
                     key = base64.b64decode(value + "=", altchars=b"-_", validate=True)
                     canonical = base64.urlsafe_b64encode(key).decode().rstrip("=")
-                valid = len(key) == 32 and canonical == value
+                valid = (len(key) == 32 and canonical == value
+                         and (name != mail_master or any(key)))
             except (ValueError, binascii.Error):
                 valid = False
             setting(valid, name, "invalid-key-encoding")
         elif name == "TOR_CONTENT_ACTIVE_KEK_ID":
             setting(value in {"content-kek-v1", "content-kek-v2"},
                     name, "invalid-active-kek-id")
+    # The operator's acknowledgement is not proof of actual indexing readiness.
+    # Preserve the runtime's two independent, default-off book SEO conditions.
+    if values.get(seo_ready) == "1":
+        setting(values.get(seo_mode) == "public", seo_ready, "requires-public-seo-mode")
+    # Chapter preparation may prewarm receipts before chapter HTTP publication.
+    # This single-service VPS guard does not accept a detached worker profile:
+    # publication needs a managed worker, one reviewed generation and PACK
+    # fallback for full session-bound/non-SEO readers. No flags are installed.
+    for name in (chapter_seo_worker, chapter_seo_ready):
+        if values.get(name) == "1":
+            setting(values.get(seo_mode) == "public", name, "requires-public-seo-mode")
+            for required in (chapter_seo_generation, "TOR_FREE_S3_BUCKET",
+                             "TOR_FREE_S3_PUBLIC_ORIGIN"):
+                setting(required in values, name, "missing-" + required)
+    if values.get(chapter_seo_ready) == "1":
+        for required in (seo_ready, chapter_seo_worker, "TOR_FREE_PACK_READER_ENABLED"):
+            setting(values.get(required) == "1", chapter_seo_ready, "requires-" + required)
+    if values.get(guest_reading_pilot, "0") != "0":
+        for required in (chapter_seo_ready, "TOR_GUEST_PREFIX_WORKER_ENABLED"):
+            setting(values.get(required) == "1", guest_reading_pilot, "requires-" + required)
+    if (mail_master in values) != (mail_version in values):
+        name = mail_master if mail_master in values else mail_version
+        setting(False, name, "incomplete-mail-master-key-pair")
+    # These are independent long-lived keys. Never reuse quota material as
+    # profile encryption material (or vice versa).
+    if mail_key in values and mail_master in values:
+        try:
+            different = bytes.fromhex(values[mail_key]) != base64.b64decode(
+                values[mail_master], validate=True)
+        except (ValueError, binascii.Error):
+            different = False
+        setting(different, mail_master, "reused-or-invalid-mail-key-material")
+    # Capture alone only records keyed signup evidence. It does not enqueue
+    # or authorize delivery. Product dispatch requires the complete managed
+    # runtime and, for registration, explicit capture.
+    if values.get(mail_capture) == "1":
+        setting(mail_key in values, mail_capture, "missing-" + mail_key)
+    if values.get(mail_registration) == "1":
+        setting(values.get(mail_capture) == "1", mail_registration,
+                "requires-" + mail_capture)
+    selected = [name for name in (*mail_flags, mail_registration, mail_support)
+                if values.get(name) == "1"]
+    if selected:
+        # Production release accepts only the complete managed queue path,
+        # not legacy local MTA or a public reset queue with no sender runtime.
+        for required in mail_flags:
+            setting(values.get(required) == "1", selected[0], "requires-" + required)
+        for required in (mail_key, mail_master, mail_version, mail_recipient):
+            setting(required in values, selected[0], "missing-" + required)
+        if not problems:
+            setting(mail_stop_budget_ok(), selected[0], "invalid-effective-mail-stop-budget")
     if ("AWS_ACCESS_KEY_ID" in values) != ("AWS_SECRET_ACCESS_KEY" in values):
         name = "AWS_ACCESS_KEY_ID" if "AWS_ACCESS_KEY_ID" in values else "AWS_SECRET_ACCESS_KEY"
         setting(False, name, "incomplete-aws-credential-pair")
@@ -193,8 +333,20 @@ def validate(values, locations):
         required = ("TOR_CONTENT_KEK_V2" if values["TOR_CONTENT_ACTIVE_KEK_ID"] == "content-kek-v2"
                     else "TOR_CONTENT_KEK_V1")
         setting(required in values, "TOR_CONTENT_ACTIVE_KEK_ID", "missing-active-kek")
+    # The authenticated startup wires FREE grants whenever a FREE bucket is
+    # configured; its browser origin must be provided, never guessed.
+    if "TOR_FREE_S3_BUCKET" in values:
+        setting("TOR_FREE_S3_PUBLIC_ORIGIN" in values, "TOR_FREE_S3_BUCKET",
+                "missing-TOR_FREE_S3_PUBLIC_ORIGIN")
     if values.get("TOR_PAID_GRANTS_ENABLED") == "1":
-        setting("TOR_CONTENT_KEK_V1" in values, "TOR_PAID_GRANTS_ENABLED", "missing-kek-v1")
+        for required in ("TOR_CONTENT_KEK_V1", "TOR_PAID_S3_BUCKET", "TOR_PAID_S3_PUBLIC_ORIGIN"):
+            setting(required in values, "TOR_PAID_GRANTS_ENABLED", "missing-" + required)
+    if values.get("TOR_PAID_AUTHOR_PUBLISH_ENABLED") == "1":
+        setting(values.get("TOR_PAID_GRANTS_ENABLED") == "1",
+                "TOR_PAID_AUTHOR_PUBLISH_ENABLED", "paid-grants-not-enabled")
+    if values.get("TOR_PAID_AUTHOR_S3_ONLY_ENABLED") == "1":
+        setting(values.get("TOR_PAID_AUTHOR_PUBLISH_ENABLED") == "1",
+                "TOR_PAID_AUTHOR_S3_ONLY_ENABLED", "paid-author-not-enabled")
 
 
 try:
@@ -245,14 +397,44 @@ fi
 # TOR_RUNTIME_ENV_DIAGNOSTIC_END
 
 sha=${1:-}
-if [[ $(id -u) -ne 0 || $# -ne 1 || ! $sha =~ ^[0-9a-f]{40}$ ]]; then
-  echo "Usage: root bash go-live-postgres-vps.sh <STAGED_MAIN_SHA> | --check-runtime" >&2
+recovery=0
+forward_release=0
+if [[ $# == 2 && $2 == --forward ]]; then
+  forward_release=1
+elif [[ $# == 3 && $2 == --recover && $3 == --forward ]]; then
+  recovery=1; forward_release=1
+elif [[ $# == 2 && $2 == --recover ]]; then
+  recovery=1
+elif [[ $# != 1 ]]; then
+  echo "Usage: root bash go-live-postgres-vps.sh <STAGED_MAIN_SHA> [--recover] [--forward] | --check-runtime" >&2
+  exit 2
+fi
+if [[ $(id -u) -ne 0 || ! $sha =~ ^[0-9a-f]{40}$ ]]; then
+  echo "Refusing: root and a full SHA required" >&2
   exit 2
 fi
 
 # TOR_MAIN_SHA_GUARD_BEGIN
-# Fail closed before any SQLx migration when the selected staged SHA is stale.
+# Manual activation stays exact-main; trusted root helpers opt in to forward-only.
 require_current_main_sha() {
+  if [[ ${forward_release:-0} == 1 ]]; then
+    local guard=/usr/local/sbin/tor-release-ancestry
+    if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 ]]; then
+      # v2 always uses its independently installed immutable helper module,
+      # not a Python file delivered by the candidate or the v1 inbox.
+      guard=/usr/local/lib/tor-release-v2/release_ancestry.py
+      [[ ! -L /usr/local/lib/tor-release-v2 &&
+         $(stat -c '%U:%G:%a' /usr/local/lib/tor-release-v2) == root:root:700 &&
+         -f "$guard" && ! -L "$guard" &&
+         $(stat -c '%U:%G:%a:%h' "$guard") == root:root:600:1 ]] ||
+        { echo "REFUSE_RELEASE_ANCESTRY: trusted v2 guard missing" >&2; return 1; }
+    else
+      [[ -f "$guard" && ! -L "$guard" && $(stat -c '%U:%G:%a' "$guard") == root:root:755 ]] ||
+        { echo "REFUSE_RELEASE_ANCESTRY: trusted guard missing" >&2; return 1; }
+    fi
+    python3 -I "$guard" "$sha" --from-active
+    return
+  fi
   local actual_main_sha
   if ! command -v python3 >/dev/null 2>&1; then
     echo "REFUSE_OBSOLETE_MAIN: python3 is required to verify GitHub main" >&2
@@ -294,7 +476,34 @@ fi
   exit 1
 }
 systemctl is-active --quiet postgresql@18-main.service
-systemctl is-active --quiet tor-web.service
+if [[ "$recovery" == 1 ]]; then
+  [[ $(cat /var/lib/tor-release/pg-activated) == PG_ACTIVATED ]] || {
+    echo "Refusing recovery without verified previous PostgreSQL activation" >&2
+    exit 1
+  }
+  if systemctl is-active --quiet tor-web.service &&
+     [[ $(curl -fsS --max-time 5 http://127.0.0.1:3000/readyz 2>/dev/null || true) == ok ]]; then
+    echo "Refusing recovery: existing website is healthy" >&2
+    exit 1
+  fi
+else
+  systemctl is-active --quiet tor-web.service
+fi
+
+# Verify the actual staged executable's compiled profile before any SQLx
+# migration, not just the workflow command or a string in the manifest.
+# Run without credentials and without root privileges.
+expected_profile='TOR_RELEASE_CAPABILITIES s3-covers=true s3-free=true s3-paid=true s3-chapter-import=true'
+actual_profile=$(runuser -u tor-deploy -- env -i PATH=/usr/bin:/bin \
+  timeout 10s "$release/tor-web" --release-capabilities 2>/dev/null) || {
+  echo "REFUSE_RELEASE_PROFILE: cannot read staged binary capabilities" >&2
+  exit 1
+}
+[[ "$actual_profile" == "$expected_profile" ]] || {
+  echo "REFUSE_RELEASE_PROFILE: incomplete production S3 capabilities" >&2
+  exit 1
+}
+printf '%s\n' "$actual_profile"
 
 secret_dir=/etc/tor
 app_secret=$secret_dir/tor-app.env
@@ -324,15 +533,34 @@ fi
 
 # Apply the canonical SQLx migrator from the verified staged release.
 # It creates the initial schema or upgrades additive migrations in place.
-migration_script=$(mktemp /root/.tor-migration.XXXXXXXX)
-trap 'rm -f "$migration_script"' EXIT
-curl --fail --silent --show-error --location --retry 3 \
-  "https://raw.githubusercontent.com/calex794/tor/$sha/ops/apply-tor-migrations-vps.sh" \
-  -o "$migration_script"
-bash -n "$migration_script"
-bash "$migration_script" "$sha"
-rm -f "$migration_script"
-trap - EXIT
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} == 1 ]]; then
+  # The installed root v2 executor verifies the immutable signed scripts.
+  migration_script="$release/apply-tor-migrations-vps.sh"
+  [[ -f "$migration_script" && ! -L "$migration_script" &&
+     $(stat -c '%U:%G:%a' "$migration_script") == root:root:644 ]] || {
+    echo "Signed migration script missing or unsafe" >&2
+    exit 1
+  }
+  bash -n "$migration_script"
+else
+  migration_script=$(mktemp /root/.tor-migration.XXXXXXXX)
+  trap 'rm -f "$migration_script"' EXIT
+  curl --fail --silent --show-error --location --retry 3 \
+    "https://raw.githubusercontent.com/calex794/tor/$sha/ops/apply-tor-migrations-vps.sh" \
+    -o "$migration_script"
+  bash -n "$migration_script"
+fi
+if [[ "$recovery" == 1 ]]; then
+  # Stop the known-broken service's restart loop only after validation.
+  systemctl stop tor-web.service
+  bash "$migration_script" "$sha" --recover
+else
+  bash "$migration_script" "$sha"
+fi
+if [[ ${TOR_RELEASE_SIGNED_V2:-0} != 1 ]]; then
+  rm -f "$migration_script"
+  trap - EXIT
+fi
 
 hist=$(runuser -u postgres -- psql -X -v ON_ERROR_STOP=1 -d tor -Atqc \
   "SELECT count(*) FROM _sqlx_migrations WHERE success = TRUE")
@@ -380,8 +608,8 @@ chmod 0644 "$schema_tmp"
 mv -fT "$schema_tmp" "$schema_marker"
 echo "TOR_SCHEMA_MARKED $latest_schema"
 
-# Check again: main may have changed while SQLx ran. Old binary remains active
-# on refusal; an already applied SQLx migration must be handled separately.
+# Recheck before cutover. Forward mode permits main to advance, but still
+# refuses off-main candidates and downgrades from the currently active SHA.
 require_current_main_sha
 
 dropin_dir=/etc/systemd/system/tor-web.service.d
@@ -400,9 +628,42 @@ if [[ -e $dropin ]]; then
   cp -a "$dropin" "$backup_dropin"
 fi
 
+# TOR_AUTH_READ_ROLLBACK_GUARD_BEGIN
+# A healthy old executable may not enforce AUTH-READ. Absence of the
+# validated, enforced open-only CHECK (even with zero restricted rows)
+# must never authorize automatic rollback to an unreviewed executable.
+# Query only catalog metadata, with a bounded local owner connection.
+rollback_policy_fence_closed() {
+  local closed
+  closed=$(runuser -u postgres -- timeout 8s psql -X -w -v ON_ERROR_STOP=1 -h /var/run/postgresql -p 5432 -d tor -Atqc \
+    "SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_constraint c
+       WHERE c.conrelid = pg_catalog.to_regclass('public.books')
+         AND c.conname = 'books_guest_read_rollout_closed'
+         AND c.contype = 'c' AND c.convalidated AND c.conenforced
+         AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+             '(guest_read_mode = ''open''::text)'
+     )" 2>/dev/null) || return 1
+  [[ "$closed" == t ]]
+}
+# TOR_AUTH_READ_ROLLBACK_GUARD_END
+
 switched=0
 undo() {
   trap - ERR
+  if ! rollback_policy_fence_closed; then
+    # Leave the candidate pointer/config intact. In particular do not
+    # restore an older executable before attempting a fail-closed stop.
+    # No automatic policy rewrite, migration rollback or receipt deletion.
+    echo "ROLLBACK_UNVERIFIED: AUTH-READ open-only constraint not verified; refusing automatic rollback." >&2
+    if systemctl stop tor-web.service; then
+      echo "TOR_ROLLBACK_SERVICE_STOPPED: manual compatible recovery required" >&2
+    else
+      echo "TOR_ROLLBACK_STOP_FAILED: immediate operator intervention required" >&2
+      return 1
+    fi
+    return 0
+  fi
   echo "Production cutover failed. Returning to prior service configuration." >&2
   if [[ -n $backup_dropin ]]; then
     cp -a "$backup_dropin" "$dropin"
@@ -415,6 +676,13 @@ undo() {
     mv -Tf "$back" /opt/tor/current
   fi
   systemctl daemon-reload || true
+  if [[ "$recovery" == 1 ]]; then
+    # The previous binary was already broken at entry. Never restart it
+    # indefinitely or advertise a restored service during recovery.
+    systemctl stop tor-web.service || true
+    echo "ROLLBACK_UNVERIFIED: previous binary pointer restored; recovery failed, service stopped; SQLx migrations are preserved." >&2
+    return 0
+  fi
   systemctl restart tor-web.service || true
   # A restored symlink alone is NOT proof that the previous binary works with
   # the new additive SQLx schema. Never claim rollback success without HTTP.
@@ -433,6 +701,10 @@ undo() {
   else
     echo "ROLLBACK_UNVERIFIED: previous binary restored but real HTTPS readiness failed; SQLx migrations are preserved." >&2
     systemctl show tor-web.service --no-pager -p ActiveState -p SubState -p Result -p ExecMainStatus || true
+    if [[ "$rollback_healthy" != 1 ]]; then
+      systemctl stop tor-web.service || true
+      echo "TOR_ROLLBACK_SERVICE_STOPPED: manual recovery required" >&2
+    fi
   fi
 }
 trap undo ERR
@@ -476,6 +748,9 @@ ln -s "$release" "$tmp"
 mv -Tf "$tmp" /opt/tor/current
 switched=1
 systemctl daemon-reload
+if [[ "$recovery" == 1 ]]; then
+  systemctl reset-failed tor-web.service
+fi
 systemctl restart tor-web.service
 
 ok=0

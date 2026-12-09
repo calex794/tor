@@ -3,7 +3,7 @@
 use super::{write_error, PgFreeS3Publication};
 use crate::services::{
     authoring::AuthorError,
-    chapter_file_import::{fingerprint, ImportedChapter},
+    chapter_file_import::{mode_for_fingerprint, ImportedChapter},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,12 +51,12 @@ impl PgFreeS3Publication {
         if job_id <= 0 || epoch <= 0 {
             return Err(AuthorError::Invalid);
         }
-        let digest = fingerprint(book, chapters);
+        let chapter_count = i32::try_from(chapters.len()).map_err(|_| AuthorError::Invalid)?;
         let mut tx = self.pool.begin().await.map_err(write_error)?;
-        let current: Option<i64> = sqlx::query_scalar(
-            "SELECT id FROM chapter_import_jobs WHERE id=$1 AND lease_epoch=$2
+        let current: Option<Vec<u8>> = sqlx::query_scalar(
+            "SELECT approved_fingerprint FROM chapter_import_jobs WHERE id=$1 AND lease_epoch=$2
              AND actor_user_id=$3 AND book_id=$4 AND command_key=$5
-             AND approved_fingerprint=$6 AND expected_chapter_count=$7
+             AND expected_chapter_count=$6
              AND status='running' AND locked_until>clock_timestamp() FOR UPDATE",
         )
         .bind(job_id)
@@ -64,12 +64,12 @@ impl PgFreeS3Publication {
         .bind(actor)
         .bind(book)
         .bind(command_key)
-        .bind(digest.as_slice())
-        .bind(chapters.len() as i32)
+        .bind(chapter_count)
         .fetch_optional(&mut *tx)
         .await
         .map_err(write_error)?;
-        if current.is_none() {
+        let digest = current.ok_or(AuthorError::Conflict)?;
+        if mode_for_fingerprint(book, chapters, &digest).is_none() {
             return Err(AuthorError::Conflict);
         }
         let saved: Option<String> = sqlx::query_scalar(
@@ -102,7 +102,7 @@ impl PgFreeS3Publication {
                 (job_id,actor_user_id,book_id,command_key,approved_fingerprint,chapter_count,transport)
                 VALUES($1,$2,$3,$4,$5,$6,$7)")
                 .bind(job_id).bind(actor).bind(book).bind(command_key).bind(digest.as_slice())
-                .bind(chapters.len() as i32).bind(mode).execute(&mut *tx).await.map_err(write_error)?;
+                .bind(chapter_count).bind(mode).execute(&mut *tx).await.map_err(write_error)?;
             mode.to_owned()
         };
         tx.commit().await.map_err(write_error)?;

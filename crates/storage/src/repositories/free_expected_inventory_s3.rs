@@ -85,7 +85,10 @@ impl S3FreeExpectedObjectVerifier {
         if response.content_encoding().is_some() {
             return Err(StorageError::Corrupt);
         }
-        if response.content_length() != Some(expected_size as i64) {
+        if !response
+            .content_length()
+            .is_some_and(|size| u64::try_from(size) == Ok(expected_size))
+        {
             return Ok(FreeObjectEvidence::SizeMismatch);
         }
         let body = read_bounded_body(response.body.into_async_read(), expected_size).await?;

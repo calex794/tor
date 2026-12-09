@@ -2,6 +2,7 @@
 //! This repository never grants reading rights and never exposes chapter comments.
 use crate::domain::mentions;
 use sqlx::PgPool;
+use std::collections::HashMap;
 
 #[derive(Clone)]
 pub struct PgPublicBookComments {
@@ -208,27 +209,44 @@ impl PgPublicBookComments {
         // Resolve structured IDs solely against visible participants of this book.
         // This prevents arbitrary user-id tokens from creating notifications.
         let tokens = mentions::tokens(body);
-        let mut verified = Vec::new();
-        for token in &tokens {
-            match &token.key {
-                mentions::MentionKey::User(id) => verified.push((token.key.clone(), *id)),
-                mentions::MentionKey::Handle(handle) => {
-                    let matched = sqlx::query_scalar::<_, i64>(
-                        "SELECT s.user_id FROM account_settings s
-                         WHERE s.handle=$1",
-                    )
-                    .bind(handle)
-                    .fetch_optional(&mut *tx)
-                    .await;
-                    match matched {
-                        Ok(Some(id)) => verified.push((token.key.clone(), id)),
-                        Ok(None) => (),
-                        Err(_) => return CreateResult::Unavailable,
-                    }
-                }
-                mentions::MentionKey::InvalidUserToken => (),
+        let mut handles: Vec<_> = tokens
+            .iter()
+            .filter_map(|token| match &token.key {
+                mentions::MentionKey::Handle(handle) => Some(handle.as_str()),
+                _ => None,
+            })
+            .collect();
+        handles.sort_unstable();
+        handles.dedup();
+        // The 2,000-character body limit bounds this batch. The handle is
+        // unique in account_settings; no account details are returned.
+        let by_handle: HashMap<_, _> = if handles.is_empty() {
+            HashMap::new()
+        } else {
+            match sqlx::query_as::<_, (String, i64)>(
+                "SELECT handle,user_id FROM account_settings WHERE handle=ANY($1::text[])",
+            )
+            .bind(&handles)
+            .fetch_all(&mut *tx)
+            .await
+            {
+                Ok(rows) => rows.into_iter().collect(),
+                Err(_) => return CreateResult::Unavailable,
             }
-        }
+        };
+        // Preserve token order: canonicalisation selects the first five
+        // distinct eligible recipients, not the database's row order.
+        let verified: Vec<_> = tokens
+            .iter()
+            .filter_map(|token| {
+                let target = match &token.key {
+                    mentions::MentionKey::User(id) => Some(*id),
+                    mentions::MentionKey::Handle(handle) => by_handle.get(handle).copied(),
+                    mentions::MentionKey::InvalidUserToken => None,
+                };
+                target.map(|id| (token.key.clone(), id))
+            })
+            .collect();
         let ids: Vec<i64> = verified.iter().map(|(_, id)| *id).collect();
         let eligible = if ids.is_empty() {
             Vec::new()
@@ -310,21 +328,20 @@ impl PgPublicBookComments {
         };
         // A replay may occur after moderation changed who is mentionable.
         // Preserve the original notification set; never add new recipients.
-        if let CreateResult::Created(id) = result {
-            for recipient in &eligible {
-                if sqlx::query(
-                    "INSERT INTO discussion_comment_mentions(comment_id,recipient_user_id)
-                     VALUES ($1,$2) ON CONFLICT DO NOTHING",
-                )
-                .bind(id)
-                .bind(recipient)
-                .execute(&mut *tx)
-                .await
-                .is_err()
-                {
-                    return CreateResult::Unavailable;
-                }
-            }
+        if let CreateResult::Created(id) = result
+            && !eligible.is_empty()
+            && sqlx::query(
+                "INSERT INTO discussion_comment_mentions(comment_id,recipient_user_id)
+                     SELECT $1,recipient FROM unnest($2::bigint[]) AS recipients(recipient)
+                     ON CONFLICT DO NOTHING",
+            )
+            .bind(id)
+            .bind(&eligible)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+        {
+            return CreateResult::Unavailable;
         }
         if matches!(result, CreateResult::Created(_) | CreateResult::Replayed(_))
             && tx.commit().await.is_err()

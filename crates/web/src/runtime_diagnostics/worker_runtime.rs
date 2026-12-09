@@ -1,0 +1,207 @@
+//! AVAIL: local readiness and completed-cycle evidence, not distributed health.
+use std::{sync::Mutex, time::Instant};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Worker {
+    Moderation,
+    Covers,
+    Import,
+    Schedule,
+    GuestPrefix,
+    ChapterSeo,
+}
+
+impl Worker {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Moderation,
+        Self::Covers,
+        Self::Import,
+        Self::Schedule,
+        Self::GuestPrefix,
+        Self::ChapterSeo,
+    ];
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum Status {
+    Unknown,
+    StoppedByConfig,
+    DependenciesMissing,
+    ReadinessUnavailable,
+    Ready,
+    Started,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Outcome {
+    Idle,
+    Progress,
+    Retry,
+    Failure,
+    Timeout,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Observation {
+    pub status: Status,
+    pub started: Option<Instant>,
+    pub active: Option<Instant>,
+    pub last_cycle: Option<Instant>,
+    pub last_ok: Option<Instant>,
+    pub last_progress: Option<Instant>,
+    pub cycles: u64,
+    pub progress: u64,
+    pub retries: u64,
+    pub failures: u64,
+    pub timeouts: u64,
+    pub consecutive_errors: u64,
+}
+
+impl Observation {
+    pub(crate) const EMPTY: Self = Self {
+        status: Status::Unknown,
+        started: None,
+        active: None,
+        last_cycle: None,
+        last_ok: None,
+        last_progress: None,
+        cycles: 0,
+        progress: 0,
+        retries: 0,
+        failures: 0,
+        timeouts: 0,
+        consecutive_errors: 0,
+    };
+
+    fn finish(&mut self, now: Instant, outcome: Outcome) {
+        self.active = None;
+        self.last_cycle = Some(now);
+        self.cycles = self.cycles.saturating_add(1);
+        match outcome {
+            Outcome::Idle | Outcome::Progress => {
+                self.last_ok = Some(now);
+                self.consecutive_errors = 0;
+                if outcome == Outcome::Progress {
+                    self.progress = self.progress.saturating_add(1);
+                    self.last_progress = Some(now);
+                }
+            }
+            Outcome::Retry | Outcome::Failure | Outcome::Timeout => {
+                let counter = match outcome {
+                    Outcome::Retry => &mut self.retries,
+                    Outcome::Failure => &mut self.failures,
+                    _ => &mut self.timeouts,
+                };
+                *counter = counter.saturating_add(1);
+                self.consecutive_errors = self.consecutive_errors.saturating_add(1);
+            }
+        }
+    }
+}
+
+static OBSERVATIONS: Mutex<[Observation; Worker::ALL.len()]> =
+    Mutex::new([Observation::EMPTY; Worker::ALL.len()]);
+
+fn with(worker: Worker, update: impl FnOnce(&mut Observation)) {
+    let mut data = OBSERVATIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    update(&mut data[worker as usize]);
+}
+
+fn startup_status(stopped: bool, requested: bool, ready: bool) -> Status {
+    if stopped {
+        Status::StoppedByConfig
+    } else if !requested {
+        Status::DependenciesMissing
+    } else if !ready {
+        Status::ReadinessUnavailable
+    } else {
+        Status::Ready
+    }
+}
+
+/// Record actual startup decisions, never read settings from an HTTP request.
+pub fn record_startup(worker: Worker, stopped: bool, requested: bool, ready: bool) {
+    with(worker, |value| {
+        value.status = startup_status(stopped, requested, ready);
+    });
+}
+
+pub fn record_chapter_seo_startup(requested: bool, ready: bool) {
+    record_startup(Worker::ChapterSeo, !requested, requested, ready);
+}
+
+pub fn started(worker: Worker) {
+    with(worker, |value| {
+        *value = Observation {
+            status: Status::Started,
+            started: Some(Instant::now()),
+            ..Observation::EMPTY
+        };
+    });
+}
+
+/// A cancelled or panicking cycle retains its active timestamp, not a fake
+/// completion. No lock is held during any async operation.
+pub struct Cycle(Worker);
+
+pub fn cycle(worker: Worker) -> Cycle {
+    with(worker, |value| value.active = Some(Instant::now()));
+    Cycle(worker)
+}
+
+impl Cycle {
+    pub fn finish(self, outcome: Outcome) {
+        with(self.0, |value| value.finish(Instant::now(), outcome));
+    }
+}
+
+pub(crate) fn snapshot() -> [Observation; Worker::ALL.len()] {
+    *OBSERVATIONS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn startup_does_not_invent_running_worker() {
+        assert_eq!(startup_status(true, true, true), Status::StoppedByConfig);
+        assert_eq!(
+            startup_status(false, false, false),
+            Status::DependenciesMissing
+        );
+        assert_eq!(
+            startup_status(false, true, false),
+            Status::ReadinessUnavailable
+        );
+        assert_eq!(startup_status(false, true, true), Status::Ready);
+    }
+
+    #[test]
+    fn errors_and_idle_are_distinct_from_progress() {
+        let mut row = Observation::EMPTY;
+        let now = Instant::now();
+        row.active = Some(now);
+        assert!(row.last_ok.is_none());
+        row.finish(now, Outcome::Retry);
+        row.finish(now, Outcome::Failure);
+        row.finish(now, Outcome::Timeout);
+        assert_eq!(row.cycles, 3);
+        assert_eq!(row.consecutive_errors, 3);
+        assert!(row.last_ok.is_none());
+        assert_eq!((row.retries, row.failures, row.timeouts), (1, 1, 1));
+        row.finish(now, Outcome::Idle);
+        assert_eq!(row.progress, 0);
+        assert!(row.last_progress.is_none());
+        assert_eq!(row.last_ok, Some(now));
+        assert_eq!(row.consecutive_errors, 0);
+        row.finish(now, Outcome::Progress);
+        assert_eq!(row.progress, 1);
+        assert_eq!(row.last_progress, Some(now));
+        assert!(row.active.is_none());
+    }
+}

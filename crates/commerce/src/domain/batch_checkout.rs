@@ -1,6 +1,11 @@
 //! D/S035: a deterministic all-or-nothing quote for selected paid chapters.
 //! No external payment, creator earnings, refund, or public route is implied.
-use crate::domain::money::{CheckoutError, IdempotencyKey, MoneyMinor, PurchaseReceipt, WalletId};
+use crate::domain::{
+    batch_volume_discount::{
+        VolumeCheckoutPreview, VolumeDiscountQuote, VolumeDiscountScope, VolumeQuoteOffer,
+    },
+    money::{CheckoutError, IdempotencyKey, MoneyMinor, PurchaseReceipt, WalletId},
+};
 use sha2::{Digest, Sha256};
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
@@ -35,6 +40,7 @@ pub struct BatchPurchaseCommand {
     idempotency_key: IdempotencyKey,
     request_sha256: [u8; 32],
     total_price: MoneyMinor,
+    volume_preview: Option<VolumeCheckoutPreview>,
 }
 
 impl BatchPurchaseCommand {
@@ -82,7 +88,97 @@ impl BatchPurchaseCommand {
             idempotency_key,
             request_sha256: hash.finalize().into(),
             total_price: total,
+            volume_preview: None,
         })
+    }
+
+    /// Keep the legacy quote hash unchanged. Discounted purchases use a
+    /// separate version and bind the reviewed list, net price and both revisions.
+    pub fn from_volume_preview(
+        actor_id: PositiveId,
+        wallet_id: WalletId,
+        preview: VolumeCheckoutPreview,
+        key: IdempotencyKey,
+    ) -> Result<Self, BatchCheckoutError> {
+        let owner = preview.book_owner.ok_or(BatchCheckoutError::InvalidBatch)?;
+        let policy = preview
+            .quote
+            .applied_policy
+            .ok_or(BatchCheckoutError::InvalidBatch)?;
+        let source = match policy.scope() {
+            VolumeDiscountScope::Account(_)
+                if policy.revision().get() == preview.account_revision =>
+            {
+                1_i64
+            }
+            VolumeDiscountScope::Book(_) if policy.revision().get() == preview.book_revision => {
+                2_i64
+            }
+            _ => return Err(BatchCheckoutError::InvalidBatch),
+        };
+        if preview.book_revision < 0
+            || preview.account_revision < 0
+            || preview.quote.discount.get() < 1
+        {
+            return Err(BatchCheckoutError::InvalidBatch);
+        }
+        let offers: Vec<_> = preview
+            .quote
+            .lines
+            .iter()
+            .map(|line| BatchChapterOffer {
+                edition: line.edition,
+                expected_price: line.list_price,
+            })
+            .collect();
+        let same = VolumeDiscountQuote::calculate(
+            preview.quote.book_id,
+            Some(owner),
+            offers
+                .iter()
+                .map(|offer| VolumeQuoteOffer {
+                    book_id: preview.quote.book_id,
+                    offer: *offer,
+                })
+                .collect(),
+            Some(policy),
+        )?;
+        if same != preview.quote {
+            return Err(BatchCheckoutError::InvalidBatch);
+        }
+        let mut command = Self::new(actor_id, wallet_id, offers, key)?;
+        let mut hash = Sha256::new();
+        hash.update(b"tor.chapter.batch.volume.v1");
+        hash.update(command.request_sha256);
+        for value in [
+            preview.quote.book_id.get(),
+            owner.get(),
+            preview.book_revision,
+            preview.account_revision,
+            source,
+            i64::from(policy.percent()),
+            preview.quote.total.get(),
+        ] {
+            hash.update(value.to_be_bytes());
+        }
+        for line in &preview.quote.lines {
+            hash.update(line.charge.get().to_be_bytes());
+        }
+        command.request_sha256 = hash.finalize().into();
+        command.total_price = preview.quote.total;
+        command.volume_preview = Some(preview);
+        Ok(command)
+    }
+
+    pub fn volume_preview(&self) -> Option<&VolumeCheckoutPreview> {
+        self.volume_preview.as_ref()
+    }
+
+    pub fn paid_price_at(&self, index: usize) -> MoneyMinor {
+        self.volume_preview.as_ref().map_or_else(
+            || self.offers[index].expected_price,
+            |p| p.quote.lines[index].charge,
+        )
     }
 
     pub fn actor(&self) -> PositiveId {

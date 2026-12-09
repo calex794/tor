@@ -65,7 +65,7 @@ impl PgAuthoring {
              WHERE c.id=$1 AND c.book_id=$2 AND b.owner_user_id=$3
                AND b.visibility='public' AND NOT b.admin_hold AND NOT b.is_deleted
                AND c.visibility='draft' AND c.access_level='free' AND c.price_amount=0
-               AND NOT c.admin_hold AND NOT c.is_deleted
+               AND NOT c.admin_hold AND NOT c.is_deleted AND c.author_draft_archived_at IS NULL
              FOR UPDATE OF b,c",
         )
         .bind(chapter)
@@ -271,10 +271,14 @@ impl PgAuthoring {
     }
 
     pub async fn probe_scheduled_releases(&self) -> Result<(), AuthorError> {
-        sqlx::query("SELECT chapter_id FROM chapter_scheduled_releases LIMIT 0")
-            .execute(&self.pool)
-            .await
-            .map_err(|_| AuthorError::Unavailable)?;
+        sqlx::query(
+            "SELECT chapter_id,book_id,owner_user_id,version_id,expected_revision,
+                    scheduled_at,status,claim_generation,lease_until,published_at,updated_at
+             FROM chapter_scheduled_releases LIMIT 0",
+        )
+        .execute(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)?;
         Ok(())
     }
 }

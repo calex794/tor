@@ -12,11 +12,16 @@ use std::{
 };
 use tor_accounts::{
     repositories::PgAccounts,
-    services::{auth_observation::AuthObservationSigner, security::hash_password},
+    services::{
+        auth_observation::AuthObservationSigner, profile::ProfileUpdate, security::hash_password,
+    },
 };
 use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
+
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 
 const ORIGIN: &str = "http://127.0.0.1:3098";
 const PEER: [u8; 4] = [198, 51, 100, 94];
@@ -49,11 +54,19 @@ fn login_form(email: &str, csrf: &str) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL tor_ci; no production"]
 async fn a09_http_spray_guard_responds_without_account_enumeration_or_session() {
+    let key = "a9".repeat(32);
+    if !isolated_env::configured_child_ready(
+        "a09_http_spray_guard_responds_without_account_enumeration_or_session",
+        &[
+            ("TOR_AUTH_SPRAY_MODE", "enforce"),
+            ("TOR_AUTH_SPRAY_KEY", key.as_str()),
+        ],
+        &[],
+    ) {
+        return;
+    }
     let url = std::env::var("TEST_DATABASE_URL").expect("test-only database");
     assert!(url.contains("127.0.0.1") && url.ends_with("/tor_ci"));
-    // This executable has one test; these are process-local test settings.
-    std::env::set_var("TOR_AUTH_SPRAY_MODE", "enforce");
-    std::env::set_var("TOR_AUTH_SPRAY_KEY", "a9".repeat(32));
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -72,11 +85,21 @@ async fn a09_http_spray_guard_responds_without_account_enumeration_or_session() 
     let known = format!("spray-known-{nonce}@example.invalid");
     let unknown = format!("spray-unknown-{nonce}@example.invalid");
     let hash = hash_password("StrongPasswordForAB02!").unwrap();
-    accounts
+    let actor = accounts
         .insert_user(&known, "Spray Reader", &hash)
         .await
         .unwrap();
-    let signer = AuthObservationSigner::from_hex(&"a9".repeat(32)).unwrap();
+    let handle = format!("spray_{nonce:x}");
+    let missing_handle = format!("missing_{nonce:x}");
+    let mut claim = ProfileUpdate {
+        display_name: None,
+        handle: Some(handle.clone()),
+        adult_enabled: None,
+        expected_revision: 0,
+    };
+    claim.validate().unwrap();
+    assert_eq!(accounts.update_profile(actor, &claim).await.unwrap(), 1);
+    let signer = AuthObservationSigner::from_hex(&key).unwrap();
     let (ip, net) = signer.source(SocketAddr::from((PEER, 40002)).ip());
     for i in 0..20 {
         let victim = signer.target(&format!("spray-target-{nonce}-{}@example.invalid", i % 12));
@@ -121,7 +144,7 @@ async fn a09_http_spray_guard_responds_without_account_enumeration_or_session() 
     .await;
     assert_eq!(rejected.status(), StatusCode::FORBIDDEN);
 
-    for email in [&known, &unknown] {
+    for email in [&known, &unknown, &handle, &missing_handle] {
         let reply = send(
             &app,
             request("POST", "/login", &login_form(email, csrf), &cookie, ORIGIN),
@@ -141,20 +164,180 @@ async fn a09_http_spray_guard_responds_without_account_enumeration_or_session() 
         assert!(!body.contains("password_hash"));
     }
 
-    // An operator can turn off enforcement without changing a password or
-    // erasing the source counter; original per-IP/account limits still apply.
-    std::env::set_var("TOR_AUTH_SPRAY_MODE", "off");
-    let resumed = send(
-        &app,
-        request("POST", "/login", &login_form(&known, csrf), &cookie, ORIGIN),
-    )
-    .await;
-    assert_eq!(resumed.status(), StatusCode::SEE_OTHER);
-    assert!(resumed
-        .headers()
-        .get_all(header::SET_COOKIE)
-        .iter()
-        .any(|v| v.to_str().unwrap_or("").starts_with("tor-dev-session=")));
-    std::env::remove_var("TOR_AUTH_SPRAY_MODE");
-    std::env::remove_var("TOR_AUTH_SPRAY_KEY");
+    // Off and observe use the same actor, alias, cookie and persistent counters.
+    // Execute them in order before returning to the original enforce router.
+    let fixture = serde_json::to_string(&[
+        known.as_str(),
+        unknown.as_str(),
+        handle.as_str(),
+        missing_handle.as_str(),
+        cookie.as_str(),
+        csrf,
+    ])
+    .unwrap();
+    tokio::task::spawn_blocking(move || {
+        for mode in ["off", "observe"] {
+            isolated_env::run_child(
+                "spray_mode_child",
+                &[
+                    ("TOR_AUTH_SPRAY_MODE", mode),
+                    ("TOR_TEST_SPRAY_FIXTURE", fixture.as_str()),
+                ],
+                &[],
+            );
+        }
+    })
+    .await
+    .expect("both spray mode fixtures must execute");
+
+    // Test the observable source fence through its existing repository API.
+    // Two aliases must count as distinct submitted targets even when both
+    // are privately throttled. No SQL or new test-only repository API in web.
+    let peer = [198, 51, 100, 97];
+    let (fresh_ip, fresh_net) = signer.source(SocketAddr::from((peer, 40002)).ip());
+    for i in 0..18 {
+        let target = signer.target(&format!("fence-{nonce}-{}@example.invalid", i % 10));
+        accounts
+            .record_spray_failure(&fresh_ip, &fresh_net, &target, true)
+            .await
+            .unwrap();
+    }
+    assert!(accounts
+        .spray_retry_after(&fresh_ip)
+        .await
+        .unwrap()
+        .is_none());
+    for (index, identity) in [&known, &handle].into_iter().enumerate() {
+        let mut req = request(
+            "POST",
+            "/login",
+            &login_form(identity, csrf),
+            &cookie,
+            ORIGIN,
+        );
+        req.extensions_mut()
+            .insert(ConnectInfo(SocketAddr::from((peer, 40002))));
+        let denied = send(&app, req).await;
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        assert!(denied.headers().get(header::SET_COOKIE).is_none());
+        assert_eq!(
+            accounts
+                .spray_retry_after(&fresh_ip)
+                .await
+                .unwrap()
+                .is_some(),
+            index == 1
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "private child on the same actor and persistent spray counters"]
+async fn spray_mode_child() {
+    if !isolated_env::selected_child("spray_mode_child") {
+        return;
+    }
+    let url = std::env::var("TEST_DATABASE_URL").expect("test-only database");
+    assert!(url.contains("@127.0.0.1:5432/") && url.ends_with("/tor_ci"));
+    assert_eq!(
+        std::env::var("TOR_AUTH_SPRAY_KEY").as_deref(),
+        Ok("a9".repeat(32).as_str())
+    );
+    let [known, unknown, handle, missing_handle, cookie, csrf]: [String; 6] =
+        serde_json::from_str(&std::env::var("TOR_TEST_SPRAY_FIXTURE").unwrap()).unwrap();
+    let csrf = csrf.as_str();
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let app = tor_web::router_with_postgres_reading_auth(
+        catalog,
+        PgReader::new(pool),
+        accounts,
+        false,
+        ORIGIN.to_owned(),
+    );
+    match std::env::var("TOR_AUTH_SPRAY_MODE").as_deref() {
+        Ok("off") => {
+            // The operator can turn off enforcement without clearing the
+            // source counter; original per-IP and account limits still apply.
+            let resumed = send(
+                &app,
+                request("POST", "/login", &login_form(&known, csrf), &cookie, ORIGIN),
+            )
+            .await;
+            assert_eq!(resumed.status(), StatusCode::SEE_OTHER);
+            assert!(resumed
+                .headers()
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .any(|v| v.to_str().unwrap_or("").starts_with("tor-dev-session=")));
+            // Upper-case handle login resolves the same active account and clears
+            // the submitted handle guard and the private account budget.
+            let alias = send(
+                &app,
+                request(
+                    "POST",
+                    "/login",
+                    &login_form(&handle.to_uppercase(), csrf),
+                    &cookie,
+                    ORIGIN,
+                ),
+            )
+            .await;
+            assert_eq!(alias.status(), StatusCode::SEE_OTHER);
+            assert!(alias
+                .headers()
+                .get_all(header::SET_COOKIE)
+                .iter()
+                .any(|v| v.to_str().unwrap_or("").starts_with("tor-dev-session=")));
+
+            // Eight wrong passwords total, not eight per alias. Varying the case
+            // of the handle must not create another bucket.
+            for i in 0..8 {
+                let identity = if i % 2 == 0 {
+                    known.clone()
+                } else {
+                    handle.to_uppercase()
+                };
+                let wrong = login_form(&identity, csrf)
+                    .replace("StrongPasswordForAB02%21", "WrongPassword2026");
+                let mut req = request("POST", "/login", &wrong, &cookie, ORIGIN);
+                req.extensions_mut().insert(ConnectInfo(SocketAddr::from((
+                    [198, 51, 100, 95 + (i % 2) as u8],
+                    40002,
+                ))));
+                let denied = send(&app, req).await;
+                assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+                assert!(denied.headers().get(header::SET_COOKIE).is_none());
+            }
+        }
+        Ok("observe") => {
+            // A correct password and unknown identity must look the same
+            // after the private account budget has been exhausted.
+            let mut bodies = Vec::new();
+            for identity in [&known, &handle, &unknown, &missing_handle] {
+                let denied = send(
+                    &app,
+                    request(
+                        "POST",
+                        "/login",
+                        &login_form(identity, csrf),
+                        &cookie,
+                        ORIGIN,
+                    ),
+                )
+                .await;
+                assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+                assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");
+                assert!(denied.headers().get(header::SET_COOKIE).is_none());
+                assert!(denied.headers().get(header::RETRY_AFTER).is_none());
+                let body = text(denied).await;
+                assert!(!body.contains(&known));
+                assert!(!body.contains(&handle));
+                bodies.push(body);
+            }
+            assert!(bodies.windows(2).all(|pair| pair[0] == pair[1]));
+        }
+        _ => panic!("unexpected spray fixture mode"),
+    }
 }

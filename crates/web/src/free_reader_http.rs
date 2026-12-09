@@ -20,15 +20,25 @@ use tor_commerce::repositories::layer_entitlements::PgLayerChapterEntitlements;
 use tor_contracts::paid_delivery::SecretValue;
 use tor_reading::repositories::{
     free_open_capture::PgFreeOpenCapture,
-    free_s3_ref::{FreeS3Ref, PgFreeS3Ref},
+    free_s3_ref::{CurrentFreeStorageRef, FreeS3Ref, PgFreeS3Ref},
 };
 use tor_storage::{
     repositories::free_chapter_s3::S3FreeChapterStore,
     services::free_chapter::{FreeChapterObject, FreeChapterStore},
 };
 
+mod encrypted_asset;
+mod encrypted_single;
+mod encrypted_source;
 mod layer_archive;
 mod verified_grant;
+
+pub use encrypted_asset::router as encrypted_asset_source_router;
+pub use encrypted_single::{
+    router as encrypted_single_router, with_reader as with_encrypted_single_reader,
+    with_reader_and_assets as with_encrypted_single_reader_and_assets,
+    with_reader_and_source as with_encrypted_single_reader_and_source,
+};
 
 #[derive(Clone)]
 struct FreeGrantState {
@@ -41,6 +51,23 @@ struct FreeGrantState {
     source_slots: Arc<Semaphore>,
     bucket: String,
     s3_origin: String,
+}
+
+/// Keep current policy and placement identity through the provider call.
+/// Saved editions retain their independently authenticated pin contract.
+#[derive(Clone, Eq, PartialEq)]
+enum AuthorizedFree {
+    Current(CurrentFreeStorageRef),
+    Saved(FreeS3Ref),
+}
+
+impl AuthorizedFree {
+    fn edition(&self) -> &FreeS3Ref {
+        match self {
+            Self::Current(current) => &current.edition,
+            Self::Saved(saved) => saved,
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -127,6 +154,7 @@ async fn grant(
     Query(query): Query<Lookup>,
     headers: HeaderMap,
     method: Method,
+    encrypted_source: Option<axum::Extension<encrypted_source::EncryptedFreeSource>>,
 ) -> Response {
     if id <= 0 {
         return private_response(StatusCode::NOT_FOUND, &[]);
@@ -141,22 +169,33 @@ async fn grant(
         _ => return private_response(StatusCode::BAD_REQUEST, &[]),
     };
     if saved && query.version_id.is_none_or(|id| id <= 0)
+        || !saved && query.version_id.is_some()
         || query.format.as_deref().is_some_and(|s| s != "source")
     {
         return private_response(StatusCode::BAD_REQUEST, &[]);
     }
+    let source = query.format.as_deref() == Some("source");
     let resolve = || async {
         let result = if saved {
             state
                 .references
                 .for_saved_session(id, query.version_id.unwrap_or(0), digest.as_ref())
                 .await
+                .map(|record| record.map(AuthorizedFree::Saved))
         } else {
-            state.references.for_session(id, digest.as_ref()).await
+            state
+                .references
+                .current_single_session(id, digest.as_ref())
+                .await
+                .map(|record| {
+                    record
+                        .filter(|record| source || !record.requires_same_origin)
+                        .map(AuthorizedFree::Current)
+                })
         };
         result.map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
     };
-    if query.format.as_deref() == Some("source") {
+    if source {
         if !state.cookies.same_origin(&headers)
             || crate::public_reader_http::is_speculative_navigation(&headers)
         {
@@ -168,48 +207,73 @@ async fn grant(
         let Ok(_slot) = state.source_slots.try_acquire() else {
             return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
         };
-        let (record, bytes) =
-            match verified_grant::issue(resolve, |record| read_source(&state, record)).await {
-                Ok(source) => source,
-                Err(status) => return private_response(status, &[]),
+        // Optional encrypted SINGLE source shares the existing same-origin
+        // origin, Range, speculation and concurrency gates. A selected
+        // encrypted source error is terminal; only absence permits legacy.
+        if let Some(source) = encrypted_source.as_ref() {
+            let result = if saved {
+                source
+                    .0
+                    .serve_saved(&state, id, query.version_id.unwrap_or(0), digest.as_ref())
+                    .await
+            } else {
+                source
+                    .0
+                    .serve_current(&state, id, digest.as_ref(), &method)
+                    .await
             };
-        if !saved && method == Method::GET {
-            record_served_open(&state.accounts, &state.opened, digest.as_ref(), &record).await;
+            match result {
+                Ok(Some(response)) => return response,
+                Ok(None) => {}
+                Err(status) => return free_response(private_response(status, &[])),
+            }
         }
-        return free_source_response(bytes);
+        let (record, bytes) = match verified_grant::issue(resolve, |record| {
+            read_source(&state, record.edition().clone())
+        })
+        .await
+        {
+            Ok(source) => source,
+            Err(status) => return private_response(status, &[]),
+        };
+        if !saved && method == Method::GET {
+            // The restricted scripted reader uses the same source endpoint
+            // as no-script navigation. Allow its verified render ACK only
+            // after the full source was successfully retrieved and rechecked.
+            if matches!(&record, AuthorizedFree::Current(current) if current.requires_same_origin)
+                && let Err(status) =
+                    issue_open_intent(&state, digest.as_ref(), record.edition(), true).await
+            {
+                return private_response(status, &[]);
+            }
+            record_served_open(
+                &state.accounts,
+                &state.opened,
+                digest.as_ref(),
+                record.edition(),
+            )
+            .await;
+        }
+        return free_source_response_with_identity(bytes, record.edition());
     }
     // Recheck after signing to prevent a stale capability after a hide, age
     // revocation or publication change during the storage call.
-    let (record, signed) = match verified_grant::issue(resolve, |record| sign(&state, record)).await
-    {
-        Ok(grant) => grant,
-        Err(status) => return private_response(status, &[]),
-    };
+    let (authorized, signed) =
+        match verified_grant::issue(resolve, |record| sign(&state, record.edition().clone())).await
+        {
+            Ok(grant) => grant,
+            Err(status) => return private_response(status, &[]),
+        };
+    let record = authorized.edition();
     // A verified signed SINGLE may finish loading after V2 is published.
     // Save an actor/version/SHA permit before releasing the signed URL.
-    if !saved && method == Method::GET {
-        if let Some(digest) = digest.as_ref() {
-            let actor = match state.accounts.active_session_user(digest).await {
-                Ok(value) => value,
-                Err(_) => return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
-            };
-            if let Some(actor) = actor {
-                if state
-                    .opened
-                    .issue_intent(actor, id, record.version_id, record.sha256)
-                    .await
-                    .is_err()
-                {
-                    return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
-                }
-            }
-        }
+    if !saved
+        && method == Method::GET
+        && let Err(status) = issue_open_intent(&state, digest.as_ref(), record, false).await
+    {
+        return private_response(status, &[]);
     }
-    let sha256 = record
-        .sha256
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let sha256 = hex::encode(record.sha256);
     let response = Json(FreeGrant {
         schema: "tor.free-s3-grant.v1",
         chapter_id: record.chapter_id.to_string(),
@@ -221,6 +285,69 @@ async fn grant(
     free_response(private_response(response, &[]))
 }
 
+async fn issue_open_intent(
+    state: &FreeGrantState,
+    digest: Option<&[u8; 32]>,
+    edition: &FreeS3Ref,
+    require_actor: bool,
+) -> Result<(), StatusCode> {
+    let actor = match digest {
+        Some(digest) => state
+            .accounts
+            .active_session_user(digest)
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        None => None,
+    };
+    if let Some(actor) = actor {
+        state
+            .opened
+            .issue_intent(
+                actor,
+                edition.chapter_id,
+                edition.version_id,
+                edition.sha256,
+            )
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+    } else if require_actor {
+        Err(StatusCode::UNAUTHORIZED)
+    } else {
+        Ok(())
+    }
+}
+
+/// Both same-origin transports return only verified edition metadata.
+/// No storage key, provider URL, physical generation or policy is exposed.
+pub(crate) fn free_source_response_with_identity(bytes: Vec<u8>, edition: &FreeS3Ref) -> Response {
+    free_source_response_with_metadata(
+        bytes,
+        edition.version_id,
+        &edition.sha256,
+        edition.size_bytes,
+    )
+}
+
+fn free_source_response_with_metadata(
+    bytes: Vec<u8>,
+    version: i64,
+    sha256: &[u8; 32],
+    size: u64,
+) -> Response {
+    let mut response = free_source_response(bytes);
+    for (key, value) in [
+        ("x-tor-free-version-id", version.to_string()),
+        ("x-tor-free-sha256", hex::encode(sha256)),
+        ("x-tor-free-size", size.to_string()),
+    ] {
+        let Ok(value) = HeaderValue::from_str(&value) else {
+            return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+        };
+        response.headers_mut().insert(key, value);
+    }
+    response
+}
+
 pub(crate) fn free_source_response(bytes: Vec<u8>) -> Response {
     free_response(private_response(
         ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], bytes),
@@ -229,6 +356,9 @@ pub(crate) fn free_source_response(bytes: Vec<u8>) -> Response {
 }
 
 fn free_response(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::VARY, HeaderValue::from_static("Cookie"));
     response.headers_mut().insert(
         header::REFERRER_POLICY,
         HeaderValue::from_static("no-referrer"),
@@ -250,7 +380,7 @@ pub(crate) async fn record_served_open(
     let result = match accounts.active_session_user(digest).await {
         Ok(Some(actor)) => {
             opened
-                .record(actor, edition.chapter_id, edition.version_id)
+                .record_for_session(actor, edition.chapter_id, edition.version_id, Some(digest))
                 .await
         }
         Ok(None) => Ok(false),
@@ -303,7 +433,7 @@ async fn confirm_open(
     // Checking current publication instead would discard a real V1 open.
     match state
         .opened
-        .record_confirmed(actor, chapter, version, &confirm.sha256)
+        .record_confirmed_for_session(actor, chapter, version, &confirm.sha256, Some(&digest))
         .await
     {
         Ok(true) => private_response(StatusCode::NO_CONTENT, &[]),
@@ -348,13 +478,30 @@ async fn sign(state: &FreeGrantState, record: FreeS3Ref) -> Result<SecretValue, 
     if actual.as_deref() != Some(state.s3_origin.as_str()) {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
+    if !state
+        .references
+        .record_single_delivery(&record)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
     Ok(signed)
 }
 
 async fn read_source(state: &FreeGrantState, record: FreeS3Ref) -> Result<Vec<u8>, StatusCode> {
     let object = trusted_object(state, &record)?;
-    tokio::time::timeout(Duration::from_secs(15), state.store.get_verified(&object))
+    let bytes = tokio::time::timeout(Duration::from_secs(15), state.store.get_verified(&object))
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    if !state
+        .references
+        .record_single_delivery(&record)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    Ok(bytes)
 }

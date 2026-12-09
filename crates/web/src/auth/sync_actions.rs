@@ -1,7 +1,7 @@
 //! Revision-checked cross-device position API. No paid text is serialized.
 #![forbid(unsafe_code)]
 
-use super::{deny, session_user, AuthState};
+use super::{deny, session_security::activity_cookies, session_user, AuthState};
 use crate::auth_cookies::private_response;
 use axum::{
     extract::{Query, State},
@@ -138,9 +138,12 @@ pub(super) async fn get_free(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = tor_accounts::services::security::session_token_digest(&token);
+    let Ok(reader_chapter_id) = u64::try_from(chapter_id) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
+    };
     let chapter = match state
         .reader
-        .public_chapter_for_session(chapter_id as u64, Some(&digest))
+        .public_chapter_for_session(reader_chapter_id, Some(&digest))
         .await
     {
         Ok(Some(chapter)) => chapter,
@@ -184,9 +187,12 @@ pub(super) async fn put_free(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = tor_accounts::services::security::session_token_digest(&token);
+    let Ok(reader_chapter_id) = u64::try_from(chapter_id) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
+    };
     let chapter = match state
         .reader
-        .public_chapter_for_session(chapter_id as u64, Some(&digest))
+        .public_chapter_for_session(reader_chapter_id, Some(&digest))
         .await
     {
         Ok(Some(chapter)) => chapter,
@@ -196,7 +202,7 @@ pub(super) async fn put_free(
     if !valid_reader_length(&chapter.body_markdown) {
         return deny(StatusCode::PAYLOAD_TOO_LARGE);
     }
-    if chapter.version_id != version_id as u64 {
+    if i64::try_from(chapter.version_id).ok() != Some(version_id) {
         return deny(StatusCode::CONFLICT);
     }
     let place = ReadingPlace {
@@ -214,18 +220,19 @@ pub(super) async fn put_free(
     }
     match state
         .sync
-        .save_free(
+        .save_free_for_session(
             actor,
             chapter_id,
             version_id,
             place,
             command.expected_revision,
+            Some(&digest),
         )
         .await
     {
         Ok(receipt) => private_response(
             Json(response(chapter_id, version_id, Some(place), Some(receipt))),
-            &[],
+            &activity_cookies(&state, &headers).await,
         ),
         Err(error) => deny(status(error)),
     }
@@ -301,7 +308,7 @@ pub(super) async fn put_archived_free(
     {
         Ok(receipt) => private_response(
             Json(response(chapter_id, version_id, Some(place), Some(receipt))),
-            &[],
+            &activity_cookies(&state, &headers).await,
         ),
         Err(error) => deny(status(error)),
     }
@@ -391,20 +398,18 @@ pub(super) async fn put_purchased(
                 // This exact C fact is durable before F sees it. A busy
                 // comparison stays in the outbox for the background worker.
                 if let Ok(Some(event_id)) = state.sync.completion_event_id(actor, chapter_id).await
-                {
-                    if state
+                    && state
                         .rankings
                         .accept_completed_chapter(&event_id)
                         .await
                         .is_err()
-                    {
-                        tracing::warn!("paid chapter ranking delivery remains queued");
-                    }
+                {
+                    tracing::warn!("paid chapter ranking delivery remains queued");
                 }
             }
             private_response(
                 Json(response(chapter_id, version_id, Some(place), Some(receipt))),
-                &[],
+                &activity_cookies(&state, &headers).await,
             )
         }
         Err(error) => deny(status(error)),

@@ -1,5 +1,8 @@
 //! S058: real PostgreSQL lifecycle. Only disposable tor_ci.
 use sqlx::PgPool;
+
+#[path = "scheduled_release_pg/paid_opening_settings.rs"]
+mod paid_opening_settings;
 use tor_books::repositories::postgres::DueReleaseOutcome;
 use tor_books::{
     repositories::postgres::PgAuthoring,
@@ -406,4 +409,128 @@ async fn scheduled_free_release_is_owner_only_cancelable_and_exactly_once() {
         "expired lease must recover exactly one publication event"
     );
     pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires disposable local PG18 tor_ci"]
+async fn enot_opening_resumes_committed_progress_inside_same_epoch() {
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let author = PgAuthoring::new(pool.clone());
+    let book: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+         VALUES('ci:two-paid-openings-resume','ru','Two openings','public','basic') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let target = now / 60 * 60 - 60;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    PgAuthoring::persist_paid_opening_slot(&mut tx, book, 1, target, 2)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let claim = author
+        .claim_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(claim.book_id, book);
+    assert_eq!(claim.max_work, 2);
+    // This isolated scheduler fixture substitutes only the persisted progress
+    // of an already committed opening; it does not publish or debit a chapter.
+    sqlx::query("UPDATE book_paid_free_opening_slots SET verified_chapters=1 WHERE book_id=$1")
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(author
+        .claim_paid_opening_slot_at(now + 1)
+        .await
+        .unwrap()
+        .is_none());
+    let resumed = author
+        .resume_paid_opening_claim(&claim)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.claim_epoch, claim.claim_epoch);
+    assert_eq!(resumed.target_unix, target);
+    assert_eq!(resumed.verified_chapters, 1);
+    assert_eq!(resumed.max_work, 1);
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert_eq!(
+        PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &claim).await,
+        Err(AuthorError::Conflict)
+    );
+    PgAuthoring::lock_paid_opening_slot_for_commit(&mut tx, &resumed)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    sqlx::query(
+        "UPDATE book_paid_free_opening_slots SET lease_expires_at=to_timestamp($2::bigint)
+         WHERE book_id=$1",
+    )
+    .bind(book)
+    .bind(now - 1)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(author
+        .resume_paid_opening_claim(&resumed)
+        .await
+        .unwrap()
+        .is_none());
+    let reclaimed = author
+        .claim_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(reclaimed.verified_chapters, 1);
+    assert_eq!(reclaimed.claim_epoch, claim.claim_epoch + 1);
+    assert!(author
+        .resume_paid_opening_claim(&resumed)
+        .await
+        .unwrap()
+        .is_none());
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(book)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        PgAuthoring::invalidate_paid_opening_slot(&mut tx, book, 1, target)
+            .await
+            .unwrap()
+    );
+    tx.commit().await.unwrap();
+    assert!(author
+        .resume_paid_opening_claim(&reclaimed)
+        .await
+        .unwrap()
+        .is_none());
+    use std::io::Write;
+    writeln!(
+        std::io::stdout().lock(),
+        "ENOT_OPENING_RESUMES_PROGRESS_WITHOUT_RENEWING_OR_INHERITING_A_LEASE_OK"
+    )
+    .unwrap();
 }

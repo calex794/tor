@@ -22,6 +22,8 @@ const ORIGIN: &str = "http://127.0.0.1:3098";
 #[path = "c08_saved_free_http_pg/helpers.rs"]
 mod helpers;
 use helpers::{auth_cookie, call, html, json_call, pg};
+#[path = "c08_saved_free_http_pg/withdrawal_preview.rs"]
+mod withdrawal_preview;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL tor_ci"]
@@ -264,6 +266,12 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
         &url,
         &format!("UPDATE chapter_publications SET version_id={v2} WHERE chapter_id={chapter}"),
     );
+    withdrawal_preview::verify(
+        &app,
+        (book, chapter),
+        (&reader_cookie, &outsider_cookie, &csrf),
+    )
+    .await;
     let deletion = format!("/me/books/{book}/settings/delete");
     assert_eq!(
         call(&app, "GET", &deletion, &outsider_cookie, "")
@@ -742,6 +750,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     let state_url = format!("{archived_url}?chapter_id={chapter}&version_id={v1}");
     let first_state = call(&app, "GET", &state_url, &new_reader_cookie, "").await;
     assert_eq!(first_state.status(), StatusCode::OK);
+    assert!(!first_state.headers().contains_key(header::SET_COOKIE));
     let value: serde_json::Value = serde_json::from_str(&html(first_state).await).unwrap();
     let revision = value["revision"].as_i64().unwrap();
     assert_eq!(value["version_id"].as_str(), Some(v1.to_string().as_str()));
@@ -764,6 +773,7 @@ async fn c_08_saved_free_v1_is_private_after_v2_and_pending_deletion() {
     )
     .await;
     assert_eq!(advanced.status(), StatusCode::OK);
+    assert!(new_reader_cookie.starts_with(&auth_cookie(&advanced, "tor-dev-session=")));
     let receipt: serde_json::Value = serde_json::from_str(&html(advanced).await).unwrap();
     assert!(receipt["revision"].as_i64().unwrap() > revision);
     assert_eq!(

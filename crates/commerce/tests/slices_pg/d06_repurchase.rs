@@ -174,11 +174,8 @@ async fn d_06_repurchase_two_distinct_keys_only_one_new_wallet_debit() {
         checkout.checkout_once(&command_left),
         checkout.checkout_once(&command_right)
     );
-    let success = [left, right]
-        .into_iter()
-        .filter_map(Result::ok)
-        .collect::<Vec<_>>();
-    assert_eq!(success.len(), 1);
+    let success_count = [left, right].into_iter().filter_map(Result::ok).count();
+    assert_eq!(success_count, 1);
     let money: (i64, i64, i64) = sqlx::query_as(
         "SELECT a.balance_minor,
                 (SELECT count(*) FROM library_purchase_reacquisitions

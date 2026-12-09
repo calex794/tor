@@ -13,7 +13,9 @@ use tor_books::{
     repositories::postgres::PgAuthoring,
     services::{
         authoring::{valid_command_key, AuthorError},
-        chapter_file_import::{fingerprint, parse_text},
+        chapter_file_import::{
+            fingerprint_for_mode, is_append_after, parse_text, ChapterImportMode,
+        },
     },
 };
 use tor_imports::{
@@ -172,21 +174,20 @@ async fn enqueue(
         Ok(None) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
         Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
     }
-    match state
+    let published = match state
         .authoring
         .owned_book_is_public(actor_id, book_id)
         .await
     {
-        Ok(false) => {}
-        Ok(true) => {
-            return fail(
-                StatusCode::CONFLICT,
-                "Импорт доступен только для черновика.",
-            )
-        }
+        Ok(value) => value,
         Err(AuthorError::Missing) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
         Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
-    }
+    };
+    let mode = if published {
+        ChapterImportMode::PublishedAppend
+    } else {
+        ChapterImportMode::DraftBook
+    };
 
     // The browser has already shown this exact canonical UTF-8 text to the
     // author. Archives are converted to the same editable text before enqueue.
@@ -195,7 +196,7 @@ async fn enqueue(
     // actor, owner and publication checks; do not copy its full text.
     let parsed = crate::cpu_work::run(move || {
         let chapters = parse_text(&input.filename, &input.text)?;
-        let approved = fingerprint(book_id, &chapters);
+        let approved = fingerprint_for_mode(mode, book_id, &chapters);
         let source_hash: [u8; 32] = Sha256::digest(input.text.as_bytes()).into();
         Ok::<_, tor_books::services::chapter_file_import::ImportError>((
             input,
@@ -246,6 +247,15 @@ async fn enqueue(
         );
     }
 
+    let (Ok(source_bytes), Ok(chapter_count)) =
+        (i64::try_from(bytes.len()), i32::try_from(chapters.len()))
+    else {
+        return fail(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Недопустимые данные импорта.",
+        );
+    };
+
     // Replay lookup comes before S3 so a completed retry does not recreate an
     // already-cleaned source object. A reused key with changed content is 409.
     let existing = match state
@@ -256,9 +266,9 @@ async fn enqueue(
             &input.command_key,
             &input.filename,
             &source_hash,
-            bytes.len() as i64,
+            source_bytes,
             &approved,
-            chapters.len() as i32,
+            chapter_count,
         )
         .await
     {
@@ -291,6 +301,26 @@ async fn enqueue(
                 "Не удалось прочитать состояние задания.",
             ),
         };
+    }
+
+    // Exact successful retries above must not fail just because their chapter
+    // numbers are now occupied. For new jobs, reject stale append previews.
+    if published {
+        let last = match state
+            .authoring
+            .public_append_last_number(actor_id, book_id)
+            .await
+        {
+            Ok(value) => value,
+            Err(AuthorError::Missing) => return fail(StatusCode::NOT_FOUND, "Книга не найдена."),
+            Err(_) => return fail(StatusCode::SERVICE_UNAVAILABLE, "База данных недоступна."),
+        };
+        if !is_append_after(last, &chapters) {
+            return fail(
+                StatusCode::CONFLICT,
+                "Новые номера должны идти после всех сохранённых глав по возрастанию.",
+            );
+        }
     }
 
     // Reject an already-busy book before writing another 700 KB staging object.
@@ -332,17 +362,18 @@ async fn enqueue(
 
     let (job_id, newly_created) = match state
         .jobs
-        .enqueue_verified_traced(
+        .enqueue_verified_traced_mode(
             actor_id,
             book_id,
             &input.command_key,
             &key,
             &input.filename,
             &source_hash,
-            bytes.len() as i64,
+            source_bytes,
             &approved,
-            chapters.len() as i32,
+            chapter_count,
             trace.as_ref().map(|Extension(id)| id.0),
+            published,
         )
         .await
     {

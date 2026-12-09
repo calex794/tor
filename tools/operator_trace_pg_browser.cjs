@@ -27,6 +27,24 @@ const { chromium } = require('playwright');
       const overview = await page.goto(`${origin}/ops/overview`);
       assert.equal(overview.status(), 200);
       assert.equal(overview.headers()['cache-control'], 'no-store');
+      const workers = page.locator('section[aria-labelledby="worker-readiness"]');
+      assert.ok(await workers.isVisible());
+      assert.deepEqual(await workers.locator('[data-worker]').evaluateAll(
+        rows => rows.map(row => row.getAttribute('data-worker')),
+      ), ['moderation', 'covers', 'import', 'schedule', 'guest-prefix', 'chapter-seo']);
+      const chapterSeo = await workers.locator('[data-worker="chapter-seo"]').innerText();
+      assert.ok(chapterSeo.includes('Отключён настройкой'));
+      assert.ok(chapterSeo.includes('не равно числу индексируемых глав'));
+      const covers = await workers.locator('[data-worker="covers"]').innerText();
+      assert.ok(covers.includes('Отключён настройкой'));
+      const imports = await workers.locator('[data-worker="import"]').innerText();
+      assert.ok(imports.includes('Не выполнены условия запуска'));
+      assert.ok(imports.includes('После устранения причины перезапустите TOR'));
+      assert.ok(imports.includes('Самое старое ожидающее задание: очередь пуста'));
+      const workerText = await workers.innerText();
+      assert.ok(workerText.includes('не заменяются нулём'));
+      for (const secret of [password, 'SELECT ', 'S059 dataset', 'PRIVATE-PAID-MARKER'])
+        assert.ok(!workerText.includes(secret), 'worker diagnostics leaked content');
       const flow = page.locator('section[aria-labelledby="flow"]');
       assert.ok(await flow.isVisible());
       const flowText = await flow.innerText();

@@ -152,10 +152,10 @@ impl S3FreeQuarantineStore {
             })
             .send()
             .await;
-        match self
+        let remaining = self
             .read_exact_version(bucket, key, &observed.version)
-            .await?
-        {
+            .await?;
+        match remaining {
             None => Ok(()),
             Some(_) => Err(StorageError::Unavailable),
         }
