@@ -60,7 +60,9 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_FREE_ASSET_CHROMIUM_SAVED_OK",
                    "DROP_U_ENCRYPTED_PACK_CATALOG_OK",
                    "DROP_U_ENCRYPTED_PACK_SELECTION_OK",
-                   "DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK"):
+                   "DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK",
+                   "DROP_U_PAID_SELECTED_SOURCE_HTTP_OK",
+                   "DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "node" and args[0] in (
@@ -104,6 +106,12 @@ if name == "cargo" and "free_author_s3_pg" in args:
     for marker in ("S3_ADMIN_FREE_SNAPSHOT_PG_OK", "S3_ADMIN_DURABLE_FREE_AUTHORIZATION_PG_OK",
                    "S3_ADMIN_STOPPED_FREE_RECONCILIATION_PG_OK",
                    "S3_ADMIN_STOPPED_FREE_PROCESS_RESTART_PG_OK"):
+        if os.environ.get("OMIT_EVIDENCE") != marker:
+            print(marker)
+if name == "cargo" and "layer_free_private_s3_pg" in args:
+    for marker in ("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK", "DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK",
+                   "DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK",
+                   "DROP_U_LAYER_ARCHIVE_ASSET_INFLIGHT_REVOKE_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "cargo" and "free_inventory_operator_pg_minio" in args:
@@ -323,6 +331,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "DROP_U_ENCRYPTED_PACK_CATALOG_OK",
             "DROP_U_ENCRYPTED_PACK_SELECTION_OK",
             "DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK",
+            "DROP_U_PAID_SELECTED_SOURCE_HTTP_OK",
+            "DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK",
         ):
             with self.subTest(missing=missing):
                 result, calls, receipt, leftovers = self.invoke(
@@ -361,6 +371,21 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                             else "repositories::admin_s3_profiles::selection::free_snapshot")
                 self.assertIn(expected, calls[-1][1])
                 self.assertFalse(any("record-paid-lane" in c[1] for c in calls))
+
+    def test_missing_layer_selected_source_proof_stops_free_lane(self):
+        for marker in ("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK",
+                       "DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK",
+                       "DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK",
+                       "DROP_U_LAYER_ARCHIVE_ASSET_INFLIGHT_REVOKE_OK"):
+            with self.subTest(missing=marker):
+                result, calls, receipt, leftovers = self.invoke(
+                    PAID_E2E_SCRIPTS[2], override={"OMIT_EVIDENCE": marker,
+                                                "TOR_PAID_E2E_LANE": "free"})
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(marker, result.stderr)
+                self.assertIsNone(receipt)
+                self.assertEqual(leftovers, [])
+                self.assertIn("layer_free_private_s3_pg", calls[-1][1])
 
     def test_unknown_lane_refused_before_any_test(self):
         for lane in ("", "all", "unknown"):

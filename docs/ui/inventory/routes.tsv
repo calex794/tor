@@ -294,6 +294,7 @@ POST	/api/v1/reader/chapters/{chapter_id}/odmen-unsealed	crates/web/src/paid_gra
 POST	/api/v1/reader/chapters/{chapter_id}/paid-comments	crates/web/src/paid_grants_http.rs	paid_comments::submit	api	
 POST	/api/v1/reader/chapters/{chapter_id}/paid-comments/report	crates/web/src/paid_grants_http.rs	paid_comment_reports::submit	api	
 POST	/api/v1/reader/chapters/{chapter_id}/text-issues	crates/web/src/paid_grants_http.rs	text_issues::submit	api	
+POST	/api/v1/reader/layer/free/{id}/assets/{version}/{asset}	crates/web/src/free_reader_http.rs	layer_archive::asset::image	image	
 POST	/api/v1/reader/layer/free/{id}/grant	crates/web/src/free_reader_http.rs	layer_archive::grant	api	
 POST	/api/v1/reader/layer/free/{id}/pack	crates/web/src/free_pack_http.rs	layer_archive::read_pack	api	
 POST	/api/v1/recommendations/activate	crates/web/src/recommendation_http/mod.rs	api::activate	api	
