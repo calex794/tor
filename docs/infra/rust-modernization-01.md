@@ -540,3 +540,59 @@ Run full integration CI and the three-profile advisory audit on the
 combined 06F4/06G1/06G2 tree. Preserve source ancestry; accept the
 combined PR only after checks succeed. No local compiler/rustfmt
 available, no performance claim without measured benchmarks.
+
+## Memory/work residual reconciliation (06H)
+
+Production advisory run 48414666772, artifact 16340117463, checked
+merge 96e9bfbab4ef3ad23ed46c87904b7c9791ec5a47: cargo exit 0,
+complete scan, 21 workspace members and 301 reported targets.
+Total unique diagnostics 6614, memory/work 75 (333 originally).
+Redundant_clone is absent: all 98 original removals now independently
+confirmed. Remaining memory/work: 68 intentional needless_pass_by_value,
+five format_collect, one format_push_string and one needless_collect.
+The first #1699 integration and REC runs failed preflight rustfmt
+(four hunks in three integration-test files); no functional acceptance
+from those runs. Updated #1699 head 8dc6a829 already includes the
+format corrections, #1269 recommendation regressions and accepted
+main c8894ffd with AAD/session/body regression changes intact.
+The new combined CI was still queued/in progress when this review began.
+
+Recheck the seven unique residual diagnostic coordinates against that
+exact updated head:
+- books cover_publications.rs: format lowercase SHA-256 directly
+  into the final object-key String, retaining the exact immutable
+  key namespace and CDN wildcard purge path. Reserve 69 trailing
+  bytes (64 digest digits and five suffix bytes). No new dependency;
+  the former hex-crate implementation could not compile as a library.
+  Move the existing test into the conventional child tests.rs module
+  to stay within the 600-line production limit, and extend its exact
+  key and purge assertions to cover leading zeros and 0xff.
+- web moderation_book_history.rs: both constant filter option
+  lists write directly into a String, with a shared private helper.
+  Preserve labels, order, selected markers, all page escaping and
+  moderator-only access. Extend exact selected/default assertions.
+- web author_pages.rs: write team options directly into the
+  existing buffer, preserving escaped team names and all form fields.
+- web reader_guest.rs: append paragraph wrappers and escaped text
+  directly, retaining newline-to-br conversion, blank filtering,
+  empty fallback and preview-only/noindex behavior. Add a combined
+  newline, empty-paragraph and escaping regression assertion.
+- web paid_grants_http/paid_source.rs: write the expected numeric
+  version attribute directly into the existing replacement buffer.
+  Preserve the literal shell marker count, disabled path, version
+  binding, authentication, and all verified-source checks.
+- observability sqlite/background.rs: intentionally retain the
+  eager collection of 32 thread handles before joining. Applying
+  Clippy's lazy iterator suggestion would serialize spawn and join
+  and change the concurrency witness. No allowance or code change.
+
+Six proposed string-work removals in five existing Rust files plus
+one relocated test module; one residual diagnostic intentionally
+retained. If confirmed by a fresh combined audit with no new
+occurrences, memory/work becomes 69 (68 ownership, one concurrency
+test). This is a forecast, not an accepted count. Source sizes at
+most 585 lines. No dependency, schema, policy or deployment change.
+Keep prior candidates open until the combined gate passes; no
+local compiler/rustfmt available, require Integration CI, REC,
+repository rules, PERF-STATIC and three-profile audit. No runtime
+gain claimed before representative measurements.
