@@ -67,10 +67,10 @@ pub(super) async fn discover_mentions(
         Err(status) => return deny(status),
     };
     let repo = PgPublicBookComments::new(state.accounts.pool().clone());
-    match repo
+    let candidates = repo
         .mention_candidates(actor, query.book_id, &query.q)
-        .await
-    {
+        .await;
+    match candidates {
         Ok(items) => private_response(
             Json(MentionOptions {
                 items: items
@@ -335,7 +335,7 @@ pub(super) async fn submit(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
     let store = PgPublicBookComments::new(state.accounts.pool().clone());
-    match store
+    let created = store
         .create_with_parent(
             actor,
             book_id,
@@ -344,8 +344,8 @@ pub(super) async fn submit(
             &digest[..],
             form.parent_id,
         )
-        .await
-    {
+        .await;
+    match created {
         CreateResult::Created(_) | CreateResult::Replayed(_) => {
             // S012: an answer from Inbox marks that received notification as
             // read, including idempotent retries. Only a verified recipient

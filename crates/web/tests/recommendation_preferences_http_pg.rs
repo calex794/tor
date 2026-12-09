@@ -8,6 +8,8 @@ use axum::{http::StatusCode, response::Response};
 use fixtures::*;
 #[path = "recommendation_preferences_http_pg/contextual.rs"]
 mod contextual;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "support/collection_retirement.rs"]
 mod retirement;
 use retirement::{assert_current_schema, optional_snapshot};
@@ -52,6 +54,12 @@ fn contains_book(feed: &Value, book: i64) -> bool {
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn explicit_choice_without_subject_has_real_replay_cas_and_actor_isolation() {
+    if !fixtures::isolated_ready(
+        "explicit_choice_without_subject_has_real_replay_cas_and_actor_isolation",
+        true,
+    ) {
+        return;
+    }
     let h = Harness::new(true).await;
     let actor = &h.actor;
     let auth = (ORIGIN, actor.csrf.as_str());
@@ -160,6 +168,12 @@ async fn explicit_choice_without_subject_has_real_replay_cas_and_actor_isolation
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn explicit_choice_survives_database_retirement_and_old_client_commands() {
+    if !fixtures::isolated_ready(
+        "explicit_choice_survives_database_retirement_and_old_client_commands",
+        true,
+    ) {
+        return;
+    }
     let h = Harness::new(true).await;
     let actor = &h.actor;
     let auth = (ORIGIN, actor.csrf.as_str());
@@ -218,6 +232,12 @@ async fn explicit_choice_survives_database_retirement_and_old_client_commands() 
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn preferences_keep_origin_csrf_live_acl_and_work_with_operator_collection_off() {
+    if !fixtures::isolated_ready(
+        "preferences_keep_origin_csrf_live_acl_and_work_with_operator_collection_off",
+        false,
+    ) {
+        return;
+    }
     let h = Harness::new(false).await;
     let actor = &h.actor;
     let hide = choice(h.book, true, 0);

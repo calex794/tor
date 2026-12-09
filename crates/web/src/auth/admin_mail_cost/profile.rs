@@ -68,7 +68,8 @@ pub(super) async fn probe_candidate(
     transport
         .probe(&credentials)
         .await
-        .map_err(|_| StatusCode::BAD_GATEWAY)
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    Ok(())
 }
 
 pub(super) fn body(view: &ProfileView, csrf: &str, key_ready: bool, enabled: bool) -> String {

@@ -594,7 +594,8 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     let mut busy = 0_usize;
     let mut import_samples = Vec::with_capacity(REQUESTS);
     tokio::time::timeout(Duration::from_secs(15), async {
-        while let Some(joined) = requests.join_next().await {
+        while !requests.is_empty() {
+            let joined = requests.join_next().await.unwrap();
             let (status, response, elapsed) = joined.expect("import task joined");
             import_samples.push(elapsed);
             match status {

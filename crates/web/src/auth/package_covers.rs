@@ -305,7 +305,8 @@ async fn decide(
             return deny(StatusCode::SERVICE_UNAVAILABLE);
         }
     }
-    match repo.review(reviewer, candidate, approve, reason).await {
+    let reviewed = repo.review(reviewer, candidate, approve, reason).await;
+    match reviewed {
         Ok(()) => private_response(Redirect::to("/moderation/layers/covers"), &[]),
         Err(tor_commerce::domain::layers::LayerError::Invalid) => {
             deny(StatusCode::UNPROCESSABLE_ENTITY)

@@ -35,6 +35,8 @@ use tower::ServiceExt;
 #[cfg(feature = "s3-paid")]
 #[path = "layer_free_private_s3_pg/four_live.rs"]
 mod four_live;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "layer_free_private_s3_pg/live_chromium.rs"]
 mod live_chromium;
 
@@ -124,6 +126,17 @@ async fn call(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PG18/MinIO, single-thread CI"]
 async fn d05_layer_free_single_historical_buyer_signed_read_and_denials() {
+    let flags: &[&str] = if cfg!(feature = "s3-paid") {
+        &["TOR_LAYER_FREE_ARCHIVE_ENABLED", "TOR_LAYER_READER_ENABLED"]
+    } else {
+        &["TOR_LAYER_FREE_ARCHIVE_ENABLED"]
+    };
+    if !isolated_env::child_ready(
+        "d05_layer_free_single_historical_buyer_signed_read_and_denials",
+        flags,
+    ) {
+        return;
+    }
     let url = env::var("TEST_DATABASE_URL").unwrap();
     assert!(
         url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"),
@@ -273,8 +286,8 @@ async fn d05_layer_free_single_historical_buyer_signed_read_and_denials() {
         .await
         .unwrap();
 
-    // This branch's private capability is an explicit operator opt-in.
-    env::set_var("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1");
+    // The operator opt-in is fixed before the isolated child starts.
+    isolated_env::assert_enabled(&["TOR_LAYER_FREE_ARCHIVE_ENABLED"]);
     let free_app = tor_web::free_reader_http::router(
         accounts.clone(),
         false,
@@ -284,7 +297,6 @@ async fn d05_layer_free_single_historical_buyer_signed_read_and_denials() {
         ENDPOINT.to_owned(),
     )
     .unwrap();
-    env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
     #[cfg(feature = "s3-paid")]
     let app = free_app.merge(four_live::paid_router(&url, &accounts, &client).await);
     #[cfg(not(feature = "s3-paid"))]

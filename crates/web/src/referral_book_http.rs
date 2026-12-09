@@ -60,7 +60,8 @@ pub(super) async fn capture(
     let token = existing.clone().unwrap_or_else(generate_session_token);
     let digest = session_token_digest(&token);
     let repo = PgReferrals::new(accounts.pool().clone());
-    match repo.capture(&digest, &code, "book_ref_query", &path).await {
+    let captured = repo.capture(&digest, &code, "book_ref_query", &path).await;
+    match captured {
         Ok(CaptureResult::Saved | CaptureResult::Existing) if existing.is_none() => {
             private_response(response, &[cookies.guest_cookie(&token)])
         }

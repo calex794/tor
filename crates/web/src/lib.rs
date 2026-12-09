@@ -448,13 +448,12 @@ fn make_router_with_paid_checkout(
     // Only real authenticated PG routers may capture referral book query links.
     // This layer runs *after* book_detail has accepted public visibility.
     let book_router = Router::new().route("/books/{id}", get(book_detail));
-    let book_router = if let Some(control) = follow_control.clone() {
-        book_router.route_layer(axum::middleware::from_fn_with_state(
+    let book_router = match follow_control.clone() {
+        Some(control) => book_router.route_layer(axum::middleware::from_fn_with_state(
             control,
             referral_book_http::capture,
-        ))
-    } else {
-        book_router
+        )),
+        None => book_router,
     };
     // Public pages carry no per-account analytics identity. RIL still records
     // finite anonymous route, status, latency and HTML request counters.

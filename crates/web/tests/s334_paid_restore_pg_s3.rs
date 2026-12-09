@@ -228,7 +228,11 @@ async fn grant(
     let status = received.status();
     let headers = received.headers().clone();
     let mut bytes = Vec::new();
-    while let Some(chunk) = received.chunk().await.unwrap() {
+    loop {
+        let next = received.chunk().await.unwrap();
+        let Some(chunk) = next else {
+            break;
+        };
         assert!(bytes.len() + chunk.len() <= 8192);
         bytes.extend_from_slice(&chunk);
     }

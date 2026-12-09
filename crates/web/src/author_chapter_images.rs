@@ -311,11 +311,11 @@ async fn create(
         Ok(value) => value,
         Err(_) => return deny(StatusCode::BAD_REQUEST),
     };
-    match state
+    let published = state
         .publisher
         .publish_with_image(actor, &input, &image_id, &bytes, &mime)
-        .await
-    {
+        .await;
+    match published {
         Ok(()) => private_response(Redirect::to(&format!("/books/{book}")), &[]),
         Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),

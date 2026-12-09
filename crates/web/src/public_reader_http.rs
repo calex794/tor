@@ -333,7 +333,7 @@ pub(super) async fn reader_page(
             _ => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
         };
         let store = PgPublicChapterComments::new(catalog.pool().clone());
-        match store
+        let listed = store
             .list_free_for_session(
                 chapter_id,
                 version_id,
@@ -341,8 +341,8 @@ pub(super) async fn reader_page(
                 25,
                 digest.as_ref(),
             )
-            .await
-        {
+            .await;
+        match listed {
             Ok(Some(comments)) => Some(comments),
             Ok(None) => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
             Err(ListError::Invalid) => {

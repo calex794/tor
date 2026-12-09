@@ -206,12 +206,11 @@ pub(crate) fn private_response<T: IntoResponse>(result: T, cookies: &[String]) -
         ),
     );
     for cookie in cookies {
-        if let Ok(mut value) = HeaderValue::from_str(cookie) {
-            value.set_sensitive(true);
-            response.headers_mut().append(header::SET_COOKIE, value);
-        } else {
+        let Ok(mut value) = HeaderValue::from_str(cookie) else {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
-        }
+        };
+        value.set_sensitive(true);
+        response.headers_mut().append(header::SET_COOKIE, value);
     }
     response
 }
@@ -239,6 +238,20 @@ mod tests {
         assert!(csp.contains("frame-ancestors 'none'"));
         assert!(csp.contains("form-action 'self'"));
         assert!(csp.contains("style-src 'self'"));
+    }
+
+    #[test]
+    fn private_response_rejects_invalid_cookie_without_partial_headers() {
+        let valid = "tor=valid; HttpOnly".to_owned();
+        let response = private_response(StatusCode::OK, std::slice::from_ref(&valid));
+        assert_eq!(response.status(), StatusCode::OK);
+        let cookie = response.headers().get(header::SET_COOKIE).unwrap();
+        assert_eq!(cookie.to_str().unwrap(), valid);
+        assert!(cookie.is_sensitive());
+
+        let response = private_response(StatusCode::OK, &[valid, "bad\r\nheader".to_owned()]);
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!response.headers().contains_key(header::SET_COOKIE));
     }
 
     #[test]

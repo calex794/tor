@@ -129,11 +129,14 @@ async fn g09_body_sha_fenced_sample_restarts_and_distinguishes_unavailable() {
 
     let restarted = PgBodyAudit::new(pool.clone());
     let mut pages = 0;
-    while let Some(progress) = restarted
-        .scan_page(&mock, PrivateScope::Chapter)
-        .await
-        .unwrap()
-    {
+    loop {
+        let progress = restarted
+            .scan_page(&mock, PrivateScope::Chapter)
+            .await
+            .unwrap();
+        let Some(progress) = progress else {
+            break;
+        };
         pages += 1;
         assert!(pages <= 3, "must advance PG cursor without repeating GETs");
         if progress.completed {

@@ -618,15 +618,11 @@ async fn auth_07_session_renewal_small_pool_and_large_history_pg() {
                     for digest in &assigned {
                         let now = Instant::now();
                         let ok = if renew {
-                            matches!(
-                                accounts.renew_session_on_activity(digest).await,
-                                Ok(Some(age)) if age > 2_505_000
-                            )
+                            let renewed = accounts.renew_session_on_activity(digest).await;
+                            matches!(renewed, Ok(Some(age)) if age > 2_505_000)
                         } else {
-                            matches!(
-                                accounts.active_session_user(digest).await,
-                                Ok(Some(user)) if user == actor
-                            )
+                            let active = accounts.active_session_user(digest).await;
+                            matches!(active, Ok(Some(user)) if user == actor)
                         };
                         timings.push(now.elapsed().as_micros());
                         failures += usize::from(!ok);

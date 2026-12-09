@@ -366,11 +366,14 @@ async fn g_09_reverse_registered_2501_resume_reference_and_unknown_fail_closed()
 
     let restarted = PgRegisteredAudit::new(pool.clone());
     let mut rounds = 0_usize;
-    while let Some(progress) = restarted
-        .scan_page(&head, PrivateScope::Chapter)
-        .await
-        .unwrap()
-    {
+    loop {
+        let progress = restarted
+            .scan_page(&head, PrivateScope::Chapter)
+            .await
+            .unwrap();
+        let Some(progress) = progress else {
+            break;
+        };
         rounds += 1;
         assert!(
             rounds <= 21,

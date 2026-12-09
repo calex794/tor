@@ -168,7 +168,8 @@ pub(super) async fn sitemap_chapters(
     let Some(search) = state.search.as_ref() else {
         return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
     };
-    match publication.sitemap().prepare_shard(search, bucket).await {
+    let prepared = publication.sitemap().prepare_shard(search, bucket).await;
+    match prepared {
         Ok(xml) => xml_response(xml),
         Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     }

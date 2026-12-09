@@ -81,7 +81,8 @@ pub(super) async fn my_library(
         let slots =
             tor_books::repositories::cover_slots::PgCoverSlots::new(state.accounts.pool().clone());
         for batch in cover_book_ids.chunks(100) {
-            match slots.public_card_ids(batch).await {
+            let cards = slots.public_card_ids(batch).await;
+            match cards {
                 Ok(ids) => confirmed_covers.extend(ids),
                 Err(_) => {
                     // Optional artwork failure must not prevent reading.
@@ -109,7 +110,8 @@ pub(super) async fn my_library(
         let repo = tor_social::repositories::notifications::PgNotifications::new(
             state.accounts.pool().clone(),
         );
-        match repo.list_section(user_id, None, 30, "revisions").await {
+        let listed = repo.list_section(user_id, None, 30, "revisions").await;
+        match listed {
             Ok(rows) => rows,
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         }

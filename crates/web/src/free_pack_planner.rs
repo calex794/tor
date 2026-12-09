@@ -69,7 +69,8 @@ impl<S: FreeChapterStore> DropPackPlanner<S> {
         }
         self.last_book_id = *ids.last().ok_or(AuthorError::Unavailable)?;
         for book in ids {
-            match self.plan_one_book(book).await {
+            let planned = self.plan_one_book(book).await;
+            match planned {
                 Ok(Some(id)) => return Ok(PlannerResult::Scheduled(id)),
                 Ok(None) | Err(AuthorError::Conflict) => (),
                 Err(error) => return Err(error),
@@ -164,7 +165,8 @@ pub fn start_background<S: FreeChapterStore + 'static>(
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
-            match tokio::time::timeout(Duration::from_secs(300), planner.run_one()).await {
+            let planned = tokio::time::timeout(Duration::from_secs(300), planner.run_one()).await;
+            match planned {
                 Ok(Ok(PlannerResult::Idle)) => (),
                 Ok(Ok(PlannerResult::Scheduled(_))) => (),
                 Ok(Err(error)) => tracing::warn!(?error, "DROP planner admission unavailable"),

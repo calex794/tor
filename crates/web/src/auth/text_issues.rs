@@ -102,7 +102,7 @@ pub(super) async fn submit(
         None
     };
     let repo = PgTextIssues::new(state.accounts.pool().clone());
-    match repo
+    let created = repo
         .create_free_with_source(
             actor,
             NewTextIssue {
@@ -117,8 +117,8 @@ pub(super) async fn submit(
             },
             source.as_deref(),
         )
-        .await
-    {
+        .await;
+    match created {
         Ok(CreatedIssue::Added(_)) => private_response(
             Redirect::to(&issue_destination(
                 chapter_id,
@@ -319,7 +319,7 @@ pub(super) async fn change_status(
         Err(code) => return deny(code),
     };
     let repo = PgTextIssues::new(state.accounts.pool().clone());
-    match repo
+    let updated = repo
         .update_status(
             actor,
             book_id,
@@ -329,8 +329,8 @@ pub(super) async fn change_status(
                 .as_deref()
                 .filter(|value| !value.is_empty()),
         )
-        .await
-    {
+        .await;
+    match updated {
         Ok(StatusMutation::Changed | StatusMutation::Replayed) => {
             private_response(Redirect::to(&format!("/me/books/{book_id}/issues")), &[])
         }

@@ -100,9 +100,10 @@ impl<P: PrivateObjectStore> PgPaidAuthorPublisher<P> {
                 .await?
                 .ok_or(error);
         }
-        opening
+        let version = opening
             .promote_bound_paid_opening_single(claim, current, reserved)
-            .await
+            .await?;
+        Ok(version)
     }
 
     /// An already reserved, exact new FREE edition can be staged from the
@@ -135,6 +136,7 @@ impl<P: PrivateObjectStore> PgPaidAuthorPublisher<P> {
         // new drafts and private images, and requires the original digest.
         opening
             .stage_paid_opening_single_text(claim, current, reserved_free, markdown.as_str())
-            .await
+            .await?;
+        Ok(())
     }
 }

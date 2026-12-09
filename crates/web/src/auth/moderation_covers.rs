@@ -377,7 +377,7 @@ pub(super) async fn decide(
         );
     }
     let repo = PgCoverReview::new(state.accounts.pool().clone());
-    match repo
+    let decision = repo
         .decide(
             &digest,
             id,
@@ -385,8 +385,8 @@ pub(super) async fn decide(
             approve,
             form.reason.as_deref().unwrap_or(""),
         )
-        .await
-    {
+        .await;
+    match decision {
         Ok(()) => private_response(Redirect::to("/moderation/covers"), &[]),
         Err(error) => {
             super::moderation_books::decision_error(error_code(error), "/moderation/covers")
@@ -456,10 +456,10 @@ pub(super) async fn submit_withdrawal(
         );
     }
     let repository = PgCoverReview::new(state.accounts.pool().clone());
-    match repository
+    let withdrawn = repository
         .withdraw_current(&digest, book_id, form.expected_slot_revision, reason)
-        .await
-    {
+        .await;
+    match withdrawn {
         Ok(()) => private_response(Redirect::to(&back), &[]),
         Err(error) => {
             super::moderation_books::decision_error(error_code(error), "/moderation/covers")

@@ -179,8 +179,8 @@ async fn e_11_concurrent_sends_claims_admin_cursor_and_expiry() {
         });
     }
     let mut ids = Vec::new();
-    while let Some(r) = tasks.join_next().await {
-        ids.push(r.unwrap());
+    while !tasks.is_empty() {
+        ids.push(tasks.join_next().await.unwrap().unwrap());
     }
     assert!(ids.iter().all(|n| *n == ids[0]));
     let chat = service.messages(&g, None, None, 100).await.unwrap().chat.id;

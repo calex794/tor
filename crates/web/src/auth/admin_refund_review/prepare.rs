@@ -61,7 +61,7 @@ pub(super) async fn submit(
     };
     let digest = session_token_digest(&token);
     let repo = PgSupportRefunds::new(state.accounts.pool().clone());
-    match repo
+    let prepared = repo
         .prepare_once(
             &digest,
             buyer,
@@ -70,8 +70,8 @@ pub(super) async fn submit(
             &form.command_key,
             &form.reason,
         )
-        .await
-    {
+        .await;
+    match prepared {
         Ok(_) => private_response(
             Redirect::to(&format!("/odmen/finance/refunds/user/{buyer}")),
             &[],

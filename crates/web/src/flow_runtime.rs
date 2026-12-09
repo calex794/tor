@@ -54,7 +54,8 @@ impl HtmlCollector {
         let Some(mut task) = self.task.take() else {
             return false;
         };
-        match tokio::time::timeout(Duration::from_secs(15), &mut task).await {
+        let drained = tokio::time::timeout(Duration::from_secs(15), &mut task).await;
+        match drained {
             Ok(Ok(Ok(()))) => true,
             _ => {
                 task.abort();
