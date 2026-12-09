@@ -757,7 +757,7 @@ async fn verify_buyer_and_guest(
     let image_grant = decode(image_grant).await;
     assert_eq!(text_grant["version_id"], v1.to_string());
     assert_eq!(image_grant["version_id"], v1.to_string());
-    verify_signed_plaintext([text_grant, image_grant]);
+    verify_signed_plaintext([&text_grant, &image_grant]);
     let response = app
         .clone()
         .oneshot(
@@ -836,7 +836,13 @@ async fn post_image(app: &Router, chapter: i64, session: &str, csrf: &str, data:
         .unwrap()
 }
 
-fn verify_signed_plaintext(grants: [Value; 2]) {
+fn verify_signed_plaintext(grants: [&Value; 2]) {
+    #[derive(serde::Serialize)]
+    struct Input<'a> {
+        grants: [&'a Value; 2],
+        text: &'static str,
+        png: &'static str,
+    }
     const VERIFY: &str = r#"
 const {readFileSync}=require('node:fs');
 const {webcrypto,createHash}=require('node:crypto');
@@ -870,7 +876,11 @@ const norm=x=>Buffer.from(x,'base64url');
         let mut input = child.stdin.take().unwrap();
         serde_json::to_writer(
             &mut input,
-            &json!({"grants":grants,"text":TEXT_V1,"png":PNG}),
+            &Input {
+                grants,
+                text: TEXT_V1,
+                png: PNG,
+            },
         )
         .unwrap();
     }
