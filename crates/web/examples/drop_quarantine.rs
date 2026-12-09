@@ -128,7 +128,9 @@ mod command {
                     key,
                     version: archive_version.expect("validated arguments"),
                 };
-                recheck_quarantine(&db, &primary, &archive, &locator, &backup).await
+                let result = recheck_quarantine(&db, &primary, &archive, &locator, &backup).await;
+                drop(archive);
+                result
             }
             "retire-drill" => {
                 let (archive_bucket, archive) = object_store(true, true)?;
@@ -140,7 +142,9 @@ mod command {
                 if archive_bucket != release.backup_bucket {
                     return Err("archive bucket does not match approved evidence");
                 }
-                retire_drill_object(&db, &primary, &archive, &locator).await
+                let result = retire_drill_object(&db, &primary, &archive, &locator).await;
+                drop(archive);
+                result
             }
             _ => return Err(USAGE),
         };

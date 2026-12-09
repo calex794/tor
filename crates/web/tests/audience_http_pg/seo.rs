@@ -54,6 +54,12 @@ async fn refresh(app: &Router, cookie: &str, origin: &str, body: &str) -> Respon
         .await
         .unwrap()
 }
+async fn assert_denied(response: Response, status: StatusCode) {
+    assert_eq!(response.status(), status);
+    private(&response);
+    assert!(!page(response).await.contains("data-metric="));
+}
+
 fn value(html: &str, period: &str, metric: &str) -> String {
     html.split(&format!("data-testid=\"seo-{period}\""))
         .nth(1)
@@ -79,14 +85,13 @@ pub(super) async fn check(app: &Router, url: &str, cookies: &[String], book: i64
             "/odmen/audience/seo?days=bad",
             "/odmen/audience/seo/refresh",
         ] {
-            let response = if route.ends_with("refresh") {
-                refresh(app, cookie, ORIGIN, "broken").await
+            if route.ends_with("refresh") {
+                let response = refresh(app, cookie, ORIGIN, "broken").await;
+                assert_denied(response, status).await;
             } else {
-                call(app, "GET", route, cookie, "", "").await
-            };
-            assert_eq!(response.status(), status);
-            private(&response);
-            assert!(!page(response).await.contains("data-metric="));
+                let response = call(app, "GET", route, cookie, "", "").await;
+                assert_denied(response, status).await;
+            }
         }
     }
     assert_eq!(

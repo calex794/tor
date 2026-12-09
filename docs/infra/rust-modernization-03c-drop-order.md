@@ -158,3 +158,32 @@ coordinates (46 non-Web, 80 Web). All working Web source files in the
 original report have been reviewed. Remaining: 21 example/test coordinates,
 then a fresh audit on the integrated current main. No edition switch,
 lint suppression or deployment in this slice.
+
+
+## Fifth slice — remaining baseline example and test coordinates
+
+Addresses the final 21 baseline tail_expr_drop_order diagnostic coordinates
+in 15 files. The two verified_grant coordinates with a tests/../src path
+were addressed by the previous source edit, not counted again here.
+
+- Operator examples retain their original safety/loopback/approved archive
+  guards, exact evidence, error handling and iteration bounds. Explicitly
+  release the archive store only after its operation completes.
+- Auth/SEO and cover tests retain the same response status, private headers,
+  content absence, owner-only visibility and worker result checks.
+- Contention fixtures retain every original task, JoinError assertion,
+  timeout, sample count and latency threshold. JoinSet iteration owns the
+  set; no producer can insert work during these drains.
+- S3 pagination and HTTP chunk checks retain page sizes, EOF handling,
+  error propagation, byte limits and exact object identities.
+- Preserve guest-prefix revision assertions after deletion fencing,
+  restore scenarios, disposable fixture boundaries and paid/free separation.
+- Apply the exact preceding CI formatting fix in guest_prefix_worker/runtime.rs.
+
+The complete original 147 tail_expr_drop_order coordinates now have an
+associated review/edit. This is coverage of the old report, not a proven
+zero-warning result. The original 204 Edition compatibility coordinates
+are covered across #1641, #1643 and this PR; the combined current-main
+compiler audit remains mandatory. No edition switch or deployment.
+Synchronized with main 8f07eac5a183967645e4f59e5979b89cea8a864c after verifying
+19 disjoint new main files and retaining all existing PR files.
