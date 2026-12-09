@@ -82,11 +82,13 @@ pub struct Snapshot {
 }
 impl Snapshot {
     pub fn validate(&self, origin: &str) -> Result<(), SeoAnalyticsError> {
+        let page_count = u64::try_from(self.pages.len())
+            .map_err(|_| SeoAnalyticsError::InvalidResponse)?;
         if self.pages.len() > MAX_PAGES
             || self.totals.as_ref().is_some_and(|m| !m.valid())
             || self.provider_rows > MAX_PAGES as u64
-            || self.pages.len() as u64 + self.omitted_rows > self.provider_rows
             || self.omitted_rows > self.provider_rows
+            || page_count > self.provider_rows - self.omitted_rows
         {
             return Err(SeoAnalyticsError::InvalidResponse);
         }
