@@ -24,11 +24,10 @@ impl PgRecommendations {
         let subject = lock_subject(&mut tx, actor).await?;
         let used: i64 = sqlx::query_scalar("SELECT count(*) FROM rec_assignments WHERE subject_id=$1::uuid AND created_at>now()-interval '1 day'")
             .bind(&subject).fetch_one(&mut *tx).await?;
-        if used + feed.items.len() as i64 > 1000 {
-            return Err(FeedbackError::Limited);
-        }
+        crate::domain::feedback::check_daily_assignment_budget(used, feed.items.len())?;
         let mut kept = Vec::with_capacity(feed.items.len());
         for (index, mut item) in feed.items.into_iter().enumerate() {
+            let position = i16::try_from(index + 1).map_err(|_| FeedbackError::Invalid)?;
             let book = book_id(&item.book_id)?;
             let ticket = new_ticket()?;
             let digest = token_digest(&ticket)?;
@@ -51,7 +50,7 @@ impl PgRecommendations {
                 .bind(surface.as_str())
                 .bind(&item.source)
                 .bind(&item.reason)
-                .bind((index + 1) as i16)
+                .bind(position)
                 .bind(feed.generation_id.as_deref())
                 .bind(item.algorithm_version)
                 .fetch_optional(&mut *tx)
