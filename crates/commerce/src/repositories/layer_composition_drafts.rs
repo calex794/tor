@@ -194,7 +194,13 @@ impl PgLayers {
         .fetch_one(&mut *tx)
         .await
         .map_err(database_error)?;
-        if members - removal_ids.len() as i64 + addition_ids.len() as i64 > 100 {
+        let removed = i64::try_from(removal_ids.len()).map_err(|_| LayerError::Invalid)?;
+        let added = i64::try_from(addition_ids.len()).map_err(|_| LayerError::Invalid)?;
+        let projected = members
+            .checked_sub(removed)
+            .and_then(|count| count.checked_add(added))
+            .ok_or(LayerError::Invalid)?;
+        if projected > 100 {
             return Err(LayerError::Invalid);
         }
         let next_revision = revision.checked_add(1).ok_or(LayerError::Invalid)?;
