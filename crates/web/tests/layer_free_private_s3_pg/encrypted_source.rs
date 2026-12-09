@@ -308,6 +308,38 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
     );
     live_chromium::verify(&app, chapter, version, &token, &outsider, (FROZEN, true)).await;
 
+    let illustrated_app = tor_web::free_reader_http::with_encrypted_layer_asset_source(
+        app.clone(),
+        delivery.clone(),
+    );
+    let illustrated_path = format!(
+        "/api/v1/reader/layer/free/{}/grant",
+        illustrated.chapter_id.get()
+    );
+    // An old browser without negotiated image support must not receive the
+    // illustrated body even when both server extensions are assembled.
+    assert_eq!(
+        request(
+            &illustrated_app,
+            &illustrated_path,
+            &csrf,
+            Some(&token),
+            Some(ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    live_chromium::verify_with_asset(
+        &illustrated_app,
+        illustrated.chapter_id.get(),
+        illustrated.version_id.get(),
+        &token,
+        &outsider,
+        (illustrated::MARKDOWN, true, Some(illustrated::ASSET)),
+    )
+    .await;
+
     // Real Range succeeds, then D's actual historical term is revoked before
     // plaintext may leave the handler. No fallback or new entitlement.
     let race = tor_web::free_reader_http::with_encrypted_layer_source(
@@ -333,4 +365,5 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
     illustrated::assert_revoked(&image_app, illustrated, &token, &csrf).await;
     println!("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK");
     println!("DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK");
+    println!("DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK");
 }

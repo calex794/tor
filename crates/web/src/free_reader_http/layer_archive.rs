@@ -168,6 +168,7 @@ pub(super) async fn grant(
     Path(id): Path<i64>,
     headers: HeaderMap,
     source: Option<axum::Extension<encrypted::LayerEncryptedSource>>,
+    assets: Option<axum::Extension<asset::LayerAssetSource>>,
 ) -> Response {
     let actor = match actor(&state, &headers).await {
         Ok(actor) => actor,
@@ -180,7 +181,14 @@ pub(super) async fn grant(
         return deny(StatusCode::NOT_FOUND);
     };
     if let Some(axum::Extension(source)) = source {
-        match source.serve(&state, &headers, actor, chapter).await {
+        let illustrated = assets.is_some()
+            && headers
+                .get("x-tor-layer-assets")
+                .is_some_and(|value| value == "same-origin-v1");
+        match source
+            .serve(&state, &headers, actor, chapter, illustrated)
+            .await
+        {
             Ok(Some(response)) => return response,
             Ok(None) => {}
             Err(status) => return deny(status),

@@ -5,9 +5,9 @@ function requireSafe(value) {
   if (!value) throw new Error("Архивная глава недоступна.");
 }
 
-async function readBounded(response, limit) {
+async function readBounded(response, limit, maximum = 200000) {
   const reader = response.body?.getReader();
-  requireSafe(reader && limit > 0 && limit <= 200000);
+  requireSafe(reader && limit > 0 && limit <= maximum);
   const chunks = [];
   let size = 0;
   try {
@@ -32,6 +32,73 @@ async function readBounded(response, limit) {
   return bytes;
 }
 
+function appendLayerText(sections, text) {
+  for (const block of text.replace(/\r\n?/g, "\n").split(/\n\s*\n/)) {
+    if (!block.trim()) continue;
+    const p = document.createElement("p");
+    p.className = "reader-piece__text reader-markdown";
+    p.textContent = block;
+    sections.append(p);
+  }
+}
+
+// Match the publication contract, not arbitrary Markdown or external URLs.
+const layerImageMarker = /^!\[([^\]\r\n]{0,160})\]\(asset:([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})\)$/;
+const layerImageLimit = 8 * 1024 * 1024;
+
+async function renderLayerImages(sections, text, chapter, version, csrf) {
+  const groups = new Map();
+  let plain = [];
+  for (const line of text.split("\n")) {
+    const marker = layerImageMarker.exec(line);
+    if (!marker) {
+      plain.push(line);
+      continue;
+    }
+    appendLayerText(sections, plain.join("\n"));
+    plain = [];
+    const [, alt, id] = marker;
+    if (!groups.has(id)) groups.set(id, []);
+    requireSafe(groups.size <= 64);
+    const image = document.createElement("img");
+    image.alt = alt;
+    image.className = "reader-markdown__image";
+    image.decoding = "async";
+    groups.get(id).push(image);
+    sections.append(image);
+  }
+  appendLayerText(sections, plain.join("\n"));
+  // Sequential, bounded fetches. Repeated markers reuse the same verified
+  // image bytes. Never expose a signed URL, DEK or external image request.
+  for (const [id, images] of groups) {
+    const path = "/api/v1/reader/layer/free/" + chapter + "/assets/" + version + "/" + id;
+    const response = await fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+      headers: { "X-CSRF-Token": csrf, "Accept": "image/png, image/jpeg, image/webp" }
+    });
+    requireSafe(response.ok && response.status === 200 && !response.redirected);
+    const type = response.headers.get("content-type");
+    requireSafe(["image/png", "image/jpeg", "image/webp"].includes(type));
+    requireSafe(response.headers.get("cache-control") === "no-store" &&
+      response.headers.get("cross-origin-resource-policy") === "same-origin");
+    const bytes = await readBounded(response, layerImageLimit, layerImageLimit);
+    requireSafe(bytes.byteLength >= 16);
+    const objectUrl = URL.createObjectURL(new Blob([bytes], { type }));
+    try {
+      await Promise.all(images.map(async image => {
+        image.src = objectUrl;
+        await image.decode();
+      }));
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
+
 async function openLayerFree(root) {
   const chapter = root.dataset.chapterId;
   const csrf = root.dataset.csrfToken;
@@ -49,10 +116,12 @@ async function openLayerFree(root) {
     cache: "no-store",
     redirect: "error",
     referrerPolicy: "no-referrer",
-    headers: { "X-CSRF-Token": csrf, "Accept": "application/json, text/plain" }
+    headers: { "X-CSRF-Token": csrf, "Accept": "application/json, text/plain",
+      "X-Tor-Layer-Assets": "same-origin-v1" }
   });
   requireSafe(!reply.redirected);
   let version, sha256, size, bytes;
+  let illustrated = false;
   const sourceReply = reply.status === 200 &&
     /^text\/plain\b/i.test(reply.headers.get("content-type") || "");
   if (sourceReply || reply.status === 404) {
@@ -69,6 +138,7 @@ async function openLayerFree(root) {
     });
     requireSafe(pack.status === 200 && pack.ok && !pack.redirected);
     requireSafe(/^text\/plain\b/i.test(pack.headers.get("content-type") || ""));
+    illustrated = sourceReply && pack.headers.get("x-tor-layer-assets") === "same-origin-v1";
     version = pack.headers.get("x-tor-free-version-id");
     sha256 = pack.headers.get("x-tor-free-sha256");
     const sizeRaw = pack.headers.get("x-tor-free-size");
@@ -124,15 +194,13 @@ async function openLayerFree(root) {
   requireSafe(hex === sha256);
   const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 
-  // Never execute Markdown or HTML from a deleted Book.
+  // Only an explicitly verified encrypted response can render private images.
+  // Legacy Markdown and all non-canonical image/HTML syntax remain inert.
   const sections = document.createDocumentFragment();
-  const blocks = text.replace(/\r\n?/g, "\n").split(/\n\s*\n/);
-  for (const block of blocks) {
-    if (!block.trim()) continue;
-    const p = document.createElement("p");
-    p.className = "reader-piece__text reader-markdown";
-    p.textContent = block;
-    sections.append(p);
+  if (illustrated) {
+    await renderLayerImages(sections, text, chapter, version, csrf);
+  } else {
+    appendLayerText(sections, text);
   }
   article.replaceChildren(sections);
   status.textContent = "Архивная редакция · защищённое чтение";

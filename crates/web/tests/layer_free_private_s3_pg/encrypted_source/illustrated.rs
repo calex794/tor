@@ -9,9 +9,14 @@ use tor_storage::{
     },
 };
 
-const ASSET: &str = "a18bf0c4-2026-4050-8354-00000000c003";
+pub(super) const ASSET: &str = "a18bf0c4-2026-4050-8354-00000000c003";
 const BODY: &str = "a18bf0c4-2026-4050-8354-00000000c002";
-const MARKDOWN: &str = "Archive image\n\n![Image](asset:a18bf0c4-2026-4050-8354-00000000c003)";
+pub(super) const MARKDOWN: &str = concat!(
+    "Archive image\n\n![Image](asset:a18bf0c4-2026-4050-8354-00000000c003)\n\n",
+    "![Repeat](asset:a18bf0c4-2026-4050-8354-00000000c003)\n\n",
+    "![External](https://evil.invalid/image.png)\n\n",
+    "<script>globalThis.__layerFreeXss=1</script>"
+);
 const PNG: &str = concat!(
     "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154",
     "789c63f8cfc0f01f00050001ff89993d1d0000000049454e44ae426082"

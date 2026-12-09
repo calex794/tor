@@ -2,7 +2,7 @@
 use super::super::{free_source_response_with_metadata, FreeGrantState};
 use super::actor;
 use axum::{
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     response::Response,
     Extension, Router,
 };
@@ -38,6 +38,7 @@ async fn resolve(
     state: &FreeGrantState,
     viewer: PositiveId,
     chapter: PositiveId,
+    illustrated: bool,
 ) -> Result<Option<ExactEdition>, StatusCode> {
     let version = state
         .layer
@@ -45,14 +46,22 @@ async fn resolve(
         .await
         .map_err(status)?
         .ok_or(StatusCode::NOT_FOUND)?;
-    state
-        .references
-        .archived_encrypted_free_metadata_only(ChapterVersionRef {
-            chapter_id: chapter,
-            version_id: version,
-        })
-        .await
-        .map_err(status)
+    let pinned = ChapterVersionRef {
+        chapter_id: chapter,
+        version_id: version,
+    };
+    if illustrated {
+        state
+            .references
+            .archived_encrypted_free_with_assets(pinned)
+            .await
+    } else {
+        state
+            .references
+            .archived_encrypted_free_metadata_only(pinned)
+            .await
+    }
+    .map_err(status)
 }
 
 impl LayerEncryptedSource {
@@ -62,6 +71,7 @@ impl LayerEncryptedSource {
         headers: &HeaderMap,
         viewer: PositiveId,
         chapter: PositiveId,
+        illustrated: bool,
     ) -> Result<Option<Response>, StatusCode> {
         if headers.contains_key(header::RANGE) || headers.contains_key(header::IF_RANGE) {
             return Err(StatusCode::BAD_REQUEST);
@@ -71,7 +81,7 @@ impl LayerEncryptedSource {
             .try_acquire()
             .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
         tokio::time::timeout(Duration::from_secs(10), async {
-            let Some(initial) = resolve(state, viewer, chapter).await? else {
+            let Some(initial) = resolve(state, viewer, chapter, illustrated).await? else {
                 return Ok(None);
             };
             let (pinned, encrypted, sha) = &initial;
@@ -89,7 +99,7 @@ impl LayerEncryptedSource {
             {
                 return Err(StatusCode::SERVICE_UNAVAILABLE);
             }
-            let after = resolve(state, viewer, chapter).await?;
+            let after = resolve(state, viewer, chapter, illustrated).await?;
             if after.as_ref() != Some(&initial) {
                 return Err(StatusCode::CONFLICT);
             }
@@ -98,12 +108,19 @@ impl LayerEncryptedSource {
                 return Err(StatusCode::NOT_FOUND);
             }
             let size = body.len() as u64;
-            Ok(Some(free_source_response_with_metadata(
+            let mut response = free_source_response_with_metadata(
                 body.into_bytes(),
                 pinned.version_id.get(),
                 sha,
                 size,
-            )))
+            );
+            if illustrated {
+                response.headers_mut().insert(
+                    "x-tor-layer-assets",
+                    HeaderValue::from_static("same-origin-v1"),
+                );
+            }
+            Ok(Some(response))
         })
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
