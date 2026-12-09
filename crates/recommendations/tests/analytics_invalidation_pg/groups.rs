@@ -32,7 +32,7 @@ async fn all_groups(
         pages += 1;
     }
     assert!(pages > 1, "this fixture must exercise later pages");
-    assert_eq!(rows.len() as i64, first.matched_groups);
+    assert_eq!(i64::try_from(rows.len()).unwrap(), first.matched_groups);
     let labels: BTreeSet<_> = rows.iter().map(|row| row.label.clone()).collect();
     assert_eq!(
         labels.len(),
