@@ -14,7 +14,7 @@ use axum::{
     Router,
 };
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Write as _};
 use tor_accounts::repositories::PgAccounts;
 use tor_books::{
     repositories::PgCatalog,
@@ -84,9 +84,11 @@ async fn fnd07_ten_books_survive_worker_restart_and_reconcile_exact_s3_bytes() {
         };
         let mut source = String::new();
         for chapter in 1..=CHAPTERS_PER_BOOK {
-            source.push_str(&format!(
-                "# Глава {chapter}: Книга {index}\nТекст {index}/{chapter} 中文 😀\n\n"
-            ));
+            writeln!(
+                source,
+                "# Глава {chapter}: Книга {index}\nТекст {index}/{chapter} 中文 😀\n"
+            )
+            .expect("String");
         }
         let chapters = parse_text("chapters.txt", &source).unwrap();
         assert_eq!(chapters.len() as i64, CHAPTERS_PER_BOOK);
