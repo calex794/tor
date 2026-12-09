@@ -25,6 +25,7 @@ use tor_storage::{
 };
 use tor_web::PgPaidAuthorPublisher;
 
+#[path = "encrypted_source/illustrated.rs"]
 mod illustrated;
 
 const STORE: &str = "tor-drop-u-layer-cipher-ci";
