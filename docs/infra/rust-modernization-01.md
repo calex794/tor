@@ -374,3 +374,75 @@ All six Rust files <=600 lines. No lint allowance, policy/migration/
 manifest change or deployment. One additive ownership-transfer API;
 existing callers remain compatible. Full CI and three-profile audit
 required. Preserve all earlier evidence sections on integration.
+
+## Ownership review, final tranche (06F4)
+
+Original Production queue: #1688 run 48374032618, artifact 16318283404.
+Read the raw Cargo JSON diagnostics, deduplicated primary locations
+(path, line, column): 85 original needless_pass_by_value sites.
+Cross-reference the 63 individual decisions in 06F1-F3; review the
+remaining 22 against actual source at main
+9baca61d6fd28b123ca81ed99b813bd6efa78b35, which already contains
+the accepted numeric checkpoint #1685, consolidated memory #1688
+and ownership #1695. The latter's independent Production audit
+(run 48394701397, artifact 16331815018) reports 79 ownership rows
+(85 -> 79 in isolation); do not add independent reductions as a
+substitute for a fresh combined scan.
+
+All 22 remaining sites are intentional consuming SQL adapters.
+Twelve terminal row decoders, called with owned query results,
+Option::map, into_iter().map or equivalent consuming closures:
+- reading repositories/free_s3_ref.rs decode: SHA-256 and size
+  validation; five owned optional-row maps.
+- reading repositories/postgres/toc_window.rs chapter_from_row:
+  owned anchor row after extracting key/revision and owned window rows.
+- reading repositories/sync.rs parse_receipt: owned optional row or
+  terminal use of the stored progress row.
+- search repositories/showcases.rs decode_book: owned result rows,
+  checked ID and owned search metadata.
+- books repositories/translation_team_books.rs decode_book and
+  translation_teams.rs decode: owned result rows in team queries.
+- books repositories/postgres.rs decode_public and shadow.rs decode:
+  owned optional/list rows, preserve public visibility and checked IDs.
+- commerce repositories/entitlements/toc_window.rs chapter_from_row:
+  owned window rows, preserve purchased/version access distinction.
+- social repositories/book_collections.rs row_collection: owned
+  create, list and detail rows.
+- mail repositories/launch.rs decode: owned optional snapshot row,
+  preserve sealed profile validity, limits and usage checks.
+- referrals repositories/postgres.rs ReferralCandidate::from_row:
+  owned optional rows for both manual and guest capture provenance.
+
+Ten terminal error adapters, consuming the original error without a clone:
+- books repositories/translation_team_books.rs db_error,
+  translation_team_invites.rs db_error, translation_teams.rs db_error:
+  preserve 23505 -> Conflict, other errors -> Unavailable.
+- commerce repositories/checkout.rs unavailable and
+  checkout/batch.rs unavailable: preserve P0R38 -> InsufficientBalance,
+  other errors -> Unavailable, existing transaction/replay behavior.
+- social repositories/book_rooms.rs missing_or_unavailable,
+  group_mail.rs missing_or_unavailable, mail.rs foreign_or_unavailable:
+  preserve 23503 -> NotFound, other errors -> Unavailable.
+- storage repositories/encrypted_pack_catalog.rs map_error:
+  preserve 23505/23514/23503 -> Conflict.
+- storage repositories/registry.rs sql_error:
+  preserve 23505 -> Conflict, 23514 -> Invalid and fallback Unavailable.
+
+Moving an owned PgRow or sqlx::Error into a function is not cloning its
+heap data. Replacing these signatures with references would mostly
+introduce closures/borrowing at call sites, and can prolong the source
+row lifetime. No eliminated allocation or deep copy is established.
+No source rewrite or lint suppression is warranted for these 22 sites.
+Keep the existing contracts, row validation and error mapping.
+
+Original ownership review complete: 85/85 classified, 17 proposed
+corrections now included in main, 68 intentional retained sites.
+This tranche: 22 reviewed, zero code changes. Original memory/work
+review accounting: 235/333 classified; 98 original redundant_clone
+sites remain. This is classification progress, not the current
+diagnostic count or a benchmark. Prior deferred cover-key optimization
+and remaining diagnostic occurrences must stay visible; do not claim
+zero memory/work warnings. Fresh three-profile audit on the combined
+main-based tree is required to establish actual counts. No runtime
+gain claimed, no policy, dependency, migration, source or deployment
+change in this documentation-only checkpoint.
