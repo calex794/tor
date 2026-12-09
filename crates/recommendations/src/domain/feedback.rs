@@ -223,7 +223,10 @@ pub fn rollout_allowed(subject: &str, percent: i16) -> bool {
 }
 
 /// Shared daily admission bound for recommendation and organic assignments.
-pub(crate) fn check_daily_assignment_budget(used: i64, requested: usize) -> Result<(), FeedbackError> {
+pub(crate) fn check_daily_assignment_budget(
+    used: i64,
+    requested: usize,
+) -> Result<(), FeedbackError> {
     let count = i64::try_from(requested).map_err(|_| FeedbackError::Limited)?;
     if used < 0 || used.checked_add(count).is_none_or(|total| total > 1000) {
         return Err(FeedbackError::Limited);
@@ -237,12 +240,13 @@ mod tests {
     #[test]
     fn assignment_budget_never_wraps_or_accepts_invalid_counts() {
         assert_eq!(check_daily_assignment_budget(980, 20), Ok(()));
-        assert_eq!(check_daily_assignment_budget(981, 20), Err(FeedbackError::Limited));
         assert_eq!(check_daily_assignment_budget(1000, 0), Ok(()));
-        assert_eq!(check_daily_assignment_budget(1000, 1), Err(FeedbackError::Limited));
-        assert_eq!(check_daily_assignment_budget(-1, 1), Err(FeedbackError::Limited));
-        assert_eq!(check_daily_assignment_budget(i64::MAX, 1), Err(FeedbackError::Limited));
-        assert_eq!(check_daily_assignment_budget(0, usize::MAX), Err(FeedbackError::Limited));
+        for (used, requested) in [(981, 20), (1000, 1), (-1, 1), (i64::MAX, 1), (0, usize::MAX)] {
+            assert_eq!(
+                check_daily_assignment_budget(used, requested),
+                Err(FeedbackError::Limited)
+            );
+        }
     }
 
     #[test]
