@@ -114,3 +114,69 @@ Of 81 reviewed sites, 79 proposed changes remain, one intentional test
 collection and one deferred cover-key optimization. No new categories.
 Previous comparison candidate did not compile; results for that snapshot
 must not be treated as acceptance evidence for the corrected checkpoint.
+
+## Ownership review, third tranche (06F3)
+
+All four workflows passed for each independent package #1688, #1692,
+and #1694, including integration 25/25 and audit 4/4. Production
+#1694 artifact 16325438277 (run 48384547508, merge
+3117860a9924e4753ff4f9d6bfd12e00ed652cfa) reports 78
+needless_pass_by_value rows, versus 85 at its main base. #1692
+independently reports 81. A combined audit remains necessary.
+The latest main advanced during review to
+afac823200077f792e20c0cc839add1f581194c0; only the Rust configuration
+architecture test changed since 0e3815d4. Verified all six source
+blobs before editing.
+
+Thirty additional original Production sites reviewed. Six changes:
+- Add PgCatalog::into_pool to transfer its existing bounded pool.
+  Preserve the existing borrowed pool API and all constructor signatures.
+  Use the consuming operation at both import worker starts, cover CDN
+  lifecycle start, CoverRunner::new and PgPaidAuthorAssets::new.
+  Five sites avoid a redundant pool handle clone/drop at initialization.
+  The borrowed ChapterImportWorker::new still clones exactly one
+  catalogue handle as before (PgCatalog contains only that pool).
+  No new pool, connection, timeout, dependency or direct SQLx use in web.
+  No worker scheduling, lease, authorization or credential changes.
+- chapter_order/group_form.rs review consumes its owned preview rows
+  before final rendering. Encode the exact numeric POST plan directly
+  into one String rather than allocating per-row strings and a vector.
+  Preserve order, separators, revision, command, CSRF, all validation
+  and form text; extend decode/encode assertions for zero/one/two rows.
+
+Twenty-four retained sites, with rationale:
+- books services: normalize_discovery_fields, new_book_with_taxonomy,
+  save_chapter, with_registration_metadata (four borrowed-field
+  request bundles; no deep copy; keep existing public API).
+- tests: free_expected_inventory_pg/retention_race assert_lock_unavailable,
+  free_inventory_cycles_pg/pack_placement_gate assert_sqlstate,
+  collection_retirement_installed_upgrade_pg/proofs code,
+  rec_preferences_installed_upgrade_pg assert_legacy_fence (four
+  consuming final SQL error assertions, no caller clones).
+- recommendations exposure/write hourly_write_error (owned map_err
+  adapter preserves the important contention vs unavailable distinction).
+- web auth: honeypot record (fieldless enum); mail_pages conversation,
+  moderation_confirm confirmation_page, moderation_covers queue_body,
+  moderation_deletion_queue_render render, moderation_registration
+  queue_body, author_chapter_pages/book_workspace
+  detail_with_covers_with_demand_page (six presentation bundles);
+  moderation_books error_code, moderation_covers error_code,
+  moderation_registration error_code (three terminal error mappings).
+  No owned buffer to reuse or unnecessary deep copy established.
+- storage crypto asset open_registered_asset, open
+  open_registered_paid_chapter (two borrowed-field envelope bundles;
+  preserve zeroization, size checks and authentication boundary).
+- books postgres/book_guest_reading decode and reading
+  free_s3_ref/current_encrypted decode (two terminal owned SQL rows
+  consumed directly by option map/decode, no clone).
+- web observability endpoint (owned HeaderMap from extractor; no clone,
+  immediate response boundary; separate #1688 changes metric formatting).
+
+Cumulative original ownership review: 63/85, seventeen proposed
+corrections (eleven independently confirmed by earlier audits), 46
+retained. Do not equate warning counts with byte copies. Five pool
+optimizations are startup-only; group encoding is on the form path.
+All six Rust files <=600 lines. No lint allowance, policy/migration/
+manifest change or deployment. One additive ownership-transfer API;
+existing callers remain compatible. Full CI and three-profile audit
+required. Preserve all earlier evidence sections on integration.
