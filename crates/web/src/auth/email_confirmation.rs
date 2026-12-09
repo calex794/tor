@@ -12,6 +12,7 @@ use axum::{
 };
 use serde::Deserialize;
 use std::net::SocketAddr;
+use std::fmt::Write as _;
 use tor_accounts::{
     repositories::RegistrationEmailState, services::security::session_token_digest,
 };
@@ -218,12 +219,14 @@ pub(super) fn account_markup(
          <p role=\"status\">{message}</p><p><a href=\"/confirm-email\">Ввести код из письма</a></p>"
     );
     if status == Ready && available {
-        html.push_str(&format!(
+        write!(
+            html,
             "<form method=\"post\" action=\"/me/email-confirmation/resend\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
              <button class=\"button button--small\" type=\"submit\">Отправить письмо повторно</button></form>",
             escape_html(csrf),
-        ));
+        )
+        .expect("String");
     }
     html.push_str("</div>");
     html

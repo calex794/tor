@@ -197,7 +197,11 @@ pub(super) fn conversation(
         write!(body, "<form method=\"post\" action=\"/users/{peer}/{suffix}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{label}</button></form>").expect("friendship action");
     }
     if friend_state == FriendState::Incoming {
-        body.push_str(&format!("<form method=\"post\" action=\"/users/{peer}/unfriend\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">Отклонить заявку</button></form>"));
+        write!(
+            body,
+            "<form method=\"post\" action=\"/users/{peer}/unfriend\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">Отклонить заявку</button></form>"
+        )
+        .expect("String");
     }
     let (value, label) = if page.blocked_by_me {
         ("false", "Снять мою блокировку")

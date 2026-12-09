@@ -11,6 +11,7 @@ use axum::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::repositories::cover_review::{CoverReviewError, PendingCoverReview, PgCoverReview};
 
@@ -109,7 +110,8 @@ fn queue_body(
             "Замена обложки"
         };
         let title = pages::escape_html(&item.title);
-        cards.push_str(&format!(
+        write!(
+            cards,
             r#"<article class="admin-record"><h2>{title}</h2>
             <p>Книга #{book} · {label} · Кандидат #{review}
             · Загрузил пользователь #{actor}</p>
@@ -136,7 +138,8 @@ fn queue_body(
             review = item.id,
             actor = item.submitted_by_user_id,
             rev = item.expected_slot_revision,
-        ));
+        )
+        .expect("String");
     }
     if items.is_empty() {
         cards.push_str(r#"<p class="admin-report-empty">Нет обложек на проверке.</p>"#);
@@ -144,7 +147,8 @@ fn queue_body(
     if items.len() == 40
         && let Some(last) = items.last()
     {
-        cards.push_str(&format!(
+        write!(
+            cards,
             "<form method=\"get\" action=\"/moderation/covers\">
                  <input type=\"hidden\" name=\"before\" value=\"{}\">
                  <input type=\"hidden\" name=\"q\" value=\"{search}\">
@@ -153,7 +157,8 @@ fn queue_body(
                  <input type=\"hidden\" name=\"wait\" value=\"{wait}\">
                  <button type=\"submit\">Следующая страница</button></form>",
             last.id
-        ));
+        )
+        .expect("String");
     }
     pages::layout(
         "Модерация обложек",
@@ -510,14 +515,16 @@ pub(super) async fn history(
     for row in rows {
         let reason = pages::escape_html(row.reason.as_deref().unwrap_or("—"));
         let moderator_name = pages::escape_html(&row.reviewer_name);
-        entries.push_str(&format!(
+        write!(
+            entries,
             "<li class=\"admin-record\"><strong>Заявка #{} · вариант #{}</strong><div class=\"admin-record__meta\"><p>Рассмотрел: {moderator_name} (модератор #{})</p><p>Решение: {} · {}</p><p>Причина: {reason}</p></div></li>",
             row.request_id,
             row.job_id,
             row.reviewer_user_id,
             pages::escape_html(&row.outcome),
             super::moderation_books::format_decision_time(row.decided_unix),
-        ));
+        )
+        .expect("String");
     }
     let html = pages::layout(
         "История обложек",
