@@ -307,7 +307,7 @@ pub(super) async fn preview(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let sha: [u8; 32] = Sha256::digest(&data).into();
-    if sha != candidate.sha256 || data.len() as i64 != candidate.size_bytes {
+    if sha != candidate.sha256 || i64::try_from(data.len()).ok() != Some(candidate.size_bytes) {
         return deny(StatusCode::SERVICE_UNAVAILABLE);
     }
     private_response(

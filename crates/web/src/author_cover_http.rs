@@ -171,6 +171,9 @@ async fn upload_cover(
     ) {
         return deny(StatusCode::UNSUPPORTED_MEDIA_TYPE);
     }
+    let Ok(source_bytes) = i64::try_from(bytes.len()) else {
+        return deny(StatusCode::PAYLOAD_TOO_LARGE);
+    };
     let checksum: [u8; 32] = Sha256::digest(&bytes).into();
     let key = format!("staging/covers/sources/{id}/{}", generate_session_token());
     match tokio::time::timeout(
@@ -193,7 +196,7 @@ async fn upload_cover(
     };
     let source_id = match state
         .jobs
-        .register_verified_source(id, actor, &key, mime, bytes.len() as i64, &checksum)
+        .register_verified_source(id, actor, &key, mime, source_bytes, &checksum)
         .await
     {
         Ok(source_id) => source_id,

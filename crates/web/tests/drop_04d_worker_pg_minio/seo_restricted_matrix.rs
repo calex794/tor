@@ -171,7 +171,8 @@ async fn auth_read_restricted_matrix() {
     for (i, row) in rows.lines().enumerate() {
         let values: Vec<i64> = row.split(':').map(|value| value.parse().unwrap()).collect();
         assert_eq!(values[0], i as i64 + 1);
-        ids.push(values[1] as u64);
+        assert!(values[1] > 0);
+        ids.push(u64::try_from(values[1]).unwrap());
         versions.push(values[2]);
     }
     assert_eq!(ids.len(), 500);
@@ -195,7 +196,7 @@ async fn auth_read_restricted_matrix() {
             .prepare_current(
                 GuestPrefixTarget {
                     book_id: f.book,
-                    chapter_id: id as i64,
+                    chapter_id: i64::try_from(id).unwrap(),
                     version_id: versions[number - 1],
                     policy_revision: 1,
                 },
@@ -369,7 +370,7 @@ async fn auth_read_restricted_matrix() {
     let mut paid_count = 0;
     for _ in 0..6 {
         let page = reader
-            .public_book_page(f.book as u64, 100, cursor.as_deref())
+            .public_book_page(u64::try_from(f.book).unwrap(), 100, cursor.as_deref())
             .await
             .unwrap()
             .unwrap();
@@ -413,7 +414,7 @@ async fn auth_read_restricted_matrix() {
             .collect();
         assert_eq!(candidates, expected);
         assert!(search
-            .seo_public_book_indexable(f.book as u64)
+            .seo_public_book_indexable(u64::try_from(f.book).unwrap())
             .await
             .unwrap());
         let (status, _, xml) = get(&app, Method::GET, "/sitemaps/chapters/0", None, false).await;

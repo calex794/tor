@@ -181,18 +181,21 @@ fn render(
         }
         out.push_str("</ol>");
     }
-    if has_previous || page.next.is_some() {
+    let next = page.next.and_then(|cursor| {
+        let id = u64::try_from(cursor.id).ok().filter(|id| *id > 0)?;
+        Some(TocCursor::encode_at_revision(
+            cursor.number,
+            id,
+            page.display_order_revision,
+        ))
+    });
+    if has_previous || next.is_some() {
         out.push_str("<nav class=\"chapter-toc__more\" aria-label=\"Страницы оглавления автора\">");
         if has_previous {
             write!(out, "<a class=\"ui-button ui-button--ghost\" href=\"/books/{book}?limit={limit}#chapters\">К первым главам</a>")
                 .expect("write String");
         }
-        if let Some(cursor) = page.next {
-            let token = TocCursor::encode_at_revision(
-                cursor.number,
-                cursor.id as u64,
-                page.display_order_revision,
-            );
+        if let Some(token) = next {
             write!(out, "<a class=\"ui-button ui-button--ghost\" href=\"/books/{book}?limit={limit}&amp;after={token}#chapters\">Следующие главы</a>")
                 .expect("write String");
         }

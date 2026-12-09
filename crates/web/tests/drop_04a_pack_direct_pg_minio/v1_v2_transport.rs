@@ -106,7 +106,9 @@ pub(super) async fn assert_cross_transport_v1_v2(
     let (last_index, last_offset) = blocks
         .iter()
         .rposition(|block| !block.trim().is_empty())
-        .map_or((0, 0), |index| ((index + 1) as i32, lengths[index]));
+        .map_or((0, 0), |index| {
+            (i32::try_from(index + 1).unwrap(), lengths[index])
+        });
     let lengths_sql = lengths
         .iter()
         .map(i32::to_string)

@@ -569,8 +569,9 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
             .exists_verified(&variant.storage_key, &variant.sha256, variant.size_bytes)
             .await
             .expect("signed private S3 HEAD"));
+        let size = usize::try_from(variant.size_bytes).unwrap();
         let image = store
-            .get_bounded(&variant.storage_key, variant.size_bytes as usize)
+            .get_bounded(&variant.storage_key, size)
             .await
             .expect("signed bounded S3 GET");
         assert!(image.starts_with(b"RIFF"));
@@ -716,8 +717,9 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
         assert!(!urls.contains_key(&951));
     }
     cdn_html::verify(&public_urls).await;
+    let card_size = usize::try_from(card.size_bytes).unwrap();
     let card_original = store
-        .get_bounded(&card.storage_key, card.size_bytes as usize)
+        .get_bounded(&card.storage_key, card_size)
         .await
         .unwrap();
     let response = request(&app, "/covers/950/card.webp").await;
