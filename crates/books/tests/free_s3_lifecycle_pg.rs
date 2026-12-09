@@ -878,7 +878,10 @@ async fn drop_05a_atomic_pack_cutover_adopts_implicit_single_and_fences_replay()
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(unchanged, 0, "invalid descriptors cannot activate any member");
+    assert_eq!(
+        unchanged, 0,
+        "invalid descriptors cannot activate any member"
+    );
 
     // Same-job competing callers must serialize and perform one logical CAS.
     let (left, right) = tokio::join!(
