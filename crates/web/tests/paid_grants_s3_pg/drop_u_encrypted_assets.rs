@@ -2,13 +2,14 @@
 //! Real opt-in image HTTP and reader fixture; no production activation.
 use super::*;
 use tor_contracts::paid_delivery::{
-    ChapterAssetPort, ChapterVersionPort, DeliveryError, FreeEditionAssetPort,
-    PrivateObjectDeliveryPort, VerifiedAssetSourcePort,
+    ChapterAssetPort, ChapterVersionPort, DeliveryError, EncryptedObjectRef, FreeEditionAssetPort,
+    PrivateObjectDeliveryPort, VerifiedAssetSource, VerifiedAssetSourcePort,
 };
 use tor_reading::{
     repositories::{free_open_capture::PgFreeOpenCapture, free_s3_ref::PgFreeS3Ref, PgLibrary},
     services::paid_delivery::{
-        issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
+        issue_free_edition_asset_grant, read_current_encrypted_free_asset_body,
+        read_free_edition_asset_source, read_saved_encrypted_free_asset_body, AssetBearingFreePort,
         CurrentEncryptedFreePort, FreeAssetAccess,
     },
 };
@@ -25,6 +26,41 @@ const ASSET: &str = "a18bf0c4-2026-4050-8354-00000000a003";
 const BODY: &str = "a18bf0c4-2026-4050-8354-00000000a001";
 const TEXT: &str = "DROP-U image witness\n\n![Image](asset:a18bf0c4-2026-4050-8354-00000000a003)";
 
+enum ImageEffect {
+    Corrupt,
+    Revoke { url: String, actor: i64 },
+}
+
+struct ImageWitness {
+    source: Arc<dyn VerifiedAssetSourcePort>,
+    effect: ImageEffect,
+}
+
+#[async_trait::async_trait]
+impl VerifiedAssetSourcePort for ImageWitness {
+    async fn read_verified_free_edition_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        encrypted: &EncryptedObjectRef,
+    ) -> Result<VerifiedAssetSource, DeliveryError> {
+        let mut image = self
+            .source
+            .read_verified_free_edition_asset(pinned, body, encrypted)
+            .await?;
+        match &self.effect {
+            ImageEffect::Corrupt => *image.bytes.last_mut().unwrap() ^= 1,
+            ImageEffect::Revoke { url, actor } => {
+                pg(
+                    url,
+                    &format!("UPDATE sessions SET revoked_at=now() WHERE user_id={actor}"),
+                );
+            }
+        }
+        Ok(image)
+    }
+}
+
 pub(super) async fn verify(
     url: &str,
     owner: i64,
@@ -32,7 +68,13 @@ pub(super) async fn verify(
     base_app: &Router,
 ) {
     pack_catalog::verify(url, owner, store, kek).await;
-    Box::pin(paid_asset_source::verify(url, owner, (registry, store, kek), base_app)).await;
+    Box::pin(paid_asset_source::verify(
+        url,
+        owner,
+        (registry, store, kek),
+        base_app,
+    ))
+    .await;
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -163,6 +205,19 @@ pub(super) async fn verify(
         .unwrap()
         .unwrap();
     assert_eq!(current.encrypted, before);
+    let current_body =
+        |digest| read_current_encrypted_free_asset_body(&authority, &signer, pinned, digest);
+    let saved_body =
+        |digest| read_saved_encrypted_free_asset_body(&authority, &signer, pinned, digest);
+    assert_eq!(current_body(None).await.unwrap().as_deref(), Some(TEXT));
+    let wrong = ChapterVersionRef {
+        version_id: PositiveId::new(pinned.version_id.get().checked_add(1).unwrap()).unwrap(),
+        ..pinned
+    };
+    assert!(matches!(
+        read_current_encrypted_free_asset_body(&authority, &signer, wrong, None).await,
+        Err(DeliveryError::Conflict)
+    ));
     assert_eq!(
         assets
             .encrypted_free_edition_asset(pinned, &body, &asset)
@@ -209,7 +264,7 @@ pub(super) async fn verify(
         ORIGIN.to_owned(),
         image_source.clone(),
         ENDPOINT.to_owned(),
-        (image_source.clone(), image_source),
+        (image_source.clone(), image_source.clone()),
     )
     .unwrap();
     let (_, browser_token) = user(&accounts, "drop-u-image-browser@tor-ci.example").await;
@@ -222,6 +277,22 @@ pub(super) async fn verify(
     let open = read(FreeAssetAccess::Current(None)).await.unwrap();
     assert_eq!(open.media_type, "image/png");
     assert_eq!(open.bytes, expected_png);
+    let corrupted = ImageWitness {
+        source: image_source.clone(),
+        effect: ImageEffect::Corrupt,
+    };
+    assert!(matches!(
+        read_free_edition_asset_source(
+            &authority,
+            &assets,
+            &corrupted,
+            pinned,
+            &asset,
+            FreeAssetAccess::Current(None),
+        )
+        .await,
+        Err(DeliveryError::Unavailable)
+    ));
     assert!(signer
         .read_verified_free_edition_asset(pinned, &asset, &image_before)
         .await
@@ -249,6 +320,11 @@ pub(super) async fn verify(
         issue(FreeAssetAccess::Current(Some(&digest))).await,
         Err(DeliveryError::Denied)
     ));
+    assert!(current_body(None).await.unwrap().is_none());
+    assert_eq!(
+        current_body(Some(&digest)).await.unwrap().as_deref(),
+        Some(TEXT)
+    );
     let restricted = read(FreeAssetAccess::Current(Some(&digest))).await.unwrap();
     assert_eq!(restricted.media_type, "image/png");
     assert_eq!(restricted.bytes, expected_png);
@@ -268,6 +344,13 @@ pub(super) async fn verify(
     );
     for request in [
         Request::builder().method("HEAD").uri(&path),
+        Request::builder()
+            .uri(&path)
+            .header(header::IF_RANGE, "\"old\""),
+        Request::builder().uri(&path).header("purpose", "prefetch"),
+        Request::builder()
+            .uri(&path)
+            .header("sec-purpose", "prefetch;prerender"),
         Request::builder()
             .uri(&path)
             .header("sec-fetch-site", "cross-site"),
@@ -311,6 +394,38 @@ pub(super) async fn verify(
         ),
     );
     super::drop_u_current_encrypted::fixture_policy_fence(None);
+    let (inflight_actor, inflight_token) =
+        user(&accounts, "drop-u-image-inflight@tor-ci.example").await;
+    let revoked_during_read = tor_web::free_reader_http::with_encrypted_single_reader_and_assets(
+        base_app.clone(),
+        accounts.clone(),
+        false,
+        ORIGIN.to_owned(),
+        image_source.clone(),
+        ENDPOINT.to_owned(),
+        (
+            image_source.clone(),
+            Arc::new(ImageWitness {
+                source: image_source.clone(),
+                effect: ImageEffect::Revoke {
+                    url: url.to_owned(),
+                    actor: inflight_actor,
+                },
+            }),
+        ),
+    )
+    .unwrap();
+    let denied = http_get(&revoked_during_read, &path, Some(&inflight_token), false).await;
+    assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+    assert_eq!(denied.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(to_bytes(denied.into_body(), 8192).await.unwrap().is_empty());
+    assert_eq!(
+        accounts
+            .active_session_user(&session_token_digest(&inflight_token))
+            .await
+            .unwrap(),
+        None
+    );
     let guest = issue(FreeAssetAccess::Current(None)).await.unwrap();
     assert_eq!(guest.schema, "tor.free_asset_delivery.v1");
     assert_eq!(guest.version_id, pinned.version_id.wire());
@@ -322,6 +437,7 @@ pub(super) async fn verify(
     decrypt_png(&guest.content);
     library.add_book(reader, book).await.unwrap();
     library.add_book(other, book).await.unwrap();
+    assert!(saved_body(&digest).await.unwrap().is_none());
     assert_eq!(
         issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
         DeliveryError::Hidden
@@ -411,6 +527,11 @@ pub(super) async fn verify(
             StatusCode::NOT_FOUND
         );
     }
+    assert!(current_body(None).await.unwrap().is_none());
+    assert!(saved_body(&foreign).await.unwrap().is_none());
+    let (exact_text, exact_hash) = saved_body(&digest).await.unwrap().unwrap();
+    assert_eq!(exact_text, TEXT);
+    assert_eq!(exact_hash, current.plaintext_sha256);
     let saved_source = read(FreeAssetAccess::Saved(&digest)).await.unwrap();
     assert_eq!(saved_source.bytes, expected_png);
     assert!(matches!(
@@ -436,6 +557,7 @@ pub(super) async fn verify(
         issue(FreeAssetAccess::Saved(&digest)).await.unwrap_err(),
         DeliveryError::Hidden
     );
+    assert!(saved_body(&digest).await.unwrap().is_none());
     pg(
         url,
         &format!("UPDATE books SET admin_hold=false WHERE id={book}"),
@@ -458,6 +580,8 @@ pub(super) async fn verify(
             .status(),
         StatusCode::NOT_FOUND
     );
+    assert!(saved_body(&digest).await.unwrap().is_none());
+    println!("DROP_U_IMAGE_BEARING_BODY_EXACT_CURRENT_SAVED_OK");
     println!("DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK");
     println!("DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK");
     assert_eq!(

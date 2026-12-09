@@ -2,9 +2,9 @@
 //! D chooses the edition; the client version is only a freshness expectation.
 use super::{digest, resolve};
 use tor_contracts::paid_delivery::{
-    Actor, ChapterVersionPort, ChapterVersionRef, ContentCodec, DeliveryError,
-    EncryptedObjectKind, EntitlementPort, FreeEditionAssetPort, ObjectId, PositiveId,
-    VerifiedAssetSource, VerifiedAssetSourcePort,
+    Actor, ChapterVersionPort, ChapterVersionRef, ContentCodec, DeliveryError, EncryptedObjectKind,
+    EntitlementPort, FreeEditionAssetPort, ObjectId, PositiveId, VerifiedAssetSource,
+    VerifiedAssetSourcePort,
 };
 
 /// Reuse B/G's exact immutable body-bound image verification. The physical

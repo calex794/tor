@@ -141,7 +141,10 @@ async fn request(
 async fn exact(response: Response, pinned: ChapterVersionRef) {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "private, no-store");
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
     assert_eq!(
         response.headers()["cross-origin-resource-policy"],
         "same-origin"
@@ -163,7 +166,10 @@ async fn exact(response: Response, pinned: ChapterVersionRef) {
 
 async fn denied(response: Response, expected: StatusCode) {
     assert_eq!(response.status(), expected);
-    assert!(to_bytes(response.into_body(), 8192).await.unwrap().is_empty());
+    assert!(to_bytes(response.into_body(), 8192)
+        .await
+        .unwrap()
+        .is_empty());
 }
 
 #[derive(Clone, Copy)]
@@ -250,7 +256,8 @@ async fn direct(fixture: &Fixture<'_>) {
         .unwrap();
     let id = purchase.purchase_id.get();
     let body = json!({"purchase_id": id.to_string()}).to_string();
-    let app = tor_web::with_paid_verified_asset_source(fixture.base.clone(), fixture.source.clone());
+    let app =
+        tor_web::with_paid_verified_asset_source(fixture.base.clone(), fixture.source.clone());
     let pinned = fixture.pinned;
     denied(
         request(fixture.base, pinned, &token, &body, ACCEPT, IMAGE).await,
@@ -279,16 +286,24 @@ async fn direct(fixture: &Fixture<'_>) {
     let exposure = || {
         scalar(
             fixture.url,
-            &format!("SELECT count(*) FROM chapter_purchase_first_exposures WHERE purchase_id={id}"),
+            &format!(
+                "SELECT count(*) FROM chapter_purchase_first_exposures WHERE purchase_id={id}"
+            ),
         )
     };
     assert_eq!(exposure(), 0);
-    exact(request(&app, pinned, &token, &body, ACCEPT, IMAGE).await, pinned).await;
+    exact(
+        request(&app, pinned, &token, &body, ACCEPT, IMAGE).await,
+        pinned,
+    )
+    .await;
     assert_eq!(exposure(), 1);
     assert_eq!(
         pg(
             fixture.url,
-            &format!("SELECT object_kind FROM chapter_purchase_first_exposures WHERE purchase_id={id}"),
+            &format!(
+                "SELECT object_kind FROM chapter_purchase_first_exposures WHERE purchase_id={id}"
+            ),
         ),
         "asset"
     );
@@ -309,7 +324,13 @@ async fn layer(fixture: &Fixture<'_>) {
     );
     let layers = PgLayers::new(catalog.pool().clone());
     let owner = PositiveId::new(fixture.owner).unwrap();
-    let layer = PositiveId::new(layers.create_layer(owner, "Paid image Layer").await.unwrap()).unwrap();
+    let layer = PositiveId::new(
+        layers
+            .create_layer(owner, "Paid image Layer")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     let version = layers
         .add_book(owner, layer, PositiveId::new(fixture.book).unwrap())
         .await
@@ -327,7 +348,8 @@ async fn layer(fixture: &Fixture<'_>) {
         })
         .await
         .unwrap();
-    let app = tor_web::with_paid_verified_asset_source(fixture.base.clone(), fixture.source.clone());
+    let app =
+        tor_web::with_paid_verified_asset_source(fixture.base.clone(), fixture.source.clone());
     let body = r#"{"source":"layer"}"#;
     exact(
         request(&app, fixture.pinned, &token, body, ACCEPT, IMAGE).await,
