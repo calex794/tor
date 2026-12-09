@@ -117,3 +117,27 @@ fn preparation_denies_invalid_inventory_before_assembly() {
     bad.1[0] ^= 1;
     assert!(prepare_encrypted_pack("tor-private-ci", &id, &[bad]).is_err());
 }
+
+#[cfg(feature = "pg")]
+#[test]
+fn catalog_geometry_rejects_range_overrun_and_integer_overflow() {
+    let ring = ContentKeyring::v1_only(Arc::new(ContentKek::from_bytes([9; 32])));
+    let sealed = sealed(1, "ab000000-0000-4000-8000-000000000001", "Body", &ring);
+    let (member, _) = source(&sealed);
+    let id = ObjectId::parse("ab000000-0000-4000-8000-000000000003").unwrap();
+    let last_offset = MAX_FREE_PACK_BYTES - member.object.size_bytes;
+    let frame_at = |offset| {
+        EncryptedPackFrame::from_catalog(
+            id.clone(),
+            "tor-private-ci".to_owned(),
+            MAX_FREE_PACK_BYTES,
+            [1; 32],
+            member.clone(),
+            offset,
+        )
+    };
+    let last = frame_at(last_offset).unwrap();
+    assert_eq!(last.last_byte(), MAX_FREE_PACK_BYTES - 1);
+    assert!(matches!(frame_at(last_offset + 1), Err(StorageError::Invalid)));
+    assert!(matches!(frame_at(u64::MAX), Err(StorageError::Invalid)));
+}
