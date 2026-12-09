@@ -21,6 +21,14 @@ jobs:
           toolchain: '1.100.1'
           components: clippy,rustfmt
       - uses: Swatinem/rust-cache@v2
+      - name: Execute standalone root and nested isolation helper tests
+        shell: bash
+        run: |
+          tmp="$(mktemp -d)"
+          helper="$PWD/crates/web/tests/support/isolated_test_env.rs"
+          printf '#[path = "%s"]\nmod isolated_env;\nmod nested { #[path = "%s"] mod isolated_env; }\n' "$helper" "$helper" > "$tmp/probe.rs"
+          rustc --edition=2024 --test "$tmp/probe.rs" -o "$tmp/probe"
+          "$tmp/probe" --nocapture --test-threads=1
       - name: Apply compiler-provided suggestions and format
         shell: bash
         run: |
