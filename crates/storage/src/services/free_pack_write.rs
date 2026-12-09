@@ -126,7 +126,8 @@ pub fn prepare_free_pack(
     pack.extend_from_slice(&SEEKABLE_SKIPPABLE_MAGIC.to_le_bytes());
     pack.extend_from_slice(&table_payload.to_le_bytes());
     pack.extend_from_slice(&seek_entries);
-    pack.extend_from_slice(&(sources.len() as u32).to_le_bytes());
+    let frame_count = u32::try_from(sources.len()).map_err(|_| StorageError::Invalid)?;
+    pack.extend_from_slice(&frame_count.to_le_bytes());
     pack.push(0);
     pack.extend_from_slice(&SEEKABLE_FOOTER_MAGIC.to_le_bytes());
     if pack.len() as u64 > MAX_FREE_PACK_BYTES {

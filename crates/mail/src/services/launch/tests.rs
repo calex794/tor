@@ -523,7 +523,9 @@ fn operator_test_witness_is_process_bound_fresh_and_single_use() {
         key_binding: [7; 32],
         identity: "fixture".into(),
         marker: format!("<tor-{}@pandaolate.ru>", "b".repeat(64)),
-        observed: Instant::now() - std::time::Duration::from_secs(5),
+        observed: Instant::now()
+            .checked_sub(std::time::Duration::from_secs(5))
+            .expect("fixture requires a five-second-old observation"),
     };
     assert!(matches!(
         gate.consume_operator_test_start(stale),

@@ -87,6 +87,8 @@ impl PgFreePackCatalog {
         policy: PackPlannerPolicy,
     ) -> Result<Option<PackPlannerBatch>, AuthorError> {
         let policy = policy.validate()?;
+        let maximum_members =
+            i64::try_from(policy.maximum_members).map_err(|_| AuthorError::Invalid)?;
         if book_id <= 0 || private_bucket.is_empty() || private_bucket.starts_with("public") {
             return Err(AuthorError::Invalid);
         }
@@ -131,7 +133,7 @@ impl PgFreePackCatalog {
         )
         .bind(book_id)
         .bind(private_bucket)
-        .bind(policy.maximum_members as i64)
+        .bind(maximum_members)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
@@ -144,7 +146,7 @@ impl PgFreePackCatalog {
             if !(1..=200_000).contains(&size_i64) {
                 return Err(AuthorError::Conflict);
             }
-            let size_bytes = size_i64 as u64;
+            let size_bytes = u64::try_from(size_i64).map_err(|_| AuthorError::Conflict)?;
             let next = total.checked_add(size_bytes).ok_or(AuthorError::Invalid)?;
             if next > policy.maximum_decoded_bytes {
                 break;

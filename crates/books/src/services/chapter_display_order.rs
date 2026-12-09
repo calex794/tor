@@ -102,7 +102,9 @@ pub fn group_destination_keys(
     let mut skipped = 0;
     let mut ranks = Vec::with_capacity(current_keys.len());
     for ordinal in 1..=count {
-        let mut candidate = lower + ordinal * step + skipped as i64;
+        let skipped_count =
+            i64::try_from(skipped).map_err(|_| DisplayOrderError::InvalidSelection)?;
+        let mut candidate = lower + ordinal * step + skipped_count;
         while skipped < occupied.len() && occupied[skipped] <= candidate {
             candidate += 1;
             skipped += 1;
@@ -178,6 +180,18 @@ mod tests {
             group_destination_keys(Some(9), Some(84), 100, &original),
             Ok(original.to_vec())
         );
+    }
+
+    #[test]
+    fn group_move_preserves_bounds_near_maximum_order_key() {
+        let lower = i64::MAX - 1_000;
+        let original = [1, 2, i64::MAX - 2];
+        let ranks = group_destination_keys(Some(lower), None, i64::MAX, &original).unwrap();
+        assert_eq!(ranks.len(), original.len());
+        assert!(ranks.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(ranks
+            .iter()
+            .all(|key| lower < *key && *key < i64::MAX && !original.contains(key)));
     }
 
     #[test]

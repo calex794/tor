@@ -67,8 +67,10 @@ fn ttl_caps_expiry_and_zero_ttl_are_respected() {
     let now = Instant::now();
     let routes = [
         (MailRoute::ExplicitMx { ttl: 172800 }, 86400),
+        (MailRoute::ExplicitMx { ttl: u32::MAX }, 86400),
         (MailRoute::ImplicitMx { ttl: 60 }, 60),
         (MailRoute::NullMx { ttl: 7200 }, 3600),
+        (MailRoute::NullMx { ttl: u32::MAX }, 3600),
         (MailRoute::DomainNotFound { ttl: 20 }, 20),
         (MailRoute::NoRoute { ttl: 7200 }, 3600),
         (MailRoute::Retry, 5),

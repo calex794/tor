@@ -37,6 +37,7 @@ async fn d001_single_delivery_and_pins_conflict_with_retirement_fence() {
                VALUES($1,$2,$3)";
     let delivery = "SELECT d001_record_free_single_delivery($1,$2,$3,$4,$5)";
     let (bucket, sha, size) = metadata(&initial.body);
+    let size = i64::try_from(size).expect("fixture size must fit PostgreSQL BIGINT");
 
     // Uncommitted FK pin holds KEY SHARE on this exact version. A NOWAIT
     // retirement probe must fail, not mistake the invisible pin for absence.
@@ -94,7 +95,7 @@ async fn d001_single_delivery_and_pins_conflict_with_retirement_fence() {
         .bind(version)
         .bind(bucket)
         .bind(sha.as_slice())
-        .bind(size as i64)
+        .bind(size)
         .fetch_one(&mut *writer)
         .await
         .unwrap_err();
@@ -111,7 +112,7 @@ async fn d001_single_delivery_and_pins_conflict_with_retirement_fence() {
         .bind(version)
         .bind(bucket)
         .bind([0_u8; 32].as_slice())
-        .bind(size as i64)
+        .bind(size)
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -121,7 +122,7 @@ async fn d001_single_delivery_and_pins_conflict_with_retirement_fence() {
         .bind(version)
         .bind(bucket)
         .bind(sha.as_slice())
-        .bind(size as i64)
+        .bind(size)
         .fetch_one(&pool)
         .await
         .unwrap();

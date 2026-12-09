@@ -182,7 +182,7 @@ impl PgRevenueShares {
         .fetch_one(&mut *tx)
         .await
         .map_err(|_| RevenueShareError::Unavailable)?;
-        if eligible != shares.len() as i64 {
+        if i64::try_from(shares.len()).ok() != Some(eligible) {
             return Err(RevenueShareError::InactiveRecipient);
         }
 

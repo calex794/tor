@@ -51,6 +51,7 @@ impl PgFreeS3Publication {
         if job_id <= 0 || epoch <= 0 {
             return Err(AuthorError::Invalid);
         }
+        let chapter_count = i32::try_from(chapters.len()).map_err(|_| AuthorError::Invalid)?;
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let current: Option<Vec<u8>> = sqlx::query_scalar(
             "SELECT approved_fingerprint FROM chapter_import_jobs WHERE id=$1 AND lease_epoch=$2
@@ -63,7 +64,7 @@ impl PgFreeS3Publication {
         .bind(actor)
         .bind(book)
         .bind(command_key)
-        .bind(chapters.len() as i32)
+        .bind(chapter_count)
         .fetch_optional(&mut *tx)
         .await
         .map_err(write_error)?;
@@ -101,7 +102,7 @@ impl PgFreeS3Publication {
                 (job_id,actor_user_id,book_id,command_key,approved_fingerprint,chapter_count,transport)
                 VALUES($1,$2,$3,$4,$5,$6,$7)")
                 .bind(job_id).bind(actor).bind(book).bind(command_key).bind(digest.as_slice())
-                .bind(chapters.len() as i32).bind(mode).execute(&mut *tx).await.map_err(write_error)?;
+                .bind(chapter_count).bind(mode).execute(&mut *tx).await.map_err(write_error)?;
             mode.to_owned()
         };
         tx.commit().await.map_err(write_error)?;

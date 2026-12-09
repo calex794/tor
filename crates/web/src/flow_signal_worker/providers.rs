@@ -97,15 +97,18 @@ pub(super) fn pages(origin: Option<&str>, report: Option<PublicPageReport>) -> S
                 .map(|at| format!("Последняя выборка: {at}"))
                 .unwrap_or_else(|| "Подтверждённой проверки ещё нет".into()),
         };
-        evidence.available = true;
-        evidence.current = Some(report.lost_targets());
-        evidence.current_units = report.checked_targets();
-        evidence.expected_units = report.expected_targets();
-        evidence.unknown_entities = report
+        let unknown = report
             .rows
             .iter()
             .filter(|row| row.state == PageState::Unknown)
-            .count() as i64;
+            .count();
+        if let Ok(unknown_entities) = i64::try_from(unknown) {
+            evidence.available = true;
+            evidence.current = Some(report.lost_targets());
+            evidence.current_units = report.checked_targets();
+            evidence.expected_units = report.expected_targets();
+            evidence.unknown_entities = unknown_entities;
+        }
     }
     SignalObservation {
         rule: Rule::PublicPageLoss,

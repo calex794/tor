@@ -300,7 +300,10 @@ pub(super) async fn page(
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
-    let book = match state.reader.public_book_page(book_id as u64, 1, None).await {
+    let Ok(reader_book_id) = u64::try_from(book_id) else {
+        return deny(StatusCode::NOT_FOUND);
+    };
+    let book = match state.reader.public_book_page(reader_book_id, 1, None).await {
         Ok(Some(book)) => book,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -360,7 +363,10 @@ pub(super) async fn submit(
             let Some(ids) = selected(&fields) else {
                 return deny(StatusCode::UNPROCESSABLE_ENTITY);
             };
-            let book = match state.reader.public_book_page(book_id as u64, 1, None).await {
+            let Ok(reader_book_id) = u64::try_from(book_id) else {
+                return deny(StatusCode::NOT_FOUND);
+            };
+            let book = match state.reader.public_book_page(reader_book_id, 1, None).await {
                 Ok(Some(book)) => book,
                 Ok(None) => return deny(StatusCode::NOT_FOUND),
                 Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),

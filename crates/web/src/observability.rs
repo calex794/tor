@@ -44,12 +44,17 @@ pub(crate) struct TraceId(pub(crate) u128);
 pub(crate) struct CorrelatedJobEnqueued;
 
 pub(crate) fn new_trace_id() -> TraceId {
+    // The upper half of the trace ID intentionally uses the low 64 clock bits.
     let tick = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos() as u64;
     let sequence = TRACE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
     TraceId(((tick as u128) << 64) | u128::from(sequence))
+}
+
+fn duration_us(elapsed: Duration) -> u64 {
+    u64::try_from(elapsed.as_micros()).unwrap_or(u64::MAX)
 }
 
 pub(crate) fn finish_trace(
@@ -64,7 +69,7 @@ pub(crate) fn finish_trace(
         trace_id: id.0,
         route: RouteGroup::from_ril_family(family),
         status: StatusGroup::from_http(status),
-        duration_us: elapsed.as_micros().min(u64::MAX as u128) as u64,
+        duration_us: duration_us(elapsed),
         sqlx,
     };
     let buffer = TRACES.get_or_init(TraceBuffer::default);
@@ -266,6 +271,13 @@ pub(crate) async fn metrics_endpoint(headers: HeaderMap) -> Response {
 mod tests {
     use super::*;
     use axum::body::to_bytes;
+
+    #[test]
+    fn duration_conversion_saturates_without_wrapping() {
+        assert_eq!(duration_us(Duration::ZERO), 0);
+        assert_eq!(duration_us(Duration::from_micros(1)), 1);
+        assert_eq!(duration_us(Duration::from_secs(u64::MAX)), u64::MAX);
+    }
 
     fn headers(token: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
