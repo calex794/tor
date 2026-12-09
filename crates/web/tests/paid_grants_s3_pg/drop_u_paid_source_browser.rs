@@ -30,8 +30,8 @@ pub(super) async fn verify(
             "layer": layer,
             "failure": failure,
         });
-        let script =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/drop_u_paid_source_browser.cjs");
+        let script = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tools/drop_u_paid_source_browser.cjs");
         let output = tokio::task::spawn_blocking(move || {
             let mut child = Command::new("timeout")
                 .args(["-k", "5s", "90s", "node"])

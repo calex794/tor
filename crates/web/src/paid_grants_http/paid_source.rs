@@ -45,9 +45,11 @@ pub(super) fn mark_shell(
     if let Some(version) = version {
         replacement.push_str(&format!(" data-expected-version=\"{}\"", version.get()));
     }
-    Ok(axum::response::Html(
-        shell.0.replacen(prefix, &replacement, 1),
-    ))
+    Ok(axum::response::Html(shell.0.replacen(
+        prefix,
+        &replacement,
+        1,
+    )))
 }
 
 async fn live_session(
