@@ -65,6 +65,12 @@ impl PgFreeS3Publication {
         {
             return Err(AuthorError::Invalid);
         }
+        let chapter_count = i32::try_from(chapters.len()).map_err(|_| AuthorError::Invalid)?;
+        let manifest_bytes =
+            i64::try_from(target.manifest_bytes).map_err(|_| AuthorError::Invalid)?;
+        let pack_bytes = i64::try_from(target.pack_bytes).map_err(|_| AuthorError::Invalid)?;
+        let seek_table_start =
+            i64::try_from(target.seek_table_start).map_err(|_| AuthorError::Invalid)?;
         let receipt_value = serde_json::to_value(receipt).map_err(|_| AuthorError::Invalid)?;
         let mut seen = HashSet::new();
         let mut offset = 0_u64;
@@ -117,7 +123,7 @@ impl PgFreeS3Publication {
             || job
                 .try_get::<i32, _>("expected_chapter_count")
                 .map_err(write_error)?
-                != chapters.len() as i32
+                != chapter_count
         {
             return Err(AuthorError::Conflict);
         }
@@ -148,7 +154,7 @@ impl PgFreeS3Publication {
             || stage
                 .try_get::<i32, _>("chapter_count")
                 .map_err(write_error)?
-                != chapters.len() as i32
+                != chapter_count
             || stage.try_get::<String, _>("bucket").map_err(write_error)? != target.bucket
             || stage
                 .try_get::<String, _>("object_key")
@@ -197,11 +203,11 @@ impl PgFreeS3Publication {
             .bind(command_key)
             .bind(book)
             .bind(approved.as_slice())
-            .bind(chapters.len() as i32)
+            .bind(chapter_count)
             .fetch_one(&mut *tx)
             .await
             .map_err(write_error)?;
-            return if attached == chapters.len() as i64 && batch {
+            return if attached == i64::from(chapter_count) && batch {
                 Ok(chapters.len())
             } else {
                 Err(AuthorError::Conflict)
@@ -263,10 +269,13 @@ impl PgFreeS3Publication {
             rows.iter().zip(chapters).zip(&receipt.frames).enumerate()
         {
             let hash: [u8; 32] = Sha256::digest(chapter.body.as_bytes()).into();
+            let index = i32::try_from(i).map_err(|_| AuthorError::Conflict)?;
+            let size_bytes =
+                i64::try_from(chapter.body.len()).map_err(|_| AuthorError::Conflict)?;
             if row
                 .try_get::<i32, _>("chapter_index")
                 .map_err(write_error)?
-                != i as i32
+                != index
                 || row.try_get::<i64, _>("chapter_id").map_err(write_error)? != frame.chapter_id
                 || row.try_get::<i64, _>("version_id").map_err(write_error)? != frame.version_id
                 || row.try_get::<i32, _>("chapter_no").map_err(write_error)? != chapter.number
@@ -281,7 +290,7 @@ impl PgFreeS3Publication {
                     != hash
                 || hash != frame.content_sha256
                 || row.try_get::<i64, _>("size_bytes").map_err(write_error)?
-                    != chapter.body.len() as i64
+                    != size_bytes
             {
                 return Err(AuthorError::Conflict);
             }
@@ -319,13 +328,18 @@ impl PgFreeS3Publication {
         .bind(target.pack_sha256.as_slice())
         .bind(&target.manifest_key)
         .bind(target.manifest_sha256.as_slice())
-        .bind(target.manifest_bytes as i64)
-        .bind(target.pack_bytes as i64)
-        .bind(target.seek_table_start as i64)
+        .bind(manifest_bytes)
+        .bind(pack_bytes)
+        .bind(seek_table_start)
         .fetch_one(&mut *tx)
         .await
         .map_err(write_error)?;
         for (source, frame) in chapters.iter().zip(&receipt.frames) {
+            let size_bytes = i64::try_from(frame.size_bytes).map_err(|_| AuthorError::Conflict)?;
+            let frame_offset =
+                i64::try_from(frame.frame_offset).map_err(|_| AuthorError::Conflict)?;
+            let frame_bytes =
+                i64::try_from(frame.frame_bytes).map_err(|_| AuthorError::Conflict)?;
             sqlx::query(
                 "INSERT INTO chapters
                  (id,book_id,chapter_no,title,visibility,access_level,price_amount,edit_revision)
@@ -372,10 +386,10 @@ impl PgFreeS3Publication {
             .bind(frame.chapter_id)
             .bind(frame.version_id)
             .bind(frame.content_sha256.as_slice())
-            .bind(frame.size_bytes as i64)
+            .bind(size_bytes)
             .bind(pack_id)
-            .bind(frame.frame_offset as i64)
-            .bind(frame.frame_bytes as i64)
+            .bind(frame_offset)
+            .bind(frame_bytes)
             .execute(&mut *tx)
             .await
             .map_err(write_error)?;
@@ -424,7 +438,7 @@ impl PgFreeS3Publication {
         .bind(command_key)
         .bind(book)
         .bind(approved.as_slice())
-        .bind(chapters.len() as i32)
+        .bind(chapter_count)
         .execute(&mut *tx)
         .await
         .map_err(write_error)?;
@@ -437,7 +451,7 @@ impl PgFreeS3Publication {
         )
         .bind(job_id)
         .bind(epoch)
-        .bind(chapters.len() as i32)
+        .bind(chapter_count)
         .execute(&mut *tx)
         .await
         .map_err(write_error)?;
