@@ -114,9 +114,7 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
                 if !self.verify_head(key, size, sha256).await? {
                     return Err(StoreError::Conflict);
                 }
-                let existing = self
-                    .get_verified(key, size, sha256, 700_000)
-                    .await?;
+                let existing = self.get_verified(key, size, sha256, 700_000).await?;
                 return if existing == bytes {
                     Ok(())
                 } else {
@@ -127,9 +125,7 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
         if !self.verify_head(key, size, sha256).await? {
             return Err(StoreError::Corrupt);
         }
-        let stored = self
-            .get_verified(key, size, sha256, 700_000)
-            .await?;
+        let stored = self.get_verified(key, size, sha256, 700_000).await?;
         if stored != bytes {
             return Err(StoreError::Corrupt);
         }
