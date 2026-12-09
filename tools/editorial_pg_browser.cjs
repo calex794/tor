@@ -76,7 +76,7 @@ async function observedCard(page,card,campaign,before,response,events){
  }
 }
 (async()=>{
- let browser,actor,host,promoted,chapter;const campaigns=[];
+ let browser,actor,host,promoted,chapter,stripExtra;const campaigns=[];
  const stamp=Date.now();
  try {
   browser=await chromium.launch({headless:true});
@@ -233,6 +233,20 @@ async function observedCard(page,card,campaign,before,response,events){
   await stripManagement.getByText('Предпросмотр карточки',{exact:true}).click();
   assert.equal(await stripManagement.locator('[data-flow-proof]').count(),0);
   await action(page,stripCampaign,'activate');
+  stripExtra=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:strip-extra','ru','Third editorial book','public','basic') RETURNING id`);
+  const otherStripCampaigns=[];
+  for(const book of [host,stripExtra]){
+    await page.goto(base+PAGE);
+    const form=page.locator('[data-editorial-create]');
+    await form.getByLabel('ID книги',{exact:true}).fill(String(book));
+    await form.locator('select[name="slot"]').selectOption('home_promo_strip');
+    await form.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
+    await form.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
+    await form.getByLabel('Приоритет (0–100)',{exact:true}).fill('80');
+    await submit(page,form);
+    const campaign=Number(new URL(page.url()).searchParams.get('changed'));
+    await action(page,campaign,'activate');otherStripCampaigns.push(campaign);
+  }
   for(const width of [390,1440]){
     await publicPage.bringToFront();
     await publicPage.setViewportSize({width,height:900});
@@ -247,13 +261,27 @@ async function observedCard(page,card,campaign,before,response,events){
     assert.equal(await strip.locator('script').count(),0);
     assert.match(await strip.innerText(),/<script>safe<\/script>/);
     assert.equal(await publicPage.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
-    if(expectObservations)await observedCard(publicPage,strip,stripCampaign,beforeView,response,publicEvents);
+    const track=strip.locator('.tor-promo-strip__track');
+    const stripCards=track.locator('[data-editorial-campaign]');
+    assert.equal(await stripCards.count(),3);
+    const first=strip.locator(`[data-editorial-campaign="${stripCampaign}"]`);
+    assert.equal(await first.locator('.book-mini-card__cover').count(),1);
+    assert.equal(await first.locator('a').getAttribute('href'),'/books/'+promoted);
+    const geometry=await track.evaluate(el=>({display:getComputedStyle(el).display,
+      horizontal:getComputedStyle(el).overflowX, width:el.clientWidth,scrollWidth:el.scrollWidth,
+      row: Array.from(el.children).map(c=>c.getBoundingClientRect().top)}));
+    assert.equal(geometry.display,'flex');
+    assert.equal(geometry.horizontal,'auto');
+    assert.ok(geometry.row.every(top=>Math.abs(top-geometry.row[0])<1));
+    if(width===390)assert.ok(geometry.scrollWidth>geometry.width,'mobile shelf must scroll horizontally');
+    if(expectObservations)await observedCard(publicPage,first,stripCampaign,beforeView,response,publicEvents);
     await strip.screenshot({path:path.join(shots,`editorial-home-strip-${width}.png`)});
   }
-  await publicPage.locator('[data-promo-strip] a[data-flow-link]').click();
+  await publicPage.locator(`[data-promo-strip] [data-editorial-campaign="${stripCampaign}"] a[data-flow-link]`).click();
   await publicPage.waitForURL(base+`/books/${promoted}`);
   if(expectObservations)await poll(()=>assert.ok(sums(stripCampaign)[3]>=1));
   await action(page,stripCampaign,'pause');
+  for(const campaign of otherStripCampaigns)await action(page,campaign,'pause');
   await publicPage.goto(base+'/');
   assert.equal(await publicPage.locator('[data-promo-strip]').count(),0,'Paused promo strip remains visible');
   assert.equal(await publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"]`).count(),1,'The original home shelf should return');
@@ -266,7 +294,7 @@ async function observedCard(page,card,campaign,before,response,events){
   await guest.close();await admin.close();
   console.log(`PASS editorial native no-JS create/activate/pause/update/end; four real slots;390/1440;live safety;shared observations=${expectObservations}`);
  } finally {
-  const fixtureBooks=[promoted,host].filter(Boolean);
+  const fixtureBooks=[promoted,host,stripExtra].filter(Boolean);
   if(fixtureBooks.length)sql(`UPDATE books SET admin_hold=true WHERE id IN (${fixtureBooks.join(',')})`);
   if(browser)await browser.close();
   if(chapter)sql(`DELETE FROM chapter_publications WHERE chapter_id=${chapter}`);
