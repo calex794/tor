@@ -16,8 +16,22 @@ use tor_reading::services::toc::TocCursor;
 const START: &str = "<!--BOOK_TOC_ITEMS_START-->";
 const END: &str = "<!--BOOK_TOC_ITEMS_END-->";
 
+// Match String::replace's nonoverlapping semantics exactly. The usual page
+// has at most one marker of each kind; keep its buffer instead of copying it.
+fn strip_marker(mut html: String, marker: &str) -> String {
+    let Some(start) = html.find(marker) else {
+        return html;
+    };
+    let end = start + marker.len();
+    if html[end..].contains(marker) {
+        return html.replace(marker, "");
+    }
+    html.replace_range(start..end, "");
+    html
+}
+
 pub(super) fn strip_markers(html: String) -> String {
-    html.replace(START, "").replace(END, "")
+    strip_marker(strip_marker(html, START), END)
 }
 
 pub(super) async fn decorate(
@@ -202,4 +216,24 @@ fn render(
         out.push_str("</nav>");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strip_markers_preserves_sequential_replacement_semantics() {
+        for html in [
+            "plain text".to_owned(),
+            format!("before{START}after"),
+            format!("{START}{END}{START}{END}"),
+            format!("<!--BOOK_TOC_ITEMS_{START}END-->"),
+            format!("<!--BOOK_TOC_ITEMS_{END}START-->"),
+            format!("{END}text{START}"),
+        ] {
+            let expected = html.replace(START, "").replace(END, "");
+            assert_eq!(strip_markers(html), expected);
+        }
+    }
 }

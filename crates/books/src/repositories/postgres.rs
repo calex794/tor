@@ -106,6 +106,12 @@ impl PgCatalog {
     pub fn pool(&self) -> PgPool {
         self.pool.clone()
     }
+
+    /// Transfer the existing pool when this catalogue is no longer needed.
+    pub fn into_pool(self) -> PgPool {
+        self.pool
+    }
+
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
         let mut options = PgPoolOptions::new()
             .max_connections(3)

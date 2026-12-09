@@ -10,6 +10,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_accounts::{
     repositories::{
         moderation_books::ModerationBooksError, moderation_overdue_inbox::OverdueInboxItem,
@@ -54,12 +55,14 @@ fn render(rows: &[OverdueInboxItem]) -> String {
         let revision = r.source_revision;
         let hours = r.threshold_hours;
         let utc = pages::escape_html(&r.first_seen_utc);
-        items.push_str(&format!(
+        write!(
+            items,
             r#"<li class="admin-record"><strong>{label} #{id}</strong>
                 <div class="admin-record__meta"><p>Ревизия {revision} · Ожидание от {hours} ч</p>
                 <p>Замечено: {utc} UTC</p></div>
                 <a class="ui-button ui-button--ghost" href="{href}">Открыть очередь</a></li>"#
-        ));
+        )
+        .expect("String");
     }
     if rows.is_empty() {
         items.push_str(

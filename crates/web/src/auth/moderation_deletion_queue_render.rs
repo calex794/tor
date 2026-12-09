@@ -2,6 +2,7 @@
 //! Kept separate from the privileged decision handlers to enforce a bounded
 //! module size as filtering and accessible UI grow.
 use crate::pages;
+use std::fmt::Write as _;
 use tor_accounts::repositories::moderation_books::ModerationDeletionRequest;
 
 pub(super) struct DeletionQueueFilters<'a> {
@@ -36,7 +37,8 @@ pub(super) fn render_deletion_queue(
     let mut cards = String::new();
     for item in rows {
         let title = pages::escape_html(&item.title);
-        cards.push_str(&format!(
+        write!(
+            cards,
             r#"<article class="admin-record"><h2>{title}</h2>
                <p>Книга #{book} · Владелец #{owner} · Заявка #{revision}</p>
                <p><a href="/moderation/books/{book}/history">История решений по книге</a></p>
@@ -55,7 +57,8 @@ pub(super) fn render_deletion_queue(
             book = item.book_id,
             owner = item.owner_user_id,
             revision = item.request_revision
-        ));
+        )
+        .expect("String");
     }
     if cards.is_empty() {
         cards.push_str(r#"<p class="admin-report-empty">Ожидающих решения заявок нет.</p>"#);
@@ -63,7 +66,8 @@ pub(super) fn render_deletion_queue(
     if rows.len() == 40
         && let Some(last) = rows.last()
     {
-        cards.push_str(&format!(
+        write!(
+            cards,
             "<form method=\"get\" action=\"/moderation/books/deletions\">
                  <input type=\"hidden\" name=\"before\" value=\"{}\">
                  <input type=\"hidden\" name=\"q\" value=\"{search}\">
@@ -71,7 +75,8 @@ pub(super) fn render_deletion_queue(
                  <input type=\"hidden\" name=\"wait\" value=\"{wait}\">
                  <button type=\"submit\">Следующая страница</button></form>",
             last.book_id
-        ));
+        )
+        .expect("String");
     }
     pages::layout(
         "Модерация удаления книг",

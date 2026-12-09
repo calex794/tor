@@ -116,10 +116,11 @@ pub fn start(
         return Err(CoverError::Forbidden);
     }
     let client = Arc::new(YandexCdnPurge::new(resource_id, bearer)?);
-    let registry = PgPublicCoverPublications::new(catalog.pool());
+    let pool = catalog.into_pool();
+    let registry = PgPublicCoverPublications::new(pool.clone());
     let worker = CoverCdnLifecycle {
         registry: registry.clone(),
-        publisher: CoverDelivery::new(PgCoverSlots::new(catalog.pool()), storage.clone())
+        publisher: CoverDelivery::new(PgCoverSlots::new(pool), storage.clone())
             .with_publication_registry(registry.clone()),
         origin_cleanup: CoverOriginCleanup::new(registry.clone(), storage),
         cdn_purge: CoverCdnPurgeWorker::new(registry, client),

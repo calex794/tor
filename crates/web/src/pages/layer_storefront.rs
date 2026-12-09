@@ -106,10 +106,12 @@ pub fn offer_page(
     } else if !checkout_enabled {
         action.push_str("<p class=\"layer-note\" role=\"status\">Покупка временно отключена. Уже оплаченные сроки сохраняются.</p>");
     } else if viewer.is_none() {
-        action.push_str(&format!(
+        write!(
+            action,
             "<div class=\"layer-offer\"><a class=\"layer-offer__box layer-offer__box--button\" href=\"/login\">{price_card}
              <span class=\"layer-offer__meta\">Войти и приобрести доступ</span></a></div>"
-        ));
+        )
+        .expect("String");
     } else if let (Some(csrf), Some(key)) = (csrf, key) {
         let button = if offer.has_access && offer.term_kind == "lifetime" {
             "Купить бессрочный доступ"

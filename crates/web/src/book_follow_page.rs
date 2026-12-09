@@ -3,6 +3,7 @@
 
 use crate::auth_cookies::CookiePolicy;
 use axum::http::{HeaderMap, StatusCode};
+use std::fmt::Write as _;
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_social::services::follow::PgCreatorFollows;
 
@@ -106,9 +107,11 @@ impl FollowBookControl {
                     "Следить за автором",
                 )
             };
-            html.push_str(&format!(
+            write!(
+                html,
                 "<form method=\"post\" action=\"{route}\" class=\"book-hero-actions__follow\"><input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\"><button class=\"ui-button ui-button--ghost\" type=\"submit\">{text}</button></form>"
-            ));
+            )
+            .expect("String");
         }
         Ok((html, cookies, state.is_owner.then_some(user_id)))
     }
@@ -166,10 +169,12 @@ fn personalize_book_detail(
             && let Ok(chapter_id) = raw.parse::<u64>()
             && chapter_id > 0
         {
-            output.push_str(&format!(
+            write!(
+                output,
                 "<a class=\"ui-button ui-button--ghost ui-button--small\" \
                          href=\"/me/books/{book_id}/chapters/{chapter_id}/edit\">Редактировать</a>"
-            ));
+            )
+            .expect("String");
         }
         input = &input[end + END.len()..];
     }
