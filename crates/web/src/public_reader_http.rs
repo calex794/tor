@@ -264,6 +264,7 @@ pub(super) async fn reader_page(
     } else {
         pages::FreeReaderTransport::Legacy(requires_same_origin)
     };
+    let asset_source = matches!(transport, pages::FreeReaderTransport::CipherAssets { .. });
     let cipher_origin = match transport {
         pages::FreeReaderTransport::Cipher { origin, .. } => Some(origin),
         _ => None,
@@ -279,7 +280,11 @@ pub(super) async fn reader_page(
                 Some(control) => match control.verified_reader(&headers).await {
                     Ok(actor) => actor,
                     Err(_) => {
-                        if requires_same_origin || proof.is_some() || cipher_origin.is_some() {
+                        if requires_same_origin
+                            || proof.is_some()
+                            || cipher_origin.is_some()
+                            || asset_source
+                        {
                             return auth_cookies::private_response(
                                 StatusCode::SERVICE_UNAVAILABLE,
                                 &[],
@@ -398,7 +403,10 @@ pub(super) async fn reader_page(
     let policy = match cipher_origin {
         Some(origin) => free_reader_csp_for_origin(Some(origin)),
         None => free_reader_csp(
-            cfg!(feature = "s3-free") && chapter.body_markdown.is_empty() && !requires_same_origin,
+            cfg!(feature = "s3-free")
+                && chapter.body_markdown.is_empty()
+                && !requires_same_origin
+                && !asset_source,
         ),
     };
     let csp = match policy {
