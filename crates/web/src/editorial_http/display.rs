@@ -89,23 +89,60 @@ impl DisplayRuntime {
         self
     }
 
-    async fn home_cover_ids(&self, cards: &[EditorialCard], budget: Duration) -> HashSet<u64> {
+    async fn home_cover_ids(&self, ids: &[u64], budget: Duration) -> HashSet<u64> {
         let Some(delivery) = self.home_covers.as_ref() else {
             return HashSet::new();
         };
-        if cards.is_empty() || budget.is_zero() {
+        if ids.is_empty() || budget.is_zero() {
             return HashSet::new();
         }
-        let ids = cards
-            .iter()
-            .take(40)
-            .filter_map(|card| u64::try_from(card.book_id).ok())
-            .collect::<Vec<_>>();
-        tokio::time::timeout(budget, delivery.available_card_ids(&ids))
+        tokio::time::timeout(budget, delivery.available_card_ids(ids))
             .await
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default()
+    }
+
+    async fn home_markup(
+        &self,
+        cards: &[EditorialCard],
+        viewer: Option<&Viewer>,
+        remaining: Duration,
+        issuer: Option<&dyn ObservationIssuer>,
+    ) -> String {
+        if cards.is_empty() {
+            return String::new();
+        }
+        let started = tokio::time::Instant::now();
+        let budget = remaining.saturating_sub(Duration::from_millis(25));
+        let occupied = cards.iter().map(|card| card.book_id).collect::<Vec<_>>();
+        let organic_budget = budget.min(Duration::from_millis(75));
+        let organic = if organic_budget.is_zero() || occupied.len() >= 40 {
+            Vec::new()
+        } else {
+            tokio::time::timeout(
+                organic_budget,
+                self.previews.home_organic_fill(
+                    viewer.map(|value| (value.user_id, &value.session_digest)),
+                    &occupied,
+                ),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+        };
+        let ids = occupied
+            .into_iter()
+            .chain(organic.iter().map(|(id, _)| *id))
+            .take(40)
+            .filter_map(|id| u64::try_from(id).ok())
+            .collect::<Vec<_>>();
+        let cover_budget = budget
+            .saturating_sub(started.elapsed())
+            .min(Duration::from_millis(100));
+        let covers = self.home_cover_ids(&ids, cover_budget).await;
+        home_strip::render(cards, &organic, &covers, issuer)
     }
 
     pub(crate) async fn attach(
@@ -162,6 +199,12 @@ impl DisplayRuntime {
             .flatten()
             .unwrap_or_default();
         let remaining = Duration::from_millis(400).saturating_sub(started.elapsed());
+        if slot == PromotionSlot::HomePromoStrip {
+            let markup = self
+                .home_markup(&cards, viewer.as_ref(), remaining, observation)
+                .await;
+            return Html(html.0.replace(marker, &markup));
+        }
         let preview_budget = remaining.min(Duration::from_millis(150));
         let previews = if slot == PromotionSlot::ChapterEndFree
             && !cards.is_empty()
@@ -184,17 +227,9 @@ impl DisplayRuntime {
         } else {
             Vec::new()
         };
-        let covers = if slot == PromotionSlot::HomePromoStrip {
-            let budget = remaining
-                .saturating_sub(Duration::from_millis(25))
-                .min(Duration::from_millis(100));
-            self.home_cover_ids(&cards, budget).await
-        } else {
-            HashSet::new()
-        };
         Html(html.0.replace(
             marker,
-            &render_cards_with_previews(&cards, &previews, &covers, observation),
+            &render_cards_with_previews(&cards, &previews, observation),
         ))
     }
 }
@@ -205,20 +240,19 @@ pub(super) fn render_cards(
     cards: &[EditorialCard],
     issuer: Option<&dyn ObservationIssuer>,
 ) -> String {
-    render_cards_with_previews(cards, &[], &HashSet::new(), issuer)
+    render_cards_with_previews(cards, &[], issuer)
 }
 
 fn render_cards_with_previews(
     cards: &[EditorialCard],
     previews: &[ShelfCardPreview],
-    covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
 ) -> String {
     if cards
         .first()
         .is_some_and(|card| card.slot == PromotionSlot::HomePromoStrip)
     {
-        return home_strip::render(cards, covers, issuer);
+        return home_strip::render(cards, &[], &HashSet::new(), issuer);
     }
     let mut items = String::new();
     for card in cards.iter().take(4) {
