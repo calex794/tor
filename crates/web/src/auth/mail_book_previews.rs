@@ -354,7 +354,12 @@ pub(super) async fn enrich(
             };
             let catalog = PgCatalog::new(pool.clone());
             jobs.spawn(async move {
-                (id, catalog.private_mail_title_for_member(actor, signed_id).await)
+                (
+                    id,
+                    catalog
+                        .private_mail_title_for_member(actor, signed_id)
+                        .await,
+                )
             });
         }
         while !jobs.is_empty() {
