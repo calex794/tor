@@ -241,7 +241,13 @@ mod tests {
     fn assignment_budget_never_wraps_or_accepts_invalid_counts() {
         assert_eq!(check_daily_assignment_budget(980, 20), Ok(()));
         assert_eq!(check_daily_assignment_budget(1000, 0), Ok(()));
-        for (used, requested) in [(981, 20), (1000, 1), (-1, 1), (i64::MAX, 1), (0, usize::MAX)] {
+        for (used, requested) in [
+            (981, 20),
+            (1000, 1),
+            (-1, 1),
+            (i64::MAX, 1),
+            (0, usize::MAX),
+        ] {
             assert_eq!(
                 check_daily_assignment_budget(used, requested),
                 Err(FeedbackError::Limited)
