@@ -2,6 +2,9 @@
 use super::*;
 use tor_recommendations::services::contextual::{Action, Control, MODEL};
 
+#[path = "contextual/score_contract.rs"]
+mod score_contract;
+
 pub(super) async fn command(f: &Fixture, action: Action, generation: Option<&str>) -> String {
     let revision = f.store.contextual_status().await.unwrap().revision;
     f.store

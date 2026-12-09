@@ -305,9 +305,7 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         assert!(!html.contains("data-free-s3-chapter="));
 
         let changing = tor_web::free_author_publish::PgFreeAuthorPublisher::new(
-            tor_books::repositories::free_s3_publish::PgFreeS3Publication::new(
-                f.catalog.pool(),
-            ),
+            tor_books::repositories::free_s3_publish::PgFreeS3Publication::new(f.catalog.pool()),
             SeoOwnerChangeAfterSource {
                 store,
                 url: f.url.clone(),
@@ -335,9 +333,8 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
             ),
         );
         if packed {
-            let placement = tor_books::repositories::free_pack_attach::PgFreePackCatalog::new(
-                f.catalog.pool(),
-            );
+            let placement =
+                tor_books::repositories::free_pack_attach::PgFreePackCatalog::new(f.catalog.pool());
             let record = references
                 .current_pack_session(chapter, None)
                 .await

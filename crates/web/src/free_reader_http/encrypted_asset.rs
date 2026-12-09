@@ -110,14 +110,15 @@ async fn image(
         return deny(StatusCode::TOO_MANY_REQUESTS);
     };
     let result = tokio::time::timeout(Duration::from_secs(10), async {
-        if let Some(digest) = digest.as_ref() {
-            match state.accounts.active_session_user(digest).await {
-                Ok(Some(_)) => {}
+        let actor = match digest.as_ref() {
+            Some(digest) => match state.accounts.active_session_user(digest).await {
+                Ok(Some(actor)) => Some(actor),
                 Ok(None) => return Err(DeliveryError::Denied),
                 Err(_) => return Err(DeliveryError::Unavailable),
-            }
-        }
-        read_free_edition_asset_source(
+            },
+            None => None,
+        };
+        let image = read_free_edition_asset_source(
             &state.references,
             &state.assets,
             state.source.as_ref(),
@@ -128,7 +129,17 @@ async fn image(
             &asset_id,
             access,
         )
-        .await
+        .await?;
+        // Never deliver a private response after the presented session has
+        // ceased to identify the original actor, even for an open edition.
+        if let Some(digest) = digest.as_ref() {
+            match state.accounts.active_session_user(digest).await {
+                Ok(current) if current == actor => {}
+                Ok(_) => return Err(DeliveryError::Denied),
+                Err(_) => return Err(DeliveryError::Unavailable),
+            }
+        }
+        Ok(image)
     })
     .await;
     let image = match result {
