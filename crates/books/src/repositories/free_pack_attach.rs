@@ -199,7 +199,8 @@ impl PgFreePackCatalog {
         .map_err(write_error)?;
         for frame in ordered {
             let size_bytes = i64::try_from(frame.size_bytes).map_err(|_| AuthorError::Invalid)?;
-            let frame_offset = i64::try_from(frame.frame_offset).map_err(|_| AuthorError::Invalid)?;
+            let frame_offset =
+                i64::try_from(frame.frame_offset).map_err(|_| AuthorError::Invalid)?;
             let frame_bytes = i64::try_from(frame.frame_bytes).map_err(|_| AuthorError::Invalid)?;
             let next: i64 = sqlx::query_scalar(
                 "SELECT COALESCE(MAX(generation),0)+1
