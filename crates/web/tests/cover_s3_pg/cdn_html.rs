@@ -16,10 +16,20 @@ pub(super) fn verify(public_urls: &[(PublicCoverKind, String)]) {
     // Reuse the already approved ledger rows and copied objects in both phases.
     isolated_env::run_in_child_with_env(
         TEST,
-        &[(PHASE, Some("legacy")), (FLAG, None), (CARD, None), (MAIN, None)],
+        &[
+            (PHASE, Some("legacy")),
+            (FLAG, None),
+            (CARD, None),
+            (MAIN, None),
+        ],
     );
     let url = |kind| {
-        public_urls.iter().find(|(k, _)| *k == kind).unwrap().1.as_str()
+        public_urls
+            .iter()
+            .find(|(k, _)| *k == kind)
+            .unwrap()
+            .1
+            .as_str()
     };
     isolated_env::run_in_child_with_env(
         TEST,

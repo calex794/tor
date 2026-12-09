@@ -165,7 +165,10 @@ async fn check_disabled_phase(url: &str, phase: &str) {
     match phase {
         "read_only" => {
             let path = std::env::var("TOR_TEST_LAYER_PATH").expect("fixture route");
-            let buyer: i64 = std::env::var("TOR_TEST_LAYER_BUYER_ID").unwrap().parse().unwrap();
+            let buyer: i64 = std::env::var("TOR_TEST_LAYER_BUYER_ID")
+                .unwrap()
+                .parse()
+                .unwrap();
             let fields = std::env::var("TOR_TEST_LAYER_FORM").expect("fixture form");
             let csrf = std::env::var("TOR_TEST_LAYER_CSRF").expect("fixture CSRF");
             let response = get(&read_only, &path, None).await;
@@ -193,7 +196,9 @@ async fn check_disabled_phase(url: &str, phase: &str) {
             assert_eq!(
                 pg(
                     url,
-                    &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}")
+                    &format!(
+                        "SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}"
+                    )
                 ),
                 450
             );
@@ -212,7 +217,10 @@ async fn check_disabled_phase(url: &str, phase: &str) {
             );
         }
         "historical" => {
-            let chapter: i64 = std::env::var("TOR_TEST_LAYER_CHAPTER").unwrap().parse().unwrap();
+            let chapter: i64 = std::env::var("TOR_TEST_LAYER_CHAPTER")
+                .unwrap()
+                .parse()
+                .unwrap();
             let historical = get(&read_only, "/me/library/layers", Some(&buyer_token)).await;
             assert_eq!(historical.status(), StatusCode::OK);
             let historical = html(historical).await;

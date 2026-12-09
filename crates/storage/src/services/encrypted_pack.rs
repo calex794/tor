@@ -19,6 +19,7 @@ pub struct EncryptedPackMember {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct EncryptedPackTarget {
+    id: ObjectId,
     bucket: String,
     key: String,
     size: u64,
@@ -26,6 +27,10 @@ pub struct EncryptedPackTarget {
 }
 
 impl EncryptedPackTarget {
+    pub fn id(&self) -> &ObjectId {
+        &self.id
+    }
+
     pub fn bucket(&self) -> &str {
         &self.bucket
     }
@@ -51,6 +56,43 @@ pub struct EncryptedPackFrame {
 }
 
 impl EncryptedPackFrame {
+    /// Reconstruct only after an exact committed catalog join, never from
+    /// HTTP input. This checks geometry; the selected range still needs SHA.
+    #[cfg(feature = "pg")]
+    pub(crate) fn from_catalog(
+        id: ObjectId,
+        bucket: String,
+        size: u64,
+        sha256: [u8; 32],
+        member: EncryptedPackMember,
+        offset: u64,
+    ) -> Result<Self, StorageError> {
+        if !valid_private_bucket(&bucket)
+            || !(17..=MAX_FREE_PACK_BYTES).contains(&size)
+            || sha256 == [0; 32]
+            || member.object.kind != EncryptedObjectKind::Chapter
+            || !valid_ciphertext_size(&member.object)
+            || member.object.sha256_ciphertext == [0; 32]
+            || offset
+                .checked_add(member.object.size_bytes)
+                .is_none_or(|end| end > size)
+        {
+            return Err(StorageError::Invalid);
+        }
+        let target = EncryptedPackTarget {
+            key: format!("private/encrypted-packs/{}.bin", id.as_str()),
+            id,
+            bucket,
+            size,
+            sha256,
+        };
+        Ok(Self {
+            target,
+            member,
+            offset,
+        })
+    }
+
     pub fn target(&self) -> &EncryptedPackTarget {
         &self.target
     }
@@ -61,6 +103,11 @@ impl EncryptedPackFrame {
 
     pub fn size(&self) -> u64 {
         self.member.object.size_bytes
+    }
+
+    #[cfg(feature = "pg")]
+    pub(crate) fn offset(&self) -> u64 {
+        self.offset
     }
 
     fn last_byte(&self) -> u64 {
@@ -92,6 +139,15 @@ impl EncryptedPackFrame {
     }
 }
 
+/// Trusted server-only range transport, independent of signed object delivery.
+#[async_trait::async_trait]
+pub trait EncryptedPackFrameStore: Send + Sync {
+    async fn fetch_encrypted_frame(
+        &self,
+        frame: &EncryptedPackFrame,
+    ) -> Result<Vec<u8>, StorageError>;
+}
+
 pub struct PreparedEncryptedPack {
     target: EncryptedPackTarget,
     members: Vec<EncryptedPackMember>,
@@ -109,6 +165,11 @@ pub struct VerifiedEncryptedPack {
 impl VerifiedEncryptedPack {
     pub fn target(&self) -> &EncryptedPackTarget {
         &self.target
+    }
+
+    #[cfg(feature = "pg")]
+    pub(crate) fn frames(&self) -> &[EncryptedPackFrame] {
+        &self.frames
     }
 
     pub fn frame(
@@ -171,6 +232,7 @@ pub fn prepare_encrypted_pack(
         bytes.extend_from_slice(ciphertext);
     }
     let target = EncryptedPackTarget {
+        id: pack_id.clone(),
         bucket: bucket.to_owned(),
         key: format!("private/encrypted-packs/{}.bin", pack_id.as_str()),
         size,

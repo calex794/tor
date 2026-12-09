@@ -4,7 +4,10 @@ use crate::{
     domain::provider::StorageError,
     services::{
         bounded_body::read_bounded_body,
-        encrypted_pack::{EncryptedPackFrame, PreparedEncryptedPack, VerifiedEncryptedPack},
+        encrypted_pack::{
+            EncryptedPackFrame, EncryptedPackFrameStore, PreparedEncryptedPack,
+            VerifiedEncryptedPack,
+        },
         free_pack_read::PackReadDeadline,
     },
 };
@@ -14,6 +17,7 @@ use tokio::sync::Semaphore;
 
 static PROOF_SLOT: Semaphore = Semaphore::const_new(1);
 
+#[derive(Clone)]
 pub struct S3EncryptedPackStore {
     client: Client,
 }
@@ -103,6 +107,16 @@ impl S3EncryptedPackStore {
             .await??;
         frame.verify_ciphertext(&bytes)?;
         Ok(bytes)
+    }
+}
+
+#[async_trait::async_trait]
+impl EncryptedPackFrameStore for S3EncryptedPackStore {
+    async fn fetch_encrypted_frame(
+        &self,
+        frame: &EncryptedPackFrame,
+    ) -> Result<Vec<u8>, StorageError> {
+        self.fetch_frame(frame).await
     }
 }
 
