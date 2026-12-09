@@ -136,7 +136,8 @@ impl SeoAnalyticsStore for PgSeoAnalytics {
             .map(|m| i64::try_from(m.impressions))
             .transpose()
             .map_err(|_| E::InvalidResponse)?;
-        let provider_rows = i64::try_from(snapshot.provider_rows).map_err(|_| E::InvalidResponse)?;
+        let provider_rows =
+            i64::try_from(snapshot.provider_rows).map_err(|_| E::InvalidResponse)?;
         let omitted_rows = i64::try_from(snapshot.omitted_rows).map_err(|_| E::InvalidResponse)?;
         let mut tx = self.pool.begin().await.map_err(|_| E::Unavailable)?;
         limits(&mut tx, false).await?;
