@@ -129,7 +129,8 @@ impl VolumeDiscountQuote {
         if let Some(policy) = applied_policy {
             // Each entitlement still costs at least one minor unit. Split the
             // available savings by capacity, breaking remainder ties by ID.
-            let count = i64::try_from(offers.len()).map_err(|_| BatchCheckoutError::InvalidBatch)?;
+            let count =
+                i64::try_from(offers.len()).map_err(|_| BatchCheckoutError::InvalidBatch)?;
             let capacity = list_total
                 .get()
                 .checked_sub(count)
