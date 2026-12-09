@@ -199,7 +199,10 @@ mod tests {
                 block_index,
                 char_offset: 3,
             };
-            assert_eq!(valid_text_place(place, &blocks), Err(ProgressError::Invalid));
+            assert_eq!(
+                valid_text_place(place, &blocks),
+                Err(ProgressError::Invalid)
+            );
             assert!(!is_completed_place(place, &blocks));
         }
         for char_offset in [i32::MIN, -1, 2, 4, i32::MAX] {
