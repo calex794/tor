@@ -201,22 +201,21 @@ pub(super) async fn page(
     if hidden.is_empty() {
         body.push_str("<p>Скрытых доступных книг нет.</p>");
     }
-    if hidden.len() == 20 {
-        if let Some(last) = hidden.last() {
-            let _ = write!(
-                body,
-                "<p><a href=\"/me/recommendations?after={}\">Следующая страница</a></p>",
-                html::escape_html(&last.book_id)
-            );
-        }
+    if hidden.len() == 20
+        && let Some(last) = hidden.last()
+    {
+        let _ = write!(
+            body,
+            "<p><a href=\"/me/recommendations?after={}\">Следующая страница</a></p>",
+            html::escape_html(&last.book_id)
+        );
     }
     body.push_str("<p><a href=\"/me\">В кабинет</a></p></div></section>");
-    if state.enabled {
-        if let Ok(feed) =
+    if state.enabled
+        && let Ok(feed) =
             api::load(&state, Some((user_id, digest)), Surface::Library, None, 10).await
-        {
-            body.push_str(&panel(&feed, &csrf));
-        }
+    {
+        body.push_str(&panel(&feed, &csrf));
     }
     secure_page(
         html::layout("Рекомендации", "Скрытые книги и личный выбор", &body),

@@ -16,10 +16,10 @@ pub struct TeamInvite {
     pub state: String,
 }
 fn db_error(e: sqlx::Error) -> TeamError {
-    if let sqlx::Error::Database(ref db) = e {
-        if db.code().as_deref() == Some("23505") {
-            return TeamError::Conflict;
-        }
+    if let sqlx::Error::Database(ref db) = e
+        && db.code().as_deref() == Some("23505")
+    {
+        return TeamError::Conflict;
     }
     TeamError::Unavailable
 }

@@ -521,12 +521,12 @@ pub(super) async fn login(
             },
             stored.as_ref().map(|u| u.id),
         );
-        if let Some(ref guard) = spray {
-            if !login_limiter::spray_failure(&state, guard).await {
-                eprintln!("TOR_AUTH_UNAVAILABLE stage=spray_record");
-                if guard.enforcing() {
-                    return auth_limit_error(StatusCode::SERVICE_UNAVAILABLE, false);
-                }
+        if let Some(ref guard) = spray
+            && !login_limiter::spray_failure(&state, guard).await
+        {
+            eprintln!("TOR_AUTH_UNAVAILABLE stage=spray_record");
+            if guard.enforcing() {
+                return auth_limit_error(StatusCode::SERVICE_UNAVAILABLE, false);
             }
         }
         return invalid_credentials();

@@ -81,15 +81,13 @@ async fn projection_child() {
     for (path, expected, variant) in routes {
         let response = request(&app, path).await;
         assert_eq!(response.status(), StatusCode::OK, "{path}: cover HTML");
-        if enabled {
-            if let Some(csp) = response.headers().get("content-security-policy") {
-                let csp = csp.to_str().unwrap();
-                assert!(
-                    csp.contains("img-src 'self' https://cdn.example;"),
-                    "{path}: allow only the verified image origin"
-                );
-                assert!(csp.contains("script-src 'none'"));
-            }
+        if enabled && let Some(csp) = response.headers().get("content-security-policy") {
+            let csp = csp.to_str().unwrap();
+            assert!(
+                csp.contains("img-src 'self' https://cdn.example;"),
+                "{path}: allow only the verified image origin"
+            );
+            assert!(csp.contains("script-src 'none'"));
         }
         let body = to_bytes(response.into_body(), 262_144).await.unwrap();
         let html = String::from_utf8_lossy(&body);

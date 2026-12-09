@@ -232,10 +232,10 @@ fn library_layout_cookie(headers: &HeaderMap) -> Option<&'static str> {
             continue;
         };
         for item in raw.split(';') {
-            if let Some(("tor-ui-library-v1", mode)) = item.trim().split_once('=') {
-                if let Some(mode) = library_layout_mode(mode) {
-                    return Some(mode);
-                }
+            if let Some(("tor-ui-library-v1", mode)) = item.trim().split_once('=')
+                && let Some(mode) = library_layout_mode(mode)
+            {
+                return Some(mode);
             }
         }
     }

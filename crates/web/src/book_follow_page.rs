@@ -163,15 +163,13 @@ fn personalize_book_detail(
             && raw.len() <= 20
             && !raw.is_empty()
             && raw.bytes().all(|value| value.is_ascii_digit())
+            && let Ok(chapter_id) = raw.parse::<u64>()
+            && chapter_id > 0
         {
-            if let Ok(chapter_id) = raw.parse::<u64>() {
-                if chapter_id > 0 {
-                    output.push_str(&format!(
-                        "<a class=\"ui-button ui-button--ghost ui-button--small\" \
+            output.push_str(&format!(
+                "<a class=\"ui-button ui-button--ghost ui-button--small\" \
                          href=\"/me/books/{book_id}/chapters/{chapter_id}/edit\">Редактировать</a>"
-                    ));
-                }
-            }
+            ));
         }
         input = &input[end + END.len()..];
     }

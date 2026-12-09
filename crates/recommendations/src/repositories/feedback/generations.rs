@@ -35,17 +35,17 @@ impl PgRecommendations {
         let Some(row) = row else { return Ok(false) };
         let id: String = row.try_get("id")?;
         let cursor: i64 = row.try_get("cursor_book_id")?;
-        if cursor == 0 {
-            if let Err(error) = super::sources::global_sources(&mut tx, &id).await {
-                // SQL errors abort the transaction and leave the prior pointer safe.
-                // Resource-limit rejection is a deliberate terminal build result.
-                if error == FeedbackError::Limited {
-                    sqlx::query("UPDATE rec_generations SET status='rejected',finished_at=now() WHERE id=$1::uuid")
+        if cursor == 0
+            && let Err(error) = super::sources::global_sources(&mut tx, &id).await
+        {
+            // SQL errors abort the transaction and leave the prior pointer safe.
+            // Resource-limit rejection is a deliberate terminal build result.
+            if error == FeedbackError::Limited {
+                sqlx::query("UPDATE rec_generations SET status='rejected',finished_at=now() WHERE id=$1::uuid")
                         .bind(&id).execute(&mut *tx).await?;
-                    tx.commit().await?;
-                }
-                return Err(error);
+                tx.commit().await?;
             }
+            return Err(error);
         }
         let books: Vec<i64> = sqlx::query_scalar(
             "SELECT id FROM rec_materializable_books WHERE id>$1 ORDER BY id LIMIT 8",

@@ -211,7 +211,7 @@ impl tor_storage::services::reconciliation::PrivateRegisteredHead for FakeHead {
         use tor_storage::services::reconciliation::RegisteredHeadResult;
         if self
             .fail_remaining
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
             .is_ok()
         {
             return Err(StorageError::Unavailable);

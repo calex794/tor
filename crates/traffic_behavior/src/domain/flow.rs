@@ -109,16 +109,16 @@ impl FlowVisitWindows {
             self.recency.remove(&(previous.at_millis, subject));
             false
         } else {
-            if self.active.len() >= self.max_subjects {
-                if let Some((_, oldest)) = self.recency.pop_first() {
-                    self.active.remove(&oldest);
-                    self.evicted = self.evicted.saturating_add(1);
-                    // The next arrival of the evicted subject might belong
-                    // to the same 30-minute visit. No identity is persisted.
-                    self.uncertain_until_millis = self
-                        .uncertain_until_millis
-                        .max(now.saturating_add(VISIT_IDLE_MS));
-                }
+            if self.active.len() >= self.max_subjects
+                && let Some((_, oldest)) = self.recency.pop_first()
+            {
+                self.active.remove(&oldest);
+                self.evicted = self.evicted.saturating_add(1);
+                // The next arrival of the evicted subject might belong
+                // to the same 30-minute visit. No identity is persisted.
+                self.uncertain_until_millis = self
+                    .uncertain_until_millis
+                    .max(now.saturating_add(VISIT_IDLE_MS));
             }
             now >= self.uncertain_until_millis
         };

@@ -47,15 +47,15 @@ pub(super) fn render(request: &CatalogPageQuery<'_>) -> String {
         request.page_number,
     )
     .expect("format current page");
-    if let Some(after) = request.cursor {
-        if let Some(next) = request.page_number.checked_add(1) {
-            write!(
+    if let Some(after) = request.cursor
+        && let Some(next) = request.page_number.checked_add(1)
+    {
+        write!(
                 out,
                 r#"<a class="ui-button ui-button--ghost" rel="next" href="{base}&amp;after={}&amp;page={next}">Вперёд</a>"#,
                 encode_search_term(after),
             )
             .expect("format next page");
-        }
     }
     out.push_str("</nav>");
     out

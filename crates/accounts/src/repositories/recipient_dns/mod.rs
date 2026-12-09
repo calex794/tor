@@ -74,14 +74,14 @@ fn negative<T>(domain: &str, error: NetError) -> DnsAnswer<T> {
         {
             return DnsAnswer::TemporaryFailure;
         }
-        if records.soa.is_some() {
-            if let Some(ttl) = records.negative_ttl {
-                return match records.response_code {
-                    ResponseCode::NXDomain => DnsAnswer::NxDomain { ttl },
-                    ResponseCode::NoError => DnsAnswer::NoData { ttl },
-                    _ => DnsAnswer::TemporaryFailure,
-                };
-            }
+        if records.soa.is_some()
+            && let Some(ttl) = records.negative_ttl
+        {
+            return match records.response_code {
+                ResponseCode::NXDomain => DnsAnswer::NxDomain { ttl },
+                ResponseCode::NoError => DnsAnswer::NoData { ttl },
+                _ => DnsAnswer::TemporaryFailure,
+            };
         }
     }
     DnsAnswer::TemporaryFailure

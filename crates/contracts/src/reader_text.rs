@@ -185,45 +185,45 @@ fn inline(
         let candidate = short_prefix(rest);
         if depth < 6 {
             // Links are explicit and protocol restricted. Images are not parsed.
-            if rest.starts_with('[') && (i == 0 || !line[..i].ends_with('!')) {
-                if let Some(label_end) = candidate.find("](") {
-                    if let Some(end) = candidate[label_end + 2..].find(')') {
-                        let label = &rest[1..label_end];
-                        let href = &rest[label_end + 2..label_end + 2 + end];
-                        if !label.is_empty() && safe_link(href) {
-                            text_segment(offsets, out, block, base + plain, &line[plain..i]);
-                            // A link destination is an uncontrolled plaintext side channel.
-                            // Protected output retains the label and its source offsets only.
-                            if out.encoder.is_none() {
-                                write!(
-                                    out,
-                                    "<a href=\"{}\" rel=\"nofollow noopener noreferrer\">",
-                                    escape_html(href)
-                                )
-                                .expect("writing into String");
-                            }
-                            inline(offsets, out, block, label, base + i + 1, depth + 1);
-                            if out.encoder.is_none() {
-                                out.push_str("</a>");
-                            }
-                            i += label_end + 3 + end;
-                            plain = i;
-                            continue;
-                        }
-                    }
-                }
-            }
-            // Inline code is literal; nested markup is never interpreted here.
-            if rest.starts_with('\u{60}') {
-                if let Some(end) = candidate[1..].find('\u{60}') {
+            if rest.starts_with('[')
+                && (i == 0 || !line[..i].ends_with('!'))
+                && let Some(label_end) = candidate.find("](")
+                && let Some(end) = candidate[label_end + 2..].find(')')
+            {
+                let label = &rest[1..label_end];
+                let href = &rest[label_end + 2..label_end + 2 + end];
+                if !label.is_empty() && safe_link(href) {
                     text_segment(offsets, out, block, base + plain, &line[plain..i]);
-                    out.push_str("<code>");
-                    text_segment(offsets, out, block, base + i + 1, &rest[1..1 + end]);
-                    out.push_str("</code>");
-                    i += end + 2;
+                    // A link destination is an uncontrolled plaintext side channel.
+                    // Protected output retains the label and its source offsets only.
+                    if out.encoder.is_none() {
+                        write!(
+                            out,
+                            "<a href=\"{}\" rel=\"nofollow noopener noreferrer\">",
+                            escape_html(href)
+                        )
+                        .expect("writing into String");
+                    }
+                    inline(offsets, out, block, label, base + i + 1, depth + 1);
+                    if out.encoder.is_none() {
+                        out.push_str("</a>");
+                    }
+                    i += label_end + 3 + end;
                     plain = i;
                     continue;
                 }
+            }
+            // Inline code is literal; nested markup is never interpreted here.
+            if rest.starts_with('\u{60}')
+                && let Some(end) = candidate[1..].find('\u{60}')
+            {
+                text_segment(offsets, out, block, base + plain, &line[plain..i]);
+                out.push_str("<code>");
+                text_segment(offsets, out, block, base + i + 1, &rest[1..1 + end]);
+                out.push_str("</code>");
+                i += end + 2;
+                plain = i;
+                continue;
             }
             let mut consumed = false;
             for (marker, tag) in [("**", "strong"), ("__", "strong"), ("*", "em"), ("_", "em")] {
@@ -235,26 +235,24 @@ fn inline(
                 }
                 if rest.starts_with(marker)
                     && !(marker.len() == 1 && rest.starts_with(&marker.repeat(2)))
+                    && let Some(end) = candidate[marker.len()..].find(marker)
+                    && end > 0
                 {
-                    if let Some(end) = candidate[marker.len()..].find(marker) {
-                        if end > 0 {
-                            text_segment(offsets, out, block, base + plain, &line[plain..i]);
-                            write!(out, "<{tag}>").expect("writing into String");
-                            inline(
-                                offsets,
-                                out,
-                                block,
-                                &rest[marker.len()..marker.len() + end],
-                                base + i + marker.len(),
-                                depth + 1,
-                            );
-                            write!(out, "</{tag}>").expect("writing into String");
-                            i += marker.len() * 2 + end;
-                            plain = i;
-                            consumed = true;
-                            break;
-                        }
-                    }
+                    text_segment(offsets, out, block, base + plain, &line[plain..i]);
+                    write!(out, "<{tag}>").expect("writing into String");
+                    inline(
+                        offsets,
+                        out,
+                        block,
+                        &rest[marker.len()..marker.len() + end],
+                        base + i + marker.len(),
+                        depth + 1,
+                    );
+                    write!(out, "</{tag}>").expect("writing into String");
+                    i += marker.len() * 2 + end;
+                    plain = i;
+                    consumed = true;
+                    break;
                 }
             }
             if consumed {

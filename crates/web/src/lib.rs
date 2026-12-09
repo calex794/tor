@@ -155,15 +155,15 @@ async fn health() -> &'static str {
     "ok"
 }
 async fn ready(State(state): State<AppState>) -> (StatusCode, &'static str) {
-    if let Some(catalog) = state.postgres {
-        if catalog.probe().await.is_err() {
-            return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
-        }
+    if let Some(catalog) = state.postgres
+        && catalog.probe().await.is_err()
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
     }
-    if let Some(reader) = state.reader {
-        if reader.probe().await.is_err() {
-            return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
-        }
+    if let Some(reader) = state.reader
+        && reader.probe().await.is_err()
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
     }
     (StatusCode::OK, "ok") // demo mode has neither PG adapter
 }

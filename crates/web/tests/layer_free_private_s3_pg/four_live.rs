@@ -136,7 +136,8 @@ pub(super) async fn paid_router(url: &str, accounts: &PgAccounts, client: &Clien
         BUCKET.to_owned(),
     )
     .unwrap();
-    let router = tor_web::router_with_postgres_reading_auth_paid_grants_browser(
+
+    tor_web::router_with_postgres_reading_auth_paid_grants_browser(
         PgCatalog::connect(url).await.unwrap(),
         PgReader::new(pool),
         accounts.clone(),
@@ -145,8 +146,7 @@ pub(super) async fn paid_router(url: &str, accounts: &PgAccounts, client: &Clien
         (Arc::new(signer), ENDPOINT.to_owned()),
         None,
     )
-    .unwrap();
-    router
+    .unwrap()
 }
 
 pub(super) async fn verify(
