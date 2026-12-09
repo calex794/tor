@@ -292,6 +292,19 @@ async fn direct(fixture: &Fixture<'_>) {
         )
     };
     assert_eq!(exposure(), 0);
+    let corrupt = tor_web::with_paid_verified_asset_source(
+        fixture.base.clone(),
+        Arc::new(ImageWitness {
+            source: fixture.source.clone(),
+            effect: ImageEffect::Corrupt,
+        }),
+    );
+    denied(
+        request(&corrupt, pinned, &token, &body, ACCEPT, IMAGE).await,
+        StatusCode::SERVICE_UNAVAILABLE,
+    )
+    .await;
+    assert_eq!(exposure(), 0);
     exact(
         request(&app, pinned, &token, &body, ACCEPT, IMAGE).await,
         pinned,
