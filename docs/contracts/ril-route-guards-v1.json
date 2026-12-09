@@ -3147,6 +3147,13 @@
     },
     {
       "method": "POST",
+      "template": "/api/v1/reader/layer/free/{id}/assets/{version}/{asset}",
+      "source": "crates/web/src/free_reader_http.rs",
+      "handler": "layer_archive::asset::image",
+      "policy": "scoped"
+    },
+    {
+      "method": "POST",
       "template": "/api/v1/reader/layer/free/{id}/grant",
       "source": "crates/web/src/free_reader_http.rs",
       "handler": "layer_archive::grant",

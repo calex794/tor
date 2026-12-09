@@ -8,6 +8,7 @@
 mod assets;
 mod current_free;
 mod free_assets;
+mod paid_source;
 mod saved_free;
 mod verified_source;
 pub use assets::{issue_paid_admin_asset_grant, issue_paid_asset_grant};
@@ -19,6 +20,7 @@ pub use free_assets::{
     issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
     FreeAssetAccess,
 };
+pub use paid_source::{read_paid_encrypted_chapter_source, VerifiedPaidChapter};
 pub use saved_free::{
     issue_saved_encrypted_free_grant, SavedEncryptedFreeGrant, SavedEncryptedFreePort,
     SavedEncryptedFreeRef,
