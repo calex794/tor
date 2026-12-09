@@ -12,8 +12,7 @@ pub(crate) fn guest_chapter(excerpt: &GuestChapterExcerpt) -> Html<String> {
             .split("\n\n")
             .filter(|paragraph| !paragraph.trim().is_empty())
             .map(|paragraph| format!("<p>{}</p>", escape_html(paragraph).replace('\n', "<br>")))
-            .collect::<Vec<_>>()
-            .join("")
+            .collect::<String>()
     };
     let html = include_str!("../../templates/reader_guest.html")
         .replace("<!--BOOK_ID-->", &excerpt.book_id.to_string())

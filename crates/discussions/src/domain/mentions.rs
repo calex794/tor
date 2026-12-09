@@ -1,4 +1,6 @@
 //! E-03: recognise selected identities and typed handles without trusting HTML.
+use std::fmt::Write as _;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MentionKey {
     User(i64),
@@ -109,7 +111,7 @@ pub fn canonicalize(
                 if !recipients.contains(&id) {
                     recipients.push(id);
                 }
-                result.push_str(&format!("@[user:{id}]"));
+                write!(result, "@[user:{id}]").expect("String");
             }
             _ if matches!(mention.key, MentionKey::Handle(_)) && candidate.is_none() => {
                 result.push_str(&body[mention.start..mention.end]);

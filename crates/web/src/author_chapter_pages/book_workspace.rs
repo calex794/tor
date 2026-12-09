@@ -43,11 +43,7 @@ pub fn detail_with_covers_with_demand_page(
             escape_html(csrf)
         )
     };
-    let import = if published {
-        String::new()
-    } else {
-        format!("<a class=\"ui-button ui-button--ghost\" href=\"/me/books/{}/chapters/import\">Импорт глав из файла</a>", book.id)
-    };
+    let import = format!("<a class=\"ui-button ui-button--ghost\" href=\"/me/books/{}/chapters/import\">Импорт глав из файла</a>", book.id);
     let age_link = if age_editor_enabled {
         format!(
             "<a href=\"/me/books/{}/settings/access-level\">Возрастной уровень книги (18+/21+)</a>",

@@ -34,6 +34,8 @@ mod h_author_index_cases;
 mod h_cover_cases;
 #[path = "auth_postgres/http_helpers.rs"]
 mod http_helpers;
+#[path = "auth_postgres/owner_toc_cases.rs"]
+mod owner_toc_cases;
 #[path = "auth_postgres/pg_outage.rs"]
 mod pg_outage;
 use http_helpers::json_request;
@@ -938,9 +940,11 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
         request("POST", "/login", &with_next, &login_csrf_cookie, ORIGIN),
     )
     .await;
-    h_account_cases::login_returns_to_public_reader(&app, &logged).await;
-    c11_cases::resume_after_login(&app, &logged).await;
+    assert_eq!(logged.status(), StatusCode::SEE_OTHER);
+    assert_eq!(logged.headers()[header::LOCATION], "/reader/101");
     let second_session = cookie(&logged, "tor-dev-session=");
+    h_account_cases::login_returns_to_public_reader(&app, &second_session).await;
+    c11_cases::resume_after_login(&app, &second_session).await;
     c11_cases::second_session_reads_saved_progress(&app, &second_session).await;
     c11_cases::stale_second_session_cannot_overwrite(&app, &second_session).await;
     c11_cases::concurrent_sessions_one_progress_winner(&app, &second_session).await;
@@ -953,6 +957,12 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
     .await
     .expect("C06 paid HTTP journey exceeded 90 seconds");
 
+    // C06 logged out the second session; the original is still active here.
+    b06_cases::verify_public_import_append(&app, &lookup, book_id).await;
+    owner_toc_cases::verify_shared_owner_toc(&app, &lookup, book_id, &session, &second_session)
+        .await;
+
+    h_author_index_cases::creation_related_selection(&app, &session, book_id).await;
     let logout_csrf = csrf_token(&private_html);
     let combined_cookies = format!("{session}; {new_csrf_cookie}");
     let logout = format!("csrf_token={logout_csrf}");

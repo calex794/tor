@@ -22,7 +22,7 @@ use tor_books::{
     repositories::{postgres::PgAuthoring, PgCatalog},
     services::{
         authoring::new_book,
-        chapter_file_import::{fingerprint, parse_text},
+        chapter_file_import::{fingerprint, fingerprint_for_mode, parse_text, ChapterImportMode},
     },
 };
 use tor_imports::{
@@ -70,16 +70,40 @@ impl ChapterImportObjectStore for MemoryStore {
     ) -> Result<Vec<u8>, StoreError> {
         let objects = self.0.lock().await;
         let bytes = objects.get(key).ok_or(StoreError::Unavailable)?;
-        let actual: [u8; 32] = Sha256::digest(bytes).into();
-        if bytes.len() != expected_size as usize || bytes.len() > max_bytes || actual != *sha256 {
+        if usize::try_from(expected_size).ok() != Some(bytes.len()) || bytes.len() > max_bytes {
             return Err(StoreError::Corrupt);
         }
-        Ok(bytes.clone())
+        let bytes = bytes.clone();
+        drop(objects);
+        let actual: [u8; 32] = Sha256::digest(&bytes).into();
+        if actual != *sha256 {
+            return Err(StoreError::Corrupt);
+        }
+        Ok(bytes)
     }
 
     async fn delete(&self, key: &str) -> Result<(), StoreError> {
         self.0.lock().await.remove(key);
         Ok(())
+    }
+}
+
+#[tokio::test]
+async fn memory_store_rejects_unrepresentable_and_mismatched_sizes() {
+    let store = MemoryStore::default();
+    let key = "staging/chapters/numeric-fixture";
+    let bytes = b"x";
+    let hash: [u8; 32] = Sha256::digest(bytes).into();
+    store.put_verified(key, bytes, &hash).await.unwrap();
+    assert_eq!(
+        store.get_verified(key, 1, &hash, 1).await.unwrap(),
+        bytes.to_vec()
+    );
+    for size in [-1, 0, 2, (1_i64 << 32) + 1, i64::MAX] {
+        assert!(matches!(
+            store.get_verified(key, size, &hash, 1).await,
+            Err(StoreError::Corrupt)
+        ));
     }
 }
 
@@ -117,7 +141,12 @@ async fn call(
 }
 
 fn fingerprint_hex(value: &[u8; 32]) -> String {
-    value.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(64);
+    for byte in value {
+        write!(encoded, "{byte:02x}").expect("writing to String");
+    }
+    encoded
 }
 
 #[tokio::test]
@@ -534,12 +563,15 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
         2
     );
 
-    // Publishing a book must close the queued import route before any S3 PUT,
-    // even if the caller is still the authenticated owner.
     authoring.release_book(owner, book_id).await.unwrap();
-    let published_text = "Глава 2: После публикации\nНовая глава";
+    // A conflicting number must fail before staging, even on a public book.
+    let published_text = "Глава 2: Занятый номер\nЭта глава не должна замениться";
     let published_chapters = parse_text("published.txt", published_text).unwrap();
-    let published_fp = fingerprint(book_id, &published_chapters);
+    let published_fp = fingerprint_for_mode(
+        ChapterImportMode::PublishedAppend,
+        book_id,
+        &published_chapters,
+    );
     let published_response = call(
         &app,
         &queue_path,
@@ -557,11 +589,11 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
     assert_eq!(
         published_response.0,
         StatusCode::CONFLICT,
-        "S023 cannot import into an already published book"
+        "an append cannot replace a published chapter"
     );
     assert!(
         store.0.lock().await.is_empty(),
-        "published-book refusal must precede private S3 staging"
+        "the range check must precede private S3 staging"
     );
     assert_eq!(
         authoring
@@ -570,7 +602,56 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
             .unwrap()
             .len(),
         2,
-        "rejected published-book import must not add chapters"
+        "a rejected range must not add any chapters"
     );
+
+    let continuation = "Глава 3: После публикации\nНовая глава";
+    let chapters = parse_text("published.txt", continuation).unwrap();
+    let payload = json!({
+        "filename": "published.txt",
+        "text": continuation,
+        "csrf_token": csrf,
+        "command_key": generate_session_token(),
+        "fingerprint": fingerprint_hex(&fingerprint_for_mode(ChapterImportMode::PublishedAppend, book_id, &chapters)),
+    });
+    let mut stale = payload.clone();
+    stale["fingerprint"] = json!(fingerprint_hex(&fingerprint(book_id, &chapters)));
+    assert_eq!(
+        call(&app, &queue_path, "POST", &owner_cookie, Some(stale))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert!(store.0.lock().await.is_empty());
+    let (status, response) = call(
+        &app,
+        &queue_path,
+        "POST",
+        &owner_cookie,
+        Some(payload.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let job = serde_json::from_str::<Value>(&response).unwrap()["job_id"]
+        .as_i64()
+        .unwrap();
+    assert_eq!(
+        worker.run_one().await.unwrap(),
+        ChapterImportWorkerResult::Completed
+    );
+    let (status, replay) = call(&app, &queue_path, "POST", &owner_cookie, Some(payload)).await;
+    assert_eq!(status, StatusCode::OK);
+    let replay: Value = serde_json::from_str(&replay).unwrap();
+    assert_eq!(replay["job_id"], job);
+    assert_eq!(replay["status"], "succeeded");
+    let chapters = authoring.list_owned_chapters(owner, book_id).await.unwrap();
+    assert_eq!(
+        chapters
+            .iter()
+            .map(|chapter| (chapter.number, chapter.published))
+            .collect::<Vec<_>>(),
+        [(1, true), (2, true), (3, false)]
+    );
+    assert!(store.0.lock().await.is_empty());
     pool.close().await;
 }

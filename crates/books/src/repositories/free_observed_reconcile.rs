@@ -64,13 +64,12 @@ fn pending_locator(key: &str) -> PendingLocator {
                 && stem
                     .bytes()
                     .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-        }) {
-            if let Some(direct_book) = canonical_id(book) {
-                return PendingLocator {
-                    direct_book,
-                    ..Default::default()
-                };
-            }
+        }) && let Some(direct_book) = canonical_id(book)
+        {
+            return PendingLocator {
+                direct_book,
+                ..Default::default()
+            };
         }
     }
     PendingLocator::default()

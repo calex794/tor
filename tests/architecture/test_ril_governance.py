@@ -49,6 +49,22 @@ class RilGovernanceTests(unittest.TestCase):
     def test_current_registration_and_guards_are_consistent(self):
         self.assertEqual([], check(self.root))
 
+    def test_refund_rejection_requires_live_role(self):
+        self.mutate("crates/web/src/auth/admin_refund_review/rejection.rs",
+                    "if !verified.administrator", "if false")
+        self.assert_detected("S036 rejection lacks separate opt-in")
+
+    def test_refund_rejection_requires_separate_proof(self):
+        self.mutate("crates/web/src/auth/admin_refund_review/rejection.rs",
+                    ".issue_administrator_refund_rejection_step_up(",
+                    ".issue_administrator_refund_step_up(")
+        self.assert_detected("S036 rejection lacks separate opt-in")
+
+    def test_refund_rejection_requires_proof_consumption(self):
+        self.mutate("crates/commerce/src/repositories/refund_decisions.rs",
+                    "($8 OR step_up_used_at IS NULL)", "TRUE")
+        self.assert_detected("S036 rejection lacks separate opt-in")
+
     def test_system_mail_admin_role_and_csrf_are_required(self):
         self.mutate(
             "crates/web/src/auth/admin_mail_cost/mod.rs",
@@ -1141,6 +1157,25 @@ class RilGovernanceTests(unittest.TestCase):
                     self.assert_detected("paid grant must reject failed shared session/Origin/CSRF gate")
                 finally:
                     target.write_text(original, encoding="utf-8")
+
+    def test_admin_traffic_requires_live_role(self):
+        self.mutate("crates/web/src/auth/admin_traffic.rs",
+                    "if !actor.administrator", "if false")
+        self.assert_detected("operator-only read-only traffic aggregates lack live guard")
+
+    def test_admin_traffic_requires_forbidden_return(self):
+        self.mutate("crates/web/src/auth/admin_traffic.rs",
+                    "return deny(StatusCode::FORBIDDEN);", "let _ = deny(StatusCode::FORBIDDEN);")
+        self.assert_detected("operator-only read-only traffic aggregates lack live guard")
+
+    def test_admin_traffic_cannot_downgrade_to_session(self):
+        path = self.root / INVENTORY
+        data = json.loads(path.read_text(encoding="utf-8"))
+        row = next(row for row in data["routes"]
+                   if row["template"] == "/odmen/security/traffic")
+        row["policy"] = "session"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        self.assert_detected("operator-only read-only traffic aggregates lack live guard")
 
     def test_admin_sessions_require_live_role(self):
         self.mutate(

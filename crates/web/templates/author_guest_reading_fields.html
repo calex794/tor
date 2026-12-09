@@ -1,11 +1,11 @@
         <fieldset class="author-editor__panel" id="book-guest-reading-panel"><legend>Доступ к бесплатным главам</legend>
-          <p class="author-editor__hint">Платность и возрастные ограничения глав остаются отдельными. Можно подготовить параметры предпросмотра, но до завершения системной приёмки доступен только открытый режим.</p>
+          <p class="author-editor__hint"><!--GUEST_HINT--></p>
           <div class="author-editor__fields">
             <div class="author-editor__field is-wide">
               <label for="book-guest-mode">Чтение без регистрации</label>
               <select class="ui-select" id="book-guest-mode" name="guest_read_mode">
-                <option value="open" selected>Бесплатные главы доступны всем</option>
-                <option value="login_preview" disabled>Полный текст только зарегистрированным (пока недоступно)</option>
+                <option value="open"<!--GUEST_OPEN_ATTR-->>Бесплатные главы доступны всем</option>
+                <option value="login_preview"<!--GUEST_RESTRICTED_ATTR-->><!--GUEST_RESTRICTED_LABEL--></option>
               </select>
             </div>
             <div class="author-editor__field">

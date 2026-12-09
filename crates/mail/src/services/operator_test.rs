@@ -78,7 +78,8 @@ impl OperatorTestSender {
         let Some(_serial) = self.fence.try_dispatch_worker() else {
             return OperatorTestResult::NotSent;
         };
-        match timeout(TEST_LIMIT, self.run_inner(&grant)).await {
+        let result = timeout(TEST_LIMIT, self.run_inner(&grant)).await;
+        match result {
             Ok(result) => result,
             Err(_) => OperatorTestResult::Unavailable,
         }
@@ -157,11 +158,11 @@ impl OperatorTestSender {
         // No await or other operation between consuming permission and submit.
         let submission = connection.submit(message).await;
         let outcome = submission.terminal_outcome();
-        match self
+        let finished = self
             .launch
             .finish_operator_test(&completion, outcome, submission.accepted_id())
-            .await
-        {
+            .await;
+        match finished {
             Ok(true) => Terminal(outcome),
             _ => Unavailable,
         }

@@ -10,8 +10,11 @@ mod fnd00_assets;
 mod fnd00_bodyless;
 #[path = "paid_author_pg/fnd00_http.rs"]
 mod fnd00_http;
+#[path = "paid_author_pg/price_default.rs"]
+mod price_default;
 #[path = "paid_author_pg/s048_browser.rs"]
 mod s048_browser;
+use price_default::send;
 
 use async_trait::async_trait;
 use aws_sdk_s3::{
@@ -140,35 +143,6 @@ async fn browse(app: &Router, path: &str, session: &str, csrf: &str) -> (StatusC
     (status, String::from_utf8_lossy(&bytes).into_owned())
 }
 
-async fn send(
-    app: &Router,
-    book: i64,
-    session: &str,
-    csrf: &str,
-    command: &str,
-    valid_csrf: bool,
-    title: &str,
-) -> StatusCode {
-    let form = format!(
-        "number=1&title={title}&body=Paid%20chapter%20V2&access=paid&price_amount=100&command_key={command}&csrf_token={}",
-        if valid_csrf { csrf } else { "wrong-csrf" }
-    );
-    app.clone()
-        .oneshot(
-            Request::builder()
-                .uri(format!("/me/books/{book}/chapters"))
-                .method("POST")
-                .header(header::ORIGIN, ORIGIN)
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .header(header::COOKIE, cookie(session, csrf))
-                .body(Body::from(form))
-                .unwrap(),
-        )
-        .await
-        .unwrap()
-        .status()
-}
-
 #[tokio::test]
 #[ignore = "requires disposable PG18 and isolated local MinIO"]
 async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_release() {
@@ -195,10 +169,12 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     let store = S3PrivateStore::new(client, BUCKET.to_owned()).unwrap();
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool();
+    let authoring = tor_books::repositories::postgres::PgAuthoring::new(pool.clone());
     let accounts = PgAccounts::from_pool(pool.clone());
     let (owner, owner_session) = user(&accounts, "paid-author-v2-ci-owner@example.invalid").await;
     let (other_id, other_session) =
         user(&accounts, "paid-author-v2-ci-other@example.invalid").await;
+    price_default::configure(&authoring, owner, &owner_session, 0, 100).await;
     let book: i64 = pg(
         &url,
         &format!(
@@ -262,6 +238,7 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(!page.contains("<option value=\"paid\">"));
+    assert!(!page.contains("paid_default"));
 
     let author = PgPaidAuthorPublisher::new(
         catalog.clone(),
@@ -289,6 +266,9 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     .await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains("<option value=\"paid\">"));
+    assert!(
+        page.contains("<option value=\"paid_default\">Платная по настройке (100 коп.)</option>")
+    );
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, false, "Paid").await,
         StatusCode::FORBIDDEN
@@ -298,9 +278,10 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        send(&app, book, &owner_session, &csrf, &command, true, "Paid").await,
+        price_default::send_default(&app, book, &owner_session, &csrf, &command).await,
         StatusCode::SEE_OTHER
     );
+    price_default::configure(&authoring, owner, &owner_session, 1, 200).await;
     assert_eq!(
         send(&app, book, &owner_session, &csrf, &command, true, "Paid").await,
         StatusCode::SEE_OTHER,
@@ -339,6 +320,13 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     assert_eq!(values[2], "public");
     assert_eq!(values[3], "paid");
     assert_eq!(values[4], "content-kek-v2");
+    assert_eq!(
+        pg(
+            &url,
+            &format!("SELECT price_amount FROM chapters WHERE id={chapter_id}")
+        ),
+        "100"
+    );
     let version_count: i64 = pg(
         &url,
         &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter_id}"),
@@ -831,6 +819,16 @@ async fn paid_author_post_creates_only_verified_v2_and_replays_without_second_re
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = browse(&grants_only, &route, &owner_session, &csrf).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, no_editor) = browse(
+        &grants_only,
+        &format!("/books/{book}"),
+        &owner_session,
+        &csrf,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!no_editor.contains(&format!("href=\"{route}\"")));
+    assert!(!no_editor.contains("Paid text V2 after edit"));
 
     let key = generate_session_token();
     let payload = format!(

@@ -87,14 +87,13 @@ pub(super) async fn page(
         None
     };
     // Statistics are best-effort; their failure must never deny reading.
-    if method == Method::GET {
-        if let Err(error) =
+    if method == Method::GET
+        && let Err(error) =
             tor_reading::repositories::book_stats::PgBookStats::new(state.accounts.pool().clone())
                 .record_open(chapter_id, Some(actor))
                 .await
-        {
-            tracing::warn!(?error, "book statistics open not recorded");
-        }
+    {
+        tracing::warn!(?error, "book statistics open not recorded");
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let options = pages::PrivateReaderOptions {
@@ -138,13 +137,13 @@ pub(super) async fn page(
     // C-08: the authenticated private reader also opens the exact displayed
     // FREE edition. A bodyless S3 shell is NOT a verified open and must wait
     // for the browser SHA-checked confirmation endpoint.
-    if method == Method::GET && !chapter.body_markdown.is_empty() {
-        if let Err(error) = PgFreeOpenCapture::new(state.accounts.pool().clone())
+    if method == Method::GET
+        && !chapter.body_markdown.is_empty()
+        && let Err(error) = PgFreeOpenCapture::new(state.accounts.pool().clone())
             .record_for_session(actor, chapter_id, version_id, Some(&digest))
             .await
-        {
-            tracing::warn!(?error, "private exact FREE open not recorded");
-        }
+    {
+        tracing::warn!(?error, "private exact FREE open not recorded");
     }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
 }

@@ -4,6 +4,7 @@ use axum::{
     Router,
 };
 use std::{
+    fmt::Write as FmtWrite,
     io::{BufRead, BufReader, Write},
     num::NonZeroU32,
     process::{Child, ChildStdin, Command, Stdio},
@@ -95,14 +96,18 @@ impl Fixture {
             "reader_chapter_completions",
             "outbox_events",
         ] {
-            setup.push_str(&format!(
+            write!(
+                setup,
                 "CREATE TABLE {schema}.{table} (LIKE public.{table} INCLUDING ALL);"
-            ));
+            )
+            .expect("String");
         }
-        setup.push_str(&format!(
+        write!(
+            setup,
             "REVOKE ALL ON ALL TABLES IN SCHEMA {schema} FROM tor_app;
              GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO tor_app;"
-        ));
+        )
+        .expect("String");
         sql(&owner, &setup);
         let mut scoped = reqwest::Url::parse(&url).unwrap();
         // Explicit pg_catalog position makes only our test clock override visible.

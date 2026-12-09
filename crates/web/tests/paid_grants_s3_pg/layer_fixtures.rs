@@ -135,6 +135,16 @@ pub(super) async fn assert_layer_s3_grants(
     assert!(body.contains("data-layer-toc-modal"));
     assert!(body.contains("data-layer-toc-close"));
     assert!(body.contains("Глава 1."));
+    assert_eq!(
+        private_get(app, &toc_page, Some(cookie)).await.status(),
+        StatusCode::CONFLICT,
+        "an authorized Layer reader must refresh an earlier display cursor",
+    );
+    let (_, revision_and_html) = body.split_once("data-toc-revision=\"").unwrap();
+    let (revision, _) = revision_and_html.split_once('"').unwrap();
+    assert_eq!(revision, "2", "the restored order has a new revision");
+    let toc_page =
+        format!("/api/v1/reader/layer/{chapter}/toc/window?after={revision}:1.{chapter}&limit=36");
     let toc = private_get(app, &toc_page, Some(cookie)).await;
     assert_eq!(toc.status(), StatusCode::OK);
     assert_eq!(toc.headers()[header::CACHE_CONTROL], "no-store");
@@ -143,7 +153,8 @@ pub(super) async fn assert_layer_s3_grants(
     assert!(!toc_body.to_string().contains(MARKDOWN));
     assert!(!toc_body.to_string().contains("purchase_id"));
     assert!(!toc_body.to_string().contains("dek_b64u"));
-    let invalid_cursor = format!("/api/v1/reader/layer/{chapter}/toc/window?after=2.{chapter}",);
+    let invalid_cursor =
+        format!("/api/v1/reader/layer/{chapter}/toc/window?after={revision}:2.{chapter}");
     assert_eq!(
         private_get(app, &invalid_cursor, Some(cookie))
             .await

@@ -181,13 +181,12 @@ pub(super) async fn page(
         if let Some((ref report, _)) = report {
             let ids: Vec<i64> = report.rows.iter().map(|book| book.id).collect();
             let source = PgAudience::new(state.accounts.pool().clone());
-            timeout_at(
+            let evidence = timeout_at(
                 deadline,
                 source.closed_book_evidence(filter.days, report.until_epoch, &ids),
             )
-            .await
-            .ok()
-            .and_then(Result::ok)
+            .await;
+            evidence.ok().and_then(Result::ok)
         } else {
             None
         }

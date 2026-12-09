@@ -1,7 +1,10 @@
 //! S020: scoped member status updates cannot publish books or revoke purchases.
 use sqlx::PgPool;
 use tor_books::repositories::{book_members::PgBookMembers, postgres::PgAuthoring};
-use tor_books::services::authoring::AuthorError;
+use tor_books::services::{
+    authoring::{new_book, AuthorError},
+    book_registration::ProjectDetails,
+};
 use tor_contracts::access::BookRole;
 
 #[tokio::test]
@@ -84,6 +87,10 @@ async fn s020_owner_status_cas_is_private_and_independent_of_visibility() {
         .unwrap();
     assert_eq!(first.status, "ongoing");
     assert_eq!(first.revision, 1);
+    assert!(
+        first.details.is_empty(),
+        "existing books have no project details by default"
+    );
     assert!(author
         .manageable_project_status(outsider, book_id)
         .await
@@ -185,6 +192,69 @@ async fn s020_owner_status_cas_is_private_and_independent_of_visibility() {
     assert_eq!(revision, 5);
     assert_eq!(visibility, "draft");
     assert_eq!(access, "basic");
+
+    let mut created = new_book(
+        &format!("s019:project-details:{marker}"),
+        "ru",
+        &format!("Новый проект {marker}"),
+        &"h".repeat(43),
+    )
+    .unwrap();
+    created.creation_settings.project = ProjectDetails::parse(
+        "https://vk.com/club123",
+        "https://t.me/project",
+        "Черновой комментарий",
+    )
+    .unwrap();
+    let new_id = author.create_owned_book(owner, &created).await.unwrap();
+    assert_eq!(author.create_owned_book(owner, &created).await, Ok(new_id));
+    let first = author
+        .manageable_project_status(owner, new_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.details, created.creation_settings.project);
+    let edited = ProjectDetails::parse("", "https://t.me/updated", "Новый комментарий").unwrap();
+    assert_eq!(
+        author
+            .update_project_details(outsider, new_id, 1, "paused", Some(&edited))
+            .await,
+        Err(AuthorError::Missing),
+    );
+    assert_eq!(
+        author
+            .update_project_details(owner, new_id, 1, "paused", Some(&edited))
+            .await,
+        Ok(2),
+    );
+    assert_eq!(
+        author
+            .update_project_details(owner, new_id, 1, "ongoing", Some(&first.details))
+            .await,
+        Err(AuthorError::Conflict),
+    );
+    assert_eq!(
+        author
+            .update_project_status(owner, new_id, 2, "completed")
+            .await,
+        Ok(3),
+    );
+    let state = author
+        .manageable_project_status(owner, new_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(state.status, "completed");
+    assert_eq!(
+        state.details, edited,
+        "legacy status forms must preserve project details"
+    );
+    created.creation_settings.project = edited;
+    assert_eq!(
+        author.create_owned_book(owner, &created).await,
+        Err(AuthorError::Conflict)
+    );
+
     sqlx::query("UPDATE books SET admin_hold=TRUE WHERE id=$1")
         .bind(book_id)
         .execute(&pool)

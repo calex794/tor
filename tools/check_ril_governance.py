@@ -15,9 +15,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INVENTORY = Path("docs/contracts/ril-route-guards-v1.json")
 METHODS = r"get|post|put|patch|delete|head|options|trace"
-POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management"}
+POLICIES = {"admin_system_mail", "postbox_relay", "admin_editorial", "observation", "recovery", "public", "deny", "entry", "csrf_only", "session", "scoped", "owner", "token", "operator", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_requester", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
 WRITES = {"POST", "PUT", "PATCH", "DELETE"}
-PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management"}
+PROTECTED = {"admin_editorial", "session", "scoped", "owner", "administrator", "admin_reader", "admin_mail", "admin_refund", "admin_refund_prepare", "admin_refund_approve", "admin_refund_reject", "admin_payout", "admin_share_reports", "admin_book_reports", "admin_comment_appeals", "admin_paid_comment_reports", "admin_paid_comment_appeals", "admin_free_comment_reports", "admin_free_comment_appeals", "support_admin", "admin_outbox_retry", "admin_g09", "admin_surprises", "admin_s3_connection", "admin_session_management", "admin_traffic_readonly"}
 ADMIN_MAIL_HANDLERS = {
     ("GET", "/odmen/mail", "admin_mail::index"): "users",
     ("GET", "/odmen/mail/users/{user_id}", "admin_mail::user"): "mailbox",
@@ -77,7 +77,8 @@ SCOPE_CALLS = {
     "saved_place", "saved_state", "save_position", "add_book", "remove_book",
     "pinned_free_chapter", "pinned_free_chapters", "saved_archive_chapters", "saved_archive_toc_window", "purchased_only_books",
     "purchased_s3_completion_state", "complete_purchased_s3",
-    "set_ril_behavior_consent", "readable_purchases", "mixed_book_toc_window", "layer_toc_window",
+    "set_ril_behavior_consent", "readable_purchases", "mixed_book_toc_window",
+    "mixed_book_toc_window_at_revision", "layer_toc_window", "layer_toc_window_at_revision",
     # D-05: this helper checks the historical paid term and exact frozen
     # FREE edition. The grant invokes it before and after S3 signing.
     "authorized_free_source", "authorized_pack_plan",
@@ -87,7 +88,7 @@ SCOPE_CALLS = {
     "issue_proof", "confirm_opt_in", "revoke",
     "active_role", "create_free", "create_free_with_source", "create_paid",
     "manageable_related_books", "find_related_candidates", "add_related_book", "remove_related_book",
-    "manageable_project_status", "update_project_status",
+    "manageable_project_status", "update_project_status", "update_project_details",
     "owned_book_titles", "update_book_titles",
     "manageable_origin_metadata", "update_origin_metadata",
     "manageable_book_description", "update_book_description",
@@ -200,6 +201,15 @@ def _functions(code: str) -> dict[str, str]:
     }
 
 
+def _layer_asset_binding(entry: dict[str, str]) -> bool:
+    return (
+        entry.get("source") == "crates/web/src/free_reader_http.rs"
+        and (entry.get("method"), entry.get("template"), entry.get("handler"))
+        == ("POST", "/api/v1/reader/layer/free/{id}/assets/{version}/{asset}",
+            "layer_archive::asset::image")
+    )
+
+
 def _handler_file(root: Path, entry: dict[str, str]) -> Path:
     source = root / entry["source"]
     handler = entry["handler"]
@@ -223,6 +233,8 @@ def _handler_file(root: Path, entry: dict[str, str]) -> Path:
     if (source == root / "crates/web/src/recommendation_http/mod.rs"
             and handler == "admin::shelf::page"):
         return source.parent / "admin/shelf.rs"
+    if _layer_asset_binding(entry):
+        return source.parent / "free_reader_http/layer_archive/asset.rs"
     # All current registrations use one same-crate module prefix.
     if "::" in module:
         return root / "__unsupported_nested_handler__"
@@ -528,7 +540,7 @@ def _mail_probe_guard(helper: str) -> bool:
         ".map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;"
         "lettransport=PostboxTransport::new(candidate.identity().sender())"
         ".map_err(|_|StatusCode::SERVICE_UNAVAILABLE)?;"
-        "transport.probe(&credentials).await.map_err(|_|StatusCode::BAD_GATEWAY)}"
+        "transport.probe(&credentials).await.map_err(|_|StatusCode::BAD_GATEWAY)?;Ok(())}"
     )
 
 
@@ -876,6 +888,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     if mail_findings is not None:
         return mail_findings
     evidence = _with_known_helpers(body, functions)
+    if _layer_asset_binding(entry) and entry.get("policy") != "scoped":
+        errors.append(f"{label}: archived Layer image must remain actor-scoped")
     if _paid_grant_auth_binding(entry):
         request_auth = functions.get("__paid_grant_request_auth", "")
         if entry.get("policy") != "session" or not _paid_grant_auth_proof(body, request_auth):
@@ -1202,6 +1216,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and entry["source"] == "crates/web/src/auth/admin_refund_review.rs"
         and admin_key == ("POST", "/odmen/finance/refunds/approve", "approval::submit")
     )
+    rejection_route = (
+        entry["source"] == "crates/web/src/auth/admin_refund_review.rs"
+        and admin_key == ("POST", "/odmen/finance/refunds/reject", "rejection::submit")
+    )
+    rejected_refund = rejection_route and policy == "admin_refund_reject"
     payout_admin_ops = {
         ("GET", "/odmen/finance/payouts", "queue"): "list",
         ("POST", "/odmen/finance/payouts/{id}/reject", "reject"): "reject_once",
@@ -1502,6 +1521,34 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and operation in body
                 and body.index("operator(&state, &headers).await") < body.index(operation)):
             errors.append(f"{label}: admin sessions lack live authority, exact target, password/CSRF or atomic audit")
+    # SEC-TRAFFIC: only the exact GET may expose fixed process aggregates.
+    traffic_route = (
+        entry["source"] == "crates/web/src/auth/admin_traffic.rs"
+        and admin_key == ("GET", "/odmen/security/traffic", "page")
+    )
+    audited_traffic = traffic_route and policy == "admin_traffic_readonly"
+    if traffic_route or policy == "admin_traffic_readonly":
+        required = (
+            "session_token(&headers)", "session_token_digest(&token)",
+            "session_actor(&digest)", "if !actor.administrator",
+            "return deny(StatusCode::UNAUTHORIZED)",
+            "return deny(StatusCode::FORBIDDEN)",
+            "return deny(StatusCode::SERVICE_UNAVAILABLE)",
+            "super::honeypot::counts()", "crate::observability::login_summary()",
+            "crate::observability::http_summary()", "private_response(",
+            '"x-robots-tag"', "noindex, nofollow",
+        )
+        guarded = (
+            audited_traffic and all(marker in body for marker in required)
+            and body.count("return deny(StatusCode::UNAUTHORIZED)") == 2
+            and body.index("session_token(&headers)") < body.index("session_actor(&digest)")
+            < body.index("if !actor.administrator")
+            < body.index("return deny(StatusCode::FORBIDDEN)")
+            < body.index("super::honeypot::counts()")
+            < body.index("private_response(")
+        )
+        if not guarded:
+            errors.append(f"{label}: operator-only read-only traffic aggregates lack live guard")
     audited_surprises = (
         policy == "admin_surprises"
         and entry["source"] == "crates/web/src/auth/surprise_admin.rs"
@@ -1568,11 +1615,11 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         and body.index("if !verified.administrator") < body.index(".stats_report(None, cursor)")
     )
     if entry["template"].startswith(("/odmen", "/internal")) and policy != "deny" and not (
-            audited_admin or audited_support or audited_refund or prepared_refund or approved_refund or audited_payout
+            audited_admin or audited_support or audited_refund or prepared_refund or approved_refund or rejected_refund or audited_payout
             or audited_s049 or audited_s049_book_admin or audited_s049_appeal_admin
             or audited_s049_paid_review or audited_s049_paid_appeal_admin
             or audited_s049_free_review or audited_s049_free_appeal_admin or audited_audience or audited_g09 or audited_surprises or audited_exposure or audited_editorial
-            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions):
+            or audited_ratio_admin or audited_rec_admin_pages or audited_continuation_admin or admin_entry_proof or audited_s3_connection or audited_admin_sessions or audited_traffic):
         errors.append(f"{label}: admin/internal route requires separately reviewed role policy")
     if policy == "admin_free_comment_appeals":
         repo = _production((ROOT / "crates/social/src/repositories/free_comment_appeals.rs")
@@ -1952,6 +1999,45 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                    "INSERT INTO admin_action_audit" in repo)
         if not guarded:
             errors.append(f"{label}: S036 prepare must bind support, live administrator, CSRF and immutable audit")
+    if rejection_route or policy == "admin_refund_reject":
+        required = (
+            "!enabled(&state)", "return deny(StatusCode::NOT_FOUND)",
+            "session_token(&headers)", "session_actor(&session_digest)",
+            "if !verified.administrator", "return deny(StatusCode::FORBIDDEN)",
+            "state.cookies.same_origin(&headers)", "state.cookies.valid_csrf(&headers",
+            "permit_auth_attempt(&attempt_key, 6, 600)",
+            "verify_password_for_step_up(&password, &password_hash)",
+            "rejection_step_up_payload_digest(actor, request, revision, reason)",
+            ".issue_administrator_refund_rejection_step_up(",
+        )
+        enabled = functions.get("enabled", "")
+        repo_path = root / "crates/commerce/src/repositories/refund_decisions.rs"
+        repo = _strip_comments(_production(repo_path.read_text(encoding="utf-8")))
+        repo_required = (
+            "finance.refund.reject.v1", "r.role='administrator' AND r.is_active",
+            "u.account_state='active'", "FOR SHARE OF r,u", "FOR UPDATE",
+            "step_up_scope=$4", "step_up_resource_id=$5", "step_up_revision=$6",
+            "step_up_payload_digest=$7", "step_up_expires_at>clock_timestamp()",
+            "($8 OR step_up_used_at IS NULL)", ".bind(replayed)",
+            "SET state='rejected'", "WHERE id=$1 AND state='pending' AND revision=$5",
+            "tx.commit()",
+        )
+        rejection_call = re.search(
+            r"\.reject_once\s*\(\s*actor,\s*&session_digest,\s*&proof_token,\s*request,\s*revision,\s*reason,?\s*\)",
+            body,
+        )
+        if not (
+            rejected_refund and all(marker in body for marker in required)
+            and all(marker in enabled for marker in (
+                "state.paid_checkout_enabled", "TOR_ADMIN_SUPPORT_REFUNDS_ENABLED",
+                "TOR_REFUND_REJECTION_HTTP_ENABLED",
+            ))
+            and all(marker in repo for marker in repo_required)
+            and body.index("if !verified.administrator") < body.index("permit_auth_attempt(")
+            and body.index("verify_password_for_step_up(") < body.index(".issue_administrator_refund_rejection_step_up(")
+            and rejection_call
+        ):
+            errors.append(f"{label}: S036 rejection lacks separate opt-in, live role, CSRF, fresh scoped proof or atomic transition")
     if policy == "admin_refund_approve":
         required = (
             "!enabled(&state)",
@@ -2144,11 +2230,12 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             "book_rooms::leave": {"leave"},
         }
         proof = mail_calls.get(entry["handler"], proof)
-        if entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs":
-            proof = {
-                "page": {"get_book_delayed_schedule"},
-                "save": {"replace_book_delayed_schedule"},
-            }.get(entry["handler"], set())
+        if entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
+            proof = {"update_owned_chapter_price_default"} if (
+                policy == "owner" and entry["method"] == "POST"
+                and entry["template"] == "/me/books/{id}/settings/chapter-price"
+                and entry["handler"] == "save_book"
+            ) else set()
         if entry["source"] == "crates/web/src/auth/book_origin_metadata/guest_reading.rs":
             proof = {"prepare_guest_reading"} if (
                 policy == "owner" and entry["method"] == "POST"
@@ -2189,6 +2276,22 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         layer_pattern = layer_delegates.get(admin_key)
         if collection_detail:
             scoped = collection_detail_guarded
+        elif _layer_asset_binding(entry):
+            reader = functions.get("read", "")
+            resolver = functions.get("resolve", "")
+            scoped = (
+                policy == "scoped"
+                and "let viewer = actor(&state, &headers).await?;" in body
+                and "read(&state, &source, viewer, expected, &asset).await?" in body
+                and "if actor(&state, &headers).await? != viewer" in body
+                and "let edition = resolve(state, viewer, expected).await?;" in reader
+                and reader.count("encrypted_free_edition_asset(expected, body, asset)") == 2
+                and "read_verified_free_edition_asset(expected, body, &encrypted)" in reader
+                and "resolve(state, viewer, expected).await? != edition" in reader
+                and "archived_free_version(viewer, expected.chapter_id)" in resolver
+                and "if version != expected.version_id" in resolver
+                and "archived_encrypted_free_with_assets(expected)" in resolver
+            )
         elif layer_pattern is not None:
             charged = functions.get("__layer_charge", "")
             scoped = (
@@ -2485,6 +2588,97 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and "reader_chapter_completions AS finished" in repo
                 and "FOR SHARE OF b,ch,p" in repo
             )
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and (entry["method"], entry["template"], entry["handler"], policy)
+              == ("POST", "/me/books", "create_book", "owner")):
+            # Follow only the create command helper, including the optional template branch.
+            source = (root / "crates/web/src/auth/book_registration_http.rs").read_text(encoding="utf-8")
+            submit = _functions(_production(source)).get("submit", "")
+            repo = _production((root / "crates/books/src/repositories/postgres/book_creation.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = bool(
+                re.search(r"book_registration_http::submit\(\s*&state,\s*&headers,\s*actor,\s*&form,\s*&request", body)
+                and all(_contains_scoped_call(submit, {operation}) for operation in (
+                    "create_owned_book", "create_owned_book_with_session",
+                    "create_owned_book_with_schedule_template",
+                ))
+                and "session_token_digest(&token)" in submit
+                and "book_guest_reading::lock_session(&mut tx, session).await? != user_id" in repo
+                and "author_delayed_template::select_revision(&mut tx, user_id, revision)" in repo
+            )
+        elif (entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs"
+              and entry["template"] == "/me/books/{id}/settings/delayed-publication"):
+            repo = _production((root / "crates/books/src/repositories/postgres/book_delayed_schedule.rs")
+                               .read_text(encoding="utf-8"))
+            if (entry["method"], entry["handler"], policy) == ("GET", "page", "scoped"):
+                current = functions.get("render_current", "")
+                scoped = bool(
+                    re.search(r"render_current\(\s*&state,\s*actor,\s*id,\s*&headers", body)
+                    and _contains_scoped_call(current, {"get_book_delayed_schedule"})
+                    and "require_manager(&mut tx, actor, book, false).await?" in repo
+                )
+            elif (entry["method"], entry["handler"], policy) == ("POST", "save", "scoped"):
+                scoped = all(_contains_scoped_call(body, {operation}) for operation in (
+                    "replace_book_delayed_schedule_checked",
+                    "copy_author_delayed_publication_template",
+                )) and all(marker in repo for marker in (
+                    "lock_session(&mut tx, digest).await? != actor",
+                    "require_manager(&mut tx, actor, book, true).await?",
+                    "owner != Some(actor)",
+                    "expected != current.schedule_revision",
+                    "author_delayed_template::select_revision(&mut tx, actor, expected_template_revision)",
+                )) and "session_token_digest(&token)" in body
+            else:
+                scoped = False
+        elif (entry["source"] == "crates/web/src/auth.rs"
+              and entry["template"] == "/me/books/{id}/registration-status"
+              and entry["method"] == "POST"):
+            repo = _production((root / "crates/books/src/repositories/postgres/registration_resubmit.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = (
+                entry["handler"] == "author_book_page::resubmit_registration"
+                and policy == "owner"
+                and _contains_scoped_call(body, {"resubmit_book_registration"})
+                and "session_token_digest(&token)" in body
+                and all(marker in repo for marker in (
+                    "lock_session(&mut tx, digest).await? != actor",
+                    "lock_book_owner(&mut tx, actor, book).await?",
+                    "d.outcome='rejected'",
+                    "b.owner_user_id=$2",
+                    "b.visibility_status_revision=$3",
+                    "b.registration_approval_decision_id IS NULL",
+                    "INSERT INTO book_registration_resubmissions",
+                ))
+            )
+        elif (entry["source"] == "crates/web/src/auth/book_origin_metadata/chapter_order.rs"
+              and entry["template"] == "/me/books/{id}/settings/chapter-order"):
+            if (entry["method"], entry["handler"], policy) == ("GET", "page", "owner"):
+                scoped = _contains_scoped_call(body, {"owned_book"})
+            elif (entry["method"], entry["handler"], policy) == ("POST", "submit", "owner"):
+                repo = _production((root / "crates/books/src/repositories/postgres/book_display_order.rs")
+                                   .read_text(encoding="utf-8"))
+                group = _production((root / "crates/books/src/repositories/postgres/book_display_group.rs")
+                                    .read_text(encoding="utf-8"))
+                numbered = _production((root / "crates/books/src/repositories/postgres/book_display_group/numbered.rs")
+                                       .read_text(encoding="utf-8"))
+                scoped = all(_contains_scoped_call(body, {operation}) for operation in (
+                    "preview_owned_chapter_display_move_by_number", "apply_owned_chapter_display_move",
+                    "preview_owned_chapter_display_group_by_number", "apply_owned_chapter_display_group",
+                )) and all(marker in group for marker in (
+                    "lock_session(&mut tx, digest).await? != actor",
+                    "owner_revision(&mut tx, actor, book, true).await?",
+                    "expected.revision != revision", "changes != expected.changes",
+                )) and all(marker in numbered for marker in (
+                    "owner_revision(&mut tx, actor, book, false).await?",
+                    "WHERE book_id=$1 AND chapter_no", "plan(&mut tx, book, revision, &command).await?",
+                )) and all(marker in repo for marker in (
+                    "lock_session(&mut tx, digest).await? != actor",
+                    "owner_revision(&mut tx, actor, book, true).await?",
+                    "owner_user_id=$2", "m.role='owner'", "expected.revision != revision",
+                    "current != expected",
+                )) and "session_token_digest(&token)" in body
+            else:
+                scoped = False
         elif retired_policy:
             # No actor-bound mutation is permitted after retirement. The exact
             # route must instead prove guarded terminal 410 and no analytics IO.
@@ -2493,6 +2687,40 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             scoped = _contains_scoped_call(evidence, proof)
         if not scoped:
             errors.append(f"{label}: missing actor-bound {policy} repository call")
+    if (entry["source"] == "crates/web/src/auth/author_price_defaults.rs"
+        and entry["template"] == "/me/settings/delayed-publication"):
+        repo = _production((root / "crates/books/src/repositories/postgres/author_delayed_template.rs")
+                           .read_text(encoding="utf-8"))
+        if not (
+            (entry["method"], entry["handler"], policy) == ("POST", "delayed_template::save", "session")
+            and re.search(
+                r"\.update_author_delayed_publication_template\s*\(\s*actor\s*,"
+                r"\s*&session_token_digest\(&token\)\s*,\s*form\.expected_revision",
+                body,
+            )
+            and "lock_session(&mut tx, digest).await? != actor" in repo
+            and "WHERE user_id=$1 AND revision=$2 RETURNING revision" in repo
+        ):
+            errors.append(f"{label}: missing session-bound delayed template CAS")
+    elif entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
+        price_binding = {
+            ("POST", "/me/settings/chapter-price", "save_account", "session"):
+                "update_author_chapter_price_default",
+            ("POST", "/me/books/{id}/settings/chapter-price", "save_book", "owner"):
+                "update_owned_chapter_price_default",
+        }.get((entry["method"], entry["template"], entry["handler"], policy))
+        price_repo = _production((root / "crates/books/src/repositories/postgres/chapter_price_defaults.rs")
+                                 .read_text(encoding="utf-8"))
+        if not (price_binding
+                and re.search(r"\." + price_binding + r"\s*\(\s*actor\s*,\s*&digest\s*,", body)
+                and "session_token_digest(&token)" in body
+                and price_repo.count("lock_session(&mut tx, digest).await? != actor") == 2
+                and "lock_book_owner(&mut tx, actor, book).await?" in price_repo
+                and "owner_user_id=$2" in price_repo
+                and "role='owner' AND is_active FOR SHARE" in price_repo
+                and "WHERE user_id=$1 AND revision=$2" in price_repo
+                and "chapter_price_revision=$3" in price_repo):
+            errors.append(f"{label}: missing session-bound price preference CAS or owner guard")
     if entry["method"] in WRITES:
         if policy in {"deny", "public", "observation"}:
             pass
@@ -2959,6 +3187,18 @@ def check(root: Path = ROOT) -> list[str]:
             except OSError:
                 source_cache[path]["operator"] = ""
                 source_cache[path]["valid_csrf"] = ""
+        if _layer_asset_binding(entry):
+            try:
+                child = _strip_comments(_production(path.read_text(encoding="utf-8")))
+                parent = _functions((path.parent.with_suffix(".rs")).read_text(encoding="utf-8"))
+                imported = "use super::{actor, csrf_valid, deny, FreeGrantState};" in child
+                for helper in ("actor", "csrf_valid"):
+                    source_cache[path][helper] = (
+                        parent.get(helper, "") if imported and helper not in _functions(child) else ""
+                    )
+            except OSError:
+                for helper in ("actor", "csrf_valid"):
+                    source_cache[path][helper] = ""
         if _paid_grant_auth_binding(entry):
             try:
                 parent = _strip_comments(_production((root / entry["source"]).read_text(encoding="utf-8")))

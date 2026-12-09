@@ -122,8 +122,11 @@ mod tests {
 }
 
 /// Owner-scoped authoring validation (B-01/B-03).
+pub mod author_toc;
 pub mod authoring;
 pub mod book_delayed_schedule;
+pub mod chapter_display_order;
+pub mod chapter_price_defaults;
 pub mod personal_books;
 
 /// B-09/S030: deny unsafe ownership transfers until verified A/B/D/B-10 guards exist.
@@ -131,6 +134,10 @@ pub mod owner_transfer_policy;
 
 /// Strict UUID references in the immutable paid Markdown body.
 pub mod paid_asset_markers;
+
+/// Bounded policy arithmetic for paid-to-free opening, without a write path.
+pub mod paid_free_opening;
+pub mod paid_opening_selection;
 
 /// Per-book manual Shadow SEO eligibility and indexing owner.
 pub mod shadow_seo;

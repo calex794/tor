@@ -332,6 +332,7 @@ async fn exercise_dispatch(
         Arc::new(profile_master_key().unwrap()),
     )
     .await;
+    super::resend::exercise(s.url, app, fence.clone()).await;
     assert_eq!(
         post(
             app,

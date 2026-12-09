@@ -149,7 +149,7 @@ fn extract_links(body: &str, trusted_origin: &str) -> Vec<BookLink> {
             .parse::<i64>()
             .ok()
             .filter(|id| *id > 0 && raw == id.to_string())
-            .map(|id| id as u64);
+            .and_then(|id| u64::try_from(id).ok());
         // Legacy mappings are explicit and case-folded ASCII only. Reject
         // ambiguous numeric prefixes (003, 1abc), Unicode, path traversal
         // and overlong attacker-supplied tokens rather than guessing a Book.
@@ -327,7 +327,8 @@ pub(super) async fn enrich(
             let catalog = PgCatalog::new(pool.clone());
             jobs.spawn(async move { (id, GetPublicBook::new(&catalog).execute(id).await) });
         }
-        while let Some(result) = jobs.join_next().await {
+        while !jobs.is_empty() {
+            let result = jobs.join_next().await.expect("nonempty lookup queue");
             if let Ok((id, outcome)) = result {
                 match outcome {
                     Ok(Some(book)) => {
@@ -348,17 +349,21 @@ pub(super) async fn enrich(
         let mut jobs = tokio::task::JoinSet::new();
         for id in batch {
             let id = *id;
+            let Ok(signed_id) = i64::try_from(id) else {
+                continue;
+            };
             let catalog = PgCatalog::new(pool.clone());
             jobs.spawn(async move {
                 (
                     id,
                     catalog
-                        .private_mail_title_for_member(actor, id as i64)
+                        .private_mail_title_for_member(actor, signed_id)
                         .await,
                 )
             });
         }
-        while let Some(result) = jobs.join_next().await {
+        while !jobs.is_empty() {
+            let result = jobs.join_next().await.expect("nonempty lookup queue");
             if let Ok((id, Ok(Some(title)))) = result {
                 owned_titles.insert(id, title);
             }
@@ -398,6 +403,22 @@ mod tests {
             "https://tor.test/books/34?from=mail"
         );
         assert!(test_links("bad/books/3 /books/0 /books/-4 /books/1xyz").is_empty());
+    }
+
+    #[test]
+    fn e08_numeric_book_links_fit_postgres_ids_without_wrap() {
+        let max = test_links("/books/9223372036854775807");
+        assert_eq!(max.len(), 1);
+        assert_eq!(max[0].id, u64::try_from(i64::MAX).unwrap());
+        for body in [
+            "/books/9223372036854775808",
+            "/books/18446744073709551615",
+            "/books/0",
+            "/books/0001",
+            "/books/-1",
+        ] {
+            assert!(test_links(body).is_empty(), "{body}");
+        }
     }
 
     #[test]

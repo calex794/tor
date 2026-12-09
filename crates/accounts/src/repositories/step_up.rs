@@ -10,6 +10,7 @@ use tor_contracts::auth::{
 };
 
 const REFUND_SCOPE: &str = "finance.refund.approve.v1";
+const REFUND_REJECT_SCOPE: &str = "finance.refund.reject.v1";
 const PAYOUT_SCOPE: &str = "finance.payout.post.v1";
 const MAX_STEP_UP_SECONDS: f64 = 300.0;
 
@@ -41,6 +42,30 @@ impl PgAccounts {
     ) -> Result<String, StepUpIssueError> {
         self.issue_administrator_step_up(
             REFUND_SCOPE,
+            actor,
+            session_digest,
+            verified_password,
+            StepUpBinding {
+                request_id,
+                revision: expected_revision,
+                digest: decision_digest,
+            },
+        )
+        .await
+    }
+
+    /// Rejection is deliberately not interchangeable with approval.
+    pub async fn issue_administrator_refund_rejection_step_up(
+        &self,
+        actor: i64,
+        session_digest: &[u8; 32],
+        verified_password: &VerifiedPassword,
+        request_id: i64,
+        expected_revision: i64,
+        decision_digest: &[u8; 32],
+    ) -> Result<String, StepUpIssueError> {
+        self.issue_administrator_step_up(
+            REFUND_REJECT_SCOPE,
             actor,
             session_digest,
             verified_password,

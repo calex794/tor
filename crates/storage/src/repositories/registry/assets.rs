@@ -37,6 +37,7 @@ impl PgStorageRegistry {
         {
             return Err(RegistryError::Invalid);
         }
+        let object_bytes = i64::try_from(object.size_bytes).map_err(|_| RegistryError::Invalid)?;
         let key = PrivateObjectKey::for_object(object.kind, &object.object_id);
         let created: Option<String> = sqlx::query_scalar(
             "INSERT INTO storage_objects(
@@ -51,7 +52,7 @@ impl PgStorageRegistry {
         .bind(asset.object_id.as_str())
         .bind(bucket)
         .bind(key.as_str())
-        .bind(object.size_bytes as i64)
+        .bind(object_bytes)
         .bind(asset.ciphertext_sha256.as_slice())
         .bind(asset.plaintext_sha256.as_slice())
         .bind(&asset.wrapped_dek)

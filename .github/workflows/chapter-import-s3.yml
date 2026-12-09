@@ -16,6 +16,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
         with:
+          toolchain: '1.100.1'
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
       - name: Start verified upstream MinIO on loopback

@@ -16,6 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from operator_trace_background_acceptance import run as accept_background
+
 BASE = "http://127.0.0.1:3094"
 SAMPLES = 40
 # Regression ceiling for a debug binary on a shared CI runner, not a production SLO.
@@ -410,6 +412,9 @@ def main():
             stop(process)
         for log in logs:
             log.close()
+    background = accept_background(output, database, password)
+    report["background_import"] = background
+    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
 if __name__ == "__main__":

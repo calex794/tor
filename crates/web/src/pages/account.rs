@@ -1,6 +1,7 @@
 //! User account pages; preserves the original `pages` public entry points.
 use super::{escape_html, layout};
 use axum::response::Html;
+use std::fmt::Write as _;
 use tor_discussions::repositories::public_book_comments::ReceivedReply;
 use tor_recommendations::repositories::ReaderAchievements;
 mod account_resume;
@@ -318,7 +319,8 @@ fn reader_achievements(snapshot: Option<&ReaderAchievements>) -> String {
         };
         let progress = snapshot.completed_chapters.min(definition.threshold);
         let unlocked = if done { " is-unlocked" } else { "" };
-        cards.push_str(&format!(
+        write!(
+            cards,
             "<article class=\"achievement-card{unlocked}\">\
              <div class=\"achievement-card__top\">\
              <span class=\"achievement-card__icon\" aria-hidden=\"true\">★</span>\
@@ -334,12 +336,15 @@ fn reader_achievements(snapshot: Option<&ReaderAchievements>) -> String {
             definition.threshold,
             definition.threshold.max(1),
             escape_html(definition.title),
-        ));
+        )
+        .expect("String");
         if let Some(unlocked_on) = &badge.unlocked_on {
-            cards.push_str(&format!(
+            write!(
+                cards,
                 "<p class=\"achievement-card__date\">Дата получения: {}</p>",
                 escape_html(unlocked_on),
-            ));
+            )
+            .expect("String");
         }
         cards.push_str("</article>");
     }
@@ -359,23 +364,29 @@ fn received_replies(replies: &[ReceivedReply], csrf: &str) -> String {
             .checked_add(1)
             .map(|after| format!("?after={after}"))
             .unwrap_or_default();
-        html.push_str(&format!(
+        write!(
+            html,
             "<a class=\"me-now-item me-now-item--reading\" href=\"/books/{}/comments{cursor}#comment-{}\">",
             reply.book_id, reply.comment_id,
-        ));
-        html.push_str(&format!(
+        )
+        .expect("String");
+        write!(
+            html,
             "<span class=\"me-now-item__copy\"><strong class=\"me-now-item__title\">Ответ в книге «{}»</strong><span class=\"me-now-item__text\">Открыть ответ на ваш комментарий</span></span><span class=\"me-now-item__arrow\" aria-hidden=\"true\">→</span></a>",
             escape_html(&reply.book_title),
-        ));
+        )
+        .expect("String");
         let (status, next_state, action) = if reply.is_read {
             ("Прочитано", "unread", "Отметить непрочитанным")
         } else {
             ("Не прочитано", "read", "Отметить прочитанным")
         };
-        html.push_str(&format!(
+        write!(
+            html,
             "<p class=\"ui-section-header__text\">{status}</p><form method=\"post\" action=\"/me/replies/{}/read-state\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><input type=\"hidden\" name=\"state\" value=\"{next_state}\"><button class=\"ui-button ui-button--ghost ui-button--small\" type=\"submit\">{action}</button></form>",
             reply.comment_id, escape_html(csrf),
-        ));
+        )
+        .expect("String");
     }
     html.push_str("</div>");
     html

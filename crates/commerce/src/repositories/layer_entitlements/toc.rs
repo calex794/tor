@@ -15,6 +15,16 @@ impl PgLayerChapterEntitlements {
         actor: PositiveId,
         chapter_id: PositiveId,
     ) -> Result<LayerTocAnchor, DeliveryError> {
+        self.toc_anchor_with_revision(actor, chapter_id)
+            .await
+            .map(|(anchor, _)| anchor)
+    }
+
+    pub async fn toc_anchor_with_revision(
+        &self,
+        actor: PositiveId,
+        chapter_id: PositiveId,
+    ) -> Result<(LayerTocAnchor, i64), DeliveryError> {
         match self
             .resolve_entitlement(Actor { user_id: actor }, chapter_id, None)
             .await?
@@ -28,7 +38,7 @@ impl PgLayerChapterEntitlements {
         }
         let row = sqlx::query(
             "SELECT c.book_id, c.chapter_no, c.title AS chapter_title,
-                    b.title AS book_title,
+                    b.title AS book_title, b.chapter_display_order_revision,
                     (b.lifecycle_status='ordinary_deleted'
                      AND b.ordinary_deleted_at IS NOT NULL) AS ordinary_deleted
              FROM chapters c JOIN books b ON b.id=c.book_id WHERE c.id=$1",
@@ -38,7 +48,10 @@ impl PgLayerChapterEntitlements {
         .await
         .map_err(|_| DeliveryError::Unavailable)?
         .ok_or(DeliveryError::Unavailable)?;
-        Ok(LayerTocAnchor {
+        let revision = row
+            .try_get("chapter_display_order_revision")
+            .map_err(|_| DeliveryError::Unavailable)?;
+        let anchor = LayerTocAnchor {
             book_id: row
                 .try_get("book_id")
                 .map_err(|_| DeliveryError::Unavailable)?,
@@ -55,7 +68,8 @@ impl PgLayerChapterEntitlements {
             ordinary_deleted: row
                 .try_get("ordinary_deleted")
                 .map_err(|_| DeliveryError::Unavailable)?,
-        })
+        };
+        Ok((anchor, revision))
     }
 
     /// Keyset page around a D-authorized Layer chapter. An arbitrary cursor
@@ -68,26 +82,48 @@ impl PgLayerChapterEntitlements {
         side: MixedTocSide,
         limit: u16,
     ) -> Result<LayerTocWindow, DeliveryError> {
+        self.layer_toc_window_at_revision(actor, chapter_id, (cursor, None), side, limit)
+            .await
+    }
+
+    pub async fn layer_toc_window_at_revision(
+        &self,
+        actor: PositiveId,
+        chapter_id: PositiveId,
+        request: (MixedTocCursor, Option<i64>),
+        side: MixedTocSide,
+        limit: u16,
+    ) -> Result<LayerTocWindow, DeliveryError> {
+        let (cursor, expected_revision) = request;
         if !(1..=60).contains(&limit) || cursor.chapter_no <= 0 || cursor.chapter_id <= 0 {
             return Err(DeliveryError::Invalid);
         }
         self.toc_anchor(actor, chapter_id).await?;
-        // Only real chapter coordinates inside the anchor book are accepted.
-        let valid: bool = sqlx::query_scalar(
-            "SELECT EXISTS(
-                SELECT 1 FROM chapters anchor
-                JOIN chapters c ON c.book_id=anchor.book_id
-                WHERE anchor.id=$1 AND c.id=$2 AND c.chapter_no=$3
-            )",
+        // Keep the cursor lookup and row ordering on the same display revision.
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| DeliveryError::Unavailable)?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| DeliveryError::Unavailable)?;
+        let revision: i64 = sqlx::query_scalar(
+            "SELECT b.chapter_display_order_revision FROM chapters anchor
+             JOIN books b ON b.id=anchor.book_id
+             JOIN chapters c ON c.book_id=anchor.book_id
+             WHERE anchor.id=$1 AND c.id=$2 AND c.chapter_no=$3",
         )
         .bind(chapter_id.get())
         .bind(cursor.chapter_id)
         .bind(cursor.chapter_no)
-        .fetch_one(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
-        .map_err(|_| DeliveryError::Unavailable)?;
-        if !valid {
-            return Err(DeliveryError::Invalid);
+        .map_err(|_| DeliveryError::Unavailable)?
+        .ok_or(DeliveryError::Invalid)?;
+        if expected_revision.is_some_and(|expected| revision != expected) {
+            return Err(DeliveryError::Conflict);
         }
         let (comparison, order) = match side {
             MixedTocSide::Before => ("<", "DESC"),
@@ -101,6 +137,7 @@ impl PgLayerChapterEntitlements {
                      b.lifecycle_status IN ('pending_deletion','ordinary_deleted')) AS archived_free
              FROM chapters anchor
              JOIN chapters c ON c.book_id=anchor.book_id
+             JOIN chapters edge ON edge.book_id=anchor.book_id AND edge.id=$4 AND edge.chapter_no=$3
              JOIN books b ON b.id=c.book_id
              JOIN users viewer ON viewer.id=$1 AND viewer.account_state='active'
              WHERE anchor.id=$2
@@ -147,8 +184,9 @@ impl PgLayerChapterEntitlements {
                        )
                    )
                )
-               AND (c.chapter_no,c.id) {comparison} ($3,$4)
-             ORDER BY c.chapter_no {order},c.id {order} LIMIT $5"
+               AND COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) {comparison}
+                   COALESCE(edge.display_order_key,edge.chapter_no::BIGINT * 4294967296)
+             ORDER BY COALESCE(c.display_order_key,c.chapter_no::BIGINT * 4294967296) {order} LIMIT $5"
         );
         // Comparison and order are fixed enum-selected SQL fragments, not input text.
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -157,9 +195,10 @@ impl PgLayerChapterEntitlements {
             .bind(cursor.chapter_no)
             .bind(cursor.chapter_id)
             .bind(i64::from(limit) + 1)
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *tx)
             .await
             .map_err(|_| DeliveryError::Unavailable)?;
+        tx.commit().await.map_err(|_| DeliveryError::Unavailable)?;
         let has_more = rows.len() > usize::from(limit);
         let mut chapters = Vec::with_capacity(usize::from(limit));
         for row in rows.into_iter().take(usize::from(limit)) {
@@ -182,7 +221,8 @@ impl PgLayerChapterEntitlements {
                 let chapter = PositiveId::new(id).map_err(|_| DeliveryError::Unavailable)?;
                 // A stored publication snapshot alone does not grant access.
                 // Reuse the exact historic term authority of the FREE signer.
-                match self.archived_free_version(actor, chapter).await? {
+                let archived = self.archived_free_version(actor, chapter).await?;
+                match archived {
                     Some(_) => LayerTocAccess::ArchivedFree,
                     None => return Err(DeliveryError::Denied),
                 }
@@ -222,7 +262,7 @@ impl PgLayerChapterEntitlements {
                     chapter_no: c.chapter_no,
                     chapter_id: c.chapter_id,
                 }
-                .encode()
+                .encode_at_revision(revision)
             })
         } else {
             None

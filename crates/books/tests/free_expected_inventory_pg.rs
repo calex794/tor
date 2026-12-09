@@ -552,6 +552,26 @@ async fn drop_07h_quarantine_and_publication_share_a_durable_key_fence() {
     };
     assert_eq!(audit.recheck(&packed, &backup).await, Err(Error::Protected));
 
+    for size in [0, 16_777_217, u64::MAX] {
+        let invalid = QuarantineObservation {
+            key: manifest_key,
+            size,
+            ..sample
+        };
+        assert_eq!(audit.enter(&invalid).await, Err(Error::Invalid));
+        assert_eq!(audit.recheck(&invalid, &backup).await, Err(Error::Invalid));
+        assert_eq!(audit.record_retired(&invalid).await, Err(Error::Invalid));
+    }
+    let invalid_fences: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM free_storage_key_fences WHERE bucket=$1 AND object_key=$2",
+    )
+    .bind(&bucket)
+    .bind(manifest_key)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(invalid_fences, 0);
+
     // Fast-forward by seeding an already aged fixture. The normal path uses
     // the database clock and cannot alter existing quarantine timestamps.
     sqlx::query(

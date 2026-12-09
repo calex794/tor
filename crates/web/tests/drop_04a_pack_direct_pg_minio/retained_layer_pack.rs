@@ -82,7 +82,7 @@ pub(super) async fn verify(url: &str, client: &Client, book: i64, receipt: &Pack
         .unwrap();
     assert_eq!(
         pack.content_length(),
-        Some(receipt.target.pack_bytes as i64)
+        Some(i64::try_from(receipt.target.pack_bytes).unwrap())
     );
     let manifest = client
         .get_object()

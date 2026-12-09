@@ -594,7 +594,7 @@
       "method": "GET",
       "template": "/reader/{id}",
       "source": "crates/web/src/lib.rs",
-      "handler": "reader_page",
+      "handler": "public_reader_http::routed_reader_page",
       "policy": "public"
     },
     {
@@ -2180,6 +2180,13 @@
       "policy": "owner"
     },
     {
+      "method": "POST",
+      "template": "/me/books/{id}/registration-status",
+      "source": "crates/web/src/auth.rs",
+      "handler": "author_book_page::resubmit_registration",
+      "policy": "owner"
+    },
+    {
       "method": "GET",
       "template": "/moderation/books/reviews",
       "source": "crates/web/src/auth/moderation_book_history.rs",
@@ -3000,6 +3007,13 @@
     },
     {
       "method": "GET",
+      "template": "/sitemaps/chapters/{bucket}",
+      "source": "crates/web/src/lib.rs",
+      "handler": "seo_http::sitemap_chapters",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
       "template": "/layers/{layer_id}/cover/{variant}",
       "source": "crates/web/src/auth/package_covers.rs",
       "handler": "public_cover",
@@ -3077,6 +3091,20 @@
     },
     {
       "method": "GET",
+      "template": "/api/v1/chapters/{id}/free-cipher-grant",
+      "source": "crates/web/src/free_reader_http/encrypted_single.rs",
+      "handler": "grant",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/chapters/{id}/free-assets/{asset}",
+      "source": "crates/web/src/free_reader_http/encrypted_asset.rs",
+      "handler": "image",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
       "template": "/api/v1/chapters/{id}/free-pack-source",
       "source": "crates/web/src/free_pack_http.rs",
       "handler": "source",
@@ -3116,6 +3144,13 @@
       "source": "crates/web/src/free_reader_http.rs",
       "handler": "layer_archive::page",
       "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/layer/free/{id}/assets/{version}/{asset}",
+      "source": "crates/web/src/free_reader_http.rs",
+      "handler": "layer_archive::asset::image",
+      "policy": "scoped"
     },
     {
       "method": "POST",
@@ -3312,6 +3347,55 @@
       "source": "crates/web/src/auth/settings_routes.rs",
       "handler": "email_confirmation::resend",
       "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/odmen/security/traffic",
+      "source": "crates/web/src/auth/admin_traffic.rs",
+      "handler": "page",
+      "policy": "admin_traffic_readonly"
+    },
+    {
+      "method": "POST",
+      "template": "/odmen/finance/refunds/reject",
+      "source": "crates/web/src/auth/admin_refund_review.rs",
+      "handler": "rejection::submit",
+      "policy": "admin_refund_reject"
+    },
+    {
+      "method": "POST",
+      "template": "/me/settings/chapter-price",
+      "source": "crates/web/src/auth/author_price_defaults.rs",
+      "handler": "save_account",
+      "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/chapter-price",
+      "source": "crates/web/src/auth/author_price_defaults.rs",
+      "handler": "save_book",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/settings/delayed-publication",
+      "source": "crates/web/src/auth/author_price_defaults.rs",
+      "handler": "delayed_template::save",
+      "policy": "session"
+    },
+    {
+      "method": "GET",
+      "template": "/me/books/{id}/settings/chapter-order",
+      "source": "crates/web/src/auth/book_origin_metadata/chapter_order.rs",
+      "handler": "page",
+      "policy": "owner"
+    },
+    {
+      "method": "POST",
+      "template": "/me/books/{id}/settings/chapter-order",
+      "source": "crates/web/src/auth/book_origin_metadata/chapter_order.rs",
+      "handler": "submit",
+      "policy": "owner"
     }
   ]
 }

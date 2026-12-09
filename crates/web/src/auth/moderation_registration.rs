@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_accounts::{
     repositories::{
         moderation_books::ModerationBooksError, moderation_queue_age::ModerationQueueAgeSummary,
@@ -119,7 +120,8 @@ fn render(
         let owner = item
             .owner_user_id
             .map_or_else(|| "—".to_owned(), |id| id.to_string());
-        cards.push_str(&format!(
+        write!(
+            cards,
             r#"<article class="admin-record">
             <h2>{title}</h2>
             <div class="admin-record__meta"><p>Ожидает проверки регистрации</p>
@@ -127,14 +129,16 @@ fn render(
             <p><a href="/moderation/books/{book}/history">Все решения модерации</a></p>"#,
             book = item.book_id,
             rev = item.revision,
-        ));
+        )
+        .expect("String");
         if !item.can_review {
             cards.push_str(
                 "<p>Это ваша книга. Заявку должен рассмотреть другой модератор.</p></article>",
             );
             continue;
         }
-        cards.push_str(&format!(
+        write!(
+            cards,
             r#"<details class="moderation-review-confirm" open>
             <summary>Проверить заявку на регистрацию книги #{book}</summary>
             <p>Проверьте название и ревизию. Одобрение не публикует авторский черновик.</p>
@@ -149,23 +153,26 @@ fn render(
             </div></form></details></article>"#,
             book = item.book_id,
             rev = item.revision,
-        ));
+        )
+        .expect("String");
     }
     if cards.is_empty() {
         cards.push_str(r#"<p class="admin-report-empty">Нет книг, ожидающих регистрацию.</p>"#);
     }
-    if items.len() == 40 {
-        if let Some(last) = items.last() {
-            cards.push_str(&format!(
-                r#"<form method="get" action="/moderation/books/registrations">
+    if items.len() == 40
+        && let Some(last) = items.last()
+    {
+        write!(
+            cards,
+            r#"<form method="get" action="/moderation/books/registrations">
                 <input type="hidden" name="before" value="{}">
                 <input type="hidden" name="q" value="{search}">
                 <input type="hidden" name="level" value="{level}">
                 <input type="hidden" name="wait" value="{wait}">
                 <button type="submit">Следующие заявки</button></form>"#,
-                last.book_id
-            ));
-        }
+            last.book_id
+        )
+        .expect("String");
     }
     pages::layout(
         "Модерация регистрации книг",

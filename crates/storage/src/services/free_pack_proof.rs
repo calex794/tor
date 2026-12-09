@@ -191,6 +191,8 @@ pub fn verify_full_pack(
         .checked_mul(8)
         .and_then(|n| n.checked_add(17))
         .ok_or(StorageError::Corrupt)?;
+    let table_payload = u32::try_from(table_bytes - 8).map_err(|_| StorageError::Corrupt)?;
+    let frame_count = u32::try_from(count).map_err(|_| StorageError::Corrupt)?;
     if manifest.format != "tor-store-public-seekable-zstd"
         || manifest.manifest_version != 1
         || manifest.zstd_seekable_version != "0.1.0"
@@ -208,12 +210,12 @@ pub fn verify_full_pack(
     let table = pack.get(start..).ok_or(StorageError::Corrupt)?;
     if table.len() != table_bytes
         || read_u32(table.get(..4).ok_or(StorageError::Corrupt)?) != Some(SKIPPABLE_MAGIC)
-        || read_u32(table.get(4..8).ok_or(StorageError::Corrupt)?) != Some((table_bytes - 8) as u32)
+        || read_u32(table.get(4..8).ok_or(StorageError::Corrupt)?) != Some(table_payload)
         || read_u32(
             table
                 .get(table_bytes - 9..table_bytes - 5)
                 .ok_or(StorageError::Corrupt)?,
-        ) != Some(count as u32)
+        ) != Some(frame_count)
         || table[table_bytes - 5] != 0
         || read_u32(table.get(table_bytes - 4..).ok_or(StorageError::Corrupt)?)
             != Some(SEEKABLE_MAGIC)
@@ -433,6 +435,28 @@ mod tests {
             verify_full_pack(&forged, &editions, &pack, &sidecar).err(),
             Some(StorageError::Invalid)
         );
+    }
+
+    #[test]
+    fn forged_seek_table_frame_count_is_rejected_with_matching_digests() {
+        let (target, editions, pack, sidecar) = fixture();
+        let footer_count = pack.len() - 9;
+        for forged_count in [0_u32, 1, 3, u32::MAX] {
+            let mut altered = pack.clone();
+            altered[footer_count..footer_count + 4].copy_from_slice(&forged_count.to_le_bytes());
+            let mut altered_target = target.clone();
+            altered_target.pack_sha256 = sha256_bytes(&altered);
+            let mut manifest: serde_json::Value = serde_json::from_slice(&sidecar).unwrap();
+            manifest["pack_sha256"] =
+                serde_json::Value::from(hex::encode(altered_target.pack_sha256));
+            let altered_sidecar = serde_json::to_vec(&manifest).unwrap();
+            altered_target.manifest_sha256 = sha256_bytes(&altered_sidecar);
+            altered_target.manifest_bytes = u64::try_from(altered_sidecar.len()).unwrap();
+            assert_eq!(
+                verify_full_pack(&altered_target, &editions, &altered, &altered_sidecar).err(),
+                Some(StorageError::Corrupt)
+            );
+        }
     }
 
     #[test]

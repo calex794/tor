@@ -1,7 +1,7 @@
 // D-05/H: Layer CURRENT edition, using the same verified ciphertext +
 // browser WebCrypto implementation as pinned direct purchases. No purchase
 // progress, entitlement cache, signed URL or DEK is persisted.
-import { decryptPaidGrant, readerBlocks } from "/assets/newboo-paid-reader.mjs";
+import { decryptPaidGrant, loadSelectedPaidText, readerBlocks } from "/assets/newboo-paid-reader.mjs";
 
 function requireValue(ok) {
   if (!ok) throw new Error("Не удалось безопасно открыть главу Layer.");
@@ -20,23 +20,9 @@ export async function startLayerReader(root) {
     status && article
   );
 
-  // The browser chooses only the entitlement SOURCE, not the edition,
-  // version ID, storage object or private signing host.
-  const reply = await fetch(
-    "/api/v1/reader/chapters/" + chapter + "/delivery-grants",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-      credentials: "same-origin",
-      redirect: "error",
-      cache: "no-store",
-      referrerPolicy: "no-referrer",
-      body: JSON.stringify({ source: "layer" }),
-    }
-  );
-  requireValue(reply.status === 200 && reply.ok);
-  const grant = await reply.json();
-  const { versionId, text } = await decryptPaidGrant(grant, chapter, s3Origin);
+  const { versionId, text } = root.dataset.paidVerifiedSource === "1"
+    ? await loadSelectedPaidText(root, { source: "layer" })
+    : await legacyLayerText(chapter, csrf, s3Origin);
 
   // Render text nodes only: never interpret decrypted Markdown as HTML.
   // Purchased progress/completion APIs require a purchase_id and MUST NOT
@@ -54,6 +40,25 @@ export async function startLayerReader(root) {
   });
   article.replaceChildren(sections);
   status.textContent = "Текущая редакция " + versionId + " · Защищённая загрузка завершена";
+}
+
+async function legacyLayerText(chapter, csrf, s3Origin) {
+  // The browser chooses only the entitlement SOURCE, not the edition,
+  // version ID, storage object or private signing host.
+  const reply = await fetch(
+    "/api/v1/reader/chapters/" + chapter + "/delivery-grants",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+      credentials: "same-origin",
+      redirect: "error",
+      cache: "no-store",
+      referrerPolicy: "no-referrer",
+      body: JSON.stringify({ source: "layer" }),
+    }
+  );
+  requireValue(reply.status === 200 && reply.ok);
+  return decryptPaidGrant(await reply.json(), chapter, s3Origin);
 }
 
 if (typeof document !== "undefined") {
@@ -87,10 +92,12 @@ function installLayerToc(root) {
   const validId = value => typeof value === "string" &&
     /^[1-9][0-9]{0,18}$/.test(value);
   const validCursor = value => typeof value === "string" &&
-    /^[1-9][0-9]{0,9}\.[1-9][0-9]{0,18}$/.test(value);
+    /^(?:[1-9][0-9]{0,18}:)?[1-9][0-9]{0,9}\.[1-9][0-9]{0,18}$/.test(value);
   if (!validId(id)) return;
   const endpoint = "/api/v1/reader/layer/" + id + "/toc/window";
-  const initial = current.dataset.tocNo + "." + current.dataset.tocId;
+  const revision = root.dataset.tocRevision;
+  const prefix = /^[1-9][0-9]{0,18}$/.test(revision || "") ? revision + ":" : "";
+  const initial = prefix + current.dataset.tocNo + "." + current.dataset.tocId;
   if (!validCursor(initial)) return;
   const seen = new Set([current.dataset.tocId]);
   let before = initial, after = initial;
@@ -142,6 +149,12 @@ function installLayerToc(root) {
         credentials: "same-origin", cache: "no-store",
         headers: { Accept: "application/json" }
       });
+      if (reply.status === 409) {
+        before = null;
+        after = null;
+        status.textContent = "Порядок глав изменился. Обновите страницу.";
+        return;
+      }
       if (!reply.ok) throw new Error("Layer access unavailable");
       const page = await reply.json();
       if (!page || !Array.isArray(page.items) || page.items.length > 36 ||

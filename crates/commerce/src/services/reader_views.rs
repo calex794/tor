@@ -91,6 +91,31 @@ impl MixedTocCursor {
     pub fn encode(self) -> String {
         format!("{}.{}", self.chapter_no, self.chapter_id)
     }
+
+    pub fn parse_at_revision(raw: &str) -> Option<(Self, i64)> {
+        if raw.len() > 60 {
+            return None;
+        }
+        let Some((revision, position)) = raw.split_once(':') else {
+            return Self::parse(raw).map(|cursor| (cursor, 0));
+        };
+        if revision.is_empty() || !revision.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let revision = revision.parse::<i64>().ok()?;
+        if revision <= 0 {
+            return None;
+        }
+        Self::parse(position).map(|cursor| (cursor, revision))
+    }
+
+    pub fn encode_at_revision(self, revision: i64) -> String {
+        if revision == 0 {
+            self.encode()
+        } else {
+            format!("{revision}:{}", self.encode())
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

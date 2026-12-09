@@ -9,9 +9,15 @@ mod catalog_concurrency;
 mod catalog_import;
 #[path = "drop_04d_worker_pg_minio/guest_prefix.rs"]
 mod guest_prefix;
+#[path = "drop_04d_worker_pg_minio/public_append.rs"]
+mod public_append;
+#[path = "drop_04d_worker_pg_minio/seo_chapter_http.rs"]
+mod seo_chapter_http;
+#[path = "drop_04d_worker_pg_minio/seo_restricted_matrix.rs"]
+mod seo_restricted_matrix;
 #[path = "drop_04d_worker_pg_minio/support.rs"]
 mod support;
-use std::time::Instant;
+use std::{fmt::Write as _, time::Instant};
 use support::{pg, Fixture, BUCKET};
 use tor_books::services::chapter_file_import::{parse_text, MAX_IMPORT_BYTES};
 use tor_storage::repositories::free_pack_write_s3::S3FreePackWriter;
@@ -112,6 +118,8 @@ async fn drop_04d_worker_keeps_single_default_and_denies_held_book() {
         ),
         "failed"
     );
+    public_append::verify(false).await;
+    public_append::verify(true).await;
 }
 
 /// Explicit 100k exercise, not a unit-test proxy for the real queue. The
@@ -136,9 +144,11 @@ async fn drop_04d_100k_bounded_worker_import() {
         let count = 500.min(total - start);
         let mut source = String::new();
         for number in (start + 1)..=(start + count) {
-            source.push_str(&format!(
-                "# Глава {number}: Испытание {number}\n{body}{number}\n\n"
-            ));
+            writeln!(
+                source,
+                "# Глава {number}: Испытание {number}\n{body}{number}\n"
+            )
+            .expect("String");
         }
         assert!(source.len() <= MAX_IMPORT_BYTES);
         let (job, _) = f.enqueue(&source).await;
@@ -165,10 +175,11 @@ async fn drop_04d_100k_bounded_worker_import() {
             );
         }
     }
-    assert_eq!(f.count("chapters"), total as i64);
-    assert_eq!(f.count("chapter_publications"), total as i64);
-    assert_eq!(f.count("chapter_versions"), total as i64);
-    assert_eq!(f.count("free_edition_active_storage"), total as i64);
+    let total_count = i64::try_from(total).unwrap();
+    assert_eq!(f.count("chapters"), total_count);
+    assert_eq!(f.count("chapter_publications"), total_count);
+    assert_eq!(f.count("chapter_versions"), total_count);
+    assert_eq!(f.count("free_edition_active_storage"), total_count);
     assert_eq!(f.count("free_chapter_storage_objects"), 0);
     assert_eq!(
         worker.run_one().await.unwrap(),
@@ -196,6 +207,7 @@ async fn drop_04d_100k_bounded_worker_import() {
     println!("DROP04E_TIMING_PASS worker_batch_p95_s={p95:.6} worker_batch_p99_s={p99:.6} client_cpu_s={cpu_seconds:.3}");
     let peak = linux_rss("VmHWM:");
     println!("DROP04E_RESOURCE_PASS client_peak_rss_kib={peak} before_kib={rss_before} peak_growth_kib={}", peak.saturating_sub(rss_before));
+    seo_catalog_load::check(&f, total).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -359,3 +371,6 @@ fn linux_cpu_ticks() -> u64 {
     let system: u64 = fields.next().unwrap().parse().unwrap();
     user + system
 }
+
+#[path = "drop_04d_worker_pg_minio/seo_catalog_load.rs"]
+mod seo_catalog_load;

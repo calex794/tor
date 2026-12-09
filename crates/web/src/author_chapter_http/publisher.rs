@@ -84,6 +84,17 @@ pub(crate) trait FreeChapterPublisher: Send + Sync {
         chapters: &[tor_books::services::chapter_file_import::ImportedChapter],
     ) -> Result<usize, AuthorError>;
 
+    /// A separate operation: never implicitly release imported public-book drafts.
+    async fn append_public_batch(
+        &self,
+        _actor: i64,
+        _book: i64,
+        _key: &str,
+        _chapters: &[tor_books::services::chapter_file_import::ImportedChapter],
+    ) -> Result<usize, AuthorError> {
+        Err(AuthorError::Unavailable)
+    }
+
     async fn source_for_session(
         &self,
         chapter: i64,

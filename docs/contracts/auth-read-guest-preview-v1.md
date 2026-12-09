@@ -792,3 +792,78 @@ lookup may examine stale metadata before finding a qualifying ID; measure
 its latency and shared-pool cost against the 100k and sparse catalog
 fixtures before mounting. Actual HTTP must couple the canonical guest SSR,
 chapter readiness barrier and sitemap, including noindex fallback.
+
+04d2 mounts the existing reader and chapter XML projection under one
+closed-by-default H publication gate. Global public mode and book HTTP
+readiness are insufficient: chapter HTTP readiness must be explicitly 1,
+the reviewed generation positive, origin trusted, and the router must
+actually have authenticated PostgreSQL and verified FREE source wiring.
+The new chapter shard is registered in the RIL taxonomy/guard manifest.
+An exact canonical anonymous reader GET/HEAD uses the verified full
+PG/SINGLE/PACK body, keeps the normal reader discussion and editorial
+rendering, and persists the live exact proof before returning matching
+robots/canonical metadata. If the guarded write fails, no stale prepared
+body is returned. Session-bound, query/alias, preview, paid and other
+normal reader decisions remain on their existing paths and are noindex.
+An evidence receipt does not guarantee future S3 availability; source
+failure must not synthesize an indexable response. XML uses the same
+generation and live predicate, never source reads, with no-store.
+No public operational opt-in is changed. Real isolated HTTP/SINGLE/PACK
+acceptance, restriction matrix, shared-pool and egress load, edge headers,
+and a separate operator-reviewed generation/activation remain mandatory.
+
+04d3 acceptance fixture: after ordinary DROP import acceptance finishes,
+the existing guarded CI job retires its disposable tor_test database and
+creates a fresh database under that approved name. The ordinary migrator
+runs without changes, then the new database is renamed tor_auth_read_ci.
+Only after rename is the rollout CHECK removed for the test. The first
+tor_test and tor_ci retain the fence throughout their own lifetimes.
+The EXIT cleanup tracks the fresh database before and after rename.
+No production migration, deployment or write flag is changed.
+The real PACK import publishes 300 FREE chapters; 200 legacy PAID editions
+exercise public metadata/paywall and exclusion, not purchases. An isolated
+HTTP matrix uses a prepared prefix, checks the complete TOC and live
+candidate/XML sets at N=0/10/30/10, invalidation of prior evidence, full
+canonical no-JS GETs, sample excerpts and paid pages, held-prefix gaps,
+direct source denial, session-only same-origin delivery, Range denial and
+revocation. The new database is destroyed even after failure. The matrix
+is not a browser run, a verified paid delivery test or a 100k SEO load
+acceptance, and does not authorize removal of the production constraint.
+
+04d4 adds an actual Chromium journey to the same disposable restricted
+matrix after its HTTP revocation check. It binds a loopback Axum listener
+with development cookies (the preceding HTTP tests retain secure
+production-style cookies). No session is injected into the browser:
+the guest preview CTA performs a real login via the existing modal on
+desktop and mobile, and the native login page with scripts disabled.
+Each journey checks the canonical open chapter, paid paywall, preview
+without full source, return to the exact restricted chapter, live PACK
+body, native same-origin source link, actual logout and renewed denial.
+External browser requests are blocked and fail the test. Diagnostics
+report only the fixture phase, never credentials, cookies or source
+URLs. No production flags or constraints are changed.
+
+05f prepares a single existing-book owner pilot. Absent or 0
+TOR_GUEST_READING_PILOT_BOOK_ID keeps the editor open-only. A positive
+canonical book ID requires an authenticated HTTPS PG runtime, actually
+prepared verified FREE prefix and chapter SEO workers, explicit prefix
+worker opt-in, PACK reader and both SEO publication flags. Startup also
+requires the separately reviewed schema (the original open-only CHECK
+must be absent) and an eligible public basic book. Startup does no DDL.
+Only the resulting server-side router extension can enable the existing
+settings view and audited owner CAS for that exact ID. It is not a reader
+access flag. All creation commands now independently reject restricted
+initial settings even if SQL would permit them; no new-book bypass.
+Other books and routers without the extension retain open-only
+preparation. No automatic opening occurs when the editor is disabled.
+A restricted book must be explicitly reopened through an authorized
+compatible editor if desired before ending its pilot.
+
+The isolated 500-chapter matrix now switches the actual owner form,
+not raw policy UPDATEs, with valid session/CSRF, revision conflicts,
+forged creation, another book, outsider and cross-origin denial.
+It checks exact receipt history and restoration of full open reading.
+Production SQL fence, deployment and operational approvals remain
+unchanged. This is a preparatory implementation, not permission to
+remove the fence. A database-enforced one-book activation scope and
+installed trusted rollback helper acceptance are still required.

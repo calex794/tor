@@ -1,5 +1,15 @@
 //! S058: author form -> scheduled release -> private reader -> first public release.
 //! All DB writes are confined to disposable /tor_ci.
+#[path = "scheduled_release_http_pg/bulk_archive.rs"]
+mod bulk_archive;
+#[path = "scheduled_release_http_pg/bulk_publish.rs"]
+mod bulk_publish;
+#[path = "scheduled_release_http_pg/bulk_schedule.rs"]
+mod bulk_schedule;
+#[path = "scheduled_release_http_pg/bulk_schedule_change.rs"]
+mod bulk_schedule_change;
+#[path = "scheduled_release_http_pg/delayed_template.rs"]
+mod delayed_template;
 #[path = "scheduled_release_http_pg/guest_access_decision.rs"]
 mod guest_access_decision;
 #[path = "scheduled_release_http_pg/guest_access_text.rs"]
@@ -140,6 +150,7 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     )
     .unwrap();
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
+    assert!(book_id > 0);
     let first = save_chapter(SaveChapterRequest {
         book_id: book_id as u64,
         chapter_id: None,
@@ -157,7 +168,7 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     // S020: Book publishing does not bypass the site's pending review.
     // This S058 fixture requires an approved public book to test scheduling.
     assert!(PgReader::new(pool.clone())
-        .public_book_page(book_id as u64, 10, None)
+        .public_book_page(u64::try_from(book_id).unwrap(), 10, None)
         .await
         .unwrap()
         .is_none());
@@ -208,6 +219,40 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     );
     let cookie = format!("tor-dev-session={token}; tor-dev-csrf={csrf}");
     let other_cookie = format!("tor-dev-session={outsider_token}; tor-dev-csrf={csrf}");
+    let cadence_url = format!("/me/books/{book_id}/settings/delayed-publication");
+    let (status, cadence_form) = send(&app, "GET", &cadence_url, "", &cookie, ORIGIN).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(cadence_form.contains(r#"name="expected_revision" value="0""#));
+    let cadence =
+        format!("expected_revision=0&interval_days=2&publication_times=08%3A15&csrf_token={csrf}");
+    let (status, _) = send(&app, "POST", &cadence_url, &cadence, &cookie, ORIGIN).await;
+    assert_eq!(status, StatusCode::SEE_OTHER);
+    let stale = cadence.replace("08%3A15", "09%3A15");
+    let (status, conflict) = send(&app, "POST", &cadence_url, &stale, &cookie, ORIGIN).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(conflict.contains("Расписание уже изменилось"));
+    assert!(conflict.contains(r#"name="expected_revision" value="1""#));
+    let saved = author
+        .get_book_delayed_schedule(owner, book_id)
+        .await
+        .unwrap();
+    assert_eq!(saved.publication_times, ["08:15"]);
+    assert!(!saved.enabled);
+    delayed_template::assert_template_flow(
+        delayed_template::TemplateFixture {
+            app: &app,
+            author: &author,
+            url: &url,
+            owner,
+            book: book_id,
+            cookie: &cookie,
+            outsider_cookie: &other_cookie,
+            csrf: &csrf,
+        },
+        &saved,
+    )
+    .await;
+
     let create_url = format!("/me/books/{book_id}/chapters");
     let page_url = format!("{create_url}/new");
     let (status, page) = send(&app, "GET", &page_url, "", &cookie, ORIGIN).await;
@@ -491,6 +536,36 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
         )
         .await
         .unwrap();
+    bulk_schedule::verify(
+        &app,
+        &author,
+        (owner, book_id),
+        (&cookie, &other_cookie, &csrf),
+        &utc,
+    )
+    .await;
+    bulk_schedule_change::verify(
+        &app,
+        &author,
+        (owner, book_id),
+        (&cookie, &other_cookie, &csrf),
+        &utc2,
+    )
+    .await;
+    bulk_archive::verify(
+        &app,
+        &author,
+        (owner, book_id),
+        (&cookie, &other_cookie, &csrf),
+    )
+    .await;
+    bulk_publish::verify(
+        &app,
+        &author,
+        (owner, book_id),
+        (&cookie, &other_cookie, &csrf),
+    )
+    .await;
     pg(
         &url,
         &format!(

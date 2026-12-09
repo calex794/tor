@@ -59,12 +59,14 @@ impl S3FreeInventoryLister {
         {
             return Err(StorageError::Invalid);
         }
+        let max_keys = i32::try_from(limit).map_err(|_| StorageError::Invalid)?;
+        let max_items = usize::try_from(limit).map_err(|_| StorageError::Invalid)?;
         let mut request = self
             .client
             .list_objects_v2()
             .bucket(bucket)
             .prefix(namespace.prefix())
-            .max_keys(limit as i32);
+            .max_keys(max_keys);
         if let Some(token) = continuation {
             request = request.continuation_token(token);
         }
@@ -73,7 +75,7 @@ impl S3FreeInventoryLister {
             .await
             .map_err(|_| StorageError::Unavailable)?;
         let contents = response.contents();
-        if contents.len() > limit as usize {
+        if contents.len() > max_items {
             return Err(StorageError::Corrupt);
         }
         let mut listed = Vec::with_capacity(contents.len());
@@ -99,7 +101,7 @@ impl S3FreeInventoryLister {
             }
             listed.push(ListedFreeObject {
                 object_key: key.to_owned(),
-                size_bytes: size as u64,
+                size_bytes: u64::try_from(size).map_err(|_| StorageError::Corrupt)?,
                 modified_at_unix: object.last_modified().map(|date| date.secs()),
             });
             previous = Some(key);

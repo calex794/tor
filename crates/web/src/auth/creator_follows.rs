@@ -11,6 +11,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_social::services::follow::CreatorFollowError;
 
 #[derive(Default, Deserialize)]
@@ -40,7 +41,7 @@ fn profile_path(name: &str) -> String {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
             path.push(char::from(byte));
         } else {
-            path.push_str(&format!("%{byte:02X}"));
+            write!(path, "%{byte:02X}").expect("String");
         }
     }
     path

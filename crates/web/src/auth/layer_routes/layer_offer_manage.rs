@@ -104,7 +104,7 @@ pub(super) async fn publish(
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
     }
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
-    match service
+    let offered = service
         .offer_if_current(
             actor,
             layer,
@@ -113,8 +113,8 @@ pub(super) async fn publish(
             price_minor,
             lifetime,
         )
-        .await
-    {
+        .await;
+    match offered {
         Ok(_) => private_response(Redirect::to(&format!("/me/layers/{raw_layer}/books")), &[]),
         Err(error) => deny(layer_books::status(error)),
     }

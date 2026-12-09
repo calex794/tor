@@ -1,3 +1,5 @@
+mod author_delayed_template;
+pub use author_delayed_template::AuthorDelayedTemplate;
 mod book_access_level;
 pub use book_access_level::ManagedBookAccessLevel;
 mod book_creation;
@@ -18,22 +20,59 @@ pub use project_status::OwnedProjectStatus;
 mod project_status;
 pub use book_source_links::ManagedBookSourceLinks;
 pub mod book_delayed_schedule;
+mod book_display_group;
+mod book_display_order;
+pub use book_display_group::{
+    ChapterDisplayGroupCommand, ChapterDisplayGroupPreview, ChapterDisplayRankChange,
+    ChapterGroupNumberSelection, ChapterOrderHistoryEntry, NumberedGroupPreview,
+    NumberedRankChange,
+};
+pub use book_display_order::{ChapterDisplayMove, ChapterDisplayMovePreview};
 pub(crate) mod chapter_batch_import;
+mod chapter_bulk_draft_archive;
+mod chapter_bulk_publish;
+mod chapter_bulk_schedule;
+mod chapter_bulk_schedule_change;
 mod chapter_edit;
 pub(crate) mod chapter_outbox;
+mod chapter_price_defaults;
+mod chapter_volume_discount;
+mod chapter_withdrawal_preview;
+pub use chapter_volume_discount::{AccountVolumeDiscount, BookVolumeDiscount};
 mod chapter_publish_free;
 mod chapter_published_edit;
 mod chapter_release;
 mod chapter_schedule;
 pub use crate::schemas::ScheduledChapter;
+pub use chapter_bulk_draft_archive::{
+    ArchivedAuthorDraft, BulkDraftArchiveAction, BulkDraftArchivePreview,
+};
+pub use chapter_bulk_publish::BulkFreePublishPreview;
+pub use chapter_bulk_schedule::{BulkFreeSchedulePreview, BulkScheduleChapter, MAX_BULK_SCHEDULE};
+pub use chapter_bulk_schedule_change::{BulkScheduleChange, BulkScheduleChangePreview};
 pub use chapter_schedule::DueReleaseOutcome;
+pub use chapter_withdrawal_preview::{PublishedWithdrawalImpact, PublishedWithdrawalPreview};
 mod legacy_title_guard;
 mod mail_aliases;
 mod origin_metadata;
 pub use origin_metadata::{ManagedOriginMetadata, OriginFields};
 mod owned_book_hash;
 mod owned_chapter_pages;
+mod paid_opening_authorization;
+pub use paid_opening_authorization::PaidOpeningAuthorization;
+mod paid_opening_due;
+pub use paid_opening_due::PreparedPaidOpeningSlot;
+mod paid_opening_execution;
+pub use paid_opening_execution::PreparedPaidOpeningExecution;
+mod paid_opening_pause;
+pub use paid_opening_pause::PaidOpeningDraftPause;
+mod paid_opening_settings;
+pub use paid_opening_settings::{PaidOpeningCadence, PaidOpeningWrite};
+mod paid_opening_slots;
+pub use paid_opening_slots::PaidOpeningSlotClaim;
+mod paid_free_opening;
 mod registration_links;
+mod registration_resubmit;
 mod source_alias_guard;
 mod title_suggestions;
 use crate::{
@@ -67,6 +106,12 @@ impl PgCatalog {
     pub fn pool(&self) -> PgPool {
         self.pool.clone()
     }
+
+    /// Transfer the existing pool when this catalogue is no longer needed.
+    pub fn into_pool(self) -> PgPool {
+        self.pool
+    }
+
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
         let mut options = PgPoolOptions::new()
             .max_connections(3)

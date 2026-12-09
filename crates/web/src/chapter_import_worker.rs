@@ -9,7 +9,7 @@ use tor_books::{
     repositories::{postgres::PgAuthoring, PgCatalog},
     services::{
         authoring::AuthorError,
-        chapter_file_import::{fingerprint, parse_text, MAX_IMPORT_BYTES},
+        chapter_file_import::{mode_for_fingerprint, parse_text, MAX_IMPORT_BYTES},
     },
 };
 use tor_imports::{
@@ -36,7 +36,11 @@ pub struct ChapterImportWorker {
 
 impl ChapterImportWorker {
     pub fn new(catalog: &PgCatalog, storage: Arc<dyn ChapterImportObjectStore>) -> Self {
-        let pool = catalog.pool();
+        Self::from_catalog(catalog.clone(), storage)
+    }
+
+    fn from_catalog(catalog: PgCatalog, storage: Arc<dyn ChapterImportObjectStore>) -> Self {
+        let pool = catalog.into_pool();
         Self {
             free_author: None,
             authoring: PgAuthoring::new(pool.clone()),
@@ -109,8 +113,8 @@ impl ChapterImportWorker {
         let parsed = tokio::task::spawn_blocking(move || {
             let text = String::from_utf8(bytes).map_err(|_| "source_encoding_invalid")?;
             let chapters = parse_text(&filename, &text).map_err(|_| "source_structure_invalid")?;
-            if chapters.len() != expected_count as usize
-                || fingerprint(book_id, &chapters).as_slice() != approved_fingerprint.as_slice()
+            if usize::try_from(expected_count).ok() != Some(chapters.len())
+                || mode_for_fingerprint(book_id, &chapters, &approved_fingerprint).is_none()
             {
                 return Err("preview_changed");
             }
@@ -281,7 +285,7 @@ pub fn start_chapter_import_worker_background(
     catalog: PgCatalog,
     storage: Arc<dyn ChapterImportObjectStore>,
 ) -> JoinHandle<()> {
-    let worker = ChapterImportWorker::new(&catalog, storage);
+    let worker = ChapterImportWorker::from_catalog(catalog, storage);
     start_worker(worker)
 }
 
@@ -291,7 +295,7 @@ pub fn start_chapter_import_worker_with_free(
     storage: Arc<dyn ChapterImportObjectStore>,
     writer: crate::free_author_publish::S3FreeAuthor,
 ) -> JoinHandle<()> {
-    start_worker(ChapterImportWorker::new(&catalog, storage).with_free_s3(writer))
+    start_worker(ChapterImportWorker::from_catalog(catalog, storage).with_free_s3(writer))
 }
 
 fn start_worker(worker: ChapterImportWorker) -> JoinHandle<()> {

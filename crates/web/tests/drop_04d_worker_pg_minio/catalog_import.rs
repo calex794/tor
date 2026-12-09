@@ -14,7 +14,7 @@ use axum::{
     Router,
 };
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, fmt::Write as _};
 use tor_accounts::repositories::PgAccounts;
 use tor_books::{
     repositories::PgCatalog,
@@ -84,14 +84,16 @@ async fn fnd07_ten_books_survive_worker_restart_and_reconcile_exact_s3_bytes() {
         };
         let mut source = String::new();
         for chapter in 1..=CHAPTERS_PER_BOOK {
-            source.push_str(&format!(
-                "# Глава {chapter}: Книга {index}\nТекст {index}/{chapter} 中文 😀\n\n"
-            ));
+            writeln!(
+                source,
+                "# Глава {chapter}: Книга {index}\nТекст {index}/{chapter} 中文 😀\n"
+            )
+            .expect("String");
         }
         let chapters = parse_text("chapters.txt", &source).unwrap();
-        assert_eq!(chapters.len() as i64, CHAPTERS_PER_BOOK);
+        assert_eq!(i64::try_from(chapters.len()).unwrap(), CHAPTERS_PER_BOOK);
         let hash = Sha256::digest(source.as_bytes()).into();
-        let bytes = source.len() as i64;
+        let bytes = i64::try_from(source.len()).unwrap();
         let (job, key) = fixture.enqueue_for_book(book, &source).await;
         let uploaded = fixture
             .source
@@ -315,7 +317,10 @@ async fn verify_edition(
     let expected_hash = hex::encode(object.sha256());
     assert_eq!(edition.edition_hash, expected_hash);
     assert_eq!(edition.object_hash, expected_hash);
-    assert_eq!(edition.size_bytes as u64, object.size_bytes());
+    assert_eq!(
+        u64::try_from(edition.size_bytes).unwrap(),
+        object.size_bytes()
+    );
     let bytes = store.get_verified(&object).await.unwrap();
     assert_eq!(bytes.as_slice(), expected.body.as_bytes());
     edition.object_key.clone()
@@ -345,7 +350,11 @@ async fn list_all_keys(client: &Client, bucket: &str) -> BTreeSet<String> {
         .max_keys(7)
         .into_paginator()
         .send();
-    while let Some(page) = pages.next().await {
+    loop {
+        let next = pages.next().await;
+        let Some(page) = next else {
+            break;
+        };
         for object in page.unwrap().contents() {
             assert!(keys.insert(object.key().expect("S3 key").to_owned()));
         }

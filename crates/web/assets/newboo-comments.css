@@ -545,6 +545,8 @@
 .mail-thread-actions { display:flex; flex-wrap:wrap; align-items:start; gap:8px; padding-top:12px; border-top:1px solid var(--border-color); }
 .mail-thread-actions form { display:grid; gap:8px; min-width:0; }
 .mail-thread-actions p { flex-basis:100%; margin:0; }
+.mail-secondary-actions > summary { min-height:44px; }
+.mail-secondary-actions > .mail-thread-actions { margin-top:8px; padding-top:0; border-top:0; }
 @media (max-width:800px) {
   .mail-workspace { grid-template-columns:minmax(0,1fr); gap:12px; }
   .mail-workspace--thread > .mail-conversation-list,.mail-index-hint { display:none; }

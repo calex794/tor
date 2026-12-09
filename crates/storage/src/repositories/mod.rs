@@ -1,5 +1,9 @@
 #[cfg(feature = "pg")]
 pub mod admin_s3_profiles;
+#[cfg(feature = "pg")]
+pub mod encrypted_pack_catalog;
+#[cfg(feature = "s3")]
+pub mod encrypted_pack_s3;
 #[cfg(feature = "s3")]
 pub mod free_chapter_s3;
 #[cfg(feature = "s3")]

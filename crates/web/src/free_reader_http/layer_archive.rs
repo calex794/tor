@@ -13,6 +13,11 @@ use axum::{
 use tor_contracts::paid_delivery::PositiveId;
 use tor_reading::repositories::free_s3_ref::FreeS3Ref;
 
+pub(super) mod asset;
+mod encrypted;
+pub use asset::with_encrypted_layer_asset_source;
+pub use encrypted::with_encrypted_layer_source;
+
 fn deny(code: StatusCode) -> Response {
     private_response(code, &[])
 }
@@ -162,6 +167,8 @@ pub(super) async fn grant(
     State(state): State<FreeGrantState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    source: Option<axum::Extension<encrypted::LayerEncryptedSource>>,
+    assets: Option<axum::Extension<asset::LayerAssetSource>>,
 ) -> Response {
     let actor = match actor(&state, &headers).await {
         Ok(actor) => actor,
@@ -173,6 +180,20 @@ pub(super) async fn grant(
     let Ok(chapter) = PositiveId::new(id) else {
         return deny(StatusCode::NOT_FOUND);
     };
+    if let Some(axum::Extension(source)) = source {
+        let illustrated = assets.is_some()
+            && headers
+                .get("x-tor-layer-assets")
+                .is_some_and(|value| value == "same-origin-v1");
+        match source
+            .serve(&state, &headers, actor, chapter, illustrated)
+            .await
+        {
+            Ok(Some(response)) => return response,
+            Ok(None) => {}
+            Err(status) => return deny(status),
+        }
+    }
     let result = verified_grant::issue(
         || authorized_free_source(actor, &state, chapter),
         |record| sign(&state, record),
@@ -188,11 +209,7 @@ pub(super) async fn grant(
             chapter_id: record.chapter_id.to_string(),
             version_id: record.version_id.to_string(),
             url: signed,
-            sha256: record
-                .sha256
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect(),
+            sha256: hex::encode(record.sha256),
             size_bytes: record.size_bytes,
         }),
         &[],

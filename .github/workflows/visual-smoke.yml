@@ -23,6 +23,8 @@ jobs:
       - name: Prepare authenticated Ubuntu mirror fallback
         run: bash tools/ci_prepare_ubuntu_mirror.sh
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
       - name: Build HTTP and isolated trace-store binaries
         run: |

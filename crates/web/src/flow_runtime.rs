@@ -6,6 +6,7 @@ use axum::{Extension, Router};
 use tor_accounts::repositories::PgAccounts;
 
 pub(crate) mod mail;
+pub mod scanner_guard;
 use mail::ManagedMail;
 use std::{net::SocketAddr, time::Duration};
 use tokio::{net::TcpListener, sync::oneshot, task::JoinHandle};
@@ -53,7 +54,8 @@ impl HtmlCollector {
         let Some(mut task) = self.task.take() else {
             return false;
         };
-        match tokio::time::timeout(Duration::from_secs(15), &mut task).await {
+        let drained = tokio::time::timeout(Duration::from_secs(15), &mut task).await;
+        match drained {
             Ok(Ok(Ok(()))) => true,
             _ => {
                 task.abort();
@@ -120,18 +122,18 @@ pub async fn serve(
     .await;
     // Also cover listener errors. Never let a drained HTTP server start
     // another SMTP transaction; wait for its current bounded attempt.
-    if let Some(mail) = mail {
-        if !mail.drain().await {
-            tracing::warn!("System mail stopped without a worker acknowledgement");
-        }
+    if let Some(mail) = mail
+        && !mail.drain().await
+    {
+        tracing::warn!("System mail stopped without a worker acknowledgement");
     }
     // Axum returns only after accepting stopped and all in-flight requests completed.
     // A listener error, task abort or dropped control is never a terminal acknowledgement.
     if result.is_ok() {
-        if let Some(html) = html {
-            if !html.shutdown_after_http_drained().await {
-                tracing::warn!("FLOW HTML collector stopped without a durable acknowledgement");
-            }
+        if let Some(html) = html
+            && !html.shutdown_after_http_drained().await
+        {
+            tracing::warn!("FLOW HTML collector stopped without a durable acknowledgement");
         }
         if let Some(observations) = observations {
             let probe = observations.probe();

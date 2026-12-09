@@ -30,3 +30,17 @@ for the five rows and explicit cover stop, and exact-head Integration CI.
 A later load test must quantify additional overview query cost and exercise
 real worker metrics through a production-shaped process. PERF-02c remains a
 separate integration blocker; no query threshold is changed in this slice.
+
+AUTH-READ: the existing local runtime recorder also covers the sixth family,
+chapter SEO preparation. The entry point records its explicit default-off
+configuration and completed readiness; the actual runner records start,
+each bounded sweep attempt and any due expiry cleanup. A settled scan with
+no due candidate is progress of the cursor, not a stored receipt or indexed
+chapter. Lease loss and retry-next-sweep are retries; outer deadline and
+cleanup deadline are timeouts, not successful idle cycles. Failed cleanup
+cannot report a successful cycle. A stale cycle (90 seconds) or repeated
+errors uses the existing warning logic. The operator overview shows no
+chapter identity, generation, credentials or provider details, and runs no
+additional diagnostic SQL. These local counters do not certify another
+replica, live sitemap completeness or an external search engine's index.
+The actual publication gate and runtime settings are unchanged.

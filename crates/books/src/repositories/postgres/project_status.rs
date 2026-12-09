@@ -1,12 +1,13 @@
 //! S020: live scoped Book-member editorial progress, separate from publication and access.
 use super::{book_related::lock_manageable_member, PgAuthoring};
-use crate::services::authoring::AuthorError;
+use crate::services::{authoring::AuthorError, book_registration::ProjectDetails};
 use sqlx::Row;
 
 pub struct OwnedProjectStatus {
     pub title: String,
     pub status: String,
     pub revision: i64,
+    pub details: ProjectDetails,
 }
 
 pub fn valid_project_status(value: &str) -> bool {
@@ -23,7 +24,8 @@ impl PgAuthoring {
             return Ok(None);
         }
         let row = sqlx::query(
-            "SELECT b.title, b.project_status, b.project_status_revision
+            "SELECT b.title, b.project_status, b.project_status_revision,
+                    b.project_vk_url, b.project_telegram_url, b.project_comment
              FROM books b WHERE b.id=$1
                AND NOT b.is_deleted AND NOT b.admin_hold
                AND EXISTS (
@@ -39,6 +41,10 @@ impl PgAuthoring {
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         row.map(|row| {
+            let detail = |column| {
+                row.try_get::<&str, _>(column)
+                    .map_err(|_| AuthorError::Unavailable)
+            };
             Ok(OwnedProjectStatus {
                 title: row.try_get("title").map_err(|_| AuthorError::Unavailable)?,
                 status: row
@@ -47,6 +53,12 @@ impl PgAuthoring {
                 revision: row
                     .try_get("project_status_revision")
                     .map_err(|_| AuthorError::Unavailable)?,
+                details: ProjectDetails::parse(
+                    detail("project_vk_url")?,
+                    detail("project_telegram_url")?,
+                    detail("project_comment")?,
+                )
+                .map_err(|_| AuthorError::Unavailable)?,
             })
         })
         .transpose()
@@ -60,6 +72,18 @@ impl PgAuthoring {
         book_id: i64,
         expected_revision: i64,
         raw_status: &str,
+    ) -> Result<i64, AuthorError> {
+        self.update_project_details(actor, book_id, expected_revision, raw_status, None)
+            .await
+    }
+
+    pub async fn update_project_details(
+        &self,
+        actor: i64,
+        book_id: i64,
+        expected_revision: i64,
+        raw_status: &str,
+        details: Option<&ProjectDetails>,
     ) -> Result<i64, AuthorError> {
         if actor <= 0 || book_id <= 0 {
             return Err(AuthorError::Missing);
@@ -89,13 +113,21 @@ impl PgAuthoring {
             return Err(AuthorError::Conflict);
         }
         let next_revision = revision.checked_add(1).ok_or(AuthorError::Conflict)?;
+        let [vk_url, telegram_url, comment] =
+            details.map_or([None; 3], |details| details.values().map(Some));
         sqlx::query(
-            "UPDATE books SET project_status=$2, project_status_revision=$3
+            "UPDATE books SET project_status=$2, project_status_revision=$3,
+                 project_vk_url=COALESCE($4, project_vk_url),
+                 project_telegram_url=COALESCE($5, project_telegram_url),
+                 project_comment=COALESCE($6, project_comment)
              WHERE id=$1",
         )
         .bind(book_id)
         .bind(raw_status)
         .bind(next_revision)
+        .bind(vk_url)
+        .bind(telegram_url)
+        .bind(comment)
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

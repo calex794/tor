@@ -86,7 +86,46 @@ pub(super) fn payload_hash(book: &NewBook) -> [u8; 32] {
         hasher.update(guest.open_through().to_be_bytes());
         hasher.update(guest.preview_percent().to_be_bytes());
     }
+    if !settings.project.is_empty() {
+        hasher.update(b"book-creation-project-v1");
+        for value in settings.project.values() {
+            hasher.update((value.len() as u64).to_be_bytes());
+            hasher.update(value.as_bytes());
+        }
+    }
+    if !settings.related_book_ids.is_empty() {
+        hasher.update(b"book-creation-related-books-v1");
+        hasher.update((settings.related_book_ids.len() as u64).to_be_bytes());
+        for id in &settings.related_book_ids {
+            hasher.update(id.to_be_bytes());
+        }
+    }
+    if let Some(amount) = settings.chapter_price_override_minor {
+        hasher.update(b"book-creation-chapter-price-v1");
+        hasher.update(amount.to_be_bytes());
+    }
     let digest: [u8; 32] = hasher.finalize().into();
 
     digest
+}
+
+pub(super) fn with_schedule_template(
+    base: [u8; 32],
+    template_revision: i64,
+    enabled: bool,
+) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"book-creation-schedule-template-v1");
+    hasher.update(base);
+    hasher.update(template_revision.to_be_bytes());
+    hasher.update([u8::from(enabled)]);
+    hasher.finalize().into()
+}
+
+pub(super) fn with_volume_discount(base: [u8; 32], percent: i16) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(b"book-creation-volume-discount-v1");
+    hasher.update(base);
+    hasher.update(percent.to_be_bytes());
+    hasher.finalize().into()
 }

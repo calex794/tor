@@ -158,6 +158,8 @@ mod tests {
 
     #[test]
     fn temporary_sqlite_names_do_not_collide_under_parallel_test_startup() {
+        // Collect every handle before joining: a lazy spawn/join chain
+        // would serialize this concurrent filename-allocation test.
         let threads: Vec<_> = (0..32)
             .map(|_| std::thread::spawn(|| Temp::new().0.clone()))
             .collect();

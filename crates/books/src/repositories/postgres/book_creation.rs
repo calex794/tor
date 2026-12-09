@@ -1,7 +1,7 @@
 //! B-owned S019/S028/S058 atomic creation, including optional initial settings.
 use super::{
-    book_delayed_schedule, book_guest_reading, legacy_title_guard, owned_book_hash,
-    registration_links, ManagedGuestReading, PgAuthoring,
+    author_delayed_template, book_delayed_schedule, book_guest_reading, book_related,
+    legacy_title_guard, owned_book_hash, registration_links, ManagedGuestReading, PgAuthoring,
 };
 use crate::{
     repositories::{translation_team_books::PgTeamBooks, translation_teams::TeamError},
@@ -30,7 +30,8 @@ impl PgAuthoring {
         user_id: i64,
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
-        self.create_owned_book_inner(user_id, None, book).await
+        self.create_owned_book_inner(user_id, None, book, None, None)
+            .await
     }
 
     /// The initial guest policy is an owner action, bound to the live session.
@@ -41,7 +42,51 @@ impl PgAuthoring {
         digest: &[u8; 32],
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
-        self.create_owned_book_inner(user_id, Some(digest), book)
+        self.create_owned_book_inner(user_id, Some(digest), book, None, None)
+            .await
+    }
+
+    /// Pin the reviewed template revision in the command input. The first
+    /// successful submission copies its cadence; retries return the saved Book.
+    pub async fn create_owned_book_with_schedule_template(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+        book: &NewBook,
+        template_revision: i64,
+        enabled: bool,
+    ) -> Result<i64, AuthorError> {
+        if template_revision < 1 || book.creation_settings.schedule.is_some() {
+            return Err(AuthorError::Invalid);
+        }
+        self.create_owned_book_inner(
+            user_id,
+            Some(digest),
+            book,
+            Some((template_revision, enabled)),
+            None,
+        )
+        .await
+    }
+
+    /// Persist an explicitly selected book override with the one create command.
+    /// This does not publish the book or enable paid checkout.
+    pub async fn create_owned_book_with_volume_discount(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+        book: &NewBook,
+        template: Option<(i64, bool)>,
+        percent: i16,
+    ) -> Result<i64, AuthorError> {
+        if !(0..=99).contains(&percent)
+            || template.is_some_and(|(revision, _)| {
+                revision < 1 || book.creation_settings.schedule.is_some()
+            })
+        {
+            return Err(AuthorError::Invalid);
+        }
+        self.create_owned_book_inner(user_id, Some(digest), book, template, Some(percent))
             .await
     }
 
@@ -50,26 +95,43 @@ impl PgAuthoring {
         user_id: i64,
         session_digest: Option<&[u8; 32]>,
         book: &NewBook,
+        template: Option<(i64, bool)>,
+        volume_override: Option<i16>,
     ) -> Result<i64, AuthorError> {
         if user_id <= 0 {
             return Err(AuthorError::Forbidden);
         }
         book.creation_settings.validate()?;
         let guest = book.creation_settings.guest_reading;
+        // The first rollout admits only a selected existing book. Even if
+        // an operator later removes the global SQL fence, creation stays open.
+        if guest.mode() != "open" {
+            return Err(AuthorError::Forbidden);
+        }
         if guest != GuestReadingPolicy::default() && session_digest.is_none() {
             return Err(AuthorError::Forbidden);
         }
         let digest = owned_book_hash::payload_hash(book);
+        let digest = match template {
+            Some((revision, enabled)) => {
+                owned_book_hash::with_schedule_template(digest, revision, enabled)
+            }
+            None => digest,
+        };
+        let digest = match volume_override {
+            Some(percent) => owned_book_hash::with_volume_discount(digest, percent),
+            None => digest,
+        };
         let title_claims = registration_titles(book)?;
         let mut tx = self
             .pool
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        if let Some(session) = session_digest {
-            if book_guest_reading::lock_session(&mut tx, session).await? != user_id {
-                return Err(AuthorError::Forbidden);
-            }
+        if let Some(session) = session_digest
+            && book_guest_reading::lock_session(&mut tx, session).await? != user_id
+        {
+            return Err(AuthorError::Forbidden);
         }
         let claimed = sqlx::query_scalar::<_, i64>(
             "INSERT INTO book_create_commands (user_id, command_key, payload_hash)
@@ -109,10 +171,17 @@ impl PgAuthoring {
         if legacy_title_guard::exists(&mut tx, &book.target_language, &title_claims).await? {
             return Err(AuthorError::Conflict);
         }
+        let related = &book.creation_settings.related_book_ids;
+        book_related::lock_creation_targets(&mut tx, related).await?;
+        let [vk_url, telegram_url, comment] = book.creation_settings.project.values();
         let book_id = sqlx::query_scalar::<_, i64>(
             "INSERT INTO books (source_identity, target_language, title, visibility, visibility_status, registration_requires_review, owner_user_id, author_name, genres, tags, fandoms, description, access_level,
-                 original_title, original_language, source_url, release_year, project_status, catalog_section, alt_titles)
-             VALUES ($1, $2, $3, 'draft', 'pending_moderation', TRUE, $4, $5, $6, $7, $8, $9, 'basic', $10, $11, $12, $13, $14, $15, $16) RETURNING id",
+                 original_title, original_language, source_url, release_year, project_status, catalog_section, alt_titles,
+                 project_vk_url, project_telegram_url, project_comment, chapter_price_override_minor,
+                 batch_discount_override_percent,batch_discount_revision)
+             VALUES ($1, $2, $3, 'draft', 'pending_moderation', TRUE, $4, $5, $6, $7, $8, $9, 'basic', $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20,
+                     $21::SMALLINT,CASE WHEN $21::SMALLINT IS NULL THEN 0 ELSE 1 END)
+             RETURNING id",
         )
         .bind(&book.source_identity)
         .bind(&book.target_language)
@@ -130,6 +199,11 @@ impl PgAuthoring {
         .bind(&book.project_status)
         .bind(&book.catalog_section)
         .bind(&book.alt_titles)
+        .bind(vk_url)
+        .bind(telegram_url)
+        .bind(comment)
+        .bind(book.creation_settings.chapter_price_override_minor)
+        .bind(volume_override)
         .fetch_one(&mut *tx)
         .await
         .map_err(|error| match error {
@@ -139,6 +213,9 @@ impl PgAuthoring {
             _ => AuthorError::Unavailable,
         })?;
         registration_links::claim(&mut tx, book_id, &book.target_language, &source_claims).await?;
+        for &target_id in related {
+            book_related::insert_link(&mut tx, book_id, target_id).await?;
+        }
         for normalized in &title_claims {
             let claim = sqlx::query(
                 "INSERT INTO book_registration_titles (book_id, target_language, normalized_title)
@@ -179,7 +256,19 @@ impl PgAuthoring {
                 .await
                 .map_err(team_error)?;
         }
-        if let Some(schedule) = &book.creation_settings.schedule {
+        if let Some((revision, enabled)) = template {
+            let cadence =
+                author_delayed_template::select_revision(&mut tx, user_id, revision).await?;
+            book_delayed_schedule::replace_in_transaction(
+                &mut tx,
+                user_id,
+                book_id,
+                enabled,
+                cadence.interval_days,
+                &cadence.publication_times,
+            )
+            .await?;
+        } else if let Some(schedule) = &book.creation_settings.schedule {
             book_delayed_schedule::replace_in_transaction(
                 &mut tx,
                 user_id,

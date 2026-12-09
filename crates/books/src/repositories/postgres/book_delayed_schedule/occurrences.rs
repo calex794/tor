@@ -50,6 +50,7 @@ impl PgAuthoring {
                    SELECT c.access_level<>'paid' FROM chapters c
                    LEFT JOIN chapter_publications p ON p.chapter_id=c.id
                    WHERE c.book_id=b.id AND NOT c.is_deleted
+                     AND c.author_draft_archived_at IS NULL
                      AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
                        AND NOT c.admin_hold
                        AND (c.reader_released_at IS NULL

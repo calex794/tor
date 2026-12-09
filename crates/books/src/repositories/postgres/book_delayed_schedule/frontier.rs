@@ -273,6 +273,7 @@ impl PgAuthoring {
                  ON scheduled.chapter_id=c.id
                 AND scheduled.status IN ('pending','claimed')
              WHERE c.book_id=$1 AND NOT c.is_deleted
+               AND c.author_draft_archived_at IS NULL
                AND NOT (c.visibility='public' AND p.version_id IS NOT NULL
                         AND NOT c.admin_hold
                         AND (c.reader_released_at IS NULL

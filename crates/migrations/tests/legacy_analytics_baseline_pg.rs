@@ -11,7 +11,13 @@ use tor_migrations::repositories::MIGRATOR;
 // Includes the independent anonymous observation projection, not the barrier.
 const LEGACY_LAST_VERSION: i64 = 202611163827;
 const RETIREMENT_VERSION: i64 = 202611168903;
-const READER_OVERLAY: [i64; 4] = [202999100310, 202999100311, 202999100312, 202999100314];
+const READER_OVERLAY: [i64; 5] = [
+    202999100310,
+    202999100311,
+    202999100312,
+    202999100314,
+    202999100834,
+];
 
 #[tokio::test]
 #[ignore = "requires disposable loopback tor_ci_legacy_analytics owned by tor_migrator"]
@@ -115,7 +121,7 @@ async fn prepare_explicit_legacy_analytics_baseline_with_sqlx_ledger() -> Result
         "legacy baseline requires the primitives and no installed barrier objects"
     );
     println!(
-        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 reader_overlay=4/4 database=tor_ci_legacy_analytics barrier=absent"
+        "TOR_LEGACY_ANALYTICS_SQLX_OK 192/192 reader_overlay=5/5 database=tor_ci_legacy_analytics barrier=absent"
     );
     pool.close().await;
     Ok(())

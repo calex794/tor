@@ -19,6 +19,8 @@ use tor_commerce::{
 };
 use tor_contracts::paid_delivery::{ChapterVersionRef, PositiveId};
 
+mod volume;
+
 fn money(amount: i64) -> String {
     format!("{},{:02} ₽", amount / 100, amount % 100)
 }
@@ -298,7 +300,10 @@ pub(super) async fn page(
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(status) => return deny(status),
     };
-    let book = match state.reader.public_book_page(book_id as u64, 1, None).await {
+    let Ok(reader_book_id) = u64::try_from(book_id) else {
+        return deny(StatusCode::NOT_FOUND);
+    };
+    let book = match state.reader.public_book_page(reader_book_id, 1, None).await {
         Ok(Some(book)) => book,
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -307,10 +312,10 @@ pub(super) async fn page(
         Ok(offers) => offers,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    if offers.is_empty() {
-        if let Some(alternative) = package_alternative(&state, book_id, actor).await {
-            return alternative;
-        }
+    if offers.is_empty()
+        && let Some(alternative) = package_alternative(&state, book_id, actor).await
+    {
+        return alternative;
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let exclusive = if state.layer_checkout_enabled {
@@ -358,7 +363,10 @@ pub(super) async fn submit(
             let Some(ids) = selected(&fields) else {
                 return deny(StatusCode::UNPROCESSABLE_ENTITY);
             };
-            let book = match state.reader.public_book_page(book_id as u64, 1, None).await {
+            let Ok(reader_book_id) = u64::try_from(book_id) else {
+                return deny(StatusCode::NOT_FOUND);
+            };
+            let book = match state.reader.public_book_page(reader_book_id, 1, None).await {
                 Ok(Some(book)) => book,
                 Ok(None) => return deny(StatusCode::NOT_FOUND),
                 Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
@@ -385,21 +393,47 @@ pub(super) async fn submit(
                     BatchCheckoutError::Checkout(CheckoutError::StaleOffer),
                 );
             };
-            let Some(confirm) = confirm_page(
-                book_id,
-                &book.title,
-                fields
-                    .get("csrf_token")
-                    .map(String::as_str)
-                    .unwrap_or_default(),
-                &picked,
-            ) else {
+            let csrf = fields
+                .get("csrf_token")
+                .map(String::as_str)
+                .unwrap_or_default();
+            if state.checkout.batch_volume_discount_enabled() && ids.len() >= volume::MIN_CHAPTERS {
+                let (Ok(actor_id), Ok(book_key)) =
+                    (PositiveId::new(actor), PositiveId::new(book_id))
+                else {
+                    return deny(StatusCode::UNPROCESSABLE_ENTITY);
+                };
+                match state
+                    .checkout
+                    .preview_batch_volume_discount(actor_id, book_key, &ids)
+                    .await
+                {
+                    Ok(preview) if preview.quote.discount.get() > 0 => {
+                        return match volume::confirm(book_id, &book.title, csrf, &picked, &preview)
+                        {
+                            Some(body) => private_response(body, &[]),
+                            None => failure(
+                                book_id,
+                                BatchCheckoutError::Checkout(CheckoutError::StaleOffer),
+                            ),
+                        };
+                    }
+                    Ok(_) => {}
+                    Err(error) => return failure(book_id, error),
+                }
+            }
+            let Some(confirm) = confirm_page(book_id, &book.title, csrf, &picked) else {
                 return deny(StatusCode::UNPROCESSABLE_ENTITY);
             };
             private_response(confirm, &[])
         }
-        Some("commit") => {
-            let Some(command) = command(actor, &fields) else {
+        Some(step @ ("commit" | "commit_volume")) => {
+            let prepared = if step == "commit_volume" {
+                volume::command(actor, book_id, &fields)
+            } else {
+                command(actor, &fields)
+            };
+            let Some(command) = prepared else {
                 return deny(StatusCode::UNPROCESSABLE_ENTITY);
             };
             match state.checkout.checkout_batch_once(&command).await {
@@ -441,11 +475,10 @@ pub(super) async fn submit(
                     )
                 }
                 Err(error) => {
-                    if error == BatchCheckoutError::Checkout(CheckoutError::Inaccessible) {
-                        if let Some(alternative) = package_alternative(&state, book_id, actor).await
-                        {
-                            return alternative;
-                        }
+                    if error == BatchCheckoutError::Checkout(CheckoutError::Inaccessible)
+                        && let Some(alternative) = package_alternative(&state, book_id, actor).await
+                    {
+                        return alternative;
                     }
                     failure(book_id, error)
                 }

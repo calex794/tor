@@ -267,16 +267,18 @@ impl PgDirectRefundPreflight {
         .map_err(|_| SwapQuoteError::Unavailable)?
         .unwrap_or(0);
         let delta = checked_swap_delta(original, price, balance)?;
+        let target_version_id = target
+            .try_get("version_id")
+            .map_err(|_| SwapQuoteError::Unavailable)?;
+        let gate = self.refund_gate(actor, source_purchase_id).await;
         Ok(DirectSwapQuote {
             source_purchase_id,
             target_chapter_id,
-            target_version_id: target
-                .try_get("version_id")
-                .map_err(|_| SwapQuoteError::Unavailable)?,
+            target_version_id,
             source_price_minor: original,
             target_price_minor: price,
             delta_minor: delta,
-            gate: self.refund_gate(actor, source_purchase_id).await,
+            gate,
         })
     }
 }

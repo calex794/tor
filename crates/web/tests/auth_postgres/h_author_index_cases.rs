@@ -97,3 +97,53 @@ pub(super) async fn publication_result(
         StatusCode::NOT_FOUND
     );
 }
+
+pub(super) async fn creation_related_selection(app: &Router, session: &str, target: i64) {
+    let page = send(app, request("GET", "/me/books/new", "", session, ORIGIN)).await;
+    assert_eq!(page.status(), StatusCode::OK);
+    let csrf_cookie = cookie(&page, "tor-dev-csrf=");
+    let html = body_of(page).await;
+    assert!(html.contains("name=\"related_book_ids\""));
+    assert!(html.contains("id=\"related-title-search\""));
+    let csrf = csrf_token(&html);
+    let key = html
+        .split("name=\"command_key\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let cookies = format!("{session}; {csrf_cookie}");
+    let form = format!("title=ENOT+explicit+related+selection+{target}&target_language=ru&command_key={key}&csrf_token={csrf}");
+    let invalid = format!("{form}&related_book_ids={}", i64::MAX);
+    assert_eq!(
+        send(
+            app,
+            request("POST", "/me/books", &invalid, &cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::NOT_FOUND
+    );
+    let valid = format!("{form}&related_book_ids={target}&chapter_price_override_minor=175");
+    let created = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
+    assert_eq!(created.status(), StatusCode::SEE_OTHER);
+    let location = created.headers()[header::LOCATION]
+        .to_str()
+        .unwrap()
+        .to_owned();
+    let replay = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
+    assert_eq!(replay.status(), StatusCode::SEE_OTHER);
+    assert_eq!(replay.headers()[header::LOCATION], location.as_str());
+    let settings = format!("{location}/settings");
+    let price_page = send(app, request("GET", &settings, "", session, ORIGIN)).await;
+    assert_eq!(price_page.status(), StatusCode::OK);
+    let price_html = body_of(price_page).await;
+    assert!(price_html.contains("Действующее значение: 175 коп."));
+    let settings = format!("{location}/settings/related");
+    let linked = send(app, request("GET", &settings, "", session, ORIGIN)).await;
+    assert_eq!(linked.status(), StatusCode::OK);
+    assert!(body_of(linked)
+        .await
+        .contains(&format!("href=\"/books/{target}\"")));
+}

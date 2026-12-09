@@ -63,6 +63,43 @@ async function assertSharedStyles(page){
   });
   assert.equal(found,true,'audit requires the loaded shared stylesheets');
 }
+async function assertReportLayout(page){
+  const card=page.locator('.auth-card');
+  const select=card.getByLabel('Причина',{exact:true});
+  const details=card.getByLabel('Обоснование (необязательно)',{exact:true});
+  const submit=card.getByRole('button',{name:'Отправить жалобу'});
+  assert.equal(await select.count(),1);
+  assert.equal(await details.count(),1);
+  assert.equal(await submit.count(),1);
+  for(const scheme of ['light','dark']){
+    await page.emulateMedia({colorScheme:scheme});
+    for(const width of [320,390,768,1440]){
+      await page.setViewportSize({width,height:900});
+      const geometry=await card.evaluate(node=>{
+        const bounds=node.getBoundingClientRect(), style=getComputedStyle(node);
+        const left=bounds.left+parseFloat(style.borderLeftWidth)+parseFloat(style.paddingLeft);
+        const right=bounds.right-parseFloat(style.borderRightWidth)-parseFloat(style.paddingRight);
+        const controls=[node.querySelector('#report-reason'),node.querySelector('#report-details'),
+          node.querySelector('button[type=submit]')];
+        return {
+          fits:controls.every(control=>{
+            const rect=control.getBoundingClientRect();
+            return rect.width>0&&rect.height>=40&&rect.left>=left-1&&rect.right<=right+1;
+          }),
+          vertical:controls.every((control,i)=>i===0||
+            control.getBoundingClientRect().top>=controls[i-1].getBoundingClientRect().bottom),
+          font:parseFloat(getComputedStyle(controls[0]).fontSize),
+          overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth+1
+        };
+      });
+      assert.ok(geometry.fits&&geometry.vertical&&!geometry.overflow,'report layout '+scheme+' '+width);
+      assert.equal(geometry.font,16);
+    }
+  }
+  await select.focus();
+  assert.ok(await select.evaluate(node=>document.activeElement===node));
+  await page.emulateMedia({colorScheme:'light'});
+}
 module.exports=capturePage;
 module.exports.enabled=enabled;
 module.exports.assertSharedStyles=assertSharedStyles;
@@ -105,6 +142,10 @@ async function main(){
           if(id.endsWith('/g09')) assert.match(await page.locator('h1').innerText(),/G-09/);
           else assert.equal(await page.locator('input[type=password][name=access_key_id]').count(),1);
           await assertSharedStyles(page);
+        }
+        if(id==='/reader/{chapter_id}/comments/{comment_id}/report'){
+          await assertSharedStyles(page);
+          await assertReportLayout(page);
         }
         // One authenticated GET per route. Resize the same response, so
         // immutable administrative access audits advance exactly once.

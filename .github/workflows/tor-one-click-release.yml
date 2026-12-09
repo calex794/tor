@@ -2,6 +2,10 @@ name: "TOR — Обновить сайт"
 on:
   workflow_dispatch:
     inputs:
+      release_sha:
+        description: "Полный SHA проверенного выпуска из main (40 строчных шестнадцатеричных символов)"
+        required: true
+        type: string
       stage_only:
         description: "Только подготовить подписанный выпуск на VPS (без установки)"
         type: boolean
@@ -29,7 +33,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     env:
-      TARGET_SHA: ${{ github.sha }}
+      TARGET_SHA: ${{ inputs.release_sha }}
       STAGE_ONLY: ${{ inputs.stage_only }}
       PREPARE_V2: ${{ inputs.prepare_v2 }}
       EXPORT_V2: ${{ inputs.export_v2 }}
@@ -41,7 +45,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Specify the full checked release SHA" >&2; exit 1; }
           case "$STAGE_ONLY:$PREPARE_V2:$EXPORT_V2" in
             false:false:false|true:false:false|false:true:false|false:false:true) ;;
             *) echo "Choose only one preparation/export mode" >&2; exit 1;;
@@ -54,9 +58,31 @@ jobs:
           fi
           echo "TOR_RELEASE_SHA $TARGET_SHA"
 
-      - uses: actions/checkout@v4
+      - name: "Получить доверенные проверки с main на момент запуска"
+        uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: "Сохранить проверяющий код отдельно от исходников выпуска"
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -m 0700 "$RUNNER_TEMP/tor-release-control"
+          git archive HEAD tools .github/workflows | tar -xf - -C "$RUNNER_TEMP/tor-release-control"
+
+      - name: "Дождаться успешных проверок того же коммита"
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 "$RUNNER_TEMP/tor-release-control/tools/check_one_click_release_ci.py" \
+            --repo ${{ github.repository }} --sha "$TARGET_SHA" \
+            --timeout-seconds 1200 --pinned-main
+
+      - name: "Получить только проверенный SHA выпуска"
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET_SHA }}
           persist-credentials: false
 
       - name: "Проверить зафиксированный SHA исходников"
@@ -65,15 +91,9 @@ jobs:
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$TARGET_SHA" ]]
 
-      - name: "Дождаться успешных проверок того же коммита"
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 tools/check_one_click_release_ci.py \
-            --repo ${{ github.repository }} --sha "$TARGET_SHA" \
-            --timeout-seconds 1200 --pinned-main
-
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
 
       - name: "Установить SSH с проверкой ключа сервера / Определить установленный протокол выпуска"
@@ -128,10 +148,18 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/check_feature_layout.py
+          git ls-files --error-unmatch Cargo.lock
+          test -s Cargo.lock
+          git diff --exit-code HEAD -- Cargo.lock
+          cp Cargo.lock "$RUNNER_TEMP/tor-release-input.lock"
           # Same reviewed compiled production capabilities for both protocols.
           bash tools/build_tor_production_web.sh
-          cargo build --release -p tor-migrations --bin tor-migrate
-          cargo build --release -p tor-observability --bin tor-trace-store
+          cargo build --release --locked -p tor-migrations --bin tor-migrate
+          cargo build --release --locked -p tor-observability --bin tor-trace-store
+          cmp Cargo.lock "$RUNNER_TEMP/tor-release-input.lock"
+          git ls-files --error-unmatch Cargo.lock
+          git diff --exit-code HEAD -- Cargo.lock
+          sha256sum Cargo.lock > "$RUNNER_TEMP/tor-release-lock.sha256"
           sha256sum target/release/tor-web | sed 's#target/release/##' \
             > "$RUNNER_TEMP/tor-web.sha256"
           sha256sum target/release/tor-migrate | sed 's#target/release/##' \
@@ -248,7 +276,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          python3 tools/check_one_click_release_ci.py \
+          python3 "$RUNNER_TEMP/tor-release-control/tools/check_one_click_release_ci.py" \
             --repo ${{ github.repository }} --sha "$TARGET_SHA" \
             --timeout-seconds 0 --pinned-main
 
@@ -329,7 +357,7 @@ jobs:
         if: inputs.export_v2 == true
         uses: actions/upload-artifact@v4
         with:
-          name: tor-offline-v2-${{ github.sha }}
+          name: tor-offline-v2-${{ env.TARGET_SHA }}
           path: ${{ runner.temp }}/tor-offline-v2/*
           if-no-files-found: error
           retention-days: 14
@@ -339,11 +367,12 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-one-click-${{ github.sha }}
+          name: tor-one-click-${{ env.TARGET_SHA }}
           path: |
             ${{ runner.temp }}/tor-web.sha256
             ${{ runner.temp }}/tor-migrate.sha256
             ${{ runner.temp }}/tor-trace-store.sha256
+            ${{ runner.temp }}/tor-release-lock.sha256
             ${{ runner.temp }}/tor-v2/tor-release-manifest-v2
             ${{ runner.temp }}/tor-v2/tor-release-manifest-v2.sig
             ${{ runner.temp }}/tor-v2-edge.log

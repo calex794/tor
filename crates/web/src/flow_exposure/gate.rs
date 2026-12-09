@@ -33,7 +33,14 @@ impl Gate {
             *value = None;
             return false;
         }
-        let deadline = started + Duration::from_millis(remaining.min(25_000) as u64);
+        let Ok(remaining_ms) = u64::try_from(remaining.min(25_000)) else {
+            *value = None;
+            return false;
+        };
+        let Some(deadline) = started.checked_add(Duration::from_millis(remaining_ms)) else {
+            *value = None;
+            return false;
+        };
         *value = (Instant::now() < deadline).then_some((lease.epoch, deadline));
         value.is_some()
     }
@@ -84,6 +91,31 @@ mod tests {
             now
         ));
     }
+    #[test]
+    fn lease_clock_extremes_cannot_extend_the_monotonic_cap() {
+        let now = Instant::now();
+        let gate = Gate::default();
+        assert!(gate.renew(
+            HealthLease {
+                epoch: 8,
+                clock_ms: i64::MIN,
+                lease_until_ms: i64::MAX,
+            },
+            now,
+        ));
+        assert_eq!(gate.epoch_at(now + Duration::from_millis(24_999)), Some(8));
+        assert_eq!(gate.epoch_at(now + Duration::from_secs(25)), None);
+        assert!(!gate.renew(
+            HealthLease {
+                epoch: 9,
+                clock_ms: i64::MAX,
+                lease_until_ms: i64::MIN,
+            },
+            now,
+        ));
+        assert_eq!(gate.epoch_at(now), None);
+    }
+
     #[test]
     fn rejected_issuance_counts_a_loss_even_before_first_ready_epoch() {
         let (sender, _receiver) = mpsc::channel(1);

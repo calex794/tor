@@ -76,20 +76,19 @@ impl PgMail {
         }
         // Source HTML identity is per sender and conversation, not TOR JSON global key.
         // The pair lock serializes concurrent retries and blocking.
-        if let Some(client_id) = client_id {
-            if let Some(id) = sqlx::query_scalar::<_, i64>(
+        if let Some(client_id) = client_id
+            && let Some(id) = sqlx::query_scalar::<_, i64>(
                 "SELECT id FROM social_messages WHERE conversation_id=$1 AND sender_id=$2 AND client_message_id=$3"
             ).bind(conversation).bind(actor).bind(client_id)
                 .fetch_optional(&mut *tx).await.map_err(unavailable)? {
                 tx.commit().await.map_err(unavailable)?;
                 return Ok(SentMessage { id, replayed: true });
             }
-        }
         // NEwBOO mail_service.py: absent client ID scans the last 20 messages,
         // returning the latest same-sender/body message aged 0..5 seconds.
         // The pair lock also makes this fallback safe across server processes.
-        if dedup_recent {
-            if let Some(id) = sqlx::query_scalar::<_, i64>(
+        if dedup_recent
+            && let Some(id) = sqlx::query_scalar::<_, i64>(
                 "SELECT id FROM (SELECT id,sender_id,body,created_at FROM social_messages
                  WHERE conversation_id=$1 ORDER BY id DESC LIMIT 20) recent
                  WHERE sender_id=$2 AND body=$3
@@ -100,7 +99,6 @@ impl PgMail {
                 tx.commit().await.map_err(unavailable)?;
                 return Ok(SentMessage { id, replayed: true });
             }
-        }
         // Return the committed receipt before inserting another message.
         if let Some((id,original_conversation,original_body)) = sqlx::query_as::<_,(i64,i64,String)>("SELECT id,conversation_id,body FROM social_messages WHERE sender_id=$1 AND command_key=$2")
             .bind(actor).bind(key).fetch_optional(&mut *tx).await.map_err(unavailable)? {

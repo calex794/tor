@@ -58,8 +58,8 @@ class RilExposureTests(unittest.TestCase):
     def test_current_contract_is_loopback_and_off_by_default(self):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
-        self.assertEqual(report["route_bindings"], 473)  # Guest preference and mail resend POST.
-        self.assertEqual(report["route_pairs"], 470)
+        self.assertEqual(report["route_bindings"], 485)  # Includes archived Layer image source.
+        self.assertEqual(report["route_pairs"], 482)
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)
         self.assertEqual(issues, [])
@@ -85,6 +85,24 @@ class RilExposureTests(unittest.TestCase):
                     path.write_text(json.dumps(data), encoding="utf-8")
                     self.assertTrue(any("internal/admin route is not denied" in issue
                                         for issue in check_repository(self.root)))
+
+    def test_traffic_admin_exception_is_exact_and_not_downgradable(self):
+        path = self.root / "docs/contracts/ril-route-guards-v1.json"
+        baseline = json.loads(path.read_text(encoding="utf-8"))
+        for field, replacement in (
+            ("template", "/odmen/security/traffic/export"),
+            ("policy", "session"),
+            ("method", "POST"),
+            ("handler", "export"),
+        ):
+            with self.subTest(field=field):
+                payload = json.loads(json.dumps(baseline))
+                row = next(row for row in payload["routes"]
+                           if row["template"] == "/odmen/security/traffic")
+                row[field] = replacement
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                self.assertTrue(any("internal/admin route is not denied" in issue
+                                    for issue in check_repository(self.root)))
 
     def test_continuation_admin_exception_is_exact_and_not_downgradable(self):
         path = self.root / "docs/contracts/ril-route-guards-v1.json"
@@ -169,6 +187,20 @@ class RilExposureTests(unittest.TestCase):
         })
         target.write_text(json.dumps(rows))
         self.assertTrue(any("internal/admin" in issue for issue in check_repository(self.root)))
+
+    def test_refund_rejection_exception_is_exact(self):
+        path = self.root / "docs/contracts/ril-route-guards-v1.json"
+        original = json.loads(path.read_text(encoding="utf-8"))
+        for field, value in (("policy", "session"), ("method", "GET"),
+                             ("template", "/odmen/finance/refunds/reject/extra")):
+            with self.subTest(field=field):
+                payload = json.loads(json.dumps(original))
+                row = next(row for row in payload["routes"]
+                           if row["template"] == "/odmen/finance/refunds/reject")
+                row[field] = value
+                path.write_text(json.dumps(payload), encoding="utf-8")
+                self.assertTrue(any("internal/admin route is not denied" in issue
+                                    for issue in check_repository(self.root)))
 
     def test_exact_refund_admin_exception_cannot_be_extended(self):
         self.assertEqual(check_repository(self.root), [])

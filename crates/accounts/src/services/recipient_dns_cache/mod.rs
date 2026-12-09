@@ -62,7 +62,7 @@ impl CachedRoute {
         }
         // The entry lifetime was capped when created. Never return the
         // original TTL on a cache hit, which could extend downstream caches.
-        let ttl = self.until.duration_since(now).as_secs() as u32;
+        let ttl = u32::try_from(self.until.duration_since(now).as_secs()).ok()?;
         Some(match self.route {
             MailRoute::ExplicitMx { .. } => MailRoute::ExplicitMx { ttl },
             MailRoute::ImplicitMx { .. } => MailRoute::ImplicitMx { ttl },

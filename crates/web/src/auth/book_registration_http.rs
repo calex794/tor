@@ -6,8 +6,9 @@ use tor_books::repositories::{
 use tor_books::services::{
     authoring::{new_book_with_taxonomy, with_book_description, TaxonomyFields},
     book_registration::{
-        source_identity, with_extra_source_links, with_registration_metadata, CreationSchedule,
-        CreationSettings, RegistrationFields,
+        parse_related_book_ids, source_identity, with_extra_source_links,
+        with_registration_metadata, CreationSchedule, CreationSettings, ProjectDetails,
+        RegistrationFields,
     },
 };
 use tor_contracts::guest_reading::GuestReadingPolicy;
@@ -36,9 +37,37 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
             teams.push((id, name));
         }
     }
+    let price = match state.authoring.author_chapter_price_default(actor).await {
+        Ok(price) => price,
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let template = match state
+        .authoring
+        .author_delayed_publication_template(actor)
+        .await
+    {
+        Ok(template) => template,
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let volume = if state.checkout.batch_volume_discount_enabled() {
+        match state.authoring.author_volume_discount(actor).await {
+            Ok(policy) => Some(policy.percent),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        None
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let command_key = generate_session_token();
-    super::book_title_suggestions::registration_page(&csrf, &command_key, &teams, &cookies)
+    super::book_title_suggestions::registration_page(
+        &csrf,
+        &command_key,
+        &teams,
+        &cookies,
+        price.price_minor,
+        volume,
+        template.as_ref(),
+    )
 }
 
 pub(super) fn request(
@@ -90,6 +119,79 @@ pub(super) fn request(
     Ok(book)
 }
 
+pub(super) async fn submit(
+    state: &AuthState,
+    headers: &HeaderMap,
+    actor: i64,
+    form: &NewBookForm,
+    book: &tor_books::services::authoring::NewBook,
+) -> Result<i64, AuthorError> {
+    let template = form
+        .schedule_template_revision
+        .as_deref()
+        .map(str::parse::<i64>)
+        .transpose()
+        .map_err(|_| AuthorError::Invalid)?;
+    let volume = volume_override(
+        state.checkout.batch_volume_discount_enabled(),
+        form.batch_discount_override_percent.as_deref(),
+    )?;
+    if template.is_none()
+        && volume.is_none()
+        && book.creation_settings.guest_reading == GuestReadingPolicy::default()
+    {
+        return state.authoring.create_owned_book(actor, book).await;
+    }
+    let token = state
+        .cookies
+        .session_token(headers)
+        .ok_or(AuthorError::Forbidden)?;
+    let digest = tor_accounts::services::security::session_token_digest(&token);
+    let use_schedule = form.schedule_enabled.as_deref() == Some("on");
+    if let Some(percent) = volume {
+        return state
+            .authoring
+            .create_owned_book_with_volume_discount(
+                actor,
+                &digest,
+                book,
+                template.map(|revision| (revision, use_schedule)),
+                percent,
+            )
+            .await;
+    }
+    match template {
+        Some(revision) => {
+            state
+                .authoring
+                .create_owned_book_with_schedule_template(
+                    actor,
+                    &digest,
+                    book,
+                    revision,
+                    use_schedule,
+                )
+                .await
+        }
+        None => {
+            state
+                .authoring
+                .create_owned_book_with_session(actor, &digest, book)
+                .await
+        }
+    }
+}
+
+fn volume_override(enabled: bool, value: Option<&str>) -> Result<Option<i16>, AuthorError> {
+    match (enabled, value) {
+        (_, None) | (true, Some("")) => Ok(None),
+        (true, Some(raw)) if raw.len() <= 2 && raw.bytes().all(|byte| byte.is_ascii_digit()) => {
+            raw.parse().map(Some).map_err(|_| AuthorError::Invalid)
+        }
+        _ => Err(AuthorError::Invalid),
+    }
+}
+
 fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError> {
     let team_id = match form.team_id.as_deref().unwrap_or("").trim() {
         "" => None,
@@ -103,7 +205,13 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
     let count = form.schedule_count.as_deref().unwrap_or("").trim();
     let days = form.schedule_days.as_deref().unwrap_or("").trim();
     let time = form.schedule_time.as_deref().unwrap_or("").trim();
-    let schedule = if enabled || !count.is_empty() || !days.is_empty() || !time.is_empty() {
+    let has_manual_values = !count.is_empty() || !days.is_empty() || !time.is_empty();
+    let schedule = if form.schedule_template_revision.is_some() {
+        if has_manual_values {
+            return Err(AuthorError::Invalid);
+        }
+        None
+    } else if enabled || has_manual_values {
         let count = if count.is_empty() {
             1
         } else {
@@ -138,6 +246,15 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
         team_id,
         schedule,
         guest_reading,
+        related_book_ids: parse_related_book_ids(form.related_book_ids.as_deref().unwrap_or(""))?,
+        chapter_price_override_minor: tor_books::services::chapter_price_defaults::parse_override(
+            form.chapter_price_override_minor.as_deref().unwrap_or(""),
+        )?,
+        project: ProjectDetails::parse(
+            form.project_vk_url.as_deref().unwrap_or(""),
+            form.project_telegram_url.as_deref().unwrap_or(""),
+            form.project_comment.as_deref().unwrap_or(""),
+        )?,
     };
     settings.validate()?;
     Ok(settings)

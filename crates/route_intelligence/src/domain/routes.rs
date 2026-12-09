@@ -9,7 +9,7 @@ use TrafficSurface::{Api, PublicPage as Page, Service, Static};
 
 // Fixed-index route registry: keep compact entries stable for review.
 #[rustfmt::skip]
-static ROUTES: [RouteRegistration; 470] = [
+static ROUTES: [RouteRegistration; 482] = [
     RouteRegistration::new("/", "GET", "/", Exact, Page, Catalog, Read), // 0
     RouteRegistration::new("/catalog", "GET", "/catalog/", Exact, Page, Catalog, Read), // 1
     RouteRegistration::new("/books/{id}", "GET", "/books/", Prefix, Page, Reading, Read), // 2
@@ -480,6 +480,18 @@ static ROUTES: [RouteRegistration; 470] = [
     RouteRegistration::new("/me/books/{id}/settings/delayed-publication", "POST", "/me/", Prefix, Page, Dashboard, Write), // 467
     RouteRegistration::new("/me/books/{id}/settings/guest-reading", "POST", "/me/", Prefix, Page, Dashboard, Write), // 468
     RouteRegistration::new("/me/email-confirmation/resend", "POST", "/me/", Exact, Page, Auth, Write), // 469
+    RouteRegistration::new("/odmen/security/traffic", "GET", "/odmen/", Exact, TrafficSurface::Admin, ProductArea::Admin, CostClass::ExpensiveRead), // 470
+    RouteRegistration::new("/odmen/finance/refunds/reject", "POST", "/odmen/finance/", Exact, TrafficSurface::Admin, ProductArea::Billing, Write), // 471
+    RouteRegistration::new("/me/books/{id}/settings/chapter-price", "POST", "/me/", Prefix, Page, Dashboard, Write), // 472
+    RouteRegistration::new("/me/settings/chapter-price", "POST", "/me/settings/", Exact, Page, Dashboard, Write), // 473
+    RouteRegistration::new("/sitemaps/chapters/{bucket}", "GET", "/catalog/", Prefix, Page, Catalog, CostClass::ExpensiveRead), // 474
+    RouteRegistration::new("/me/settings/delayed-publication", "POST", "/me/settings/", Exact, Page, Dashboard, Write), // 475
+    RouteRegistration::new("/me/books/{id}/settings/chapter-order", "GET", "/me/", Prefix, Page, Dashboard, Read), // 476
+    RouteRegistration::new("/me/books/{id}/settings/chapter-order", "POST", "/me/", Prefix, Page, Dashboard, Write), // 477
+    RouteRegistration::new("/me/books/{id}/registration-status", "POST", "/me/", Prefix, Page, Dashboard, Write), // 478
+    RouteRegistration::new("/api/v1/chapters/{id}/free-cipher-grant", "GET", "/api/v1/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 479
+    RouteRegistration::new("/api/v1/chapters/{id}/free-assets/{asset}", "GET", "/api/v1/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 480
+    RouteRegistration::new("/api/v1/reader/layer/free/{id}/assets/{version}/{asset}", "POST", "/api/v1/reader/layer/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 481
 ];
 
 pub const fn registry() -> &'static [RouteRegistration] {

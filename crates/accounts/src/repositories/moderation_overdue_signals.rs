@@ -35,7 +35,7 @@ impl PgAccounts {
     ///
     /// Source revision 0 means the *initial* Book registration or a unique
     /// cover request ID. Ordinary deletion uses the exact lifecycle revision.
-    /// A later registration reapplication will require its own request key.
+    /// A repeated Book application uses its own submission revision and timestamp.
     /// This only creates/cancels internal records. No email, push, outbox
     /// delivery, UI alert, or external side effect occurs.
     pub async fn scan_moderation_overdue_observations(
@@ -56,15 +56,16 @@ impl PgAccounts {
             .await?;
         let opened = sqlx::query(
             "WITH pending(request_kind,source_id,source_revision,submitted_at) AS (
-                SELECT 'registration'::text,b.id,0::bigint,b.created_at
+                SELECT 'registration'::text,b.id,b.registration_submission_revision,
+                       COALESCE(b.registration_resubmitted_at,b.created_at)
                 FROM books b
                 WHERE b.registration_requires_review
                   AND b.visibility_status='pending_moderation'
                   AND b.registration_approval_decision_id IS NULL
                   AND NOT b.is_deleted
-                  AND NOT EXISTS (
+                  AND (b.registration_submission_revision>0 OR NOT EXISTS (
                      SELECT 1 FROM book_registration_decisions d WHERE d.book_id=b.id
-                  )
+                  ))
                 UNION ALL
                 SELECT 'cover'::text,r.id,0::bigint,r.submitted_at
                 FROM book_cover_review_requests r
@@ -114,17 +115,19 @@ impl PgAccounts {
                SELECT s.id FROM moderation_overdue_signals s
                WHERE s.signal_state='open'
                  AND NOT (
-                 (s.request_kind='registration' AND s.source_revision=0
+                 (s.request_kind='registration'
                   AND EXISTS (
                     SELECT 1 FROM books b WHERE b.id=s.source_id
                       AND b.registration_requires_review
                       AND b.visibility_status='pending_moderation'
                       AND b.registration_approval_decision_id IS NULL
                       AND NOT b.is_deleted
-                      AND b.created_at <= now()-make_interval(hours=>s.threshold_hours::integer)
-                      AND NOT EXISTS (
+                      AND b.registration_submission_revision=s.source_revision
+                      AND COALESCE(b.registration_resubmitted_at,b.created_at)
+                          <= now()-make_interval(hours=>s.threshold_hours::integer)
+                      AND (b.registration_submission_revision>0 OR NOT EXISTS (
                         SELECT 1 FROM book_registration_decisions d WHERE d.book_id=b.id
-                      )
+                      ))
                   ))
                  OR
                  (s.request_kind='cover' AND s.source_revision=0

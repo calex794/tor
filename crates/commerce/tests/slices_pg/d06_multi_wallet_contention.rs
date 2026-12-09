@@ -231,7 +231,8 @@ async fn d_06_multi_wallet_three_round_finance_contention() {
 
         let round_results = tokio::time::timeout(Duration::from_secs(45), async {
             let mut values = Vec::new();
-            while let Some(joined) = tasks.join_next().await {
+            while !tasks.is_empty() {
+                let joined = tasks.join_next().await.unwrap();
                 values.push(joined.expect("finance race lane panicked"));
             }
             values

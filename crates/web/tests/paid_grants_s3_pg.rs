@@ -62,8 +62,13 @@ mod d05_four_chapter_free;
 mod d06_lost_ack;
 #[path = "paid_grants_s3_pg/fixture_writer.rs"]
 mod fixture_writer;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "paid_grants_s3_pg/layer_fixtures.rs"]
 mod layer_fixtures;
+#[cfg(feature = "s3-free")]
+#[path = "paid_grants_s3_pg/opening_retains_purchase.rs"]
+mod opening_retains_purchase;
 #[path = "paid_grants_s3_pg/paid_reader_html_assertions.rs"]
 mod paid_reader_html_assertions;
 #[path = "paid_grants_s3_pg/ret03_paid_home.rs"]
@@ -217,12 +222,13 @@ async fn html_body(response: Response) -> String {
     .unwrap()
 }
 
-// The fixture uses synchronous psql calls while rejected SQLx transactions
-// may be rolling back asynchronously. Keep an executor worker available so
-// a psql UPDATE cannot deadlock waiting for a deferred rollback.
+// Two executor workers let SQLx roll back while the fixture blocks in synchronous psql.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18, local MinIO and NODE WebCrypto follow-up"]
 async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
+    if !d05_four_chapter_free::isolated_ready() {
+        return;
+    }
     let url = env::var("TEST_DATABASE_URL").expect("PG disposable URL");
     assert_eq!(env::var("TOR_TEST_S3_ENDPOINT").unwrap(), ENDPOINT);
     let key = env::var("TOR_TEST_S3_ACCESS_KEY").unwrap();
@@ -330,6 +336,7 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         .await
         .unwrap();
 
+    asset_fixture::assert_paid_opening_provenance(&catalog, book, pinned).await;
     let short_store = s3.clone();
     let signer = PgPrivateDelivery::new(pool.clone(), s3, kek.clone(), BUCKET.to_owned()).unwrap();
     let app = tor_web::router_with_postgres_reading_auth_paid_grants_browser(
@@ -586,8 +593,6 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     // S065/C-12: real MinIO+Chromium switches current sealed V2 to
     // historical sealed V1 and decrypts its attached PNG, without a purchase.
     s065_admin_browser::verify(&app, &accounts, &url, chapter, v2, v1, &stranger_cookie).await;
-    // Capture real Rust HTML and mixed free/paid/locked UI before hiding.
-    // Hidden-book entitlement is verified separately.
     let visible_page = paid_page(&app, chapter, purchase_id, &buyer_cookie).await;
     assert_eq!(visible_page.status(), StatusCode::OK);
     let visible_html = html_body(visible_page).await;
@@ -611,8 +616,6 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     assert!(!visible_html.contains("<svg onload="));
     assert!(!visible_html.contains("<img src=x"));
 
-    // Chapter 2 has both a verified paid predecessor (V1) and a publicly
-    // readable free successor. Neither link is derived from progress data.
     let adjacent = paid_page(&app, chapter_two, purchase_two_id, &buyer_cookie).await;
     assert_eq!(adjacent.status(), StatusCode::OK);
     let adjacent_html = html_body(adjacent).await;
@@ -624,6 +627,14 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
     )));
     assert!(!adjacent_html.contains(&format!("href=\"/reader/{locked_chapter}\"")));
     assert!(!adjacent_html.contains("SECRET_DRAFT_CHAPTER"));
+    toc_fixtures::assert_history_across_move(
+        &app,
+        &accounts,
+        (&author_cookie, &buyer_cookie, &csrf),
+        (author, book, purchase_id, v1),
+        (chapter, free_chapter, locked_chapter),
+    )
+    .await;
 
     pg(
         &url,
@@ -961,13 +972,9 @@ async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
         &buyer_cookie,
     )
     .await;
-    // Previous signed links remain bearer credentials until TTL; the Node
-    // follow-up consumes this just-issued URL and validates its real S3 GET.
     let reader_script = fixture_writer::paid_reader_script(&app).await;
     pool.close().await;
-    // The 30-second URL is a test-only G/S3 bearer, not a new D grant.
-    // Issue it only after all slow PG and browser-fixture work is complete;
-    // a newly added UI acceptance must not expire it before Node begins.
+    // Issue the test-only S3 bearer after slow fixture work so Node sees it before expiry.
     let expiry_probe_url = serde_json::to_value(
         short_store
             .presign_verified(&reference, Duration::from_secs(30))

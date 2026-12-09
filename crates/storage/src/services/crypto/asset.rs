@@ -124,6 +124,57 @@ fn seal_with_key(
     })
 }
 
+#[cfg(feature = "pg")]
+pub(crate) struct RegisteredAsset<'a> {
+    pub version: ChapterVersionRef,
+    pub encrypted: &'a tor_contracts::paid_delivery::EncryptedObjectRef,
+    pub plaintext_sha256: &'a [u8; 32],
+    pub media_type: &'a str,
+    pub wrapped_dek: &'a [u8],
+    pub wrap_nonce: &'a [u8; 12],
+}
+
+/// Verify the immutable envelope and recognized raster media before exposing bytes.
+#[cfg(feature = "pg")]
+pub(crate) fn open_registered_asset(
+    registry: RegisteredAsset<'_>,
+    ciphertext: &[u8],
+    keyring: &ContentKeyring,
+) -> Result<Zeroizing<Vec<u8>>, CryptoError> {
+    let encrypted = registry.encrypted;
+    if ciphertext.len() as u64 != encrypted.object.size_bytes
+        || !(32..=8 * 1024 * 1024 + 16).contains(&ciphertext.len())
+        || sha256_bytes(ciphertext) != encrypted.object.sha256_ciphertext
+        || encrypted.aad
+            != asset_aad(
+                registry.version,
+                &encrypted.object.object_id,
+                registry.plaintext_sha256,
+            )
+    {
+        return Err(CryptoError::AuthenticationFailed);
+    }
+    let dek = unwrap_registered_dek_from_keyring(
+        &encrypted.object.object_id,
+        registry.wrapped_dek,
+        registry.wrap_nonce,
+        &encrypted.wrapped_key_id,
+        keyring,
+    )?;
+    let plain = Zeroizing::new(decrypt_raw(
+        &dek,
+        &encrypted.nonce,
+        &encrypted.aad,
+        ciphertext,
+    )?);
+    if sha256_bytes(&plain) != *registry.plaintext_sha256
+        || !valid_media(&plain, registry.media_type)
+    {
+        return Err(CryptoError::AuthenticationFailed);
+    }
+    Ok(plain)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

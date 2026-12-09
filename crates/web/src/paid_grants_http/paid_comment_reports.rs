@@ -56,7 +56,7 @@ pub(super) async fn submit(
             Err(status) => return deny(status),
         };
     let reports = PgPaidCommentReports::new(state.accounts.pool().clone());
-    match reports
+    let submitted = reports
         .submit(
             &digest,
             actor,
@@ -65,8 +65,8 @@ pub(super) async fn submit(
             &input.details,
             &input.command_key,
         )
-        .await
-    {
+        .await;
+    match submitted {
         Ok(id) => paid_comments::private_json(json!({"status":"sent","id":id})),
         Err(BookShareError::Invalid) => deny(StatusCode::UNPROCESSABLE_ENTITY),
         Err(BookShareError::NotFound) => deny(StatusCode::NOT_FOUND),

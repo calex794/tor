@@ -2,16 +2,19 @@
 //! The B-owned repository resolves authoritative visibility; no client-derived ids.
 use crate::pages;
 use axum::{http::StatusCode, response::Html};
+use std::fmt::Write as _;
 use tor_books::repositories::{postgres::RelatedBookCard, PgCatalog};
 
 fn render(related: &[RelatedBookCard]) -> String {
     let mut entries = String::new();
     for book in related.iter().take(12).filter(|book| book.id > 0) {
-        entries.push_str(&format!(
+        write!(
+            entries,
             "<li class=\"book-related-grid__item\">             <a class=\"book-related-grid__link\" href=\"/books/{}\">{}</a>             </li>",
             book.id,
             pages::escape_html(&book.title)
-        ));
+        )
+        .expect("String");
     }
     if entries.is_empty() {
         return String::new();

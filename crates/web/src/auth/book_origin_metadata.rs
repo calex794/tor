@@ -1,6 +1,6 @@
 //! S020: active Book member origin language, release year and catalog section.
 use super::{deny, session_user, AuthState};
-use crate::{auth_cookies::private_response, pages};
+use crate::{auth_cookies::private_response, guest_reading_pilot::GuestReadingPilot, pages};
 use axum::{
     extract::{Form, Path, State},
     http::{HeaderMap, StatusCode},
@@ -9,8 +9,11 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
+mod chapter_order;
 mod delayed_publication;
 mod guest_reading;
+mod opening_pause;
 use tor_books::{
     repositories::postgres::{ManagedOriginMetadata, OriginFields},
     services::authoring::{AuthorError, DiscoveryFields},
@@ -38,6 +41,7 @@ pub(super) fn router() -> Router<AuthState> {
         .route("/me/books/{id}/settings", get(index))
         .merge(super::book_lifecycle::router())
         .merge(super::book_access_level::router())
+        .merge(chapter_order::router())
         .merge(delayed_publication::router())
         .merge(guest_reading::router())
 }
@@ -63,9 +67,11 @@ fn render(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> Html<String
         } else {
             ""
         };
-        sections.push_str(&format!(
+        write!(
+            sections,
             "<option value=\"{code}\"{selected}>{name}</option>"
-        ));
+        )
+        .expect("String");
     }
     let content = format!(
         r#"<section class="section auth-section"><div class="container">
@@ -211,9 +217,22 @@ fn render_index(
     age_editor_enabled: bool,
     csrf: &str,
     guest_section: &str,
+    owner_sections: &str,
+    owner: bool,
 ) -> Html<String> {
     let age_link = if age_editor_enabled {
         format!("<li><a href=\"/me/books/{id}/settings/access-level\">Возрастной уровень книги</a></li>")
+    } else {
+        String::new()
+    };
+    let order_link = if owner {
+        format!(
+            r#"<li><a href="/me/books/{id}/settings/chapter-order">Порядок глав</a></li>
+<li><a href="/me/books/{id}/settings/chapter-order#bulk-free-schedule">Отложить несколько глав</a></li>
+<li><a href="/me/books/{id}/settings/chapter-order#bulk-schedule-change">Перенести или отменить отложку группы</a></li>
+<li><a href="/me/books/{id}/settings/chapter-order#bulk-free-publish">Опубликовать несколько глав</a></li>
+<li><a href="/me/books/{id}/settings/chapter-order#bulk-draft-archive">Архив черновиков</a></li>"#,
+        )
     } else {
         String::new()
     };
@@ -236,12 +255,14 @@ fn render_index(
         <section class="book-section-card"><h2>Публикация и доступ</h2><ul>
         <li><a href="/me/books/{id}/settings/project-status">Состояние работы</a></li>
         <li><a href="/me/books/{id}/settings/delayed-publication">Отложенная публикация</a></li>
+        {order_link}
         <li><a href="/me/books/{id}/settings/lifecycle">Жизненный цикл</a></li>
         {age_link}
         </ul></section>
         <section class="book-section-card"><h2>Владение</h2><p><a href="/me/books/{id}/settings/ownership">Владелец и доли доходов</a></p></section>
         </div>
         {guest_section}
+        {owner_sections}
         </div></div></section>"#,
         navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
         title = pages::escape_html(title)
@@ -253,6 +274,7 @@ pub(super) async fn index(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    pilot: Option<axum::Extension<GuestReadingPilot>>,
 ) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
@@ -268,17 +290,52 @@ pub(super) async fn index(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = tor_accounts::services::security::session_token_digest(&token);
-    let guest = match state
-        .authoring
-        .preparable_guest_reading(actor, &digest, id)
-        .await
-    {
+    let pilot_enabled = guest_reading::pilot_enabled(&state, pilot, id);
+    let guest = match if pilot_enabled {
+        state.authoring.manageable_guest_reading(&digest, id).await
+    } else {
+        state
+            .authoring
+            .preparable_guest_reading(actor, &digest, id)
+            .await
+    } {
         Ok(guest) => guest,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
+    let price = match state.authoring.owned_chapter_price_default(actor, id).await {
+        Ok(price) => price,
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+    let owner = price.is_some();
+    let volume = if owner && state.checkout.batch_volume_discount_enabled() {
+        match state.authoring.owned_volume_discount(actor, id).await {
+            Ok(Some(volume)) => Some(volume),
+            Ok(None) => return deny(StatusCode::NOT_FOUND),
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    } else {
+        None
+    };
+    let mut owner_sections = price.map_or_else(String::new, |value| {
+        super::author_price_defaults::book_form(id, value, volume, &csrf)
+    });
+    if owner {
+        match state
+            .authoring
+            .owned_paid_opening_draft_pause(&digest, id)
+            .await
+        {
+            Ok(Some(pause)) => owner_sections.push_str(&opening_pause::render(pause)),
+            Ok(None) => {}
+            Err(AuthorError::Missing | AuthorError::Forbidden) => {
+                return deny(StatusCode::NOT_FOUND);
+            }
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
+    }
     let guest_section = guest.map_or_else(String::new, |policy| {
-        guest_reading::render_form(id, policy, &csrf)
+        guest_reading::render_form(id, policy, &csrf, pilot_enabled)
     });
     private_response(
         render_index(
@@ -287,6 +344,8 @@ pub(super) async fn index(
             state.age_editor_enabled,
             &csrf,
             &guest_section,
+            &owner_sections,
+            owner,
         ),
         &cookies,
     )
@@ -327,7 +386,7 @@ mod tests {
 
     #[test]
     fn s020_member_index_has_safe_links_and_escaped_title() {
-        let html = render_index(42, "<script>unsafe</script>", false, "csrf", "").0;
+        let html = render_index(42, "<script>unsafe</script>", false, "csrf", "", "", false).0;
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>"));
         for path in [
@@ -345,7 +404,7 @@ mod tests {
         assert!(!html.contains("/me/books/42/publish"));
         assert!(!html.contains("/me/books/42/chapters"));
         assert!(!html.contains("/me/books/42/settings/access-level"));
-        let enabled = render_index(42, "Safe title", true, "csrf", "").0;
+        let enabled = render_index(42, "Safe title", true, "csrf", "", "", true).0;
         assert!(enabled.contains("/me/books/42/settings/access-level"));
     }
 }

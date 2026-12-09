@@ -90,10 +90,13 @@ async fn a_managed_barrier_cannot_bypass_a_closed_producer_gate() {
     let recorder = TrafficRecorder::start(8, 16);
     recorder.manage_flow_health();
     assert!(recorder.start_persistence_drain(true).is_none());
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64;
+    let now = i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap();
     assert!(recorder.activate_flow_health(now, Instant::now()));
     sample(&recorder);
     let response = recorder.start_persistence_drain(true).unwrap();

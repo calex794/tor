@@ -45,6 +45,7 @@ mod flow_navigation;
 pub mod flow_runtime;
 pub mod flow_signal_worker;
 pub mod guest_prefix_worker;
+pub mod guest_reading_pilot;
 mod header_nav;
 mod homepage_updates;
 mod layer_reader_assets;
@@ -90,6 +91,7 @@ pub mod paid_author_publish;
 #[cfg(feature = "s3-free")]
 pub use free_s3_router::router_with_postgres_reading_auth_free_s3;
 mod paid_grants_http;
+pub use paid_grants_http::with_paid_verified_source;
 mod paid_reader_router;
 mod public_reader_http;
 mod site_icons;
@@ -154,15 +156,15 @@ async fn health() -> &'static str {
     "ok"
 }
 async fn ready(State(state): State<AppState>) -> (StatusCode, &'static str) {
-    if let Some(catalog) = state.postgres {
-        if catalog.probe().await.is_err() {
-            return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
-        }
+    if let Some(catalog) = state.postgres
+        && catalog.probe().await.is_err()
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
     }
-    if let Some(reader) = state.reader {
-        if reader.probe().await.is_err() {
-            return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
-        }
+    if let Some(reader) = state.reader
+        && reader.probe().await.is_err()
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
     }
     (StatusCode::OK, "ok") // demo mode has neither PG adapter
 }
@@ -192,6 +194,7 @@ async fn public_cards(
 struct TocQuery {
     limit: Option<u16>,
     after: Option<String>,
+    view: Option<String>,
 }
 #[derive(Serialize)]
 struct TocItem {
@@ -279,7 +282,10 @@ async fn book_detail(
         {
             Ok(Some(book)) => book,
             Ok(None) => return book_error(&state, StatusCode::NOT_FOUND).await,
-            Err(error) => return book_error(&state, reading_status(error)).await,
+            Err(error) => {
+                let status = reading_status(error);
+                return book_error_pages::toc_error(&state, status, id, &query).await;
+            }
         };
         let has_cover = if let Some(delivery) = state.covers.as_ref() {
             match delivery.available_card_ids(&[book.id]).await {
@@ -318,12 +324,12 @@ async fn book_detail(
             };
             let html = editorial_http::display::book(&state, &headers, id, html, observation).await;
             let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
-            return cover_http::book_html(&state, &headers, book.id, html).await;
+            return cover_http::book_html(&state, &headers, book.id, html, &query).await;
         }
         let html = pages::book_detail_with_chapters_cover(&book, limit, has_cover);
         let html = Html(html.0.replace("<!--BOOK_LIKES-->", ""));
         let html = seo_http::decorate_book(&state, book.id, uri.query().is_none(), html).await;
-        return cover_http::book_html(&state, &headers, book.id, html).await;
+        return cover_http::book_html(&state, &headers, book.id, html, &query).await;
     }
     let repo = state.books.as_ref();
     let book = match GetPublicBook::new(repo).execute(id).await {
@@ -344,24 +350,6 @@ async fn book_detail(
             .replace("<!--BOOK_LIKES-->", ""),
     )
     .into_response()
-}
-async fn reader_page(
-    State(state): State<AppState>,
-    Path(id): Path<u64>,
-    Query(query): Query<public_reader_http::PublicIssueQuery>,
-    headers: axum::http::HeaderMap,
-    method: axum::http::Method,
-    observation: editorial_http::display::Issuer,
-) -> Response {
-    public_reader_http::reader_page(
-        State(state),
-        Path(id),
-        Query(query),
-        headers,
-        method,
-        observation,
-    )
-    .await
 }
 async fn denied_reader_api(Path(_id): Path<u64>) -> Response {
     auth_cookies::private_response(StatusCode::NOT_FOUND, &[])
@@ -461,13 +449,12 @@ fn make_router_with_paid_checkout(
     // Only real authenticated PG routers may capture referral book query links.
     // This layer runs *after* book_detail has accepted public visibility.
     let book_router = Router::new().route("/books/{id}", get(book_detail));
-    let book_router = if let Some(control) = follow_control.clone() {
-        book_router.route_layer(axum::middleware::from_fn_with_state(
+    let book_router = match follow_control.clone() {
+        Some(control) => book_router.route_layer(axum::middleware::from_fn_with_state(
             control,
             referral_book_http::capture,
-        ))
-    } else {
-        book_router
+        )),
+        None => book_router,
     };
     // Public pages carry no per-account analytics identity. RIL still records
     // finite anonymous route, status, latency and HTML request counters.
@@ -477,8 +464,12 @@ fn make_router_with_paid_checkout(
         .route("/robots.txt", get(seo_http::robots_txt))
         .route("/sitemap.xml", get(seo_http::sitemap_xml))
         .route("/sitemaps/books/{bucket}", get(seo_http::sitemap_books))
+        .route(
+            "/sitemaps/chapters/{bucket}",
+            get(seo_http::sitemap_chapters),
+        )
         .merge(book_router)
-        .route("/reader/{id}", get(reader_page));
+        .route("/reader/{id}", get(public_reader_http::routed_reader_page));
     let mut app = Router::new()
         .merge(public_pages)
         .route("/covers/{id}/{variant}", get(cover_http::cover_image))

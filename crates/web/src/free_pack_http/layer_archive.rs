@@ -194,14 +194,7 @@ pub(super) async fn read_pack(
     );
     for (name, value) in [
         ("x-tor-free-version-id", edition.version_id().to_string()),
-        (
-            "x-tor-free-sha256",
-            edition
-                .sha256()
-                .iter()
-                .map(|octet| format!("{octet:02x}"))
-                .collect::<String>(),
-        ),
+        ("x-tor-free-sha256", hex::encode(edition.sha256())),
         ("x-tor-free-size", edition.size_bytes().to_string()),
     ] {
         let Ok(value) = HeaderValue::from_str(&value) else {

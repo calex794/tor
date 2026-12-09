@@ -335,12 +335,15 @@ async fn s020_public_books_api_excludes_adult_pro_and_unknown() {
         .fetch_one(&pool)
         .await
         .unwrap();
+        assert!(id > 0, "test fixture must identify a real book");
         ids.push(id);
     }
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    assert!(catalog.get_public(ids[0] as u64).await.unwrap().is_some());
+    let basic_id = u64::try_from(ids[0]).unwrap();
+    assert!(catalog.get_public(basic_id).await.unwrap().is_some());
     for id in ids.iter().skip(1) {
-        assert!(catalog.get_public(*id as u64).await.unwrap().is_none());
+        let restricted_id = u64::try_from(*id).unwrap();
+        assert!(catalog.get_public(restricted_id).await.unwrap().is_none());
         sqlx::query("INSERT INTO book_related_links(smaller_book_id,larger_book_id) VALUES($1,$2)")
             .bind(ids[0].min(*id))
             .bind(ids[0].max(*id))

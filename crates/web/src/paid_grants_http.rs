@@ -1,6 +1,6 @@
 //! S034 / C-06: authenticated, fail-closed HTTP grant for a purchased V1.
 //! The browser supplies only the chapter and optional owned purchase id.
-//! D authorizes; B resolves; G signs. No paid plaintext crosses this endpoint.
+//! D authorizes; B resolves; G signs, or an opt-in source returns verified text.
 mod admin_history;
 mod admin_reader;
 mod admin_sealed_history;
@@ -11,9 +11,11 @@ mod layer_reader;
 mod layer_toc;
 mod paid_comment_reports;
 mod paid_comments;
+mod paid_source;
 mod request_auth;
 mod text_issues;
 mod toc_window;
+pub use paid_source::with_paid_verified_source;
 
 use crate::{
     auth_cookies::{private_response, CookiePolicy},
@@ -196,6 +198,7 @@ async fn paid_reader(
     Path(raw_chapter): Path<String>,
     Query(query): Query<ReaderQuery>,
     headers: HeaderMap,
+    source: Option<axum::Extension<paid_source::PaidVerifiedSource>>,
 ) -> Response {
     let Some(s3_origin) = state.reader_s3_origin.as_deref() else {
         return deny(StatusCode::NOT_FOUND);
@@ -247,9 +250,9 @@ async fn paid_reader(
         Ok(None) => return deny(StatusCode::FORBIDDEN),
         Err(error) => return deny(status(error)),
     };
-    let toc = match state
+    let (toc, display_revision) = match state
         .entitlement
-        .mixed_book_toc(actor_id, chapter_id, purchase_id)
+        .mixed_book_toc_with_revision(actor_id, chapter_id, purchase_id)
         .await
     {
         Ok(toc) => toc,
@@ -271,10 +274,12 @@ async fn paid_reader(
         return deny(StatusCode::FORBIDDEN);
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut response = private_response(
-        pages::paid_reader_shell(&details, &toc, &csrf, s3_origin),
-        &cookies,
-    );
+    let shell = pages::paid_reader_shell(&details, &toc, &csrf, s3_origin, display_revision);
+    let shell = match paid_source::mark_shell(shell, source.is_some(), Some(pinned.version_id)) {
+        Ok(shell) => shell,
+        Err(status) => return deny(status),
+    };
+    let mut response = private_response(shell, &cookies);
     let csp = format!(
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; \
          connect-src 'self' {s3_origin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"

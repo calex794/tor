@@ -69,38 +69,43 @@ pub(super) async fn request(
         return private_response(status, &[]);
     }
     let accounts = state.accounts.clone();
-    if let Some(queue) = state.reset_queue.clone() {
-        // Reserve bounded capacity before any account lookup. Both known and
-        // unknown identities follow the same immediate HTTP response path.
-        let Some(permit) = queue.reserve() else {
-            return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
-        };
-        tokio::spawn(async move {
-            queue.capture(accounts, email, verified_ip, permit).await;
-        });
-    } else if let Some(delivery) = state.reset_delivery.clone() {
-        // Historical loopback fixture only; the new queue never uses sendmail.
-        let Some(permit) = delivery.reserve() else {
-            return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
-        };
-        tokio::spawn(async move {
-            if let Ok(Some(user)) = accounts.find_user(&email).await {
-                let token = generate_session_token();
-                if matches!(
-                    accounts
-                        .issue_password_reset(
-                            user.id,
-                            &user.password_hash,
-                            &session_token_digest(&token)
-                        )
-                        .await,
-                    Ok(true)
-                ) && !delivery.send(user.email_normalized, token, permit).await
-                {
-                    eprintln!("TOR_RESET_DELIVERY_UNAVAILABLE");
-                }
+    match state.reset_queue.clone() {
+        Some(queue) => {
+            // Reserve bounded capacity before any account lookup. Both known and
+            // unknown identities follow the same immediate HTTP response path.
+            let Some(permit) = queue.reserve() else {
+                return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
+            };
+            tokio::spawn(async move {
+                queue.capture(accounts, email, verified_ip, permit).await;
+            });
+        }
+        None => {
+            if let Some(delivery) = state.reset_delivery.clone() {
+                // Historical loopback fixture only; the new queue never uses sendmail.
+                let Some(permit) = delivery.reserve() else {
+                    return private_response(StatusCode::TOO_MANY_REQUESTS, &[]);
+                };
+                tokio::spawn(async move {
+                    if let Ok(Some(user)) = accounts.find_user(&email).await {
+                        let token = generate_session_token();
+                        if matches!(
+                            accounts
+                                .issue_password_reset(
+                                    user.id,
+                                    &user.password_hash,
+                                    &session_token_digest(&token)
+                                )
+                                .await,
+                            Ok(true)
+                        ) && !delivery.send(user.email_normalized, token, permit).await
+                        {
+                            eprintln!("TOR_RESET_DELIVERY_UNAVAILABLE");
+                        }
+                    }
+                });
             }
-        });
+        }
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     private_response(pages::reset_request_form(&csrf, true, Some("Если учётная запись существует и отправка доступна, на её адрес будет отправлена ссылка для смены пароля.")), &cookies)

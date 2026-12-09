@@ -20,7 +20,8 @@ pub fn start_rankings_consumer(repo: PgRanking) -> tokio::task::JoinHandle<()> {
                 }
             };
             for id in ids {
-                match repo.accept_completed_chapter(&id).await {
+                let accepted = repo.accept_completed_chapter(&id).await;
+                match accepted {
                     Ok(_) | Err(RankingStoreError::Conflict) => {}
                     Err(error) => {
                         // Never log actor IDs, chapter bodies, or raw event payloads.

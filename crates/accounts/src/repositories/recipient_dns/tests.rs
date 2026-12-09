@@ -37,7 +37,7 @@ fn soa() -> Record {
 /// A real loopback UDP server with deterministic DNS wire responses encoded
 /// and decoded by Hickory itself, never a public nameserver.
 fn respond(request: Message) -> Option<Message> {
-    let query = request.queries.first()?.clone();
+    let query = request.queries.into_iter().next()?;
     let domain = query.name.to_string();
     let mut response = Message::response(request.metadata.id, OpCode::Query);
     response.metadata.authoritative = true;

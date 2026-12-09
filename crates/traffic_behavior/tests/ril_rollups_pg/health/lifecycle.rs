@@ -77,7 +77,7 @@ async fn html_real_pump_keeps_failed_materialization_unknown_and_stops_its_produ
         .unwrap(),
         0
     );
-    pump.shutdown(HtmlIngressStopped::after_http_stopped_and_drained())
+    Box::pin(pump.shutdown(HtmlIngressStopped::after_http_stopped_and_drained()))
         .await
         .unwrap();
     assert!(!recorder.try_record_with_flow(event(), Some(page())));
@@ -198,7 +198,7 @@ async fn html_expired_service_transition_keeps_predecessor_open_until_atomic_rep
     assert!(recorder.try_record_with_flow(event(), Some(page())));
     // This fixture has no HTTP listener and submits no more FLOW observations:
     // ingress has stopped and drained before the explicit terminal witness.
-    pump.shutdown(HtmlIngressStopped::after_http_stopped_and_drained())
+    Box::pin(pump.shutdown(HtmlIngressStopped::after_http_stopped_and_drained()))
         .await
         .unwrap();
     f.finish().await;

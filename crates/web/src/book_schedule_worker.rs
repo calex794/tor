@@ -141,7 +141,8 @@ pub fn start(pending: Pending) -> tokio::task::JoinHandle<()> {
             let mut processed = false;
             let mut failed = false;
             for _ in 0..16 {
-                match author.process_one_due_scheduled_release().await {
+                let released = author.process_one_due_scheduled_release().await;
+                match released {
                     Ok(Some((_chapter, _outcome))) => processed = true,
                     Ok(None) => break,
                     Err(error) => {

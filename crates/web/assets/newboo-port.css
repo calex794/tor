@@ -769,6 +769,20 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.security-sessions .me-now-list { padding-inline-start: 0; list-style: none; }
+.security-sessions__item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+  align-items: start;
+  overflow-wrap: anywhere;
+}
+.security-sessions__form { display: grid; gap: 8px; min-width: 0; max-width: 24rem; }
+.security-sessions__form label { display: grid; gap: 4px; min-width: 0; }
+.security-sessions__form .ui-input { box-sizing: border-box; }
+.security-sessions__form button { justify-self: start; }
+@media (max-width: 760px) {
+  .security-sessions__item { grid-template-columns: minmax(0, 1fr); }
+}
 .me-now-item__arrow {
   flex: 0 0 auto;
   color: var(--text-muted);

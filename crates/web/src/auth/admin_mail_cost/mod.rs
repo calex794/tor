@@ -374,10 +374,10 @@ async fn save_profile(
         Err(StepUpIssueError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     stop_local(control);
-    match profile::store(&state)
+    let saved = profile::store(&state)
         .admin_save_candidate(&digest, &proof, form.revision, &candidate)
-        .await
-    {
+        .await;
+    match saved {
         Ok(()) => {
             let _ = state.accounts.clear_auth_attempt(&attempt_key).await;
             private_response(Redirect::to("/odmen/system-mail"), &[])

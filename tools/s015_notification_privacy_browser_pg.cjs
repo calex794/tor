@@ -76,6 +76,7 @@ SELECT :'book_id' || ':' || :'chapter_id';`, values).split(':');
     assert.equal(await reader.page.locator('[data-notification-id="' + notice + '"]').count(), 1);
   }
   await reader.page.goto(base + conversation);
+  await reader.page.locator('.mail-secondary-actions > summary').click();
   await reader.page.getByRole('button', { name: 'Заблокировать собеседника', exact: true }).click();
   await reader.page.waitForURL(base + conversation);
   await hidden();
@@ -84,6 +85,7 @@ SELECT :'book_id' || ':' || :'chapter_id';`, values).split(':');
   assert.equal(publicRead.status(), 200);
   assert((await publicRead.text()).includes('S015-PRIVATE-READ-MARKER'));
   await reader.page.goto(base + conversation);
+  await reader.page.locator('.mail-secondary-actions > summary').click();
   await reader.page.getByRole('button', { name: 'Снять мою блокировку', exact: true }).click();
   await reader.page.waitForURL(base + conversation);
   await restored();

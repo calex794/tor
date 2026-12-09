@@ -114,15 +114,13 @@ impl PgRecommendations {
             return Err(FeedbackError::Forbidden);
         }
         let old_epoch: Option<String> = state.try_get("flow_epoch")?;
-        if !enabled {
-            if let Some(epoch) = old_epoch.as_deref() {
-                let subject: String = state.try_get("subject_id")?;
-                sqlx::query("SELECT flow_erase_scope($1::uuid,$2::uuid)")
-                    .bind(subject)
-                    .bind(epoch)
-                    .execute(&mut *tx)
-                    .await?;
-            }
+        if !enabled && let Some(epoch) = old_epoch.as_deref() {
+            let subject: String = state.try_get("subject_id")?;
+            sqlx::query("SELECT flow_erase_scope($1::uuid,$2::uuid)")
+                .bind(subject)
+                .bind(epoch)
+                .execute(&mut *tx)
+                .await?;
         }
         // A repeated true/false command advances the CAS, as REC consent does,
         // but only a real off -> on transition creates a new collection epoch.

@@ -81,7 +81,32 @@ let stage = 'launch';
         assert.equal(await article.getAttribute('data-free-open-confirmed'), null);
         stage = 'D-001 author publishes V2 with V1 acknowledgement held';
       }
-      await page.goto(url);
+      // BOOK-02/03: enter the real FREE editor from the same Book URL
+      // while the prior edition's reader acknowledgement is still held.
+      const bookPage = `${config.origin}/books/${config.book}`;
+      const editorLink = `#chapters a[href="/me/books/${config.book}/chapters/${config.chapter}/edit"]`;
+      const settingsLink = `a[href="/me/books/${config.book}/settings"]`;
+      const ownerPage = await page.goto(bookPage);
+      assert.equal(ownerPage.status(), 200);
+      assert.equal(ownerPage.headers()['cache-control'], 'no-store');
+      assert.equal(await page.locator(editorLink).count(), 1);
+      assert.equal(await page.locator(settingsLink).count(), 1);
+      assert(!(await page.content()).includes(config.marker), 'TOC must not inline chapter body');
+      await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
+      assert.equal(await page.locator(editorLink).count(), 0, 'reader view must hide edit');
+      assert.equal(await page.locator(settingsLink).count(), 0, 'reader view must hide settings');
+      await page.getByRole('link', { name: 'Вернуться к управлению главами', exact: true }).click();
+      const guest = await browser.newContext({ javaScriptEnabled: false });
+      try {
+        const guestPage = await guest.newPage();
+        assert.equal((await guestPage.goto(bookPage)).status(), 200);
+        assert.equal(await guestPage.locator(editorLink).count(), 0);
+        assert.equal(await guestPage.locator(settingsLink).count(), 0);
+      } finally {
+        await guest.close();
+      }
+      await page.locator(editorLink).click();
+      await page.waitForURL(url);
       const form = page.locator(`form[action="/me/books/${config.book}/chapters/${config.chapter}/edit"]`);
       assert.equal(await form.locator('[name="body"]').inputValue(), config.previous);
       await form.locator('[name="body"]').fill(config.markdown);
@@ -353,13 +378,6 @@ let stage = 'launch';
         await page.locator('#chapter-text [role="alert"]').waitFor({ timeout: 20000 });
         assert(!(await page.locator('#chapter-text').innerText()).includes(config.marker));
       }
-      if (process.env.TOR_PAID_READER_SHOTS && config.mode === 'read') {
-        const surface = config.admin ? (config.history ? 'admin-v1' : 'admin-current')
-          : config.archived ? 'archive' : config.saved ? 'saved-v1' : config.progress ? 'private' : 'public';
-        fs.mkdirSync(process.env.TOR_PAID_READER_SHOTS, { recursive: true });
-        await page.screenshot({ path: path.join(process.env.TOR_PAID_READER_SHOTS,
-          `s349-free-${surface}-${config.width || 390}.png`), fullPage: true });
-      }
       // The DOM may update before Chromium emits Network.loadingFinished.
       // Require the exact private chapter GET to finish, with real body bytes.
       let networkTimeout;
@@ -381,6 +399,21 @@ let stage = 'launch';
       assert.deepEqual(networkErrors, [], 'all direct S3 GETs must finish successfully');
       assert(directGets >= 1,
         'browser must download the private chapter from the storage origin; canceled GETs=' + canceledGets);
+      if (process.env.TOR_PAID_READER_SHOTS && config.mode === 'read') {
+        const surface = config.admin ? (config.history ? 'admin-v1' : 'admin-current')
+          : config.archived ? 'archive' : config.saved ? 'saved-v1' : config.progress ? 'private' : 'public';
+        const widths = surface === 'public' ? [config.width || 390] : [390, 1440];
+        fs.mkdirSync(process.env.TOR_PAID_READER_SHOTS, { recursive: true });
+        for (const width of [320, 768, ...widths]) {
+          await page.setViewportSize({ width, height: width === 1440 ? 900 : 844 });
+          const documentWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+          assert(documentWidth <= width + 1, `S349 ${surface} overflows at ${width}px`);
+          if (widths.includes(width)) {
+            await page.screenshot({ path: path.join(process.env.TOR_PAID_READER_SHOTS,
+              `s349-free-${surface}-${width}.png`), fullPage: true });
+          }
+        }
+      }
       await cdp.detach();
       process.stdout.write(JSON.stringify({ storage_bytes: storageBytes,
         direct_s3_gets: directGets, corrupt_rejected: config.mode === 'corrupt', read: config.mode === 'read' || config.mode === 'no-js' }));

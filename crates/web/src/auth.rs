@@ -38,9 +38,11 @@ mod admin_mail_routes;
 mod admin_refund_review;
 #[cfg(feature = "s3-free")]
 mod admin_s3;
+mod admin_traffic;
 mod audience_http;
 pub(crate) mod auth_observation;
 mod author_book_page;
+mod author_price_defaults;
 mod batch_checkout_browser;
 pub(crate) mod behavior_consent;
 mod book_access_level;
@@ -195,8 +197,11 @@ fn router_inner(
     let rankings = tor_recommendations::repositories::PgRanking::new(accounts.pool().clone());
     let achievements = tor_recommendations::repositories::PgAchievements::new(pool.clone());
     let authoring = PgAuthoring::new(accounts.pool().clone());
-    let checkout = tor_commerce::repositories::checkout::PgCheckout::new(accounts.pool().clone());
     let paid_checkout_enabled = std::env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref() == Ok("1");
+    let volume_discount_enabled = paid_checkout_enabled
+        && std::env::var("TOR_BATCH_VOLUME_DISCOUNT_ENABLED").as_deref() == Ok("1");
+    let checkout = tor_commerce::repositories::checkout::PgCheckout::new(accounts.pool().clone())
+        .with_batch_volume_discount(volume_discount_enabled);
     let layer_pages_enabled = crate::product_defaults::enabled("TOR_LAYER_PAGES_ENABLED");
     let layer_checkout_enabled =
         paid_checkout_enabled && layer_pages_enabled && layer_checkout_api::configured();
@@ -237,7 +242,7 @@ fn router_inner(
         achievements,
         cookies,
         password_jobs: PasswordJobs::new(4),
-        cover_preview_storage: storage.clone(),
+        cover_preview_storage: storage,
         cover_upload_enabled,
         age_editor_enabled: crate::product_defaults::enabled("TOR_S020_ACCESS_EDITOR_ENABLED"),
     };
@@ -277,6 +282,7 @@ fn router_inner(
         .route("/users/{target_user_id}/block", post(friendship::block))
         .merge(admin_mail_routes::router())
         .merge(admin_jobs::router())
+        .merge(admin_traffic::router())
         .merge(admin_refund_review::router())
         .merge(admin_creator_payouts::router())
         .merge(moderation_books::router())
@@ -284,6 +290,7 @@ fn router_inner(
         .merge(book_project_status::router().merge(book_titles::router()))
         .merge(book_ordinary_deletion::router())
         .merge(book_ownership_finance::router())
+        .merge(author_price_defaults::router())
         .merge(book_related::router().merge(book_origin_metadata::router()))
         .merge(admin_mail_routes::member_routes())
         .route(
@@ -393,7 +400,8 @@ fn router_inner(
         .route("/me/books/{id}", get(author_book_page::page))
         .route(
             "/me/books/{id}/registration-status",
-            get(author_book_page::registration_status),
+            get(author_book_page::registration_status)
+                .post(author_book_page::resubmit_registration),
         )
         .route("/me/books/{id}/preview", get(mail_book_previews::page))
         .route("/books/{id}/stats", get(book_stats_http::page))
@@ -460,20 +468,7 @@ async fn create_book(
         Ok(request) => request,
         Err(_) => return deny(StatusCode::BAD_REQUEST),
     };
-    let created = if request.creation_settings.guest_reading
-        != tor_contracts::guest_reading::GuestReadingPolicy::default()
-    {
-        let Some(token) = state.cookies.session_token(&headers) else {
-            return deny(StatusCode::UNAUTHORIZED);
-        };
-        let digest = tor_accounts::services::security::session_token_digest(&token);
-        state
-            .authoring
-            .create_owned_book_with_session(actor, &digest, &request)
-            .await
-    } else {
-        state.authoring.create_owned_book(actor, &request).await
-    };
+    let created = book_registration_http::submit(&state, &headers, actor, &form, &request).await;
     match created {
         Ok(id) => private_response(Redirect::to(&format!("/me/books/{id}")), &[]),
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),

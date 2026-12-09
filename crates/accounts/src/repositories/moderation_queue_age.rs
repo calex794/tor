@@ -21,7 +21,7 @@ pub struct ModerationQueueAgeSummary {
 impl PgAccounts {
     /// The reviewer must hold a live site role for the entire read transaction.
     /// Registration uses initial Book creation only; it cannot represent the
-    /// submission timestamp of a future separate re-registration request.
+    /// submission timestamp of the most recent registration attempt.
     /// Deletion omits requests owned by the reviewer, just like their queue.
     pub async fn moderation_queue_age_summary(
         &self,
@@ -35,7 +35,7 @@ impl PgAccounts {
         let reviewer = current_moderator(&mut tx, session).await?;
         let counts: (i64, i64, i64, i64, i64, i64) = sqlx::query_as(
             "WITH pending(kind, submitted_at) AS (
-                SELECT 'registration'::text, b.created_at
+                SELECT 'registration'::text, COALESCE(b.registration_resubmitted_at,b.created_at)
                 FROM books b
                 WHERE b.registration_requires_review
                   AND b.visibility_status='pending_moderation'

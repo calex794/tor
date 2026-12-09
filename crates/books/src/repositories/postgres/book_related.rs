@@ -43,6 +43,52 @@ pub(super) async fn lock_manageable_member(
     Ok(())
 }
 
+/// New-book selection uses the same public/basic gate as title suggestions.
+/// Lock selected targets before inserting the draft; a hold or withdrawal
+/// cannot race the creation command.
+pub(super) async fn lock_creation_targets(
+    tx: &mut Transaction<'_, Postgres>,
+    ids: &[i64],
+) -> Result<(), AuthorError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let found: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM books
+         WHERE id=ANY($1::bigint[])
+           AND visibility='public' AND visibility_status='active'
+           AND access_level='basic'
+           AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+           AND NOT admin_hold AND NOT is_deleted
+         ORDER BY id FOR UPDATE",
+    )
+    .bind(ids)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    if found.as_slice() != ids {
+        return Err(AuthorError::Missing);
+    }
+    Ok(())
+}
+
+pub(super) async fn insert_link(
+    tx: &mut Transaction<'_, Postgres>,
+    book_id: i64,
+    target_id: i64,
+) -> Result<(), AuthorError> {
+    sqlx::query(
+        "INSERT INTO book_related_links(smaller_book_id,larger_book_id)
+         VALUES($1,$2) ON CONFLICT DO NOTHING",
+    )
+    .bind(book_id.min(target_id))
+    .bind(book_id.max(target_id))
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    Ok(())
+}
+
 impl PgAuthoring {
     pub async fn manageable_related_books(
         &self,
@@ -205,15 +251,7 @@ impl PgAuthoring {
             return Err(AuthorError::Missing);
         }
         lock_manageable_member(&mut tx, actor, book_id).await?;
-        sqlx::query(
-            "INSERT INTO book_related_links(smaller_book_id,larger_book_id)
-             VALUES($1,$2) ON CONFLICT DO NOTHING",
-        )
-        .bind(book_id.min(target_id))
-        .bind(book_id.max(target_id))
-        .execute(&mut *tx)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
+        insert_link(&mut tx, book_id, target_id).await?;
         tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
         Ok(())
     }

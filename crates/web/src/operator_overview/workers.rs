@@ -5,7 +5,11 @@ use std::{
     time::{Duration, Instant},
 };
 use tor_accounts::repositories::PgAccounts;
-use tor_books::repositories::{guest_prefix::PgGuestPrefix, postgres::PgAuthoring, PgCatalog};
+use tor_books::repositories::{
+    guest_prefix::PgGuestPrefix,
+    postgres::{book_delayed_schedule::ScheduleDiagnostics, PgAuthoring},
+    PgCatalog,
+};
 use tor_imports::repositories::postgres::PgImportJobs;
 
 #[derive(Default)]
@@ -13,12 +17,12 @@ pub(super) struct Queues {
     moderation: Option<i64>,
     import: Option<i64>,
     import_wait_seconds: Option<Option<i64>>,
-    schedule: Option<(i64, i64)>,
+    schedule: Option<ScheduleDiagnostics>,
     guest: Option<i64>,
 }
 
 pub(super) struct Snapshot {
-    runtime: [Observation; 5],
+    runtime: [Observation; Worker::ALL.len()],
     pub queues: Queues,
 }
 
@@ -64,6 +68,14 @@ fn capped(value: Option<i64>) -> String {
         Some(1001..) => "1001+".to_owned(),
         Some(n) if n >= 0 => n.to_string(),
         _ => "Нет измерения".to_owned(),
+    }
+}
+
+fn due_age(value: Option<Option<i64>>) -> String {
+    match value {
+        Some(Some(seconds)) => format!("{} с после срока", seconds.max(0)),
+        Some(None) => "нет заданий, срок которых наступил".to_owned(),
+        None => "Нет измерения".to_owned(),
     }
 }
 
@@ -142,9 +154,12 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 "Авторизация, PostgreSQL, схема расписаний и хранилище",
                 180,
                 format!(
-                    "Ручные задания: {}; наступившие расписания: {} (включая блокировки)",
-                    capped(snapshot.queues.schedule.map(|pair| pair.0)),
-                    capped(snapshot.queues.schedule.map(|pair| pair.1)),
+                    "Ручные задания: {}; наступившие расписания: {} (включая блокировки). \
+                     Самое старое ручное задание: {}. Самое старое расписание: {}",
+                    capped(snapshot.queues.schedule.as_ref().map(|row| row.manual_count)),
+                    capped(snapshot.queues.schedule.as_ref().map(|row| row.cadence_due_count)),
+                    due_age(snapshot.queues.schedule.as_ref().map(|row| row.oldest_manual_due_seconds)),
+                    due_age(snapshot.queues.schedule.as_ref().map(|row| row.oldest_cadence_due_seconds)),
                 ),
             ),
             Worker::GuestPrefix => (
@@ -153,6 +168,14 @@ pub(super) fn render(snapshot: &Snapshot) -> String {
                 "Авторизация, PostgreSQL, FREE S3 и схема производных",
                 90,
                 format!("Незавершённые события: {}", capped(snapshot.queues.guest)),
+            ),
+            Worker::ChapterSeo => (
+                "chapter-seo",
+                "Подготовка индексации глав",
+                "Авторизация, PostgreSQL, FREE S3 и схема SEO-доказательств",
+                90,
+                "Продвижение обхода не равно числу индексируемых глав; карта и доступность проверяются отдельно."
+                    .to_owned(),
             ),
         };
         write!(
@@ -213,7 +236,7 @@ mod tests {
         assert_eq!(capped(Some(0)), "0");
         assert_eq!(capped(Some(1001)), "1001+");
         let text = render(&Snapshot {
-            runtime: [Observation::EMPTY; 5],
+            runtime: [Observation::EMPTY; Worker::ALL.len()],
             queues: Queues::default(),
         });
         assert!(text.contains("Готовность фоновых обработчиков"));
@@ -223,7 +246,7 @@ mod tests {
 
     #[test]
     fn recent_import_cycle_does_not_hide_an_old_waiting_job() {
-        let mut runtime = [Observation::EMPTY; 5];
+        let mut runtime = [Observation::EMPTY; Worker::ALL.len()];
         runtime[Worker::Import as usize] = Observation {
             status: Status::Started,
             last_cycle: Some(Instant::now()),
@@ -244,9 +267,62 @@ mod tests {
     }
 
     #[test]
+    fn schedule_ages_distinguish_empty_from_unavailable() {
+        let html = render(&Snapshot {
+            runtime: [Observation::EMPTY; Worker::ALL.len()],
+            queues: Queues {
+                schedule: Some(ScheduleDiagnostics {
+                    manual_count: 2,
+                    cadence_due_count: 0,
+                    oldest_manual_due_seconds: Some(3600),
+                    oldest_cadence_due_seconds: None,
+                }),
+                ..Queues::default()
+            },
+        });
+        assert!(html.contains("Самое старое ручное задание: 3600 с после срока"));
+        assert!(html.contains("Самое старое расписание: нет заданий, срок которых наступил"));
+        assert_eq!(due_age(None), "Нет измерения");
+    }
+
+    #[test]
+    fn chapter_seo_status_is_local_and_never_claims_indexed_chapters() {
+        let now = Instant::now();
+        let mut runtime = [Observation::EMPTY; Worker::ALL.len()];
+        runtime[Worker::ChapterSeo as usize] = Observation {
+            status: Status::Started,
+            started: Some(now),
+            last_cycle: Some(now),
+            last_progress: Some(now),
+            cycles: 4,
+            progress: 1,
+            retries: 3,
+            consecutive_errors: 3,
+            ..Observation::EMPTY
+        };
+        let html = render(&Snapshot {
+            runtime,
+            queues: Queues::default(),
+        });
+        let row = html
+            .split_once("<div data-worker=\"chapter-seo\">")
+            .unwrap()
+            .1
+            .split_once("</div>")
+            .unwrap()
+            .0;
+        assert!(row.contains("Циклы с продвижением</dt><dd>1"));
+        assert!(row.contains("Повторы</dt><dd>3"));
+        assert!(row.contains("role=\"alert\""));
+        assert!(row.contains("не равно числу индексируемых глав"));
+        assert!(!row.contains("chapter_id"));
+        assert!(!row.contains("render_generation"));
+    }
+
+    #[test]
     fn stopped_and_stale_worker_are_not_reported_as_healthy() {
         let now = Instant::now();
-        let mut runtime = [Observation::EMPTY; 5];
+        let mut runtime = [Observation::EMPTY; Worker::ALL.len()];
         runtime[Worker::Covers as usize].status = Status::StoppedByConfig;
         runtime[Worker::Import as usize] = Observation {
             status: Status::Started,
