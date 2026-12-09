@@ -153,7 +153,7 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
             bytes,
         ));
     }
-    let illustrated = illustrated::prepare(&pool, &store, &kek, owner, book).await;
+    let illustrated = illustrated::prepare(&url, &store, &kek, owner, book).await;
     let member = &sources[0].0;
     let chapter = member.pinned.chapter_id.get();
     let version = member.pinned.version_id.get();
