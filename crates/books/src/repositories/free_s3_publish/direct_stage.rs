@@ -193,8 +193,7 @@ impl PgFreeS3Publication {
                     .map_err(write_error)?
                     == content
                 && content == frame.content_sha256
-                && row.try_get::<i64, _>("size_bytes").map_err(write_error)?
-                    == size_bytes
+                && row.try_get::<i64, _>("size_bytes").map_err(write_error)? == size_bytes
                 && i64::try_from(frame.size_bytes) == Ok(size_bytes);
             if !exact {
                 return Err(AuthorError::Conflict);
