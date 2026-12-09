@@ -100,18 +100,24 @@ impl S3CoverStore {
         if book_id == 0 || revision <= 0 || !matches!(variant, "main" | "card") {
             return Err(CoverError::Invalid);
         }
-        let hash = sha256
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
+        let hash = Self::encode_digest(sha256);
         Ok(format!(
             "public/covers/{book_id}/{revision}/{variant}-{hash}.webp"
         ))
     }
 
+    fn encode_digest(digest: &[u8; 32]) -> String {
+        use std::fmt::Write as _;
+        let mut encoded = String::with_capacity(64);
+        for byte in digest {
+            write!(encoded, "{byte:02x}").expect("writing to String");
+        }
+        encoded
+    }
+
     fn hash_hex(bytes: &[u8]) -> String {
-        let digest = Sha256::digest(bytes);
-        digest.iter().map(|b| format!("{b:02x}")).collect()
+        let digest: [u8; 32] = Sha256::digest(bytes).into();
+        Self::encode_digest(&digest)
     }
 }
 
@@ -142,10 +148,7 @@ impl CoverObjectStore for S3CoverStore {
         if !verified {
             return Err(CoverError::Unavailable);
         }
-        let hash = sha256
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect::<String>();
+        let hash = Self::encode_digest(sha256);
         self.client
             .copy_object()
             .bucket(bucket)
@@ -423,7 +426,7 @@ impl CoverObjectStore for S3CoverStore {
             .send()
             .await
             .map_err(|_| CoverError::Unavailable)?;
-        let expected: String = sha256.iter().map(|b| format!("{b:02x}")).collect();
+        let expected = Self::encode_digest(sha256);
         Ok(head.content_length() == Some(size)
             && head.content_type() == Some("image/webp")
             && head

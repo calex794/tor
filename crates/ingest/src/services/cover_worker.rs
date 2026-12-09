@@ -27,7 +27,12 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 fn hex_digest(bytes: &[u8; 32]) -> String {
-    bytes.iter().map(|value| format!("{value:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(64);
+    for value in bytes {
+        write!(encoded, "{value:02x}").expect("writing to String");
+    }
+    encoded
 }
 
 impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker<'_, J, S, B> {
