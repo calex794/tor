@@ -173,7 +173,7 @@ pub async fn read_free_edition_asset_source(
     // G's authenticated decrypt. A different same-sized raster cannot pass.
     let hash: [u8; 32] = Sha256::digest(&image.bytes).into();
     let expected_aad = format!(
-        "tor.encrypted.asset.v1\n{}\n{}\n{}\n",
+        "tor.encrypted.asset.v1\n{}\n{}\n{}\n{}\n",
         pinned.chapter_id.get(),
         pinned.version_id.get(),
         asset_id.as_str(),

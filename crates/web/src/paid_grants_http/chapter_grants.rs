@@ -5,6 +5,7 @@ pub(super) async fn grant(
     State(state): State<GrantState>,
     Path(raw_chapter): Path<String>,
     headers: HeaderMap,
+    source: Option<axum::Extension<super::paid_source::PaidVerifiedSource>>,
     Json(body): Json<GrantBody>,
 ) -> Response {
     let (session, actor) = match super::request_auth::authenticate_grant(&state, &headers).await {
@@ -57,8 +58,33 @@ pub(super) async fn grant(
         } else {
             &state.versions
         };
-    // C rechecks the same D authority after signing; the browser never sees
-    // plaintext or a raw object key.
+    // Explicit same-origin source negotiation. Never silently sign SINGLE
+    // if this client requested the verified source and it is unavailable.
+    if headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()) == Some("text/plain") {
+        if matches!(body.source, Some(GrantSource::Administrator)) {
+            return deny(StatusCode::NOT_FOUND);
+        }
+        let Some(axum::Extension(source)) = source else {
+            return deny(StatusCode::NOT_FOUND);
+        };
+        if headers.contains_key(header::RANGE) || headers.contains_key(header::IF_RANGE) {
+            return deny(StatusCode::BAD_REQUEST);
+        }
+        return source
+            .serve(
+                &state,
+                &session,
+                super::paid_source::ReadRequest {
+                    actor: actor_id,
+                    chapter: chapter_id,
+                    purchase: purchase_id,
+                    layer: matches!(body.source, Some(GrantSource::Layer)),
+                },
+            )
+            .await;
+    }
+    // C rechecks the same D authority after signing; the ordinary browser
+    // grant remains encrypted.
     let result = issue_paid_chapter_grant(
         authority,
         versions,

@@ -196,12 +196,10 @@ pub(super) async fn verify(
         .unwrap()
         .unwrap();
     assert_eq!(current.encrypted, before);
-    let current_body = |digest| {
-        read_current_encrypted_free_asset_body(&authority, &signer, pinned, digest)
-    };
-    let saved_body = |digest| {
-        read_saved_encrypted_free_asset_body(&authority, &signer, pinned, digest)
-    };
+    let current_body =
+        |digest| read_current_encrypted_free_asset_body(&authority, &signer, pinned, digest);
+    let saved_body =
+        |digest| read_saved_encrypted_free_asset_body(&authority, &signer, pinned, digest);
     assert_eq!(current_body(None).await.unwrap().as_deref(), Some(TEXT));
     let wrong = ChapterVersionRef {
         version_id: PositiveId::new(pinned.version_id.get().checked_add(1).unwrap()).unwrap(),

@@ -28,12 +28,16 @@ const sourcePath = "/private/free-chapters/" + fixture.chapter +
 async function verifyBuyer(browser, label, viewport) {
   const context = await browser.newContext({ viewport, serviceWorkers: "block" });
   const seen = { grant: 0, object: 0, publicPaths: 0, signedOnSite: 0 };
+  let forbiddenProviderRequests = 0;
+  let verifiedSourceResponse = false;
+  let verifiedImages = 0;
   try {
     await context.addCookies([{ url: SITE, name: "tor-dev-session",
       value: fixture.buyer_session, httpOnly: true, sameSite: "Lax" }]);
     const page = await context.newPage();
     page.on("request", request => {
       const target = new URL(request.url());
+      if (fixture.selected && target.origin !== SITE) forbiddenProviderRequests++;
       if (target.origin === SITE &&
           (target.pathname.startsWith("/reader/") ||
            target.pathname.startsWith("/api/v1/chapters/"))) seen.publicPaths++;
@@ -43,8 +47,22 @@ async function verifyBuyer(browser, label, viewport) {
     page.on("response", response => {
       const target = new URL(response.url());
       if (target.origin === SITE && target.pathname === privateGrant &&
-          response.request().method() === "POST" && response.status() === 200)
+          response.request().method() === "POST" && response.status() === 200) {
         seen.grant++;
+        const headers = response.headers();
+        verifiedSourceResponse = /^text\/plain\b/i.test(headers["content-type"] || "") &&
+          headers["cache-control"] === "no-store" &&
+          headers["x-tor-free-version-id"] === String(fixture.version);
+      }
+      if (fixture.asset && target.origin === SITE &&
+          target.pathname === "/api/v1/reader/layer/free/" + fixture.chapter +
+            "/assets/" + fixture.version + "/" + fixture.asset &&
+          response.request().method() === "POST" && response.status() === 200) {
+        const headers = response.headers();
+        assert.equal(headers["content-type"], "image/png");
+        assert.equal(headers["cache-control"], "no-store");
+        verifiedImages++;
+      }
       if (target.origin === S3 && target.pathname.endsWith(sourcePath) &&
           response.request().method() === "GET" && response.status() === 200 &&
           /^[a-f0-9]{64}$/.test(target.searchParams.get("X-Amz-Signature") || ""))
@@ -60,13 +78,31 @@ async function verifyBuyer(browser, label, viewport) {
       hasText: "Архивная редакция",
     }).waitFor({ timeout: 30000 });
     const article = page.locator("[data-layer-free-content]");
-    assert.equal(await article.textContent(), fixture.expected_text,
-      "Chromium must render the exact immutable archived FREE edition");
-    assert.equal(await article.locator("script, iframe, img").count(), 0,
-      "archived Markdown must be rendered as inert text");
+    if (fixture.asset) {
+      const expected = fixture.expected_text.split("\n")
+        .filter(line => !line.endsWith("(asset:" + fixture.asset + ")"))
+        .filter(line => line.trim());
+      assert.deepEqual(await article.locator("p").allTextContents(), expected);
+      const images = article.locator("img");
+      assert.equal(await images.count(), 2, "repeat markers must both render");
+      assert.deepEqual(await images.evaluateAll(nodes => nodes.map(node =>
+        [node.alt, node.naturalWidth, node.naturalHeight, node.src.startsWith("blob:")]
+      )), [["Image", 1, 1, true], ["Repeat", 1, 1, true]]);
+      assert.equal(verifiedImages, 1, "repeated markers reuse one verified image response");
+      assert.equal(await article.locator("script, iframe").count(), 0);
+    } else {
+      assert.equal(await article.textContent(), fixture.expected_text,
+        "Chromium must render the exact immutable archived FREE edition");
+      assert.equal(await article.locator("script, iframe, img").count(), 0,
+        "archived Markdown must be rendered as inert text");
+    }
     assert.equal(await page.evaluate(() => globalThis.__layerFreeXss), undefined);
-    assert.deepEqual(seen, { grant: 1, object: 1, publicPaths: 0, signedOnSite: 0 },
-      "browser must use D-checked grant then direct signed MinIO GET only");
+    assert.deepEqual(seen, { grant: 1, object: fixture.selected ? 0 : 1,
+      publicPaths: 0, signedOnSite: 0 });
+    if (fixture.selected) {
+      assert.equal(forbiddenProviderRequests, 0);
+      assert.equal(verifiedSourceResponse, true);
+    }
     // No plaintext or signed S3 URL is put in browser-side storage.
     assert.equal(await page.evaluate(() => localStorage.length), 0);
     assert.equal(await page.evaluate(() => sessionStorage.length), 0);

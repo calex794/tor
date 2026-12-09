@@ -201,6 +201,15 @@ def _functions(code: str) -> dict[str, str]:
     }
 
 
+def _layer_asset_binding(entry: dict[str, str]) -> bool:
+    return (
+        entry.get("source") == "crates/web/src/free_reader_http.rs"
+        and (entry.get("method"), entry.get("template"), entry.get("handler"))
+        == ("POST", "/api/v1/reader/layer/free/{id}/assets/{version}/{asset}",
+            "layer_archive::asset::image")
+    )
+
+
 def _handler_file(root: Path, entry: dict[str, str]) -> Path:
     source = root / entry["source"]
     handler = entry["handler"]
@@ -224,6 +233,8 @@ def _handler_file(root: Path, entry: dict[str, str]) -> Path:
     if (source == root / "crates/web/src/recommendation_http/mod.rs"
             and handler == "admin::shelf::page"):
         return source.parent / "admin/shelf.rs"
+    if _layer_asset_binding(entry):
+        return source.parent / "free_reader_http/layer_archive/asset.rs"
     # All current registrations use one same-crate module prefix.
     if "::" in module:
         return root / "__unsupported_nested_handler__"
@@ -877,6 +888,8 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
     if mail_findings is not None:
         return mail_findings
     evidence = _with_known_helpers(body, functions)
+    if _layer_asset_binding(entry) and entry.get("policy") != "scoped":
+        errors.append(f"{label}: archived Layer image must remain actor-scoped")
     if _paid_grant_auth_binding(entry):
         request_auth = functions.get("__paid_grant_request_auth", "")
         if entry.get("policy") != "session" or not _paid_grant_auth_proof(body, request_auth):
@@ -2263,6 +2276,22 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
         layer_pattern = layer_delegates.get(admin_key)
         if collection_detail:
             scoped = collection_detail_guarded
+        elif _layer_asset_binding(entry):
+            reader = functions.get("read", "")
+            resolver = functions.get("resolve", "")
+            scoped = (
+                policy == "scoped"
+                and "let viewer = actor(&state, &headers).await?;" in body
+                and "read(&state, &source, viewer, expected, &asset).await?" in body
+                and "if actor(&state, &headers).await? != viewer" in body
+                and "let edition = resolve(state, viewer, expected).await?;" in reader
+                and reader.count("encrypted_free_edition_asset(expected, body, asset)") == 2
+                and "read_verified_free_edition_asset(expected, body, &encrypted)" in reader
+                and "resolve(state, viewer, expected).await? != edition" in reader
+                and "archived_free_version(viewer, expected.chapter_id)" in resolver
+                and "if version != expected.version_id" in resolver
+                and "archived_encrypted_free_with_assets(expected)" in resolver
+            )
         elif layer_pattern is not None:
             charged = functions.get("__layer_charge", "")
             scoped = (
@@ -3158,6 +3187,18 @@ def check(root: Path = ROOT) -> list[str]:
             except OSError:
                 source_cache[path]["operator"] = ""
                 source_cache[path]["valid_csrf"] = ""
+        if _layer_asset_binding(entry):
+            try:
+                child = _strip_comments(_production(path.read_text(encoding="utf-8")))
+                parent = _functions((path.parent.with_suffix(".rs")).read_text(encoding="utf-8"))
+                imported = "use super::{actor, csrf_valid, deny, FreeGrantState};" in child
+                for helper in ("actor", "csrf_valid"):
+                    source_cache[path][helper] = (
+                        parent.get(helper, "") if imported and helper not in _functions(child) else ""
+                    )
+            except OSError:
+                for helper in ("actor", "csrf_valid"):
+                    source_cache[path][helper] = ""
         if _paid_grant_auth_binding(entry):
             try:
                 parent = _strip_comments(_production((root / entry["source"]).read_text(encoding="utf-8")))
