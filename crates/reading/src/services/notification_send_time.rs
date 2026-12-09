@@ -34,13 +34,13 @@ pub fn choose_preferred_hour(counts: &[u32; 24]) -> PreferredSendHour {
     let mut top = 0_u32;
     let mut second = 0_u32;
     let mut total = 0_u32;
-    for (candidate, raw) in counts.iter().copied().enumerate() {
+    for (candidate, raw) in (0_u8..24).zip(counts.iter().copied()) {
         let count = raw.min(1_000);
         total = total.saturating_add(count);
         if count > top {
             second = top;
             top = count;
-            hour = candidate as u8;
+            hour = candidate;
         } else if count > second {
             second = count;
         }
