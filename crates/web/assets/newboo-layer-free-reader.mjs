@@ -55,7 +55,7 @@ async function renderLayerImages(sections, text, chapter, version, csrf) {
       plain.push(line);
       continue;
     }
-    appendLayerText(sections, plain.join("\n"));
+    appendLayerText(sections, plain.join("\n").replace(/^\n+|\n+$/g, ""));
     plain = [];
     const [, alt, id] = marker;
     if (!groups.has(id)) groups.set(id, []);
@@ -67,7 +67,7 @@ async function renderLayerImages(sections, text, chapter, version, csrf) {
     groups.get(id).push(image);
     sections.append(image);
   }
-  appendLayerText(sections, plain.join("\n"));
+  appendLayerText(sections, plain.join("\n").replace(/^\n+|\n+$/g, ""));
   // Sequential, bounded fetches. Repeated markers reuse the same verified
   // image bytes. Never expose a signed URL, DEK or external image request.
   for (const [id, images] of groups) {
