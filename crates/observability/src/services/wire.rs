@@ -75,7 +75,7 @@ pub fn encode(trace: &RequestTrace) -> Result<Vec<u8>, WireError> {
             out.extend_from_slice(&sql.observed_queries.to_be_bytes());
             out.extend_from_slice(&sql.observed_elapsed_us.to_be_bytes());
             out.extend_from_slice(&sql.uncaptured_spans.to_be_bytes());
-            out.push(sql.spans.len() as u8);
+            out.push(u8::try_from(sql.spans.len()).map_err(|_| WireError::InvalidValue)?);
             for span in &sql.spans {
                 if span.completed_at_us > trace.duration_us || span.elapsed_us > MAX_DURATION_US {
                     return Err(WireError::InvalidValue);
