@@ -183,10 +183,10 @@ async fn root(parent: u128) -> RequestTrace {
     let socket = guard().join("private/background.sock");
     let started = Instant::now();
     loop {
-        if let Ok(found) = lookup::request(&socket, parent) {
-            if let Some((_, root)) = found.found {
-                return root;
-            }
+        if let Ok(found) = lookup::request(&socket, parent)
+            && let Some((_, root)) = found.found
+        {
+            return root;
         }
         assert!(
             started.elapsed() < Duration::from_secs(10),

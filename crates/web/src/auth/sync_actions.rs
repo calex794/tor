@@ -392,15 +392,13 @@ pub(super) async fn put_purchased(
                 // This exact C fact is durable before F sees it. A busy
                 // comparison stays in the outbox for the background worker.
                 if let Ok(Some(event_id)) = state.sync.completion_event_id(actor, chapter_id).await
-                {
-                    if state
+                    && state
                         .rankings
                         .accept_completed_chapter(&event_id)
                         .await
                         .is_err()
-                    {
-                        tracing::warn!("paid chapter ranking delivery remains queued");
-                    }
+                {
+                    tracing::warn!("paid chapter ranking delivery remains queued");
                 }
             }
             private_response(

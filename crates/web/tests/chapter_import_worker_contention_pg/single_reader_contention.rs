@@ -186,7 +186,8 @@ async fn sample_routes(
         evidence
     });
     let mut result = Vec::new();
-    while let Some(joined) = tasks.join_next().await {
+    while !tasks.is_empty() {
+        let joined = tasks.join_next().await.unwrap();
         result.push(joined.expect("route or pool sampler joined"));
     }
     result.sort_unstable_by_key(|row| row.name);

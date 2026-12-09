@@ -201,7 +201,11 @@ impl Worker {
         // HTTP is drained. No producer can create a new card/callback now.
         let drain = async {
             self.prepare().await?;
-            while let Some(first) = self.receiver.recv().await {
+            loop {
+                let received = self.receiver.recv().await;
+                let Some(first) = received else {
+                    break;
+                };
                 let mut batch = vec![first];
                 while batch.len() < 64 {
                     match self.receiver.try_recv() {

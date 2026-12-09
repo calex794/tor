@@ -100,8 +100,10 @@ impl<S: FreeChapterStore> DropPackWorker<S> {
             tokio::select! {
                 ready = &mut running => break ready,
                 _ = timer.tick() => {
-                    match self.catalog.renew_pack_job(claim.job_id, claim.epoch,
-                                                      self.lease_seconds).await {
+                    let renewed = self.catalog.renew_pack_job(
+                        claim.job_id, claim.epoch, self.lease_seconds
+                    ).await;
+                    match renewed {
                         Ok(true) => (),
                         Ok(false) => return Ok(PackWorkerResult::Stale),
                         Err(_) => return Err(AuthorError::Unavailable),
@@ -223,7 +225,8 @@ pub fn start_background<S: FreeChapterStore + 'static>(
             ticker.tick().await;
             // Cancelling an in-flight operation may leave an orphan PACK, but
             // never changes the active reader: only B's fenced commit can attach.
-            match tokio::time::timeout(Duration::from_secs(300), worker.run_one()).await {
+            let completed = tokio::time::timeout(Duration::from_secs(300), worker.run_one()).await;
+            match completed {
                 Ok(Ok(PackWorkerResult::Idle | PackWorkerResult::Completed(_))) => (),
                 Ok(Ok(other)) => tracing::warn!(?other, "DROP PACK worker attempt not completed"),
                 Ok(Err(error)) => tracing::warn!(?error, "DROP PACK worker PG unavailable"),

@@ -93,11 +93,16 @@ impl ChapterImportObjectStore for MemoryStore {
     ) -> Result<Vec<u8>, StoreError> {
         let store = self.0.lock().await;
         let bytes = store.get(key).ok_or(StoreError::Unavailable)?;
-        let actual: [u8; 32] = Sha256::digest(bytes).into();
-        if bytes.len() != expected_size as usize || bytes.len() > max_bytes || actual != *sha256 {
+        if bytes.len() != expected_size as usize || bytes.len() > max_bytes {
             return Err(StoreError::Corrupt);
         }
-        Ok(bytes.clone())
+        let bytes = bytes.clone();
+        drop(store);
+        let actual: [u8; 32] = Sha256::digest(&bytes).into();
+        if actual != *sha256 {
+            return Err(StoreError::Corrupt);
+        }
+        Ok(bytes)
     }
 
     async fn delete(&self, key: &str) -> Result<(), StoreError> {
@@ -472,7 +477,8 @@ async fn s023_real_worker_and_author_previews_share_bounded_pool() {
     let mut rejected = 0_usize;
     let mut http_elapsed = Vec::new();
     tokio::time::timeout(Duration::from_secs(20), async {
-        while let Some(joined) = pending.join_next().await {
+        while !pending.is_empty() {
+            let joined = pending.join_next().await.unwrap();
             let (status, body, elapsed) = joined.expect("preview task joined");
             http_elapsed.push(elapsed);
             match status {
@@ -504,11 +510,11 @@ async fn s023_real_worker_and_author_previews_share_bounded_pool() {
             .expect("recommendation worker did not hang")
             .expect("recommendation worker joined");
     let mut finance_elapsed = Vec::new();
-    while let Some(joined) =
-        tokio::time::timeout(Duration::from_secs(25), finance_tasks.join_next())
+    while !finance_tasks.is_empty() {
+        let joined = tokio::time::timeout(Duration::from_secs(25), finance_tasks.join_next())
             .await
             .expect("finance reader did not hang")
-    {
+            .unwrap();
         let (totals, elapsed) = joined.expect("finance reader joined");
         assert_eq!(totals.wallet_balance_minor, 1000);
         assert_eq!(totals.available_minor, 1000);

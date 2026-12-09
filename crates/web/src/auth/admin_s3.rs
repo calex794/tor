@@ -226,10 +226,10 @@ async fn save(
         return deny(StatusCode::BAD_GATEWAY);
     }
     let profiles = PgAdminS3Profiles::new(state.accounts.pool().clone());
-    match profiles
+    let saved = profiles
         .save_verified(&digest, &proof, &bucket, &access, &secret)
-        .await
-    {
+        .await;
+    match saved {
         Ok(()) => {
             let _ = state.accounts.clear_auth_attempt(&attempt_key).await;
             private_response(Redirect::to("/odmen/storage/s3"), &[])

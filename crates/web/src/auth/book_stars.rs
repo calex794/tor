@@ -152,7 +152,8 @@ pub(super) async fn submit(
         Ok(ratings) => ratings,
         Err(error) => return deny(map_error(error)),
     };
-    match ratings.save(book_id, rating).await {
+    let saved = ratings.save(book_id, rating).await;
+    match saved {
         Ok(()) => private_response(Redirect::to(&format!("/me/books/{book_id}/rate")), &[]),
         Err(error) => deny(map_error(error)),
     }

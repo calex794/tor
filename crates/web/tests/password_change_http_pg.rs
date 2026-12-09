@@ -270,5 +270,7 @@ async fn password_rotation_impl() {
 
 #[path = "password_change_http_pg/email_confirmation.rs"]
 mod email_confirmation;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "password_change_http_pg/reset_queue.rs"]
 mod reset_queue;

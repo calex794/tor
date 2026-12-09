@@ -169,13 +169,13 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
     if rows.is_empty() {
         list.push_str(r#"<p class="admin-report-empty">Книги отсутствуют.</p>"#);
     }
-    if rows.len() == 40 {
-        if let Some(last) = rows.last() {
-            list.push_str(&format!(
-                r#"<a href="/moderation/books/control?before={}">Следующая страница</a>"#,
-                last.id
-            ));
-        }
+    if rows.len() == 40
+        && let Some(last) = rows.last()
+    {
+        list.push_str(&format!(
+            r#"<a href="/moderation/books/control?before={}">Следующая страница</a>"#,
+            last.id
+        ));
     }
     pages::layout(
         "Модерация книг",

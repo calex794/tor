@@ -36,7 +36,8 @@ impl S3EncryptedPackStore {
         let _slot = PROOF_SLOT
             .try_acquire()
             .map_err(|_| StorageError::Unavailable)?;
-        tokio::time::timeout(Duration::from_secs(30), async {
+        // Keep the proof slot alive until the completed/cancelled future is dropped.
+        let proof = tokio::time::timeout(Duration::from_secs(30), async {
             let target = prepared.target();
             let _ = self
                 .client
@@ -68,7 +69,8 @@ impl S3EncryptedPackStore {
             prepared.verify_download(&bytes)
         })
         .await
-        .map_err(|_| StorageError::Unavailable)?
+        .map_err(|_| StorageError::Unavailable)??;
+        Ok(proof)
     }
 
     /// Trusted G callers only; C/D must separately authorize the exact

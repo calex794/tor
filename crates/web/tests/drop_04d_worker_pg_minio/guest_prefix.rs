@@ -388,15 +388,11 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
             ),
         );
         let updated = if packed {
-            references
-                .current_pack_session(chapter, None)
-                .await
-                .unwrap()
+            let current = references.current_pack_session(chapter, None).await;
+            current.unwrap()
         } else {
-            references
-                .current_single_session(chapter, None)
-                .await
-                .unwrap()
+            let current = references.current_single_session(chapter, None).await;
+            current.unwrap()
         }
         .unwrap();
         assert_eq!(updated.policy_revision, 2);

@@ -317,15 +317,15 @@ pub(super) async fn buyer(
             rejection_enabled,
         ));
     }
-    if count == 30 {
-        if let Some(last) = next {
-            write!(
+    if count == 30
+        && let Some(last) = next
+    {
+        write!(
                 body,
                 "<p class=\"admin-report-pagination\"><a href=\"/odmen/finance/refunds/user/{}?before={}\">Следующие покупки</a></p>",
                 user_id, last
             )
             .expect("purchase cursor");
-        }
     }
     page_shell(&body, &cookies)
 }

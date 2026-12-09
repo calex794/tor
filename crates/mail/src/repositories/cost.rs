@@ -22,7 +22,9 @@ impl PgMailCost {
     /// months during a read; missing state is an operator action.
     pub async fn snapshot(&self) -> Result<Option<CostSnapshot>, sqlx::Error> {
         let mut connection = self.pool.acquire().await?;
-        load(&mut connection).await
+        let snapshot = load(&mut connection).await;
+        drop(connection);
+        snapshot
     }
 }
 

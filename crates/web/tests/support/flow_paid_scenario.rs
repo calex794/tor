@@ -45,15 +45,15 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+pub(super) const FLAGS: &[&str] = &[
+    "TOR_FLOW_VISITS_ENABLED",
+    "TOR_RECOMMENDATIONS_ENABLED",
+    "TOR_REC_ATTRIBUTION_ENABLED",
+    "TOR_LAYER_READER_ENABLED",
+];
+
 pub(super) async fn run() {
-    for name in [
-        "TOR_FLOW_VISITS_ENABLED",
-        "TOR_RECOMMENDATIONS_ENABLED",
-        "TOR_REC_ATTRIBUTION_ENABLED",
-        "TOR_LAYER_READER_ENABLED",
-    ] {
-        std::env::set_var(name, "1");
-    }
+    crate::isolated_env::assert_enabled(FLAGS);
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PG");
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool().clone();

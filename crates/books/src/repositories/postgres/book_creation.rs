@@ -128,10 +128,10 @@ impl PgAuthoring {
             .begin()
             .await
             .map_err(|_| AuthorError::Unavailable)?;
-        if let Some(session) = session_digest {
-            if book_guest_reading::lock_session(&mut tx, session).await? != user_id {
-                return Err(AuthorError::Forbidden);
-            }
+        if let Some(session) = session_digest
+            && book_guest_reading::lock_session(&mut tx, session).await? != user_id
+        {
+            return Err(AuthorError::Forbidden);
         }
         let claimed = sqlx::query_scalar::<_, i64>(
             "INSERT INTO book_create_commands (user_id, command_key, payload_hash)

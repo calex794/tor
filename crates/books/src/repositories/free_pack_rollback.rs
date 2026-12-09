@@ -16,10 +16,10 @@ pub enum PackRollback {
 }
 
 fn write_error(error: sqlx::Error) -> AuthorError {
-    if let sqlx::Error::Database(ref db) = error {
-        if matches!(db.code().as_deref(), Some("23503" | "23505" | "23514")) {
-            return AuthorError::Conflict;
-        }
+    if let sqlx::Error::Database(ref db) = error
+        && matches!(db.code().as_deref(), Some("23503" | "23505" | "23514"))
+    {
+        return AuthorError::Conflict;
     }
     AuthorError::Unavailable
 }

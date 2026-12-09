@@ -105,11 +105,9 @@ impl Fixture {
         .await
         .unwrap();
         admin.close().await;
-        Self {
-            owner: scoped_pool(&owner_url).await,
-            app: scoped_pool(&app_url).await,
-            books,
-        }
+        let owner = scoped_pool(&owner_url).await;
+        let app = scoped_pool(&app_url).await;
+        Self { owner, app, books }
     }
 
     pub(super) async fn metadata(&self, index: usize, genres: &[&str], tags: &[&str]) {

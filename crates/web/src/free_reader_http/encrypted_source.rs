@@ -132,19 +132,19 @@ impl EncryptedFreeSource {
             None if initial.access != CurrentFreeAccess::Open => return Err(StatusCode::NOT_FOUND),
             None => None,
         };
-        if *method == Method::GET {
-            if let Some(actor) = actor {
-                state
-                    .opened
-                    .issue_intent(
-                        actor,
-                        chapter,
-                        initial.pinned.version_id.get(),
-                        initial.plaintext_sha256,
-                    )
-                    .await
-                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-            }
+        if *method == Method::GET
+            && let Some(actor) = actor
+        {
+            state
+                .opened
+                .issue_intent(
+                    actor,
+                    chapter,
+                    initial.pinned.version_id.get(),
+                    initial.plaintext_sha256,
+                )
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
         }
         match self
             .lookup(state, chapter_id, digest)
@@ -158,16 +158,16 @@ impl EncryptedFreeSource {
         // Do not create a historical pin and then deny the response on a
         // subsequent authority check. The existing capture transaction
         // repeats the session and reading eligibility checks under lock.
-        if *method == Method::GET {
-            if let Some(actor) = actor {
-                let recorded = state
-                    .opened
-                    .record_for_session(actor, chapter, initial.pinned.version_id.get(), digest)
-                    .await
-                    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-                if !recorded {
-                    return Err(StatusCode::NOT_FOUND);
-                }
+        if *method == Method::GET
+            && let Some(actor) = actor
+        {
+            let recorded = state
+                .opened
+                .record_for_session(actor, chapter, initial.pinned.version_id.get(), digest)
+                .await
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            if !recorded {
+                return Err(StatusCode::NOT_FOUND);
             }
         }
         let size = body.len() as u64;

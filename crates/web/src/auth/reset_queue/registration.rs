@@ -45,11 +45,13 @@ pub(super) async fn handoff_once(accounts: &PgAccounts, queue: &PgMailQueue) -> 
     for intent in pending {
         let resend = intent.event_id.get() != intent.recipient.get();
         let resolved = if resend {
-            accounts.resolve_registration_resend(intent).await
+            let result = accounts.resolve_registration_resend(intent).await;
+            result.map_err(|_| ())?
         } else {
-            accounts.resolve_registration_mail(intent).await
+            let result = accounts.resolve_registration_mail(intent).await;
+            result.map_err(|_| ())?
         };
-        if resolved.map_err(|_| ())?.is_none() {
+        if resolved.is_none() {
             continue;
         }
         // The committed unique reference is authoritative, even if a

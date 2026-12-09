@@ -83,10 +83,10 @@ fn xml_for_books(base: &str, ids: &[u64]) -> String {
 
 pub(super) async fn robots_txt() -> Response {
     let mut body = String::from("User-agent: *\nAllow: /\n");
-    if indexing_active() {
-        if let Some(origin) = trusted_origin() {
-            body.push_str(&format!("Sitemap: {}/sitemap.xml\n", base_url(&origin)));
-        }
+    if indexing_active()
+        && let Some(origin) = trusted_origin()
+    {
+        body.push_str(&format!("Sitemap: {}/sitemap.xml\n", base_url(&origin)));
     }
     (
         [
@@ -168,7 +168,8 @@ pub(super) async fn sitemap_chapters(
     let Some(search) = state.search.as_ref() else {
         return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
     };
-    match publication.sitemap().prepare_shard(search, bucket).await {
+    let prepared = publication.sitemap().prepare_shard(search, bucket).await;
+    match prepared {
         Ok(xml) => xml_response(xml),
         Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     }

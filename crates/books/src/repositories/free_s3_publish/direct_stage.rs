@@ -274,6 +274,7 @@ impl PgFreeS3Publication {
         if !still_live {
             return Err(AuthorError::Conflict);
         }
-        tx.commit().await.map_err(write_error)
+        tx.commit().await.map_err(write_error)?;
+        Ok(())
     }
 }
