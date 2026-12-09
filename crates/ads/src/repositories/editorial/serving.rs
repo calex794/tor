@@ -84,7 +84,7 @@ impl PgEditorial {
                 AND NOT(COALESCE(host_book.tags,ARRAY[]::text[])
                         && COALESCE(promoted_book.tags,ARRAY[]::text[]))
             ))
-        ) SELECT * FROM choices WHERE duplicate_rank=1 ORDER BY priority DESC,id LIMIT 4")
+        ) SELECT * FROM choices WHERE duplicate_rank=1 ORDER BY priority DESC,id LIMIT (CASE WHEN $2='home_promo_strip' THEN 40 ELSE 4 END)")
             .bind(viewer.map(|v|v.user_id)).bind(slot.as_str()).bind(host)
             .bind(viewer.map(|v|v.session_digest.as_slice())).fetch_all(&mut *tx).await?;
         let cards = rows
