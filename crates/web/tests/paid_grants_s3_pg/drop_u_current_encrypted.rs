@@ -141,7 +141,7 @@ pub(super) async fn verify(
     let issued = grant().await.unwrap();
     assert_eq!(issued.pinned, pinned);
     assert_eq!(issued.plaintext_sha256, authorized.plaintext_sha256);
-    decrypt_current(&issued.content);
+    decrypt_current(issued.content);
     let page = private_get(&app, &page_path, None).await;
     assert_cipher_page(page, version, false).await;
     // The guest shell and the signed-in browser must use the actual reader JS.
@@ -171,7 +171,7 @@ pub(super) async fn verify(
         guest["plaintext_sha256"],
         hex::encode(authorized.plaintext_sha256)
     );
-    decrypt_wire(&guest, chapter, version);
+    decrypt_wire(guest, chapter, version);
     let wrong = format!(
         "/api/v1/chapters/{chapter}/free-cipher-grant?version_id={}",
         version + 1
@@ -303,7 +303,7 @@ pub(super) async fn verify(
     let retained = saved().await.unwrap();
     assert_eq!(retained.pinned, pinned);
     assert_eq!(retained.plaintext_sha256, authorized.plaintext_sha256);
-    decrypt_current(&retained.content);
+    decrypt_current(retained.content);
     assert_eq!(
         private_get(&app, &current_path, None).await.status(),
         StatusCode::NOT_FOUND
@@ -321,7 +321,7 @@ pub(super) async fn verify(
     assert_eq!(historical.status(), StatusCode::OK);
     let historical = decode(historical).await;
     assert_eq!(historical["version_id"], version.to_string());
-    decrypt_wire(&historical, chapter, version);
+    decrypt_wire(historical, chapter, version);
     assert_eq!(
         private_get(&app, &saved_path, Some(&other_token))
             .await
@@ -389,10 +389,10 @@ async fn assert_cipher_page(response: Response, version: i64, saved: bool) {
 }
 
 /// Exercise the actual browser module, not a second hand-written decoder.
-fn decrypt_wire(grant: &Value, chapter: i64, version: i64) {
+fn decrypt_wire(grant: Value, chapter: i64, version: i64) {
     #[derive(serde::Serialize)]
-    struct Input<'a> {
-        grant: &'a Value,
+    struct Input {
+        grant: Value,
         chapter: String,
         version: String,
         text: &'static str,
@@ -459,10 +459,10 @@ await assert.rejects(() => decode(grant, version, origin, async (url, opts) => {
     );
 }
 
-fn decrypt_current<T: serde::Serialize + ?Sized>(content: &T) {
+fn decrypt_current<T: serde::Serialize>(content: T) {
     #[derive(serde::Serialize)]
-    struct Input<'a, T: ?Sized> {
-        content: &'a T,
+    struct Input<T> {
+        content: T,
         text: &'static str,
     }
     const VERIFY: &str = r#"

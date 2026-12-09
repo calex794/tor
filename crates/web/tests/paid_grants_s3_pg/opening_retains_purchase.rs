@@ -757,7 +757,7 @@ async fn verify_buyer_and_guest(
     let image_grant = decode(image_grant).await;
     assert_eq!(text_grant["version_id"], v1.to_string());
     assert_eq!(image_grant["version_id"], v1.to_string());
-    verify_signed_plaintext([&text_grant, &image_grant]);
+    verify_signed_plaintext([text_grant, image_grant]);
     let response = app
         .clone()
         .oneshot(
@@ -836,10 +836,10 @@ async fn post_image(app: &Router, chapter: i64, session: &str, csrf: &str, data:
         .unwrap()
 }
 
-fn verify_signed_plaintext(grants: [&Value; 2]) {
+fn verify_signed_plaintext(grants: [Value; 2]) {
     #[derive(serde::Serialize)]
-    struct Input<'a> {
-        grants: [&'a Value; 2],
+    struct Input {
+        grants: [Value; 2],
         text: &'static str,
         png: &'static str,
     }
