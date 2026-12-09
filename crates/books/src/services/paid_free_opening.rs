@@ -188,11 +188,20 @@ mod tests {
     fn opening_caps_preserve_maximum_settings_and_unlimited_sentinel() {
         let max = u32::try_from(i32::MAX).unwrap();
         assert_eq!(OpeningCap::from_setting(-1), Ok(OpeningCap::Unlimited));
-        assert_eq!(OpeningCap::from_setting(i32::MIN), Err(AuthorError::Invalid));
+        assert_eq!(
+            OpeningCap::from_setting(i32::MIN),
+            Err(AuthorError::Invalid)
+        );
         let cap = OpeningCap::from_setting(i32::MAX).unwrap();
         assert_eq!(cap, OpeningCap::Remaining(max));
-        assert_eq!(cap.after_verified_openings(max), Ok(OpeningCap::Remaining(0)));
-        assert_eq!(cap.after_verified_openings(max + 1), Err(AuthorError::Conflict));
+        assert_eq!(
+            cap.after_verified_openings(max),
+            Ok(OpeningCap::Remaining(0))
+        );
+        assert_eq!(
+            cap.after_verified_openings(max + 1),
+            Err(AuthorError::Conflict)
+        );
         let policy = PaidOpeningPolicy::new(true, i32::MAX, 1, "12:01").unwrap();
         assert_eq!(policy.new_opening_budget(0, cap), max);
     }
