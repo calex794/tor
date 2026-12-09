@@ -1,0 +1,135 @@
+name: Rust modernization remediation evidence (temporary)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/rust-modernization-remediation-evidence.yml'
+permissions:
+  contents: read
+concurrency:
+  group: rust-modernization-remediation-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  let-chains:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+          components: rustfmt, clippy
+      - name: Generate review-only compiler fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/edition-remediation"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source-sha.txt"
+          git diff --exit-code HEAD
+          cargo --version > "$out/toolchain.txt"
+          cargo clippy -V >> "$out/toolchain.txt"
+          for profile in all-features production default; do
+            args=()
+            case "$profile" in
+              all-features) args+=(--all-features);;
+              production) args+=(--features tor-web/s3-covers,tor-web/s3-free,tor-web/s3-paid,tor-web/s3-chapter-import);;
+            esac
+            cargo clippy --fix --locked --workspace --all-targets "${args[@]}" --allow-dirty -- -A clippy::all -W clippy::collapsible_if -W clippy::let_and_return 2>&1 | tee "$out/fix-$profile.log"
+          done
+          cargo fmt --all
+          git diff --check
+          git diff --exit-code HEAD -- Cargo.lock Cargo.toml rustfmt.toml
+          git diff --name-only HEAD > "$out/changed-paths.txt"
+          python3 - "$out/changed-paths.txt" <<'PY'
+          import pathlib, sys
+          paths = pathlib.Path(sys.argv[1]).read_text().splitlines()
+          if not paths or any(not p.startswith("crates/") or not p.endswith(".rs") for p in paths):
+              raise SystemExit("Unexpected fix scope")
+          PY
+          git diff --stat HEAD | tee "$out/diff-stat.txt"
+          git diff --binary HEAD -- crates/ > "$out/edition-fixes.patch"
+          if grep -E '^\+[^+].*#\[ *(allow|expect)\(' "$out/edition-fixes.patch"; then
+            echo "Unexpected new lint suppression"
+            exit 1
+          fi
+          cargo fmt --all -- --check
+          # Ensure the targeted lint class has no residual findings on the fixed tree.
+          for profile in all-features production default; do
+            args=()
+            case "$profile" in
+              all-features) args+=(--all-features);;
+              production) args+=(--features tor-web/s3-covers,tor-web/s3-free,tor-web/s3-paid,tor-web/s3-chapter-import);;
+            esac
+            cargo clippy --locked --workspace --all-targets "${args[@]}" -- -A clippy::all -D clippy::collapsible_if -D clippy::let_and_return 2>&1 | tee "$out/check-$profile.log"
+          done
+          git diff --exit-code HEAD -- Cargo.lock
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: edition-remediation
+          path: ${{ runner.temp }}/edition-remediation/
+          if-no-files-found: error
+          retention-days: 14
+  serde-lock:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - name: Resolve only the revoked serde family
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/serde-lock-remediation"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source-sha.txt"
+          git diff --exit-code HEAD
+          cp Cargo.lock "$out/Cargo.lock.before"
+          cargo update --package serde@1.0.229 --package serde_core@1.0.229 --package serde_derive@1.0.229 2>&1 | tee "$out/update.log"
+          cp Cargo.lock "$out/Cargo.lock"
+          git diff --binary HEAD -- Cargo.lock > "$out/serde-lock.patch"
+          git diff --check
+          test "$(git diff --name-only HEAD)" = "Cargo.lock"
+          python3 - "$out" <<'PY' | tee "$out/package-delta.txt"
+          import pathlib, sys, tomllib
+          out = pathlib.Path(sys.argv[1])
+          before = tomllib.loads((out / "Cargo.lock.before").read_text())
+          after = tomllib.loads((out / "Cargo.lock").read_text())
+          def packages(doc):
+              return {(p["name"], p["version"], p.get("source", "")): p for p in doc["package"]}
+          a, b = packages(before), packages(after)
+          for key in sorted(a.keys() - b.keys()):
+              print("REMOVED", *key)
+          for key in sorted(b.keys() - a.keys()):
+              print("ADDED", *key)
+          for key in sorted(a.keys() & b.keys()):
+              if a[key] != b[key]:
+                  print("METADATA_CHANGED", *key)
+          targets = {"serde", "serde_core", "serde_derive"}
+          for name in sorted(targets):
+              versions = sorted(k[1] for k in b if k[0] == name)
+              print(name, versions)
+              if not versions or "1.0.229" in versions:
+                  raise SystemExit("Revoked version remains in lockfile")
+          PY
+          cargo tree --locked --workspace --all-features -i serde > "$out/serde-tree.txt"
+          cmp Cargo.lock "$out/Cargo.lock"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: serde-lock-remediation
+          path: ${{ runner.temp }}/serde-lock-remediation/
+          if-no-files-found: error
+          retention-days: 14
