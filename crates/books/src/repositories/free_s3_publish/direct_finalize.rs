@@ -289,8 +289,7 @@ impl PgFreeS3Publication {
                     .map_err(write_error)?
                     != hash
                 || hash != frame.content_sha256
-                || row.try_get::<i64, _>("size_bytes").map_err(write_error)?
-                    != size_bytes
+                || row.try_get::<i64, _>("size_bytes").map_err(write_error)? != size_bytes
             {
                 return Err(AuthorError::Conflict);
             }
