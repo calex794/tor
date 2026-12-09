@@ -153,7 +153,7 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
             bytes,
         ));
     }
-    let illustrated = illustrated::prepare(&pool, &store, &kek, owner, book).await;
+    let illustrated = illustrated::prepare(&url, &store, &kek, owner, book).await;
     let member = &sources[0].0;
     let chapter = member.pinned.chapter_id.get();
     let version = member.pinned.version_id.get();
@@ -308,10 +308,8 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
     );
     live_chromium::verify(&app, chapter, version, &token, &outsider, (FROZEN, true)).await;
 
-    let illustrated_app = tor_web::free_reader_http::with_encrypted_layer_asset_source(
-        app.clone(),
-        delivery.clone(),
-    );
+    let illustrated_app =
+        tor_web::free_reader_http::with_encrypted_layer_asset_source(app.clone(), delivery.clone());
     let illustrated_path = format!(
         "/api/v1/reader/layer/free/{}/grant",
         illustrated.chapter_id.get()

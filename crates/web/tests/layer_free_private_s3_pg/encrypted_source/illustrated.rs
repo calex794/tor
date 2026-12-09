@@ -23,12 +23,14 @@ const PNG: &str = concat!(
 );
 
 pub(super) async fn prepare(
-    pool: &sqlx::PgPool,
+    url: &str,
     store: &S3PrivateStore,
     kek: &Arc<ContentKek>,
     owner: i64,
     book: i64,
 ) -> ChapterVersionRef {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let pool = catalog.pool();
     let books = PgPaidStorage::new(pool.clone());
     let registry = PgStorageRegistry::new(pool.clone());
     let entry = save_chapter(SaveChapterRequest {
@@ -93,14 +95,13 @@ pub(super) async fn prepare(
         )
         .await
         .unwrap();
-    sqlx::query(
-        "UPDATE chapters SET access_level='free',price_amount=0,edit_revision=edit_revision+1
-         WHERE id=$1",
-    )
-    .bind(pinned.chapter_id.get())
-    .execute(pool)
-    .await
-    .unwrap();
+    pg(
+        url,
+        &format!(
+            "UPDATE chapters SET access_level='free',price_amount=0,edit_revision=edit_revision+1 WHERE id={}",
+            pinned.chapter_id.get()
+        ),
+    );
     pinned
 }
 
