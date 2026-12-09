@@ -88,6 +88,7 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
     let accounts = PgAccounts::from_pool(pool.clone());
     let (owner, owner_session, owner_hash) = user(&accounts, "cipher-owner").await;
     let (buyer, token, _) = user(&accounts, "cipher-buyer").await;
+    let (image_buyer, image_token, _) = user(&accounts, "image-race-buyer").await;
     let (_, outsider, _) = user(&accounts, "cipher-outsider").await;
     let (moderator, moderator_session, _) = user(&accounts, "cipher-moderator").await;
     pg(
@@ -189,6 +190,24 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
         .buy(&LayerCheckoutCommand {
             actor: id(buyer),
             wallet: WalletId::new(buyer).unwrap(),
+            layer: id(layer),
+            offer: id(offer),
+            version: id(term_version),
+            expected_price: MoneyMinor::new(90).unwrap(),
+            key: IdempotencyKey::parse(&generate_session_token()).unwrap(),
+        })
+        .await
+        .unwrap();
+    // Independent paid origin: the image and text race tests must not
+    // revoke the same term and thereby skip the second real storage read.
+    pg(
+        &url,
+        &format!("INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency) VALUES({image_buyer},300,'RUB')"),
+    );
+    let image_purchase = layers
+        .buy(&LayerCheckoutCommand {
+            actor: id(image_buyer),
+            wallet: WalletId::new(image_buyer).unwrap(),
             layer: id(layer),
             offer: id(offer),
             version: id(term_version),
@@ -338,6 +357,16 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
     )
     .await;
 
+    illustrated::verify_inflight_revocation(
+        &base,
+        delivery.clone(),
+        illustrated,
+        &image_token,
+        &csrf,
+        (&url, image_purchase.term_id),
+    )
+    .await;
+
     // Real Range succeeds, then D's actual historical term is revoked before
     // plaintext may leave the handler. No fallback or new entitlement.
     let race = tor_web::free_reader_http::with_encrypted_layer_source(
@@ -364,4 +393,5 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
     println!("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK");
     println!("DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK");
     println!("DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK");
+    println!("DROP_U_LAYER_ARCHIVE_ASSET_INFLIGHT_REVOKE_OK");
 }

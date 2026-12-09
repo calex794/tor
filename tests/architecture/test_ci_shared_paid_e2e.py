@@ -110,7 +110,8 @@ if name == "cargo" and "free_author_s3_pg" in args:
             print(marker)
 if name == "cargo" and "layer_free_private_s3_pg" in args:
     for marker in ("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK", "DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK",
-                   "DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK"):
+                   "DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK",
+                   "DROP_U_LAYER_ARCHIVE_ASSET_INFLIGHT_REVOKE_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
             print(marker)
 if name == "cargo" and "free_inventory_operator_pg_minio" in args:
@@ -374,7 +375,8 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
     def test_missing_layer_selected_source_proof_stops_free_lane(self):
         for marker in ("DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK",
                        "DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK",
-                       "DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK"):
+                       "DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK",
+                       "DROP_U_LAYER_ARCHIVE_ASSET_INFLIGHT_REVOKE_OK"):
             with self.subTest(missing=marker):
                 result, calls, receipt, leftovers = self.invoke(
                     PAID_E2E_SCRIPTS[2], override={"OMIT_EVIDENCE": marker,

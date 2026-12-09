@@ -1,5 +1,9 @@
-//! Real archived Layer image bytes; body renderer remains separately gated.
+//! Real archived Layer image bytes and revocation after verified MinIO I/O.
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tor_contracts::paid_delivery::{
+    DeliveryError, EncryptedObjectRef, VerifiedAssetSource, VerifiedAssetSourcePort,
+};
 use tor_books::repositories::{paid_assets::PgPaidAssets, paid_storage::PaidPublication};
 use tor_storage::{
     repositories::registry::PgStorageRegistry,
@@ -200,4 +204,67 @@ pub(super) async fn assert_revoked(
         .await
         .unwrap()
         .is_empty());
+}
+
+// Read the genuine registered raster first, then revoke the real D term
+// before returning to C. A denial alone cannot satisfy this witness.
+struct RevokingImage {
+    source: Arc<dyn VerifiedAssetSourcePort>,
+    url: String,
+    term: i64,
+    fired: AtomicBool,
+}
+
+#[async_trait::async_trait]
+impl VerifiedAssetSourcePort for RevokingImage {
+    async fn read_verified_free_edition_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        encrypted: &EncryptedObjectRef,
+    ) -> Result<VerifiedAssetSource, DeliveryError> {
+        let image = self
+            .source
+            .read_verified_free_edition_asset(pinned, body, encrypted)
+            .await?;
+        assert_eq!(image.media_type, "image/png");
+        assert_eq!(image.bytes, hex::decode(PNG).unwrap());
+        pg(
+            &self.url,
+            &format!(
+                "INSERT INTO commerce_layer_term_revocations(term_id,reason,reversal_reference)
+                 VALUES({},'legal_block','ci:drop-u-layer-image-race:{}')",
+                self.term, self.term
+            ),
+        );
+        self.fired.store(true, Ordering::SeqCst);
+        Ok(image)
+    }
+}
+
+pub(super) async fn verify_inflight_revocation(
+    base: &Router,
+    source: Arc<dyn VerifiedAssetSourcePort>,
+    pinned: ChapterVersionRef,
+    buyer: &str,
+    csrf: &str,
+    (url, term): (&str, i64),
+) {
+    let source = Arc::new(RevokingImage {
+        source,
+        url: url.to_owned(),
+        term,
+        fired: AtomicBool::new(false),
+    });
+    let race = tor_web::free_reader_http::with_encrypted_layer_asset_source(
+        base.clone(),
+        source.clone(),
+    );
+    assert_revoked(&race, pinned, buyer, csrf).await;
+    assert!(
+        source.fired.load(Ordering::SeqCst),
+        "must revoke after real verified image I/O, not before authorization"
+    );
+    // A second request is denied without repeating storage I/O.
+    assert_revoked(&race, pinned, buyer, csrf).await;
 }

@@ -15,5 +15,6 @@ revoke temporary URL; failed image read/decoding prevents DOM publication.
 Mandatory PG18/MinIO/Chromium evidence DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK:
 real archived illustrated edition, desktop/mobile, two references to one image,
 external Markdown inert, no provider request, original reader compatibility.
-In-flight image revocation fixture and active/paid Layer image migration remain
-separate. No production activation, tariff change, migration or GC.
+Independent historical subscriber revocation after verified MinIO image I/O:
+DROP_U_LAYER_ARCHIVE_ASSET_INFLIGHT_REVOKE_OK. Active/paid Layer image migration
+remains separate. No production activation, tariff change, migration or GC.

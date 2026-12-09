@@ -140,7 +140,7 @@ elif [[ "$lane" == free ]]; then
   # from private SINGLE after owner deletion and moderator approval.
   TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free,s3-paid --test layer_free_private_s3_pg -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
   for marker in DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK \
-    DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK; do
+    DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK DROP_U_LAYER_ARCHIVE_ASSET_INFLIGHT_REVOKE_OK; do
     if ! grep -Fxq "$marker" "$snapshot_log"; then
       echo "Missing $marker" >&2
       exit 1
