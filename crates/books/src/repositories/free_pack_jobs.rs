@@ -54,7 +54,8 @@ impl PgFreePackCatalog {
         if spec.len() > 1_048_576 {
             return Err(AuthorError::Invalid);
         }
-        let chapter_count = i32::try_from(receipt.frames.len()).map_err(|_| AuthorError::Invalid)?;
+        let chapter_count =
+            i32::try_from(receipt.frames.len()).map_err(|_| AuthorError::Invalid)?;
         let fingerprint = Self::fingerprint(receipt);
         let mut tx = self
             .pool
