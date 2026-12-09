@@ -206,6 +206,22 @@ mod tests {
     }
 
     #[test]
+    fn exact_maximum_span_count_roundtrips_and_excess_is_rejected() {
+        let mut trace = sample();
+        let sql = trace.sqlx.as_mut().unwrap();
+        sql.observed_queries = u64::try_from(MAX_SQL_SPANS).unwrap();
+        sql.spans = vec![SqlSpan::default(); MAX_SQL_SPANS];
+        sql.uncaptured_spans = 0;
+        let frame = encode(&trace).unwrap();
+        assert!(frame.len() <= MAX_FRAME_BYTES);
+        assert_eq!(decode(&frame), Ok(trace.clone()));
+        let sql = trace.sqlx.as_mut().unwrap();
+        sql.spans.push(SqlSpan::default());
+        sql.observed_queries += 1;
+        assert_eq!(encode(&trace), Err(WireError::InvalidValue));
+    }
+
+    #[test]
     fn strict_sql_span_count_and_no_unbounded_strings() {
         let mut trace = sample();
         trace.sqlx.as_mut().unwrap().spans = vec![SqlSpan::default(); 9];
