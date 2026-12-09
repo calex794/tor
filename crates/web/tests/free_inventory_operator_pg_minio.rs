@@ -56,10 +56,8 @@ async fn drop_07d_observed_pages_resume_and_commit_unknown_counts_without_gc() {
     }
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let operator = OperatorObservedScanner::new(&catalog, s3.clone(), BUCKET.to_owned()).unwrap();
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
+    let now = i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs())
+        .unwrap();
     let first = operator
         .run_one(InventoryNamespace::Single, now)
         .await
