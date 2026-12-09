@@ -43,7 +43,11 @@ impl PgFreeS3Publication {
         let count: i32 = row.try_get("expected_chapter_count").map_err(write_error)?;
         let valid: bool = row.try_get("lease_valid").map_err(write_error)?;
         let mode = mode_for_fingerprint(book, chapters, &hash).ok_or(AuthorError::Conflict)?;
-        if status != "running" || current != epoch || !valid || count as usize != chapters.len() {
+        if status != "running"
+            || current != epoch
+            || !valid
+            || usize::try_from(count).ok() != Some(chapters.len())
+        {
             return Err(AuthorError::Conflict);
         }
         let saved = finish_transaction(
@@ -59,6 +63,7 @@ impl PgFreeS3Publication {
             },
         )
         .await?;
+        let saved_count = i32::try_from(saved).map_err(|_| AuthorError::Invalid)?;
         let changed = sqlx::query(
             "UPDATE chapter_import_jobs SET status='succeeded',locked_until=NULL,
             saved_count=$3,last_error_code=NULL,updated_at=now(),finished_at=now()
@@ -66,7 +71,7 @@ impl PgFreeS3Publication {
         )
         .bind(job_id)
         .bind(epoch)
-        .bind(saved as i32)
+        .bind(saved_count)
         .execute(&mut *tx)
         .await
         .map_err(write_error)?;
@@ -160,6 +165,7 @@ async fn finish_transaction(
     {
         return Err(AuthorError::Invalid);
     }
+    let chapter_count = i32::try_from(chapters.len()).map_err(|_| AuthorError::Invalid)?;
     let digest = fingerprint_for_mode(mode, book, chapters);
     let visibility: Option<String> = sqlx::query_scalar(
         "SELECT visibility FROM books
@@ -184,7 +190,7 @@ async fn finish_transaction(
         let old_book: i64 = old.try_get("book_id").map_err(write_error)?;
         let old_hash: Vec<u8> = old.try_get("content_sha256").map_err(write_error)?;
         let count: i32 = old.try_get("chapter_count").map_err(write_error)?;
-        if old_book != book || old_hash != digest || count as usize != chapters.len() {
+        if old_book != book || old_hash != digest || count != chapter_count {
             return Err(AuthorError::Conflict);
         }
         return Ok(chapters.len());
@@ -239,7 +245,7 @@ async fn finish_transaction(
     .bind(key)
     .bind(book)
     .bind(digest.as_slice())
-    .bind(chapters.len() as i32)
+    .bind(chapter_count)
     .execute(&mut *connection)
     .await
     .map_err(write_error)?;
