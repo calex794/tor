@@ -226,7 +226,7 @@ pub(super) async fn page(
 pub(super) async fn consent(
     State(state): State<Runtime>,
     headers: HeaderMap,
-    Form(mut form): Form<ConsentForm>,
+    Form(form): Form<ConsentForm>,
 ) -> Response {
     if let Err(status) = csrf(&state, &headers, &form.csrf_token) {
         return deny(status);
@@ -234,10 +234,8 @@ pub(super) async fn consent(
     if let Err(status) = actor(&state, &headers).await {
         return deny(status);
     }
-    if form.enabled.is_empty() {
-        form.enabled = "0".to_owned();
-    }
-    if !matches!(form.enabled.as_str(), "1" | "0") {
+    // An omitted checkbox has the same meaning as "0".
+    if !matches!(form.enabled.as_str(), "" | "1" | "0") {
         return deny(StatusCode::BAD_REQUEST);
     }
     if tor_recommendations::services::feedback::validate_revision(form.expected_revision).is_err()

@@ -284,7 +284,7 @@ impl PgNotifications {
                         r.9.as_deref().and_then(|id| id.parse().ok()),
                     )
                 }) {
-                    row.title = title.to_owned();
+                    title.clone_into(&mut row.title);
                     row.body = body;
                     row.url = url;
                 }
