@@ -47,7 +47,11 @@ fn render(id: i64, book: &OwnedProjectStatus, csrf: &str) -> Html<String> {
         } else {
             ""
         };
-        write!(choices, "<option value=\"{value}\"{selected}>{label}</option>").expect("String");
+        write!(
+            choices,
+            "<option value=\"{value}\"{selected}>{label}</option>"
+        )
+        .expect("String");
     }
     let title = pages::escape_html(&book.title);
     let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);

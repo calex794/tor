@@ -99,3 +99,18 @@ CPU and memory; no production traffic or load on VPS. Benchmark variation
 and unexercised routes limit conclusions. Do not equate advisory scans or
 faster compilation with runtime speed. Keep source PRs until combined
 candidate passes. No deployment without explicit separate authorization.
+
+### Checkpoint correction
+
+Initial combined preflight found three rustfmt differences; applied the
+exact CI formatting to book lifecycle, origin metadata and project status.
+Compiler and release build failed E0433 in tor-books: hex is declared only
+in dev-dependencies, not available to the library. Reverted exactly the
+cover_publications.rs encoding change to the accepted main blob. The
+existing object-key format, algorithm, dependency scope, and 600-line
+source boundary remain intact. Defer that one optimization rather than
+add a runtime dependency or expand the refactor at this checkpoint.
+Of 81 reviewed sites, 79 proposed changes remain, one intentional test
+collection and one deferred cover-key optimization. No new categories.
+Previous comparison candidate did not compile; results for that snapshot
+must not be treated as acceptance evidence for the corrected checkpoint.

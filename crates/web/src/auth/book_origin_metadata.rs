@@ -67,7 +67,11 @@ fn render(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> Html<String
         } else {
             ""
         };
-        write!(sections, "<option value=\"{code}\"{selected}>{name}</option>").expect("String");
+        write!(
+            sections,
+            "<option value=\"{code}\"{selected}>{name}</option>"
+        )
+        .expect("String");
     }
     let content = format!(
         r#"<section class="section auth-section"><div class="container">
