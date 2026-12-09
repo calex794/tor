@@ -34,7 +34,7 @@ impl<S: PrivateObjectStore> PgPaidAuthorAssets<S> {
         if !valid_private_bucket(&bucket) {
             return Err("Invalid private author media bucket");
         }
-        let pool = catalog.pool();
+        let pool = catalog.into_pool();
         Ok(Self {
             paid: PgPaidStorage::new(pool.clone()),
             assets: PgPaidAssets::new(pool.clone()),

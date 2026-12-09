@@ -36,7 +36,11 @@ pub struct ChapterImportWorker {
 
 impl ChapterImportWorker {
     pub fn new(catalog: &PgCatalog, storage: Arc<dyn ChapterImportObjectStore>) -> Self {
-        let pool = catalog.pool();
+        Self::from_catalog(catalog.clone(), storage)
+    }
+
+    fn from_catalog(catalog: PgCatalog, storage: Arc<dyn ChapterImportObjectStore>) -> Self {
+        let pool = catalog.into_pool();
         Self {
             free_author: None,
             authoring: PgAuthoring::new(pool.clone()),
@@ -281,7 +285,7 @@ pub fn start_chapter_import_worker_background(
     catalog: PgCatalog,
     storage: Arc<dyn ChapterImportObjectStore>,
 ) -> JoinHandle<()> {
-    let worker = ChapterImportWorker::new(&catalog, storage);
+    let worker = ChapterImportWorker::from_catalog(catalog, storage);
     start_worker(worker)
 }
 
@@ -291,7 +295,7 @@ pub fn start_chapter_import_worker_with_free(
     storage: Arc<dyn ChapterImportObjectStore>,
     writer: crate::free_author_publish::S3FreeAuthor,
 ) -> JoinHandle<()> {
-    start_worker(ChapterImportWorker::new(&catalog, storage).with_free_s3(writer))
+    start_worker(ChapterImportWorker::from_catalog(catalog, storage).with_free_s3(writer))
 }
 
 fn start_worker(worker: ChapterImportWorker) -> JoinHandle<()> {
