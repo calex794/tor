@@ -4,8 +4,14 @@ use tor_books::repositories::paid_storage::TariffCandidate;
 
 fn identity(url: &str, member: &EncryptedPackMember) -> (i64, i64) {
     let chapter = member.pinned.chapter_id.get();
-    let book = scalar(url, &format!("SELECT book_id FROM chapters WHERE id={chapter}"));
-    let owner = scalar(url, &format!("SELECT owner_user_id FROM books WHERE id={book}"));
+    let book = scalar(
+        url,
+        &format!("SELECT book_id FROM chapters WHERE id={chapter}"),
+    );
+    let owner = scalar(
+        url,
+        &format!("SELECT owner_user_id FROM books WHERE id={book}"),
+    );
     (book, owner)
 }
 
@@ -72,6 +78,12 @@ pub(super) async fn selected(
     paid.price_amount = 0;
     paid.chapter_revision += 1;
     assert_eq!(load().await.unwrap().unwrap(), paid);
-    assert_eq!(scalar(url, &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}")), 1);
+    assert_eq!(
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}")
+        ),
+        1
+    );
     println!("DROP_U_TARIFF_CANDIDATE_OK");
 }

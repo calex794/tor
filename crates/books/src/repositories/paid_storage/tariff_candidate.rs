@@ -94,7 +94,10 @@ impl PgPaidStorage {
     }
 }
 
-fn decode(row: sqlx::postgres::PgRow, pinned: ChapterVersionRef) -> Result<TariffCandidate, AuthorError> {
+fn decode(
+    row: sqlx::postgres::PgRow,
+    pinned: ChapterVersionRef,
+) -> Result<TariffCandidate, AuthorError> {
     let unavailable = |_| AuthorError::Unavailable;
     let id: String = row.try_get("object_id").map_err(unavailable)?;
     let pack_id: Option<String> = row.try_get("pack_id").map_err(unavailable)?;
