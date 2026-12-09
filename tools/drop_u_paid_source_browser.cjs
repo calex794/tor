@@ -54,9 +54,12 @@ async function open(browser, layer, viewport) {
       return failure ? value.includes("Не удалось открыть главу") :
         value.includes("Защищённая загрузка завершена");
     }, {status, failure: f.failure}, {timeout: 30000});
-    const text = await page.locator(article).innerText();
-    if (f.failure) assert.equal(text, "");
-    else assert.equal(text.trim(), witness);
+    if (f.failure) assert.equal(await page.locator(article).innerText(), "");
+    else {
+      const blocks = page.locator(article + " .reader-piece__text");
+      assert.equal(await blocks.count(), 1);
+      assert.equal((await blocks.innerText()).trim(), witness);
+    }
     assert.equal(posts, 1);
     assert.equal(bad, false);
     assert.equal(external, 0);

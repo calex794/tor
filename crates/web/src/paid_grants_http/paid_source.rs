@@ -29,25 +29,25 @@ pub(super) fn mark_shell(
     shell: axum::response::Html<String>,
     enabled: bool,
     version: Option<PositiveId>,
-) -> axum::response::Html<String> {
+) -> Result<axum::response::Html<String>, StatusCode> {
     if !enabled {
-        return shell;
+        return Ok(shell);
     }
-    let marker = if version.is_some() {
-        "data-paid-chapter-reader"
+    let prefix = if version.is_some() {
+        "<section class=\"section reader-page reader-private reader-paid\" data-paid-chapter-reader"
     } else {
-        "data-layer-chapter-reader"
+        "<section class=\"section reader-page reader-private reader-paid\"\n               data-layer-chapter-reader"
     };
-    let prefix = format!(
-        "<section class=\"section reader-page reader-private reader-paid\"{}{}",
-        if version.is_some() { " " } else { "\n               " },
-        marker
-    );
+    if shell.0.matches(prefix).count() != 1 {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    }
     let mut replacement = format!("{prefix} data-paid-verified-source=\"1\"");
     if let Some(version) = version {
         replacement.push_str(&format!(" data-expected-version=\"{}\"", version.get()));
     }
-    axum::response::Html(shell.0.replacen(&prefix, &replacement, 1))
+    Ok(axum::response::Html(
+        shell.0.replacen(prefix, &replacement, 1),
+    ))
 }
 
 async fn live_session(

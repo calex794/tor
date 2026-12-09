@@ -275,7 +275,10 @@ async fn paid_reader(
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let shell = pages::paid_reader_shell(&details, &toc, &csrf, s3_origin, display_revision);
-    let shell = paid_source::mark_shell(shell, source.is_some(), Some(pinned.version_id));
+    let shell = match paid_source::mark_shell(shell, source.is_some(), Some(pinned.version_id)) {
+        Ok(shell) => shell,
+        Err(status) => return deny(status),
+    };
     let mut response = private_response(shell, &cookies);
     let csp = format!(
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; \

@@ -46,7 +46,10 @@ pub(super) async fn layer_reader(
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let shell =
         crate::layer_reader_pages::layer_reader_shell(&anchor, &csrf, s3_origin, display_revision);
-    let shell = paid_source::mark_shell(shell, source.is_some(), None);
+    let shell = match paid_source::mark_shell(shell, source.is_some(), None) {
+        Ok(shell) => shell,
+        Err(status) => return deny(status),
+    };
     let mut response = private_response(shell, &cookies);
     let csp = format!(
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
