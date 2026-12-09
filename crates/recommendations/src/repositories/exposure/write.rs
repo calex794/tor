@@ -32,7 +32,7 @@ impl PgExposure {
         )
         .fetch_one(&mut *tx)
         .await?;
-        if live + proofs.len() as i64 > MAX_PENDING_PROOFS {
+        if !fits_pending_capacity(live, proofs.len()) {
             return Err(ExposureError::Capacity);
         }
         let hashes: Vec<Vec<u8>> = proofs.iter().map(|p| p.digest.to_vec()).collect();
@@ -191,14 +191,23 @@ impl PgExposure {
           UPDATE flow_observation_hourly h SET expired_unobserved=h.expired_unobserved+b.missed
           FROM bumps b WHERE (h.bucket,h.book_id,h.surface,h.campaign_id,h.slot)=(b.bucket,b.book_id,b.surface,b.campaign_id,b.slot)
         ) SELECT count(*) FROM deleted"#).fetch_one(&mut *tx).await?;
+        let removed_count = u64::try_from(removed).map_err(|_| ExposureError::Unavailable)?;
         sqlx::query("UPDATE flow_observation_state SET live_proofs=live_proofs-$1 WHERE singleton")
             .bind(removed)
             .execute(&mut *tx)
             .await?;
         sqlx::query("DELETE FROM flow_observation_hourly WHERE (bucket,book_id,surface,campaign_id,slot) IN (SELECT bucket,book_id,surface,campaign_id,slot FROM flow_observation_hourly WHERE bucket<now()-interval '181 days' ORDER BY bucket LIMIT 1000)").execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(removed as u64)
+        Ok(removed_count)
     }
+}
+
+fn fits_pending_capacity(live: i64, incoming: usize) -> bool {
+    live >= 0
+        && i64::try_from(incoming)
+            .ok()
+            .and_then(|count| live.checked_add(count))
+            .is_some_and(|total| total <= MAX_PENDING_PROOFS)
 }
 
 // An early liveness check is nonlocking; the final shared row fence pins
@@ -242,5 +251,19 @@ fn hourly_write_error(error: sqlx::Error) -> ExposureError {
         ExposureError::Contended
     } else {
         ExposureError::Unavailable
+    }
+}
+
+#[cfg(test)]
+mod capacity_tests {
+    use super::*;
+
+    #[test]
+    fn capacity_checks_reject_wrapped_or_negative_counts() {
+        assert!(fits_pending_capacity(MAX_PENDING_PROOFS - 64, 64));
+        assert!(!fits_pending_capacity(MAX_PENDING_PROOFS - 63, 64));
+        assert!(!fits_pending_capacity(-1, 1));
+        assert!(!fits_pending_capacity(i64::MAX, 1));
+        assert!(!fits_pending_capacity(0, usize::MAX));
     }
 }

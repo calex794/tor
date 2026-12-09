@@ -21,8 +21,11 @@ pub enum SavedPlaceState {
 }
 
 pub fn valid_text_place(place: ReadingPlace, blocks: &[String]) -> Result<(), ProgressError> {
-    valid_place(place.block_index, blocks.len())?;
-    let text = &blocks[(place.block_index - 1) as usize];
+    let text = usize::try_from(place.block_index)
+        .ok()
+        .and_then(|index| index.checked_sub(1))
+        .and_then(|index| blocks.get(index))
+        .ok_or(ProgressError::Invalid)?;
     if place.char_offset < 0
         || place.char_offset > 100_000
         || usize::try_from(place.char_offset)
@@ -43,7 +46,8 @@ pub fn is_completed_place(place: ReadingPlace, blocks: &[String]) -> bool {
         .rev()
         .find(|(_, block)| !block.trim().is_empty())
         .is_some_and(|(index, block)| {
-            place.block_index == (index + 1) as i32
+            usize::try_from(place.block_index)
+                .is_ok_and(|position| position.checked_sub(1) == Some(index))
                 && usize::try_from(place.char_offset).ok() == Some(block.encode_utf16().count())
         })
 }
@@ -185,6 +189,29 @@ mod tests {
             },
             &reader_blocks("  ")
         ));
+    }
+
+    #[test]
+    fn extreme_signed_coordinates_never_identify_a_readable_block() {
+        let blocks = reader_blocks("A😀");
+        for block_index in [i32::MIN, -1, 0, 2, i32::MAX] {
+            let place = ReadingPlace {
+                block_index,
+                char_offset: 3,
+            };
+            assert_eq!(
+                valid_text_place(place, &blocks),
+                Err(ProgressError::Invalid)
+            );
+            assert!(!is_completed_place(place, &blocks));
+        }
+        for char_offset in [i32::MIN, -1, 2, 4, i32::MAX] {
+            let place = ReadingPlace {
+                block_index: 1,
+                char_offset,
+            };
+            assert!(!is_completed_place(place, &blocks));
+        }
     }
 
     #[test]

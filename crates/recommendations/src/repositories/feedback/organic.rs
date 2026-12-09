@@ -31,11 +31,10 @@ impl PgRecommendations {
         .bind(&subject)
         .fetch_one(&mut *tx)
         .await?;
-        if used + ids.len() as i64 > 1000 {
-            return Err(FeedbackError::Limited);
-        }
+        crate::domain::feedback::check_daily_assignment_budget(used, ids.len())?;
         let mut issued = Vec::new();
         for (position, id) in ids.iter().copied().enumerate() {
+            let position = i16::try_from(position + 1).map_err(|_| FeedbackError::Invalid)?;
             if book_id(&id.to_string())? != id {
                 return Err(FeedbackError::Invalid);
             }
@@ -59,7 +58,7 @@ impl PgRecommendations {
                 .bind(digest.as_slice())
                 .bind(id)
                 .bind(source.as_str())
-                .bind((position + 1) as i16)
+                .bind(position)
                 .fetch_optional(&mut *tx)
                 .await?;
             if let Some(touch) = inserted {

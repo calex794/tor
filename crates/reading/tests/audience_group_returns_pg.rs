@@ -158,7 +158,7 @@ async fn complete_subsets(fixture: &Fixture, store: &PgReadingReturns) {
     ];
     for (kind, label, indices) in subsets {
         let result = group(store, 90, kind, label).await;
-        let count = indices.len() as i64;
+        let count = i64::try_from(indices.len()).unwrap();
         let total: i64 = indices.into_iter().map(weight).sum();
         assert_eq!(result.matched_books, count);
         assert_eq!(

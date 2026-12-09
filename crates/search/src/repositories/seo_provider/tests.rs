@@ -124,6 +124,53 @@ fn accepts_only_exact_public_paths_dates_and_configured_properties() {
     assert_eq!(parse::count(&json!(-1)), Err(E::InvalidResponse));
     assert_eq!(parse::count(&json!(MAX_COUNT + 1)), Err(E::InvalidResponse));
 }
+#[test]
+fn provider_counts_keep_exact_integer_limits_and_reject_invalid_values() {
+    for n in [0, 1, MAX_COUNT - 1, MAX_COUNT] {
+        assert_eq!(parse::count(&json!(n)), Ok(n));
+    }
+    assert_eq!(parse::count(&json!(1.0)), Ok(1));
+    assert_eq!(parse::count(&json!(1e12)), Ok(MAX_COUNT));
+    for n in [
+        json!(MAX_COUNT + 1),
+        json!(1_000_000_000_000.5),
+        json!(999_999_999_999.5),
+        json!(u64::MAX),
+        json!(i64::MIN),
+        json!("1"),
+        json!(null),
+    ] {
+        assert_eq!(parse::count(&n), Err(E::InvalidResponse));
+    }
+}
+
+#[test]
+fn snapshot_counts_reject_overflow_before_summing_or_persisting() {
+    let mut snapshot = Snapshot {
+        totals: None,
+        pages: vec![PageMetrics {
+            path: "/".into(),
+            metrics: Metrics {
+                clicks: 0,
+                impressions: MAX_COUNT,
+                position: None,
+            },
+        }],
+        provider_rows: 1,
+        omitted_rows: 0,
+        limit_reached: false,
+    };
+    let origin = "https://example.com";
+    assert_eq!(snapshot.validate(origin), Ok(()));
+    for omitted in [1, u64::MAX] {
+        snapshot.omitted_rows = omitted;
+        assert_eq!(snapshot.validate(origin), Err(E::InvalidResponse));
+    }
+    snapshot.omitted_rows = u64::MAX;
+    snapshot.provider_rows = u64::MAX;
+    assert_eq!(snapshot.validate(origin), Err(E::InvalidResponse));
+}
+
 #[tokio::test]
 async fn google_wire_separates_property_totals_discards_noncanonical_and_uses_final_pages() {
     let (client,f,task)=server(Provider::Google,vec![(StatusCode::OK,google_total()),(StatusCode::OK,json!({"responseAggregationType":"byPage","rows":[

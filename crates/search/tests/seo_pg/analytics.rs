@@ -69,6 +69,25 @@ async fn flow_seo_pg_replay_leases_failure_visibility_and_independent_totals() {
         std::mem::swap(&mut a, &mut b);
     }
     assert_ne!(a.id, b.id);
+    // Invalid metadata must not consume this job or replace its daily snapshot.
+    let mut invalid = snapshot(10);
+    invalid.omitted_rows = u64::MAX;
+    assert_eq!(
+        store.finish(&a, &invalid).await,
+        Err(SeoAnalyticsError::InvalidResponse)
+    );
+    invalid.omitted_rows = 0;
+    invalid.provider_rows = u64::MAX;
+    assert_eq!(
+        store.finish(&a, &invalid).await,
+        Err(SeoAnalyticsError::InvalidResponse)
+    );
+    invalid.provider_rows = 1;
+    invalid.totals.as_mut().unwrap().impressions = u64::MAX;
+    assert_eq!(
+        store.finish(&a, &invalid).await,
+        Err(SeoAnalyticsError::InvalidResponse)
+    );
     store.finish(&a, &snapshot(10)).await.unwrap();
     assert_eq!(
         store.finish(&a, &snapshot(10)).await,

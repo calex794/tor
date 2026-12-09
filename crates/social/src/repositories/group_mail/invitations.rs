@@ -2,6 +2,14 @@
 use super::{unavailable, PgGroupMail};
 use crate::domain::MailError;
 
+fn has_invitation_capacity(members: usize, pending: i64) -> bool {
+    pending >= 0
+        && i64::try_from(members)
+            .ok()
+            .and_then(|count| count.checked_add(pending))
+            .is_some_and(|total| total < 32)
+}
+
 pub struct PendingGroupInvite {
     pub id: i64,
     pub group_id: i64,
@@ -171,7 +179,7 @@ impl PgGroupMail {
         .fetch_one(&mut *tx)
         .await
         .map_err(unavailable)?;
-        if members.len() as i64 + pending >= 32 {
+        if !has_invitation_capacity(members.len(), pending) {
             return Err(MailError::Conflict);
         }
         for &member in &members {
@@ -395,5 +403,26 @@ impl PgGroupMail {
             return Err(MailError::NotFound);
         }
         tx.commit().await.map_err(unavailable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invitation_capacity_rejects_invalid_counts_without_wrapping() {
+        assert!(has_invitation_capacity(31, 0));
+        assert!(has_invitation_capacity(1, 30));
+        for (members, pending) in [
+            (32, 0),
+            (31, 1),
+            (1, 31),
+            (1, -1),
+            (1, i64::MAX),
+            (usize::MAX, 1),
+        ] {
+            assert!(!has_invitation_capacity(members, pending));
+        }
     }
 }

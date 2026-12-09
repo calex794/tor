@@ -85,7 +85,7 @@ async fn drop_07i_preserves_newer_version_and_resumes_after_lost_delete_ack() {
     assert_eq!(parsed.path(), "/tor_ci");
     assert!(parsed.query().is_none());
     let catalog = PgCatalog::connect(&database).await.unwrap();
-    let db = PgFreeKeyQuarantine::new(catalog.pool().clone());
+    let db = PgFreeKeyQuarantine::new(catalog.pool());
     let client = local_s3();
     let s3 = S3FreeQuarantineStore::new(client.clone());
     let stamp = SystemTime::now()

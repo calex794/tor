@@ -69,7 +69,7 @@ async fn setup() -> Harness {
     isolated_env::assert_enabled(FUNNEL_FLAGS);
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let pool = catalog.pool().clone();
+    let pool = catalog.pool();
     assert_current_schema(&url);
     let funnel = PgFlowFunnel::new(pool.clone());
     let app = tor_web::router_with_postgres_reading_auth(
