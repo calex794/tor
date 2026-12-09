@@ -1,39 +1,11 @@
 use super::*;
-use std::{ffi::OsString, process::Command, time::Duration};
+use std::{process::Command, time::Duration};
 use tor_contracts::{
     auth::UserId,
     mail::{MailIntent, MailPurpose},
     paid_delivery::PositiveId,
 };
 use tor_mail::{domain::quota::identity::QuotaKeySigner, repositories::PgMailQueue};
-
-pub(super) struct Environment(Vec<(&'static str, Option<OsString>)>);
-
-impl Environment {
-    pub(super) fn set(values: &[(&'static str, &str)]) -> Self {
-        let saved = values
-            .iter()
-            .map(|(key, value)| {
-                let previous = std::env::var_os(key);
-                std::env::set_var(key, value);
-                (*key, previous)
-            })
-            .collect();
-        Self(saved)
-    }
-}
-
-impl Drop for Environment {
-    fn drop(&mut self) {
-        for (key, previous) in self.0.drain(..) {
-            if let Some(value) = previous {
-                std::env::set_var(key, value);
-            } else {
-                std::env::remove_var(key);
-            }
-        }
-    }
-}
 
 pub(super) fn pg(url: &str, sql: &str) -> String {
     assert!(url.starts_with("postgresql://tor_app:"));
@@ -84,29 +56,52 @@ async fn a_07_reset_queue_http_generic_ack_and_restart_handoff() {
         url.rsplit_once('@').map(|(_, target)| target),
         Some("127.0.0.1:5432/tor_ci")
     );
+    const TEST: &str = "reset_queue::a_07_reset_queue_http_generic_ack_and_restart_handoff";
+    const PHASE: &str = "TOR_TEST_MAIL_QUEUE_INVALID_PHASE";
+    let key = "4f".repeat(32);
+    let invalid = std::env::var(PHASE).as_deref() == Ok("1");
+    let invalid_settings = [
+        ("TOR_AUTH_ENABLED", Some("1")),
+        ("TOR_PASSWORD_RESET_ENABLED", Some("1")),
+        ("TOR_PASSWORD_RESET_QUEUE_ENABLED", Some("1")),
+        ("TOR_MAIL_QUOTA_KEY", Some("")),
+        ("TOR_RESET_SENDMAIL", Some("/bin/false")),
+        ("TOR_RESET_MAIL_FROM", Some("noreply@example.invalid")),
+        (PHASE, Some("1")),
+    ];
+    let mut valid_settings = invalid_settings;
+    for (name, value) in &mut valid_settings {
+        if *name == "TOR_MAIL_QUOTA_KEY" {
+            *value = Some(key.as_str());
+        } else if *name == PHASE {
+            *value = None;
+        }
+    }
+    if !isolated_env::is_child(TEST) {
+        isolated_env::run_in_child_with_env(TEST, &invalid_settings);
+        isolated_env::run_in_child_with_env(TEST, &valid_settings);
+        return;
+    }
+    let settings = if invalid { &invalid_settings } else { &valid_settings };
+    assert!(!isolated_env::ran_in_child_with_env(TEST, settings));
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
     let db = accounts.pool();
-    let key = "4f".repeat(32);
-    let _env = Environment::set(&[
-        ("TOR_AUTH_ENABLED", "1"),
-        ("TOR_PASSWORD_RESET_ENABLED", "1"),
-        ("TOR_PASSWORD_RESET_QUEUE_ENABLED", "1"),
-        ("TOR_MAIL_QUOTA_KEY", ""),
-        ("TOR_RESET_SENDMAIL", "/bin/false"),
-        ("TOR_RESET_MAIL_FROM", "noreply@example.invalid"),
-    ]);
-    // Invalid queue configuration must not fall through to the local MTA.
-    let unavailable = app(&catalog, &accounts);
-    let disabled = send(
-        &unavailable,
-        request("GET", "/forgot-password", "", "", ORIGIN),
-    )
-    .await;
-    assert!(html(disabled).await.contains("временно недоступно"));
-    assert!(tor_web::flow_runtime::start_password_reset_handoff(Some(accounts.clone())).is_none());
+    if invalid {
+        // Invalid queue configuration must not fall through to the local MTA.
+        let unavailable = app(&catalog, &accounts);
+        let disabled = send(
+            &unavailable,
+            request("GET", "/forgot-password", "", "", ORIGIN),
+        )
+        .await;
+        assert!(html(disabled).await.contains("временно недоступно"));
+        assert!(
+            tor_web::flow_runtime::start_password_reset_handoff(Some(accounts.clone())).is_none()
+        );
+        return;
+    }
 
-    std::env::set_var("TOR_MAIL_QUOTA_KEY", &key);
     let app = app(&catalog, &accounts);
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -272,14 +267,19 @@ async fn a_07_registration_handoff_restarts_without_duplicate_or_charge() {
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
     let key = "4f".repeat(32);
-    let _env = Environment::set(&[
-        ("TOR_AUTH_ENABLED", "1"),
-        ("TOR_PASSWORD_RESET_ENABLED", "1"),
-        ("TOR_PASSWORD_RESET_QUEUE_ENABLED", "1"),
-        ("TOR_MAIL_QUOTA_KEY", key.as_str()),
-        ("TOR_MAIL_CAPTURE_REGISTRATION", "1"),
-        ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", "1"),
-    ]);
+    if isolated_env::ran_in_child_with_env(
+        "reset_queue::a_07_registration_handoff_restarts_without_duplicate_or_charge",
+        &[
+            ("TOR_AUTH_ENABLED", Some("1")),
+            ("TOR_PASSWORD_RESET_ENABLED", Some("1")),
+            ("TOR_PASSWORD_RESET_QUEUE_ENABLED", Some("1")),
+            ("TOR_MAIL_QUOTA_KEY", Some(key.as_str())),
+            ("TOR_MAIL_CAPTURE_REGISTRATION", Some("1")),
+            ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", Some("1")),
+        ],
+    ) {
+        return;
+    }
     let signer = QuotaKeySigner::from_hex(&key).unwrap();
     let queue = PgMailQueue::new(accounts.pool().clone());
     let nonce = SystemTime::now()

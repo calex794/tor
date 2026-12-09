@@ -7,7 +7,7 @@ permissions:
 jobs:
   patch:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -33,13 +33,13 @@ jobs:
         shell: bash
         run: |
           for pass in 1 2 3; do
-            cargo clippy --locked --workspace --lib --all-features --fix --allow-dirty --allow-staged
+            cargo clippy --locked --workspace --all-targets --all-features --fix --allow-dirty --allow-staged
           done
           cargo fmt --all
           git diff --check
-      - name: Verify strict library lints after mechanical changes
+      - name: Verify strict all-target lints after mechanical changes
         if: always()
-        run: cargo clippy --locked --workspace --lib --all-features --keep-going -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets --all-features --keep-going -- -D warnings
       - name: Inventory remaining global environment writes
         if: always()
         shell: bash

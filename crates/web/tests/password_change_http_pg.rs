@@ -1,4 +1,6 @@
 //! A-07: authenticated password rotation on a disposable PostgreSQL instance.
+#[path = "support/isolated_test_env.rs"]
+mod isolated_env;
 use axum::{
     body::{to_bytes, Body},
     extract::ConnectInfo,

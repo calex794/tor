@@ -246,8 +246,8 @@ async fn a09_http_spray_guard_responds_without_account_enumeration_or_session() 
                 } else {
                     handle.to_uppercase()
                 };
-                let wrong =
-                    login_form(&identity, csrf).replace("StrongPasswordForAB02%21", "WrongPassword2026");
+                let wrong = login_form(&identity, csrf)
+                    .replace("StrongPasswordForAB02%21", "WrongPassword2026");
                 let mut req = request("POST", "/login", &wrong, &cookie, ORIGIN);
                 req.extensions_mut().insert(ConnectInfo(SocketAddr::from((
                     [198, 51, 100, 95 + (i % 2) as u8],

@@ -12,10 +12,10 @@ pub struct PgEncryptedPackCatalog {
 }
 
 fn map_error(error: sqlx::Error) -> StorageError {
-    if let Some(db) = error.as_database_error() {
-        if matches!(db.code().as_deref(), Some("23505" | "23514" | "23503")) {
-            return StorageError::Conflict;
-        }
+    if let Some(db) = error.as_database_error()
+        && matches!(db.code().as_deref(), Some("23505" | "23514" | "23503"))
+    {
+        return StorageError::Conflict;
     }
     StorageError::Unavailable
 }
