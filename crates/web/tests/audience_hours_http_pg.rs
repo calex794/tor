@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use std::{
+    fmt::Write as FmtWrite,
     io::{BufRead, BufReader, Write},
     num::NonZeroU32,
     process::{Child, ChildStdin, Command, Stdio},
@@ -100,10 +101,12 @@ impl Drop for HourFixtures {
                 .map(|value| value.parse().unwrap())
                 .collect();
             assert_eq!(row.len(), 6);
-            restore.push_str(&format!(
+            write!(
+                restore,
                 "INSERT INTO ril_flow_hourly VALUES(to_timestamp({}),{},{},{},{},{});",
                 row[0], row[1], row[2], row[3], row[4], row[5]
-            ));
+            )
+            .expect("String");
         }
         restore.push_str("COMMIT");
         pg(&self.url, &restore);

@@ -10,6 +10,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 #[path = "moderation_decision_errors.rs"]
 mod decision_errors;
 pub(super) use decision_errors::decision_error;
@@ -119,7 +120,8 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
             ),
             _ => "Первоначальное решение не установлено".to_owned(),
         };
-        list.push_str(&format!(
+        write!(
+            list,
             r#"<article class="admin-record">
                <h2>{title}</h2><div class="admin-record__meta">
                <p>{visibility} · {current}</p><p>Книга #{id} · Владелец #{owner}</p></div>
@@ -136,7 +138,8 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
                </form>"#,
             id = row.id,
             held = row.admin_hold,
-        ));
+        )
+        .expect("String");
         let mut choices = String::new();
         for (value, label) in [
             ("active", "Активна"),
@@ -149,11 +152,14 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
             } else {
                 ""
             };
-            choices.push_str(&format!(
+            write!(
+                choices,
                 r#"<option value="{value}"{selected}>{label}</option>"#
-            ));
+            )
+            .expect("String");
         }
-        list.push_str(&format!(
+        write!(
+            list,
             r#"<form method="post" action="/moderation/books/{id}/visibility" class="admin-form">
                <input type="hidden" name="csrf_token" value="{csrf}">
                <input type="hidden" name="expected_status" value="{current}">
@@ -164,7 +170,8 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
             id = row.id,
             current = pages::escape_html(&row.visibility_status),
             revision = row.visibility_status_revision,
-        ));
+        )
+        .expect("String");
     }
     if rows.is_empty() {
         list.push_str(r#"<p class="admin-report-empty">Книги отсутствуют.</p>"#);
@@ -172,10 +179,12 @@ fn render(rows: &[ModerationBook], csrf: &str) -> String {
     if rows.len() == 40
         && let Some(last) = rows.last()
     {
-        list.push_str(&format!(
+        write!(
+            list,
             r#"<a href="/moderation/books/control?before={}">Следующая страница</a>"#,
             last.id
-        ));
+        )
+        .expect("String");
     }
     pages::layout(
         "Модерация книг",
