@@ -30,8 +30,8 @@ pub(super) async fn verify(fixture: &Fixture<'_>, token: &str, purchase: Option<
             "purchase": purchase.map(|id| id.to_string()),
             "failure": failure,
         });
-        let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tools/drop_u_paid_asset_browser.cjs");
+        let script =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tools/drop_u_paid_asset_browser.cjs");
         let output = tokio::task::spawn_blocking(move || {
             let mut child = Command::new("timeout")
                 .args(["-k", "5s", "90s", "node"])
@@ -62,10 +62,8 @@ pub(super) async fn verify(fixture: &Fixture<'_>, token: &str, purchase: Option<
         } else {
             "DROP_U_PAID_RASTER_BROWSER_FULL"
         };
-        assert!(
-            String::from_utf8_lossy(&output.stdout)
-                .lines()
-                .any(|line| line == marker)
-        );
+        assert!(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .any(|line| line == marker));
     }
 }

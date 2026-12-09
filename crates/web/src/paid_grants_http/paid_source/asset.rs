@@ -58,7 +58,12 @@ impl PaidVerifiedAssetSource {
         };
         // Keep the shared four concurrent permits; only the per-actor
         // image budget is separate so 64 published images fit in one minute.
-        if !self.limits.lock().await.allow(request.actor.get(), Instant::now()) {
+        if !self
+            .limits
+            .lock()
+            .await
+            .allow(request.actor.get(), Instant::now())
+        {
             return deny(StatusCode::TOO_MANY_REQUESTS);
         }
         let result = tokio::time::timeout(Duration::from_secs(10), async {
@@ -72,7 +77,12 @@ impl PaidVerifiedAssetSource {
             };
             let digest = session_token_digest(session);
             let (image, sha256) = read_paid_encrypted_asset_source(
-                (authority, &state.versions, &state.assets, self.storage.as_ref()),
+                (
+                    authority,
+                    &state.versions,
+                    &state.assets,
+                    self.storage.as_ref(),
+                ),
                 actor,
                 expected,
                 request.purchase,

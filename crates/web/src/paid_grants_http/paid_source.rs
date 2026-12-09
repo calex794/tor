@@ -151,9 +151,10 @@ impl PaidVerifiedSource {
                 header::REFERRER_POLICY,
                 HeaderValue::from_static("no-referrer"),
             );
-            response
-                .headers_mut()
-                .insert(header::VARY, HeaderValue::from_static("Accept, Cookie, X-Tor-Paid-Assets"));
+            response.headers_mut().insert(
+                header::VARY,
+                HeaderValue::from_static("Accept, Cookie, X-Tor-Paid-Assets"),
+            );
             response
                 .headers_mut()
                 .insert("x-robots-tag", HeaderValue::from_static("noindex"));
