@@ -247,6 +247,9 @@ async function observedCard(page,card,campaign,before,response,events){
     const campaign=Number(new URL(page.url()).searchParams.get('changed'));
     await action(page,campaign,'activate');otherStripCampaigns.push(campaign);
   }
+  assert.equal((await page.goto(base+'/')).status(),200);
+  assert.equal(await page.locator('[data-promo-strip] [data-editorial-campaign]').count(),3);
+  assert.equal(await page.locator(`[data-promo-strip] [data-editorial-campaign="${stripCampaign}"] a`).getAttribute('href'),'/books/'+promoted);
   for(const width of [390,1440]){
     await publicPage.bringToFront();
     await publicPage.setViewportSize({width,height:900});
