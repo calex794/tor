@@ -76,11 +76,7 @@ fn options(values: &[(&str, &str)], current: &str, keep_unknown: bool) -> String
     }
     if keep_unknown && !values.iter().any(|(value, _)| *value == current) {
         let safe = escape_html(current);
-        write!(
-            out,
-            "<option value=\"{safe}\" selected>{safe}</option>"
-        )
-        .expect("String");
+        write!(out, "<option value=\"{safe}\" selected>{safe}</option>").expect("String");
     }
     out
 }

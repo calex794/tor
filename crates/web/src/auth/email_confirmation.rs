@@ -11,8 +11,8 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
-use std::net::SocketAddr;
 use std::fmt::Write as _;
+use std::net::SocketAddr;
 use tor_accounts::{
     repositories::RegistrationEmailState, services::security::session_token_digest,
 };
