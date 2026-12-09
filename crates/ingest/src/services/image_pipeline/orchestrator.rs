@@ -103,4 +103,15 @@ mod tests {
         assert!(requires_cascade(1, 5_000));
         assert!(requires_cascade(5_000, 1));
     }
+
+    #[test]
+    fn integer_thresholds_match_legacy_ratios_for_every_supported_side() {
+        for side in 1_u16..=5_000 {
+            let legacy = f32::from(side);
+            let width_cascade = (legacy / 380.0).max(legacy / 150.0) > 4.0;
+            let height_cascade = (legacy / 570.0).max(legacy / 220.0) > 4.0;
+            assert_eq!(requires_cascade(u32::from(side), 1), width_cascade);
+            assert_eq!(requires_cascade(1, u32::from(side)), height_cascade);
+        }
+    }
 }
