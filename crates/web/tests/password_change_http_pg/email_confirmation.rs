@@ -308,12 +308,12 @@ async fn a_07_email_resend_http_is_bounded_and_disappears_after_confirmation() {
     if isolated_env::ran_in_child_with_env(
         "email_confirmation::a_07_email_resend_http_is_bounded_and_disappears_after_confirmation",
         &[
-        ("TOR_PASSWORD_RESET_ENABLED", Some("1")),
-        ("TOR_PASSWORD_RESET_QUEUE_ENABLED", Some("1")),
-        ("TOR_MAIL_DISPATCH_WORKER_ENABLED", Some("1")),
-        ("TOR_MAIL_CAPTURE_REGISTRATION", Some("1")),
-        ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", Some("1")),
-        ("TOR_MAIL_QUOTA_KEY", Some(key.as_str())),
+            ("TOR_PASSWORD_RESET_ENABLED", Some("1")),
+            ("TOR_PASSWORD_RESET_QUEUE_ENABLED", Some("1")),
+            ("TOR_MAIL_DISPATCH_WORKER_ENABLED", Some("1")),
+            ("TOR_MAIL_CAPTURE_REGISTRATION", Some("1")),
+            ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", Some("1")),
+            ("TOR_MAIL_QUOTA_KEY", Some(key.as_str())),
         ],
     ) {
         return;

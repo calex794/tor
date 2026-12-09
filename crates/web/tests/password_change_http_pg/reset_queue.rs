@@ -96,7 +96,9 @@ async fn a_07_reset_queue_http_generic_ack_and_restart_handoff() {
         )
         .await;
         assert!(html(disabled).await.contains("временно недоступно"));
-        assert!(tor_web::flow_runtime::start_password_reset_handoff(Some(accounts.clone())).is_none());
+        assert!(
+            tor_web::flow_runtime::start_password_reset_handoff(Some(accounts.clone())).is_none()
+        );
         return;
     }
 
@@ -268,12 +270,12 @@ async fn a_07_registration_handoff_restarts_without_duplicate_or_charge() {
     if isolated_env::ran_in_child_with_env(
         "reset_queue::a_07_registration_handoff_restarts_without_duplicate_or_charge",
         &[
-        ("TOR_AUTH_ENABLED", Some("1")),
-        ("TOR_PASSWORD_RESET_ENABLED", Some("1")),
-        ("TOR_PASSWORD_RESET_QUEUE_ENABLED", Some("1")),
-        ("TOR_MAIL_QUOTA_KEY", Some(key.as_str())),
-        ("TOR_MAIL_CAPTURE_REGISTRATION", Some("1")),
-        ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", Some("1")),
+            ("TOR_AUTH_ENABLED", Some("1")),
+            ("TOR_PASSWORD_RESET_ENABLED", Some("1")),
+            ("TOR_PASSWORD_RESET_QUEUE_ENABLED", Some("1")),
+            ("TOR_MAIL_QUOTA_KEY", Some(key.as_str())),
+            ("TOR_MAIL_CAPTURE_REGISTRATION", Some("1")),
+            ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", Some("1")),
         ],
     ) {
         return;
