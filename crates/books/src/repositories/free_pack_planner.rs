@@ -87,7 +87,8 @@ impl PgFreePackCatalog {
         policy: PackPlannerPolicy,
     ) -> Result<Option<PackPlannerBatch>, AuthorError> {
         let policy = policy.validate()?;
-        let maximum_members = i64::try_from(policy.maximum_members).map_err(|_| AuthorError::Invalid)?;
+        let maximum_members =
+            i64::try_from(policy.maximum_members).map_err(|_| AuthorError::Invalid)?;
         if book_id <= 0 || private_bucket.is_empty() || private_bucket.starts_with("public") {
             return Err(AuthorError::Invalid);
         }
