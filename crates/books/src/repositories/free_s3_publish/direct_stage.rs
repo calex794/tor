@@ -175,7 +175,8 @@ impl PgFreeS3Publication {
         {
             let content: [u8; 32] = Sha256::digest(chapter.body.as_bytes()).into();
             let index = i32::try_from(i).map_err(|_| AuthorError::Conflict)?;
-            let size_bytes = i64::try_from(chapter.body.len()).map_err(|_| AuthorError::Conflict)?;
+            let size_bytes =
+                i64::try_from(chapter.body.len()).map_err(|_| AuthorError::Conflict)?;
             let exact = row
                 .try_get::<i32, _>("chapter_index")
                 .map_err(write_error)?
