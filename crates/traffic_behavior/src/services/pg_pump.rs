@@ -252,7 +252,7 @@ impl PgRollupPump {
         tokio::spawn(async move {
             loop {
                 match stop.try_recv() {
-                    Ok(witness) => return self.shutdown(witness).await,
+                    Ok(witness) => return Box::pin(self.shutdown(witness)).await,
                     Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
                     Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
                         return Err(HtmlHealthError::Unavailable);
@@ -262,7 +262,7 @@ impl PgRollupPump {
                 let stopped =
                     tokio::time::timeout(std::time::Duration::from_secs(10), &mut stop).await;
                 match stopped {
-                    Ok(Ok(witness)) => return self.shutdown(witness).await,
+                    Ok(Ok(witness)) => return Box::pin(self.shutdown(witness)).await,
                     Ok(Err(_)) => return Err(HtmlHealthError::Unavailable),
                     Err(_) => {}
                 }

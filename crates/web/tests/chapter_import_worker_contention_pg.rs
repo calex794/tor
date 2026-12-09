@@ -93,11 +93,16 @@ impl ChapterImportObjectStore for MemoryStore {
     ) -> Result<Vec<u8>, StoreError> {
         let store = self.0.lock().await;
         let bytes = store.get(key).ok_or(StoreError::Unavailable)?;
-        let actual: [u8; 32] = Sha256::digest(bytes).into();
-        if bytes.len() != expected_size as usize || bytes.len() > max_bytes || actual != *sha256 {
+        if bytes.len() != expected_size as usize || bytes.len() > max_bytes {
             return Err(StoreError::Corrupt);
         }
-        Ok(bytes.clone())
+        let bytes = bytes.clone();
+        drop(store);
+        let actual: [u8; 32] = Sha256::digest(&bytes).into();
+        if actual != *sha256 {
+            return Err(StoreError::Corrupt);
+        }
+        Ok(bytes)
     }
 
     async fn delete(&self, key: &str) -> Result<(), StoreError> {
