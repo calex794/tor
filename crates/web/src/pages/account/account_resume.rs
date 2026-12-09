@@ -1,5 +1,6 @@
 //! Private Home continuation links backed by the Library's canonical target.
 use super::super::escape_html;
+use std::fmt::Write as _;
 
 /// Private Home navigation uses exactly the same destination resolver as Library.
 /// Only server-side actor-scoped progress is rendered; links never confer rights.
@@ -19,14 +20,16 @@ pub fn account_resume_cards(
         } else {
             "Новая или обновлённая глава"
         };
-        links.push_str(&format!(
+        write!(
+            links,
             "<a class=\"me-now-item me-now-item--reading\" data-ret-resume-book=\"{}\" href=\"{target}\">\
              <span class=\"me-now-item__copy\">\
              <strong class=\"me-now-item__title\">{book_title}</strong>\
              <span class=\"me-now-item__text\">Глава {}. {chapter_title} · {status}</span>\
              </span><span class=\"me-now-item__arrow\" aria-hidden=\"true\">→</span></a>",
             item.book_id, item.chapter_no,
-        ));
+        )
+        .expect("String");
     }
     // This is not a paid cursor, a payment grant or a publication pointer.
     // The archive route performs its own live entitlement check on every GET.
@@ -39,14 +42,16 @@ pub fn account_resume_cards(
         } else {
             "Купленные главы"
         };
-        links.push_str(&format!(
+        write!(
+            links,
             "<a class=\"me-now-item me-now-item--reading\" data-ret-purchased-book=\"{}\" href=\"/me/library/{}/saved\">\
              <span class=\"me-now-item__copy\">\
              <strong class=\"me-now-item__title\">{title}</strong>\
              <span class=\"me-now-item__text\">{state} · Открыть закреплённые редакции</span>\
              </span><span class=\"me-now-item__arrow\" aria-hidden=\"true\">→</span></a>",
             book.book_id, book.book_id,
-        ));
+        )
+        .expect("String");
     }
     links
 }

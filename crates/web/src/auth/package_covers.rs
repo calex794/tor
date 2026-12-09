@@ -10,6 +10,7 @@ use axum::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::layer_covers::{PackageCoverCandidate, PgLayerCovers};
 use tor_contracts::paid_delivery::PositiveId;
@@ -195,7 +196,8 @@ async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         let id = item.candidate.id;
         let layer = item.candidate.layer_id;
         let title = pages::escape_html(&item.layer_title);
-        html.push_str(&format!(
+        write!(
+            html,
             r#"<article class="admin-record">
                <h2>Пакет №{layer} · {title}</h2>
                <img src="/moderation/layers/covers/{id}/preview"
@@ -212,7 +214,8 @@ async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
                </form>
                </article>"#,
             csrf = pages::escape_html(&csrf)
-        ));
+        )
+        .expect("String");
     }
     if html.is_empty() {
         html.push_str(

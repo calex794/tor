@@ -4,6 +4,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use std::{
+    fmt::Write as _,
     sync::{
         atomic::{AtomicU64, Ordering},
         OnceLock,
@@ -169,10 +170,12 @@ fn collected_metrics(metrics: &HttpMetrics) -> String {
     );
     text.push_str("# HELP tor_auth_observation_dropped_total Private auth diagnostic events discarded (no identity labels).\n");
     text.push_str("# TYPE tor_auth_observation_dropped_total counter\n");
-    text.push_str(&format!(
-        "tor_auth_observation_dropped_total {}\n",
+    writeln!(
+        text,
+        "tor_auth_observation_dropped_total {}",
         crate::auth::auth_observation::dropped_count()
-    ));
+    )
+    .expect("String");
     // Counts queue quality, not people or sessions; no user-derived labels.
     // An absent recorder is unknown, never proof of zero audience.
     text.push_str("# HELP tor_flow_observer_active Process-local FLOW recorder initialized.\n");
@@ -181,28 +184,32 @@ fn collected_metrics(metrics: &HttpMetrics) -> String {
         text.push_str("tor_flow_observer_active 1\n");
         text.push_str("# HELP tor_flow_html_candidates_total Eligible HTML requests offered to FLOW queue; not people.\n");
         text.push_str("# TYPE tor_flow_html_candidates_total counter\n");
-        text.push_str(&format!("tor_flow_html_candidates_total {candidates}\n"));
+        writeln!(text, "tor_flow_html_candidates_total {candidates}").expect("String");
         text.push_str("# HELP tor_flow_html_enqueue_dropped_total Eligible HTML events lost before queue acceptance.\n");
         text.push_str("# TYPE tor_flow_html_enqueue_dropped_total counter\n");
-        text.push_str(&format!("tor_flow_html_enqueue_dropped_total {dropped}\n"));
+        writeln!(text, "tor_flow_html_enqueue_dropped_total {dropped}").expect("String");
     } else {
         text.push_str("tor_flow_observer_active 0\n");
     }
     let (login_traps, registration_traps, route_traps) = crate::auth::honeypot::counts();
     text.push_str("# HELP tor_auth_honeypot_login_total Filled hidden login forms; no user labels.\n# TYPE tor_auth_honeypot_login_total counter\n");
-    text.push_str(&format!("tor_auth_honeypot_login_total {login_traps}\n"));
+    writeln!(text, "tor_auth_honeypot_login_total {login_traps}").expect("String");
     text.push_str("# HELP tor_auth_honeypot_register_total Filled hidden registration forms; no user labels.\n# TYPE tor_auth_honeypot_register_total counter\n");
-    text.push_str(&format!(
-        "tor_auth_honeypot_register_total {registration_traps}\n"
-    ));
+    writeln!(
+        text,
+        "tor_auth_honeypot_register_total {registration_traps}"
+    )
+    .expect("String");
     text.push_str("# HELP tor_auth_honeypot_route_total Requests to the decoy route; no path labels.\n# TYPE tor_auth_honeypot_route_total counter\n");
-    text.push_str(&format!("tor_auth_honeypot_route_total {route_traps}\n"));
+    writeln!(text, "tor_auth_honeypot_route_total {route_traps}").expect("String");
     text.push_str("# HELP tor_security_scanner_rejected_total Requests stopped at the TOR HTTP scanner guard; not unique bots.\n");
     text.push_str("# TYPE tor_security_scanner_rejected_total counter\n");
-    text.push_str(&format!(
-        "tor_security_scanner_rejected_total {}\n",
+    writeln!(
+        text,
+        "tor_security_scanner_rejected_total {}",
         crate::flow_runtime::scanner_guard::rejected_total()
-    ));
+    )
+    .expect("String");
     #[cfg(unix)]
     {
         let counts = PUBLISHER.get().map(|p| p.counts()).unwrap_or_default();
@@ -210,23 +217,17 @@ fn collected_metrics(metrics: &HttpMetrics) -> String {
             "# HELP tor_trace_export_sent_total Successfully acknowledged trace frames.\n\
              # TYPE tor_trace_export_sent_total counter\n",
         );
-        text.push_str(&format!("tor_trace_export_sent_total {}\n", counts.sent));
+        writeln!(text, "tor_trace_export_sent_total {}", counts.sent).expect("String");
         text.push_str(
             "# HELP tor_trace_export_failed_total Trace-store socket or database failures.\n\
              # TYPE tor_trace_export_failed_total counter\n",
         );
-        text.push_str(&format!(
-            "tor_trace_export_failed_total {}\n",
-            counts.failed
-        ));
+        writeln!(text, "tor_trace_export_failed_total {}", counts.failed).expect("String");
         text.push_str(
             "# HELP tor_trace_export_dropped_total Queue saturation and invalid frames.\n\
              # TYPE tor_trace_export_dropped_total counter\n",
         );
-        text.push_str(&format!(
-            "tor_trace_export_dropped_total {}\n",
-            counts.dropped
-        ));
+        writeln!(text, "tor_trace_export_dropped_total {}", counts.dropped).expect("String");
     }
     text
 }
