@@ -59,6 +59,12 @@ impl EncryptedPackFrameStore for RevokingRange {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "disposable PG18 tor_ci, loopback MinIO and Chromium only"]
 async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
+    if !isolated_env::child_ready(
+        "encrypted_source::drop_u_layer_archive_reads_selected_encrypted_pack",
+        &["TOR_LAYER_FREE_ARCHIVE_ENABLED"],
+    ) {
+        return;
+    }
     let url = env::var("TEST_DATABASE_URL").unwrap();
     assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
     assert_eq!(env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
@@ -245,7 +251,7 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
         .await
         .unwrap();
 
-    env::set_var("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1");
+    isolated_env::assert_enabled(&["TOR_LAYER_FREE_ARCHIVE_ENABLED"]);
     let base = tor_web::free_reader_http::router(
         accounts.clone(),
         false,
@@ -255,7 +261,6 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
         ENDPOINT.to_owned(),
     )
     .unwrap();
-    env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
     let delivery = Arc::new(PgPrivateDelivery::new(pool, store, kek, STORE.to_owned()).unwrap());
     let image_app = tor_web::free_reader_http::with_encrypted_layer_asset_source(
         base.clone(),
