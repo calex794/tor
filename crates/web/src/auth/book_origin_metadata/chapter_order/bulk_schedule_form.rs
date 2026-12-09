@@ -32,7 +32,8 @@ pub(super) fn chapter_numbers_with_min(
     if let Some((first, last)) = text.split_once('-') {
         let first = number(first)?;
         let last = number(last)?;
-        if !(1..MAX_BULK_SCHEDULE as i32).contains(&(last - first)) {
+        let span = usize::try_from(last - first).map_err(|_| AuthorError::Invalid)?;
+        if !(1..MAX_BULK_SCHEDULE).contains(&span) {
             return Err(AuthorError::Invalid);
         }
         return Ok((first..=last).collect());
@@ -193,6 +194,20 @@ pub(super) async fn submit(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn range_selection_respects_the_limit_near_i32_max() {
+        let max = i32::MAX;
+        let span = i32::try_from(super::MAX_BULK_SCHEDULE - 1).unwrap();
+        let first = max - span;
+        let chapters = super::chapter_numbers(&format!("{first}-{max}")).unwrap();
+        assert_eq!(chapters.len(), super::MAX_BULK_SCHEDULE);
+        assert_eq!(chapters.first(), Some(&first));
+        assert_eq!(chapters.last(), Some(&max));
+        assert!(super::chapter_numbers(&format!("{}-{max}", first - 1)).is_err());
+        assert!(super::chapter_numbers(&format!("{max}-{first}")).is_err());
+        assert!(super::chapter_numbers(&format!("{max}-{max}")).is_err());
+    }
+
     #[test]
     fn preview_shows_moscow_next_calendar_day() {
         let utc = time::macros::datetime!(2027-01-01 21:30 UTC);
