@@ -150,6 +150,7 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     )
     .unwrap();
     let book_id = author.create_owned_book(owner, &book).await.unwrap();
+    assert!(book_id > 0);
     let first = save_chapter(SaveChapterRequest {
         book_id: book_id as u64,
         chapter_id: None,
@@ -167,7 +168,7 @@ async fn s058_author_schedule_http_is_private_and_first_release_is_visible() {
     // S020: Book publishing does not bypass the site's pending review.
     // This S058 fixture requires an approved public book to test scheduling.
     assert!(PgReader::new(pool.clone())
-        .public_book_page(book_id as u64, 10, None)
+        .public_book_page(u64::try_from(book_id).unwrap(), 10, None)
         .await
         .unwrap()
         .is_none());

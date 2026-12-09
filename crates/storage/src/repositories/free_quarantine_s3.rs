@@ -81,8 +81,9 @@ impl S3FreeQuarantineStore {
         }
         let size = object
             .content_length()
+            .and_then(|length| u64::try_from(length).ok())
             .filter(|n| (1..=16_777_216).contains(n))
-            .ok_or(StorageError::Corrupt)? as u64;
+            .ok_or(StorageError::Corrupt)?;
         let etag = object
             .e_tag()
             .filter(|tag| {

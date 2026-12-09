@@ -50,15 +50,16 @@ pub(super) fn book_cards(
         };
         let cover = mini_cover(book.id, covers.contains(&book.id));
         let observation = observer
-            .map(|(issuer, surface)| {
-                crate::flow_exposure::attributes(
+            .and_then(|(issuer, surface)| {
+                let book_id = i64::try_from(book.id).ok()?;
+                Some(crate::flow_exposure::attributes(
                     Some(issuer),
                     tor_contracts::exposure::CardObservation {
-                        book_id: book.id as i64,
+                        book_id,
                         surface,
                         editorial: None,
                     },
-                )
+                ))
             })
             .unwrap_or_default();
         write!(

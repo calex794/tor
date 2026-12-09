@@ -123,13 +123,19 @@ pub(super) async fn upload(
     let main_key = format!("{base}/main.webp");
     let card_digest: [u8; 32] = Sha256::digest(&card.bytes).into();
     let main_digest: [u8; 32] = Sha256::digest(&main.bytes).into();
+    let (Ok(card_bytes), Ok(main_bytes)) = (
+        i64::try_from(card.bytes.len()),
+        i64::try_from(main.bytes.len()),
+    ) else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
+    };
     let upload = PackageCoverUpload {
         card_key: &card_key,
         main_key: &main_key,
         card_sha256: card_digest,
         main_sha256: main_digest,
-        card_bytes: card.bytes.len() as i64,
-        main_bytes: main.bytes.len() as i64,
+        card_bytes,
+        main_bytes,
     };
     let saved = match repo.reserve(actor, layer, &upload).await {
         Ok(id) => id,

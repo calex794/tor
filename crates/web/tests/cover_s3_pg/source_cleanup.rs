@@ -35,7 +35,10 @@ async fn stage_pair(
             variant.name
         );
         let bytes = store
-            .get_bounded(&variant.storage_key, variant.size_bytes as usize)
+            .get_bounded(
+                &variant.storage_key,
+                usize::try_from(variant.size_bytes).unwrap(),
+            )
             .await
             .unwrap();
         store.put_verified(&key, &bytes).await.unwrap();

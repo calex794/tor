@@ -86,7 +86,7 @@ impl CoverObjectStore for MemoryCoverStore {
             .lock()
             .unwrap()
             .get(key)
-            .is_some_and(|bytes| bytes.len() as i64 == size && digest(bytes) == *sha))
+            .is_some_and(|bytes| i64::try_from(bytes.len()) == Ok(size) && digest(bytes) == *sha))
     }
 }
 

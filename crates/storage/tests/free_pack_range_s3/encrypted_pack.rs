@@ -59,6 +59,27 @@ async fn drop_u_encrypted_pack_exact_private_range_and_immutable_retry() {
         None,
     ));
     let range = frame.content_range();
+    let frame_length = i64::try_from(frame.size()).unwrap();
+    assert!(response_metadata_matches(
+        frame,
+        Some(&range),
+        Some(frame_length),
+        None,
+    ));
+    for invalid in [
+        None,
+        Some(-1),
+        Some(0),
+        Some(frame_length + 1),
+        Some(i64::MAX),
+    ] {
+        assert!(!response_metadata_matches(
+            frame,
+            Some(&range),
+            invalid,
+            None
+        ));
+    }
     assert!(!response_metadata_matches(
         frame,
         Some(&range),

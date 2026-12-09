@@ -4,8 +4,8 @@ use sqlx::PgPool;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tor_books::{
     repositories::free_s3_publish::{
-        DirectPackFinalize, FreeImportTransport, ImportTransportRequest, PgFreeS3Publication,
-        VerifiedFreeImportEdition,
+        DirectPackFinalize, DirectPackStageRequest, FreeImportTransport, ImportTransportRequest,
+        PgFreeS3Publication, VerifiedFreeImportEdition,
     },
     services::{
         authoring::AuthorError,
@@ -187,6 +187,20 @@ async fn drop_04d_transport_is_immutable_fenced_and_adopts_legacy_single() {
             }
         };
         assert_eq!(
+            repo.stage_verified_direct_pack(DirectPackStageRequest {
+                job_id: packed.id,
+                epoch: 1,
+                actor: packed.actor,
+                book: packed.book,
+                command_key: &packed.key,
+                chapters: &packed.chapters,
+                expected_bucket: "tor-transport-ci",
+                receipt: &malformed,
+            })
+            .await,
+            Err(AuthorError::Invalid)
+        );
+        assert_eq!(
             repo.finish_verified_direct_pack_job(DirectPackFinalize {
                 job_id: packed.id,
                 epoch: 1,
@@ -200,6 +214,29 @@ async fn drop_04d_transport_is_immutable_fenced_and_adopts_legacy_single() {
             Err(expected)
         );
     }
+    let mut wrong_size = receipt.clone();
+    wrong_size.frames[0].size_bytes += 1;
+    assert_eq!(
+        repo.stage_verified_direct_pack(DirectPackStageRequest {
+            job_id: packed.id,
+            epoch: 1,
+            actor: packed.actor,
+            book: packed.book,
+            command_key: &packed.key,
+            chapters: &packed.chapters,
+            expected_bucket: "tor-transport-ci",
+            receipt: &wrong_size,
+        })
+        .await,
+        Err(AuthorError::Conflict)
+    );
+    let stages: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM free_pack_direct_import_stages WHERE job_id=$1")
+            .bind(packed.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(stages, 0);
     let materialized: i64 = sqlx::query_scalar("SELECT count(*) FROM chapters WHERE book_id=$1")
         .bind(packed.book)
         .fetch_one(&pool)

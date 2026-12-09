@@ -173,10 +173,11 @@ async fn drop_04d_100k_bounded_worker_import() {
             );
         }
     }
-    assert_eq!(f.count("chapters"), total as i64);
-    assert_eq!(f.count("chapter_publications"), total as i64);
-    assert_eq!(f.count("chapter_versions"), total as i64);
-    assert_eq!(f.count("free_edition_active_storage"), total as i64);
+    let total_count = i64::try_from(total).unwrap();
+    assert_eq!(f.count("chapters"), total_count);
+    assert_eq!(f.count("chapter_publications"), total_count);
+    assert_eq!(f.count("chapter_versions"), total_count);
+    assert_eq!(f.count("free_edition_active_storage"), total_count);
     assert_eq!(f.count("free_chapter_storage_objects"), 0);
     assert_eq!(
         worker.run_one().await.unwrap(),

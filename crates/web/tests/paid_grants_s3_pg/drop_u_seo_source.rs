@@ -24,10 +24,10 @@ pub(super) async fn verify(
 ) {
     let search = PgSearch::new(accounts.pool().clone());
     let reader = PgReader::new(accounts.pool().clone());
-    let id = pinned.chapter_id.get() as u64;
-    let version = pinned.version_id.get() as u64;
+    let id = u64::try_from(pinned.chapter_id.get()).unwrap();
+    let version = u64::try_from(pinned.version_id.get()).unwrap();
     let generation = i64::MAX - 3;
-    let bucket = ((id - 1) / 10_000) as u32;
+    let bucket = u32::try_from((id - 1) / 10_000).unwrap();
     let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
     let sitemap =
         ChapterSitemap::new(SeoMode::Public, true, true, origin.clone(), generation).unwrap();
