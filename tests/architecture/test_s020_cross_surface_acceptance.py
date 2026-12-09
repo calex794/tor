@@ -81,14 +81,36 @@ class S020CrossSurfaceCoverage(unittest.TestCase):
                 self.assertIn(route, http)
         for token in (
             "s020_age_editor_defaults_on_and_respects_stop_and_monotonic_http",
-            'std::env::set_var("TOR_S020_ACCESS_EDITOR_ENABLED", "0")',
-            'std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED")',
+            'const FLAG: &str = "TOR_S020_ACCESS_EDITOR_ENABLED"',
+            "isolated_env::run_in_child_with_env(",
+            '(FLAG, Some("0"))',
+            "(FLAG, None)",
+            'assert_eq!(std::env::var(FLAG).as_deref(), Ok("0"))',
+            "assert!(std::env::var_os(FLAG).is_none())",
+            "check_stopped_editor(&url, book, &cookie, &csrf).await",
+            "TOR_TEST_S020_BOOK",
+            "TOR_TEST_S020_COOKIE",
+            "TOR_TEST_S020_CSRF",
             '"adult"',
             '"pro_adult"',
             "adult_enabled=TRUE",
             "is_active=FALSE",
         ):
             self.assertIn(token, http)
+        # Both disabled HTTP routes must remain denied and leave the same Book unchanged.
+        disabled = http.split("async fn check_stopped_editor(", 1)[1].split(
+            "#[tokio::test]", 1
+        )[0]
+        self.assertIn("get(&disabled,", disabled)
+        self.assertIn("submit(", disabled)
+        self.assertEqual(disabled.count("StatusCode::NOT_FOUND"), 2)
+        self.assertIn("SELECT access_level FROM books WHERE id={book}", disabled)
+        self.assertIn('"basic"', disabled)
+        self.assertNotIn("std::env::set_var(", http)
+        self.assertNotIn("std::env::remove_var(", http)
+        helper = self.read("crates/web/tests/support/isolated_test_env.rs")
+        for token in ("command.env(name, value)", "command.env_remove(name)", '"--exact"'):
+            self.assertIn(token, helper)
         browser = self.read("crates/web/tests/s020_age_editor_browser_pg.rs")
         self.assertIn(
             "s020_owner_age_editor_real_chromium_mobile_and_desktop", browser
