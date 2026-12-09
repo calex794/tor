@@ -191,6 +191,8 @@ pub fn verify_full_pack(
         .checked_mul(8)
         .and_then(|n| n.checked_add(17))
         .ok_or(StorageError::Corrupt)?;
+    let table_payload = u32::try_from(table_bytes - 8).map_err(|_| StorageError::Corrupt)?;
+    let frame_count = u32::try_from(count).map_err(|_| StorageError::Corrupt)?;
     if manifest.format != "tor-store-public-seekable-zstd"
         || manifest.manifest_version != 1
         || manifest.zstd_seekable_version != "0.1.0"
@@ -208,12 +210,12 @@ pub fn verify_full_pack(
     let table = pack.get(start..).ok_or(StorageError::Corrupt)?;
     if table.len() != table_bytes
         || read_u32(table.get(..4).ok_or(StorageError::Corrupt)?) != Some(SKIPPABLE_MAGIC)
-        || read_u32(table.get(4..8).ok_or(StorageError::Corrupt)?) != Some((table_bytes - 8) as u32)
+        || read_u32(table.get(4..8).ok_or(StorageError::Corrupt)?) != Some(table_payload)
         || read_u32(
             table
                 .get(table_bytes - 9..table_bytes - 5)
                 .ok_or(StorageError::Corrupt)?,
-        ) != Some(count as u32)
+        ) != Some(frame_count)
         || table[table_bytes - 5] != 0
         || read_u32(table.get(table_bytes - 4..).ok_or(StorageError::Corrupt)?)
             != Some(SEEKABLE_MAGIC)
