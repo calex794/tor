@@ -251,11 +251,7 @@ async fn plan(
     };
     // A plan is metadata only. Only a verified GET or signed grant issues
     // a browser acknowledgement intent, never a plan or speculative HEAD.
-    let sha = edition
-        .sha256
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect::<String>();
+    let sha = hex::encode(edition.sha256);
     let mut response = private_response(
         Json(SourcePlan {
             schema: "tor.free-source-plan.v1",

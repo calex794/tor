@@ -288,10 +288,7 @@ pub(super) async fn cover_direct_grant(
     };
     match covers.direct_grant(id, kind).await {
         Ok(Some((url, digest, size))) => {
-            let sha256 = digest
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
+            let sha256 = hex::encode(digest);
             auth_cookies::private_response(
                 Json(DirectCoverGrant {
                     url,

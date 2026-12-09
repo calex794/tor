@@ -273,11 +273,7 @@ async fn grant(
             return private_response(status, &[]);
         }
     }
-    let sha256 = record
-        .sha256
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let sha256 = hex::encode(record.sha256);
     let response = Json(FreeGrant {
         schema: "tor.free-s3-grant.v1",
         chapter_id: record.chapter_id.to_string(),

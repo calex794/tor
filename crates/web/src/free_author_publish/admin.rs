@@ -63,7 +63,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
         Ok(Some(serde_json::json!({
             "schema":"tor.free-s3-grant.v1", "chapter_id":chapter.to_string(),
             "version_id":version.to_string(), "url":signed,
-            "sha256":record.sha256.iter().map(|b|format!("{b:02x}")).collect::<String>(),
+            "sha256":hex::encode(record.sha256),
             "size_bytes":record.size_bytes,
         })))
     }
