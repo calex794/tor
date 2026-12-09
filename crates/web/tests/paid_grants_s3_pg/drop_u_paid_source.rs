@@ -1,5 +1,9 @@
 //! Real paid purchase, live Layer and selected encrypted range, not a mock grant.
 use super::*;
+
+#[path = "drop_u_paid_source_browser.rs"]
+mod browser;
+
 use tor_commerce::{
     domain::{
         layers::LayerCheckoutCommand,
@@ -238,6 +242,14 @@ pub(super) async fn verify(
         ),
         0
     );
+    browser::verify(
+        &app,
+        &failing,
+        member.pinned,
+        (purchase_id, &token),
+        &layer_token,
+    )
+    .await;
     pg(
         url,
         &format!(

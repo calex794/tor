@@ -877,6 +877,8 @@ export function installPaidIssueReporter(root, article, blocks, chapter, purchas
   return section;
 }
 
+// The selected-source function declaration is appended by the existing Rust asset handler.
+export const loadSelectedPaidText = (root, body) => readSelectedPaidText(root, body);
 export async function startPaidReader(root) {
   const chapter = checkedId(root.dataset.chapterId);
   const purchase = checkedId(root.dataset.purchaseId);
@@ -889,15 +891,13 @@ export async function startPaidReader(root) {
   const completion = root.querySelector("[data-paid-completion]");
   requireValue(status && article && resume && completion);
   status.textContent = "Проверяем покупку и загружаем защищённую версию…";
-  const grant = await api(
-    "/api/v1/reader/chapters/" + chapter + "/delivery-grants",
-    {
+  const { versionId, text, plaintextSha256 } = root.dataset.paidVerifiedSource === "1"
+    ? await loadSelectedPaidText(root, { purchase_id: purchase })
+    : await decryptPaidGrant(await api("/api/v1/reader/chapters/" + chapter + "/delivery-grants", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify({ purchase_id: purchase }),
-    }
-  );
-  const { versionId, text, plaintextSha256 } = await decryptPaidGrant(grant, chapter, s3Origin);
+    }), chapter, s3Origin);
   let revision = 0;
   const url = "/api/v1/me/progress/purchased";
   const lookup = new URLSearchParams({

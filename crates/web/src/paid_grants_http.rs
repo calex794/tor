@@ -198,6 +198,7 @@ async fn paid_reader(
     Path(raw_chapter): Path<String>,
     Query(query): Query<ReaderQuery>,
     headers: HeaderMap,
+    source: Option<axum::Extension<paid_source::PaidVerifiedSource>>,
 ) -> Response {
     let Some(s3_origin) = state.reader_s3_origin.as_deref() else {
         return deny(StatusCode::NOT_FOUND);
@@ -273,10 +274,9 @@ async fn paid_reader(
         return deny(StatusCode::FORBIDDEN);
     }
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut response = private_response(
-        pages::paid_reader_shell(&details, &toc, &csrf, s3_origin, display_revision),
-        &cookies,
-    );
+    let shell = pages::paid_reader_shell(&details, &toc, &csrf, s3_origin, display_revision);
+    let shell = paid_source::mark_shell(shell, source.is_some(), Some(pinned.version_id));
+    let mut response = private_response(shell, &cookies);
     let csp = format!(
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; \
          connect-src 'self' {s3_origin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"

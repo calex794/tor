@@ -6,6 +6,7 @@ pub(super) async fn layer_reader(
     State(state): State<GrantState>,
     Path(raw_chapter): Path<String>,
     headers: HeaderMap,
+    source: Option<axum::Extension<paid_source::PaidVerifiedSource>>,
 ) -> Response {
     if !state.layer_reader_enabled {
         return deny(StatusCode::NOT_FOUND);
@@ -43,10 +44,10 @@ pub(super) async fn layer_reader(
     // No chapter text, S3 object path, DEK or signed GET in the HTML document.
     // The browser POST has independent session, Origin, CSRF and rate limits.
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let mut response = private_response(
-        crate::layer_reader_pages::layer_reader_shell(&anchor, &csrf, s3_origin, display_revision),
-        &cookies,
-    );
+    let shell =
+        crate::layer_reader_pages::layer_reader_shell(&anchor, &csrf, s3_origin, display_revision);
+    let shell = paid_source::mark_shell(shell, source.is_some(), None);
+    let mut response = private_response(shell, &cookies);
     let csp = format!(
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
          connect-src 'self' {s3_origin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"

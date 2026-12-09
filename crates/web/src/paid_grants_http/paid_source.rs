@@ -14,13 +14,40 @@ pub(super) struct ReadRequest {
     pub layer: bool,
 }
 
-/// No production caller. The ordinary JSON grant and existing browser
-/// protocol remain unchanged; text/plain must be explicitly requested.
+/// No production caller. Only shells with this extension request the
+/// verified source. Ordinary JSON and administrator grants remain separate.
 pub fn with_paid_verified_source(
     app: Router,
     source: Arc<dyn VerifiedChapterSourcePort>,
 ) -> Router {
     app.layer(Extension(PaidVerifiedSource(source)))
+}
+
+// Only replace the literal server-authored section prefix. Escaped user
+// titles cannot contain this HTML markup. Do not mark administrator pages.
+pub(super) fn mark_shell(
+    shell: axum::response::Html<String>,
+    enabled: bool,
+    version: Option<PositiveId>,
+) -> axum::response::Html<String> {
+    if !enabled {
+        return shell;
+    }
+    let marker = if version.is_some() {
+        "data-paid-chapter-reader"
+    } else {
+        "data-layer-chapter-reader"
+    };
+    let prefix = format!(
+        "<section class=\"section reader-page reader-private reader-paid\"{}{}",
+        if version.is_some() { " " } else { "\n               " },
+        marker
+    );
+    let mut replacement = format!("{prefix} data-paid-verified-source=\"1\"");
+    if let Some(version) = version {
+        replacement.push_str(&format!(" data-expected-version=\"{}\"", version.get()));
+    }
+    axum::response::Html(shell.0.replacen(&prefix, &replacement, 1))
 }
 
 async fn live_session(
@@ -87,6 +114,7 @@ impl PaidVerifiedSource {
             }
             live_session(state, &digest, request.actor).await?;
             let metadata = [
+                ("x-tor-paid-chapter-id", verified.pinned.chapter_id.wire()),
                 ("x-tor-paid-version-id", verified.pinned.version_id.wire()),
                 ("x-tor-paid-sha256", hex::encode(verified.plaintext_sha256)),
                 ("x-tor-paid-size", verified.text.len().to_string()),
