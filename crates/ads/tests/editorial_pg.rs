@@ -706,5 +706,38 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
     assert!(!paused
         .iter()
         .any(|card| card.campaign_id == active.campaign_id));
+
+    let mut books = Vec::new();
+    for index in 0..42_u32 {
+        let id = fixture.book(&format!("promo-row-{index}"), "basic").await;
+        fixture
+            .active(id, PromotionSlot::HomePromoStrip, 1000 + index * 2)
+            .await;
+        books.push(id);
+    }
+    fixture
+        .active(books[0], PromotionSlot::HomePromoStrip, 2000)
+        .await;
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(books[0])
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    let row = editorial
+        .cards(None, PromotionSlot::HomePromoStrip, None)
+        .await
+        .unwrap();
+    assert_eq!(row.len(), 40);
+    let ids = row.iter().map(|card| card.book_id).collect::<Vec<_>>();
+    assert_eq!(ids, books[1..41]);
+    assert_eq!(
+        ids.iter().collect::<std::collections::HashSet<_>>().len(),
+        40
+    );
+    let fallback = editorial
+        .cards(None, PromotionSlot::HomeFeatured, None)
+        .await
+        .unwrap();
+    assert!(fallback.len() <= 4);
     fixture.clean().await;
 }
