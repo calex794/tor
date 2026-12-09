@@ -168,7 +168,7 @@ impl PgFreePackCatalog {
         if actor <= 0
             || book <= 0
             || pack_epoch <= 0
-            || count as usize != receipt.frames.len()
+            || usize::try_from(count).ok() != Some(receipt.frames.len())
             || Self::fingerprint(&receipt).as_slice() != fingerprint.as_slice()
         {
             return Err(AuthorError::Conflict);
