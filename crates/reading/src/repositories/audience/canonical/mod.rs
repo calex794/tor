@@ -17,8 +17,8 @@ impl PgAudience {
         query: &CanonicalQuery,
     ) -> Result<CanonicalReport, AudienceError> {
         let query = query.clone().validated()?;
-        let page_size = i64::try_from(CANONICAL_PAGE_SIZE + 1)
-            .map_err(|_| AudienceError::Unavailable)?;
+        let page_size =
+            i64::try_from(CANONICAL_PAGE_SIZE + 1).map_err(|_| AudienceError::Unavailable)?;
         let mut tx = self.begin_report(ReportTimeout::StatementOnly).await?;
         let records = sqlx::query(REPORT_SQL)
             .bind(query.days)
