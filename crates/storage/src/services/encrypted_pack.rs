@@ -227,7 +227,8 @@ pub fn prepare_encrypted_pack(
             return Err(StorageError::Corrupt);
         }
     }
-    let mut bytes = Vec::with_capacity(size as usize);
+    let capacity = usize::try_from(size).map_err(|_| StorageError::Invalid)?;
+    let mut bytes = Vec::with_capacity(capacity);
     for (_, ciphertext) in sources {
         bytes.extend_from_slice(ciphertext);
     }
@@ -274,8 +275,15 @@ impl PreparedEncryptedPack {
                 member: member.clone(),
                 offset,
             };
-            let end = offset + frame.size();
-            frame.verify_ciphertext(&downloaded[offset as usize..end as usize])?;
+            let end = offset
+                .checked_add(frame.size())
+                .ok_or(StorageError::Corrupt)?;
+            let start_index = usize::try_from(offset).map_err(|_| StorageError::Corrupt)?;
+            let end_index = usize::try_from(end).map_err(|_| StorageError::Corrupt)?;
+            let ciphertext = downloaded
+                .get(start_index..end_index)
+                .ok_or(StorageError::Corrupt)?;
+            frame.verify_ciphertext(ciphertext)?;
             frames.push(frame);
             offset = end;
         }
