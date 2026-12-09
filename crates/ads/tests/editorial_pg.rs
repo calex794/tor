@@ -746,11 +746,10 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
         .execute(&fixture.pool)
         .await
         .unwrap();
-    let before: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM now())/300)::bigint")
-            .fetch_one(&fixture.pool)
-            .await
-            .unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now())/300)::bigint")
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
     let row = editorial
         .cards(None, PromotionSlot::HomePromoStrip, None)
         .await

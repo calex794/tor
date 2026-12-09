@@ -100,9 +100,17 @@ async fn home_fill_checks_session_hides_and_occupied_books_before_limit() {
     .unwrap();
 
     let viewer = Some((actor, &digest));
-    assert!(store.home_organic_fill(viewer, &[]).await.unwrap().is_empty());
+    assert!(store
+        .home_organic_fill(viewer, &[])
+        .await
+        .unwrap()
+        .is_empty());
     let full = (1..=40).collect::<Vec<i64>>();
-    assert!(store.home_organic_fill(viewer, &full).await.unwrap().is_empty());
+    assert!(store
+        .home_organic_fill(viewer, &full)
+        .await
+        .unwrap()
+        .is_empty());
     let original = store.home_organic_fill(viewer, &[occupied]).await.unwrap();
     assert!(!original.is_empty());
     assert!(original.len() <= 39);
@@ -111,12 +119,20 @@ async fn home_fill_checks_session_hides_and_occupied_books_before_limit() {
 
     let hidden = original[0].0;
     store
-        .set_feedback(actor, hidden, Choice::NotInterested, 0, &new_ticket().unwrap())
+        .set_feedback(
+            actor,
+            hidden,
+            Choice::NotInterested,
+            0,
+            &new_ticket().unwrap(),
+        )
         .await
         .unwrap();
     let filled = store.home_organic_fill(viewer, &[occupied]).await.unwrap();
     assert!(filled.len() <= 39);
-    assert!(filled.iter().all(|(id, _)| *id != hidden && *id != occupied));
+    assert!(filled
+        .iter()
+        .all(|(id, _)| *id != hidden && *id != occupied));
     assert_eq!(counts(&pool, actor).await, (1, 1, 1, 0));
     assert!(store
         .home_organic_fill(Some((actor, &[0; 32])), &[occupied])
