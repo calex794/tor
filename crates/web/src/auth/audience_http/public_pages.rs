@@ -28,14 +28,15 @@ pub(super) async fn page(
     if query.is_err() {
         return secure(StatusCode::BAD_REQUEST);
     }
-    let report = if let Ok(origin) = PublicPageProbe::new(&state.cookies.origin) {
-        let store = &state.public_pages;
-        timeout_at(deadline, store.report(origin.origin()))
-            .await
-            .ok()
-            .and_then(Result::ok)
-    } else {
-        None
+    let report = match PublicPageProbe::new(&state.cookies.origin) {
+        Ok(origin) => {
+            let store = &state.public_pages;
+            timeout_at(deadline, store.report(origin.origin()))
+                .await
+                .ok()
+                .and_then(Result::ok)
+        }
+        Err(_) => None,
     };
     let status = if report.is_some() {
         StatusCode::OK

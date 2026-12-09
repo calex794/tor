@@ -133,10 +133,10 @@ impl TraceStore {
         {
             return Err(StoreError::Invalid);
         }
-        if let Ok(meta) = fs::symlink_metadata(path) {
-            if !meta.is_file() || meta.file_type().is_symlink() {
-                return Err(StoreError::Invalid);
-            }
+        if let Ok(meta) = fs::symlink_metadata(path)
+            && (!meta.is_file() || meta.file_type().is_symlink())
+        {
+            return Err(StoreError::Invalid);
         }
         let conn = Connection::open(path)?;
         conn.execute_batch(
@@ -201,21 +201,21 @@ impl TraceStore {
                 uncaptured
             ],
         )?;
-        if inserted > 0 {
-            if let Some(sql) = &trace.sqlx {
-                for (ordinal, span) in sql.spans.iter().enumerate() {
-                    tx.execute(
-                        "INSERT INTO query_spans
+        if inserted > 0
+            && let Some(sql) = &trace.sqlx
+        {
+            for (ordinal, span) in sql.spans.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO query_spans
                          (trace_id,ordinal,completed_at_us,elapsed_us)
                          VALUES (?1,?2,?3,?4)",
-                        params![
-                            id,
-                            ordinal as i64,
-                            span.completed_at_us as i64,
-                            span.elapsed_us as i64
-                        ],
-                    )?;
-                }
+                    params![
+                        id,
+                        ordinal as i64,
+                        span.completed_at_us as i64,
+                        span.elapsed_us as i64
+                    ],
+                )?;
             }
         }
         tx.execute(

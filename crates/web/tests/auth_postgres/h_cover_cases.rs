@@ -319,7 +319,8 @@ pub(super) async fn upload_and_show(
             candidate = Some(review);
             break;
         }
-        match worker.run_one().await.unwrap() {
+        let processed = worker.run_one().await.unwrap();
+        match processed {
             WorkerResult::Idle => panic!("queued image was never processed"),
             WorkerResult::Attached | WorkerResult::Superseded | WorkerResult::RetryOrQuarantine => {
             }
@@ -343,24 +344,26 @@ pub(super) async fn upload_and_show(
         StatusCode::NOT_FOUND,
         "processed image must stay private until site approval"
     );
-    assert_eq!(
-        jobs.latest_for_author(book_id, {
-            // Only the owner row may provide a status: prove an arbitrary actor cannot see it.
-            assert!(jobs
-                .latest_for_author(book_id, 99999)
-                .await
-                .unwrap()
-                .is_none());
-            let user = tor_accounts::repositories::PgAccounts::from_pool(catalog.pool());
-            user.find_user("tor_ci_account@example.com")
-                .await
-                .unwrap()
-                .unwrap()
-                .id
-        })
+    // Only the owner row may provide a status: prove an arbitrary actor cannot see it.
+    assert!(jobs
+        .latest_for_author(book_id, 99999)
         .await
         .unwrap()
-        .as_deref(),
+        .is_none());
+    let owner = {
+        let user = tor_accounts::repositories::PgAccounts::from_pool(catalog.pool());
+        let record = user
+            .find_user("tor_ci_account@example.com")
+            .await
+            .unwrap()
+            .unwrap();
+        record.id
+    };
+    assert_eq!(
+        jobs.latest_for_author(book_id, owner)
+            .await
+            .unwrap()
+            .as_deref(),
         Some("done")
     );
     let queue = send(
@@ -645,7 +648,8 @@ pub(super) async fn upload_and_show(
             replacement_review = Some(review);
             break;
         }
-        match worker.run_one().await.unwrap() {
+        let processed = worker.run_one().await.unwrap();
+        match processed {
             WorkerResult::Idle => panic!("new cover candidate must reach site moderation"),
             WorkerResult::Attached | WorkerResult::Superseded | WorkerResult::RetryOrQuarantine => {
             }

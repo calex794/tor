@@ -27,7 +27,12 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 fn hex_digest(bytes: &[u8; 32]) -> String {
-    bytes.iter().map(|value| format!("{value:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(64);
+    for value in bytes {
+        write!(encoded, "{value:02x}").expect("writing to String");
+    }
+    encoded
 }
 
 impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker<'_, J, S, B> {
@@ -66,8 +71,9 @@ impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker
     }
 
     async fn process_claim(&self, claim: &CoverClaim) -> Result<bool, CoverError> {
+        let source_size = usize::try_from(claim.source_size).map_err(|_| CoverError::Invalid)?;
         if (claim.recipe_version != RECIPE_VERSION && claim.recipe_version != LEGACY_RECIPE_VERSION)
-            || !(1..=MAX_SOURCE_BYTES as i64).contains(&claim.source_size)
+            || !(1..=MAX_SOURCE_BYTES).contains(&source_size)
         {
             return Err(CoverError::Invalid);
         }
@@ -77,7 +83,7 @@ impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker
                 .storage
                 .get_bounded(&claim.source_key, MAX_SOURCE_BYTES)
                 .await?;
-            if source.len() as i64 != claim.source_size || sha256(&source) != claim.source_sha256 {
+            if source.len() != source_size || sha256(&source) != claim.source_sha256 {
                 return Err(CoverError::Invalid);
             }
             let mime = claim.source_mime.clone();
@@ -95,6 +101,7 @@ impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker
             }
             let mut pair = Vec::with_capacity(2);
             for variant in images {
+                let size = i64::try_from(variant.bytes.len()).map_err(|_| CoverError::Invalid)?;
                 let hash = sha256(&variant.bytes);
                 let key = format!(
                     "staging/covers/variants/{}/{}/{}-{}.webp",
@@ -104,18 +111,14 @@ impl<J: CoverJobs, S: CoverObjectStore + ?Sized, B: BookCoverAttach> CoverWorker
                     hex_digest(&hash)
                 );
                 self.storage.put_verified(&key, &variant.bytes).await?;
-                if !self
-                    .storage
-                    .exists_verified(&key, &hash, variant.bytes.len() as i64)
-                    .await?
-                {
+                if !self.storage.exists_verified(&key, &hash, size).await? {
                     return Err(CoverError::Unavailable);
                 }
                 pair.push(CoverVariant {
                     name: variant.name.to_owned(),
                     storage_key: key,
                     sha256: hash,
-                    size_bytes: variant.bytes.len() as i64,
+                    size_bytes: size,
                 });
             }
             let pair: [CoverVariant; 2] = pair.try_into().map_err(|_| CoverError::Invalid)?;

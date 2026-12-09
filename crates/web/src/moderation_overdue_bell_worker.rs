@@ -60,10 +60,10 @@ pub(crate) fn start(repo: PgNotifications) -> tokio::task::JoinHandle<()> {
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             tick.tick().await;
-            match repo
+            let projected = repo
                 .project_moderation_overdue_to_admin_bell(BATCH_LIMIT)
-                .await
-            {
+                .await;
+            match projected {
                 Ok(projected) if projected > 0 => {
                     tracing::info!(
                         projected,

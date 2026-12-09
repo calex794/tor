@@ -1,10 +1,10 @@
 //! Real archived Layer image bytes and revocation after verified MinIO I/O.
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tor_books::repositories::{paid_assets::PgPaidAssets, paid_storage::PaidPublication};
 use tor_contracts::paid_delivery::{
     DeliveryError, EncryptedObjectRef, VerifiedAssetSource, VerifiedAssetSourcePort,
 };
-use tor_books::repositories::{paid_assets::PgPaidAssets, paid_storage::PaidPublication};
 use tor_storage::{
     repositories::registry::PgStorageRegistry,
     services::{
@@ -256,10 +256,8 @@ pub(super) async fn verify_inflight_revocation(
         term,
         fired: AtomicBool::new(false),
     });
-    let race = tor_web::free_reader_http::with_encrypted_layer_asset_source(
-        base.clone(),
-        source.clone(),
-    );
+    let race =
+        tor_web::free_reader_http::with_encrypted_layer_asset_source(base.clone(), source.clone());
     assert_revoked(&race, pinned, buyer, csrf).await;
     assert!(
         source.fired.load(Ordering::SeqCst),

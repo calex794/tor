@@ -940,9 +940,11 @@ async fn registration_login_logout_origin_csrf_and_private_profile_impl() {
         request("POST", "/login", &with_next, &login_csrf_cookie, ORIGIN),
     )
     .await;
-    h_account_cases::login_returns_to_public_reader(&app, &logged).await;
-    c11_cases::resume_after_login(&app, &logged).await;
+    assert_eq!(logged.status(), StatusCode::SEE_OTHER);
+    assert_eq!(logged.headers()[header::LOCATION], "/reader/101");
     let second_session = cookie(&logged, "tor-dev-session=");
+    h_account_cases::login_returns_to_public_reader(&app, &second_session).await;
+    c11_cases::resume_after_login(&app, &second_session).await;
     c11_cases::second_session_reads_saved_progress(&app, &second_session).await;
     c11_cases::stale_second_session_cannot_overwrite(&app, &second_session).await;
     c11_cases::concurrent_sessions_one_progress_winner(&app, &second_session).await;

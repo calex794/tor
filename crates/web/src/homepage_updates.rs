@@ -139,7 +139,7 @@ pub(super) async fn homepage(
         }
     }
     let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates).await?;
-    cover_http::homepage_with_cdn(
+    let html = cover_http::homepage_with_cdn(
         &state,
         &latest,
         &releases,
@@ -147,7 +147,8 @@ pub(super) async fn homepage(
         &covers,
         issuer.as_deref(),
     )
-    .await
+    .await?;
+    Ok(html)
 }
 
 #[cfg(test)]

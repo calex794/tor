@@ -198,7 +198,8 @@ impl PgAdminS3Profiles {
         .execute(&mut *tx)
         .await
         .map_err(|_| AdminS3Error::Unavailable)?;
-        tx.commit().await.map_err(|_| AdminS3Error::Unavailable)
+        tx.commit().await.map_err(|_| AdminS3Error::Unavailable)?;
+        Ok(())
     }
 }
 

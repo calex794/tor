@@ -16,7 +16,8 @@ where
 {
     let initial = resolve().await?.ok_or(StatusCode::NOT_FOUND)?;
     let output = perform(initial.clone()).await?;
-    match resolve().await? {
+    let current = resolve().await?;
+    match current {
         None => Err(StatusCode::NOT_FOUND),
         Some(current) if current != initial => Err(StatusCode::CONFLICT),
         Some(_) => Ok((initial, output)),

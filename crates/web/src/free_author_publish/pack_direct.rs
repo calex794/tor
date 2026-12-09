@@ -71,7 +71,7 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
             || claim.book_id <= 0
             || chapters.is_empty()
             || chapters.len() > MAX_IMPORT_CHAPTERS
-            || chapters.len() != claim.expected_chapter_count as usize
+            || usize::try_from(claim.expected_chapter_count).ok() != Some(chapters.len())
             || mode_for_fingerprint(claim.book_id, chapters, &claim.approved_fingerprint).is_none()
         {
             return Err(AuthorError::Conflict);
@@ -243,11 +243,7 @@ fn direct_pack_key(book: i64, actor: i64, command_key: &str, digest: [u8; 32]) -
     hasher.update(actor.to_be_bytes());
     hasher.update(command_key.as_bytes());
     hasher.update(digest);
-    let id: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let id = hex::encode(hasher.finalize());
     format!("private/free-packs/import/{book}/{id}.zst")
 }
 

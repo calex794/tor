@@ -125,6 +125,7 @@ impl PgPaidStorage {
         {
             return Err(AuthorError::Conflict);
         }
+        let size_bytes = i64::try_from(edition.size_bytes).map_err(|_| AuthorError::Conflict)?;
         let cap: Option<Option<i64>> = sqlx::query_scalar(
             "SELECT authorization_id FROM book_paid_opening_execution_caps
              WHERE book_id=$1 AND policy_revision=$2 AND enabled AND remaining_openings<>0
@@ -181,7 +182,7 @@ impl PgPaidStorage {
         .bind(free)
         .bind(bucket)
         .bind(sha.as_slice())
-        .bind(edition.size_bytes as i64)
+        .bind(size_bytes)
         .execute(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

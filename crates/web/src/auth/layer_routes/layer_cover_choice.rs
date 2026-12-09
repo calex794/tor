@@ -58,10 +58,10 @@ async fn choose(
         }
     };
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
-    match service
+    let chosen = service
         .choose_package_cover(actor, layer, book, form.expected_revision)
-        .await
-    {
+        .await;
+    match chosen {
         Ok(()) => private_response(
             Redirect::to(&format!("/me/layers/{raw_layer}/books?cover=selected")),
             &[],

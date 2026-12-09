@@ -118,7 +118,9 @@ impl DispatchWorker {
         if !self.fence.dispatch_armed() {
             return WorkerStep::Stopped;
         }
-        match timeout(STEP_LIMIT, self.step_inner()).await {
+        // Finish dropping the deadline future while the sender guard is held.
+        let step = timeout(STEP_LIMIT, self.step_inner()).await;
+        match step {
             Ok(Ok(result)) => result,
             _ => {
                 let _ = self.fence.stop();

@@ -280,7 +280,8 @@ impl PgBodyAudit {
             return Err(InventoryError::Busy);
         }
         tx.commit().await.map_err(|_| InventoryError::Unavailable)?;
-        self.progress(bucket, scope).await
+        let progress = self.progress(bucket, scope).await?;
+        Ok(progress)
     }
 
     /// S3 transport/permission failure does not advance the cursor or mark

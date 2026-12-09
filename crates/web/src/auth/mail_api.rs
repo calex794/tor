@@ -87,10 +87,12 @@ pub(super) async fn get(
         Ok(a) => a,
         Err(s) => return deny(s),
     };
-    let limit = query.limit.unwrap_or(if query.conversation_id.is_some() {
-        50
-    } else {
-        100
+    let limit = query.limit.unwrap_or_else(|| {
+        if query.conversation_id.is_some() {
+            50
+        } else {
+            100
+        }
     });
     if let Some(conversation) = query.conversation_id {
         let page = match service(&state)

@@ -247,15 +247,15 @@ async fn policy(
         Err(status) => return deny(status),
     };
     let repo = PgSurprises::new(state.accounts.pool().clone());
-    match repo
+    let updated = repo
         .admin_policy(
             &digest,
             form.enabled.as_deref() == Some("on"),
             form.probability_per_mille,
             form.experiment_enabled.as_deref() == Some("on"),
         )
-        .await
-    {
+        .await;
+    match updated {
         Ok(()) => private_response(Redirect::to("/odmen/surprises"), &[]),
         Err(error) => problem(error),
     }
@@ -290,7 +290,8 @@ async fn create(
         book_id,
         editorial: form.editorial.as_deref() == Some("on"),
     };
-    match repo.admin_create(&digest, &input).await {
+    let created = repo.admin_create(&digest, &input).await;
+    match created {
         Ok(_) => private_response(Redirect::to("/odmen/surprises"), &[]),
         Err(error) => problem(error),
     }
@@ -311,7 +312,8 @@ async fn set_state(
         Err(status) => return deny(status),
     };
     let repo = PgSurprises::new(state.accounts.pool().clone());
-    match repo.admin_state(&digest, id, &form.state).await {
+    let updated = repo.admin_state(&digest, id, &form.state).await;
+    match updated {
         Ok(true) => private_response(Redirect::to("/odmen/surprises"), &[]),
         Ok(false) => deny(StatusCode::CONFLICT),
         Err(error) => problem(error),

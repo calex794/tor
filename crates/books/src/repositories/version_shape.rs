@@ -37,10 +37,34 @@ pub(crate) fn shape(markdown: &str) -> Result<ReaderVersionManifestV1, AuthorErr
         .map(|b| i32::try_from(b.encode_utf16().count()).map_err(|_| AuthorError::Invalid))
         .collect::<Result<_, _>>()?;
     let last = blocks.iter().rposition(|b| !b.trim().is_empty());
-    let (index, offset) = last.map_or((0, 0), |i| ((i + 1) as i32, lengths[i]));
+    let (index, offset) = match last {
+        Some(i) => (
+            i32::try_from(i + 1).map_err(|_| AuthorError::Invalid)?,
+            lengths[i],
+        ),
+        None => (0, 0),
+    };
     Ok(ReaderVersionManifestV1 {
         block_utf16_lengths: lengths,
         last_readable_block_index: index,
         last_readable_char_offset: offset,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shape_preserves_utf16_coordinates_and_empty_content_sentinel() {
+        let manifest = shape("😀\n\nabc\n\n ").unwrap();
+        assert_eq!(manifest.block_utf16_lengths, vec![2, 3, 1]);
+        assert_eq!(manifest.last_readable_block_index, 2);
+        assert_eq!(manifest.last_readable_char_offset, 3);
+
+        let empty = shape(" \n\n\t").unwrap();
+        assert_eq!(empty.block_utf16_lengths, vec![1, 1]);
+        assert_eq!(empty.last_readable_block_index, 0);
+        assert_eq!(empty.last_readable_char_offset, 0);
+    }
 }

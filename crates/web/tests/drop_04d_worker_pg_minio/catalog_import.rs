@@ -345,7 +345,11 @@ async fn list_all_keys(client: &Client, bucket: &str) -> BTreeSet<String> {
         .max_keys(7)
         .into_paginator()
         .send();
-    while let Some(page) = pages.next().await {
+    loop {
+        let next = pages.next().await;
+        let Some(page) = next else {
+            break;
+        };
         for object in page.unwrap().contents() {
             assert!(keys.insert(object.key().expect("S3 key").to_owned()));
         }

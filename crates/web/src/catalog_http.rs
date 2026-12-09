@@ -26,7 +26,7 @@ fn requested_page(query: &CatalogQuery) -> Result<u32, StatusCode> {
     // Compatibility: old /catalog?after=... URLs were always the next page.
     let page = query
         .page
-        .unwrap_or(if query.after.is_some() { 2 } else { 1 });
+        .unwrap_or_else(|| if query.after.is_some() { 2 } else { 1 });
     if (query.after.is_some() && query.before.is_some())
         || page == 0
         || page > 1_000_000

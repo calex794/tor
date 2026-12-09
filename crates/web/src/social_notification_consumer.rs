@@ -12,7 +12,8 @@ pub fn start(repo: PgNotifications) -> tokio::task::JoinHandle<()> {
             if let Err(error) = repo.fanout_chapter_releases(16).await {
                 tracing::warn!(?error, "S058 chapter release fanout unavailable");
             }
-            if let Err(error) = repo.deliver_pending(50).await {
+            let delivered = repo.deliver_pending(50).await;
+            if let Err(error) = delivered {
                 // No user ID, message body, profile name or event payload in logs.
                 tracing::warn!(?error, "on-site social notification delivery unavailable");
             }

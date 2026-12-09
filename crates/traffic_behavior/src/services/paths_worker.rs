@@ -35,7 +35,8 @@ impl PathRecorder {
             .spawn(move || {
                 let mut analyzer = PathAnalyzer::new(max_subjects);
                 loop {
-                    match receiver.recv_timeout(Duration::from_secs(60)) {
+                    let received = receiver.recv_timeout(Duration::from_secs(60));
+                    match received {
                         Ok(Message::Event(event)) => {
                             let _ = analyzer.record(event);
                         }

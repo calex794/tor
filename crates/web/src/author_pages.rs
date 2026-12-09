@@ -214,8 +214,7 @@ pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<
     let options = teams
         .iter()
         .map(|(id, name)| format!("<option value=\"{id}\">{}</option>", escape_html(name)))
-        .collect::<Vec<_>>()
-        .join("");
+        .collect::<String>();
     let content = include_str!("../templates/author_new_book.html")
         .replace(
             "<!--ACCOUNT_NAVIGATION-->",

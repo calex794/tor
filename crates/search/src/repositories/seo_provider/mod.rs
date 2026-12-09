@@ -77,7 +77,11 @@ impl ProviderClient {
             return Err(E::InvalidResponse);
         }
         let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| E::Unavailable)? {
+        loop {
+            let chunk = response.chunk().await.map_err(|_| E::Unavailable)?;
+            let Some(chunk) = chunk else {
+                break;
+            };
             if body.len().saturating_add(chunk.len()) > BODY_LIMIT {
                 return Err(E::InvalidResponse);
             }

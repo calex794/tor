@@ -107,7 +107,8 @@ pub(super) async fn submit(
         return response;
     }
     let repo = PgChapterThanks::new(state.accounts.pool().clone());
-    match repo.thank_visible_free(actor, id).await {
+    let thanked = repo.thank_visible_free(actor, id).await;
+    match thanked {
         Ok(ThanksMutation::NotVisible) => deny(StatusCode::NOT_FOUND),
         Ok(ThanksMutation::Added) => private_response(
             Redirect::to(&format!("/reader/{id}/thanks?done=added")),

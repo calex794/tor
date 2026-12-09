@@ -58,7 +58,11 @@ impl TrafficRecorder {
                 let mut revoked = HashSet::<VerifiedSubjectKey>::new();
                 let mut expirations = VecDeque::<(Instant, VerifiedSubjectKey)>::new();
                 let mut fail_closed = false;
-                while let Ok(message) = receiver.recv() {
+                loop {
+                    let received = receiver.recv();
+                    let Ok(message) = received else {
+                        break;
+                    };
                     match message {
                         Message::Event(mut event, flow, observed_hour) => {
                             // An in-flight request may arrive after consent has

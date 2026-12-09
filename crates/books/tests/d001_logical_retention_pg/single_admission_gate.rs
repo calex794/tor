@@ -188,13 +188,14 @@ async fn d001_single_seal_survives_reconnect_and_denies_new_obligations() {
         );
     }
     let (bucket, sha, size) = metadata(&initial.body);
+    let size = i64::try_from(size).expect("fixture size must fit PostgreSQL BIGINT");
     let delivery: bool =
         sqlx::query_scalar("SELECT d001_record_free_single_delivery($1,$2,$3,$4,$5)")
             .bind(chapter)
             .bind(version)
             .bind(bucket)
             .bind(sha.as_slice())
-            .bind(size as i64)
+            .bind(size)
             .fetch_one(&app)
             .await
             .unwrap();

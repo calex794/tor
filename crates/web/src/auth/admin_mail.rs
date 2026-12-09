@@ -104,16 +104,16 @@ pub(super) async fn index(
     for user in &users {
         write!(body, r#"<article class="me-now-card"><a href="/odmen/mail/users/{}">{}</a><p>Диалогов: {}</p></article>"#, user.user_id, escape_html(&user.display_name), user.conversation_count).expect("user");
     }
-    if users.len() == 50 {
-        if let Some(last) = users.last() {
-            write!(
-                body,
-                r#"<a href="/odmen/mail?q={}&amp;before={}">Предыдущие пользователи</a>"#,
-                encode_query(q),
-                last.user_id
-            )
-            .expect("pagination");
-        }
+    if users.len() == 50
+        && let Some(last) = users.last()
+    {
+        write!(
+            body,
+            r#"<a href="/odmen/mail?q={}&amp;before={}">Предыдущие пользователи</a>"#,
+            encode_query(q),
+            last.user_id
+        )
+        .expect("pagination");
     }
     body.push_str("</section>");
     private_response(shell("Почта пользователей", &body), &[])
@@ -149,15 +149,15 @@ pub(super) async fn user(
     for row in &rows {
         write!(body, r#"<article class="me-now-card"><a href="/odmen/mail/{}">Открыть диалог №{}</a><p>Участники: пользователь №{} и пользователь №{}</p><p>Сообщений: {}</p></article>"#, row.id, row.id, row.user_low, row.user_high, row.message_count).expect("mailbox");
     }
-    if rows.len() == 50 {
-        if let Some(last) = rows.last() {
-            write!(
-                body,
-                r#"<a href="/odmen/mail/users/{user_id}?before={}">Предыдущие диалоги</a>"#,
-                last.id
-            )
-            .expect("pagination");
-        }
+    if rows.len() == 50
+        && let Some(last) = rows.last()
+    {
+        write!(
+            body,
+            r#"<a href="/odmen/mail/users/{user_id}?before={}">Предыдущие диалоги</a>"#,
+            last.id
+        )
+        .expect("pagination");
     }
     body.push_str("</section>");
     private_response(shell("Диалоги пользователя", &body), &[])
@@ -208,15 +208,15 @@ fn messages_section(rows: &[AdminDirectMessage], older_link: &str) -> String {
         )
         .expect("admin chat message");
     }
-    if rows.len() == 50 {
-        if let Some(first) = rows.first() {
-            write!(
-                body,
-                r#"<a href="{older_link}?before={}">Предыдущие сообщения</a>"#,
-                first.id,
-            )
-            .expect("admin history cursor");
-        }
+    if rows.len() == 50
+        && let Some(first) = rows.first()
+    {
+        write!(
+            body,
+            r#"<a href="{older_link}?before={}">Предыдущие сообщения</a>"#,
+            first.id,
+        )
+        .expect("admin history cursor");
     }
     body.push_str("</section>");
     body
@@ -252,15 +252,15 @@ pub(super) async fn groups(
         )
         .expect("group list");
     }
-    if rows.len() == 50 {
-        if let Some(last) = rows.last() {
-            write!(
-                body,
-                r#"<a href="/odmen/mail/groups?before={}">Предыдущие группы</a>"#,
-                last.id,
-            )
-            .expect("group pagination");
-        }
+    if rows.len() == 50
+        && let Some(last) = rows.last()
+    {
+        write!(
+            body,
+            r#"<a href="/odmen/mail/groups?before={}">Предыдущие группы</a>"#,
+            last.id,
+        )
+        .expect("group pagination");
     }
     body.push_str("</section>");
     private_response(shell("Групповые чаты", &body), &[])
@@ -326,15 +326,15 @@ pub(super) async fn book_rooms(
         )
         .expect("book-room list");
     }
-    if rows.len() == 50 {
-        if let Some(last) = rows.last() {
-            write!(
-                body,
-                r#"<a href="/odmen/mail/book-rooms?before={}">Предыдущие книжные чаты</a>"#,
-                last.book_id,
-            )
-            .expect("book-room pagination");
-        }
+    if rows.len() == 50
+        && let Some(last) = rows.last()
+    {
+        write!(
+            body,
+            r#"<a href="/odmen/mail/book-rooms?before={}">Предыдущие книжные чаты</a>"#,
+            last.book_id,
+        )
+        .expect("book-room pagination");
     }
     body.push_str("</section>");
     private_response(shell("Книжные чаты", &body), &[])

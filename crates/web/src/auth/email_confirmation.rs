@@ -297,11 +297,11 @@ pub(super) async fn resend(
     };
     // This transaction rechecks the live session, revision, proof and
     // cooldown under account lock. A stale page cannot authorize a request.
-    match state
+    let resent = state
         .accounts
         .request_registration_resend(actor, &session_token_digest(&session), &candidate, source)
-        .await
-    {
+        .await;
+    match resent {
         Ok(Some(_)) => response(Redirect::to("/me"), &[]),
         Ok(None) => response(StatusCode::CONFLICT, &[]),
         Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, &[]),

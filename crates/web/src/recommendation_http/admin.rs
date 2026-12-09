@@ -97,18 +97,17 @@ fn validate_control(body: &Control) -> Result<(), FeedbackError> {
     {
         return Err(FeedbackError::Invalid);
     }
-    if let Some(generation) = &body.generation {
-        if generation.len() != 36
+    if let Some(generation) = &body.generation
+        && (generation.len() != 36
             || !generation.bytes().enumerate().all(|(index, byte)| {
                 if [8, 13, 18, 23].contains(&index) {
                     byte == b'-'
                 } else {
                     byte.is_ascii_hexdigit()
                 }
-            })
-        {
-            return Err(FeedbackError::Invalid);
-        }
+            }))
+    {
+        return Err(FeedbackError::Invalid);
     }
     if matches!(&body.action, Action::Activate) && body.generation.is_none() {
         return Err(FeedbackError::Invalid);

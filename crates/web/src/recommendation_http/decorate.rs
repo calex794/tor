@@ -34,12 +34,12 @@ fn page_csrf(state: &Runtime, request: &HeaderMap, response: &HeaderMap) -> (Str
         "tor-dev-csrf="
     };
     for cookie in response.get_all(header::SET_COOKIE) {
-        if let Ok(cookie) = cookie.to_str() {
-            if let Some(rest) = cookie.strip_prefix(name) {
-                let token = rest.split(';').next().unwrap_or("");
-                if tor_recommendations::domain::feedback::valid_token(token) {
-                    return (token.to_owned(), Vec::new());
-                }
+        if let Ok(cookie) = cookie.to_str()
+            && let Some(rest) = cookie.strip_prefix(name)
+        {
+            let token = rest.split(';').next().unwrap_or("");
+            if tor_recommendations::domain::feedback::valid_token(token) {
+                return (token.to_owned(), Vec::new());
             }
         }
     }

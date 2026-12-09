@@ -38,6 +38,7 @@ impl PgFreePackCatalog {
         {
             return Err(AuthorError::Invalid);
         }
+        let size_bytes = i64::try_from(size_bytes).map_err(|_| AuthorError::Invalid)?;
         let row = sqlx::query(
             "SELECT p.bucket,p.object_key,p.pack_bytes,p.seek_table_start,
                     g.frame_offset,g.frame_bytes,
@@ -56,7 +57,7 @@ impl PgFreePackCatalog {
         .bind(chapter)
         .bind(version)
         .bind(sha256.as_slice())
-        .bind(size_bytes as i64)
+        .bind(size_bytes)
         .bind(original_bucket)
         .fetch_optional(&self.pool)
         .await
@@ -155,6 +156,7 @@ impl PgFreePackCatalog {
         {
             return Err(AuthorError::Invalid);
         }
+        let size_bytes = i64::try_from(size_bytes).map_err(|_| AuthorError::Invalid)?;
         let row = sqlx::query(
             "SELECT pack.bucket,pack.object_key,pack.pack_bytes,
                     pack.seek_table_start,g.frame_offset,g.frame_bytes,
@@ -203,7 +205,7 @@ impl PgFreePackCatalog {
         .bind(chapter)
         .bind(version)
         .bind(sha256.as_slice())
-        .bind(size_bytes as i64)
+        .bind(size_bytes)
         .bind(expected_bucket)
         .bind(generation)
         .fetch_optional(&self.pool)

@@ -111,8 +111,7 @@ fn render_reviewed(
         };
         format!("<option value=\"{value}\"{selected}>{label}</option>")
     })
-    .collect::<Vec<_>>()
-    .join("");
+    .collect::<String>();
     let outcome_options = [
         ("all", "Все решения"),
         ("approved", "Одобрено"),
@@ -127,8 +126,7 @@ fn render_reviewed(
         };
         format!("<option value=\"{value}\"{selected}>{label}</option>")
     })
-    .collect::<Vec<_>>()
-    .join("");
+    .collect::<String>();
     pages::layout(
         "Рассмотренные заявки модерации",
         "Закрытая история решений по регистрации, обложкам и удалению.",

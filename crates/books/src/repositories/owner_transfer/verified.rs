@@ -437,6 +437,7 @@ impl PgOwnerTransfer {
         .execute(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        tx.commit().await.map_err(|_| AuthorError::Unavailable)
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(())
     }
 }

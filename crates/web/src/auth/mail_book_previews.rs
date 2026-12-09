@@ -327,7 +327,8 @@ pub(super) async fn enrich(
             let catalog = PgCatalog::new(pool.clone());
             jobs.spawn(async move { (id, GetPublicBook::new(&catalog).execute(id).await) });
         }
-        while let Some(result) = jobs.join_next().await {
+        while !jobs.is_empty() {
+            let result = jobs.join_next().await.expect("nonempty lookup queue");
             if let Ok((id, outcome)) = result {
                 match outcome {
                     Ok(Some(book)) => {
@@ -358,7 +359,8 @@ pub(super) async fn enrich(
                 )
             });
         }
-        while let Some(result) = jobs.join_next().await {
+        while !jobs.is_empty() {
+            let result = jobs.join_next().await.expect("nonempty lookup queue");
             if let Ok((id, Ok(Some(title)))) = result {
                 owned_titles.insert(id, title);
             }

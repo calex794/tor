@@ -245,12 +245,11 @@ async fn grant(
             // The restricted scripted reader uses the same source endpoint
             // as no-script navigation. Allow its verified render ACK only
             // after the full source was successfully retrieved and rechecked.
-            if matches!(&record, AuthorizedFree::Current(current) if current.requires_same_origin) {
-                if let Err(status) =
+            if matches!(&record, AuthorizedFree::Current(current) if current.requires_same_origin)
+                && let Err(status) =
                     issue_open_intent(&state, digest.as_ref(), record.edition(), true).await
-                {
-                    return private_response(status, &[]);
-                }
+            {
+                return private_response(status, &[]);
             }
             record_served_open(
                 &state.accounts,
@@ -273,16 +272,13 @@ async fn grant(
     let record = authorized.edition();
     // A verified signed SINGLE may finish loading after V2 is published.
     // Save an actor/version/SHA permit before releasing the signed URL.
-    if !saved && method == Method::GET {
-        if let Err(status) = issue_open_intent(&state, digest.as_ref(), record, false).await {
-            return private_response(status, &[]);
-        }
+    if !saved
+        && method == Method::GET
+        && let Err(status) = issue_open_intent(&state, digest.as_ref(), record, false).await
+    {
+        return private_response(status, &[]);
     }
-    let sha256 = record
-        .sha256
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let sha256 = hex::encode(record.sha256);
     let response = Json(FreeGrant {
         schema: "tor.free-s3-grant.v1",
         chapter_id: record.chapter_id.to_string(),

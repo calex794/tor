@@ -197,7 +197,9 @@ pub(super) async fn check_alternative_writes(
         check_copy(client, bucket, key, &source, expected).await;
         for source in [PartSource::Bytes, PartSource::Copy(&source)] {
             for conditional in [false, true] {
-                match check_multipart(client, bucket, key, expected, source, conditional).await {
+                let blocked_at =
+                    check_multipart(client, bucket, key, expected, source, conditional).await;
+                match blocked_at {
                     BlockedAt::Initiation => initiation += 1,
                     BlockedAt::Part => part += 1,
                     BlockedAt::Completion => completion += 1,

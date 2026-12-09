@@ -209,11 +209,7 @@ pub(super) async fn grant(
             chapter_id: record.chapter_id.to_string(),
             version_id: record.version_id.to_string(),
             url: signed,
-            sha256: record
-                .sha256
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect(),
+            sha256: hex::encode(record.sha256),
             size_bytes: record.size_bytes,
         }),
         &[],

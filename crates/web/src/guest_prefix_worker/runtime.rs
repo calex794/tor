@@ -56,12 +56,10 @@ fn start_inner<S: FreeChapterStore + Send + Sync + 'static>(
                 Ok(Ok(GuestPrefixWorkerOutcome::Idle)) => {
                     // Drain due work before adding a new bounded catalog page.
                     // Retry-only rows are not busy-spun; PgOutbox owns backoff.
-                    match tokio::time::timeout(
-                        Duration::from_secs(10),
-                        repo.checkpoint_sweep_step(),
-                    )
-                    .await
-                    {
+                    let swept =
+                        tokio::time::timeout(Duration::from_secs(10), repo.checkpoint_sweep_step())
+                            .await;
+                    match swept {
                         Ok(Ok(GuestPrefixCheckpointOutcome::Advanced { .. })) => {
                             (Duration::from_secs(1), Outcome::Progress)
                         }

@@ -147,7 +147,9 @@ where
     let frame = before.1.pack_frame().ok_or(StorageError::Invalid)?.clone();
     let encoded = deadline.wait(store.fetch_frame(&frame)).await??;
     let source = decode_exact_frame(&frame, &encoded)?;
-    match deadline.wait(resolve()).await?? {
+    // Complete and drop the authorization future before releasing the bytes.
+    let after = deadline.wait(resolve()).await??;
+    match after {
         None => Err(StorageError::Invalid),
         Some(after) if after != before => Err(StorageError::Conflict),
         Some(_) => Ok((before.0, source)),
