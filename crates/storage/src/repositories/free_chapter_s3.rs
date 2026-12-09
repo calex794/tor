@@ -191,3 +191,28 @@ impl FreeChapterStore for S3FreeChapterStore {
         SecretValue::new(url).map_err(|_| StorageError::Unavailable)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_metadata_requires_exact_nonnegative_content_length() {
+        let object = FreeChapterObject::for_markdown(10, 20, "Exact body").unwrap();
+        let digest = hex::encode(object.sha256());
+        let matches = |length| {
+            S3FreeChapterStore::metadata_matches(
+                &object,
+                length,
+                Some(FREE_MARKDOWN_CONTENT_TYPE),
+                None,
+                Some(digest.as_str()),
+            )
+        };
+        let expected = i64::try_from(object.size_bytes()).unwrap();
+        assert!(matches(Some(expected)));
+        for invalid in [None, Some(-1), Some(0), Some(expected + 1), Some(i64::MAX)] {
+            assert!(!matches(invalid));
+        }
+    }
+}
