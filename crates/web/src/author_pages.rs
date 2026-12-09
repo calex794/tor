@@ -213,7 +213,12 @@ pub fn layers_index_for_owner(
 pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<String> {
     let mut options = String::new();
     for (id, name) in teams {
-        write!(options, "<option value=\"{id}\">{}</option>", escape_html(name)).expect("String");
+        write!(
+            options,
+            "<option value=\"{id}\">{}</option>",
+            escape_html(name)
+        )
+        .expect("String");
     }
     let content = include_str!("../templates/author_new_book.html")
         .replace(
