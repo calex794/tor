@@ -358,7 +358,7 @@ export function renderPaidBlocks(container, text, onSave, onImage = null) {
   blocks.forEach((block, index) => {
     const section = document.createElement("section");
     section.className = "reader-piece";
-    section.id = "p-" + (index + 1);
+    section.id = (onSave ? "p-" : "layer-p-") + (index + 1);
     // Paid Markdown remains inert text. Only an isolated, exact
     // ![caption](asset:uuid) marker is upgraded to a private image figure.
     // No external URL, HTML, data: or arbitrary Markdown is interpreted.
@@ -401,20 +401,22 @@ export function renderPaidBlocks(container, text, onSave, onImage = null) {
       paragraph.textContent = media ? block.slice(cursor).trim() : block;
       section.append(paragraph);
     }
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "reader-save-button";
-    button.textContent = "Сохранить место здесь";
-    button.setAttribute("aria-label", "Сохранить после фрагмента " + (index + 1));
-    button.addEventListener("click", () => onSave(index + 1, block.length));
-    section.append(button);
+    if (onSave) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "reader-save-button";
+      button.textContent = "Сохранить место здесь";
+      button.setAttribute("aria-label", "Сохранить после фрагмента " + (index + 1));
+      button.addEventListener("click", () => onSave(index + 1, block.length));
+      section.append(button);
+    }
     container.append(section);
     for (const [frame, id, alt] of mediaFrames) onImage(frame, id, alt);
   });
   return blocks;
 }
 
-// A small lazy queue avoids issuing dozens of purchase+S3 grants for images
+// A small lazy queue bounds private image requests
 // outside the viewport. No signed URL, key, image or Blob is stored beyond
 // this page. Revoke cached Blob URLs on navigation and bound resident images.
 export function privateImageLoader(root, chapter, version, purchase, csrf, s3Origin) {
@@ -445,15 +447,13 @@ export function privateImageLoader(root, chapter, version, purchase, csrf, s3Ori
   const load = async ({ frame, id, alt }) => {
     if (closed || !frame.isConnected) return;
     try {
-      const grant = await api(
-        "/api/v1/reader/chapters/" + chapter + "/assets/" + id + "/delivery-grants",
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
-          body: JSON.stringify({ purchase_id: purchase }),
-        }
-      );
-      const blob = await decryptPaidAsset(grant, chapter, version, id, s3Origin);
+      const blob = root.dataset.paidVerifiedAssets === "same-origin-v1"
+        ? await readSelectedPaidAsset(chapter, version, id, purchase, csrf)
+        : await decryptPaidAsset(await api(
+          "/api/v1/reader/chapters/" + chapter + "/assets/" + id + "/delivery-grants",
+          { method: "POST", headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
+            body: JSON.stringify({ purchase_id: purchase }) }
+        ), chapter, version, id, s3Origin);
       if (closed || !frame.isConnected) return;
       const url = URL.createObjectURL(blob);
       // Never retain unbounded image Blobs while reading a long chapter.
