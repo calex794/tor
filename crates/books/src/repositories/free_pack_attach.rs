@@ -98,7 +98,8 @@ impl PgFreePackCatalog {
                 return Err(AuthorError::Invalid);
             }
         }
-        let manifest_bytes = i64::try_from(target.manifest_bytes).map_err(|_| AuthorError::Invalid)?;
+        let manifest_bytes =
+            i64::try_from(target.manifest_bytes).map_err(|_| AuthorError::Invalid)?;
         let pack_bytes = i64::try_from(target.pack_bytes).map_err(|_| AuthorError::Invalid)?;
         let seek_table_start =
             i64::try_from(target.seek_table_start).map_err(|_| AuthorError::Invalid)?;
