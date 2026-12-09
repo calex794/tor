@@ -148,7 +148,7 @@ impl TrafficRecorder {
     }
 
     pub fn uptime_millis(&self) -> u64 {
-        self.started.elapsed().as_millis().min(u64::MAX as u128) as u64
+        u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX)
     }
 
     pub fn try_record(&self, event: BehaviorEvent) -> bool {

@@ -84,7 +84,7 @@ async fn read_image(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let hash: [u8; 32] = Sha256::digest(&bytes).into();
-    if hash != digest || bytes.len() as i64 != size {
+    if hash != digest || i64::try_from(bytes.len()).ok() != Some(size) {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
     Ok(bytes)

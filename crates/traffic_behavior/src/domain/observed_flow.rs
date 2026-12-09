@@ -11,6 +11,9 @@ use std::{
 
 pub const MAX_OBSERVED_HOURS: usize = 48;
 const MAX_CELL: u64 = 1_000_000_000;
+// The two exported dimension indices come from four-entry arrays.
+// Every admitted cell also fits the signed PostgreSQL BIGINT column.
+const _: () = assert!(MAX_CELL <= 9_223_372_036_854_775_807);
 const LAST_HOUR: i64 = 253_402_297_200;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

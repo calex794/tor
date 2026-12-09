@@ -93,7 +93,7 @@ impl ChapterImportObjectStore for MemoryStore {
     ) -> Result<Vec<u8>, StoreError> {
         let store = self.0.lock().await;
         let bytes = store.get(key).ok_or(StoreError::Unavailable)?;
-        if bytes.len() != expected_size as usize || bytes.len() > max_bytes {
+        if usize::try_from(expected_size).ok() != Some(bytes.len()) || bytes.len() > max_bytes {
             return Err(StoreError::Corrupt);
         }
         let bytes = bytes.clone();
@@ -148,7 +148,7 @@ impl CoverObjectStore for MemoryCoverStore {
         size: i64,
     ) -> Result<bool, CoverError> {
         Ok(self.0.lock().await.get(key).is_some_and(|bytes| {
-            bytes.len() as i64 == size && Sha256::digest(bytes).as_slice() == hash
+            i64::try_from(bytes.len()) == Ok(size) && Sha256::digest(bytes).as_slice() == hash
         }))
     }
 }

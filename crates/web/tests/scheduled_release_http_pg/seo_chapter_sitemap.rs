@@ -23,7 +23,7 @@ async fn auth_read_chapter_sitemap_uses_live_generation_evidence() {
     let reader = PgReader::new(pool);
     let saved = publish(&author, owner, book, 1, 'm', "Exact SEO chapter.").await;
     let generation = saved.chapter_id;
-    let id = generation as u64;
+    let id = u64::try_from(generation).unwrap();
     let bucket = u32::try_from((id - 1) / 10_000).unwrap();
     let origin = TrustedSeoOrigin::from_config("https://pandaolate.ru").unwrap();
     let sitemap =
