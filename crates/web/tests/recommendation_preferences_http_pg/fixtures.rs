@@ -134,10 +134,11 @@ impl Harness {
     }
 
     pub fn command(&self, actor: &Actor, key: &str) -> Value {
-        let digest: String = session_token_digest(key)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+        use std::fmt::Write as _;
+        let mut digest = String::with_capacity(64);
+        for byte in session_token_digest(key) {
+            write!(digest, "{byte:02x}").expect("writing to String");
+        }
         serde_json::from_str(&self.sql(&format!(
             "SELECT json_build_object('key',encode(command_key,'hex'),
                'hash',encode(payload_hash,'hex'),'revision',result_revision,

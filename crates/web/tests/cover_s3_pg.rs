@@ -945,11 +945,11 @@ async fn obs09_private_s3_postgres_worker_http_and_tamper_denial() {
     // adapter still checks GET bytes and refuses to leak corrupted images.
     let mut damaged = card_original.clone();
     *damaged.last_mut().unwrap() ^= 0x7f;
-    let claimed_hash: String = card
-        .sha256
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    use std::fmt::Write as _;
+    let mut claimed_hash = String::with_capacity(64);
+    for byte in &card.sha256 {
+        write!(claimed_hash, "{byte:02x}").expect("writing to String");
+    }
     client
         .put_object()
         .bucket(BUCKET)

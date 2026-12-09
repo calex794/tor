@@ -341,8 +341,8 @@ pub(crate) fn saved_free_reader_with_transport(
     // Keep the canonical source/UTF-16 manifest identical to the public
     // progress reader, but serve a different, pin-gated sync endpoint.
     let mut progress_attributes = String::new();
-    let mut progress_notice = String::new();
-    let mut script = String::new();
+    let mut progress_notice = "";
+    let mut script = "";
     if chapter.ordinary_deleted {
         let mut offsets = String::new();
         let mut start = 0_usize;
@@ -366,14 +366,14 @@ pub(crate) fn saved_free_reader_with_transport(
             chapter.version_id,
             escape_html(csrf)
         );
-        progress_notice = "<p data-free-progress-notice hidden role=\"status\"></p>".to_owned();
-        script = "<script defer src=\"/assets/newboo-archive-progress.js\"></script>".to_owned();
+        progress_notice = "<p data-free-progress-notice hidden role=\"status\"></p>";
+        script = "<script defer src=\"/assets/newboo-archive-progress.js\"></script>";
     }
 
     let s3 = cfg!(feature = "s3-free") && chapter.body_markdown.is_empty();
     if s3 {
         (progress_attributes, body) = source_shell::build(chapter, csrf, transport);
-        script = "<script defer src=\"/assets/newboo-free-s3-reader.js\"></script>".to_owned();
+        script = "<script defer src=\"/assets/newboo-free-s3-reader.js\"></script>";
     }
     let resume = if chapter
         .saved_place

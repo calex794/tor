@@ -148,7 +148,7 @@ fn deterministic_pack_key(batch: &PackPlannerBatch) -> String {
         hash.update(source.size_bytes.to_be_bytes());
     }
     let digest = hash.finalize();
-    let fingerprint: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    let fingerprint = hex::encode(digest);
     format!(
         "private/free-packs/auto/{}/{fingerprint}.zst",
         batch.book_id

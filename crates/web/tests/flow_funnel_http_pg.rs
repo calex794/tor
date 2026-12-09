@@ -182,17 +182,12 @@ fn assert_report(html: &str, report: &FlowFunnelReport) {
             .next()
             .unwrap();
         assert!(section.contains(&period.from_utc) && section.contains(&period.until_utc));
-        if period.counts.is_none() {
+        let Some(counts) = period.counts.as_ref() else {
             assert!(section.contains("Нет сохранённых посещений книг"));
             assert!(!section.contains("data-metric=\"cohorts\""));
             continue;
-        }
-        for (metric, value) in metrics(
-            period
-                .counts
-                .as_ref()
-                .unwrap_or(&FlowFunnelCounts::default()),
-        ) {
+        };
+        for (metric, value) in metrics(counts) {
             let marker = format!("data-metric=\"{metric}\"");
             let actual = section
                 .split(&marker)
@@ -204,14 +199,7 @@ fn assert_report(html: &str, report: &FlowFunnelReport) {
                 .split('<')
                 .next()
                 .unwrap();
-            assert_eq!(
-                actual,
-                if period.counts.is_some() {
-                    value.to_string()
-                } else {
-                    "Нет измерения".to_owned()
-                }
-            );
+            assert_eq!(actual, value.to_string());
         }
         for row in &period.rows {
             assert!(section.contains(&format!(

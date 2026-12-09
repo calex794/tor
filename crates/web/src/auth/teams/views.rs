@@ -50,8 +50,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
         owned
             .iter()
             .map(|team| team_card(team.id, &team.name, "Владелец"))
-            .collect::<Vec<_>>()
-            .join("")
+            .collect::<String>()
     };
     let joined_cards = if joined.is_empty() {
         empty(
@@ -62,8 +61,7 @@ pub(super) fn index(owned: &[TranslationTeam], joined: &[(i64, String)], csrf: &
         joined
             .iter()
             .map(|(id, name)| team_card(*id, name, "Участник"))
-            .collect::<Vec<_>>()
-            .join("")
+            .collect::<String>()
     };
     let header = heading(
         "Мои команды",

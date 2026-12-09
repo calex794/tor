@@ -326,17 +326,19 @@ async fn perf_static_mixed_cpu_lanes_and_s3_range_rss() {
         prepared.manifest_bytes(),
     )
     .unwrap();
+    use std::fmt::Write as _;
+    let body = "x".repeat(1300);
+    let mut import = String::with_capacity(540_000);
+    for n in 1..=400 {
+        writeln!(import, "Глава {n}: Benchmark\n{body}").expect("writing to String");
+    }
     let fixture = Fixture {
         client,
         prepared,
         frame: verified.frames()[0].clone(),
         sources,
         image: Arc::new(cover_png()),
-        import: Arc::new(
-            (1..=400)
-                .map(|n| format!("Глава {n}: Benchmark\n{}\n", "x".repeat(1300)))
-                .collect(),
-        ),
+        import: Arc::new(import),
         hash: Arc::new(hash_password(PASSWORD).unwrap()),
     };
     phase(&fixture, false).await;

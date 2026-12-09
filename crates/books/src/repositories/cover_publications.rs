@@ -24,7 +24,7 @@ pub struct PublicCoverPublication {
 
 impl PublicCoverPublication {
     pub fn object_key(&self) -> String {
-        let digest: String = self.sha256.iter().map(|b| format!("{b:02x}")).collect();
+        let digest = hex::encode(self.sha256);
         format!(
             "public/covers/{}/{}/{}-{digest}.webp",
             self.book_id, self.slot_revision, self.variant_name

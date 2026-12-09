@@ -2,7 +2,12 @@
 use super::{save_chapter, send, PgAuthoring, Router, SaveChapterRequest, StatusCode, ORIGIN};
 
 fn percent_encode(raw: &str) -> String {
-    raw.bytes().map(|byte| format!("%{byte:02X}")).collect()
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(raw.len().saturating_mul(3));
+    for byte in raw.bytes() {
+        write!(encoded, "%{byte:02X}").expect("writing to String");
+    }
+    encoded
 }
 
 pub(super) async fn verify(

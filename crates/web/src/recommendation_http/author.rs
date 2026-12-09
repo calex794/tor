@@ -62,17 +62,18 @@ pub(super) async fn page(
         Err(error) => return denied(error),
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-    let options = [
+    use std::fmt::Write as _;
+    let mut options = String::new();
+    for (value, label) in [
         ("unreviewed", "Не проверено — не рекомендовать"),
         ("general", "Для общей аудитории"),
         (
             "adult",
             "Только взрослым — не рекомендовать до проверки возрастных прав",
         ),
-    ]
-    .into_iter()
-    .map(|(value, label)| {
-        format!(
+    ] {
+        write!(
+            options,
             "<option value=\"{value}\" {}>{label}</option>",
             if value == settings.audience {
                 "selected"
@@ -80,8 +81,8 @@ pub(super) async fn page(
                 ""
             }
         )
-    })
-    .collect::<String>();
+        .expect("writing to String");
+    }
     let related = settings
         .related
         .iter()

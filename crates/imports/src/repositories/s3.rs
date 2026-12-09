@@ -38,7 +38,12 @@ impl S3ChapterImportStore {
     }
 
     fn hex(hash: &[u8; 32]) -> String {
-        hash.iter().map(|byte| format!("{byte:02x}")).collect()
+        use std::fmt::Write as _;
+        let mut encoded = String::with_capacity(64);
+        for byte in hash {
+            write!(encoded, "{byte:02x}").expect("writing to String");
+        }
+        encoded
     }
 
     async fn verify_head(

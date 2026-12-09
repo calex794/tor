@@ -67,7 +67,7 @@ pub(super) async fn limit(
                 format!("support:default:ip:{ip}")
             } else {
                 // Fallback for in-process tests and unverified local transport.
-                let encoded: String = hash.iter().map(|b| format!("{b:02x}")).collect();
+                let encoded = hex::encode(hash);
                 format!("support:default:guest:{encoded}")
             };
             (identity, 60)

@@ -159,7 +159,11 @@ async fn h_web_10_s3_provider_put_head_get_and_private_corruption() {
     let mut damaged = bytes.clone();
     let last = damaged.last_mut().unwrap();
     *last ^= 0x7f;
-    let claimed_sha: String = sha.iter().map(|b| format!("{b:02x}")).collect();
+    use std::fmt::Write as _;
+    let mut claimed_sha = String::with_capacity(64);
+    for byte in &sha {
+        write!(claimed_sha, "{byte:02x}").expect("writing to String");
+    }
     client
         .put_object()
         .bucket(BUCKET)

@@ -243,11 +243,7 @@ fn direct_pack_key(book: i64, actor: i64, command_key: &str, digest: [u8; 32]) -
     hasher.update(actor.to_be_bytes());
     hasher.update(command_key.as_bytes());
     hasher.update(digest);
-    let id: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let id = hex::encode(hasher.finalize());
     format!("private/free-packs/import/{book}/{id}.zst")
 }
 
