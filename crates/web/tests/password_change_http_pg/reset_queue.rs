@@ -40,7 +40,7 @@ pub(super) fn pg(url: &str, sql: &str) -> String {
 fn app(catalog: &PgCatalog, accounts: &PgAccounts) -> Router {
     tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
-        PgReader::new(catalog.pool().clone()),
+        PgReader::new(catalog.pool()),
         accounts.clone(),
         false,
         ORIGIN.to_owned(),
@@ -72,7 +72,7 @@ async fn a_07_reset_queue_http_generic_ack_and_restart_handoff() {
         Some("127.0.0.1:5432/tor_ci")
     );
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let db = accounts.pool();
     // Check the invalid key in a separate process before the working queue.
     tokio::task::spawn_blocking(|| {
@@ -263,7 +263,7 @@ async fn a_07_registration_handoff_restarts_without_duplicate_or_charge() {
         Some("127.0.0.1:5432/tor_ci")
     );
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let signer = QuotaKeySigner::from_hex(&key).unwrap();
     let queue = PgMailQueue::new(accounts.pool().clone());
     let nonce = SystemTime::now()
@@ -380,7 +380,7 @@ async fn invalid_quota_child() {
         Some("127.0.0.1:5432/tor_ci")
     );
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     // Invalid queue configuration must not fall through to the local MTA.
     let unavailable = app(&catalog, &accounts);
     let disabled = send(

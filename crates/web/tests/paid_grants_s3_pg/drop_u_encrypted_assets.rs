@@ -192,7 +192,7 @@ pub(super) async fn verify(
     let expected_png = hex::decode(PNG).unwrap();
     let image_source = Arc::new(
         PgPrivateDelivery::new(
-            catalog.pool().clone(),
+            catalog.pool(),
             store.clone(),
             kek.clone(),
             STORE.to_owned(),

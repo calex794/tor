@@ -90,7 +90,7 @@ fn hidden(markup: &str, name: &str) -> String {
 }
 
 fn app(url: &str, accounts: PgAccounts, catalog: PgCatalog) -> Router {
-    let reader = PgReader::new(catalog.pool().clone());
+    let reader = PgReader::new(catalog.pool());
     assert!(url.ends_with("/tor_ci"));
     tor_web::router_with_postgres_reading_auth(catalog, reader, accounts, false, ORIGIN.to_owned())
 }
@@ -104,7 +104,7 @@ async fn d_06_swap_http_disabled_by_default() {
     );
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let site = app(&url, accounts, catalog);
     assert_eq!(
         send(&site, "GET", "", ORIGIN, "").await.status(),

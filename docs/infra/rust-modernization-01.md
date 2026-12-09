@@ -501,3 +501,42 @@ copy of a database connection. Cumulative original review accounting:
 format_collect and needless_collect occurrences before closing
 memory/work. The original classification denominator is not a
 current lint count.
+
+## Redundant clone review, final tranche (06G2)
+
+Source: completed Production advisory run 48411536814, artifact
+16338437587, tested merge b2554d88bdd4cf0c074cd7a6bec62d02b653403c.
+Complete scan, cargo exit 0, 21 workspace members, 301 targets.
+The combined #1697 tree confirms redundant_clone 98 -> 71 and
+needless_pass_by_value remains 68. Memory/work 172 -> 146:
+27 removals and one additional format_push_string occurrence on
+the advanced main. Total diagnostics 6685. #1697 repository rules,
+PERF-STATIC and advisory audit are green; integration is not yet
+fully accepted at the start of this tranche.
+
+Read raw Cargo JSON and deduplicate all remaining redundant_clone
+primary coordinates. All 71 unique suggestions are machine-applicable
+deletions of .clone() after catalog.pool(), f.catalog.pool(), or
+self.catalog.pool(). Verify each diagnostic's actual source line
+against #1697 head c1533528d7a8a84cce21c3aae833147f823b7a76.
+PgCatalog::pool returns an owned PgPool handle, not a reference.
+Remove exactly the 71 second clones across 32 integration test
+files under crates/web/tests; no unrelated edits or line additions.
+Preserve existing pool ownership at every constructor, connections,
+DB isolation, test fixtures, SQL, assertions, access policy, crypto,
+browser and S3 verification. Existing test line counts unchanged
+(maximum 840, below the 1000-line integration test boundary).
+
+Original memory/work review: 333/333 classified, redundant_clone
+98/98 proposed eliminations (27 independently confirmed, 71 pending
+fresh audit). Do not claim that all current memory/work warnings
+are gone. On the prior audited tree 68 intentional ownership,
+5 format_collect, 1 needless_collect and 1 format_push_string
+remain in addition to the 71 clones. Reconcile residual and newly
+introduced occurrences before accepting the memory/work checkpoint.
+This tranche changes test code only and does not directly accelerate
+production. No dependencies, policies, schemas or deployment changed.
+Run full integration CI and the three-profile advisory audit on the
+combined 06F4/06G1/06G2 tree. Preserve source ancestry; accept the
+combined PR only after checks succeed. No local compiler/rustfmt
+available, no performance claim without measured benchmarks.
