@@ -88,7 +88,12 @@ fn scalar(url: &str, sql: &str) -> i64 {
     pg(url, sql).parse().expect("one integer PostgreSQL result")
 }
 fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(bytes.len().saturating_mul(2));
+    for byte in bytes {
+        write!(encoded, "{byte:02x}").expect("writing to String");
+    }
+    encoded
 }
 async fn account(accounts: &PgAccounts, email: &str) -> (i64, String) {
     let token = generate_session_token();
