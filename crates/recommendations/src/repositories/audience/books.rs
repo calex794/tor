@@ -36,8 +36,8 @@ impl PgDiscoveryAudience {
             .bind(query.without_genre)
             .bind(query.without_tag)
             .bind(query.after_id)
-            .bind((BOOK_DISCOVERY_PAGE_SIZE + 1) as i64)
-            .bind((BOOK_DISCOVERY_FILTER_OPTIONS + 1) as i64)
+            .bind(i64::try_from(BOOK_DISCOVERY_PAGE_SIZE + 1).map_err(|_| DiscoveryError::Unavailable)?)
+            .bind(i64::try_from(BOOK_DISCOVERY_FILTER_OPTIONS + 1).map_err(|_| DiscoveryError::Unavailable)?)
             .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;
