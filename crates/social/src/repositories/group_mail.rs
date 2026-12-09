@@ -76,7 +76,7 @@ impl PgGroupMail {
         .fetch_one(&mut *tx)
         .await
         .map_err(unavailable)?;
-        if found != members.len() as i64 {
+        if i64::try_from(members.len()) != Ok(found) {
             return Err(MailError::NotFound);
         }
         // A group invitation must not bypass a block between any two
