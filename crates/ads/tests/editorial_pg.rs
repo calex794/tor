@@ -730,7 +730,10 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
     assert_eq!(row.len(), 40);
     let ids = row.iter().map(|card| card.book_id).collect::<Vec<_>>();
     assert_eq!(ids, books[1..41]);
-    assert_eq!(ids.iter().collect::<std::collections::HashSet<_>>().len(), 40);
+    assert_eq!(
+        ids.iter().collect::<std::collections::HashSet<_>>().len(),
+        40
+    );
     let fallback = editorial
         .cards(None, PromotionSlot::HomeFeatured, None)
         .await
