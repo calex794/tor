@@ -446,3 +446,58 @@ zero memory/work warnings. Fresh three-profile audit on the combined
 main-based tree is required to establish actual counts. No runtime
 gain claimed, no policy, dependency, migration, source or deployment
 change in this documentation-only checkpoint.
+
+## Redundant clone review, first tranche (06G1)
+
+#1696 passed integration 25/25, compiler audit 4/4 and repository
+rules. Its Production artifact 16337246173 from run 48407848639
+(tested merge cac8139816cbcf0adee09da06e59e844f16552e1) confirms:
+6696 total diagnostics, 172 memory/work; needless_pass_by_value
+85 -> 68 across the combined changes, exactly 17 eliminations.
+Remaining: 98 redundant_clone, 5 format_collect, 1 needless_collect,
+and 68 intentionally retained ownership sites. All 21 workspace
+members and 301 reported targets; complete advisory scan.
+
+Review the 27 unique original redundant_clone locations outside
+crates/web/tests, across 17 Rust paths. This branch is stacked on
+the green documentation-only #1696 head f1a70a3b; main remains
+9baca61d. Recheck each target line and base blob SHA. Remove exactly
+27 diagnosed clone calls, including 13 production sites and 14
+test/example sites. Do not remove clones outside the audit queue.
+
+- books zip_import.rs: move the normalized filename into the duplicate
+  detection set after the suffix checks. Avoid one owned String copy
+  per admitted member, preserve original filename, case-insensitive
+  collision rejection, extension checks, traversal and size bounds.
+  Add explicit case-insensitive collision test with distinct chapter
+  numbers to distinguish the filename and chapter-number checks.
+- web auth.rs: move the final owned pool into notification preferences.
+  editorial_http/display.rs, guest_prefix_worker/consumer.rs (2),
+  free_pack_worker/inventory_dry_run.rs (2), inventory_operator.rs,
+  public_reader_http.rs, drop_pack_bootstrap.rs (3),
+  paid_author_bootstrap/runtime.rs: remove second handle clone from
+  catalog.pool(), which already returns an owned PgPool. Keep the
+  same pool and connections, all schema probes, authorization and
+  bucket checks. Public reader discussion path benefits per call;
+  other production handle changes mainly concern setup.
+- web auth/reset_queue/support_reply/tests.rs (3), examples
+  drop_quarantine.rs and drop_pack_rollback_drill.rs: remove the
+  same redundant handle clone. Preserve all test/drill boundaries.
+- books chapter_file_import.rs, observability trace_store_daemon.rs,
+  mail services/launch/tests.rs (2), storage free_pack_proof.rs (4),
+  web pages/library/update/tests.rs: move existing owned final-use
+  fixtures (chapter vector, socket path, snapshots, sidecar, editions,
+  targets and page). Keep independent clones needed by earlier or
+  repeated checks. Preserve all assertion inputs and expected results.
+
+No new crate, API, policy, schema, permissions or deployment changes.
+All changed Rust files remain at most 600 lines. Local compiler and
+rustfmt unavailable; require full integration, formatting, repository
+rules and fresh three-profile audit. No benchmark or global speed
+claim; pool clone is primarily a reference count operation, not a
+copy of a database connection. Cumulative original review accounting:
+262/333 classified, 27/98 redundant_clone proposed eliminations;
+71 remaining in web integration-test files. Reconcile residual
+format_collect and needless_collect occurrences before closing
+memory/work. The original classification denominator is not a
+current lint count.
