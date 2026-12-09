@@ -184,7 +184,7 @@ impl Worker {
             .and_then(Result::ok),
             None => None,
         };
-        let persisted = result.unwrap_or(0).max(0) as u64;
+        let persisted = persisted_count(result, batch.len() as u64);
         self.counters
             .persisted
             .fetch_add(persisted, Ordering::Release);
@@ -234,6 +234,14 @@ impl Worker {
         completed
     }
 }
+fn persisted_count(result: Option<i64>, submitted: u64) -> u64 {
+    // An impossible acknowledgement must not certify unobserved persistence.
+    result
+        .and_then(|count| u64::try_from(count).ok())
+        .filter(|count| *count <= submitted)
+        .unwrap_or(0)
+}
+
 fn count(n: u64) -> Result<i64, ExposureError> {
     i64::try_from(n).map_err(|_| ExposureError::Unavailable)
 }
@@ -256,6 +264,17 @@ fn startup_gap(clock_ms: i64, age: Duration) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn persisted_count_rejects_impossible_acknowledgements() {
+        assert_eq!(persisted_count(None, 64), 0);
+        assert_eq!(persisted_count(Some(i64::MIN), 64), 0);
+        assert_eq!(persisted_count(Some(0), 64), 0);
+        assert_eq!(persisted_count(Some(63), 64), 63);
+        assert_eq!(persisted_count(Some(64), 64), 64);
+        assert_eq!(persisted_count(Some(65), 64), 0);
+        assert_eq!(persisted_count(Some(i64::MAX), 64), 0);
+    }
 
     #[test]
     fn startup_gap_keeps_submillisecond_losses_in_the_previous_issued_hour() {

@@ -13,7 +13,7 @@ use crate::{
     },
 };
 
-const PAGE_LIMIT: i64 = 8;
+const PAGE_LIMIT: usize = 8;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BodyAuditProgress {
@@ -142,8 +142,8 @@ impl PgBodyAudit {
         .await
         .map_err(|_| InventoryError::Unavailable)?;
 
-        let complete = rows.len() < PAGE_LIMIT as usize;
-        let scanned = rows.len() as i64;
+        let complete = rows.len() < PAGE_LIMIT;
+        let scanned = i64::try_from(rows.len()).map_err(|_| InventoryError::Unavailable)?;
         let mut counts = [0_i64; 5]; // verified, missing, bytes, metadata, skipped
         let mut findings = Vec::new();
         let mut last = cursor;
@@ -165,8 +165,12 @@ impl PgBodyAudit {
 
             // Pending/deleting/oversized objects have no evidence of corruption;
             // do not GET or classify them as missing.
+            let Ok(size_bytes) = u64::try_from(size) else {
+                counts[4] += 1;
+                continue;
+            };
             if !matches!(state.as_str(), "ready" | "attached")
-                || !(17..=G09_BODY_GET_MAX_BYTES as i64).contains(&size)
+                || !(17..=G09_BODY_GET_MAX_BYTES).contains(&size_bytes)
                 || hash.len() != 32
             {
                 counts[4] += 1;
@@ -182,7 +186,7 @@ impl PgBodyAudit {
                 .as_slice()
                 .try_into()
                 .map_err(|_| InventoryError::Invalid)?;
-            let object = ObjectRef::new(object_id.clone(), kind, digest, size as u64)
+            let object = ObjectRef::new(object_id.clone(), kind, digest, size_bytes)
                 .map_err(|_| InventoryError::Invalid)?;
             let result = match store.probe_registered_body(&object).await {
                 Ok(result) => result,

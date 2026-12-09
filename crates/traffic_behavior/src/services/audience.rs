@@ -80,7 +80,10 @@ pub(crate) fn report_from_rows(
     mut rows: Vec<FlowHour>,
 ) -> Result<FlowHourlyReport, FlowHourlyError> {
     let hours = validate_period(days)?;
-    let span = hours as i64 * HOUR_SECONDS;
+    let span = i64::try_from(hours)
+        .ok()
+        .and_then(|hours| hours.checked_mul(HOUR_SECONDS))
+        .ok_or(FlowHourlyError::Unavailable)?;
     let current_from = anchor
         .until_epoch
         .checked_sub(span)
@@ -112,7 +115,12 @@ pub(crate) fn report_from_rows(
                 _ => true,
             }
         });
-        if row.hour_epoch != previous_from + index as i64 * HOUR_SECONDS || invalid_counters {
+        let expected_epoch = i64::try_from(index)
+            .ok()
+            .and_then(|index| index.checked_mul(HOUR_SECONDS))
+            .and_then(|offset| previous_from.checked_add(offset))
+            .ok_or(FlowHourlyError::Unavailable)?;
+        if row.hour_epoch != expected_epoch || invalid_counters {
             return Err(FlowHourlyError::Unavailable);
         }
     }

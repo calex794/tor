@@ -88,10 +88,11 @@ impl<S: FreeChapterStore> DropPackWorker<S> {
     /// Claims at most one preapproved B job; it never creates specifications
     /// from untrusted manifests and never starts unless explicitly invoked.
     pub async fn run_one(&self) -> Result<PackWorkerResult, AuthorError> {
+        let lease_seconds = u64::try_from(self.lease_seconds).map_err(|_| AuthorError::Invalid)?;
         let Some(claim) = self.catalog.claim_pack_job(self.lease_seconds).await? else {
             return Ok(PackWorkerResult::Idle);
         };
-        let interval = Duration::from_secs((self.lease_seconds as u64 / 3).max(1));
+        let interval = Duration::from_secs((lease_seconds / 3).max(1));
         let mut timer = tokio::time::interval_at(Instant::now() + interval, interval);
         timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let running = self.process_claim(&claim);

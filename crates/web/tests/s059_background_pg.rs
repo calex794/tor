@@ -216,7 +216,7 @@ fn assert_outcomes(parent: u128, expected: &[(u8, Outcome)]) -> BackgroundPage {
         .collect();
     actual.sort_by_key(|row| row.0);
     assert_eq!(actual, expected);
-    assert_eq!(page.matches as usize, expected.len());
+    assert_eq!(usize::try_from(page.matches).unwrap(), expected.len());
     for (_, row) in &page.items {
         assert_eq!(row.parent_trace_id, parent);
         assert_ne!(row.trace_id, parent);

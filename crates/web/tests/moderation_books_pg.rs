@@ -157,6 +157,7 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
     )
     .parse()
     .unwrap();
+    assert!(book > 0);
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         PgReader::new(pool.clone()),
@@ -315,7 +316,7 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         "public:hidden:0"
     );
     assert!(PgReader::new(pool.clone())
-        .public_book_page(book as u64, 10, None)
+        .public_book_page(u64::try_from(book).unwrap(), 10, None)
         .await
         .unwrap()
         .is_none());
@@ -361,7 +362,7 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         StatusCode::SEE_OTHER
     );
     assert!(PgReader::new(pool.clone())
-        .public_book_page(book as u64, 10, None)
+        .public_book_page(u64::try_from(book).unwrap(), 10, None)
         .await
         .unwrap()
         .is_some());
@@ -502,7 +503,7 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         StatusCode::SEE_OTHER
     );
     assert!(PgReader::new(pool.clone())
-        .public_book_page(book as u64, 10, None)
+        .public_book_page(u64::try_from(book).unwrap(), 10, None)
         .await
         .unwrap()
         .is_none());
@@ -576,6 +577,7 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         .create_owned_book(book_owner, &registration)
         .await
         .unwrap();
+    assert!(fresh > 0);
     assert_eq!(
         pg(
             &url,
@@ -608,7 +610,7 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         "public:pending_moderation"
     );
     assert!(PgReader::new(pool.clone())
-        .public_book_page(fresh as u64, 10, None)
+        .public_book_page(u64::try_from(fresh).unwrap(), 10, None)
         .await
         .unwrap()
         .is_none());
@@ -689,7 +691,7 @@ async fn moderator_can_hold_and_release_book_without_publication_or_admin_privil
         "repeated generic approval must fail CAS"
     );
     assert!(PgReader::new(pool.clone())
-        .public_book_page(fresh as u64, 10, None)
+        .public_book_page(u64::try_from(fresh).unwrap(), 10, None)
         .await
         .unwrap()
         .is_some());

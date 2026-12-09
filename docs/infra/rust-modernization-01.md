@@ -114,3 +114,61 @@ Of 81 reviewed sites, 79 proposed changes remain, one intentional test
 collection and one deferred cover-key optimization. No new categories.
 Previous comparison candidate did not compile; results for that snapshot
 must not be treated as acceptance evidence for the corrected checkpoint.
+
+
+## Numeric checkpoint: resolve integration-deferred positions
+
+Combined numeric acceptance #1683 merged at
+3dfcc3286aff7dceb27e0e598581b81f56c96d2a, after Edition 2024 and the
+memory checkpoint #1681. All eleven source PRs and four combined
+acceptance workflows succeeded; 91 paths, including 12 reconciled paths.
+The original Production numeric queue (run 48298878880, artifact
+16282826115) contains 931 diagnostic coordinates.
+
+Before this slice: 417 classified, 202 prepared corrections already in
+main, 192 retained with rationale, 23 deferred. Reinspect all 23 deferred
+coordinates against the integrated source; all remain present.
+
+| Deferred source path under crates/ | Original diagnostics |
+| --- | ---: |
+| commerce/src/repositories/layer_composition.rs | 2 |
+| storage/src/repositories/encrypted_pack_s3.rs | 2 |
+| storage/src/repositories/admin_s3_profiles.rs | 1 |
+| storage/src/repositories/free_quarantine_s3.rs | 1 |
+| storage/src/repositories/reconciliation_body.rs | 4 |
+| storage/src/repositories/reconciliation_reverse.rs | 1 |
+| books/src/repositories/free_s3_publish/direct_stage.rs | 9 |
+| web/src/flow_exposure/worker.rs | 1 |
+| web/src/free_pack_worker/activation.rs | 1 |
+| web/src/free_pack_worker/runner.rs | 1 |
+| Total | 23 |
+
+D-05: checked composition counts and arithmetic; retain the 100-book cap
+and subsequent membership and authorization checks. G-09: exact
+nonnegative S3 length comparisons, checked credential envelope length,
+quarantine size conversion and body/HEAD audit page counts. Preserve
+ciphertext formats, provider request limits, lease fences, checkpoints
+and skipped-row classification. S023: checked direct-stage chapter
+counts, reservation indices and sizes. Preserve receipt/fingerprint
+verification, transaction and immutable append semantics. Web workers:
+check lease conversion before claiming; preserve heartbeat intervals.
+Treat negative or impossible oversized persistence acknowledgements
+as zero confirmed records rather than certifying an unobserved write.
+
+Boundary tests cover exact and invalid encrypted PACK content lengths,
+credential envelope maximum and limit+1, impossible persistence
+acknowledgements, malformed stage receipts and no stage/chapter creation
+on refusal. The stage fixture is a repository-only synthetic witness,
+not a new claim of physical S3 verification. Existing PG/S3, checkout,
+recommendation and worker integration tests remain required.
+
+Accounting against the original queue after this draft: 417 classified,
+225 prepared corrections (202 integrated, 23 in this candidate),
+192 retained, zero deferred, 514 not yet reviewed. These are original
+diagnostic coordinates, not proven defects or measured warning reductions.
+The updated evidence document triggers the existing three-profile
+advisory audit without changing workflow policy. Compare the completed
+candidate audit against the original and the accepted modernization
+snapshots; report newly emitted diagnostics and remaining positions.
+No new dependencies, SQL, schema, public contracts, lint suppression,
+merge or deployment in this slice.

@@ -19,7 +19,7 @@ impl PgFlowAudience {
     /// Two adjacent intervals of complete UTC hours, never the current hour.
     /// Buckets describe batch persistence; delayed observations may arrive late.
     pub async fn report(&self, days: i32) -> Result<FlowHourlyReport, FlowHourlyError> {
-        let hours = validate_period(days)?;
+        let hours = i32::try_from(validate_period(days)?).map_err(|_| FlowHourlyError::Invalid)?;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
@@ -30,7 +30,7 @@ impl PgFlowAudience {
             .await
             .map_err(unavailable)?;
         let rows = sqlx::query(REPORT_SQL)
-            .bind(hours as i32)
+            .bind(hours)
             .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;
