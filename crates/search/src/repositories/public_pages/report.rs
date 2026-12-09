@@ -1,5 +1,30 @@
 use super::*;
 
+fn decode_http_status(status: i16) -> Result<u16, PageProbeError> {
+    u16::try_from(status)
+        .ok()
+        .filter(|code| (100..=599).contains(code))
+        .ok_or(PageProbeError::Unavailable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_persisted_status_is_not_a_confirmed_page_result() {
+        for status in [i16::MIN, -1, 0, 99, 600, i16::MAX] {
+            assert_eq!(decode_http_status(status), Err(PageProbeError::Unavailable));
+        }
+        for status in [100_i16, 200, 599] {
+            assert_eq!(
+                decode_http_status(status),
+                Ok(u16::try_from(status).unwrap())
+            );
+        }
+    }
+}
+
 impl PgPublicPages {
     /// Every source link and saved result is rechecked against current anonymous
     /// eligibility/revision in this RR snapshot; hidden targets are never rendered.
@@ -50,7 +75,8 @@ impl PgPublicPages {
                 .transpose()
                 .map_err(unavailable)?
                 .flatten()
-                .map(|s| s as u16);
+                .map(decode_http_status)
+                .transpose()?;
             let baseline =
                 saved.is_some_and(|row| row.try_get::<bool, _>("baseline_known").unwrap_or(false));
             let path = candidate.path();
