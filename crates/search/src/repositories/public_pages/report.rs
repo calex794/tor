@@ -7,24 +7,6 @@ fn decode_http_status(status: i16) -> Result<u16, PageProbeError> {
         .ok_or(PageProbeError::Unavailable)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn invalid_persisted_status_is_not_a_confirmed_page_result() {
-        for status in [i16::MIN, -1, 0, 99, 600, i16::MAX] {
-            assert_eq!(decode_http_status(status), Err(PageProbeError::Unavailable));
-        }
-        for status in [100_i16, 200, 599] {
-            assert_eq!(
-                decode_http_status(status),
-                Ok(u16::try_from(status).unwrap())
-            );
-        }
-    }
-}
-
 impl PgPublicPages {
     /// Every source link and saved result is rechecked against current anonymous
     /// eligibility/revision in this RR snapshot; hidden targets are never rendered.
@@ -111,5 +93,24 @@ impl PgPublicPages {
         };
         tx.commit().await.map_err(unavailable)?;
         Ok(report)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn invalid_persisted_status_is_not_a_confirmed_page_result() {
+        for status in [i16::MIN, -1, 0, 99, 600, i16::MAX] {
+            let result = decode_http_status(status);
+            assert_eq!(result, Err(PageProbeError::Unavailable));
+        }
+        for status in [100_i16, 200, 599] {
+            assert_eq!(
+                decode_http_status(status),
+                Ok(u16::try_from(status).unwrap())
+            );
+        }
     }
 }
