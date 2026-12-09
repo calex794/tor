@@ -2,6 +2,8 @@ name: Rust modernization audit (advisory)
 on:
   pull_request:
     paths:
+      - 'Cargo.toml'
+      - 'rustfmt.toml'
       - '.github/workflows/rust-modernization-audit.yml'
       - 'tools/rust_modernization_audit.py'
       - 'tools/test_rust_modernization_audit.py'
