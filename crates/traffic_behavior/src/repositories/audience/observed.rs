@@ -36,7 +36,7 @@ impl PgFlowAudience {
         zone: &str,
         with_health: bool,
     ) -> Result<(ObservedAudienceReport, Option<HtmlHealthReport>), FlowHourlyError> {
-        let count = observed_hours(days)?;
+        let count = i32::try_from(observed_hours(days)?).map_err(|_| FlowHourlyError::Invalid)?;
         let zone = validate_zone(zone)?;
         let mut tx = self.pool.begin().await.map_err(unavailable)?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
@@ -48,7 +48,7 @@ impl PgFlowAudience {
             .await
             .map_err(unavailable)?;
         let rows = sqlx::query(include_str!("observed.sql"))
-            .bind(count as i32)
+            .bind(count)
             .bind(zone)
             .fetch_all(&mut *tx)
             .await

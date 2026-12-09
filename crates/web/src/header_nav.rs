@@ -189,15 +189,14 @@ async fn with_visitor(
     let (csrf, csrf_cookies) = if authenticated {
         if may_issue_header_csrf(request.uri().path()) {
             let (token, cookies) = state.cookies.csrf_for_page(request.headers());
-            if !cookies.is_empty() {
-                if let Err(status) =
+            if !cookies.is_empty()
+                && let Err(status) =
                     install_page_csrf(request.headers_mut(), state.cookies.csrf_name(), &token)
-                {
-                    return Response::builder()
-                        .status(status)
-                        .body(axum::body::Body::empty())
-                        .expect("valid status");
-                }
+            {
+                return Response::builder()
+                    .status(status)
+                    .body(axum::body::Body::empty())
+                    .expect("valid status");
             }
             (Some(token), cookies)
         } else {
@@ -242,25 +241,27 @@ async fn with_visitor(
     }
     // Keep administrative report responses cookie-free. Do not replace an
     // explicit login/logout/rotation cookie from the handler.
-    if is_html && response.status() == StatusCode::OK && authenticated && renewal_navigation {
-        if let Some(token) = session.as_deref() {
-            let prefix = format!("{}=", state.cookies.session_name());
-            let already_set = response
-                .headers()
-                .get_all(header::SET_COOKIE)
-                .iter()
-                .any(|v| v.to_str().is_ok_and(|v| v.starts_with(&prefix)));
-            if !already_set {
-                if let Some(cookie) = state.cookies.activity_cookie(&state.accounts, token).await {
-                    if let Ok(mut value) = HeaderValue::from_str(&cookie) {
-                        value.set_sensitive(true);
-                        response.headers_mut().append(header::SET_COOKIE, value);
-                        response
-                            .headers_mut()
-                            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-                    }
-                }
-            }
+    if is_html
+        && response.status() == StatusCode::OK
+        && authenticated
+        && renewal_navigation
+        && let Some(token) = session.as_deref()
+    {
+        let prefix = format!("{}=", state.cookies.session_name());
+        let already_set = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .any(|v| v.to_str().is_ok_and(|v| v.starts_with(&prefix)));
+        if !already_set
+            && let Some(cookie) = state.cookies.activity_cookie(&state.accounts, token).await
+            && let Ok(mut value) = HeaderValue::from_str(&cookie)
+        {
+            value.set_sensitive(true);
+            response.headers_mut().append(header::SET_COOKIE, value);
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         }
     }
     response
@@ -269,10 +270,24 @@ async fn with_visitor(
 /// Public/demo renders have no verified session context and always show guest links.
 pub(crate) fn render(html: String) -> String {
     let visitor = VISITOR.try_with(Clone::clone).unwrap_or_default();
-    render_for(&html, &visitor)
+    render_for(html, &visitor)
 }
 
-fn render_for(html: &str, visitor: &Visitor) -> String {
+// The normal template has one occurrence of each marker. Preserve the
+// original nonoverlapping replacement for repeated occurrences.
+fn replace_marker(html: &mut String, marker: &str, replacement: &str) {
+    let Some(start) = html.find(marker) else {
+        return;
+    };
+    let end = start + marker.len();
+    if html[end..].contains(marker) {
+        *html = html.replace(marker, replacement);
+    } else {
+        html.replace_range(start..end, replacement);
+    }
+}
+
+fn render_for(mut html: String, visitor: &Visitor) -> String {
     let (mobile, desktop, member_nav) = if visitor.authenticated {
         let (mobile_logout, desktop_logout) = visitor
             .csrf
@@ -324,15 +339,34 @@ fn render_for(html: &str, visitor: &Visitor) -> String {
     } else {
         String::new()
     };
-    html.replace("<!--HEADER_MOBILE_AUTH-->", &mobile)
-        .replace("<!--HEADER_DESKTOP_MEMBER_NAV-->", member_nav)
-        .replace("<!--HEADER_DESKTOP_AUTH-->", &desktop)
-        .replace("<!--HEADER_AUTH_DIALOG-->", &dialog)
+    replace_marker(&mut html, "<!--HEADER_MOBILE_AUTH-->", &mobile);
+    replace_marker(&mut html, "<!--HEADER_DESKTOP_MEMBER_NAV-->", member_nav);
+    replace_marker(&mut html, "<!--HEADER_DESKTOP_AUTH-->", &desktop);
+    replace_marker(&mut html, "<!--HEADER_AUTH_DIALOG-->", &dialog);
+    html
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn marker_replacement_matches_string_replace() {
+        let marker = "<!--HEADER_MOBILE_AUTH-->";
+        for source in [
+            "plain text".to_owned(),
+            format!("before{marker}after"),
+            format!("{marker}{marker}"),
+            format!("{marker}文字{marker}"),
+        ] {
+            for replacement in ["", "новый текст", marker] {
+                let expected = source.replace(marker, replacement);
+                let mut actual = source.clone();
+                replace_marker(&mut actual, marker, replacement);
+                assert_eq!(actual, expected);
+            }
+        }
+    }
 
     #[test]
     fn navigation_is_scoped_to_html_gets() {
@@ -350,7 +384,7 @@ mod tests {
         assert!(!may_issue_header_csrf("/odmen/audience/reading"));
         assert!(!may_issue_header_csrf("/odmen/mail/book-rooms"));
         let html = render_for(
-            include_str!("../templates/layout.html"),
+            include_str!("../templates/layout.html").to_owned(),
             &Visitor {
                 authenticated: true,
                 csrf: None,
@@ -393,7 +427,7 @@ mod tests {
         }
         let template = include_str!("../templates/layout.html");
         let guest = render_for(
-            template,
+            template.to_owned(),
             &Visitor {
                 auth_dialog: true,
                 ..Visitor::default()
@@ -404,7 +438,7 @@ mod tests {
         assert!(guest.contains(&format!("integrity=\"{}\"", dialog_integrity())));
         assert!(!guest.contains("<!--AUTH_DIALOG_INTEGRITY-->"));
         let signed_in = render_for(
-            template,
+            template.to_owned(),
             &Visitor {
                 authenticated: true,
                 auth_dialog: true,
@@ -445,7 +479,7 @@ mod tests {
     #[test]
     fn guest_and_verified_headers_are_mutually_exclusive() {
         let template = include_str!("../templates/layout.html");
-        let guest = render_for(template, &Visitor::default());
+        let guest = render_for(template.to_owned(), &Visitor::default());
         assert!(guest.contains("href=\"/login\">Войти</a>"));
         assert!(!guest.contains("href=\"/register\">Регистрация</a>"));
         assert!(!guest.contains("action=\"/logout\""));
@@ -456,7 +490,7 @@ mod tests {
         assert!(!guest_header.contains("href=\"/me/books\""));
         assert_eq!(guest_header.matches("href=\"/catalog\"").count(), 2);
         let signed_in = render_for(
-            template,
+            template.to_owned(),
             &Visitor {
                 authenticated: true,
                 csrf: Some("csrf-token".to_owned()),

@@ -293,6 +293,19 @@ pub trait ChapterAssetPort: Send + Sync {
     ) -> Result<Option<EncryptedObjectRef>, DeliveryError>;
 }
 
+/// Exact B membership for an already C-authorized encrypted FREE edition.
+/// This is not a reader entitlement. Unlike the old paid image lookup, the
+/// current tariff is not part of this physical identity.
+#[async_trait]
+pub trait FreeEditionAssetPort: Send + Sync {
+    async fn encrypted_free_edition_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        asset: &ObjectId,
+    ) -> Result<Option<EncryptedObjectRef>, DeliveryError>;
+}
+
 /// G checks attached private object state before signing; never accepts an
 /// arbitrary browser-provided object key, host, bucket or version.
 #[async_trait]
@@ -302,6 +315,19 @@ pub trait PrivateObjectDeliveryPort: Send + Sync {
         object: &EncryptedObjectRef,
         ttl: Duration,
     ) -> Result<GrantedContent, DeliveryError>;
+
+    /// Separate internal grant for a C-authorized exact current or saved
+    /// FREE edition. The body and asset must share a verified release.
+    /// C repeats its live entitlement after this operation returns.
+    async fn grant_verified_free_edition_asset(
+        &self,
+        _pinned: ChapterVersionRef,
+        _body: &ObjectId,
+        _object: &EncryptedObjectRef,
+        _ttl: Duration,
+    ) -> Result<GrantedContent, DeliveryError> {
+        Err(DeliveryError::Denied)
+    }
 
     /// An exceptional G operation for an already A-session-authorized site
     /// administrator inspecting a B-attached private image during a hold.
@@ -314,4 +340,35 @@ pub trait PrivateObjectDeliveryPort: Send + Sync {
     ) -> Result<GrantedContent, DeliveryError> {
         Err(DeliveryError::Denied)
     }
+}
+
+/// Server-only G source port. C resolves and revalidates the live exact
+/// reading authority before and after the call. No user-provided object key,
+/// URL or wrapping material, no browser capability, no persistent plaintext.
+#[async_trait]
+pub trait VerifiedChapterSourcePort: Send + Sync {
+    async fn read_verified_chapter(
+        &self,
+        pinned: ChapterVersionRef,
+        encrypted: &EncryptedObjectRef,
+        plaintext_sha256: &[u8; 32],
+    ) -> Result<String, DeliveryError>;
+}
+
+/** Server-only verified image, never an S3 URL or a browser decryption key. */
+pub struct VerifiedAssetSource {
+    pub media_type: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+/// G verifies exact body/asset membership and reads authenticated image bytes.
+/// C must authorize and recheck the complete reading identity around this I/O.
+#[async_trait]
+pub trait VerifiedAssetSourcePort: Send + Sync {
+    async fn read_verified_free_edition_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        encrypted: &EncryptedObjectRef,
+    ) -> Result<VerifiedAssetSource, DeliveryError>;
 }

@@ -1,6 +1,7 @@
 //! Native group selection and review, with the exact numeric plan in the POST.
 use super::{layout, OrderForm};
 use axum::response::Html;
+use std::fmt::Write as _;
 use tor_books::{
     repositories::postgres::{
         ChapterDisplayGroupCommand, ChapterDisplayGroupPreview, ChapterDisplayRankChange,
@@ -187,26 +188,43 @@ fn neighbor(number: Option<i32>, fallback: &str) -> String {
     number.map_or_else(|| fallback.to_owned(), |no| format!("№{no}"))
 }
 
+fn encode_changes(changes: &[ChapterDisplayRankChange]) -> String {
+    let mut encoded = String::new();
+    for (index, row) in changes.iter().enumerate() {
+        if index != 0 {
+            encoded.push(';');
+        }
+        write!(
+            encoded,
+            "{},{},{}",
+            row.chapter_id, row.current_key, row.next_key
+        )
+        .expect("String");
+    }
+    encoded
+}
+
 pub(super) fn review(book: i64, csrf: &str, preview: NumberedGroupPreview) -> Html<String> {
+    let NumberedGroupPreview {
+        plan,
+        rows: preview_rows,
+    } = preview;
+    let count = preview_rows.len();
     let mut rows = String::new();
-    for row in &preview.rows {
-        rows.push_str(&format!(
+    for row in preview_rows {
+        write!(
+            rows,
             "<li>Глава №{}: было между {} и {}; станет между {} и {}.</li>",
             row.number,
             neighbor(row.previous_before, "началом"),
             neighbor(row.previous_after, "концом"),
             neighbor(row.next_before, "началом"),
             neighbor(row.next_after, "концом"),
-        ));
+        )
+        .expect("String");
     }
-    let encoded = preview
-        .plan
-        .changes
-        .iter()
-        .map(|row| format!("{},{},{}", row.chapter_id, row.current_key, row.next_key))
-        .collect::<Vec<_>>()
-        .join(";");
-    let (action, label, before) = match preview.plan.command {
+    let encoded = encode_changes(&plan.changes);
+    let (action, label, before) = match plan.command {
         ChapterDisplayGroupCommand::Move {
             before_chapter_id, ..
         } => (
@@ -223,8 +241,7 @@ pub(super) fn review(book: i64, csrf: &str, preview: NumberedGroupPreview) -> Ht
         ),
     };
     let csrf_escaped = crate::pages::escape_html(csrf);
-    let status = if preview
-        .plan
+    let status = if plan
         .changes
         .iter()
         .all(|row| row.current_key == row.next_key)
@@ -246,8 +263,7 @@ pub(super) fn review(book: i64, csrf: &str, preview: NumberedGroupPreview) -> Ht
 <button class="ui-button" type="submit">{label}</button>
 <a href="/me/books/{book}/settings/chapter-order">Выбрать заново</a>
 </form></section>"#,
-        count = preview.rows.len(),
-        revision = preview.plan.revision,
+        revision = plan.revision,
     );
     layout(book, csrf, &html)
 }
@@ -264,6 +280,9 @@ mod tests {
         let decoded = decode_changes("1,2,3;4,5,6").unwrap();
         assert_eq!(decoded.len(), 2);
         assert_eq!(decoded[1].next_key, 6);
+        assert_eq!(encode_changes(&decoded), "1,2,3;4,5,6");
+        assert_eq!(encode_changes(&decoded[..1]), "1,2,3");
+        assert!(encode_changes(&[]).is_empty());
         assert!(decode_changes(&vec!["1,2,3"; 101].join(";")).is_err());
     }
 }

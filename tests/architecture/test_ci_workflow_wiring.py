@@ -1188,11 +1188,33 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("perf-static-pack-cpu.yml",
                          (WORKFLOWS / CI_WORKFLOW).read_text())
 
+    def test_rust_modernization_audit_is_independent_and_advisory(self):
+        text = (WORKFLOWS / "rust-modernization-audit.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"inventory", "compiler"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "AUDIT_TOOLCHAIN: '1.100.1'",
+            "clippy --locked --workspace --all-targets", "rust-2024-compatibility",
+            "profile: default", "profile: production", "profile: all-features",
+            "--all-features", "git diff --exit-code HEAD",
+            "rust_modernization_audit.py diagnostics", "actions/upload-artifact@v4",
+        ):
+            self.assertIn(required, text)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "cargo fix", "--fix", "continue-on-error:",
+            "ssh ", "DATABASE_URL", "sudo systemctl",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertNotIn("rust-modernization-audit.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
                     "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
-                    "perf-static-pack-cpu.yml"}
+                    "perf-static-pack-cpu.yml", "rust-modernization-audit.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

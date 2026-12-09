@@ -75,7 +75,7 @@ impl CoverObjectStore for MemoryS3 {
             .lock()
             .unwrap()
             .get(key)
-            .is_some_and(|data| data.len() as i64 == size && digest(data) == *hash))
+            .is_some_and(|data| i64::try_from(data.len()) == Ok(size) && digest(data) == *hash))
     }
 }
 fn png(seed: u8) -> Vec<u8> {
@@ -213,7 +213,7 @@ async fn g_09_verified_variants_and_b_atomic_slot_replacement() {
         .get_bounded(&card.storage_key, 8 * 1024 * 1024)
         .await
         .unwrap();
-    assert_eq!(object.len() as i64, card.size_bytes);
+    assert_eq!(i64::try_from(object.len()).unwrap(), card.size_bytes);
     assert_eq!(digest(&object), card.sha256);
     let app = tor_web::router_with_postgres_reading_covers(
         catalog.clone(),

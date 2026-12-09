@@ -136,10 +136,10 @@ pub(crate) async fn exercise_support_worker(
     tokio::time::sleep(Duration::from_millis(1100)).await;
     let smtp = SupportFixture::start_managed(address, SupportReply::Accepted).await;
     assert_eq!(
-        smtp.scope(worker.step()).await,
+        smtp.scope(Box::pin(worker.step())).await,
         WorkerStep::Terminal(MailOutcome::Accepted)
     );
-    assert_eq!(smtp.scope(worker.step()).await, WorkerStep::Idle);
+    assert_eq!(smtp.scope(Box::pin(worker.step())).await, WorkerStep::Idle);
     let marker = smtp.finish().await;
     let row = pg(
         url,

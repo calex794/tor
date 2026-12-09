@@ -154,9 +154,9 @@ async fn read_frames(
         let raw = decode_exact_frame(&frame, &encoded).unwrap();
         assert_eq!(raw.len() as u64, frame.edition().size_bytes());
         result.overlap += usize::from(before > 0);
-        result
-            .latencies
-            .push(Instant::now().saturating_duration_since(due).as_micros() as u64);
+        result.latencies.push(
+            u64::try_from(Instant::now().saturating_duration_since(due).as_micros()).unwrap(),
+        );
     }
     result
 }
@@ -326,17 +326,19 @@ async fn perf_static_mixed_cpu_lanes_and_s3_range_rss() {
         prepared.manifest_bytes(),
     )
     .unwrap();
+    use std::fmt::Write as _;
+    let body = "x".repeat(1300);
+    let mut import = String::with_capacity(540_000);
+    for n in 1..=400 {
+        writeln!(import, "Глава {n}: Benchmark\n{body}").expect("writing to String");
+    }
     let fixture = Fixture {
         client,
         prepared,
         frame: verified.frames()[0].clone(),
         sources,
         image: Arc::new(cover_png()),
-        import: Arc::new(
-            (1..=400)
-                .map(|n| format!("Глава {n}: Benchmark\n{}\n", "x".repeat(1300)))
-                .collect(),
-        ),
+        import: Arc::new(import),
         hash: Arc::new(hash_password(PASSWORD).unwrap()),
     };
     phase(&fixture, false).await;

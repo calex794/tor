@@ -53,7 +53,8 @@ pub(super) async fn author_index(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
-    match service.owned_layers(actor, 100).await {
+    let owned = service.owned_layers(actor, 100).await;
+    match owned {
         Ok(layers) if books.is_empty() && layers.is_empty() => {
             private_response(author_pages::index(books, &covers, &csrf), &cookies)
         }

@@ -39,12 +39,12 @@ pub async fn start(accounts: Option<PgAccounts>) -> Option<tokio::task::JoinHand
                     }
                     // F bounds the server statement before entering the SQL
                     // port; the process timeout also bounds optional waiting.
-                    match tokio::time::timeout(
+                    let retired = tokio::time::timeout(
                         std::time::Duration::from_millis(1000),
                         preferences.retire_analytics_batch(256),
                     )
-                    .await
-                    {
+                    .await;
+                    match retired {
                         Ok(Ok((_, pending))) => {
                             if last_pending != Some(pending) {
                                 if pending {

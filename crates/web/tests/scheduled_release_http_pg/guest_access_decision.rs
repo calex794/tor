@@ -34,9 +34,9 @@ async fn auth_read_current_free_decision_checks_policy_and_live_session() {
     );
     let saved = publish(&author, owner, book, 11, 'a', "Exact current FREE source").await;
     let expected = CurrentFreeDecision {
-        book_id: book as u64,
-        chapter_id: saved.chapter_id as u64,
-        version_id: saved.version_id as u64,
+        book_id: u64::try_from(book).unwrap(),
+        chapter_id: u64::try_from(saved.chapter_id).unwrap(),
+        version_id: u64::try_from(saved.version_id).unwrap(),
         policy_revision: 0,
         text: CurrentFreeText::FullOpen,
     };

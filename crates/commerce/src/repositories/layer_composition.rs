@@ -251,7 +251,13 @@ impl PgLayers {
         .fetch_one(&mut **tx)
         .await
         .map_err(|_| LayerError::Unavailable)?;
-        if existing - removals.len() as i64 + additions.len() as i64 > 100 {
+        let removed = i64::try_from(removals.len()).map_err(|_| LayerError::Invalid)?;
+        let added = i64::try_from(additions.len()).map_err(|_| LayerError::Invalid)?;
+        let projected = existing
+            .checked_sub(removed)
+            .and_then(|count| count.checked_add(added))
+            .ok_or(LayerError::Invalid)?;
+        if projected > 100 {
             return Err(LayerError::Invalid);
         }
         let added = sqlx::query(
@@ -337,8 +343,12 @@ impl PgLayers {
             .begin()
             .await
             .map_err(|_| LayerError::Unavailable)?;
-        self.inspect_change(&mut tx, actor, layer, version, additions, removals)
-            .await
+        let preview = self
+            .inspect_change(&mut tx, actor, layer, version, additions, removals)
+            .await;
+        // Read-only preview: release the transaction after the inspection future.
+        drop(tx);
+        preview
     }
 
     /// One and only one immutable revision for a validated batch. The

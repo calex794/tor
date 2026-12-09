@@ -200,11 +200,11 @@ impl PgPostboxFeedback {
             tx.rollback().await?;
             return Ok(None);
         }
-        if let ProofPreparation::Support(binding) = &proof {
-            if !support_reply::eligible(&mut tx, binding).await? {
-                tx.rollback().await?;
-                return Ok(None);
-            }
+        if let ProofPreparation::Support(binding) = &proof
+            && !support_reply::eligible(&mut tx, binding).await?
+        {
+            tx.rollback().await?;
+            return Ok(None);
         }
         let launch_digest = if let Some((grant, keys)) = grant {
             if binding.as_slice() != keys.key_binding()

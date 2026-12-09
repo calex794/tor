@@ -222,7 +222,7 @@ impl CoverRunner {
         storage: Arc<dyn CoverObjectStore>,
         monitor: CoverRunnerMonitor,
     ) -> Self {
-        let pool = catalog.pool();
+        let pool = catalog.into_pool();
         Self {
             jobs: PgCoverJobs::new(pool.clone()),
             storage,

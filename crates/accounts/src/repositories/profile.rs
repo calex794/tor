@@ -151,10 +151,9 @@ impl PgAccounts {
         // Locking the account serializes claims and other profile writes.
         if let (Some(current), Some(requested)) =
             (current_handle.as_deref(), update.handle.as_deref())
+            && current != requested
         {
-            if current != requested {
-                return Err(ProfileError::HandleLocked);
-            }
+            return Err(ProfileError::HandleLocked);
         }
         if update.display_name.as_ref().is_some_and(|name| {
             name.to_ascii_lowercase()

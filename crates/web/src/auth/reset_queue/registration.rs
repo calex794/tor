@@ -28,6 +28,11 @@ pub(super) fn selected() -> bool {
     )
 }
 
+fn remaining_registrations(pending: usize) -> Result<u32, ()> {
+    let count = u32::try_from(pending).map_err(|_| ())?;
+    100_u32.checked_sub(count).ok_or(())
+}
+
 pub(super) async fn handoff_once(accounts: &PgAccounts, queue: &PgMailQueue) -> Result<(), ()> {
     // Prioritize explicit user requests, without raising the existing
     // total batch size or starting a second task.
@@ -35,7 +40,7 @@ pub(super) async fn handoff_once(accounts: &PgAccounts, queue: &PgMailQueue) -> 
         .pending_registration_resend_intents(100)
         .await
         .map_err(|_| ())?;
-    let remaining = 100_u32.saturating_sub(pending.len() as u32);
+    let remaining = remaining_registrations(pending.len())?;
     pending.extend(
         accounts
             .pending_registration_mail_intents(remaining)
@@ -45,11 +50,13 @@ pub(super) async fn handoff_once(accounts: &PgAccounts, queue: &PgMailQueue) -> 
     for intent in pending {
         let resend = intent.event_id.get() != intent.recipient.get();
         let resolved = if resend {
-            accounts.resolve_registration_resend(intent).await
+            let result = accounts.resolve_registration_resend(intent).await;
+            result.map_err(|_| ())?
         } else {
-            accounts.resolve_registration_mail(intent).await
+            let result = accounts.resolve_registration_mail(intent).await;
+            result.map_err(|_| ())?
         };
-        if resolved.map_err(|_| ())?.is_none() {
+        if resolved.is_none() {
             continue;
         }
         // The committed unique reference is authoritative, even if a
@@ -114,6 +121,15 @@ pub(super) async fn resolve(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn registration_handoff_never_wraps_or_exceeds_the_batch_cap() {
+        assert_eq!(remaining_registrations(0), Ok(100));
+        assert_eq!(remaining_registrations(99), Ok(1));
+        assert_eq!(remaining_registrations(100), Ok(0));
+        assert_eq!(remaining_registrations(101), Err(()));
+        assert_eq!(remaining_registrations(usize::MAX), Err(()));
+    }
 
     #[test]
     fn registration_capture_alone_never_selects_delivery() {

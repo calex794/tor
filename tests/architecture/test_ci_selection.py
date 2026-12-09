@@ -9,7 +9,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-from ci_test_map import POSTGRES_RUNTIME_ONLY_TEST_FILES, READING_ANALYTICS_TEST_FILES, RULES_ONLY_FILES, SUITES
+from ci_test_map import POSTGRES_RUNTIME_ONLY_TEST_FILES, READING_ANALYTICS_TEST_FILES, RULES_ONLY_FILES, SUITES, acceptance_event
 from select_feature_tests import cargo_graph, closure, event_selection, select
 
 
@@ -18,6 +18,12 @@ def enabled(result):
 
 
 class SelectionTests(unittest.TestCase):
+    def test_full_pr_profile_selects_every_suite(self):
+        profile = acceptance_event("pull_request", "fix/seo-100k-20261208")
+        result = event_selection(ROOT, profile, {}, "a" * 40)
+        self.assertEqual(result["mode"], "full")
+        self.assertEqual(enabled(result), set(SUITES))
+
     def test_global_security_inputs_cannot_skip_any_available_suite(self):
         paths = [
             "Cargo.toml", "Cargo.lock", "crates/search/Cargo.toml", "rust-toolchain.toml",

@@ -111,12 +111,15 @@ pub(super) async fn verify_reader_download(
         cors_mode(response.headers(), origin).expect("signed reader CORS response refused")
     });
     let mut bytes = Vec::with_capacity(body.len());
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(reqwest::Error::without_url)
-        .unwrap()
-    {
+    loop {
+        let next = response
+            .chunk()
+            .await
+            .map_err(reqwest::Error::without_url)
+            .unwrap();
+        let Some(chunk) = next else {
+            break;
+        };
         assert!(
             bytes.len() + chunk.len() <= body.len(),
             "reader returned unexpected bytes"

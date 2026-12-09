@@ -183,10 +183,10 @@ async fn root(parent: u128) -> RequestTrace {
     let socket = guard().join("private/background.sock");
     let started = Instant::now();
     loop {
-        if let Ok(found) = lookup::request(&socket, parent) {
-            if let Some((_, root)) = found.found {
-                return root;
-            }
+        if let Ok(found) = lookup::request(&socket, parent)
+            && let Some((_, root)) = found.found
+        {
+            return root;
         }
         assert!(
             started.elapsed() < Duration::from_secs(10),
@@ -216,7 +216,7 @@ fn assert_outcomes(parent: u128, expected: &[(u8, Outcome)]) -> BackgroundPage {
         .collect();
     actual.sort_by_key(|row| row.0);
     assert_eq!(actual, expected);
-    assert_eq!(page.matches as usize, expected.len());
+    assert_eq!(usize::try_from(page.matches).unwrap(), expected.len());
     for (_, row) in &page.items {
         assert_eq!(row.parent_trace_id, parent);
         assert_ne!(row.trace_id, parent);

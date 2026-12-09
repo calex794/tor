@@ -501,9 +501,12 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     // A large but valid multi-chapter TXT and a valid STORED ZIP of the same
     // material: ZIP extraction reparses the archive and checks every member.
     // STORED compression avoids tripping the intentional zip-bomb ratio guard.
-    let text = (1..=400)
-        .map(|number| format!("Глава {number}: Нагрузка\n{}\n", "x".repeat(1300)))
-        .collect::<String>();
+    use std::fmt::Write as _;
+    let body = "x".repeat(1300);
+    let mut text = String::with_capacity(540_000);
+    for number in 1..=400 {
+        writeln!(text, "Глава {number}: Нагрузка\n{body}").expect("writing to String");
+    }
     assert!(text.len() > 500_000 && text.len() < 700_000);
     let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     writer
@@ -594,7 +597,8 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     let mut busy = 0_usize;
     let mut import_samples = Vec::with_capacity(REQUESTS);
     tokio::time::timeout(Duration::from_secs(15), async {
-        while let Some(joined) = requests.join_next().await {
+        while !requests.is_empty() {
+            let joined = requests.join_next().await.unwrap();
             let (status, response, elapsed) = joined.expect("import task joined");
             import_samples.push(elapsed);
             match status {

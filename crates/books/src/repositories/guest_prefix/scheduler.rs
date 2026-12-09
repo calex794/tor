@@ -70,7 +70,7 @@ impl PgGuestPrefix {
                 });
                 let next = if candidate.is_some() {
                     candidate
-                } else if rows.len() == MAX_GUEST_PREFIX_BOOK_PAGE as usize {
+                } else if i64::try_from(rows.len()).ok() == Some(MAX_GUEST_PREFIX_BOOK_PAGE) {
                     rows.last().map(|row| Books {
                         after_book_id: row.0,
                     })

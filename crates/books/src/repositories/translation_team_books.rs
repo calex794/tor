@@ -29,10 +29,10 @@ pub struct PgTeamBooks {
 }
 
 fn db_error(error: sqlx::Error) -> TeamError {
-    if let sqlx::Error::Database(ref details) = error {
-        if details.code().as_deref() == Some("23505") {
-            return TeamError::Conflict;
-        }
+    if let sqlx::Error::Database(ref details) = error
+        && details.code().as_deref() == Some("23505")
+    {
+        return TeamError::Conflict;
     }
     TeamError::Unavailable
 }

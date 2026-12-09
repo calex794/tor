@@ -1,6 +1,6 @@
 //! S020: active Book member origin language, release year and catalog section.
 use super::{deny, session_user, AuthState};
-use crate::{auth_cookies::private_response, pages};
+use crate::{auth_cookies::private_response, guest_reading_pilot::GuestReadingPilot, pages};
 use axum::{
     extract::{Form, Path, State},
     http::{HeaderMap, StatusCode},
@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 mod chapter_order;
 mod delayed_publication;
 mod guest_reading;
@@ -66,9 +67,11 @@ fn render(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> Html<String
         } else {
             ""
         };
-        sections.push_str(&format!(
+        write!(
+            sections,
             "<option value=\"{code}\"{selected}>{name}</option>"
-        ));
+        )
+        .expect("String");
     }
     let content = format!(
         r#"<section class="section auth-section"><div class="container">
@@ -271,6 +274,7 @@ pub(super) async fn index(
     State(state): State<AuthState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
+    pilot: Option<axum::Extension<GuestReadingPilot>>,
 ) -> Response {
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
@@ -286,11 +290,15 @@ pub(super) async fn index(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = tor_accounts::services::security::session_token_digest(&token);
-    let guest = match state
-        .authoring
-        .preparable_guest_reading(actor, &digest, id)
-        .await
-    {
+    let pilot_enabled = guest_reading::pilot_enabled(&state, pilot, id);
+    let guest = match if pilot_enabled {
+        state.authoring.manageable_guest_reading(&digest, id).await
+    } else {
+        state
+            .authoring
+            .preparable_guest_reading(actor, &digest, id)
+            .await
+    } {
         Ok(guest) => guest,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
@@ -327,7 +335,7 @@ pub(super) async fn index(
         }
     }
     let guest_section = guest.map_or_else(String::new, |policy| {
-        guest_reading::render_form(id, policy, &csrf)
+        guest_reading::render_form(id, policy, &csrf, pilot_enabled)
     });
     private_response(
         render_index(

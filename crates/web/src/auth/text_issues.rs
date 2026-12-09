@@ -7,6 +7,7 @@ use axum::{
     response::{Redirect, Response},
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_accounts::services::security::session_token_digest;
 use tor_discussions::repositories::text_issues::{
     CreatedIssue, IssueError, NewTextIssue, PgTextIssues, StatusMutation,
@@ -102,7 +103,7 @@ pub(super) async fn submit(
         None
     };
     let repo = PgTextIssues::new(state.accounts.pool().clone());
-    match repo
+    let created = repo
         .create_free_with_source(
             actor,
             NewTextIssue {
@@ -117,8 +118,8 @@ pub(super) async fn submit(
             },
             source.as_deref(),
         )
-        .await
-    {
+        .await;
+    match created {
         Ok(CreatedIssue::Added(_)) => private_response(
             Redirect::to(&issue_destination(
                 chapter_id,
@@ -140,18 +141,21 @@ pub(super) async fn submit(
 }
 
 fn issue_status_options(current: &str) -> String {
-    [
+    let mut options = String::new();
+    for (value, label) in [
         ("new", "Новая"),
         ("in_review", "В работе"),
         ("fixed", "Исправлена"),
         ("rejected", "Отклонена"),
-    ]
-    .into_iter()
-    .map(|(value, label)| {
+    ] {
         let selected = if value == current { " selected" } else { "" };
-        format!(r#"<option value="{value}"{selected}>{label}</option>"#)
-    })
-    .collect()
+        write!(
+            options,
+            r#"<option value="{value}"{selected}>{label}</option>"#
+        )
+        .expect("writing to String");
+    }
+    options
 }
 
 pub(super) async fn author_page(
@@ -220,7 +224,8 @@ pub(super) async fn author_page(
             "<p>Изменять текст главы может только владелец книги. Передайте ему обращение.</p>"
                 .to_owned()
         };
-        cards.push_str(&format!(
+        write!(
+            cards,
             r#"<article class="admin-record" data-testid="author-text-issue"><h2>{name}</h2>
             <div class="admin-record__meta"><p>Состояние: {status_name}</p>
             <p>Глава №{chapter}, версия №{version}, фрагмент №{block}</p></div>
@@ -242,34 +247,33 @@ pub(super) async fn author_page(
             id=issue.id,
             csrf=pages::escape_html(&csrf),
             old_note=pages::escape_html(old_note)
-        ));
+        )
+        .expect("String");
     }
     if cards.is_empty() {
         cards.push_str(r#"<p class="admin-report-empty">Обращений по выбранному фильтру нет.</p>"#);
     }
     let current_filter = query.status.as_deref().unwrap_or("");
-    let filters = [
+    let mut filters = String::new();
+    for (value, label) in [
         ("", "Все"),
         ("new", "Новые"),
         ("in_review", "В работе"),
         ("fixed", "Исправленные"),
         ("rejected", "Отклонённые"),
-    ]
-    .into_iter()
-    .map(|(value, label)| {
-        let query = if value.is_empty() {
-            String::new()
-        } else {
-            format!("?status={value}")
-        };
+    ] {
+        let query_prefix = if value.is_empty() { "" } else { "?status=" };
         let current = if value == current_filter {
             r#" aria-current="page""#
         } else {
             ""
         };
-        format!(r#"<a href="/me/books/{book_id}/issues{query}"{current}>{label}</a>"#)
-    })
-    .collect::<String>();
+        write!(
+            filters,
+            r#"<a href="/me/books/{book_id}/issues{query_prefix}{value}"{current}>{label}</a>"#
+        )
+        .expect("writing to String");
+    }
     let navigation = if let Some(after) = page.next {
         let filter = query.status.as_deref().map_or(String::new(), |v| {
             format!("&amp;status={}", pages::escape_html(v))
@@ -319,7 +323,7 @@ pub(super) async fn change_status(
         Err(code) => return deny(code),
     };
     let repo = PgTextIssues::new(state.accounts.pool().clone());
-    match repo
+    let updated = repo
         .update_status(
             actor,
             book_id,
@@ -329,8 +333,8 @@ pub(super) async fn change_status(
                 .as_deref()
                 .filter(|value| !value.is_empty()),
         )
-        .await
-    {
+        .await;
+    match updated {
         Ok(StatusMutation::Changed | StatusMutation::Replayed) => {
             private_response(Redirect::to(&format!("/me/books/{book_id}/issues")), &[])
         }

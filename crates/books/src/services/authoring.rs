@@ -127,7 +127,7 @@ pub fn new_book_with_discovery(
             }
         }
     }
-    book.author_name = author.to_owned();
+    author.clone_into(&mut book.author_name);
     book.genres = labels;
     Ok(book)
 }

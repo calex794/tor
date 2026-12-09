@@ -3091,6 +3091,20 @@
     },
     {
       "method": "GET",
+      "template": "/api/v1/chapters/{id}/free-cipher-grant",
+      "source": "crates/web/src/free_reader_http/encrypted_single.rs",
+      "handler": "grant",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
+      "template": "/api/v1/chapters/{id}/free-assets/{asset}",
+      "source": "crates/web/src/free_reader_http/encrypted_asset.rs",
+      "handler": "image",
+      "policy": "public"
+    },
+    {
+      "method": "GET",
       "template": "/api/v1/chapters/{id}/free-pack-source",
       "source": "crates/web/src/free_pack_http.rs",
       "handler": "source",
@@ -3130,6 +3144,13 @@
       "source": "crates/web/src/free_reader_http.rs",
       "handler": "layer_archive::page",
       "policy": "session"
+    },
+    {
+      "method": "POST",
+      "template": "/api/v1/reader/layer/free/{id}/assets/{version}/{asset}",
+      "source": "crates/web/src/free_reader_http.rs",
+      "handler": "layer_archive::asset::image",
+      "policy": "scoped"
     },
     {
       "method": "POST",

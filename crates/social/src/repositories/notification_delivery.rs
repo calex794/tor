@@ -63,18 +63,16 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
         .map_err(unavailable)?;
         // Use the same pair lock as send/block; a committed block cannot
         // race past an already-checked notification projection.
+        let mut is_blocked = true;
         if user_exists && actor != recipient && actor > 0 && recipient > 0 {
             pair_lock(&mut tx, actor, recipient).await?;
+            is_blocked = blocked(&mut tx, actor, recipient).await?;
         }
-        let is_blocked = if user_exists && actor != recipient && actor > 0 && recipient > 0 {
-            blocked(&mut tx, actor, recipient).await?
-        } else {
-            true
-        };
-        let member = if kind == "reader.continuation.requested" {
-            owner_demand.is_some()
+        let mut member = object_id == actor;
+        if kind == "reader.continuation.requested" {
+            member = owner_demand.is_some();
         } else if kind == "social.mail.created" {
-            sqlx::query_scalar::<_, bool>(
+            member = sqlx::query_scalar::<_, bool>(
                 "SELECT EXISTS(SELECT 1 FROM social_conversations
                  WHERE id=$1 AND $2 IN(user_low,user_high)
                    AND $3 IN(user_low,user_high) AND $2<>$3)",
@@ -84,7 +82,7 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
             .bind(recipient)
             .fetch_one(&mut *tx)
             .await
-            .map_err(unavailable)?
+            .map_err(unavailable)?;
         } else if kind == "social.group_mail.created" {
             // A departed member must not receive a delayed notification.
             // FOR SHARE serializes projection against member exit, and the
@@ -106,12 +104,12 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
             .fetch_optional(&mut *tx)
             .await
             .map_err(unavailable)?;
-            status.as_deref() == Some("active")
+            member = status.as_deref() == Some("active");
         } else if kind == "reader.chapter.released" || kind == "reader.chapter.updated" {
-            super::super::chapter_notifications::eligible_recipient(
+            member = super::super::chapter_notifications::eligible_recipient(
                 &mut tx, object_id, actor, recipient, &event_id,
             )
-            .await?
+            .await?;
         } else if kind == "social.group_creator_transfer.proposed" {
             // Lock the group in a separate statement BEFORE checking
             // the offer. With READ COMMITTED, joining a locked group in
@@ -126,8 +124,9 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
             .await
             .map_err(unavailable)?
             .is_some();
-            let pending: Option<i64> = if group_locked {
-                sqlx::query_scalar(
+            let mut pending: Option<i64> = None;
+            if group_locked {
+                pending = sqlx::query_scalar(
                     "SELECT t.id FROM social_group_creator_transfers t
                      JOIN social_group_conversations g ON g.id=t.group_id
                      JOIN social_group_members owner ON owner.group_id=t.group_id
@@ -150,14 +149,10 @@ pub(super) async fn pending(pool: &PgPool, limit: u16) -> Result<usize, MailErro
                 .bind(&event_id)
                 .fetch_optional(&mut *tx)
                 .await
-                .map_err(unavailable)?
-            } else {
-                None
-            };
-            pending.is_some()
-        } else {
-            object_id == actor
-        };
+                .map_err(unavailable)?;
+            }
+            member = pending.is_some();
+        }
         let allowed = if kind == "reader.continuation.requested" {
             owner_demand.is_some() && recipient > 0 && member
         } else {

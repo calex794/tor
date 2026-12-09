@@ -5,6 +5,7 @@ pub(super) async fn grant(
     State(state): State<GrantState>,
     Path(raw_chapter): Path<String>,
     headers: HeaderMap,
+    source: Option<axum::Extension<super::paid_source::PaidVerifiedSource>>,
     Json(body): Json<GrantBody>,
 ) -> Response {
     let (session, actor) = match super::request_auth::authenticate_grant(&state, &headers).await {
@@ -57,8 +58,33 @@ pub(super) async fn grant(
         } else {
             &state.versions
         };
-    // C rechecks the same D authority after signing; the browser never sees
-    // plaintext or a raw object key.
+    // Explicit same-origin source negotiation. Never silently sign SINGLE
+    // if this client requested the verified source and it is unavailable.
+    if headers.get(header::ACCEPT).and_then(|v| v.to_str().ok()) == Some("text/plain") {
+        if matches!(body.source, Some(GrantSource::Administrator)) {
+            return deny(StatusCode::NOT_FOUND);
+        }
+        let Some(axum::Extension(source)) = source else {
+            return deny(StatusCode::NOT_FOUND);
+        };
+        if headers.contains_key(header::RANGE) || headers.contains_key(header::IF_RANGE) {
+            return deny(StatusCode::BAD_REQUEST);
+        }
+        return source
+            .serve(
+                &state,
+                &session,
+                super::paid_source::ReadRequest {
+                    actor: actor_id,
+                    chapter: chapter_id,
+                    purchase: purchase_id,
+                    layer: matches!(body.source, Some(GrantSource::Layer)),
+                },
+            )
+            .await;
+    }
+    // C rechecks the same D authority after signing; the ordinary browser
+    // grant remains encrypted.
     let result = issue_paid_chapter_grant(
         authority,
         versions,
@@ -75,8 +101,8 @@ pub(super) async fn grant(
             };
             // First exposure belongs to a *direct* pinned purchase only.
             // Layer CURRENT grants have no direct purchase fact to expose.
-            if body.source.is_none() {
-                if let Err(error) = state
+            if body.source.is_none()
+                && let Err(error) = state
                     .first_direct_grant
                     .record(
                         actor_id,
@@ -86,14 +112,13 @@ pub(super) async fn grant(
                         DirectGrantKind::Chapter,
                     )
                     .await
-                {
-                    return deny(status(error));
-                }
+            {
+                return deny(status(error));
             }
             // A successful administrator-only ciphertext grant must have a
             // durable metadata audit. No buyer or Layer event is recorded.
-            if matches!(body.source, Some(GrantSource::Administrator)) {
-                if let Err(error) = state
+            if matches!(body.source, Some(GrantSource::Administrator))
+                && let Err(error) = state
                     .admin_audit
                     .record(
                         &session_token_digest(&session),
@@ -103,9 +128,8 @@ pub(super) async fn grant(
                         AdminReadAction::SealedChapterGrant,
                     )
                     .await
-                {
-                    return deny(status(error));
-                }
+            {
+                return deny(status(error));
             }
             let mut response = private_response(Json(grant), &[]);
             response.headers_mut().insert(

@@ -11,6 +11,9 @@ use tor_contracts::paid_delivery::{Actor, EntitlementDecision, EntitlementPort, 
 use tor_discussions::repositories::public_chapter_comments::{ListError, PgPublicChapterComments};
 use tor_reading::repositories::free_open_capture::PgFreeOpenCapture;
 
+mod encrypted_free;
+pub(crate) use encrypted_free::EncryptedFreeShell;
+
 pub(super) async fn routed_reader_page(
     State(state): State<AppState>,
     Path(id): Path<u64>,
@@ -18,9 +21,10 @@ pub(super) async fn routed_reader_page(
     headers: HeaderMap,
     method: Method,
     observation: crate::editorial_http::display::Issuer,
-    (OriginalUri(uri), source): (
+    (OriginalUri(uri), source, cipher_reader): (
         OriginalUri,
         Option<axum::Extension<crate::author_chapter_http::FreeContent>>,
+        Option<axum::Extension<EncryptedFreeShell>>,
     ),
 ) -> Response {
     let publication = ChapterPublication::configured(&state, source.map(|source| source.0))
@@ -32,7 +36,7 @@ pub(super) async fn routed_reader_page(
         headers,
         method,
         observation,
-        publication,
+        (publication, cipher_reader.map(|reader| reader.0)),
     )
     .await;
     response
@@ -153,8 +157,9 @@ pub(super) async fn reader_page(
     headers: HeaderMap,
     method: Method,
     observation: crate::editorial_http::display::Issuer,
-    publication: Option<ChapterPublication>,
+    sources: (Option<ChapterPublication>, Option<EncryptedFreeShell>),
 ) -> Response {
+    let (publication, cipher_reader) = sources;
     // An error response keeps browsers from reusing a speculative response
     // on the real navigation, when the server can record the rendered edition.
     if is_speculative_navigation(&headers) {
@@ -168,7 +173,16 @@ pub(super) async fn reader_page(
     // session-bound reader, purchase, or excerpt decision with SEO evidence.
     let publication = publication.filter(|_| digest.is_none());
     let proof = match publication.as_ref() {
-        Some(config) => match config.prepare(&state, id).await {
+        Some(config) => match config
+            .prepare(
+                &state,
+                id,
+                cipher_reader
+                    .as_ref()
+                    .and_then(EncryptedFreeShell::seo_source),
+            )
+            .await
+        {
             Ok(proof) => proof,
             Err(_) => return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
         },
@@ -231,54 +245,81 @@ pub(super) async fn reader_page(
     if !tor_reading::domain::renderer::valid_reader_length(&chapter.body_markdown) {
         return auth_cookies::private_response(StatusCode::PAYLOAD_TOO_LARGE, &[]);
     }
+    let transport = if chapter.body_markdown.is_empty() && proof.is_none() {
+        match cipher_reader.as_ref() {
+            Some(reader) => match reader
+                .current_transport(
+                    id,
+                    chapter.version_id,
+                    digest.as_ref(),
+                    requires_same_origin,
+                )
+                .await
+            {
+                Ok(transport) => transport,
+                Err(status) => return auth_cookies::private_response(status, &[]),
+            },
+            None => pages::FreeReaderTransport::Legacy(requires_same_origin),
+        }
+    } else {
+        pages::FreeReaderTransport::Legacy(requires_same_origin)
+    };
+    let asset_source = matches!(transport, pages::FreeReaderTransport::CipherAssets { .. });
+    let cipher_origin = match transport {
+        pages::FreeReaderTransport::Cipher { origin, .. } => Some(origin),
+        _ => None,
+    };
     let mut verified_open_actor = None;
     let mut progress_csrf = None;
     let mut progress_cookies = Vec::new();
-    if method == Method::GET {
-        if let Some(catalog) = state.postgres.as_ref() {
-            // If verification is unavailable, omit optional analytics. Never
-            // misclassify an authenticated reader as an anonymous visitor.
-            let actor = match state.follow_control.as_ref() {
-                Some(control) => match control.verified_reader(&headers).await {
-                    Ok(actor) => actor,
-                    Err(_) => {
-                        if requires_same_origin || proof.is_some() {
-                            return auth_cookies::private_response(
-                                StatusCode::SERVICE_UNAVAILABLE,
-                                &[],
-                            );
-                        }
+    if method == Method::GET
+        && let Some(catalog) = state.postgres.as_ref()
+    {
+        // If verification is unavailable, omit optional analytics. Never
+        // misclassify an authenticated reader as an anonymous visitor.
+        let actor = match state.follow_control.as_ref() {
+            Some(control) => match control.verified_reader(&headers).await {
+                Ok(actor) => actor,
+                Err(_) => {
+                    if requires_same_origin
+                        || proof.is_some()
+                        || cipher_origin.is_some()
+                        || asset_source
+                    {
                         return auth_cookies::private_response(
-                            pages::reader_with_login_link(&chapter, Some(id)),
+                            StatusCode::SERVICE_UNAVAILABLE,
                             &[],
                         );
                     }
-                },
-                None => None,
-            };
-            if proof.is_some() && actor.is_some() {
-                return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
-            }
-            verified_open_actor = actor;
-            // Only verified sessions may receive a CSRF pair for the existing
-            // actor-bound PUT /api/v1/me/progress/free endpoint.
-            if actor.is_some() {
-                if let Some(control) = state.follow_control.as_ref() {
-                    let (_, policy) = control.browser_context();
-                    let (csrf, cookies) = policy.csrf_for_page(&headers);
-                    progress_csrf = Some(csrf);
-                    progress_cookies = cookies;
+                    return auth_cookies::private_response(
+                        pages::reader_with_login_link(&chapter, Some(id)),
+                        &[],
+                    );
                 }
-            }
-            if let Ok(chapter_id) = i64::try_from(id) {
-                if let Err(error) =
-                    tor_reading::repositories::book_stats::PgBookStats::new(catalog.pool())
-                        .record_open(chapter_id, actor)
-                        .await
-                {
-                    tracing::warn!(?error, "book statistics open not recorded");
-                }
-            }
+            },
+            None => None,
+        };
+        if proof.is_some() && actor.is_some() {
+            return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
+        }
+        verified_open_actor = actor;
+        // Only verified sessions may receive a CSRF pair for the existing
+        // actor-bound PUT /api/v1/me/progress/free endpoint.
+        if actor.is_some()
+            && let Some(control) = state.follow_control.as_ref()
+        {
+            let (_, policy) = control.browser_context();
+            let (csrf, cookies) = policy.csrf_for_page(&headers);
+            progress_csrf = Some(csrf);
+            progress_cookies = cookies;
+        }
+        if let Ok(chapter_id) = i64::try_from(id)
+            && let Err(error) =
+                tor_reading::repositories::book_stats::PgBookStats::new(catalog.pool())
+                    .record_open(chapter_id, actor)
+                    .await
+        {
+            tracing::warn!(?error, "book statistics open not recorded");
         }
     }
     // E-02/S011: comments are scoped to the currently published *free*
@@ -291,7 +332,7 @@ pub(super) async fn reader_page(
             _ => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
         };
         let store = PgPublicChapterComments::new(catalog.pool().clone());
-        match store
+        let listed = store
             .list_free_for_session(
                 chapter_id,
                 version_id,
@@ -299,8 +340,8 @@ pub(super) async fn reader_page(
                 25,
                 digest.as_ref(),
             )
-            .await
-        {
+            .await;
+        match listed {
             Ok(Some(comments)) => Some(comments),
             Ok(None) => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
             Err(ListError::Invalid) => {
@@ -313,17 +354,7 @@ pub(super) async fn reader_page(
     } else {
         None
     };
-    let html = if requires_same_origin {
-        pages::reader_with_public_transport(
-            &chapter,
-            Some(id),
-            progress_csrf.as_deref(),
-            query.issue.as_deref(),
-            discussion.as_ref(),
-            query.comment.as_deref(),
-            true,
-        )
-    } else {
+    let html = if matches!(transport, pages::FreeReaderTransport::Legacy(false)) {
         pages::reader_with_public_discussions(
             &chapter,
             Some(id),
@@ -331,6 +362,16 @@ pub(super) async fn reader_page(
             query.issue.as_deref(),
             discussion.as_ref(),
             query.comment.as_deref(),
+        )
+    } else {
+        pages::reader_with_public_transport(
+            &chapter,
+            Some(id),
+            progress_csrf.as_deref(),
+            query.issue.as_deref(),
+            discussion.as_ref(),
+            query.comment.as_deref(),
+            transport,
         )
     };
     let html = if let Some(editorial) = &state.editorial {
@@ -358,9 +399,16 @@ pub(super) async fn reader_page(
         };
     }
     let mut response = auth_cookies::private_response(html, &progress_cookies);
-    let csp = match free_reader_csp(
-        cfg!(feature = "s3-free") && chapter.body_markdown.is_empty() && !requires_same_origin,
-    ) {
+    let policy = match cipher_origin {
+        Some(origin) => free_reader_csp_for_origin(Some(origin)),
+        None => free_reader_csp(
+            cfg!(feature = "s3-free")
+                && chapter.body_markdown.is_empty()
+                && !requires_same_origin
+                && !asset_source,
+        ),
+    };
+    let csp = match policy {
         Ok(value) => value,
         Err(error) => return auth_cookies::private_response(error, &[]),
     };
@@ -379,20 +427,19 @@ pub(super) async fn reader_page(
     // Record only a successfully rendered plaintext FREE chapter, using the
     // server-selected exact version, never a book bookmark or TOC preview.
     // S3 bodyless HTML is merely a shell: its reader confirms after SHA check.
-    if method == Method::GET && !chapter.body_markdown.is_empty() {
-        if let (Some(actor), Some(catalog), Ok(chapter_id), Ok(version_id)) = (
+    if method == Method::GET
+        && !chapter.body_markdown.is_empty()
+        && let (Some(actor), Some(catalog), Ok(chapter_id), Ok(version_id)) = (
             verified_open_actor,
             state.postgres.as_ref(),
             i64::try_from(id),
             i64::try_from(chapter.version_id),
-        ) {
-            if let Err(error) = PgFreeOpenCapture::new(catalog.pool().clone())
-                .record_for_session(actor, chapter_id, version_id, digest.as_ref())
-                .await
-            {
-                tracing::warn!(?error, "exact FREE open not recorded");
-            }
-        }
+        )
+        && let Err(error) = PgFreeOpenCapture::new(catalog.pool().clone())
+            .record_for_session(actor, chapter_id, version_id, digest.as_ref())
+            .await
+    {
+        tracing::warn!(?error, "exact FREE open not recorded");
     }
     crate::recommendation_http::visits::book_response(response, chapter.book_id, 1)
 }
@@ -422,10 +469,22 @@ fn guest_excerpt_response(excerpt: &tor_reading::services::GuestChapterExcerpt) 
 
 /// Pin storage connections to the configured public origin; never reflect a request URL.
 pub(crate) fn free_reader_csp(s3: bool) -> Result<axum::http::HeaderValue, StatusCode> {
-    let connect = if s3 {
-        let origin = std::env::var("TOR_FREE_S3_PUBLIC_ORIGIN")
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        if !super::paid_grants_http::valid_reader_s3_origin(&origin) {
+    let origin = if s3 {
+        Some(
+            std::env::var("TOR_FREE_S3_PUBLIC_ORIGIN")
+                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
+        )
+    } else {
+        None
+    };
+    free_reader_csp_for_origin(origin.as_deref())
+}
+
+pub(crate) fn free_reader_csp_for_origin(
+    origin: Option<&str>,
+) -> Result<axum::http::HeaderValue, StatusCode> {
+    let connect = if let Some(origin) = origin {
+        if !super::paid_grants_http::valid_reader_s3_origin(origin) {
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         }
         format!("'self' {origin}")

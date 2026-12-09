@@ -201,6 +201,7 @@ impl PgFreeS3Publication {
         if size != input.body.len() as u64 {
             return Err(AuthorError::Conflict);
         }
+        let size = i64::try_from(size).map_err(|_| AuthorError::Conflict)?;
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let book: Option<i64> = sqlx::query_scalar(
             "SELECT id FROM books WHERE id=$1 AND owner_user_id=$2
@@ -271,7 +272,7 @@ impl PgFreeS3Publication {
         .bind(bucket)
         .bind(key)
         .bind(digest.as_slice())
-        .bind(size as i64)
+        .bind(size)
         .execute(&mut *tx)
         .await
         .map_err(write_error)?;

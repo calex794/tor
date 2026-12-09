@@ -82,6 +82,13 @@ impl PgSearch {
 
 /// Reuse the existing F/C guest-full intersection. The optional joins are
 /// static, reviewed SQL fragments in F's repository, never request input.
+///
+/// SEO_PUBLIC_BOOK_GATE already requires basic age tier and this repository
+/// rejects viewer scope. For a NULL session digest, the canonical C decision
+/// is full_open exactly when the basic tier and auth_read_guest_extent='full'
+/// hold. Use the same immutable extent function directly: avoid invoking the
+/// session/account lookup function once per candidate on large sitemap scans.
+/// The PG parity test checks invalid/null inputs as well as valid policies.
 pub(super) fn live_guest_chapter_from(extra_joins: &str) -> String {
     format!(
         "FROM chapters c
@@ -92,10 +99,9 @@ pub(super) fn live_guest_chapter_from(extra_joins: &str) -> String {
          WHERE {SEO_PUBLIC_BOOK_GATE}
            AND {SEO_PUBLIC_FREE_GATE}
            AND b.lifecycle_status<>'ordinary_deleted'
-           AND auth_read_free_decision(
+           AND auth_read_guest_extent(
                 b.guest_read_mode,b.guest_open_through_chapter_no,
-                b.guest_preview_percent,b.guest_policy_revision,
-                c.chapter_no,b.access_level,NULL::bytea
-           )='full_open'"
+                b.guest_preview_percent,b.guest_policy_revision,c.chapter_no
+           )='full'"
     )
 }

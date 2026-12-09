@@ -11,6 +11,7 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use std::net::SocketAddr;
 use tor_accounts::{
     repositories::RegistrationEmailState, services::security::session_token_digest,
@@ -218,12 +219,14 @@ pub(super) fn account_markup(
          <p role=\"status\">{message}</p><p><a href=\"/confirm-email\">Ввести код из письма</a></p>"
     );
     if status == Ready && available {
-        html.push_str(&format!(
+        write!(
+            html,
             "<form method=\"post\" action=\"/me/email-confirmation/resend\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
              <button class=\"button button--small\" type=\"submit\">Отправить письмо повторно</button></form>",
             escape_html(csrf),
-        ));
+        )
+        .expect("String");
     }
     html.push_str("</div>");
     html
@@ -297,11 +300,11 @@ pub(super) async fn resend(
     };
     // This transaction rechecks the live session, revision, proof and
     // cooldown under account lock. A stale page cannot authorize a request.
-    match state
+    let resent = state
         .accounts
         .request_registration_resend(actor, &session_token_digest(&session), &candidate, source)
-        .await
-    {
+        .await;
+    match resent {
         Ok(Some(_)) => response(Redirect::to("/me"), &[]),
         Ok(None) => response(StatusCode::CONFLICT, &[]),
         Err(_) => response(StatusCode::SERVICE_UNAVAILABLE, &[]),

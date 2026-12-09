@@ -1,7 +1,7 @@
 //! D-05: real active PACK + paid historical Layer + actual owner deletion.
 //! This fixture builds on the genuine DROP-04b MinIO pack finalizer and
 //! STOPs before touching any production source or migration.
-use super::{pg, BUCKET};
+use super::{isolated_env, pg, s3, BUCKET};
 use aws_sdk_s3::{
     config::{
         interceptors::FinalizerInterceptorContextRef, ConfigBag, Intercept, RuntimeComponents,
@@ -144,13 +144,81 @@ async fn post(
         .unwrap()
 }
 
+const ARCHIVE_CHILD: &str = "layer_archive::archive_child";
+const ARCHIVE_FIXTURE: &str = "TOR_TEST_PACK_ARCHIVE_FIXTURE";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct ArchiveFixture {
+    owner: i64,
+    book: i64,
+    receipt: tor_contracts::drop_pack::PackPlacementReceipt,
+    bodies: [String; 2],
+}
+
 pub(super) async fn verify(
+    url: &str,
+    owner: i64,
+    book: i64,
+    receipt: &tor_contracts::drop_pack::PackPlacementReceipt,
+    chapters: &[tor_books::services::chapter_file_import::ImportedChapter],
+) {
+    // Preserve the preceding ordinary PACK router and its original environment.
+    // Only the archive phase receives the historical-reader operator opt-in.
+    assert_eq!(std::env::var("TEST_DATABASE_URL").as_deref(), Ok(url));
+    assert_eq!(chapters.len(), 2);
+    let fixture = serde_json::to_string(&ArchiveFixture {
+        owner,
+        book,
+        receipt: receipt.clone(),
+        bodies: [chapters[0].body.clone(), chapters[1].body.clone()],
+    })
+    .unwrap();
+    // Two small synthetic texts and an existing receipt, not real book data.
+    assert!(fixture.len() <= 16 * 1024, "bounded child fixture");
+    tokio::task::spawn_blocking(move || {
+        isolated_env::run_child(
+            ARCHIVE_CHILD,
+            &[
+                (ARCHIVE_FIXTURE, &fixture),
+                ("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1"),
+            ],
+            &[],
+        );
+    })
+    .await
+    .expect("historical PACK child must execute");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "private child after direct PACK fixture creation"]
+async fn archive_child() {
+    if !isolated_env::selected_child(ARCHIVE_CHILD) {
+        return;
+    }
+    isolated_env::assert_enabled(&["TOR_LAYER_FREE_ARCHIVE_ENABLED"]);
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"));
+    let fixture = std::env::var(ARCHIVE_FIXTURE).expect("parent PACK fixture");
+    assert!(fixture.len() <= 16 * 1024);
+    let fixture: ArchiveFixture = serde_json::from_str(&fixture).unwrap();
+    verify_in_child(
+        &url,
+        &s3(),
+        fixture.owner,
+        fixture.book,
+        &fixture.receipt,
+        &fixture.bodies,
+    )
+    .await;
+}
+
+async fn verify_in_child(
     url: &str,
     client: &Client,
     owner: i64,
     book: i64,
     receipt: &tor_contracts::drop_pack::PackPlacementReceipt,
-    chapters: &[tor_books::services::chapter_file_import::ImportedChapter],
+    bodies: &[String; 2],
 ) {
     assert!(url.ends_with("/tor_ci") && url.contains("@127.0.0.1:5432/"));
     let catalog = PgCatalog::connect(url).await.unwrap();
@@ -184,7 +252,7 @@ pub(super) async fn verify(
         );
     }
     let frame = &receipt.frames[1];
-    let expected = chapters[1].body.as_bytes();
+    let expected = bodies[1].as_bytes();
     assert_eq!(
         <[u8; 32]>::from(Sha256::digest(expected)),
         frame.content_sha256
@@ -211,7 +279,7 @@ pub(super) async fn verify(
     // The same verified two-frame PACK must keep BOTH pre-deletion FREE
     // publications, with independent version/hash identities.
     let first = &receipt.frames[0];
-    let first_expected = chapters[0].body.as_bytes();
+    let first_expected = bodies[0].as_bytes();
     assert_eq!(
         <[u8; 32]>::from(Sha256::digest(first_expected)),
         first.content_sha256
@@ -354,7 +422,7 @@ pub(super) async fn verify(
             })
             .build(),
     );
-    std::env::set_var("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1");
+    isolated_env::assert_enabled(&["TOR_LAYER_FREE_ARCHIVE_ENABLED"]);
     let pack_app = tor_web::free_pack_http::router(
         accounts.clone(),
         false,
@@ -377,7 +445,6 @@ pub(super) async fn verify(
     )
     .unwrap();
     let app = pack_app.merge(free_app);
-    std::env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
     // No PAID chapters remain in this book. Start with the same private
     // projection the library renders, and follow its entry to the shell.
     let terms = tor_commerce::repositories::layer_storefront::purchased_terms(buyer, &pool)

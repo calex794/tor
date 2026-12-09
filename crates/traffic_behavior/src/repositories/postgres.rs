@@ -204,7 +204,7 @@ impl PgRilRollups {
              ON CONFLICT(batch_id) DO NOTHING RETURNING batch_id",
         )
         .bind(id)
-        .bind(delta.observed_flow_discarded().min(i64::MAX as u64) as i64)
+        .bind(i64::try_from(delta.observed_flow_discarded()).unwrap_or(i64::MAX))
         .fetch_optional(&mut *tx)
         .await?;
         if inserted.is_none() {

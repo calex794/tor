@@ -37,10 +37,19 @@ pub fn response_metadata_matches(
     content_encoding: Option<&str>,
 ) -> bool {
     let m = frame.metadata();
-    let last = m.frame_offset + m.frame_bytes - 1;
+    let Ok(frame_length) = i64::try_from(m.frame_bytes) else {
+        return false;
+    };
+    let Some(last) = m
+        .frame_offset
+        .checked_add(m.frame_bytes)
+        .and_then(|end| end.checked_sub(1))
+    else {
+        return false;
+    };
     let expected = format!("bytes {}-{}/{}", m.frame_offset, last, m.pack_bytes);
     content_range == Some(expected.as_str())
-        && content_length == Some(m.frame_bytes as i64)
+        && content_length == Some(frame_length)
         && content_encoding.is_none()
 }
 
@@ -125,6 +134,9 @@ mod tests {
             (Some("bytes 200-299/1000"), Some(99), None),
             (Some("bytes 200-299/1000"), Some(100), Some("gzip")),
             (None, Some(100), None),
+            (Some("bytes 200-299/1000"), None, None),
+            (Some("bytes 200-299/1000"), Some(-1), None),
+            (Some("bytes 200-299/1000"), Some(i64::MAX), None),
         ] {
             assert!(
                 !response_metadata_matches(&r, range, size, encoding),

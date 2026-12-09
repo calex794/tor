@@ -13,7 +13,7 @@ import tomllib
 from ci_test_map import (
     BROWSER_SUITES, CRITICAL_PACKAGES, KNOWN_PACKAGES, POSTGRES_SUITES,
     PROSE_FILES, PROSE_PREFIXES, RULES_ONLY_FILES,
-    SUITES, TEST_SUITES,
+    SUITES, TEST_SUITES, acceptance_event,
 )
 
 
@@ -180,7 +180,9 @@ def main():
     else:
         try:
             event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-            result = event_selection(args.root, os.environ.get("GITHUB_EVENT_NAME", ""), event, args.head)
+            profile = acceptance_event(os.environ.get("GITHUB_EVENT_NAME", ""),
+                                       os.environ.get("GITHUB_HEAD_REF", ""))
+            result = event_selection(args.root, profile, event, args.head)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             result = select(args.root, [], f"event unavailable: {type(exc).__name__}")
     serialized = json.dumps(result, ensure_ascii=True, indent=2) + "\n"

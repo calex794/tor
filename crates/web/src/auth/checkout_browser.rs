@@ -197,10 +197,10 @@ pub(super) async fn browser_buy(
             &[],
         )),
         Err(error) => {
-            if error == CheckoutError::Inaccessible {
-                if let Some(alternative) = package_alternative(&state, chapter_id, actor).await {
-                    return alternative;
-                }
+            if error == CheckoutError::Inaccessible
+                && let Some(alternative) = package_alternative(&state, chapter_id, actor).await
+            {
+                return alternative;
             }
             let message = match error {
                 CheckoutError::InsufficientBalance => {

@@ -186,7 +186,11 @@ async fn verify_catalog(fixture: &Fixture, expected: &[(i64, i64, String, String
         .max_keys(17)
         .into_paginator()
         .send();
-    while let Some(page) = pages.next().await {
+    loop {
+        let next = pages.next().await;
+        let Some(page) = next else {
+            break;
+        };
         for object in page.unwrap().contents() {
             assert!(keys.remove(object.key().unwrap()), "unexpected S3 key");
         }

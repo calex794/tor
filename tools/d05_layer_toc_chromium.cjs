@@ -15,6 +15,7 @@ const fakePaid = [
   " return {versionId:'50',text:'Layer paid private fixture'};",
   "}",
   "export function readerBlocks(text) { return [text]; }",
+  "export async function loadSelectedPaidText() { throw new Error('unexpected selected source in legacy TOC fixture'); }",
 ].join("\n");
 const html = `<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"></head><body>

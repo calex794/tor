@@ -142,7 +142,7 @@ pub(super) async fn list(
         Err(status) => return deny(status),
     };
     let storage = PgPaidChapterComments::new(state.accounts.pool().clone());
-    match storage
+    let listed = storage
         .list(
             actor,
             &digest,
@@ -150,8 +150,8 @@ pub(super) async fn list(
             after,
             25,
         )
-        .await
-    {
+        .await;
+    match listed {
         Ok(Some(page)) => private_json(json!({
             "version_id": version.get().to_string(),
             "items": page.items.into_iter().map(|c| json!({
@@ -237,7 +237,7 @@ pub(super) async fn submit(
     ))
     .into();
     let comments = PgPaidChapterComments::new(state.accounts.pool().clone());
-    match comments
+    let created = comments
         .create(
             actor,
             &digest,
@@ -252,8 +252,8 @@ pub(super) async fn submit(
                 anchor,
             },
         )
-        .await
-    {
+        .await;
+    match created {
         CreateResult::Created(id) => private_json(json!({"status":"sent","id":id})),
         CreateResult::Replayed(id) => private_json(json!({"status":"repeat","id":id})),
         CreateResult::Invalid => deny(StatusCode::UNPROCESSABLE_ENTITY),

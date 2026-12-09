@@ -198,7 +198,8 @@ impl PgAdminS3Profiles {
         .execute(&mut *tx)
         .await
         .map_err(|_| AdminS3Error::Unavailable)?;
-        tx.commit().await.map_err(|_| AdminS3Error::Unavailable)
+        tx.commit().await.map_err(|_| AdminS3Error::Unavailable)?;
+        Ok(())
     }
 }
 
@@ -277,13 +278,14 @@ fn encrypt(
     if !valid_bucket(bucket) || !valid_access_key(access) || !valid_secret_key(secret) {
         return Err(AdminS3Error::Invalid);
     }
+    let access_len = u16::try_from(access.len()).map_err(|_| AdminS3Error::Invalid)?;
     let mut nonce = [0_u8; 12];
     getrandom::getrandom(&mut nonce).map_err(|_| AdminS3Error::Unavailable)?;
     let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| AdminS3Error::Invalid)?;
     // Bounded binary envelope avoids serde allocations of plaintext keys.
     // The temporary buffer is wiped even if encryption fails.
     let mut plaintext = Zeroizing::new(Vec::with_capacity(2 + access.len() + secret.len()));
-    plaintext.extend_from_slice(&(access.len() as u16).to_be_bytes());
+    plaintext.extend_from_slice(&access_len.to_be_bytes());
     plaintext.extend_from_slice(access.as_bytes());
     plaintext.extend_from_slice(secret.as_bytes());
     let ciphertext = cipher

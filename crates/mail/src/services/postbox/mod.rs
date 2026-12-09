@@ -265,7 +265,8 @@ impl PostboxTransport {
     /// Authentication plus NOOP only. No MAIL FROM, RCPT TO or DATA.
     pub async fn probe(&self, credentials: &PostboxCredentials) -> Result<(), ConnectFailure> {
         let mut session = self.connect(credentials).await?;
-        match timeout(PROBE_LIMIT, session.connection.test_connected()).await {
+        let connected = timeout(PROBE_LIMIT, session.connection.test_connected()).await;
+        match connected {
             Ok(true) => Ok(()),
             _ => Err(ConnectFailure::Unavailable),
         }
@@ -342,12 +343,13 @@ impl AuthenticatedPostbox {
             return Submission::InvalidPreparedSender;
         }
         let bytes = Zeroizing::new(prepared.message.formatted());
-        match timeout(
+        // Drop the transport future before the zeroizing buffer and session.
+        let result = timeout(
             limit,
             self.connection.send(prepared.message.envelope(), &bytes),
         )
-        .await
-        {
+        .await;
+        match result {
             Ok(Ok(reply)) if reply.has_code(250) => Submission::Accepted {
                 provider_message_id: accepted_message_id(&reply),
             },
