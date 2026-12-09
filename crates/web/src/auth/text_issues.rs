@@ -7,6 +7,7 @@ use axum::{
     response::{Redirect, Response},
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_accounts::services::security::session_token_digest;
 use tor_discussions::repositories::text_issues::{
     CreatedIssue, IssueError, NewTextIssue, PgTextIssues, StatusMutation,
@@ -140,7 +141,6 @@ pub(super) async fn submit(
 }
 
 fn issue_status_options(current: &str) -> String {
-    use std::fmt::Write as _;
     let mut options = String::new();
     for (value, label) in [
         ("new", "Новая"),
@@ -224,7 +224,8 @@ pub(super) async fn author_page(
             "<p>Изменять текст главы может только владелец книги. Передайте ему обращение.</p>"
                 .to_owned()
         };
-        cards.push_str(&format!(
+        write!(
+            cards,
             r#"<article class="admin-record" data-testid="author-text-issue"><h2>{name}</h2>
             <div class="admin-record__meta"><p>Состояние: {status_name}</p>
             <p>Глава №{chapter}, версия №{version}, фрагмент №{block}</p></div>
@@ -246,13 +247,13 @@ pub(super) async fn author_page(
             id=issue.id,
             csrf=pages::escape_html(&csrf),
             old_note=pages::escape_html(old_note)
-        ));
+        )
+        .expect("String");
     }
     if cards.is_empty() {
         cards.push_str(r#"<p class="admin-report-empty">Обращений по выбранному фильтру нет.</p>"#);
     }
     let current_filter = query.status.as_deref().unwrap_or("");
-    use std::fmt::Write as _;
     let mut filters = String::new();
     for (value, label) in [
         ("", "Все"),

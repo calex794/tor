@@ -837,6 +837,12 @@ async fn post_image(app: &Router, chapter: i64, session: &str, csrf: &str, data:
 }
 
 fn verify_signed_plaintext(grants: [Value; 2]) {
+    #[derive(serde::Serialize)]
+    struct Input {
+        grants: [Value; 2],
+        text: &'static str,
+        png: &'static str,
+    }
     const VERIFY: &str = r#"
 const {readFileSync}=require('node:fs');
 const {webcrypto,createHash}=require('node:crypto');
@@ -870,7 +876,11 @@ const norm=x=>Buffer.from(x,'base64url');
         let mut input = child.stdin.take().unwrap();
         serde_json::to_writer(
             &mut input,
-            &json!({"grants":grants,"text":TEXT_V1,"png":PNG}),
+            &Input {
+                grants,
+                text: TEXT_V1,
+                png: PNG,
+            },
         )
         .unwrap();
     }

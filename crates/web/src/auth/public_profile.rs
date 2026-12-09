@@ -6,6 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     response::Response,
 };
+use std::fmt::Write as _;
 
 pub(super) async fn page(
     State(state): State<AuthState>,
@@ -78,12 +79,18 @@ async fn render_profile(
         };
         // This action targets the active account, independently of Book discovery
         // and without conferring a chapter purchase or age entitlement.
-        action.push_str(&format!(
+        write!(
+            action,
             "<form method=\"post\" action=\"/users/{recipient}/{suffix}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">{label}</button></form>"
-        ));
+        )
+        .expect("String");
         // The source shows mail on logged-in, non-self profiles.
         // The server's block/send guard remains authoritative after a click.
-        action.push_str(&format!("<form method=\"post\" action=\"/mail/start/{recipient}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\" class=\"ui-button ui-button--ghost\">Почта</button></form>"));
+        write!(
+            action,
+            "<form method=\"post\" action=\"/mail/start/{recipient}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\" class=\"ui-button ui-button--ghost\">Почта</button></form>"
+        )
+        .expect("String");
         let friend_action = match state_view {
             FriendState::None => Some(("friend", "Добавить в друзья")),
             FriendState::Incoming => Some(("friend", "Принять в друзья")),
@@ -92,7 +99,11 @@ async fn render_profile(
             _ => None,
         };
         if let Some((suffix, label)) = friend_action {
-            action.push_str(&format!("<form method=\"post\" action=\"/users/{recipient}/{suffix}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">{label}</button></form>"));
+            write!(
+                action,
+                "<form method=\"post\" action=\"/users/{recipient}/{suffix}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">{label}</button></form>"
+            )
+            .expect("String");
         } else {
             action.push_str("<p>Действие недоступно: переписка заблокирована.</p>");
         }
@@ -100,13 +111,21 @@ async fn render_profile(
             action.push_str("<p>Заявка уже отправлена.</p>");
         }
         if state_view == FriendState::Incoming {
-            action.push_str(&format!("<form method=\"post\" action=\"/users/{recipient}/unfriend\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">Отклонить заявку</button></form>"));
+            write!(
+                action,
+                "<form method=\"post\" action=\"/users/{recipient}/unfriend\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">Отклонить заявку</button></form>"
+            )
+            .expect("String");
         }
         if !matches!(
             state_view,
             FriendState::BlockedByMe | FriendState::BlockedMe
         ) {
-            action.push_str(&format!("<form method=\"post\" action=\"/users/{recipient}/block\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">Заблокировать</button></form>"));
+            write!(
+                action,
+                "<form method=\"post\" action=\"/users/{recipient}/block\"><input type=\"hidden\" name=\"csrf_token\" value=\"{token}\"><button type=\"submit\">Заблокировать</button></form>"
+            )
+            .expect("String");
         }
     }
     let handle_label = handle.map_or_else(String::new, |handle| {

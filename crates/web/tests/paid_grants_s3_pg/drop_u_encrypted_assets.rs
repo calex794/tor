@@ -316,7 +316,7 @@ pub(super) async fn verify(
         guest.content.object_sha256,
         hex::encode(image_before.object.sha256_ciphertext)
     );
-    decrypt_png(serde_json::to_value(&guest.content).unwrap());
+    decrypt_png(&guest.content);
     library.add_book(reader, book).await.unwrap();
     library.add_book(other, book).await.unwrap();
     assert_eq!(
@@ -417,7 +417,7 @@ pub(super) async fn verify(
     let retained = issue(FreeAssetAccess::Saved(&digest)).await.unwrap();
     assert_eq!(retained.version_id, guest.version_id);
     assert_eq!(retained.content.object_sha256, guest.content.object_sha256);
-    decrypt_png(serde_json::to_value(&retained.content).unwrap());
+    decrypt_png(&retained.content);
     assert_eq!(
         scalar(
             url,
@@ -498,7 +498,12 @@ async fn assert_image(response: Response, expected: &[u8]) {
     );
 }
 
-fn decrypt_png(content: Value) {
+fn decrypt_png<T: serde::Serialize + ?Sized>(content: &T) {
+    #[derive(serde::Serialize)]
+    struct Input<'a, T: ?Sized> {
+        content: &'a T,
+        png: &'static str,
+    }
     const VERIFY: &str = r#"
 const {readFileSync}=require('node:fs');
 const {webcrypto,createHash}=require('node:crypto');
@@ -525,7 +530,7 @@ const {webcrypto,createHash}=require('node:crypto');
         .unwrap();
     {
         let mut input = child.stdin.take().unwrap();
-        serde_json::to_writer(&mut input, &json!({"content":content,"png":PNG})).unwrap();
+        serde_json::to_writer(&mut input, &Input { content, png: PNG }).unwrap();
     }
     assert!(
         child.wait().unwrap().success(),
