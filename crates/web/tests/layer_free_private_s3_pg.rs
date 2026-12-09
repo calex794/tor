@@ -33,6 +33,9 @@ use tor_storage::{
 use tower::ServiceExt;
 
 #[cfg(feature = "s3-paid")]
+#[path = "layer_free_private_s3_pg/encrypted_source.rs"]
+mod encrypted_source;
+#[cfg(feature = "s3-paid")]
 #[path = "layer_free_private_s3_pg/four_live.rs"]
 mod four_live;
 #[path = "layer_free_private_s3_pg/live_chromium.rs"]
@@ -382,7 +385,7 @@ async fn d05_layer_free_single_historical_buyer_signed_read_and_denials() {
         version,
         &buyer_session,
         &unrelated_session,
-        TEXT,
+        (TEXT, false),
     )
     .await;
 

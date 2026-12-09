@@ -49,16 +49,17 @@ async function openLayerFree(root) {
     cache: "no-store",
     redirect: "error",
     referrerPolicy: "no-referrer",
-    headers: { "X-CSRF-Token": csrf, "Accept": "application/json" }
+    headers: { "X-CSRF-Token": csrf, "Accept": "application/json, text/plain" }
   });
   requireSafe(!reply.redirected);
   let version, sha256, size, bytes;
-  if (reply.status === 404) {
-    // A frozen FREE edition may have no SINGLE receipt because it lives in
-    // an active PACK. This is NOT a fallback to a public route: the PACK
-    // handler independently authorizes D, Origin and CSRF, then returns one
-    // verified frame. Neither pack key nor signed pack URL reaches JS.
-    const pack = await fetch("/api/v1/reader/layer/free/" + chapter + "/pack", {
+  const sourceReply = reply.status === 200 &&
+    /^text\/plain\b/i.test(reply.headers.get("content-type") || "");
+  if (sourceReply || reply.status === 404) {
+    // Encrypted historical source returns exact verified plaintext directly.
+    // The existing 404 legacy PACK path independently reauthorizes D/B/G.
+    // No error from the encrypted source is a public/SINGLE fallback.
+    const pack = sourceReply ? reply : await fetch("/api/v1/reader/layer/free/" + chapter + "/pack", {
       method: "POST",
       credentials: "same-origin",
       cache: "no-store",
