@@ -1,6 +1,6 @@
 use crate::{auth_cookies::CookiePolicy, pages};
 use axum::{http::HeaderMap, response::Html};
-use std::{fmt::Write as _, sync::Arc, time::Duration};
+use std::{collections::HashSet, fmt::Write as _, sync::Arc, time::Duration};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_ads::{
     domain::editorial::{EditorialCard, Viewer},
@@ -62,6 +62,7 @@ pub(crate) struct DisplayRuntime {
     previews: PgRecommendations,
     authority: Option<(PgAccounts, CookiePolicy)>,
     enabled: bool,
+    home_covers: Option<crate::cover_delivery::CoverDelivery>,
 }
 impl DisplayRuntime {
     pub(crate) fn new(
@@ -74,8 +75,41 @@ impl DisplayRuntime {
             previews,
             authority,
             enabled: super::enabled(),
+            home_covers: None,
         }
     }
+
+    pub(crate) fn with_home_covers(
+        mut self,
+        covers: Option<crate::cover_delivery::CoverDelivery>,
+    ) -> Self {
+        self.home_covers = covers;
+        self
+    }
+
+    async fn home_cover_ids(
+        &self,
+        cards: &[EditorialCard],
+        budget: Duration,
+    ) -> HashSet<u64> {
+        let Some(delivery) = self.home_covers.as_ref() else {
+            return HashSet::new();
+        };
+        if cards.is_empty() || budget.is_zero() {
+            return HashSet::new();
+        }
+        let ids = cards
+            .iter()
+            .take(40)
+            .filter_map(|card| u64::try_from(card.book_id).ok())
+            .collect::<Vec<_>>();
+        tokio::time::timeout(budget, delivery.available_card_ids(&ids))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    }
+
     pub(crate) async fn attach(
         &self,
         headers: &HeaderMap,
@@ -152,9 +186,17 @@ impl DisplayRuntime {
         } else {
             Vec::new()
         };
+        let covers = if slot == PromotionSlot::HomePromoStrip {
+            let budget = remaining
+                .saturating_sub(Duration::from_millis(25))
+                .min(Duration::from_millis(100));
+            self.home_cover_ids(&cards, budget).await
+        } else {
+            HashSet::new()
+        };
         Html(html.0.replace(
             marker,
-            &render_cards_with_previews(&cards, &previews, observation),
+            &render_cards_with_previews(&cards, &previews, &covers, observation),
         ))
     }
 }
@@ -165,50 +207,20 @@ pub(super) fn render_cards(
     cards: &[EditorialCard],
     issuer: Option<&dyn ObservationIssuer>,
 ) -> String {
-    render_cards_with_previews(cards, &[], issuer)
+    render_cards_with_previews(cards, &[], &HashSet::new(), issuer)
 }
 
 fn render_cards_with_previews(
     cards: &[EditorialCard],
     previews: &[ShelfCardPreview],
+    covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
 ) -> String {
     if cards
         .first()
         .is_some_and(|card| card.slot == PromotionSlot::HomePromoStrip)
     {
-        // A home strip is one editorial Book offer, not a four-card shelf.
-        let card = &cards[0];
-        let proof = issuer
-            .and_then(|issuer| {
-                issuer.issue(CardObservation {
-                    book_id: card.book_id,
-                    surface: card.slot.surface(),
-                    editorial: Some(EditorialPlacement {
-                        campaign_id: card.campaign_id,
-                        revision: card.revision,
-                        slot: card.slot,
-                    }),
-                })
-            })
-            .map(|proof| format!(" data-flow-proof=\"{}\"", pages::escape_html(&proof)))
-            .unwrap_or_default();
-        return format!(
-            concat!(
-                "<section class=\"tor-promo-strip editorial-promotion\" data-promo-strip ",
-                "aria-label=\"Специальное предложение\" data-editorial-campaign=\"{}\"{}>",
-                "<div class=\"container tor-promo-strip__inner\">",
-                "<div class=\"tor-promo-strip__copy\">",
-                "<span class=\"tor-promo-strip__eyebrow\">Выбор редакции</span>",
-                "<strong>{}</strong></div>",
-                "<a data-flow-link class=\"ui-button tor-promo-strip__cta\" href=\"/books/{}\">",
-                "Открыть книгу</a></div></section>"
-            ),
-            card.campaign_id,
-            proof,
-            pages::escape_html(&card.title),
-            card.book_id
-        );
+        return render_home_strip(cards, covers, issuer);
     }
     let mut items = String::new();
     for card in cards.iter().take(4) {
@@ -262,6 +274,46 @@ fn render_cards_with_previews(
     format!("<section class=\"section editorial-promotion\" aria-label=\"Редакционное продвижение\"><div class=\"container\"><h2>Выбор редакции</h2><div class=\"book-related-grid\">{items}</div></div></section>")
 }
 
+fn render_home_strip(
+    cards: &[EditorialCard],
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+) -> String {
+    let mut items = String::new();
+    for card in cards.iter().take(40) {
+        let title = pages::escape_html(&card.title);
+        let id = card.book_id;
+        let has_cover = u64::try_from(id).is_ok_and(|id| covers.contains(&id));
+        let cover = pages::book_card_parts::mini_cover(id, has_cover);
+        let proof = issuer
+            .and_then(|issuer| {
+                issuer.issue(CardObservation {
+                    book_id: id,
+                    surface: card.slot.surface(),
+                    editorial: Some(EditorialPlacement {
+                        campaign_id: card.campaign_id,
+                        revision: card.revision,
+                        slot: card.slot,
+                    }),
+                })
+            })
+            .map(|proof| format!(" data-flow-proof=\"{}\"", pages::escape_html(&proof)))
+            .unwrap_or_default();
+        write!(
+            items,
+            r#"<article class="book-mini-card tor-promo-strip__card editorial-card" data-editorial-campaign="{}" data-editorial-book="{id}"{proof}><a data-flow-link class="book-mini-card__link" href="/books/{id}" aria-label="{title}">{cover}<div class="book-mini-card__body"><h3 class="book-mini-card__title">{title}</h3></div></a></article>"#,
+            card.campaign_id,
+        )
+        .expect("String");
+    }
+    if items.is_empty() {
+        return items;
+    }
+    format!(
+        r#"<section class="tor-promo-strip editorial-promotion" data-promo-strip aria-label="Специальное предложение"><h2 class="tor-promo-strip__heading">Выбор редакции</h2><div class="tor-promo-strip__track" tabindex="0" role="region" aria-label="Продвигаемые книги">{items}</div></section>"#
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,7 +342,7 @@ mod tests {
         assert!(markup.contains("<!--READER_END_ORGANIC_CARDS-->"));
     }
     #[test]
-    fn home_strip_has_one_accessible_escaped_book_offer() {
+    fn home_strip_has_accessible_escaped_book_offers() {
         let cards = vec![
             EditorialCard {
                 campaign_id: 15,
@@ -307,15 +359,48 @@ mod tests {
                 slot: PromotionSlot::HomePromoStrip,
             },
         ];
-        let markup = render_cards(&cards, None);
+        let markup = render_cards_with_previews(&cards, &[], &HashSet::from([20]), None);
         assert!(markup.contains("data-promo-strip"));
         assert!(markup.contains("aria-label=\"Специальное предложение\""));
-        assert_eq!(markup.matches("data-editorial-campaign=").count(), 1);
+        assert_eq!(markup.matches("data-editorial-campaign=").count(), 2);
         assert!(markup.contains("/books/20"));
-        assert!(!markup.contains("/books/21"));
+        assert!(markup.contains("/books/21"));
+        assert!(markup.contains("/covers/20/card.webp"));
+        assert!(!markup.contains("/covers/21/card.webp"));
+        assert!(markup.contains("Нет обложки"));
         assert!(markup.contains("&lt;script&gt;Акция &amp; книга"));
         assert!(!markup.contains("<script>"));
         assert!(!markup.contains("data-flow-proof"));
+    }
+
+
+    #[test]
+    fn home_strip_caps_and_attributes_each_card_independently() {
+        struct HomeIssuer;
+        impl ObservationIssuer for HomeIssuer {
+            fn issue(&self, card: CardObservation) -> Option<String> {
+                let editorial = card.editorial.unwrap();
+                assert_eq!(editorial.slot, PromotionSlot::HomePromoStrip);
+                assert_eq!(editorial.campaign_id, card.book_id);
+                Some(format!("proof-{}", card.book_id))
+            }
+        }
+        let cards = (1..=42)
+            .map(|id| EditorialCard {
+                campaign_id: id,
+                revision: 1,
+                book_id: id,
+                title: format!("Book {id}"),
+                slot: PromotionSlot::HomePromoStrip,
+            })
+            .collect::<Vec<_>>();
+        let markup = render_cards(&cards, Some(&HomeIssuer));
+        assert_eq!(markup.matches("data-promo-strip ").count(), 1);
+        assert_eq!(markup.matches("data-editorial-campaign=").count(), 40);
+        assert_eq!(markup.matches("data-flow-proof=").count(), 40);
+        assert!(markup.contains("data-flow-proof=\"proof-40\""));
+        assert!(!markup.contains("data-flow-proof=\"proof-41\""));
+        assert!(render_cards(&[], None).is_empty());
     }
 
     #[test]
