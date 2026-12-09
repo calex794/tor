@@ -90,6 +90,28 @@ mod tests {
     }
 
     #[test]
+    fn nested_child_phases_do_not_leak_settings() {
+        const FLAG: &str = "TOR_ISOLATED_TEST_NESTED_PHASE";
+        let test = test_name("nested_child_phases_do_not_leak_settings");
+        let before = std::env::var_os(FLAG);
+        if !is_child(&test) {
+            run_in_child_with_env(&test, &[(FLAG, Some("outer"))]);
+            assert_eq!(std::env::var_os(FLAG), before);
+            return;
+        }
+        match std::env::var(FLAG).as_deref() {
+            Ok("outer") => {
+                run_in_child_with_env(&test, &[(FLAG, Some("inner"))]);
+                run_in_child_with_env(&test, &[(FLAG, None)]);
+                assert_eq!(std::env::var(FLAG).as_deref(), Ok("outer"));
+            }
+            Ok("inner") => assert!(is_child(&test)),
+            Err(std::env::VarError::NotPresent) => assert!(is_child(&test)),
+            _ => panic!("unexpected fixture phase"),
+        }
+    }
+
+    #[test]
     fn child_environment_isolated() {
         const FLAG: &str = "TOR_ISOLATED_TEST_PROBE";
         let before = std::env::var_os(FLAG);
