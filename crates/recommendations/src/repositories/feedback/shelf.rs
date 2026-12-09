@@ -42,8 +42,8 @@ impl PgRecommendations {
         // Rotate the SQL candidate window and Rust quota wheel together.
         let chapter_bits = u64::try_from(chapter).map_err(|_| FeedbackError::Invalid)?;
         let rotation = chapter_bits ^ rand::random::<u64>();
-        let tie_seed = i64::try_from(rotation & 0x7fff_ffff_ffff_ffff)
-            .map_err(|_| FeedbackError::Invalid)?;
+        let tie_seed =
+            i64::try_from(rotation & 0x7fff_ffff_ffff_ffff).map_err(|_| FeedbackError::Invalid)?;
         // Read one committed administrator revision per request. Keep the
         // SQL candidate rotation from #859 and the live quota policy from #864.
         let share_policy = self.shelf_share_policy().await?;
