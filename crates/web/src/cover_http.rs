@@ -132,7 +132,7 @@ fn book_appearance_from_cookie(
     // The guest default needs no cookie. Render the same showcase composition
     // that public pages use when their appearance script is enabled.
     let style = book_cookie_mode(headers, "tor-ui-style-v1");
-    if let Some(style) = style.or(script_free.then_some("showcase")) {
+    if let Some(style) = style.or_else(|| script_free.then_some("showcase")) {
         attrs.push_str(" data-tor-style=\"");
         attrs.push_str(style);
         attrs.push('"');
@@ -289,10 +289,7 @@ pub(super) async fn cover_direct_grant(
     let grant = covers.direct_grant(id, kind).await;
     match grant {
         Ok(Some((url, digest, size))) => {
-            let sha256 = digest
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect::<String>();
+            let sha256 = hex::encode(digest);
             auth_cookies::private_response(
                 Json(DirectCoverGrant {
                     url,

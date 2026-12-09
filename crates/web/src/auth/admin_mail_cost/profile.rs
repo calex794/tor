@@ -2,6 +2,7 @@
 use super::{pages, AuthState};
 use axum::http::{StatusCode, Uri};
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_mail::{
     domain::postbox_profile::{ProfileMasterKey, SealedProfile},
     repositories::postbox_profile::{PgPostboxProfile, ProfileError, ProfileView},
@@ -93,7 +94,8 @@ pub(super) fn body(view: &ProfileView, csrf: &str, key_ready: bool, enabled: boo
             "<p>Сохранение недоступно: мастер-ключ или защищённое соединение не настроены.</p>"
         });
     } else {
-        html.push_str(&format!(
+        write!(
+            html,
             "<form method=\"post\" action=\"/odmen/system-mail/profile\" autocomplete=\"off\">\
              <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
              <input type=\"hidden\" name=\"revision\" value=\"{}\">\
@@ -104,15 +106,18 @@ pub(super) fn body(view: &ProfileView, csrf: &str, key_ready: bool, enabled: boo
              <label>Текущий пароль администратора <input type=\"password\" name=\"current_password\" maxlength=\"512\" autocomplete=\"current-password\" required></label>\
              <button type=\"submit\">Сохранить зашифрованный профиль</button></form>",
             view.revision,
-        ));
+        )
+        .expect("String");
         if view.identity.is_some() {
-            html.push_str(&format!(
+            write!(
+                html,
                 "<form method=\"post\" action=\"/odmen/system-mail/probe\">\
                  <input type=\"hidden\" name=\"csrf_token\" value=\"{csrf}\">\
                  <input type=\"hidden\" name=\"revision\" value=\"{}\">\
                  <button type=\"submit\">Проверить подключение (без письма)</button></form>",
                 view.revision,
-            ));
+            )
+            .expect("String");
         }
     }
     html.push_str(

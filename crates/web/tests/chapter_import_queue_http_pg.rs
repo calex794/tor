@@ -122,7 +122,12 @@ async fn call(
 }
 
 fn fingerprint_hex(value: &[u8; 32]) -> String {
-    value.iter().map(|byte| format!("{byte:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(64);
+    for byte in value {
+        write!(encoded, "{byte:02x}").expect("writing to String");
+    }
+    encoded
 }
 
 #[tokio::test]

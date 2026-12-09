@@ -50,7 +50,11 @@ impl VisitObservation {
             .map_err(|_| FlowVisitError::Unavailable)?;
         random[6] = (random[6] & 0x0f) | 0x40;
         random[8] = (random[8] & 0x3f) | 0x80;
-        let hex: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        use std::fmt::Write as _;
+        let mut hex = String::with_capacity(32);
+        for byte in random {
+            write!(hex, "{byte:02x}").expect("writing to String");
+        }
         let observation = Self {
             event_id: format!(
                 "{}-{}-{}-{}-{}",

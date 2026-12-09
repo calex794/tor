@@ -188,16 +188,19 @@ fn neighbor(number: Option<i32>, fallback: &str) -> String {
 }
 
 pub(super) fn review(book: i64, csrf: &str, preview: NumberedGroupPreview) -> Html<String> {
+    use std::fmt::Write as _;
     let mut rows = String::new();
     for row in &preview.rows {
-        rows.push_str(&format!(
+        write!(
+            rows,
             "<li>Глава №{}: было между {} и {}; станет между {} и {}.</li>",
             row.number,
             neighbor(row.previous_before, "началом"),
             neighbor(row.previous_after, "концом"),
             neighbor(row.next_before, "началом"),
             neighbor(row.next_after, "концом"),
-        ));
+        )
+        .expect("String");
     }
     let encoded = preview
         .plan
