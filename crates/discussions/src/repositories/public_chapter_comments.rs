@@ -67,8 +67,12 @@ fn valid_anchor(source: &str, anchor: NewAnchor<'_>) -> bool {
     else {
         return false;
     };
-    let start = anchor.start_utf16 as usize;
-    let end = anchor.end_utf16 as usize;
+    let (Ok(start), Ok(end)) = (
+        usize::try_from(anchor.start_utf16),
+        usize::try_from(anchor.end_utf16),
+    ) else {
+        return false;
+    };
     let units = block.encode_utf16().collect::<Vec<_>>();
     units
         .get(start..end)
@@ -389,6 +393,36 @@ impl PgPublicChapterComments {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn s011_anchor_rejects_extreme_and_reversed_coordinates() {
+        let valid = NewAnchor {
+            block_index: 1,
+            start_utf16: 1,
+            end_utf16: 3,
+            quote: "😀",
+        };
+        let markdown = "A😀Z";
+        assert!(valid_anchor(markdown, valid));
+        for (start_utf16, end_utf16) in [
+            (i32::MIN, 3),
+            (-1, 3),
+            (3, 1),
+            (1, 1),
+            (1, i32::MAX),
+            (1, 100_001),
+            (1, 2),
+        ] {
+            assert!(!valid_anchor(
+                markdown,
+                NewAnchor {
+                    start_utf16,
+                    end_utf16,
+                    ..valid
+                }
+            ));
+        }
+    }
 
     #[test]
     fn s011_emoji_and_markdown_quotes_require_exact_source_offsets() {
