@@ -298,21 +298,27 @@ async fn a_07_email_confirmation_http_automatic_and_manual_one_use_proof() {
 #[tokio::test]
 #[ignore = "requires isolated PostgreSQL 18 tor_ci; no mail sender"]
 async fn a_07_email_resend_http_is_bounded_and_disappears_after_confirmation() {
+    let key = "4f".repeat(32);
+    if !isolated_env::configured_child_ready(
+        "email_confirmation::a_07_email_resend_http_is_bounded_and_disappears_after_confirmation",
+        &[
+            ("TOR_PASSWORD_RESET_ENABLED", "1"),
+            ("TOR_PASSWORD_RESET_QUEUE_ENABLED", "1"),
+            ("TOR_MAIL_DISPATCH_WORKER_ENABLED", "1"),
+            ("TOR_MAIL_CAPTURE_REGISTRATION", "1"),
+            ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", "1"),
+            ("TOR_MAIL_QUOTA_KEY", key.as_str()),
+        ],
+        &[],
+    ) {
+        return;
+    }
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     assert!(url.starts_with("postgresql://tor_app:"));
     assert_eq!(
         url.rsplit_once('@').map(|(_, target)| target),
         Some("127.0.0.1:5432/tor_ci")
     );
-    let key = "4f".repeat(32);
-    let _env = super::reset_queue::Environment::set(&[
-        ("TOR_PASSWORD_RESET_ENABLED", "1"),
-        ("TOR_PASSWORD_RESET_QUEUE_ENABLED", "1"),
-        ("TOR_MAIL_DISPATCH_WORKER_ENABLED", "1"),
-        ("TOR_MAIL_CAPTURE_REGISTRATION", "1"),
-        ("TOR_MAIL_REGISTRATION_DISPATCH_ENABLED", "1"),
-        ("TOR_MAIL_QUOTA_KEY", key.as_str()),
-    ]);
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let accounts = PgAccounts::from_pool(catalog.pool().clone());
     let app = tor_web::router_with_postgres_reading_auth(

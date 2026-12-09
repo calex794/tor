@@ -566,7 +566,7 @@ pub async fn brand_logo_dark() -> impl IntoResponse {
     )
 }
 
-pub fn inactive_account_page(title: &str) -> impl IntoResponse {
+pub fn inactive_account_page(title: &str) -> impl IntoResponse + use<> {
     ([(header::CACHE_CONTROL, "no-store")],
      layout(title, "Аккаунты пока недоступны.", "<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Профиль читателя</p><h1>Аккаунты пока не открыты</h1><p class=\"page-description\">Вход и регистрация будут доступны после завершения проверки безопасности и подключения постоянной базы данных. Сейчас каталог можно просматривать без аккаунта.</p><a class=\"button\" href=\"/catalog\">Перейти в каталог</a></div></div></section>"))
 }

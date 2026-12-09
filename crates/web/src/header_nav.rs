@@ -189,15 +189,14 @@ async fn with_visitor(
     let (csrf, csrf_cookies) = if authenticated {
         if may_issue_header_csrf(request.uri().path()) {
             let (token, cookies) = state.cookies.csrf_for_page(request.headers());
-            if !cookies.is_empty() {
-                if let Err(status) =
+            if !cookies.is_empty()
+                && let Err(status) =
                     install_page_csrf(request.headers_mut(), state.cookies.csrf_name(), &token)
-                {
-                    return Response::builder()
-                        .status(status)
-                        .body(axum::body::Body::empty())
-                        .expect("valid status");
-                }
+            {
+                return Response::builder()
+                    .status(status)
+                    .body(axum::body::Body::empty())
+                    .expect("valid status");
             }
             (Some(token), cookies)
         } else {
@@ -242,25 +241,27 @@ async fn with_visitor(
     }
     // Keep administrative report responses cookie-free. Do not replace an
     // explicit login/logout/rotation cookie from the handler.
-    if is_html && response.status() == StatusCode::OK && authenticated && renewal_navigation {
-        if let Some(token) = session.as_deref() {
-            let prefix = format!("{}=", state.cookies.session_name());
-            let already_set = response
-                .headers()
-                .get_all(header::SET_COOKIE)
-                .iter()
-                .any(|v| v.to_str().is_ok_and(|v| v.starts_with(&prefix)));
-            if !already_set {
-                if let Some(cookie) = state.cookies.activity_cookie(&state.accounts, token).await {
-                    if let Ok(mut value) = HeaderValue::from_str(&cookie) {
-                        value.set_sensitive(true);
-                        response.headers_mut().append(header::SET_COOKIE, value);
-                        response
-                            .headers_mut()
-                            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-                    }
-                }
-            }
+    if is_html
+        && response.status() == StatusCode::OK
+        && authenticated
+        && renewal_navigation
+        && let Some(token) = session.as_deref()
+    {
+        let prefix = format!("{}=", state.cookies.session_name());
+        let already_set = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .any(|v| v.to_str().is_ok_and(|v| v.starts_with(&prefix)));
+        if !already_set
+            && let Some(cookie) = state.cookies.activity_cookie(&state.accounts, token).await
+            && let Ok(mut value) = HeaderValue::from_str(&cookie)
+        {
+            value.set_sensitive(true);
+            response.headers_mut().append(header::SET_COOKIE, value);
+            response
+                .headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
         }
     }
     response

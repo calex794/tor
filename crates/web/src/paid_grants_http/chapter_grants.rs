@@ -101,8 +101,8 @@ pub(super) async fn grant(
             };
             // First exposure belongs to a *direct* pinned purchase only.
             // Layer CURRENT grants have no direct purchase fact to expose.
-            if body.source.is_none() {
-                if let Err(error) = state
+            if body.source.is_none()
+                && let Err(error) = state
                     .first_direct_grant
                     .record(
                         actor_id,
@@ -112,14 +112,13 @@ pub(super) async fn grant(
                         DirectGrantKind::Chapter,
                     )
                     .await
-                {
-                    return deny(status(error));
-                }
+            {
+                return deny(status(error));
             }
             // A successful administrator-only ciphertext grant must have a
             // durable metadata audit. No buyer or Layer event is recorded.
-            if matches!(body.source, Some(GrantSource::Administrator)) {
-                if let Err(error) = state
+            if matches!(body.source, Some(GrantSource::Administrator))
+                && let Err(error) = state
                     .admin_audit
                     .record(
                         &session_token_digest(&session),
@@ -129,9 +128,8 @@ pub(super) async fn grant(
                         AdminReadAction::SealedChapterGrant,
                     )
                     .await
-                {
-                    return deny(status(error));
-                }
+            {
+                return deny(status(error));
             }
             let mut response = private_response(Json(grant), &[]);
             response.headers_mut().insert(

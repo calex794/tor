@@ -170,7 +170,8 @@ pub fn start_background<S: FreeChapterStore + 'static>(
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
-            match tokio::time::timeout(Duration::from_secs(300), worker.run_one()).await {
+            let activated = tokio::time::timeout(Duration::from_secs(300), worker.run_one()).await;
+            match activated {
                 Ok(Ok(
                     ActivationWorkerResult::Idle
                     | ActivationWorkerResult::Activated

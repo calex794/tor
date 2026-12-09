@@ -42,6 +42,8 @@ impl PgFreePackCatalog {
         if budget.is_none_or(|total| total > MAX_DECODED_PACK_SOURCE_BYTES) {
             return Err(AuthorError::Invalid);
         }
+        let chapter_count =
+            i32::try_from(claim.receipt.frames.len()).map_err(|_| AuthorError::Invalid)?;
         let fingerprint = PgFreePackCatalog::fingerprint(&claim.receipt);
         let valid: bool = sqlx::query_scalar(
             "SELECT EXISTS (
@@ -62,7 +64,7 @@ impl PgFreePackCatalog {
         .bind(claim.actor_user_id)
         .bind(claim.book_id)
         .bind(fingerprint.as_slice())
-        .bind(claim.receipt.frames.len() as i32)
+        .bind(chapter_count)
         .fetch_one(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;

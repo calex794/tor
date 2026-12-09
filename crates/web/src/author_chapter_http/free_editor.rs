@@ -45,8 +45,8 @@ pub(super) async fn update(
     }
     let body = form.body.replace("\r\n", "\n").replace('\r', "\n");
     let input = save_chapter(SaveChapterRequest {
-        book_id: book as u64,
-        chapter_id: Some(chapter as u64),
+        book_id: u64::try_from(book).map_err(|_| AuthorError::Invalid)?,
+        chapter_id: Some(u64::try_from(chapter).map_err(|_| AuthorError::Invalid)?),
         number: form.number,
         expected_revision: form.expected_revision,
         title: &form.title,

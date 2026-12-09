@@ -129,7 +129,12 @@ impl VolumeDiscountQuote {
         if let Some(policy) = applied_policy {
             // Each entitlement still costs at least one minor unit. Split the
             // available savings by capacity, breaking remainder ties by ID.
-            let capacity = list_total.get() - offers.len() as i64;
+            let count =
+                i64::try_from(offers.len()).map_err(|_| BatchCheckoutError::InvalidBatch)?;
+            let capacity = list_total
+                .get()
+                .checked_sub(count)
+                .ok_or(BatchCheckoutError::InvalidBatch)?;
             let nominal = i128::from(list_total.get()) * i128::from(policy.percent()) / 100;
             let pool = i64::try_from(nominal)
                 .map_err(|_| BatchCheckoutError::InvalidBatch)?
@@ -272,6 +277,20 @@ mod tests {
         assert_eq!(max.list_total.get(), i64::MAX);
         assert_eq!(
             quote(&[i64::MAX, 1], None),
+            Err(BatchCheckoutError::InvalidBatch)
+        );
+    }
+
+    #[test]
+    fn enot_volume_quote_preserves_charge_at_batch_limit() {
+        let max = quote(&[100; MAX_BATCH_CHAPTERS], Some(policy(99))).unwrap();
+        let count = i64::try_from(MAX_BATCH_CHAPTERS).unwrap();
+        assert_eq!(max.list_total.get(), count * 100);
+        assert_eq!(max.discount.get(), count * 99);
+        assert_eq!(max.total.get(), count);
+        assert!(max.lines.iter().all(|line| line.charge.get() == 1));
+        assert_eq!(
+            quote(&[100; MAX_BATCH_CHAPTERS + 1], Some(policy(99))),
             Err(BatchCheckoutError::InvalidBatch)
         );
     }

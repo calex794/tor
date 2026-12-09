@@ -15,10 +15,11 @@ async fn s349_perf_static_reservation_batch_and_checkpoint_retry() {
     let (pool, actor, book, store) = fixture("perf-static-reserve-batch", "draft").await;
     // Reverse chapter numbers: return order must follow input index, not number
     // or an assumed sequence allocation/RETURNING order.
-    let sources: Vec<_> = (1..=MAX_IMPORT_CHAPTERS)
+    let max_chapters = i32::try_from(MAX_IMPORT_CHAPTERS).unwrap();
+    let sources: Vec<_> = (1..=max_chapters)
         .rev()
         .map(|n| ImportedChapter {
-            number: n as i32,
+            number: n,
             title: format!("Глава {n}"),
             body: format!("Начало {n}😀\n\nКонец"),
         })
@@ -47,16 +48,16 @@ async fn s349_perf_static_reservation_batch_and_checkpoint_retry() {
         let (_, sha, size) = metadata(&source.body);
         let lengths: Vec<i32> = reader_blocks(&source.body)
             .iter()
-            .map(|block| block.encode_utf16().count() as i32)
+            .map(|block| i32::try_from(block.encode_utf16().count()).unwrap())
             .collect();
-        assert_eq!(row.0, index as i32);
+        assert_eq!(row.0, i32::try_from(index).unwrap());
         assert_eq!((row.1, row.2), (ids.chapter_id, ids.version_id));
         assert_eq!(row.3, source.number);
         assert_eq!(row.4, source.title);
         assert_eq!(row.5.as_slice(), sha.as_slice());
-        assert_eq!(row.6, size as i64);
+        assert_eq!(row.6, i64::try_from(size).unwrap());
         assert_eq!(row.7, lengths);
-        assert_eq!(row.8, lengths.len() as i32);
+        assert_eq!(row.8, i32::try_from(lengths.len()).unwrap());
         assert_eq!(row.9, *lengths.last().unwrap());
     }
 

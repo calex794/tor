@@ -155,7 +155,8 @@ pub(super) async fn upload(
     let Ok(candidate) = PositiveId::new(saved) else {
         return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
-    match repo.mark_pending(actor, candidate).await {
+    let pending = repo.mark_pending(actor, candidate).await;
+    match pending {
         Ok(()) => private_response(
             Redirect::to(&format!("/me/layers/{raw_layer}/books?cover=queued")),
             &[],

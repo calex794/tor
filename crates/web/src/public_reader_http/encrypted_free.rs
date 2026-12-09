@@ -58,27 +58,26 @@ impl EncryptedFreeShell {
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         else {
-            if self.allow_assets {
-                if let Some(record) = self
+            if self.allow_assets
+                && let Some(record) = self
                     .references
                     .current_with_assets(pinned.chapter_id, digest)
                     .await
                     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+            {
+                if record.pinned != pinned
+                    || requires_same_origin != (record.access == CurrentFreeAccess::Restricted)
                 {
-                    if record.pinned != pinned
-                        || requires_same_origin != (record.access == CurrentFreeAccess::Restricted)
-                    {
-                        return Err(StatusCode::CONFLICT);
-                    }
-                    if self.source.is_none()
-                        || (record.access != CurrentFreeAccess::Open && digest.is_none())
-                    {
-                        return Err(StatusCode::SERVICE_UNAVAILABLE);
-                    }
-                    return Ok(FreeReaderTransport::CipherAssets {
-                        restricted: requires_same_origin,
-                    });
+                    return Err(StatusCode::CONFLICT);
                 }
+                if self.source.is_none()
+                    || (record.access != CurrentFreeAccess::Open && digest.is_none())
+                {
+                    return Err(StatusCode::SERVICE_UNAVAILABLE);
+                }
+                return Ok(FreeReaderTransport::CipherAssets {
+                    restricted: requires_same_origin,
+                });
             }
             // Existing plaintext SINGLE/PACK transports stay unchanged.
             return Ok(FreeReaderTransport::Legacy(requires_same_origin));
@@ -120,21 +119,20 @@ impl EncryptedFreeShell {
             .await
             .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
         else {
-            if self.allow_assets {
-                if let Some(record) = self
+            if self.allow_assets
+                && let Some(record) = self
                     .references
                     .saved_with_assets(pinned, digest)
                     .await
                     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-                {
-                    if record.pinned != pinned || record.actor.get() != actor {
-                        return Err(StatusCode::CONFLICT);
-                    }
-                    if self.source.is_none() {
-                        return Err(StatusCode::SERVICE_UNAVAILABLE);
-                    }
-                    return Ok(SavedFreeTransport::CipherAssets);
+            {
+                if record.pinned != pinned || record.actor.get() != actor {
+                    return Err(StatusCode::CONFLICT);
                 }
+                if self.source.is_none() {
+                    return Err(StatusCode::SERVICE_UNAVAILABLE);
+                }
+                return Ok(SavedFreeTransport::CipherAssets);
             }
             return Ok(SavedFreeTransport::Legacy);
         };

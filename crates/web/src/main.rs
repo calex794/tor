@@ -192,10 +192,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut pending_referral_consumer: Option<tor_referrals::repositories::PgReferrals> = None;
     // The product switch still controls the catalogue recommendation surface.
     // Retired collection flags cannot enable identity capture or block AUTH=0.
-    if let Ok(value) = env::var("TOR_RECOMMENDATIONS_ENABLED") {
-        if !matches!(value.as_str(), "0" | "1") {
-            return Err("invalid boolean flag TOR_RECOMMENDATIONS_ENABLED".into());
-        }
+    if let Ok(value) = env::var("TOR_RECOMMENDATIONS_ENABLED")
+        && !matches!(value.as_str(), "0" | "1")
+    {
+        return Err("invalid boolean flag TOR_RECOMMENDATIONS_ENABLED".into());
     }
     let mut pending_social_notifications = None;
     let mut pending_support_cleanup = None;

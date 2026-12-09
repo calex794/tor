@@ -141,19 +141,19 @@ fn queue_body(
     if items.is_empty() {
         cards.push_str(r#"<p class="admin-report-empty">Нет обложек на проверке.</p>"#);
     }
-    if items.len() == 40 {
-        if let Some(last) = items.last() {
-            cards.push_str(&format!(
-                "<form method=\"get\" action=\"/moderation/covers\">
+    if items.len() == 40
+        && let Some(last) = items.last()
+    {
+        cards.push_str(&format!(
+            "<form method=\"get\" action=\"/moderation/covers\">
                  <input type=\"hidden\" name=\"before\" value=\"{}\">
                  <input type=\"hidden\" name=\"q\" value=\"{search}\">
                  <input type=\"hidden\" name=\"kind\" value=\"{kind}\">
                  <input type=\"hidden\" name=\"level\" value=\"{level}\">
                  <input type=\"hidden\" name=\"wait\" value=\"{wait}\">
                  <button type=\"submit\">Следующая страница</button></form>",
-                last.id
-            ));
-        }
+            last.id
+        ));
     }
     pages::layout(
         "Модерация обложек",
@@ -377,7 +377,7 @@ pub(super) async fn decide(
         );
     }
     let repo = PgCoverReview::new(state.accounts.pool().clone());
-    match repo
+    let decision = repo
         .decide(
             &digest,
             id,
@@ -385,8 +385,8 @@ pub(super) async fn decide(
             approve,
             form.reason.as_deref().unwrap_or(""),
         )
-        .await
-    {
+        .await;
+    match decision {
         Ok(()) => private_response(Redirect::to("/moderation/covers"), &[]),
         Err(error) => {
             super::moderation_books::decision_error(error_code(error), "/moderation/covers")
@@ -456,10 +456,10 @@ pub(super) async fn submit_withdrawal(
         );
     }
     let repository = PgCoverReview::new(state.accounts.pool().clone());
-    match repository
+    let withdrawn = repository
         .withdraw_current(&digest, book_id, form.expected_slot_revision, reason)
-        .await
-    {
+        .await;
+    match withdrawn {
         Ok(()) => private_response(Redirect::to(&back), &[]),
         Err(error) => {
             super::moderation_books::decision_error(error_code(error), "/moderation/covers")

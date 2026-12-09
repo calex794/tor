@@ -11,7 +11,11 @@ fn confirmation(html: &str, csrf: &str) -> String {
         .unwrap()
         .0
         .replace("&quot;", "\"");
-    let encoded: String = plan.bytes().map(|byte| format!("%{byte:02X}")).collect();
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(plan.len().saturating_mul(3));
+    for byte in plan.bytes() {
+        write!(encoded, "%{byte:02X}").expect("writing to String");
+    }
     format!("action=bulk_archive_apply&bulk_plan={encoded}&csrf_token={csrf}")
 }
 

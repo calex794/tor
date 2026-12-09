@@ -12,7 +12,12 @@ async fn lock(tx: &mut Transaction<'_, Postgres>, key: &str) -> Result<(), Suppo
 }
 
 fn encoded(hash: &[u8; 32]) -> String {
-    hash.iter().map(|b| format!("{b:02x}")).collect()
+    use std::fmt::Write as _;
+    let mut encoded = String::with_capacity(64);
+    for byte in hash {
+        write!(encoded, "{byte:02x}").expect("writing to String");
+    }
+    encoded
 }
 
 pub(super) async fn ensure(

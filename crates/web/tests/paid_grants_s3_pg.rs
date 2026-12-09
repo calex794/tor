@@ -62,6 +62,8 @@ mod d05_four_chapter_free;
 mod d06_lost_ack;
 #[path = "paid_grants_s3_pg/fixture_writer.rs"]
 mod fixture_writer;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 #[path = "paid_grants_s3_pg/layer_fixtures.rs"]
 mod layer_fixtures;
 #[cfg(feature = "s3-free")]
@@ -220,12 +222,13 @@ async fn html_body(response: Response) -> String {
     .unwrap()
 }
 
-// The fixture uses synchronous psql calls while rejected SQLx transactions
-// may be rolling back asynchronously. Keep an executor worker available so
-// a psql UPDATE cannot deadlock waiting for a deferred rollback.
+// Two executor workers let SQLx roll back while the fixture blocks in synchronous psql.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18, local MinIO and NODE WebCrypto follow-up"]
 async fn s034_paid_minio_actual_signed_get_from_postgres_purchase() {
+    if !d05_four_chapter_free::isolated_ready() {
+        return;
+    }
     let url = env::var("TEST_DATABASE_URL").expect("PG disposable URL");
     assert_eq!(env::var("TOR_TEST_S3_ENDPOINT").unwrap(), ENDPOINT);
     let key = env::var("TOR_TEST_S3_ACCESS_KEY").unwrap();

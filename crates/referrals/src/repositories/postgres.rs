@@ -343,10 +343,11 @@ impl PgReferrals {
                 .map(|row| ReferralCandidate::from_row(row, "manual_code_at_registration"))
                 .transpose()?;
             }
-            if candidate.is_none() {
-                if let Some(hash) = guest_hash {
-                    candidate = sqlx::query(
-                        "SELECT c.code,c.owner_user_id,c.program_type,
+            if candidate.is_none()
+                && let Some(hash) = guest_hash
+            {
+                candidate = sqlx::query(
+                    "SELECT c.code,c.owner_user_id,c.program_type,
                                 r.id AS capture_id
                          FROM referral_captures r
                          JOIN referral_codes c ON c.code=r.referral_code
@@ -357,14 +358,13 @@ impl PgReferrals {
                            AND r.expires_at > o.registered_at
                            AND c.status='active'
                          ORDER BY r.captured_at ASC,r.id ASC LIMIT 1",
-                    )
-                    .bind(hash)
-                    .bind(user_id)
-                    .fetch_optional(&mut *tx)
-                    .await?
-                    .map(|row| ReferralCandidate::from_row(row, "guest_capture"))
-                    .transpose()?;
-                }
+                )
+                .bind(hash)
+                .bind(user_id)
+                .fetch_optional(&mut *tx)
+                .await?
+                .map(|row| ReferralCandidate::from_row(row, "guest_capture"))
+                .transpose()?;
             }
             candidate
         };
@@ -372,10 +372,11 @@ impl PgReferrals {
         // Keep the signup owner immutable, but a subsequently blocked code
         // or capture must never become an active/payout-eligible attribution.
         let mut attributed = false;
-        if let Some(candidate) = candidate {
-            if candidate.referrer != user_id {
-                let affected = sqlx::query(
-                    "INSERT INTO referral_attributions
+        if let Some(candidate) = candidate
+            && candidate.referrer != user_id
+        {
+            let affected = sqlx::query(
+                "INSERT INTO referral_attributions
                      (program_type,subject_user_id,referrer_user_id,referral_code,
                       source_capture_id,attribution_source,attributed_at,expires_at,status)
                      SELECT $1,$2,$3,$4,$5,$6,registered_at,
@@ -393,17 +394,16 @@ impl PgReferrals {
                      -- Conflict on the source capture must settle the second
                      -- event as unattributed, not poison the retry worker.
                      ON CONFLICT DO NOTHING",
-                )
-                .bind(&candidate.program)
-                .bind(user_id)
-                .bind(candidate.referrer)
-                .bind(&candidate.code)
-                .bind(candidate.capture)
-                .bind(&candidate.source)
-                .execute(&mut *tx)
-                .await?;
-                attributed = affected.rows_affected() == 1;
-            }
+            )
+            .bind(&candidate.program)
+            .bind(user_id)
+            .bind(candidate.referrer)
+            .bind(&candidate.code)
+            .bind(candidate.capture)
+            .bind(&candidate.source)
+            .execute(&mut *tx)
+            .await?;
+            attributed = affected.rows_affected() == 1;
         }
         sqlx::query(
             "UPDATE account_registration_referral_outbox

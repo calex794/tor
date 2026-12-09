@@ -143,25 +143,30 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
     for direction in [Direction::Forward, Direction::Reverse, Direction::Body] {
         for scope in [PrivateScope::Chapter, PrivateScope::ChapterAsset] {
             let reverse_direction = direction == Direction::Reverse;
-            let checkpoint = match if direction == Direction::Body {
-                op.body_checkpoint(bucket, scope).await
+            let checkpoint = if direction == Direction::Body {
+                let result = op.body_checkpoint(bucket, scope).await;
+                result.ok()
             } else {
-                op.checkpoint(bucket, scope, reverse_direction).await
-            } {
-                Ok(value) => value,
-                Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+                let result = op.checkpoint(bucket, scope, reverse_direction).await;
+                result.ok()
             };
-            let findings = match if direction == Direction::Body {
-                op.body_findings(bucket, scope).await
+            let Some(checkpoint) = checkpoint else {
+                return deny(StatusCode::SERVICE_UNAVAILABLE);
+            };
+            let findings = if direction == Direction::Body {
+                let result = op.body_findings(bucket, scope).await;
+                result.ok()
             } else {
-                op.findings(bucket, scope, reverse_direction).await
-            } {
-                Ok(value) => value,
-                Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+                let result = op.findings(bucket, scope, reverse_direction).await;
+                result.ok()
+            };
+            let Some(findings) = findings else {
+                return deny(StatusCode::SERVICE_UNAVAILABLE);
             };
             let (description, completed, exhausted) =
                 if direction == Direction::Body {
-                    match body_audit.progress(bucket, scope).await {
+                    let progress = body_audit.progress(bucket, scope).await;
+                    match progress {
                         Ok(Some(p)) => (
                             format!(
                             "Просмотрено записей: {}/{}; SHA совпал: {}; подтверждённые 404: {};
@@ -179,7 +184,8 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
                         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
                     }
                 } else if reverse_direction {
-                    match reverse.progress(bucket, scope).await {
+                    let progress = reverse.progress(bucket, scope).await;
+                    match progress {
                         Ok(Some(p)) => (
                             format!(
                                 "Ожидалось: {}; просмотрено: {}; со ссылками: {}; исправно: {};
@@ -203,7 +209,8 @@ async fn page(State(state): State<OperatorState>, headers: HeaderMap) -> Respons
                         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
                     }
                 } else {
-                    match forward.progress(bucket, scope).await {
+                    let progress = forward.progress(bucket, scope).await;
+                    match progress {
                         Ok(Some(p)) => (
                             format!(
                                 "Просмотрено: {}; в реестре: {}; переходные: {}; кандидаты: {};

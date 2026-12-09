@@ -48,6 +48,12 @@ impl Drop for AggregateLock {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn unavailable_funnel_is_private_503_and_does_not_stop_allowed_html() {
+    if !crate::isolated_env::child_ready(
+        "outage::unavailable_funnel_is_private_503_and_does_not_stop_allowed_html",
+        FUNNEL_FLAGS,
+    ) {
+        return;
+    }
     let h = setup().await;
     let (browser, admin) = registration(
         &h.app,

@@ -174,7 +174,8 @@ impl ManagedMail {
         let Some(mut task) = self.task.take() else {
             return false;
         };
-        match tokio::time::timeout(DRAIN_LIMIT, &mut task).await {
+        let drained = tokio::time::timeout(DRAIN_LIMIT, &mut task).await;
+        match drained {
             Ok(Ok(())) => true,
             _ => {
                 task.abort();

@@ -81,15 +81,25 @@ class S020CrossSurfaceCoverage(unittest.TestCase):
                 self.assertIn(route, http)
         for token in (
             "s020_age_editor_defaults_on_and_respects_stop_and_monotonic_http",
-            'std::env::set_var("TOR_S020_ACCESS_EDITOR_ENABLED", "0")',
-            'std::env::remove_var("TOR_S020_ACCESS_EDITOR_ENABLED")',
+            '("TOR_S020_ACCESS_EDITOR_ENABLED", "0")',
+            '&["TOR_S020_ACCESS_EDITOR_ENABLED"]',
+            "isolated_env::configured_child_ready(",
+            "isolated_env::run_child(",
+            "async fn age_editor_stopped_child()",
+            "isolated_env::selected_child(STOPPED_CHILD)",
             '"adult"',
             '"pro_adult"',
             "adult_enabled=TRUE",
             "is_active=FALSE",
         ):
             self.assertIn(token, http)
+        for mutation in ("std::env::set_var(", "std::env::remove_var("):
+            self.assertNotIn(mutation, http)
         browser = self.read("crates/web/tests/s020_age_editor_browser_pg.rs")
+        self.assertIn("isolated_env::configured_child_ready(", browser)
+        self.assertIn('&["TOR_S020_ACCESS_EDITOR_ENABLED"]', browser)
+        for mutation in ("std::env::set_var(", "std::env::remove_var("):
+            self.assertNotIn(mutation, browser)
         self.assertIn(
             "s020_owner_age_editor_real_chromium_mobile_and_desktop", browser
         )

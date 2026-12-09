@@ -166,13 +166,12 @@ pub fn parse_text(filename: &str, text: &str) -> Result<Vec<ImportedChapter>, Im
     let mut numbers = HashSet::new();
     for line in normalized.lines() {
         if let Some((number, title)) = heading(line)? {
-            if let Some((old_number, old_title, body)) = &active {
-                if *old_number == number
-                    && *old_title == title
-                    && body.iter().all(|part| part.trim().is_empty())
-                {
-                    continue;
-                }
+            if let Some((old_number, old_title, body)) = &active
+                && *old_number == number
+                && *old_title == title
+                && body.iter().all(|part| part.trim().is_empty())
+            {
+                continue;
             }
             if !numbers.insert(number) {
                 return Err(ImportError::DuplicateNumber);

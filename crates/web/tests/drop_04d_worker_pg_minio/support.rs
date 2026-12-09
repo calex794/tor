@@ -91,6 +91,8 @@ impl Fixture {
         let creation = client.create_bucket().bucket(bucket).send().await;
         if bucket != BUCKET {
             creation.expect("fresh bucket for the isolated catalog");
+        } else {
+            drop(creation);
         }
         Self::with_client(url, label, bucket, client).await
     }

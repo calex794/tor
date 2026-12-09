@@ -17,15 +17,15 @@ fn conversation_list(
         r#"<aside class="mail-conversation-list" aria-label="Переписки"><h2>Диалоги</h2>"#,
     );
     let visible = rows.unwrap_or_default();
-    if let Some((id, name)) = current {
-        if !visible.iter().any(|(row, _)| row.id == id) {
-            write!(
+    if let Some((id, name)) = current
+        && !visible.iter().any(|(row, _)| row.id == id)
+    {
+        write!(
                 list,
                 r#"<a class="mail-conversation-row" href="/mail/{id}" aria-current="page"><strong>{}</strong></a>"#,
                 escape_html(name)
             )
             .expect("current conversation");
-        }
     }
     if rows.is_none() {
         list.push_str("<p>Не удалось загрузить список диалогов.</p>");
@@ -61,15 +61,15 @@ fn conversation_list(
     }
     if current.is_some() {
         list.push_str(r#"<a class="mail-list-more" href="/mail">Список диалогов</a>"#);
-    } else if visible.len() == usize::from(limit) {
-        if let Some((last, _)) = visible.last() {
-            write!(
+    } else if visible.len() == usize::from(limit)
+        && let Some((last, _)) = visible.last()
+    {
+        write!(
                 list,
                 r#"<a class="mail-list-more" href="/mail?after_id={}&amp;limit={limit}">Следующие диалоги</a>"#,
                 last.id
             )
             .expect("mail cursor");
-        }
     }
     list.push_str("</aside>");
     list
@@ -166,15 +166,15 @@ pub(super) fn conversation(
         .expect("mail message time");
     }
     body.push_str(r#"<p class="mail-thread-empty">Сообщений пока нет.</p><span id="mail-latest" tabindex="-1"></span></div>"#);
-    if page.has_more {
-        if let Some(first) = page.items.first() {
-            write!(
+    if page.has_more
+        && let Some(first) = page.items.first()
+    {
+        write!(
                 body,
                 "<a id=\"mail-load-older\" href=\"/mail/{id}?before_id={}\" data-before-id=\"{}\">Предыдущие сообщения</a>",
                 first.id, first.id
             )
             .expect("mail cursor");
-        }
     }
     if page.blocked {
         body.push_str("<p>Новые сообщения заблокированы.</p>");

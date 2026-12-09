@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_books::{
     repositories::postgres::OwnedProjectStatus,
     services::{authoring::AuthorError, book_registration::ProjectDetails},
@@ -46,9 +47,11 @@ fn render(id: i64, book: &OwnedProjectStatus, csrf: &str) -> Html<String> {
         } else {
             ""
         };
-        choices.push_str(&format!(
+        write!(
+            choices,
             "<option value=\"{value}\"{selected}>{label}</option>"
-        ));
+        )
+        .expect("String");
     }
     let title = pages::escape_html(&book.title);
     let navigation = pages::account_navigation(&format!("/me/books/{id}"), csrf);

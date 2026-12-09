@@ -161,10 +161,10 @@ impl PgReader {
             chapter_no: anchor_chapter.number,
             chapter_id: i64::try_from(anchor_chapter.id).map_err(|_| ReadingError::Unavailable)?,
         };
-        if let TocWindowPosition::Before(cursor) | TocWindowPosition::After(cursor) = position {
-            if cursor != anchor || expected_revision != revision {
-                return Err(ReadingError::InvalidPage);
-            }
+        if let TocWindowPosition::Before(cursor) | TocWindowPosition::After(cursor) = position
+            && (cursor != anchor || expected_revision != revision)
+        {
+            return Err(ReadingError::InvalidPage);
         }
 
         let (chapters, has_before, has_after, total_chapters) = match position {

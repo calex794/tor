@@ -12,10 +12,10 @@ pub struct PgEncryptedPackCatalog {
 }
 
 fn map_error(error: sqlx::Error) -> StorageError {
-    if let Some(db) = error.as_database_error() {
-        if matches!(db.code().as_deref(), Some("23505" | "23514" | "23503")) {
-            return StorageError::Conflict;
-        }
+    if let Some(db) = error.as_database_error()
+        && matches!(db.code().as_deref(), Some("23505" | "23514" | "23503"))
+    {
+        return StorageError::Conflict;
     }
     StorageError::Unavailable
 }
@@ -36,6 +36,8 @@ impl PgEncryptedPackCatalog {
         let target = verified.target();
         let frames = verified.frames();
         let count = i32::try_from(frames.len()).map_err(|_| StorageError::Invalid)?;
+        let expected_count = u64::try_from(count).map_err(|_| StorageError::Invalid)?;
+        let pack_bytes = i64::try_from(target.size()).map_err(|_| StorageError::Invalid)?;
         let rows: Vec<_> = frames
             .iter()
             .enumerate()
@@ -62,7 +64,7 @@ impl PgEncryptedPackCatalog {
         .bind(target.id().as_str())
         .bind(target.bucket())
         .bind(target.key())
-        .bind(target.size() as i64)
+        .bind(pack_bytes)
         .bind(target.sha256().as_slice())
         .bind(count)
         .execute(&mut *tx)
@@ -85,7 +87,7 @@ impl PgEncryptedPackCatalog {
             .execute(&mut *tx)
             .await
             .map_err(map_error)?;
-            if inserted_members.rows_affected() != count as u64 {
+            if inserted_members.rows_affected() != expected_count {
                 return Err(StorageError::Conflict);
             }
         } else {
@@ -108,7 +110,7 @@ impl PgEncryptedPackCatalog {
             .bind(target.id().as_str())
             .bind(target.bucket())
             .bind(target.key())
-            .bind(target.size() as i64)
+            .bind(pack_bytes)
             .bind(target.sha256().as_slice())
             .bind(count)
             .bind(&members)

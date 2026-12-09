@@ -120,7 +120,8 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
         let smtp = SupportFixture::start(address, reply).await;
         // Inline polling keeps both worker steps in the task-local TLS scope.
         // No real provider route is selected even if admission regresses.
-        let (first, second) = smtp.scope(async { tokio::join!(a.step(), b.step()) }).await;
+        let (first, second) =
+            Box::pin(smtp.scope(async { tokio::join!(a.step(), b.step()) })).await;
         assert!(
             (first == WorkerStep::Terminal(outcome) && second == WorkerStep::Busy)
                 || (second == WorkerStep::Terminal(outcome) && first == WorkerStep::Busy)
@@ -128,12 +129,15 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
         // All worker calls, including negative/restart paths, remain
         // inside the loopback scope even if the worker logic regresses.
         let restarted = worker(pool, Arc::new(LaunchFence::new()), source);
-        assert_eq!(smtp.scope(restarted.step()).await, WorkerStep::Stopped);
+        assert_eq!(
+            smtp.scope(Box::pin(restarted.step())).await,
+            WorkerStep::Stopped
+        );
         if outcome == MailOutcome::Uncertain {
-            assert_eq!(smtp.scope(a.step()).await, WorkerStep::Stopped);
-            assert_eq!(smtp.scope(b.step()).await, WorkerStep::Stopped);
+            assert_eq!(smtp.scope(Box::pin(a.step())).await, WorkerStep::Stopped);
+            assert_eq!(smtp.scope(Box::pin(b.step())).await, WorkerStep::Stopped);
         } else {
-            assert_eq!(smtp.scope(a.step()).await, WorkerStep::Idle);
+            assert_eq!(smtp.scope(Box::pin(a.step())).await, WorkerStep::Idle);
         }
         let marker = smtp.finish().await;
         let row: (i64, i32, String, String, Option<String>, i64) = sqlx::query_as(

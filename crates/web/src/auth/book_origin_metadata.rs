@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 mod chapter_order;
 mod delayed_publication;
 mod guest_reading;
@@ -66,9 +67,11 @@ fn render(book_id: i64, book: &ManagedOriginMetadata, csrf: &str) -> Html<String
         } else {
             ""
         };
-        sections.push_str(&format!(
+        write!(
+            sections,
             "<option value=\"{code}\"{selected}>{name}</option>"
-        ));
+        )
+        .expect("String");
     }
     let content = format!(
         r#"<section class="section auth-section"><div class="container">

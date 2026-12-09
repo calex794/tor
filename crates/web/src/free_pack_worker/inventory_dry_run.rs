@@ -147,10 +147,11 @@ impl FreeInventoryDryRun {
                 entry.size_bytes,
             );
             let evidence = if entry.kind == FreeObjectKind::Single {
-                verify.await.map(Some).map_err(FreeDryRunError::from)
+                let checked = verify.await;
+                checked.map(Some).map_err(FreeDryRunError::from)
             } else {
                 let deadline = Instant::now() + PACK_INVENTORY_READ_BUDGET;
-                timeout_at(deadline, async {
+                let checked = timeout_at(deadline, async {
                     if self
                         .expected
                         .reserve_pack_read(&self.bucket, &entry.object_key)
@@ -164,8 +165,8 @@ impl FreeInventoryDryRun {
                     }
                     verify.await.map(Some).map_err(FreeDryRunError::from)
                 })
-                .await
-                .unwrap_or(Err(FreeDryRunError::Unavailable))
+                .await;
+                checked.unwrap_or(Err(FreeDryRunError::Unavailable))
             };
             match evidence {
                 Ok(None) => counts.sealed += 1,

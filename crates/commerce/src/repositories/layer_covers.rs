@@ -379,7 +379,8 @@ impl PgLayerCovers {
         .execute(&mut *tx)
         .await
         .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)
+        tx.commit().await.map_err(unavailable)?;
+        Ok(())
     }
 }
 

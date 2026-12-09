@@ -145,26 +145,25 @@ async fn observe(
     if sample_enabled
         && measured_book_get
         && sample_perf02_book_get(CI_POOL_SAMPLE_COUNTER.fetch_add(1, Ordering::Relaxed))
+        && let Some(measured) = sql_measurement.as_ref()
     {
-        if let Some(measured) = sql_measurement.as_ref() {
-            let epoch_ms = SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
-            eprintln!(
-                concat!(
-                    "TOR_PERF02_POOL_SAMPLE epoch_ms={} status={} http_us={} ",
-                    "queries={} acquires={} acquire_total_us={} acquire_max_us={}"
-                ),
-                epoch_ms,
-                status,
-                elapsed.as_micros(),
-                measured.queries,
-                measured.pool_acquires,
-                measured.pool_acquire_elapsed_us,
-                measured.pool_acquire_max_us
-            );
-        }
+        let epoch_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        eprintln!(
+            concat!(
+                "TOR_PERF02_POOL_SAMPLE epoch_ms={} status={} http_us={} ",
+                "queries={} acquires={} acquire_total_us={} acquire_max_us={}"
+            ),
+            epoch_ms,
+            status,
+            elapsed.as_micros(),
+            measured.queries,
+            measured.pool_acquires,
+            measured.pool_acquire_elapsed_us,
+            measured.pool_acquire_max_us
+        );
     }
     let observation = RouteObservation::new(passport, status, elapsed);
     crate::observability::record_http(passport.route_family, status, elapsed);

@@ -124,21 +124,31 @@ fn page_counts(
     ))
 }
 
-fn expected_counts(counts: ExpectedCounters) -> InventoryPageCounts {
-    // Exactly one outcome is recorded per receipt in expected_page_in_namespace.
-    // There are at most EXPECTED_PAGE_LIMIT receipts in this call.
-    let matched = counts.verified as u32;
-    let mismatch = (counts.hash_mismatch + counts.size_mismatch) as u32;
-    let unverifiable = counts.unverifiable as u32;
-    let protected = counts.sealed as u32;
-    InventoryPageCounts {
-        inspected: matched + mismatch + unverifiable + protected,
+fn expected_counts(counts: ExpectedCounters) -> Result<InventoryPageCounts, OperatorScanError> {
+    // Reject inconsistent counters before narrowing or advancing the cursor.
+    let invalid = OperatorScanError::Invalid;
+    let matched = u32::try_from(counts.verified).map_err(|_| invalid)?;
+    let mismatch = counts
+        .hash_mismatch
+        .checked_add(counts.size_mismatch)
+        .and_then(|total| u32::try_from(total).ok())
+        .ok_or(invalid)?;
+    let unverifiable = u32::try_from(counts.unverifiable).map_err(|_| invalid)?;
+    let protected = u32::try_from(counts.sealed).map_err(|_| invalid)?;
+    let inspected = matched
+        .checked_add(mismatch)
+        .and_then(|total| total.checked_add(unverifiable))
+        .and_then(|total| total.checked_add(protected))
+        .filter(|total| *total <= EXPECTED_PAGE_LIMIT)
+        .ok_or(invalid)?;
+    Ok(InventoryPageCounts {
+        inspected,
         matched,
         mismatch,
         unverifiable,
         protected,
         ..Default::default()
-    }
+    })
 }
 
 impl OperatorObservedScanner {
@@ -230,7 +240,7 @@ impl OperatorObservedScanner {
         )
         .await
         .map_err(|_| OperatorScanError::Unavailable)??;
-        let counts = expected_counts(page.counts);
+        let counts = expected_counts(page.counts)?;
         let public = OperatorScanCounters {
             inspected: counts.inspected,
             verified: counts.matched,
@@ -277,6 +287,48 @@ impl OperatorObservedScanner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expected_counters_reject_overflow_and_excess_page_size() {
+        let empty = expected_counts(ExpectedCounters::default()).unwrap();
+        assert_eq!(empty.inspected, 0);
+        let full = expected_counts(ExpectedCounters {
+            verified: 1,
+            hash_mismatch: 1,
+            size_mismatch: 1,
+            sealed: 1,
+            ..Default::default()
+        })
+        .unwrap();
+        assert_eq!(full.inspected, EXPECTED_PAGE_LIMIT);
+        assert_eq!(full.matched, 1);
+        assert_eq!(full.mismatch, 2);
+        for counts in [
+            ExpectedCounters {
+                verified: 5,
+                ..Default::default()
+            },
+            ExpectedCounters {
+                verified: (1_u64 << 32) + 1,
+                ..Default::default()
+            },
+            ExpectedCounters {
+                hash_mismatch: u64::MAX,
+                size_mismatch: 1,
+                ..Default::default()
+            },
+            ExpectedCounters {
+                verified: u64::from(u32::MAX),
+                sealed: 1,
+                ..Default::default()
+            },
+        ] {
+            assert!(matches!(
+                expected_counts(counts),
+                Err(OperatorScanError::Invalid)
+            ));
+        }
+    }
 
     #[test]
     fn observed_counters_are_exact_and_never_claim_orphan_status() {

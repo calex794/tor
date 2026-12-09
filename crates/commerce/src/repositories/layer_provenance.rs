@@ -225,7 +225,8 @@ impl PgLayerProvenance {
             }
             book.participants.push(FrozenParticipant {
                 user_id,
-                percent: percent as u16,
+                percent: u16::try_from(percent)
+                    .map_err(|_| LayerProvenanceError::IncompleteFrozenSchedule)?,
             });
         }
 
@@ -235,13 +236,12 @@ impl PgLayerProvenance {
             || authority_counts.len() != books.len()
             || books.iter().zip(&authority_counts).any(|(book, count)| {
                 count.0 != book.book_id
-                    || count.1 != book.participants.len() as i64
+                    || usize::try_from(count.1).ok() != Some(book.participants.len())
                     || book
                         .participants
                         .iter()
-                        .map(|p| u32::from(p.percent))
-                        .sum::<u32>()
-                        != 100
+                        .try_fold(0_u16, |sum, p| sum.checked_add(p.percent))
+                        != Some(100)
             })
         {
             return Err(LayerProvenanceError::IncompleteFrozenSchedule);

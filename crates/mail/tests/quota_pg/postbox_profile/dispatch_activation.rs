@@ -148,13 +148,13 @@ pub(super) async fn activate_support_dispatch(
         .await
         .unwrap();
     reconcile(pool, session, reconciliation, month, evidence[1]).await;
-    activate(
+    let (fence, _) = activate(
         pool,
         session,
         profile_digest,
         LaunchScope::Dispatch,
         Some(DispatchDelivery::new(&code, &address, &signer)),
     )
-    .await
-    .0
+    .await;
+    fence
 }
