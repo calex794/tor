@@ -1,0 +1,47 @@
+# DROP-U2: metadata-only tariff transition (#1613 / #1467)
+
+## First slice: inspect only (DROP-U2a)
+
+B selects owner-scoped current published bodyless encrypted text, exact
+registry + release + manifest + canonical AAD; rejects holds, deletion,
+working drafts, stale version, legacy or mixed FREE placement and images.
+Physical selection is captured with generation, exact object, digest, size
+and optional PACK identity. This is a read-only candidate, not an entitlement,
+authorization, reservation, provider proof or tariff change. No caller in
+production; G must still verify the selected bytes and B must recheck after I/O.
+Real PG/MinIO fixture exercises SINGLE and PACK candidate snapshots and a
+disposable raw tariff toggle; it does not certify the future transition.
+
+## Transaction contract for subsequent implementation
+
+- Keep the immutable version, body object, image references, reader manifest,
+  release event, placement and saved/direct/Layer pins unchanged. Update only
+  the tariff, price and optimistic revision. Never insert a new version,
+  reserve a replacement version ID, PUT a body, or swap publication.
+- Separate command identity and immutable tariff receipt from the old opening
+  receipt (its schema requires two different version IDs and a staged FREE
+  object). Do not alter historical migrations or retrofit fake FREE versions.
+  Scheduled receipt keys bind book, authorization, occurrence, chapter, exact
+  version, claim epoch and prior tariff revision. Manual receipt keys bind
+  owner, command and expected revision. Replays return the original result
+  without another debit, even after later tariff changes.
+- Keep Book -> Slot -> Cap / checkout lock order; validate live owner,
+  lease, policy and cap, expected revision/current pointer, and no working
+  draft. Capture before provider I/O, acquire the write fences, recheck
+  exact identities, policy, selected generation and source after I/O.
+  No provider I/O under transaction locks. A changed selector or stale
+  policy must conflict. A missing or unreadable ciphertext fails closed.
+- Preserve D's canonical purchase/revoke/age/hold/Layer authorities.
+  Audit B/G's paid_opening_exact_historical_body callers; current old receipt
+  predicates are incompatible with same-version opening. Replace only with
+  separately verified historical release proof and never grant entitlement
+  merely because a storage row exists. Legacy signer and conversion remain.
+- Reconcile guest-prefix producer/worker dedupe on re-opening the same version
+  (especially a completed/dead event while PAID); do not emit ChapterPublished
+  again. Ensure catalog/SEO/cache/guest derivative observe live tariff.
+- Preserve prior C-08 and historical Layer rights; new purchases require current
+  paid tariff under the same Book fence. Exercise both checkout orders, refund,
+  hold, deletion, old signed grants, drafts, repeated switches and failures.
+- Accept both directions, illustrated and selected PACK parity, then 1,000
+  committed switches with zero new versions/PUT and immutable identities.
+  Do not enable a worker, route, GC or production wiring until full acceptance.
