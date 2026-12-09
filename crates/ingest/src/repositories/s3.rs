@@ -315,6 +315,7 @@ impl CoverObjectStore for S3CoverStore {
         {
             return Err(CoverError::Invalid);
         }
+        let size = i64::try_from(bytes.len()).map_err(|_| CoverError::Invalid)?;
         let digest = Self::hash_hex(bytes);
         self.client
             .put_object()
@@ -334,7 +335,7 @@ impl CoverObjectStore for S3CoverStore {
             .send()
             .await
             .map_err(|_| CoverError::Unavailable)?;
-        if head.content_length() != Some(bytes.len() as i64)
+        if head.content_length() != Some(size)
             || head.content_type() != Some(mime)
             || head
                 .metadata()
@@ -355,6 +356,10 @@ impl CoverObjectStore for S3CoverStore {
         if !Self::permitted(key) || max_bytes == 0 {
             return Err(CoverError::Invalid);
         }
+        let read_limit = u64::try_from(max_bytes)
+            .ok()
+            .and_then(|limit| limit.checked_add(1))
+            .ok_or(CoverError::Invalid)?;
         let output = self
             .client
             .get_object()
@@ -365,13 +370,13 @@ impl CoverObjectStore for S3CoverStore {
             .map_err(|_| CoverError::Unavailable)?;
         if output
             .content_length()
-            .is_some_and(|size| size < 0 || size as u64 > max_bytes as u64)
+            .is_some_and(|size| usize::try_from(size).map_or(true, |length| length > max_bytes))
         {
             return Err(CoverError::Invalid);
         }
         // Content-Length is untrusted: the explicit take() bound also handles
         // unknown-length and dishonest streaming responses safely.
-        let mut reader = output.body.into_async_read().take(max_bytes as u64 + 1);
+        let mut reader = output.body.into_async_read().take(read_limit);
         let mut buffer = Vec::with_capacity(max_bytes.min(64 * 1024));
         reader
             .read_to_end(&mut buffer)
@@ -391,6 +396,7 @@ impl CoverObjectStore for S3CoverStore {
         {
             return Err(CoverError::Invalid);
         }
+        let size = i64::try_from(bytes.len()).map_err(|_| CoverError::Invalid)?;
         let hash = Self::hash_hex(bytes);
         self.client
             .put_object()
@@ -403,7 +409,7 @@ impl CoverObjectStore for S3CoverStore {
             .await
             .map_err(|_| CoverError::Unavailable)?;
         let sha: [u8; 32] = Sha256::digest(bytes).into();
-        if !self.exists_verified(key, &sha, bytes.len() as i64).await? {
+        if !self.exists_verified(key, &sha, size).await? {
             return Err(CoverError::Unavailable);
         }
         Ok(())
@@ -523,6 +529,17 @@ mod direct_cover_tests {
                 Err(CoverError::Invalid)
             ));
         }
+    }
+
+    #[cfg(target_pointer_width = "64")]
+    #[tokio::test]
+    async fn overflowing_read_limit_is_rejected_before_provider_io() {
+        assert_eq!(
+            store()
+                .get_bounded("staging/covers/sources/a.png", usize::MAX)
+                .await,
+            Err(CoverError::Invalid)
+        );
     }
 
     #[tokio::test]

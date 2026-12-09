@@ -98,6 +98,8 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
         {
             return Err(DeliveryError::Invalid);
         }
+        let object_bytes =
+            i64::try_from(encrypted.object.size_bytes).map_err(|_| DeliveryError::Invalid)?;
         let key =
             PrivateObjectKey::for_object(EncryptedObjectKind::Chapter, &encrypted.object.object_id);
         // Exact edition, registry, release and manifest must agree. Neither
@@ -125,7 +127,7 @@ impl<S: PrivateObjectStore> PgPrivateDelivery<S> {
         .bind(encrypted.object.object_id.as_str())
         .bind(plaintext_sha256.as_slice())
         .bind(encrypted.object.sha256_ciphertext.as_slice())
-        .bind(encrypted.object.size_bytes as i64)
+        .bind(object_bytes)
         .bind(encrypted.nonce.as_slice())
         .bind(&encrypted.aad)
         .bind(&encrypted.wrapped_key_id)

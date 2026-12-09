@@ -24,7 +24,7 @@ impl PgAccounts {
         .await?;
         Ok(remaining
             .filter(|seconds| *seconds > 0)
-            .map(|seconds| seconds as u32))
+            .and_then(|seconds| u32::try_from(seconds).ok()))
     }
 
     /// Persist a rejected credential check, including private-budget denial

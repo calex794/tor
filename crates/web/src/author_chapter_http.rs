@@ -263,7 +263,11 @@ async fn create_chapter(
     // Saving to a published book releases the free chapter immediately.
     // The B transaction writes its immutable edition, reader pointer and
     // first-release fact together; a draft book remains hidden until release.
-    let is_public = match state.authoring.owned_book_is_public(actor, id as i64).await {
+    let is_public = match state
+        .authoring
+        .owned_book_is_public(actor, request.book_id)
+        .await
+    {
         Ok(value) => value,
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),

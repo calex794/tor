@@ -58,7 +58,7 @@ impl PgFreePackCatalog {
         let fingerprint: Vec<u8> = row.try_get("approved_fingerprint").map_err(write_error)?;
         if !(1..=4096).contains(&count)
             || receipt.target.bucket != bucket
-            || receipt.frames.len() != count as usize
+            || usize::try_from(count).ok() != Some(receipt.frames.len())
             || Self::fingerprint(&receipt).as_slice() != fingerprint.as_slice()
         {
             return Err(AuthorError::Conflict);
@@ -106,6 +106,12 @@ impl PgFreePackCatalog {
                 return Err(AuthorError::Invalid);
             }
         }
+        let pack_bytes =
+            i64::try_from(verified.target.pack_bytes).map_err(|_| AuthorError::Conflict)?;
+        let manifest_bytes =
+            i64::try_from(verified.target.manifest_bytes).map_err(|_| AuthorError::Conflict)?;
+        let seek_table_start =
+            i64::try_from(verified.target.seek_table_start).map_err(|_| AuthorError::Conflict)?;
         let fingerprint = Self::fingerprint(verified);
         let mut tx = self.pool.begin().await.map_err(write_error)?;
         let job = sqlx::query(
@@ -132,7 +138,7 @@ impl PgFreePackCatalog {
             || book <= 0
             || epoch != expected_epoch
             || approved.as_slice() != fingerprint.as_slice()
-            || count as usize != verified.frames.len()
+            || usize::try_from(count).ok() != Some(verified.frames.len())
         {
             return Err(AuthorError::Conflict);
         }
@@ -152,9 +158,9 @@ impl PgFreePackCatalog {
         .bind(&verified.target.manifest_key)
         .bind(verified.target.pack_sha256.as_slice())
         .bind(verified.target.manifest_sha256.as_slice())
-        .bind(verified.target.pack_bytes as i64)
-        .bind(verified.target.manifest_bytes as i64)
-        .bind(verified.target.seek_table_start as i64)
+        .bind(pack_bytes)
+        .bind(manifest_bytes)
+        .bind(seek_table_start)
         .fetch_one(&mut *tx)
         .await
         .map_err(write_error)?;
@@ -201,6 +207,9 @@ impl PgFreePackCatalog {
         let mut already = 0_usize;
 
         for f in frames {
+            let size_bytes = i64::try_from(f.size_bytes).map_err(|_| AuthorError::Conflict)?;
+            let frame_offset = i64::try_from(f.frame_offset).map_err(|_| AuthorError::Conflict)?;
+            let frame_bytes = i64::try_from(f.frame_bytes).map_err(|_| AuthorError::Conflict)?;
             let single_exists: Option<i64> = sqlx::query_scalar(
                 "SELECT c.id FROM chapters c
                  JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=$3
@@ -217,7 +226,7 @@ impl PgFreePackCatalog {
             .bind(book)
             .bind(f.version_id)
             .bind(f.content_sha256.as_slice())
-            .bind(f.size_bytes as i64)
+            .bind(size_bytes)
             .bind(&verified.target.bucket)
             .fetch_optional(&mut *tx)
             .await
@@ -235,9 +244,9 @@ impl PgFreePackCatalog {
             .bind(f.version_id)
             .bind(pack_id)
             .bind(f.content_sha256.as_slice())
-            .bind(f.size_bytes as i64)
-            .bind(f.frame_offset as i64)
-            .bind(f.frame_bytes as i64)
+            .bind(size_bytes)
+            .bind(frame_offset)
+            .bind(frame_bytes)
             .fetch_optional(&mut *tx)
             .await
             .map_err(write_error)?
@@ -262,7 +271,7 @@ impl PgFreePackCatalog {
             let active_pack: Option<i64> = active.try_get("pack_id").map_err(write_error)?;
             let sha: Vec<u8> = active.try_get("content_sha256").map_err(write_error)?;
             let size: i64 = active.try_get("size_bytes").map_err(write_error)?;
-            if sha.as_slice() != f.content_sha256.as_slice() || size != f.size_bytes as i64 {
+            if sha.as_slice() != f.content_sha256.as_slice() || size != size_bytes {
                 return Err(AuthorError::Conflict);
             }
             if current == pack_generation && kind == "pack" && active_pack == Some(pack_id) {

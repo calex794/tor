@@ -111,7 +111,7 @@ impl PgRecommendationPolicy {
                 .bind(related)
                 .fetch_one(&mut *tx)
                 .await?;
-        if eligible != related.len() as i64 {
+        if i64::try_from(related.len()).ok() != Some(eligible) {
             return Err(RecommendationPolicyError::NotFound);
         }
         sqlx::query("INSERT INTO book_recommendation_audiences(book_id,audience,revision) VALUES($1,$2,$3) ON CONFLICT(book_id) DO UPDATE SET audience=EXCLUDED.audience,revision=EXCLUDED.revision,updated_at=now()")

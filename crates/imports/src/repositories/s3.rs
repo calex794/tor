@@ -37,6 +37,14 @@ impl S3ChapterImportStore {
             })
     }
 
+    fn validated_read_size(expected_size: i64, max_bytes: usize) -> Result<usize, StoreError> {
+        let size = usize::try_from(expected_size).map_err(|_| StoreError::Invalid)?;
+        if size == 0 || size > max_bytes || max_bytes > 700_000 {
+            return Err(StoreError::Invalid);
+        }
+        Ok(size)
+    }
+
     fn hex(hash: &[u8; 32]) -> String {
         use std::fmt::Write as _;
         let mut encoded = String::with_capacity(64);
@@ -81,6 +89,7 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
         if !Self::valid_key(key) || bytes.is_empty() || bytes.len() > 700_000 || actual != *sha256 {
             return Err(StoreError::Invalid);
         }
+        let size = i64::try_from(bytes.len()).map_err(|_| StoreError::Invalid)?;
         let digest = Self::hex(sha256);
         match self
             .client
@@ -107,12 +116,10 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
                 }
                 // A retry after an unknown PUT result is accepted only when
                 // the immutable object already present is byte-for-byte equal.
-                if !self.verify_head(key, bytes.len() as i64, sha256).await? {
+                if !self.verify_head(key, size, sha256).await? {
                     return Err(StoreError::Conflict);
                 }
-                let existing = self
-                    .get_verified(key, bytes.len() as i64, sha256, 700_000)
-                    .await?;
+                let existing = self.get_verified(key, size, sha256, 700_000).await?;
                 return if existing == bytes {
                     Ok(())
                 } else {
@@ -120,12 +127,10 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
                 };
             }
         }
-        if !self.verify_head(key, bytes.len() as i64, sha256).await? {
+        if !self.verify_head(key, size, sha256).await? {
             return Err(StoreError::Corrupt);
         }
-        let stored = self
-            .get_verified(key, bytes.len() as i64, sha256, 700_000)
-            .await?;
+        let stored = self.get_verified(key, size, sha256, 700_000).await?;
         if stored != bytes {
             return Err(StoreError::Corrupt);
         }
@@ -139,11 +144,8 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
         sha256: &[u8; 32],
         max_bytes: usize,
     ) -> Result<Vec<u8>, StoreError> {
-        if !Self::valid_key(key)
-            || expected_size <= 0
-            || expected_size as usize > max_bytes
-            || max_bytes > 700_000
-        {
+        let size = Self::validated_read_size(expected_size, max_bytes)?;
+        if !Self::valid_key(key) {
             return Err(StoreError::Invalid);
         }
         if !self.verify_head(key, expected_size, sha256).await? {
@@ -168,13 +170,13 @@ impl ChapterImportObjectStore for S3ChapterImportStore {
         }
         // Content-Length is not trusted: stop at max_bytes+1 while streaming.
         let mut reader = object.body.into_async_read().take(max_bytes as u64 + 1);
-        let mut bytes = Vec::with_capacity(expected_size as usize);
+        let mut bytes = Vec::with_capacity(size);
         reader
             .read_to_end(&mut bytes)
             .await
             .map_err(|_| StoreError::Unavailable)?;
         let actual: [u8; 32] = Sha256::digest(&bytes).into();
-        if bytes.len() != expected_size as usize || actual != *sha256 {
+        if bytes.len() != size || actual != *sha256 {
             return Err(StoreError::Corrupt);
         }
         Ok(bytes)

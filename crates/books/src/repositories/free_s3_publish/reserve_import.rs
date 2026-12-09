@@ -174,7 +174,7 @@ impl PgFreeS3Publication {
         }
         let mut result = Vec::with_capacity(rows.len());
         for (index, (saved_index, chapter_id, version_id)) in rows.into_iter().enumerate() {
-            if saved_index != index as i32 {
+            if usize::try_from(saved_index).ok() != Some(index) {
                 return Err(AuthorError::Conflict);
             }
             result.push(PreparedFreeImportEdition {
