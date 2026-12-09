@@ -147,7 +147,7 @@
   outline-offset: -2px;
 }
 .tor-promo-strip__card {
-  flex: 0 0 clamp(112px, 7.3vw, 136px);
+  flex: 0 0 clamp(120px, 7.3vw, 136px);
   scroll-snap-align: start;
 }
 .tor-promo-strip__card .book-mini-card__link {
