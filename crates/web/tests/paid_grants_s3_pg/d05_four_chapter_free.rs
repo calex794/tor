@@ -20,10 +20,17 @@ pub(super) async fn create_store(client: Client) -> S3FreeChapterStore {
     S3FreeChapterStore::new(client, FREE_BUCKET.to_owned()).unwrap()
 }
 
+pub(super) fn isolated_ready() -> bool {
+    isolated_env::child_ready(
+        "s034_paid_minio_actual_signed_get_from_postgres_purchase",
+        &["TOR_LAYER_FREE_ARCHIVE_ENABLED"],
+    )
+}
+
 pub(super) fn router(accounts: &PgAccounts, store: S3FreeChapterStore) -> Router {
     // The operator capability is captured by the private route constructor.
-    env::set_var("TOR_LAYER_FREE_ARCHIVE_ENABLED", "1");
-    let routes = tor_web::free_reader_http::router(
+    isolated_env::assert_enabled(&["TOR_LAYER_FREE_ARCHIVE_ENABLED"]);
+    tor_web::free_reader_http::router(
         accounts.clone(),
         false,
         ORIGIN.to_owned(),
@@ -31,9 +38,7 @@ pub(super) fn router(accounts: &PgAccounts, store: S3FreeChapterStore) -> Router
         FREE_BUCKET.to_owned(),
         ENDPOINT.to_owned(),
     )
-    .unwrap();
-    env::remove_var("TOR_LAYER_FREE_ARCHIVE_ENABLED");
-    routes
+    .unwrap()
 }
 
 pub(super) async fn publish(url: &str, book: i64, store: &S3FreeChapterStore) -> [i64; 2] {

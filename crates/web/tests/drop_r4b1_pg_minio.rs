@@ -107,8 +107,8 @@ fn build_pack(
         let raw = body.as_bytes();
         let compressed = zstd::bulk::compress(raw, 3).unwrap();
         let offset = pack.len() as u64;
-        table.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
-        table.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+        table.extend_from_slice(&u32::try_from(compressed.len()).unwrap().to_le_bytes());
+        table.extend_from_slice(&u32::try_from(raw.len()).unwrap().to_le_bytes());
         entries.push(json!({
             "edition_id": format!("{chapter}:{version}"),
             "frame": index, "offset": offset,
@@ -127,9 +127,10 @@ fn build_pack(
     }
     let seek_table_start = pack.len() as u64;
     pack.extend_from_slice(&SKIPPABLE_MAGIC.to_le_bytes());
-    pack.extend_from_slice(&(table.len() as u32 + 9).to_le_bytes());
+    let table_bytes = u32::try_from(table.len()).unwrap().checked_add(9).unwrap();
+    pack.extend_from_slice(&table_bytes.to_le_bytes());
     pack.extend_from_slice(&table);
-    pack.extend_from_slice(&(edition_bodies.len() as u32).to_le_bytes());
+    pack.extend_from_slice(&u32::try_from(edition_bodies.len()).unwrap().to_le_bytes());
     pack.push(0);
     pack.extend_from_slice(&SEEKABLE_MAGIC.to_le_bytes());
     let manifest = serde_json::to_vec(&json!({
@@ -455,7 +456,7 @@ async fn drop_r4b1_real_readback_lease_and_atomic_candidate_attach() {
         finalize_one_verified_pack(&catalog, &proof, &cancel_claim).await,
         Err(AuthorError::Conflict)
     ));
-    drop_05a_cutover::verify(
+    Box::pin(drop_05a_cutover::verify(
         &url,
         &client,
         &catalog,
@@ -463,7 +464,7 @@ async fn drop_r4b1_real_readback_lease_and_atomic_candidate_attach() {
         &single,
         &claim,
         (book, pack_id, &editions),
-    )
+    ))
     .await;
     pool.close().await;
 }

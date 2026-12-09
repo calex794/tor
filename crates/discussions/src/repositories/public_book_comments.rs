@@ -328,21 +328,20 @@ impl PgPublicBookComments {
         };
         // A replay may occur after moderation changed who is mentionable.
         // Preserve the original notification set; never add new recipients.
-        if let CreateResult::Created(id) = result {
-            if !eligible.is_empty()
-                && sqlx::query(
-                    "INSERT INTO discussion_comment_mentions(comment_id,recipient_user_id)
+        if let CreateResult::Created(id) = result
+            && !eligible.is_empty()
+            && sqlx::query(
+                "INSERT INTO discussion_comment_mentions(comment_id,recipient_user_id)
                      SELECT $1,recipient FROM unnest($2::bigint[]) AS recipients(recipient)
                      ON CONFLICT DO NOTHING",
-                )
-                .bind(id)
-                .bind(&eligible)
-                .execute(&mut *tx)
-                .await
-                .is_err()
-            {
-                return CreateResult::Unavailable;
-            }
+            )
+            .bind(id)
+            .bind(&eligible)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+        {
+            return CreateResult::Unavailable;
         }
         if matches!(result, CreateResult::Created(_) | CreateResult::Replayed(_))
             && tx.commit().await.is_err()

@@ -18,7 +18,10 @@ pub fn validate_zone(zone: &str) -> Result<&'static str, FlowHourlyError> {
 
 pub fn observed_hours(days: i32) -> Result<usize, FlowHourlyError> {
     match days {
-        1 | 7 | 30 | 90 => Ok(days as usize * 24),
+        1 => Ok(24),
+        7 => Ok(168),
+        30 => Ok(720),
+        90 => Ok(2_160),
         _ => Err(FlowHourlyError::Invalid),
     }
 }
@@ -103,7 +106,10 @@ pub(crate) fn observed_report(
 ) -> Result<ObservedAudienceReport, FlowHourlyError> {
     let count = observed_hours(days)?;
     validate_zone(zone)?;
-    let span = count as i64 * 3_600;
+    let span = i64::try_from(count)
+        .ok()
+        .and_then(|hours| hours.checked_mul(3_600))
+        .ok_or(FlowHourlyError::Unavailable)?;
     let from = anchor
         .until_epoch
         .checked_sub(2 * span)
@@ -115,7 +121,12 @@ pub(crate) fn observed_report(
         return Err(FlowHourlyError::Unavailable);
     }
     for (index, hour) in rows.iter().enumerate() {
-        if hour.epoch != from + index as i64 * 3_600
+        let expected_epoch = i64::try_from(index)
+            .ok()
+            .and_then(|index| index.checked_mul(3_600))
+            .and_then(|offset| from.checked_add(offset))
+            .ok_or(FlowHourlyError::Unavailable)?;
+        if hour.epoch != expected_epoch
             || hour.weekday > 6
             || hour.local_hour > 23
             || !(-840..=840).contains(&hour.offset_minutes)

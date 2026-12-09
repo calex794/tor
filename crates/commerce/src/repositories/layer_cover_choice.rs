@@ -83,7 +83,8 @@ impl PgLayers {
         .execute(&mut *tx)
         .await
         .map_err(|_| LayerError::Unavailable)?;
-        tx.commit().await.map_err(|_| LayerError::Unavailable)
+        tx.commit().await.map_err(|_| LayerError::Unavailable)?;
+        Ok(())
     }
 
     pub async fn selected_package_cover(

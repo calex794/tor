@@ -10,6 +10,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_books::{repositories::postgres::ManagedBookAccessLevel, services::authoring::AuthorError};
 
 #[derive(Deserialize)]
@@ -36,9 +37,11 @@ fn render(book_id: i64, book: &ManagedBookAccessLevel, csrf: &str) -> Html<Strin
             let mut choices = String::new();
             for (value, label) in tiers.iter().skip(index) {
                 let selected = if *value == current { " selected" } else { "" };
-                choices.push_str(&format!(
+                write!(
+                    choices,
                     "<option value=\"{value}\"{selected}>{label}</option>"
-                ));
+                )
+                .expect("String");
             }
             format!(
                 r#"<form class="auth-form" method="post"

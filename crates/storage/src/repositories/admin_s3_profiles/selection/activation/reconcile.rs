@@ -74,15 +74,14 @@ impl StoppedFreeS3Reconciler {
             return Err(AdminS3Error::Invalid.into());
         }
         let unchanged = current.as_ref() == expected;
-        if let Some(old) = current.as_ref() {
-            if !unchanged
-                && expected.is_none_or(|next| {
-                    next.activation_revision <= old.activation_revision
-                        || next.review_revision <= old.review_revision
-                })
-            {
-                return Err(SelectionError::Conflict);
-            }
+        if let Some(old) = current.as_ref()
+            && !unchanged
+            && expected.is_none_or(|next| {
+                next.activation_revision <= old.activation_revision
+                    || next.review_revision <= old.review_revision
+            })
+        {
+            return Err(SelectionError::Conflict);
         }
 
         // Expensive SDK construction takes place before the PostgreSQL

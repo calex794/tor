@@ -1,0 +1,126 @@
+//! Actual C -> G selected source against disposable PG18 and MinIO.
+//! The injected race changes real PG generations during real Range I/O.
+use super::*;
+use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
+use tor_reading::{
+    repositories::free_s3_ref::PgFreeS3Ref,
+    services::paid_delivery::read_current_encrypted_free_source,
+};
+use tor_storage::{
+    repositories::paid_delivery::PgSelectedChapterSource,
+    services::encrypted_pack::{EncryptedPackFrame, EncryptedPackFrameStore},
+};
+
+struct FailingRange;
+
+#[async_trait::async_trait]
+impl EncryptedPackFrameStore for FailingRange {
+    async fn fetch_encrypted_frame(&self, _: &EncryptedPackFrame) -> Result<Vec<u8>, StorageError> {
+        Err(StorageError::Unavailable)
+    }
+}
+
+struct MovingRange {
+    packs: S3EncryptedPackStore,
+    catalog: PgEncryptedPackCatalog,
+    generation: i64,
+}
+
+#[async_trait::async_trait]
+impl EncryptedPackFrameStore for MovingRange {
+    async fn fetch_encrypted_frame(
+        &self,
+        frame: &EncryptedPackFrame,
+    ) -> Result<Vec<u8>, StorageError> {
+        let bytes = self.packs.fetch_frame(frame).await?;
+        // Restore and reselect the same PACK before the caller rechecks.
+        // Object, version, digest and range all remain equal; only generation
+        // differs. A stale read must return no plaintext.
+        assert!(
+            self.catalog
+                .compare_and_select(frame.member(), STORE, self.generation, None)
+                .await?
+        );
+        assert!(
+            self.catalog
+                .compare_and_select(
+                    frame.member(),
+                    STORE,
+                    self.generation + 1,
+                    Some(frame.target().id()),
+                )
+                .await?
+        );
+        Ok(bytes)
+    }
+}
+
+async fn read(
+    authority: &PgFreeS3Ref,
+    source: &dyn VerifiedChapterSourcePort,
+    member: &EncryptedPackMember,
+) -> Result<Option<String>, DeliveryError> {
+    read_current_encrypted_free_source(authority, source, member.pinned, None).await
+}
+
+pub(super) async fn verify(
+    url: &str,
+    store: &S3PrivateStore,
+    kek: &Arc<ContentKek>,
+    packs: &S3EncryptedPackStore,
+    member: &EncryptedPackMember,
+    pack_id: &ObjectId,
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let pool = catalog.pool().clone();
+    let selections = PgEncryptedPackCatalog::new(pool.clone());
+    let authority = PgFreeS3Ref::new(pool.clone());
+    let delivery = Arc::new(
+        PgPrivateDelivery::new(pool.clone(), store.clone(), kek.clone(), STORE.to_owned()).unwrap(),
+    );
+    let source = PgSelectedChapterSource::new(delivery.clone(), Arc::new(packs.clone()));
+    let failed = PgSelectedChapterSource::new(delivery.clone(), Arc::new(FailingRange));
+    let before = selections.selection(member, STORE).await.unwrap();
+    assert_eq!(before.generation, 4);
+    assert!(before.pack.is_none());
+    let expected = Some("PACK catalog member 1 😀".to_owned());
+    assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
+    assert!(selections
+        .compare_and_select(member, STORE, 4, Some(pack_id))
+        .await
+        .unwrap());
+    assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
+
+    // Selected PACK failure must not silently return the old SINGLE.
+    assert_eq!(
+        read(&authority, &failed, member).await,
+        Err(DeliveryError::Unavailable)
+    );
+    assert_eq!(
+        read(&authority, delivery.as_ref(), member).await.unwrap(),
+        expected
+    );
+    let moving = PgSelectedChapterSource::new(
+        delivery,
+        Arc::new(MovingRange {
+            packs: packs.clone(),
+            catalog: PgEncryptedPackCatalog::new(pool),
+            generation: 5,
+        }),
+    );
+    assert_eq!(
+        read(&authority, &moving, member).await,
+        Err(DeliveryError::Conflict)
+    );
+    let after = selections.selection(member, STORE).await.unwrap();
+    assert_eq!(after.generation, 7);
+    assert_eq!(after.pack.as_ref().unwrap().target().id(), pack_id);
+    assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
+    assert!(selections
+        .compare_and_select(member, STORE, 7, None)
+        .await
+        .unwrap());
+    // Explicit rollback is different from automatic fallback.
+    assert_eq!(read(&authority, &failed, member).await.unwrap(), expected);
+    println!("DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK");
+}

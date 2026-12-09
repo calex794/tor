@@ -180,6 +180,42 @@ def require_stopped_web():
         raise ExecutorError("explicitly stopped web unit and empty listener required")
 
 
+# Keep the predicate identical to the signed go-live shell. Absence of
+# this enforced schema fence is not permission to restore an old reader.
+AUTH_READ_ROLLBACK_FENCE_SQL = """SELECT EXISTS (
+       SELECT 1 FROM pg_catalog.pg_constraint c
+       WHERE c.conrelid = pg_catalog.to_regclass('public.books')
+         AND c.conname = 'books_guest_read_rollout_closed'
+         AND c.contype = 'c' AND c.convalidated AND c.conenforced
+         AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+             '(guest_read_mode = ''open''::text)'
+     )"""
+
+
+def rollback_policy_fence_closed():
+    try:
+        result = command("runuser", "-u", "postgres", "--", "timeout", "8s",
+                         "psql", "-X", "-w", "-v", "ON_ERROR_STOP=1",
+                         "-h", "/var/run/postgresql", "-p", "5432", "-d", "tor",
+                         "-Atqc", AUTH_READ_ROLLBACK_FENCE_SQL, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0 and result.stdout == b"t\n"
+
+
+def require_rollback_policy_fence():
+    if rollback_policy_fence_closed():
+        return
+    # Even an outage pointer restore could start the old executable on reboot.
+    # Preserve the pointer and the journal; do not report recovery as verified.
+    try:
+        command("systemctl", "stop", APP, timeout=210)
+        require_stopped_web()
+    except (ExecutorError, OSError, subprocess.SubprocessError):
+        raise ExecutorError("AUTH-READ rollback refused; service stop not verified") from None
+    raise ExecutorError("AUTH-READ rollback refused; compatible recovery required")
+
+
 def require_outage_edge():
     result = command("curl", "--disable", "--silent", "--show-error",
                      "--noproxy", "*", "--max-time", "5", "--output", "/dev/null",
@@ -303,6 +339,7 @@ class Application:
         trace_inactive()
         if self.current() not in (previous, candidate):
             raise ExecutorError("application pointer changed outside outage transaction")
+        require_rollback_policy_fence()
         command("systemctl", "stop", APP, timeout=210)
         require_stopped_web()
         self.store.switch(previous, candidate)
@@ -310,6 +347,7 @@ class Application:
 
     def restore(self, previous, candidate):
         trace_inactive()
+        require_rollback_policy_fence()
         self.store.switch(previous, candidate)
         command("systemctl", "daemon-reload")
         # Clear a failed candidate start limit on the fixed web unit.

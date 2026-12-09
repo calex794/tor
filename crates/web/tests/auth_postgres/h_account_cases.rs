@@ -46,11 +46,8 @@ pub(super) async fn registration_after_library(app: &Router) -> Response {
     registration
 }
 
-pub(super) async fn login_returns_to_public_reader(app: &Router, logged: &Response) {
-    assert_eq!(logged.status(), StatusCode::SEE_OTHER);
-    assert_eq!(logged.headers()[header::LOCATION], "/reader/101");
-    let session = cookie(logged, "tor-dev-session=");
-    let reader = send(app, request("GET", "/reader/101", "", &session, ORIGIN)).await;
+pub(super) async fn login_returns_to_public_reader(app: &Router, session: &str) {
+    let reader = send(app, request("GET", "/reader/101", "", session, ORIGIN)).await;
     assert_eq!(reader.status(), StatusCode::OK);
     let html = body_of(reader).await;
     assert!(html.contains("data-chapter-comment-form"));

@@ -671,9 +671,9 @@ async fn d_06_refund_checkout_and_payout_reservation_share_three_connections() {
         (reserved, reserve_ms),
         (purchased, purchase_ms),
         (acquire_p95, acquire_max),
-    ) = tokio::time::timeout(Duration::from_secs(25), async {
+    ) = Box::pin(tokio::time::timeout(Duration::from_secs(25), async {
         tokio::join!(refund_action, reserve_action, purchase_action, pool_probe)
-    })
+    }))
     .await
     .expect("refund, purchase, or payout reservation deadlocked");
 

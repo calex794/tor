@@ -248,7 +248,7 @@ async fn swap_attachment_race(author_first: bool) {
             &format!("SELECT id FROM chapter_versions WHERE id={v2_id} FOR UPDATE"),
             &v2_id.to_string(),
         );
-        let (published, result) = tokio::time::timeout(Duration::from_secs(35), async {
+        let (published, result) = Box::pin(tokio::time::timeout(Duration::from_secs(35), async {
             tokio::join!(attach, async {
                 let author_pid = blocked_statement(
                     &url,
@@ -268,7 +268,7 @@ async fn swap_attachment_race(author_first: bool) {
                 });
                 result
             })
-        })
+        }))
         .await
         .expect("both real transactions must terminate");
         published.expect("V2 must attach");
@@ -285,7 +285,7 @@ async fn swap_attachment_race(author_first: bool) {
             ),
             "700",
         );
-        let (result, ()) = tokio::time::timeout(Duration::from_secs(35), async {
+        let (result, ()) = Box::pin(tokio::time::timeout(Duration::from_secs(35), async {
             tokio::join!(swap, async {
                 let swap_pid = blocked_statement(
                     &url,
@@ -302,7 +302,7 @@ async fn swap_attachment_race(author_first: bool) {
                 });
                 published.expect("V2 must attach after the swap commits");
             })
-        })
+        }))
         .await
         .expect("both real transactions must terminate");
         let first = result.expect("swap of still-current V1");

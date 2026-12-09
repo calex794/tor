@@ -64,10 +64,18 @@ impl ChapterPublication {
         &self,
         state: &AppState,
         id: u64,
+        encrypted: Option<chapter_delivery::EncryptedSeoSource<'_>>,
     ) -> Result<Option<VerifiedGuestChapter>, SearchError> {
         let search = state.search.as_ref().ok_or(SearchError::Unavailable)?;
         let reader = state.reader.as_ref().ok_or(SearchError::Unavailable)?;
-        chapter_delivery::prepare(search, reader, id, Some(self.source.0.as_ref())).await
+        chapter_delivery::prepare_with_sources(
+            search,
+            reader,
+            id,
+            Some(self.source.0.as_ref()),
+            encrypted,
+        )
+        .await
     }
 
     pub(crate) async fn publish(

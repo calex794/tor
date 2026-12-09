@@ -47,13 +47,33 @@ node --check tools/d05_layer_toc_chromium.cjs
 node --check tools/d05_layer_free_live_chromium.cjs
 node --check tools/d05_four_live_layer_chromium.cjs
 node --check tools/d05_four_archived_layer_live_chromium.cjs
+node --check tools/drop_u_encrypted_free_browser.cjs
 if [[ "$lane" == paid ]]; then
   node tools/drop_06b_pack_chromium.cjs
   # True Chromium validates 2 archived FREE + 2 Layer PAID TOC
   # without public /reader links, escaped titles, or full PACK URLs.
   node tools/d05_layer_toc_chromium.cjs
   TOR_ENOT_AUDIT_SHOTS="${TOR_PAID_READER_SHOTS:-}" cargo test -p tor-web --features s3-paid --test g09_operator_http_pg -- --ignored --test-threads=1
-  TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg --features s3-free -- --ignored --test-threads=1
+  TOR_PAID_CHECKOUT_ENABLED=1 TOR_LAYER_READER_ENABLED=1 cargo test -p tor-web --features s3-paid --test paid_grants_s3_pg --features s3-free -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
+  # A green Cargo exit alone cannot stand in for the actual new browser cases.
+  for marker in DROP_U_CHROMIUM_CURRENT_GUEST_AND_CONFIRMED_PIN_OK DROP_U_CHROMIUM_SAVED_AFTER_PAID_OK \
+    DROP_U_SERVER_VERIFIED_SOURCE_RESTRICTED_SESSION_NO_GUEST_FULL_TEXT_OK \
+    DROP_U_RESTRICTED_EXISTING_SOURCE_HTTP_SAME_ORIGIN_OK \
+    DROP_U_ENCRYPTED_SEO_EXACT_SSR_AND_LIVE_MAP_OK \
+    DROP_U_ENCRYPTED_SEO_REFRESH_WITHOUT_VISITOR_OK \
+    DROP_U_ENCRYPTED_GUEST_PREFIX_LEASE_AND_BOUNDED_HTTP_OK \
+    DROP_U_FREE_ASSET_EXACT_CURRENT_SAVED_CIPHERTEXT_OK \
+    DROP_U_FREE_ASSET_VERIFIED_SERVER_SOURCE_OK \
+    DROP_U_FREE_ASSET_SAME_ORIGIN_HTTP_OK \
+    DROP_U_FREE_ASSET_CHROMIUM_OPEN_OK DROP_U_FREE_ASSET_CHROMIUM_RESTRICTED_OK \
+    DROP_U_FREE_ASSET_CHROMIUM_SAVED_OK DROP_U_ENCRYPTED_PACK_CATALOG_OK \
+    DROP_U_ENCRYPTED_PACK_SELECTION_OK DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK \
+    DROP_U_PAID_SELECTED_SOURCE_HTTP_OK DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK; do
+    if ! grep -Fxq "$marker" "$snapshot_log"; then
+      echo "Missing required DROP-U reader proof: $marker" >&2
+      exit 1
+    fi
+  done
   node tools/layer_reader_minio_chromium_e2e.cjs
   # Keep the 30s S3 URL checks next to their fixture, never after slow Cargo tests.
   node tools/paid_grant_webcrypto_e2e.mjs
@@ -118,7 +138,14 @@ elif [[ "$lane" == free ]]; then
   done
   # D-05/#1022: a real old Layer buyer opens immutable FREE V1
   # from private SINGLE after owner deletion and moderator approval.
-  TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free,s3-paid --test layer_free_private_s3_pg -- --ignored --test-threads=1 --show-output
+  TOR_FREE_S3_PUBLIC_ORIGIN=http://127.0.0.1:9000 cargo test -p tor-web --features s3-free,s3-paid --test layer_free_private_s3_pg -- --ignored --test-threads=1 --show-output | tee "$snapshot_log"
+  for marker in DROP_U_LAYER_ARCHIVE_SELECTED_SOURCE_OK DROP_U_LAYER_ARCHIVE_ASSET_HTTP_OK \
+    DROP_U_LAYER_ARCHIVE_ASSET_CHROMIUM_OK DROP_U_LAYER_ARCHIVE_ASSET_INFLIGHT_REVOKE_OK; do
+    if ! grep -Fxq "$marker" "$snapshot_log"; then
+      echo "Missing $marker" >&2
+      exit 1
+    fi
+  done
   # DROP-07a: actual-byte evidence only, on this disposable PG/MinIO.
   # These checks cannot authorize orphan classification or S3 DELETE.
   cargo test -p tor-books --test free_expected_inventory_pg -- --ignored --test-threads=1 --show-output

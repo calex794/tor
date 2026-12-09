@@ -10,6 +10,7 @@ use axum::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::fmt::Write as _;
 use tor_accounts::services::security::session_token_digest;
 use tor_commerce::repositories::layer_covers::{PackageCoverCandidate, PgLayerCovers};
 use tor_contracts::paid_delivery::PositiveId;
@@ -84,7 +85,7 @@ async fn read_image(
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let hash: [u8; 32] = Sha256::digest(&bytes).into();
-    if hash != digest || bytes.len() as i64 != size {
+    if hash != digest || i64::try_from(bytes.len()).ok() != Some(size) {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
     Ok(bytes)
@@ -195,7 +196,8 @@ async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         let id = item.candidate.id;
         let layer = item.candidate.layer_id;
         let title = pages::escape_html(&item.layer_title);
-        html.push_str(&format!(
+        write!(
+            html,
             r#"<article class="admin-record">
                <h2>Пакет №{layer} · {title}</h2>
                <img src="/moderation/layers/covers/{id}/preview"
@@ -212,7 +214,8 @@ async fn queue(State(state): State<AuthState>, headers: HeaderMap) -> Response {
                </form>
                </article>"#,
             csrf = pages::escape_html(&csrf)
-        ));
+        )
+        .expect("String");
     }
     if html.is_empty() {
         html.push_str(
@@ -305,7 +308,8 @@ async fn decide(
             return deny(StatusCode::SERVICE_UNAVAILABLE);
         }
     }
-    match repo.review(reviewer, candidate, approve, reason).await {
+    let reviewed = repo.review(reviewer, candidate, approve, reason).await;
+    match reviewed {
         Ok(()) => private_response(Redirect::to("/moderation/layers/covers"), &[]),
         Err(tor_commerce::domain::layers::LayerError::Invalid) => {
             deny(StatusCode::UNPROCESSABLE_ENTITY)

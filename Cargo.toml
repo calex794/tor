@@ -1,9 +1,9 @@
 [workspace]
 members = ["crates/ads", "crates/support", "crates/social", "crates/discussions", "crates/contracts", "crates/storage", "crates/books", "crates/web", "crates/migrations", "crates/mail", "crates/reading", "crates/accounts", "crates/ingest", "crates/imports", "crates/route_intelligence", "crates/traffic_behavior", "crates/search", "crates/observability", "crates/recommendations", "crates/commerce", "crates/referrals"]
-resolver = "2"
+resolver = "3"
 
 [workspace.package]
-edition = "2021"
+edition = "2024"
 version = "0.1.0"
 publish = false
 license-file = "LICENSE"

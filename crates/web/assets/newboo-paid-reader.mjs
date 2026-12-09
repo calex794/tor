@@ -132,14 +132,43 @@ async function fetchVerifiedCiphertext(url, content, maxCiphertextBytes, fetchCi
 export async function decryptPaidGrant(
   grant, chapterId, configuredS3Origin, fetchCiphertext = fetch, now = Date.now()
 ) {
-  const content = grant?.content;
   requireValue(
     grant?.schema === "tor.paid_delivery.v1" &&
       grant?.chapter_id === chapterId &&
       /^\d+$/.test(grant?.version_id || "") &&
       grant?.protected_mode === "pua_v1" &&
-      Array.isArray(grant?.assets) && grant.assets.length === 0 &&
-      content?.cipher === "AES-256-GCM" && content.codec === "gzip" &&
+      Array.isArray(grant?.assets) && grant.assets.length === 0
+  );
+  return decryptChapterCipher(grant, chapterId, configuredS3Origin, fetchCiphertext, now);
+}
+
+// FREE has its own authorization and wire schema. Reuse only the verified
+// ciphertext decoder, never paid entitlements, progress or purchase events.
+export async function decryptFreeGrant(
+  grant, chapterId, versionId, configuredS3Origin, fetchCiphertext = fetch, now = Date.now()
+) {
+  requireValue(
+    grant?.schema === "tor.free-encrypted-single-grant.v1" &&
+      /^[1-9]\d*$/.test(chapterId || "") &&
+      /^[1-9]\d*$/.test(versionId || "") &&
+      grant.chapter_id === chapterId && grant.version_id === versionId &&
+      /^[0-9a-f]{64}$/.test(grant.plaintext_sha256 || "")
+  );
+  const result = await decryptChapterCipher(
+    grant, chapterId, configuredS3Origin, fetchCiphertext, now, grant.plaintext_sha256
+  );
+  const text = result.text.replace(/\r\n?/g, "\n");
+  requireValue(text.length > 0 && !text.includes("\0") &&
+    [...text].length <= 50000 && new TextEncoder().encode(text).length <= 200000);
+  return { ...result, text };
+}
+
+async function decryptChapterCipher(
+  grant, chapterId, configuredS3Origin, fetchCiphertext, now, expectedPlaintext = null
+) {
+  const content = grant?.content;
+  requireValue(
+    content?.cipher === "AES-256-GCM" && content.codec === "gzip" &&
       /^[0-9a-f]{64}$/.test(content.object_sha256 || "")
   );
   const expiry = Date.parse(grant.expires_at);
@@ -160,6 +189,9 @@ export async function decryptPaidGrant(
     parts[2] === grant.version_id &&
     /^[0-9a-f-]{36}$/.test(parts[3]) &&
     /^[0-9a-f]{64}$/.test(parts[4]) && parts[5] === "");
+  // Reject a mismatched FREE plaintext identity before network I/O.
+  // The actual ciphertext must still authenticate and hash to this value.
+  requireValue(expectedPlaintext === null || expectedPlaintext === parts[4]);
 
   const cipher = await fetchVerifiedCiphertext(
     url, content, MAX_CIPHERTEXT_BYTES, fetchCiphertext
@@ -845,6 +877,8 @@ export function installPaidIssueReporter(root, article, blocks, chapter, purchas
   return section;
 }
 
+// The selected-source function declaration is appended by the existing Rust asset handler.
+export const loadSelectedPaidText = (root, body) => readSelectedPaidText(root, body);
 export async function startPaidReader(root) {
   const chapter = checkedId(root.dataset.chapterId);
   const purchase = checkedId(root.dataset.purchaseId);
@@ -857,15 +891,13 @@ export async function startPaidReader(root) {
   const completion = root.querySelector("[data-paid-completion]");
   requireValue(status && article && resume && completion);
   status.textContent = "Проверяем покупку и загружаем защищённую версию…";
-  const grant = await api(
-    "/api/v1/reader/chapters/" + chapter + "/delivery-grants",
-    {
+  const { versionId, text, plaintextSha256 } = root.dataset.paidVerifiedSource === "1"
+    ? await loadSelectedPaidText(root, { purchase_id: purchase })
+    : await decryptPaidGrant(await api("/api/v1/reader/chapters/" + chapter + "/delivery-grants", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
       body: JSON.stringify({ purchase_id: purchase }),
-    }
-  );
-  const { versionId, text, plaintextSha256 } = await decryptPaidGrant(grant, chapter, s3Origin);
+    }), chapter, s3Origin);
   let revision = 0;
   const url = "/api/v1/me/progress/purchased";
   const lookup = new URLSearchParams({

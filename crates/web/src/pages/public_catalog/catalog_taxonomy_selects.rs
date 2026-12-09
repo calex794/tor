@@ -1,5 +1,6 @@
 //! H-10: restore NEwBOO's native taxonomy dropdowns from public-only data.
 use super::escape_html;
+use std::fmt::Write as _;
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 /// Replace only the three recognized, already escaped catalogue inputs.
@@ -60,18 +61,22 @@ pub(super) fn apply(
                 let chosen = selected == Some(value.as_str());
                 seen_selected |= chosen;
                 let attr = if chosen { " selected" } else { "" };
-                select.push_str(&format!(
+                write!(
+                    select,
                     "<option value=\"{escaped}\"{attr}>{escaped}</option>"
-                ));
+                )
+                .expect("String");
             }
         }
         // Cursor pages need not refetch taxonomy. Preserve the selected value
         // even when it is outside the bounded first-page options.
         if let Some(value) = selected.filter(|_| !seen_selected) {
             let escaped = escape_html(value);
-            select.push_str(&format!(
+            write!(
+                select,
                 "<option value=\"{escaped}\" selected>{escaped}</option>"
-            ));
+            )
+            .expect("String");
         }
         select.push_str("</select>");
         html.replace_range(start..end, &select);

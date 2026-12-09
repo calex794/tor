@@ -45,6 +45,7 @@ mod flow_navigation;
 pub mod flow_runtime;
 pub mod flow_signal_worker;
 pub mod guest_prefix_worker;
+pub mod guest_reading_pilot;
 mod header_nav;
 mod homepage_updates;
 mod layer_reader_assets;
@@ -90,6 +91,7 @@ pub mod paid_author_publish;
 #[cfg(feature = "s3-free")]
 pub use free_s3_router::router_with_postgres_reading_auth_free_s3;
 mod paid_grants_http;
+pub use paid_grants_http::with_paid_verified_source;
 mod paid_reader_router;
 mod public_reader_http;
 mod site_icons;
@@ -154,15 +156,15 @@ async fn health() -> &'static str {
     "ok"
 }
 async fn ready(State(state): State<AppState>) -> (StatusCode, &'static str) {
-    if let Some(catalog) = state.postgres {
-        if catalog.probe().await.is_err() {
-            return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
-        }
+    if let Some(catalog) = state.postgres
+        && catalog.probe().await.is_err()
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
     }
-    if let Some(reader) = state.reader {
-        if reader.probe().await.is_err() {
-            return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
-        }
+    if let Some(reader) = state.reader
+        && reader.probe().await.is_err()
+    {
+        return (StatusCode::SERVICE_UNAVAILABLE, "unavailable");
     }
     (StatusCode::OK, "ok") // demo mode has neither PG adapter
 }
@@ -447,13 +449,12 @@ fn make_router_with_paid_checkout(
     // Only real authenticated PG routers may capture referral book query links.
     // This layer runs *after* book_detail has accepted public visibility.
     let book_router = Router::new().route("/books/{id}", get(book_detail));
-    let book_router = if let Some(control) = follow_control.clone() {
-        book_router.route_layer(axum::middleware::from_fn_with_state(
+    let book_router = match follow_control.clone() {
+        Some(control) => book_router.route_layer(axum::middleware::from_fn_with_state(
             control,
             referral_book_http::capture,
-        ))
-    } else {
-        book_router
+        )),
+        None => book_router,
     };
     // Public pages carry no per-account analytics identity. RIL still records
     // finite anonymous route, status, latency and HTML request counters.

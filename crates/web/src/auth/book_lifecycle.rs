@@ -9,6 +9,7 @@ use axum::{
     Router,
 };
 use serde::Deserialize;
+use std::fmt::Write as _;
 use tor_books::{repositories::postgres::ManagedBookLifecycle, services::authoring::AuthorError};
 
 #[derive(Deserialize)]
@@ -36,9 +37,11 @@ fn render(id: i64, book: &ManagedBookLifecycle, csrf: &str) -> Html<String> {
         } else {
             ""
         };
-        choices.push_str(&format!(
+        write!(
+            choices,
             "<option value=\"{value}\"{selected}>{label}</option>"
-        ));
+        )
+        .expect("String");
     }
     let editor = if matches!(
         book.status.as_str(),

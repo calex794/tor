@@ -54,7 +54,7 @@ impl S3PrivateStore {
         content_encoding: Option<&str>,
         expected: Option<&str>,
     ) -> bool {
-        size == Some(object.size_bytes as i64)
+        size.is_some_and(|length| u64::try_from(length) == Ok(object.size_bytes))
             && content_type == Some(ENCRYPTED_CONTENT_TYPE)
             && content_encoding.is_none()
             && expected == Some(hex::encode(object.sha256_ciphertext).as_str())
@@ -405,7 +405,9 @@ impl crate::services::reconciliation::PrivateRegisteredBodyProbe for S3PrivateSt
             .body
             .into_async_read()
             .take(G09_BODY_GET_MAX_BYTES + 1);
-        let mut bytes = Vec::with_capacity((object.size_bytes as usize).min(65_536));
+        let capacity =
+            usize::try_from(object.size_bytes.min(65_536)).map_err(|_| StorageError::Invalid)?;
+        let mut bytes = Vec::with_capacity(capacity);
         reader
             .read_to_end(&mut bytes)
             .await

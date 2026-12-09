@@ -14,12 +14,12 @@ pub use consumer::{GuestPrefixConsumer, GuestPrefixWorkerOutcome};
 #[cfg(feature = "s3-free")]
 mod remote;
 #[cfg(feature = "s3-free")]
-pub use remote::prepare_verified_job;
+pub use remote::{prepare_verified_job, prepare_verified_job_with_encrypted};
 
 #[cfg(feature = "s3-free")]
 mod runtime;
 #[cfg(feature = "s3-free")]
-pub use runtime::start_verified;
+pub use runtime::{start_verified, start_verified_with_encrypted};
 
 /// PostgreSQL-only runtime: never fetch a bodyless source without the
 /// configured private provider. The repository repeats the claim at commit.

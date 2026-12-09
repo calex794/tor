@@ -133,7 +133,9 @@ impl S3PackProofStore {
             .send()
             .await
             .map_err(|_| StorageError::Unavailable)?;
-        if response.content_length() != Some(expected_bytes as i64)
+        if !response
+            .content_length()
+            .is_some_and(|size| u64::try_from(size) == Ok(expected_bytes))
             || response.content_encoding().is_some()
         {
             return Err(StorageError::Corrupt);

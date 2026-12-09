@@ -145,7 +145,10 @@ pub fn assess_compaction(
             CompactionSkip::NoRetainedMembers,
         ));
     }
-    let source_bytes = target.pack_bytes + target.manifest_bytes;
+    let source_bytes = target
+        .pack_bytes
+        .checked_add(target.manifest_bytes)
+        .ok_or(StorageError::Corrupt)?;
     if source_bytes > budget.max_read_bytes {
         return Ok(CompactionAssessment::Skip(CompactionSkip::ReadBudget));
     }
@@ -156,13 +159,21 @@ pub fn assess_compaction(
             continue;
         }
         let metadata = frame.metadata();
-        let offset = metadata.frame_offset as usize;
-        let end = (metadata.frame_offset + metadata.frame_bytes) as usize;
+        let end = metadata
+            .frame_offset
+            .checked_add(metadata.frame_bytes)
+            .ok_or(StorageError::Corrupt)?;
+        let offset = usize::try_from(metadata.frame_offset).map_err(|_| StorageError::Corrupt)?;
+        let end = usize::try_from(end).map_err(|_| StorageError::Corrupt)?;
         let encoded = pack.get(offset..end).ok_or(StorageError::Corrupt)?;
         retained.push((frame.edition().clone(), decode_exact_frame(frame, encoded)?));
     }
     let replacement = prepare_free_pack(&target.bucket, replacement_key, &retained)?;
-    let replacement_bytes = replacement.target().pack_bytes + replacement.target().manifest_bytes;
+    let replacement_bytes = replacement
+        .target()
+        .pack_bytes
+        .checked_add(replacement.target().manifest_bytes)
+        .ok_or(StorageError::Invalid)?;
     if replacement_bytes > budget.max_write_bytes {
         return Ok(CompactionAssessment::Skip(CompactionSkip::WriteBudget));
     }

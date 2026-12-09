@@ -58,6 +58,37 @@ pub(super) async fn lock_session(
 }
 
 impl PgAuthoring {
+    /// Read-only startup probe; does not lift the rollout fence or authorize readers.
+    pub async fn probe_guest_reading_pilot(&self, book_id: i64) -> Result<bool, AuthorError> {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT NOT EXISTS (
+                 SELECT 1 FROM pg_catalog.pg_constraint
+                 WHERE conrelid='public.books'::regclass
+                   AND conname='books_guest_read_rollout_closed'
+             ) AND EXISTS (
+                 SELECT 1 FROM pg_catalog.pg_constraint c
+                 WHERE c.conrelid='public.books'::regclass
+                   AND c.conname='books_guest_read_pilot_scope'
+                   AND c.contype='c' AND c.convalidated AND c.conenforced
+                   AND NOT c.connoinherit
+                   AND pg_catalog.pg_get_expr(c.conbin,c.conrelid) =
+                       pg_catalog.format(
+                           '((guest_read_mode = ''open''::text) OR (id = %L::bigint))',
+                           $1::bigint
+                       )
+             ) AND EXISTS (
+                 SELECT 1 FROM public.books
+                 WHERE id=$1 AND visibility='public' AND visibility_status='active'
+                   AND access_level='basic' AND NOT admin_hold AND NOT is_deleted
+                   AND lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+             )",
+        )
+        .bind(book_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|_| AuthorError::Unavailable)
+    }
+
     pub async fn manageable_guest_reading(
         &self,
         digest: &[u8; 32],
@@ -241,9 +272,10 @@ pub(super) async fn write_policy_change(
     .execute(&mut **tx)
     .await
     .map_err(|error| {
-        if error.as_database_error().and_then(|db| db.constraint())
-            == Some("books_guest_read_rollout_closed")
-        {
+        if matches!(
+            error.as_database_error().and_then(|db| db.constraint()),
+            Some("books_guest_read_rollout_closed" | "books_guest_read_pilot_scope")
+        ) {
             AuthorError::Forbidden
         } else {
             AuthorError::Unavailable

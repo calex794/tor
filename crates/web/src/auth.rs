@@ -243,7 +243,7 @@ fn router_inner(
         achievements,
         cookies,
         password_jobs: PasswordJobs::new(4),
-        cover_preview_storage: storage.clone(),
+        cover_preview_storage: storage,
         cover_upload_enabled,
         age_editor_enabled: crate::product_defaults::enabled("TOR_S020_ACCESS_EDITOR_ENABLED"),
     };

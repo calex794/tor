@@ -41,8 +41,9 @@ impl OpeningCap {
     pub fn from_setting(value: i32) -> Result<Self, AuthorError> {
         match value {
             -1 => Ok(Self::Unlimited),
-            0.. => Ok(Self::Remaining(value as u32)),
-            _ => Err(AuthorError::Invalid),
+            _ => u32::try_from(value)
+                .map(Self::Remaining)
+                .map_err(|_| AuthorError::Invalid),
         }
     }
 
@@ -80,7 +81,7 @@ impl PaidOpeningPolicy {
         let minutes = parse_publication_times(&[moscow_time.to_owned()])?;
         Ok(Self {
             enabled,
-            per_slot: per_slot as u32,
+            per_slot: u32::try_from(per_slot).map_err(|_| AuthorError::Invalid)?,
             interval_days,
             minute: minutes[0],
         })
@@ -181,6 +182,28 @@ mod tests {
             OpeningCap::Unlimited.after_verified_openings(3),
             Ok(OpeningCap::Unlimited)
         );
+    }
+
+    #[test]
+    fn opening_caps_preserve_maximum_settings_and_unlimited_sentinel() {
+        let max = u32::try_from(i32::MAX).unwrap();
+        assert_eq!(OpeningCap::from_setting(-1), Ok(OpeningCap::Unlimited));
+        assert_eq!(
+            OpeningCap::from_setting(i32::MIN),
+            Err(AuthorError::Invalid)
+        );
+        let cap = OpeningCap::from_setting(i32::MAX).unwrap();
+        assert_eq!(cap, OpeningCap::Remaining(max));
+        assert_eq!(
+            cap.after_verified_openings(max),
+            Ok(OpeningCap::Remaining(0))
+        );
+        assert_eq!(
+            cap.after_verified_openings(max + 1),
+            Err(AuthorError::Conflict)
+        );
+        let policy = PaidOpeningPolicy::new(true, i32::MAX, 1, "12:01").unwrap();
+        assert_eq!(policy.new_opening_budget(0, cap), max);
     }
 
     #[test]

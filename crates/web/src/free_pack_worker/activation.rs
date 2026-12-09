@@ -63,6 +63,7 @@ impl<S: FreeChapterStore> DropPackActivationWorker<S> {
     /// B effects; after a lost PG commit ACK, B has already atomically marked
     /// both the active pointers and this activation succeeded.
     pub async fn run_one(&self) -> Result<ActivationWorkerResult, AuthorError> {
+        let lease_seconds = u64::try_from(self.lease_seconds).map_err(|_| AuthorError::Invalid)?;
         let Some(claim) = self
             .catalog
             .claim_pack_activation(self.lease_seconds)
@@ -74,7 +75,7 @@ impl<S: FreeChapterStore> DropPackActivationWorker<S> {
             return self.reject(&claim, AuthorError::Conflict).await;
         }
 
-        let interval = Duration::from_secs((self.lease_seconds as u64 / 3).max(1));
+        let interval = Duration::from_secs((lease_seconds / 3).max(1));
         let mut heartbeat = tokio::time::interval_at(Instant::now() + interval, interval);
         heartbeat.set_missed_tick_behavior(MissedTickBehavior::Delay);
         let work =
@@ -170,7 +171,8 @@ pub fn start_background<S: FreeChapterStore + 'static>(
         ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             ticker.tick().await;
-            match tokio::time::timeout(Duration::from_secs(300), worker.run_one()).await {
+            let activated = tokio::time::timeout(Duration::from_secs(300), worker.run_one()).await;
+            match activated {
                 Ok(Ok(
                     ActivationWorkerResult::Idle
                     | ActivationWorkerResult::Activated

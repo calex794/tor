@@ -351,12 +351,12 @@ pub fn with_registration_metadata(
             alt_titles.push(clean.to_owned());
         }
     }
-    book.original_title = original_title.to_owned();
+    original_title.clone_into(&mut book.original_title);
     book.original_language = original_language;
-    book.source_url = source_url.to_owned();
+    source_url.clone_into(&mut book.source_url);
     book.release_year = release_year;
-    book.project_status = status.to_owned();
-    book.catalog_section = catalog.to_owned();
+    status.clone_into(&mut book.project_status);
+    catalog.clone_into(&mut book.catalog_section);
     book.alt_titles = alt_titles;
     registration_titles(&book)?;
     Ok(book)

@@ -388,6 +388,109 @@ stat() {
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("reason=duplicate-across-files", result.stderr)
 
+    def test_chapter_seo_default_off_and_preparation_only(self):
+        for config in (
+            "TOR_CHAPTER_SEO_WORKER_ENABLED=0\n",
+            "TOR_CHAPTER_SEO_HTTP_READY=0\n",
+            "TOR_CHAPTER_SEO_RENDER_GENERATION=9223372036854775807\n",
+            "TOR_SEO_MODE=public\nTOR_CHAPTER_SEO_WORKER_ENABLED=1\n"
+            "TOR_CHAPTER_SEO_HTTP_READY=0\nTOR_CHAPTER_SEO_RENDER_GENERATION=1\n"
+            "TOR_FREE_S3_BUCKET=free-private-ci\n"
+            "TOR_FREE_S3_PUBLIC_ORIGIN=https://storage.yandexcloud.net\n",
+        ):
+            with self.subTest(config=config):
+                self.install(config)
+                original = self.runtime.read_bytes()
+                result = self.guard(diagnostic=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout, "TOR_RUNTIME_ENV_OK\n")
+                self.assertEqual(self.runtime.read_bytes(), original)
+
+    def test_chapter_seo_http_requires_complete_single_service_profile(self):
+        values = {
+            "TOR_SEO_MODE": "public",
+            "TOR_SEO_HTTP_READY": "1",
+            "TOR_CHAPTER_SEO_HTTP_READY": "1",
+            "TOR_CHAPTER_SEO_WORKER_ENABLED": "1",
+            "TOR_CHAPTER_SEO_RENDER_GENERATION": "17",
+            "TOR_FREE_S3_BUCKET": "free-private-ci",
+            "TOR_FREE_S3_PUBLIC_ORIGIN": "https://storage.yandexcloud.net",
+            "TOR_FREE_PACK_READER_ENABLED": "1",
+        }
+        def content(settings):
+            return "".join(f"{key}={value}\n" for key, value in settings.items())
+        self.install(content(values))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for missing in values.keys() - {"TOR_CHAPTER_SEO_HTTP_READY"}:
+            with self.subTest(missing=missing):
+                incomplete = {key: value for key, value in values.items() if key != missing}
+                self.install(content(incomplete))
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                reason = ("requires-public-seo-mode" if missing == "TOR_SEO_MODE"
+                          else "missing-" + missing if missing in {
+                              "TOR_CHAPTER_SEO_RENDER_GENERATION", "TOR_FREE_S3_BUCKET",
+                              "TOR_FREE_S3_PUBLIC_ORIGIN"
+                          } else "requires-" + missing)
+                self.assertIn("reason=" + reason, result.stderr)
+        for setting in ("TOR_SEO_HTTP_READY", "TOR_CHAPTER_SEO_WORKER_ENABLED",
+                        "TOR_FREE_PACK_READER_ENABLED"):
+            with self.subTest(disabled=setting):
+                self.install(content({**values, setting: "0"}))
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reason=requires-" + setting, result.stderr)
+        # Admission combines files, but may never resolve duplicate settings.
+        self.db.write_text(DB_LINE + "\nTOR_CHAPTER_SEO_RENDER_GENERATION=17\n")
+        self.install(content({key: value for key, value in values.items()
+                              if key != "TOR_CHAPTER_SEO_RENDER_GENERATION"}))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.install(content(values))
+        self.assertIn("reason=duplicate-across-files", self.guard(diagnostic=True).stderr)
+
+    def test_chapter_seo_rejects_malformed_generation_and_flags(self):
+        for value in ("0", "-1", "+1", "01", "1.5", "9223372036854775808", "a"):
+            with self.subTest(generation=value):
+                self.install("TOR_CHAPTER_SEO_RENDER_GENERATION=" + value + "\n")
+                result = self.guard(diagnostic=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reason=invalid-chapter-seo-generation", result.stderr)
+        for name in ("TOR_CHAPTER_SEO_WORKER_ENABLED", "TOR_CHAPTER_SEO_HTTP_READY"):
+            self.install(name + "=true\n")
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("reason=expected-boolean-01", result.stderr)
+        self.install("TOR_CHAPTER_SEO_WORKER_ENABLED=1\nTOR_SEO_MODE=pilot\n")
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reason=requires-public-seo-mode", result.stderr)
+        self.assertIn("reason=missing-TOR_CHAPTER_SEO_RENDER_GENERATION", result.stderr)
+
+    def test_guest_reading_pilot_requires_explicit_complete_profile(self):
+        for value in ("0", "-1", "+1", "01", "9223372036854775808", "a"):
+            self.install("TOR_GUEST_READING_PILOT_BOOK_ID=" + value + "\n")
+            result = self.guard(diagnostic=True)
+            if value == "0":
+                self.assertEqual(result.returncode, 0, result.stderr)
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("reason=invalid-guest-reading-pilot-book", result.stderr)
+        self.install("TOR_GUEST_READING_PILOT_BOOK_ID=42\n")
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("reason=requires-TOR_CHAPTER_SEO_HTTP_READY", result.stderr)
+        self.assertIn("reason=requires-TOR_GUEST_PREFIX_WORKER_ENABLED", result.stderr)
+        self.install(
+            "TOR_GUEST_READING_PILOT_BOOK_ID=42\n"
+            "TOR_GUEST_PREFIX_WORKER_ENABLED=1\nTOR_SEO_MODE=public\n"
+            "TOR_SEO_HTTP_READY=1\nTOR_CHAPTER_SEO_HTTP_READY=1\n"
+            "TOR_CHAPTER_SEO_WORKER_ENABLED=1\nTOR_CHAPTER_SEO_RENDER_GENERATION=1\n"
+            "TOR_FREE_PACK_READER_ENABLED=1\nTOR_FREE_S3_BUCKET=free-private-ci\n"
+            "TOR_FREE_S3_PUBLIC_ORIGIN=https://storage.yandexcloud.net\n"
+        )
+        result = self.guard(diagnostic=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_paid_grants_require_bucket_origin_and_key_before_sqlx(self):
         self.db.write_text(DB_LINE + "\nTOR_PAID_GRANTS_ENABLED=1\n")
         result = self.guard(diagnostic=True)

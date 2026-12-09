@@ -29,8 +29,8 @@ mod reader_free;
 mod reader_free_comments;
 mod reader_free_issues;
 mod reader_guest;
-pub(crate) use reader_free::reader_with_public_transport;
 pub use reader_free::{reader_with_login_link, reader_with_public_discussions};
+pub(crate) use reader_free::{reader_with_public_transport, FreeReaderTransport};
 pub(crate) use reader_guest::guest_chapter;
 mod reader_private;
 #[allow(unused_imports)]
@@ -432,6 +432,7 @@ mod library_saved_free;
 pub use library_saved_free::{
     saved_archive_list, saved_free_reader, saved_free_reader_with_paginated_toc,
 };
+pub(crate) use library_saved_free::{saved_free_reader_with_transport, SavedFreeTransport};
 
 pub async fn stylesheet() -> impl IntoResponse {
     (
@@ -507,6 +508,8 @@ pub async fn paid_reader_script() -> impl IntoResponse {
             static JS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
                 let mut js = String::from(include_str!("../assets/newboo-paid-reader.mjs"));
                 js.push('\n');
+                js.push_str(include_str!("../assets/newboo-paid-source.mjs"));
+                js.push('\n');
                 reader_toc_assets::append(&mut js, include_str!("../assets/newboo-paid-toc.js"));
                 js
             });
@@ -563,7 +566,7 @@ pub async fn brand_logo_dark() -> impl IntoResponse {
     )
 }
 
-pub fn inactive_account_page(title: &str) -> impl IntoResponse {
+pub fn inactive_account_page(title: &str) -> impl IntoResponse + use<> {
     ([(header::CACHE_CONTROL, "no-store")],
      layout(title, "Аккаунты пока недоступны.", "<section class=\"section auth-section\"><div class=\"container\"><div class=\"auth-card\"><p class=\"eyebrow\">Профиль читателя</p><h1>Аккаунты пока не открыты</h1><p class=\"page-description\">Вход и регистрация будут доступны после завершения проверки безопасности и подключения постоянной базы данных. Сейчас каталог можно просматривать без аккаунта.</p><a class=\"button\" href=\"/catalog\">Перейти в каталог</a></div></div></section>"))
 }

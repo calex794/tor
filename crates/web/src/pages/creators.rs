@@ -1,6 +1,7 @@
 //! E-05: private, keyset-paged followed creators. No public follower listing.
 use super::{account::private_account_layout, escape_html};
 use axum::response::Html;
+use std::fmt::Write as _;
 use tor_social::services::follow::FollowedCreator;
 
 pub fn creator_follows(
@@ -13,31 +14,39 @@ pub fn creator_follows(
         cards.push_str("<li>Вы пока не подписаны на авторов. Откройте книгу и нажмите «Следить за автором».</li>");
     }
     for creator in creators {
-        cards.push_str(&format!(
+        write!(
+            cards,
             "<li class=\"dashboard-tile\"><strong>{}</strong><p>Подписка с {} (UTC)</p>",
             escape_html(&creator.display_name),
             escape_html(&creator.started_day),
-        ));
+        )
+        .expect("String");
         if let Some((book_id, title)) = &creator.source_book {
-            cards.push_str(&format!(
+            write!(
+                cards,
                 "<p>Источник: <a class=\"text-link\" href=\"/books/{book_id}\">{}</a></p>",
                 escape_html(title),
-            ));
+            )
+            .expect("String");
         }
-        cards.push_str(&format!(
+        write!(
+            cards,
             "<form method=\"post\" action=\"/me/creators/{}/unfollow\">\
               <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
               <button class=\"ui-button ui-button--ghost\" type=\"submit\">Отписаться от автора</button>\
              </form></li>",
             creator.creator_user_id,
             escape_html(csrf),
-        ));
+        )
+        .expect("String");
     }
     cards.push_str("</ul>");
     if let Some(cursor) = next {
-        cards.push_str(&format!(
+        write!(
+            cards,
             "<p><a class=\"text-link\" href=\"/me/creators?after={cursor}\">Следующая страница</a></p>"
-        ));
+        )
+        .expect("String");
     }
     let content = format!(
         "<section class=\"me-page\"><div class=\"container\">\

@@ -17,6 +17,7 @@ use axum::{
     response::{Html, IntoResponse, Response},
     Extension,
 };
+use std::fmt::Write as _;
 use tor_search::{
     domain::seo::{SeoBookFacts, SeoBookView, SeoMode, SeoPage, SeoSite, SeoVisibility},
     domain::seo_urls::{BookUrl, TrustedSeoOrigin},
@@ -59,9 +60,11 @@ fn xml_for_index(base: &str, book_parts: u64, chapter_parts: u64) -> String {
     );
     for (kind, parts) in [("books", book_parts), ("chapters", chapter_parts)] {
         for index in 0..parts {
-            xml.push_str(&format!(
-                "  <sitemap><loc>{base}/sitemaps/{kind}/{index}</loc></sitemap>\n"
-            ));
+            writeln!(
+                xml,
+                "  <sitemap><loc>{base}/sitemaps/{kind}/{index}</loc></sitemap>"
+            )
+            .expect("String");
         }
     }
     xml.push_str("</sitemapindex>\n");
@@ -74,7 +77,7 @@ fn xml_for_books(base: &str, ids: &[u64]) -> String {
     );
     for &id in ids {
         if let Some(book) = BookUrl::from_id(id) {
-            xml.push_str(&format!("  <url><loc>{base}{}</loc></url>\n", book.path()));
+            writeln!(xml, "  <url><loc>{base}{}</loc></url>", book.path()).expect("String");
         }
     }
     xml.push_str("</urlset>\n");
@@ -83,10 +86,10 @@ fn xml_for_books(base: &str, ids: &[u64]) -> String {
 
 pub(super) async fn robots_txt() -> Response {
     let mut body = String::from("User-agent: *\nAllow: /\n");
-    if indexing_active() {
-        if let Some(origin) = trusted_origin() {
-            body.push_str(&format!("Sitemap: {}/sitemap.xml\n", base_url(&origin)));
-        }
+    if indexing_active()
+        && let Some(origin) = trusted_origin()
+    {
+        writeln!(body, "Sitemap: {}/sitemap.xml", base_url(&origin)).expect("String");
     }
     (
         [
@@ -168,7 +171,8 @@ pub(super) async fn sitemap_chapters(
     let Some(search) = state.search.as_ref() else {
         return auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
     };
-    match publication.sitemap().prepare_shard(search, bucket).await {
+    let prepared = publication.sitemap().prepare_shard(search, bucket).await;
+    match prepared {
         Ok(xml) => xml_response(xml),
         Err(_) => auth_cookies::private_response(StatusCode::SERVICE_UNAVAILABLE, &[]),
     }

@@ -46,6 +46,30 @@ fn all_periods_keep_every_unknown_hour_and_exact_period_boundaries() {
 }
 
 #[test]
+fn extreme_epoch_boundaries_keep_all_hours_or_reject_underflow() {
+    let (mut anchor, mut rows) = fixture(90);
+    let end = i64::MAX - i64::MAX.rem_euclid(3_600);
+    anchor.until_epoch = end;
+    let count = rows.len();
+    for (index, row) in rows.iter_mut().enumerate() {
+        row.epoch = end - i64::try_from(count - index).unwrap() * 3_600;
+    }
+    let report = observed_report(90, "UTC", anchor, rows).unwrap();
+    assert_eq!(report.current.hours.len(), 2_160);
+    assert_eq!(report.previous.hours.len(), 2_160);
+    assert_eq!(report.current.hours.last().unwrap().epoch, end - 3_600);
+    assert_eq!(report.previous.from_epoch, end - 4_320 * 3_600);
+    assert_eq!(report.current.saved_total, None);
+
+    let (mut anchor, rows) = fixture(1);
+    anchor.until_epoch = i64::MIN + 3_600 - i64::MIN.rem_euclid(3_600);
+    assert_eq!(
+        observed_report(1, "UTC", anchor, rows),
+        Err(FlowHourlyError::Unavailable)
+    );
+}
+
+#[test]
 fn measured_zero_is_not_unknown_and_overlapping_dst_clock_hours_both_count() {
     let (anchor, mut rows) = fixture(1);
     rows[24].views = [Some(0), None, None, None];

@@ -44,10 +44,12 @@ impl Drop for ObservedFixtures {
         for row in self.saved.lines() {
             let row: Vec<i64> = row.split('|').map(|v| v.parse().unwrap()).collect();
             assert_eq!(row.len(), 4);
-            sql.push_str(&format!(
+            write!(
+                sql,
                 "INSERT INTO ril_flow_observed_hourly VALUES(to_timestamp({}),{},{},{});",
                 row[0], row[1], row[2], row[3]
-            ));
+            )
+            .expect("String");
         }
         sql.push_str("COMMIT");
         pg(&self.url, &sql);

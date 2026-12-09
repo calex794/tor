@@ -148,15 +148,19 @@ mod audit {
         for _ in 0..pages {
             let step = match direction {
                 InventoryDirection::ObservedToPg => {
-                    let now = SystemTime::now()
+                    let elapsed = SystemTime::now()
                         .duration_since(UNIX_EPOCH)
-                        .map_err(|_| "system clock unavailable")?
-                        .as_secs() as i64;
-                    scanner.run_one(namespace, now).await
+                        .map_err(|_| "system clock unavailable")?;
+                    let now =
+                        i64::try_from(elapsed.as_secs()).map_err(|_| "system clock unavailable")?;
+                    let step = scanner.run_one(namespace, now).await;
+                    step.map_err(|_| "audit page could not be confirmed")?
                 }
-                InventoryDirection::ExpectedToS3 => scanner.run_expected_one(namespace).await,
-            }
-            .map_err(|_| "audit page could not be confirmed")?;
+                InventoryDirection::ExpectedToS3 => scanner
+                    .run_expected_one(namespace)
+                    .await
+                    .map_err(|_| "audit page could not be confirmed")?,
+            };
             let completed = matches!(step, OperatorScanStep::Completed { .. });
             match step {
                 OperatorScanStep::Busy => {

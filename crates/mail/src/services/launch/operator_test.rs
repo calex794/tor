@@ -91,10 +91,10 @@ impl LaunchFence {
 
     /// Drop/cancellation may retire only this attempt, not a newer review.
     pub(crate) fn abandon_operator_test(&self, grant: &OperatorTestGrant) {
-        if let Ok(mut state) = self.state.lock() {
-            if matches!(&*state, State::Testing(approval) if matches_test(approval, grant)) {
-                *state = State::Stopped;
-            }
+        if let Ok(mut state) = self.state.lock()
+            && matches!(&*state, State::Testing(approval) if matches_test(approval, grant))
+        {
+            *state = State::Stopped;
         }
     }
 }

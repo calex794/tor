@@ -90,9 +90,9 @@ impl PgAccounts {
         if admitted >= COMMENT_LIMIT {
             // No new admission, no domain mutation, no new key. Drop
             // transaction to release the row lock without changing state.
-            return Ok(ScopedActionAdmission::Limited {
-                retry_after: remaining.max(1) as u32,
-            });
+            let retry_after = u32::try_from(remaining.max(1))
+                .map_err(|_| sqlx::Error::Protocol("invalid retry delay".to_owned()))?;
+            return Ok(ScopedActionAdmission::Limited { retry_after });
         }
 
         sqlx::query(
