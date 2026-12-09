@@ -69,7 +69,10 @@ async fn request(app: &Router, chapter: i64, session: &str, csrf: &str, body: &s
 
 async fn exact(response: Response, version: PositiveId) {
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()[header::CACHE_CONTROL], "private, no-store");
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
     assert_eq!(
         response.headers()[header::CONTENT_TYPE],
         "text/plain; charset=utf-8"
@@ -105,8 +108,10 @@ pub(super) async fn verify(
     let csrf = generate_session_token();
     pg(
         url,
-        &format!("INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency)
-                  VALUES({buyer},600,'RUB'),({subscriber},300,'RUB')"),
+        &format!(
+            "INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency)
+                  VALUES({buyer},600,'RUB'),({subscriber},300,'RUB')"
+        ),
     );
     let delivery = Arc::new(
         PgPrivateDelivery::new(pool.clone(), store.clone(), kek.clone(), STORE.to_owned()).unwrap(),
@@ -136,9 +141,7 @@ pub(super) async fn verify(
         )),
     );
     assert_eq!(
-        request(&app, chapter, &token, &csrf, "{}")
-            .await
-            .status(),
+        request(&app, chapter, &token, &csrf, "{}").await.status(),
         StatusCode::FORBIDDEN
     );
     let purchase = PgCheckout::new(pool.clone())
@@ -177,9 +180,7 @@ pub(super) async fn verify(
     );
     assert_eq!(exposure(), 0);
     assert_eq!(
-        request(&base, chapter, &token, &csrf, &body)
-            .await
-            .status(),
+        request(&base, chapter, &token, &csrf, &body).await.status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
@@ -239,9 +240,11 @@ pub(super) async fn verify(
     );
     pg(
         url,
-        &format!("INSERT INTO commerce_layer_term_revocations(term_id,reason,reversal_reference)
+        &format!(
+            "INSERT INTO commerce_layer_term_revocations(term_id,reason,reversal_reference)
                   VALUES({},'legal_block','ci:drop-u-paid-layer-revoke:{}')",
-                  purchased.term_id,purchased.term_id),
+            purchased.term_id, purchased.term_id
+        ),
     );
     assert_eq!(
         request(&app, chapter, &layer_token, &csrf, r#"{"source":"layer"}"#)

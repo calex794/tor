@@ -19,7 +19,10 @@ async fn resolve(
     chapter: PositiveId,
     purchase: Option<PositiveId>,
 ) -> Result<(ChapterVersionRef, EncryptedObjectRef), DeliveryError> {
-    let pinned = match entitlement.resolve_entitlement(actor, chapter, purchase).await? {
+    let pinned = match entitlement
+        .resolve_entitlement(actor, chapter, purchase)
+        .await?
+    {
         EntitlementDecision::Allowed { pinned } => pinned,
         EntitlementDecision::Denied { reason } => return Err(denied(reason)),
     };

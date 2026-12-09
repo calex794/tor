@@ -48,7 +48,9 @@ impl PaidVerifiedSource {
             } else {
                 &state.entitlement
             };
-            let actor = Actor { user_id: request.actor };
+            let actor = Actor {
+                user_id: request.actor,
+            };
             let digest = session_token_digest(session);
             let verified = read_paid_encrypted_chapter_source(
                 authority,
@@ -90,7 +92,10 @@ impl PaidVerifiedSource {
                 ("x-tor-paid-size", verified.text.len().to_string()),
             ];
             let mut response = private_response(
-                ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], verified.text),
+                (
+                    [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+                    verified.text,
+                ),
                 &[],
             );
             for (name, value) in metadata {
@@ -107,11 +112,12 @@ impl PaidVerifiedSource {
                 header::REFERRER_POLICY,
                 HeaderValue::from_static("no-referrer"),
             );
-            response.headers_mut().insert(
-                header::VARY,
-                HeaderValue::from_static("Accept, Cookie"),
-            );
-            response.headers_mut().insert("x-robots-tag", HeaderValue::from_static("noindex"));
+            response
+                .headers_mut()
+                .insert(header::VARY, HeaderValue::from_static("Accept, Cookie"));
+            response
+                .headers_mut()
+                .insert("x-robots-tag", HeaderValue::from_static("noindex"));
             Ok::<_, DeliveryError>(response)
         })
         .await;
