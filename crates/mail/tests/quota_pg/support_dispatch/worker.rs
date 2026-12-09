@@ -129,7 +129,10 @@ pub(in crate::quota_pg) async fn exercise(pool: &PgPool, fence: LaunchFence, act
         // All worker calls, including negative/restart paths, remain
         // inside the loopback scope even if the worker logic regresses.
         let restarted = worker(pool, Arc::new(LaunchFence::new()), source);
-        assert_eq!(smtp.scope(Box::pin(restarted.step())).await, WorkerStep::Stopped);
+        assert_eq!(
+            smtp.scope(Box::pin(restarted.step())).await,
+            WorkerStep::Stopped
+        );
         if outcome == MailOutcome::Uncertain {
             assert_eq!(smtp.scope(Box::pin(a.step())).await, WorkerStep::Stopped);
             assert_eq!(smtp.scope(Box::pin(b.step())).await, WorkerStep::Stopped);

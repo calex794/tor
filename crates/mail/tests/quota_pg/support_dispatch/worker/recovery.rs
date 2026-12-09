@@ -167,7 +167,10 @@ pub(in crate::quota_pg) async fn crash_after_data(pool: &PgPool, fence: LaunchFe
     assert_eq!(row.5, 1);
     assert_eq!(attempts(pool).await, before + 1);
     let restarted = worker(pool, Arc::new(LaunchFence::new()), source);
-    assert_eq!(smtp.scope(Box::pin(restarted.step())).await, WorkerStep::Stopped);
+    assert_eq!(
+        smtp.scope(Box::pin(restarted.step())).await,
+        WorkerStep::Stopped
+    );
     assert_eq!(smtp.finish().await, wire_marker);
 
     // Advance only this disposable lease to the expiry boundary. Do not
