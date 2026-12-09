@@ -155,10 +155,10 @@ pub(super) fn prepare_rendered_page(
     })
 }
 
-fn indexed_head(html: Html<String>, canonical: &str, robots: &str) -> Option<Html<String>> {
+fn indexed_head(mut html: Html<String>, canonical: &str, robots: &str) -> Option<Html<String>> {
     // Replace only the server-generated default robots tag inside <head>.
     // Never search the untrusted chapter body for an insertion marker.
-    let (head, rest) = html.0.split_once("</head>")?;
+    let (head, _) = html.0.split_once("</head>")?;
     let old = "<meta name=\"robots\" content=\"noindex, nofollow\">";
     if head.matches(old).count() != 1
         || head.matches("name=\"robots\"").count() != 1
@@ -167,14 +167,15 @@ fn indexed_head(html: Html<String>, canonical: &str, robots: &str) -> Option<Htm
     {
         return None;
     }
+    let start = head.find(old)?;
     let url = pages::escape_html(canonical);
     let metadata = format!(
         "<meta name=\"robots\" content=\"{robots}\">\n<link rel=\"canonical\" href=\"{url}\">\n<meta property=\"og:url\" content=\"{url}\">"
     );
-    Some(Html(format!(
-        "{}</head>{rest}",
-        head.replacen(old, &metadata, 1)
-    )))
+    // The verified match lies entirely in head. Reuse the owned page buffer
+    // instead of allocating another copy of the complete chapter.
+    html.0.replace_range(start..start + old.len(), &metadata);
+    Some(html)
 }
 
 #[cfg(test)]
@@ -191,6 +192,12 @@ mod tests {
         assert_eq!(head.matches("name=\"robots\"").count(), 1);
         assert_eq!(head.matches("rel=\"canonical\"").count(), 1);
         assert_eq!(body, format!("<body>{marker}</body>"));
+        assert_eq!(
+            head,
+            format!(
+                "<head><meta name=\"robots\" content=\"index,follow\">\n<link rel=\"canonical\" href=\"{canonical}\">\n<meta property=\"og:url\" content=\"{canonical}\">"
+            )
+        );
 
         for bad in [
             format!("<head></head><body>{marker}</body>"),

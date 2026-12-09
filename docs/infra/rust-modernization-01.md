@@ -143,3 +143,110 @@ these paths; do not infer global speedup or lack of local benefit
 from that benchmark. Review the current diagnostic totals before
 the next memory category; the previous count is not a fresh audit
 of the numeric-safety merge.
+
+## Ownership review, first tranche (06F1)
+
+Source queue: Production audit 48374032618, artifact 16318283404,
+tested merge 04c07d468e68b5aad5f2923a868f9eb8ed327b75.
+After direct string append, that snapshot reports 189 memory/work rows:
+85 needless_pass_by_value, 98 redundant_clone, 5 format_collect,
+1 needless_collect. format_push_string is zero. Main subsequently
+accepted resolver 3; review actual sources at
+0e3815d4542ca1f183982288da3a34d6c14320c6.
+
+Ownership is not copying. Prefer using an owned buffer or consuming
+an owned field when that removes work; do not mechanically borrow
+one-shot commands, secrets, or natural consuming adapters.
+
+Reviewed thirteen pass-by-value sites:
+- accounts recipient_dns/tests.rs respond: move the first query out of
+  the owned request instead of cloning it. Preserve the remaining clone
+  required to build the question/answer and all UDP fixture behavior.
+- web auth.rs router_inner: move the last storage Option<Arc> into
+  AuthState; all earlier clones remain where independent owners need them.
+- web seo_http/chapter_page.rs indexed_head: replace only the already
+  verified head tag in the owned HTML buffer. No new full-page string.
+  Existing rejection rules unchanged; strengthen exact head/body test.
+  The String may grow/reallocate if capacity is insufficient.
+- web book_follow_page/owner_toc.rs strip_markers: reuse the owned
+  buffer for absent/single markers; retain original nonoverlapping
+  replacement for repeated markers and preserve the original two-pass
+  ordering. Test absent, single, repeated and boundary-created markers.
+- retain three books personal_books.rs row decoders: owned rows enter
+  the adapter directly or through into_iter().map; no caller clone.
+- retain mail launch consume_dispatch_start: ownership of the one-shot
+  typed dispatch command is part of the intentional API.
+- retain storage free_snapshot PreparedFreeS3Snapshot::new: keep the
+  reviewed secret-bearing candidate's consuming construction boundary.
+- retain owner_toc render: owned page is released after rendering,
+  before composing the final HTML; borrowing does not remove a copy.
+- retain three recommendations rotation tally helpers (one inline
+  test, two integration-test helpers): borrowing their fixture arrays
+  would not remove the clones required by the consuming shelf selector.
+
+Four proposed corrections, nine retained decisions. No lint allowances,
+public API redesign, dependency changes or deployment. Require full
+regression checks and a fresh audit before counting eliminations.
+The #1688 evidence document is an independent append and must be
+preserved when combining the packages. No claim of global speedup.
+
+## Ownership review, second tranche (06F2)
+
+Source: completed Production audit of #1692, run 48381605293,
+artifact 16325101393 (merge 80b0e61f97f7fd497beb7eb5ea6c43574bb1afcc).
+It confirms four earlier needless_pass_by_value removals (85 -> 81).
+Main for this independently reviewable package remains
+0e3815d4542ca1f183982288da3a34d6c14320c6.
+The #1688 and #1692 source changes are disjoint from this package;
+their evidence document append sections must all be preserved.
+
+Twenty additional ownership diagnostics reviewed, seven corrections:
+- header_nav.rs render: consume the existing HTML String. Replace
+  each of the four navigation markers in the original sequential order,
+  reusing the buffer for zero or one occurrence and preserving standard
+  String::replace semantics for repeated occurrences. All existing
+  authorization, dialog, CSRF, SRI and markup decisions are unchanged.
+  Regression test compares absent, single and repeated marker behavior
+  including Unicode and replacements containing the marker itself.
+  String growth may reallocate, and byte movement still has a cost.
+- drop_u_current_encrypted.rs decrypt_wire and decrypt_current:
+  serialize typed payloads directly into the existing child stdin.
+  Remove intermediate JSON trees and the explicit content clone.
+  Move formerly consumed grants into payloads; do not extend their
+  lifetime across subsequent awaits. Preserve expected chapter/version
+  string encodings, text, origin, and the original JS assertions.
+- drop_u_encrypted_assets.rs decrypt_png: serialize the borrowed typed
+  content with the same PNG witness, without first building a Value.
+- opening_retains_purchase.rs verify_signed_plaintext: move both grants
+  into the serialized payload. Keep their order, scope and exact
+  plaintext/ciphertext verification.
+- fixture_writer.rs save_ephemeral_fixture (grant, expiry_probe_url):
+  move the two owned Values and the owned Layer grant into the JSON
+  object. Preserve its fields and values, private create-new mode 0600,
+  temp directory restriction, and sync. JSON member order is not a
+  contract of the browser fixtures.
+
+Thirteen intentional retained sites:
+- nine consuming SQL error adapters in books repositories:
+  free_key_quarantine::sql_error, free_pack_activation::map_error,
+  free_pack_attach::write_error, free_pack_cutover::db_error,
+  free_pack_rollback::write_error, free_s3_publish::write_error,
+  paid_assets::write_error, paid_storage::map_write, and
+  postgres/chapter_published_edit::write_error. Actual map_err call
+  sites consume the error and do not clone it. Preserve all SQLSTATE
+  mappings rather than introduce wrapper closures for a lint count.
+- free_s3_publish/batch.rs require_batch_count: caller-owned, small
+  query result is not cloned. Keep the row-count conflict guard.
+- public_catalog.rs CatalogPageQuery and reader_private.rs
+  PrivateReaderOptions: preserve established presentation API and
+  short-lived option bundles; no unnecessary clone found.
+- free_author_s3_pg.rs browser: consumes a temporary fixture config
+  before returning; all callers construct a fresh JSON value. Borrowing
+  alone does not remove a copy or serialization.
+
+Cumulative review: 33/85 original ownership sites, 11 proposed
+corrections and 22 intentional retained decisions. Four earlier
+removals are confirmed; seven new corrections still need CI/audit.
+No public API redesign, dependency changes, lint suppression, database
+migrations or deployment. Changed production file within 600 lines
+and test files within 1000 lines. Benchmark effect not established.
