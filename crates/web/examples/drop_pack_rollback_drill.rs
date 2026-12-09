@@ -90,7 +90,7 @@ mod command {
         let catalog = PgCatalog::connect(&database)
             .await
             .map_err(|_| "drill PostgreSQL unavailable")?;
-        let packs = PgFreePackCatalog::new(catalog.pool().clone());
+        let packs = PgFreePackCatalog::new(catalog.pool());
         let claim = packs
             .load_pack_rollback_job(job, epoch, &bucket)
             .await

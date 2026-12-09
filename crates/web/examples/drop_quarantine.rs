@@ -112,7 +112,7 @@ mod command {
         let catalog = PgCatalog::connect(&database)
             .await
             .map_err(|_| "PostgreSQL unavailable")?;
-        let db = PgFreeKeyQuarantine::new(catalog.pool().clone());
+        let db = PgFreeKeyQuarantine::new(catalog.pool());
         let (bucket, primary) = object_store(false, disposable)?;
         let locator = VersionLocator {
             bucket: &bucket,
