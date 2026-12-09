@@ -45,7 +45,23 @@ required Integration CI and Repository rules. Re-run the existing
 modernization audit on an integrated snapshot; report actual reductions
 by profile without counting duplicate source paths as new bugs.
 
-Next: finish commerce composition review, then storage/pack boundaries,
-accounts/time, books/imports, remaining domains, and test-only triage.
+## Commerce follow-up review
+
+- Draft composition: checked conversion of addition/removal counts and
+  checked projected member count. Preserve existing upper limit 100,
+  stale draft behavior and SQL; no new membership rule.
+- Two casts in layer_composition.rs are deferred to integration with
+  #1647/#1659, which already modify that file. Existing bounded input
+  validation limits the conversion to 200 IDs; review arithmetic there
+  after integration rather than editing conflicting copies.
+- Three test-only casts (two bounded fixture indices and one offer count)
+  are retained intentionally: small fixed test inputs, not production
+  values. No additional unsafe code or lint suppression.
+
+All 12 baseline Commerce coordinates reviewed: seven prepared edits,
+three test-only retained, two deferred. Actual reductions need CI.
+
+Next: storage/pack boundaries, accounts/time, books/imports, remaining
+domains, and test-only triage.
 Classify each reviewed position as corrected, bounded/safe, intentional,
 or deferred with rationale. No blanket lint suppression.
