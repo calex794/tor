@@ -845,6 +845,41 @@ async fn drop_05a_atomic_pack_cutover_adopts_implicit_single_and_fences_replay()
         Err(AuthorError::Conflict)
     ));
 
+    // Unrepresentable physical descriptors must never wrap into signed SQL
+    // values or leave an active pointer behind after rejection.
+    for field in 0..5 {
+        let mut oversized = receipt.clone();
+        match field {
+            0 => oversized.target.pack_bytes = u64::MAX,
+            1 => oversized.target.manifest_bytes = u64::MAX,
+            2 => oversized.target.seek_table_start = u64::MAX,
+            3 => oversized.frames[0].frame_offset = u64::MAX,
+            _ => oversized.frames[0].frame_bytes = u64::MAX,
+        }
+        assert!(matches!(
+            repo.finish_pack_job(job, epoch, &oversized).await,
+            Err(AuthorError::Invalid)
+        ));
+        assert!(matches!(
+            repo.activate_verified_pack(job, epoch, &oversized).await,
+            Err(AuthorError::Conflict)
+        ));
+        assert!(matches!(
+            repo.rollback_verified_pack_to_single(job, epoch, &oversized)
+                .await,
+            Err(AuthorError::Conflict)
+        ));
+    }
+    let unchanged: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM free_edition_active_storage a
+         JOIN chapters c ON c.id=a.chapter_id WHERE c.book_id=$1",
+    )
+    .bind(book)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(unchanged, 0, "invalid descriptors cannot activate any member");
+
     // Same-job competing callers must serialize and perform one logical CAS.
     let (left, right) = tokio::join!(
         repo.activate_verified_pack(job, epoch, &receipt),
