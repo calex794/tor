@@ -114,3 +114,49 @@ Of 81 reviewed sites, 79 proposed changes remain, one intentional test
 collection and one deferred cover-key optimization. No new categories.
 Previous comparison candidate did not compile; results for that snapshot
 must not be treated as acceptance evidence for the corrected checkpoint.
+
+## Ownership review, first tranche (06F1)
+
+Source queue: Production audit 48374032618, artifact 16318283404,
+tested merge 04c07d468e68b5aad5f2923a868f9eb8ed327b75.
+After direct string append, that snapshot reports 189 memory/work rows:
+85 needless_pass_by_value, 98 redundant_clone, 5 format_collect,
+1 needless_collect. format_push_string is zero. Main subsequently
+accepted resolver 3; review actual sources at
+0e3815d4542ca1f183982288da3a34d6c14320c6.
+
+Ownership is not copying. Prefer using an owned buffer or consuming
+an owned field when that removes work; do not mechanically borrow
+one-shot commands, secrets, or natural consuming adapters.
+
+Reviewed thirteen pass-by-value sites:
+- accounts recipient_dns/tests.rs respond: move the first query out of
+  the owned request instead of cloning it. Preserve the remaining clone
+  required to build the question/answer and all UDP fixture behavior.
+- web auth.rs router_inner: move the last storage Option<Arc> into
+  AuthState; all earlier clones remain where independent owners need them.
+- web seo_http/chapter_page.rs indexed_head: replace only the already
+  verified head tag in the owned HTML buffer. No new full-page string.
+  Existing rejection rules unchanged; strengthen exact head/body test.
+  The String may grow/reallocate if capacity is insufficient.
+- web book_follow_page/owner_toc.rs strip_markers: reuse the owned
+  buffer for absent/single markers; retain original nonoverlapping
+  replacement for repeated markers and preserve the original two-pass
+  ordering. Test absent, single, repeated and boundary-created markers.
+- retain three books personal_books.rs row decoders: owned rows enter
+  the adapter directly or through into_iter().map; no caller clone.
+- retain mail launch consume_dispatch_start: ownership of the one-shot
+  typed dispatch command is part of the intentional API.
+- retain storage free_snapshot PreparedFreeS3Snapshot::new: keep the
+  reviewed secret-bearing candidate's consuming construction boundary.
+- retain owner_toc render: owned page is released after rendering,
+  before composing the final HTML; borrowing does not remove a copy.
+- retain three recommendations rotation tally helpers (one inline
+  test, two integration-test helpers): borrowing their fixture arrays
+  would not remove the clones required by the consuming shelf selector.
+
+Four proposed corrections, nine retained decisions. No lint allowances,
+public API redesign, dependency changes or deployment. Require full
+regression checks and a fresh audit before counting eliminations.
+The #1688 evidence document is an independent append and must be
+preserved when combining the packages. No claim of global speedup.
