@@ -138,6 +138,9 @@ fn catalog_geometry_rejects_range_overrun_and_integer_overflow() {
     };
     let last = frame_at(last_offset).unwrap();
     assert_eq!(last.last_byte(), MAX_FREE_PACK_BYTES - 1);
-    assert!(matches!(frame_at(last_offset + 1), Err(StorageError::Invalid)));
+    assert!(matches!(
+        frame_at(last_offset + 1),
+        Err(StorageError::Invalid)
+    ));
     assert!(matches!(frame_at(u64::MAX), Err(StorageError::Invalid)));
 }
