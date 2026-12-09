@@ -118,8 +118,7 @@ impl PgStorageRegistry {
         {
             return Err(RegistryError::Invalid);
         }
-        let object_bytes =
-            i64::try_from(object.size_bytes).map_err(|_| RegistryError::Invalid)?;
+        let object_bytes = i64::try_from(object.size_bytes).map_err(|_| RegistryError::Invalid)?;
         let key = PrivateObjectKey::for_object(object.kind, &object.object_id);
         let id: Option<String> = sqlx::query_scalar(
             "INSERT INTO storage_objects (
@@ -155,8 +154,7 @@ impl PgStorageRegistry {
     /// always compares actual S3 GET bytes against the immutable digest.
     pub async fn mark_ready(&self, receipt: &VerifiedObject) -> Result<(), RegistryError> {
         let object = receipt.object();
-        let object_bytes =
-            i64::try_from(object.size_bytes).map_err(|_| RegistryError::Invalid)?;
+        let object_bytes = i64::try_from(object.size_bytes).map_err(|_| RegistryError::Invalid)?;
         let updated: Option<String> = sqlx::query_scalar(
             "UPDATE storage_objects SET state='ready',verified_at=now()
              WHERE id=$1::uuid AND state='pending' AND
