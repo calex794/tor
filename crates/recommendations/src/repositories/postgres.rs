@@ -128,7 +128,8 @@ impl PgRanking {
                     book_id: row.try_get("id")?,
                     title: row.try_get("title")?,
                     tier: row.try_get("tier")?,
-                    comparisons_count: u64::try_from(count).map_err(|_| RankingStoreError::Invalid)?,
+                    comparisons_count: u64::try_from(count)
+                        .map_err(|_| RankingStoreError::Invalid)?,
                 })
             })
             .collect()
