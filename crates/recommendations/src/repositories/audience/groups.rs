@@ -28,7 +28,7 @@ impl PgDiscoveryAudience {
             .bind(false)
             .bind(query.kind.as_str())
             .bind(query.after.as_deref())
-            .bind((GROUP_DISCOVERY_PAGE_SIZE + 1) as i64)
+            .bind(i64::try_from(GROUP_DISCOVERY_PAGE_SIZE + 1).map_err(|_| DiscoveryError::Unavailable)?)
             .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;
