@@ -114,3 +114,32 @@ Of 81 reviewed sites, 79 proposed changes remain, one intentional test
 collection and one deferred cover-key optimization. No new categories.
 Previous comparison candidate did not compile; results for that snapshot
 must not be treated as acceptance evidence for the corrected checkpoint.
+
+## Continued memory review: direct string append
+
+After the accepted checkpoint (#1681), continue targeted modernization.
+Base 3dfcc3286aff7dceb27e0e598581b81f56c96d2a includes the subsequently
+accepted numeric-safety package. The last completed memory checkpoint
+Production artifact 16301969629 (audited tree
+9ec9cf5ac2b7c1018bc0e767eb9b43da886d4e20) reported 69 remaining
+format_push_string sites. Rechecked every site against the actual base:
+61 in 24 production files, eight in six integration-test files.
+Observability source has changed since that audit; reviewed all ten
+current metric appends in place, preserving the newer numeric changes.
+
+Four source commits replace exactly 69 format-then-append calls with
+write! or writeln! into the existing String. Preserve every format
+literal, argument, escaping step, CSRF field, route, metric name,
+line ending, SQL fixture and generated import chapter. Existing access
+and publication gates remain unchanged. Module-level fmt::Write imports
+avoid new late-import warnings; move two existing local imports in
+text_issues.rs. Keep separate I/O and formatting traits where both
+are needed. All changed Rust files remain within 600 lines; no
+dependency, feature, database migration or deployment changes.
+
+Require fresh three-profile audit and full integration acceptance.
+The earlier read-only public HTTP benchmark does not exercise all
+these paths; do not infer global speedup or lack of local benefit
+from that benchmark. Review the current diagnostic totals before
+the next memory category; the previous count is not a fresh audit
+of the numeric-safety merge.
