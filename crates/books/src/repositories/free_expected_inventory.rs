@@ -213,7 +213,7 @@ impl PgFreeExpectedInventory {
                 kind,
                 object_key,
                 sha256,
-                size_bytes: size as u64,
+                size_bytes: u64::try_from(size).map_err(|_| FreeInventoryError::Unavailable)?,
             });
         }
         let next_after_key = if expected.len() == limit as usize {
