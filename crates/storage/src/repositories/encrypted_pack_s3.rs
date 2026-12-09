@@ -59,7 +59,9 @@ impl S3EncryptedPackStore {
                 .send()
                 .await
                 .map_err(|_| StorageError::Unavailable)?;
-            if response.content_length() != Some(target.size() as i64)
+            if !response
+                .content_length()
+                .is_some_and(|length| u64::try_from(length) == Ok(target.size()))
                 || response.content_range().is_some()
                 || response.content_encoding().is_some()
             {
@@ -129,6 +131,6 @@ pub fn response_metadata_matches(
     content_encoding: Option<&str>,
 ) -> bool {
     content_range == Some(frame.content_range().as_str())
-        && content_length == Some(frame.size() as i64)
+        && content_length.is_some_and(|length| u64::try_from(length) == Ok(frame.size()))
         && content_encoding.is_none()
 }
