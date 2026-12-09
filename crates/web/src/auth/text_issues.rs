@@ -140,18 +140,19 @@ pub(super) async fn submit(
 }
 
 fn issue_status_options(current: &str) -> String {
-    [
+    use std::fmt::Write as _;
+    let mut options = String::new();
+    for (value, label) in [
         ("new", "Новая"),
         ("in_review", "В работе"),
         ("fixed", "Исправлена"),
         ("rejected", "Отклонена"),
-    ]
-    .into_iter()
-    .map(|(value, label)| {
+    ] {
         let selected = if value == current { " selected" } else { "" };
-        format!(r#"<option value="{value}"{selected}>{label}</option>"#)
-    })
-    .collect()
+        write!(options, r#"<option value="{value}"{selected}>{label}</option>"#)
+            .expect("writing to String");
+    }
+    options
 }
 
 pub(super) async fn author_page(
@@ -248,28 +249,27 @@ pub(super) async fn author_page(
         cards.push_str(r#"<p class="admin-report-empty">Обращений по выбранному фильтру нет.</p>"#);
     }
     let current_filter = query.status.as_deref().unwrap_or("");
-    let filters = [
+    use std::fmt::Write as _;
+    let mut filters = String::new();
+    for (value, label) in [
         ("", "Все"),
         ("new", "Новые"),
         ("in_review", "В работе"),
         ("fixed", "Исправленные"),
         ("rejected", "Отклонённые"),
-    ]
-    .into_iter()
-    .map(|(value, label)| {
-        let query = if value.is_empty() {
-            String::new()
-        } else {
-            format!("?status={value}")
-        };
+    ] {
+        let query_prefix = if value.is_empty() { "" } else { "?status=" };
         let current = if value == current_filter {
             r#" aria-current="page""#
         } else {
             ""
         };
-        format!(r#"<a href="/me/books/{book_id}/issues{query}"{current}>{label}</a>"#)
-    })
-    .collect::<String>();
+        write!(
+            filters,
+            r#"<a href="/me/books/{book_id}/issues{query_prefix}{value}"{current}>{label}</a>"#
+        )
+        .expect("writing to String");
+    }
     let navigation = if let Some(after) = page.next {
         let filter = query.status.as_deref().map_or(String::new(), |v| {
             format!("&amp;status={}", pages::escape_html(v))
