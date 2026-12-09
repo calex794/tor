@@ -1,7 +1,10 @@
 //! Authenticated, read-only private saved-free chapter navigation.
 //! No public reader entitlement is inferred from a Book bookmark alone.
 use super::{deny, session_user, AuthState};
-use crate::{auth_cookies::private_response, pages};
+use crate::{
+    auth_cookies::private_response,
+    pages::{self, SavedFreeTransport},
+};
 use axum::{
     extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
@@ -116,20 +119,20 @@ pub(super) async fn read(
         }
         Err(LibraryError::Unavailable) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let cipher_origin = if saved.body_markdown.is_empty() {
+    let transport = if saved.body_markdown.is_empty() {
         match cipher_reader.as_ref() {
             Some(reader) => match reader
                 .0
-                .saved_origin(actor, chapter_id, saved.version_id, &session_digest)
+                .saved_transport(actor, chapter_id, saved.version_id, &session_digest)
                 .await
             {
-                Ok(origin) => origin,
+                Ok(transport) => transport,
                 Err(status) => return deny(status),
             },
-            None => None,
+            None => SavedFreeTransport::Legacy,
         }
     } else {
-        None
+        SavedFreeTransport::Legacy
     };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let html = if saved.ordinary_deleted {
@@ -190,7 +193,7 @@ pub(super) async fn read(
             items,
             next_cursor: None,
         };
-        if let Some(origin) = cipher_origin {
+        if !matches!(transport, SavedFreeTransport::Legacy) {
             pages::saved_free_reader_with_transport(
                 &saved,
                 &csrf,
@@ -200,7 +203,7 @@ pub(super) async fn read(
                     previous.next_cursor.as_deref(),
                     following.next_cursor.as_deref(),
                 )),
-                Some(origin),
+                transport,
             )
         } else {
             pages::saved_free_reader_with_paginated_toc(
@@ -212,8 +215,8 @@ pub(super) async fn read(
                 following.next_cursor.as_deref(),
             )
         }
-    } else if let Some(origin) = cipher_origin {
-        pages::saved_free_reader_with_transport(&saved, &csrf, None, Some(origin))
+    } else if !matches!(transport, SavedFreeTransport::Legacy) {
+        pages::saved_free_reader_with_transport(&saved, &csrf, None, transport)
     } else {
         pages::saved_free_reader(&saved, &csrf)
     };
@@ -229,9 +232,14 @@ pub(super) async fn read(
         .headers_mut()
         .insert("content-security-policy", csp.parse().expect("static CSP"));
     if cfg!(feature = "s3-free") && saved.body_markdown.is_empty() {
-        let policy = match cipher_origin {
-            Some(origin) => crate::public_reader_http::free_reader_csp_for_origin(Some(origin)),
-            None => crate::public_reader_http::free_reader_csp(true),
+        let policy = match transport {
+            SavedFreeTransport::Cipher(origin) => {
+                crate::public_reader_http::free_reader_csp_for_origin(Some(origin))
+            }
+            SavedFreeTransport::CipherAssets => {
+                crate::public_reader_http::free_reader_csp_for_origin(None)
+            }
+            SavedFreeTransport::Legacy => crate::public_reader_http::free_reader_csp(true),
         };
         let csp = match policy {
             Ok(value) => value,

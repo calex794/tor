@@ -92,6 +92,8 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$TARGET_SHA" ]]
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
 
       - name: "Установить SSH с проверкой ключа сервера / Определить установленный протокол выпуска"

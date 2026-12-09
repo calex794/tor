@@ -57,3 +57,14 @@ fn encrypted_free_grant_is_a_bounded_expensive_read() {
     assert_eq!(passport.cost_class, CostClass::ExpensiveRead);
     assert!(!classify(Some(path), "POST").route_known);
 }
+
+#[test]
+fn encrypted_free_image_is_a_bounded_expensive_read() {
+    let path = "/api/v1/chapters/{id}/free-assets/{asset}";
+    let passport = classify(Some(path), "GET");
+    assert!(passport.route_known);
+    assert_eq!(passport.product_area, ProductArea::Reading);
+    assert_eq!(passport.traffic_surface, TrafficSurface::Api);
+    assert_eq!(passport.cost_class, CostClass::ExpensiveRead);
+    assert!(!classify(Some(path), "POST").route_known);
+}
