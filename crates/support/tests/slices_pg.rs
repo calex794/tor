@@ -323,7 +323,7 @@ async fn e_11_concurrent_sends_claims_admin_cursor_and_expiry() {
     );
     assert_ne!(one.is_ok(), two.is_ok());
     assert!(matches!(
-        one.err().or(two.err()),
+        one.err().or_else(|| two.err()),
         Some(SupportError::Denied)
     ));
     // An expired unrelated guest conversation and its private messages disappear.

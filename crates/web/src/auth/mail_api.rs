@@ -87,7 +87,7 @@ pub(super) async fn get(
         Ok(a) => a,
         Err(s) => return deny(s),
     };
-    let limit = query.limit.unwrap_or(if query.conversation_id.is_some() {
+    let limit = query.limit.unwrap_or_else(|| if query.conversation_id.is_some() {
         50
     } else {
         100

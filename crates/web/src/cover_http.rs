@@ -132,7 +132,7 @@ fn book_appearance_from_cookie(
     // The guest default needs no cookie. Render the same showcase composition
     // that public pages use when their appearance script is enabled.
     let style = book_cookie_mode(headers, "tor-ui-style-v1");
-    if let Some(style) = style.or(script_free.then_some("showcase")) {
+    if let Some(style) = style.or_else(|| script_free.then_some("showcase")) {
         attrs.push_str(" data-tor-style=\"");
         attrs.push_str(style);
         attrs.push('"');
