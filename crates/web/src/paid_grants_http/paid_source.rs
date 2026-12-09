@@ -72,6 +72,7 @@ impl PaidVerifiedSource {
         state: &GrantState,
         session: &str,
         request: ReadRequest,
+        images: bool,
     ) -> Response {
         let result = tokio::time::timeout(Duration::from_secs(10), async {
             let authority: &dyn EntitlementPort = if request.layer {
@@ -136,6 +137,12 @@ impl PaidVerifiedSource {
                     HeaderValue::from_str(&value).map_err(|_| DeliveryError::Unavailable)?,
                 );
             }
+            if images {
+                response.headers_mut().insert(
+                    "x-tor-paid-assets",
+                    HeaderValue::from_static("same-origin-v1"),
+                );
+            }
             response.headers_mut().insert(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("private, no-store"),
@@ -146,7 +153,7 @@ impl PaidVerifiedSource {
             );
             response
                 .headers_mut()
-                .insert(header::VARY, HeaderValue::from_static("Accept, Cookie"));
+                .insert(header::VARY, HeaderValue::from_static("Accept, Cookie, X-Tor-Paid-Assets"));
             response
                 .headers_mut()
                 .insert("x-robots-tag", HeaderValue::from_static("noindex"));

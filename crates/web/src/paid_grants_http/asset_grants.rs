@@ -50,15 +50,15 @@ pub(super) async fn grant_asset(
         } else {
             &state.assets
         };
-    if !state.rate_limits.lock().await.allow(actor, Instant::now()) {
+    let selected = headers.get(header::ACCEPT).and_then(|v| v.to_str().ok())
+        == Some(super::paid_source::asset::IMAGE_ACCEPT);
+    if !selected && !state.rate_limits.lock().await.allow(actor, Instant::now()) {
         return deny(StatusCode::TOO_MANY_REQUESTS);
     }
     let Ok(_permit) = state.concurrent.clone().try_acquire_owned() else {
         return deny(StatusCode::TOO_MANY_REQUESTS);
     };
-    if headers.get(header::ACCEPT).and_then(|v| v.to_str().ok())
-        == Some(super::paid_source::asset::IMAGE_ACCEPT)
-    {
+    if selected {
         if matches!(body.source, Some(GrantSource::Administrator)) {
             return deny(StatusCode::NOT_FOUND);
         }

@@ -22,7 +22,7 @@ pub async fn read_paid_encrypted_asset_source(
     expected: ChapterVersionRef,
     purchase: Option<PositiveId>,
     asset: &ObjectId,
-) -> Result<VerifiedAssetSource, DeliveryError> {
+) -> Result<(VerifiedAssetSource, [u8; 32]), DeliveryError> {
     let (entitlement, versions, assets, storage) = ports;
     let initial = resolve(entitlement, versions, actor, expected.chapter_id, purchase).await?;
     if initial.0 != expected {
@@ -73,5 +73,5 @@ pub async fn read_paid_encrypted_asset_source(
     {
         return Err(DeliveryError::Conflict);
     }
-    Ok(image)
+    Ok((image, hash))
 }
