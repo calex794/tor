@@ -162,9 +162,16 @@ pub(super) async fn verify(
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        call(app, Method::POST, &asset_path, Some(buyer), Some(csrf), None)
-            .await
-            .status(),
+        call(
+            app,
+            Method::POST,
+            &asset_path,
+            Some(buyer),
+            Some(csrf),
+            None
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
 }
@@ -183,5 +190,8 @@ pub(super) async fn assert_revoked(
     )
     .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
-    assert!(to_bytes(response.into_body(), 8192).await.unwrap().is_empty());
+    assert!(to_bytes(response.into_body(), 8192)
+        .await
+        .unwrap()
+        .is_empty());
 }
