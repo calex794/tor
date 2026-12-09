@@ -83,7 +83,12 @@ async fn age_gate_pg_visitor_adult_grant_revocation_and_legacy_unknown() {
                 .await
                 .unwrap();
         }
-        (book_id as u64, free as u64, paid as u64)
+        assert!(book_id > 0 && free > 0 && paid > 0);
+        (
+            u64::try_from(book_id).unwrap(),
+            u64::try_from(free).unwrap(),
+            u64::try_from(paid).unwrap(),
+        )
     }
     let reader = PgReader::new(pool.clone());
     let (basic, basic_free, _) = new_book(&pool, now, "basic", Some("basic")).await;
@@ -203,7 +208,7 @@ async fn age_gate_pg_visitor_adult_grant_revocation_and_legacy_unknown() {
         .is_none());
     // Same response as a nonexistent Book, not a leaky restricted header.
     sqlx::query("UPDATE books SET admin_hold=TRUE WHERE id=$1")
-        .bind(adult as i64)
+        .bind(i64::try_from(adult).unwrap())
         .execute(&pool)
         .await
         .unwrap();
@@ -213,7 +218,7 @@ async fn age_gate_pg_visitor_adult_grant_revocation_and_legacy_unknown() {
         .unwrap()
         .is_none());
     sqlx::query("UPDATE books SET admin_hold=FALSE WHERE id=$1")
-        .bind(adult as i64)
+        .bind(i64::try_from(adult).unwrap())
         .execute(&pool)
         .await
         .unwrap();
