@@ -105,11 +105,11 @@ fn policy(url: &str) -> (i64, [i32; 5]) {
     (
         fields[0],
         [
-            fields[1] as i32,
-            fields[2] as i32,
-            fields[3] as i32,
-            fields[4] as i32,
-            fields[5] as i32,
+            i32::try_from(fields[1]).unwrap(),
+            i32::try_from(fields[2]).unwrap(),
+            i32::try_from(fields[3]).unwrap(),
+            i32::try_from(fields[4]).unwrap(),
+            i32::try_from(fields[5]).unwrap(),
         ],
     )
 }
