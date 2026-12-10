@@ -669,3 +669,11 @@ contract, lint allowances or deployment changes. Expected 883 remaining
 original syntax/API coordinates if fresh audit confirms the nine removals.
 Local compilation/rustfmt not checked; exact full CI and three profiles
 required before acceptance. No measured performance improvement claimed.
+
+## Syntax/API: stable const mappings (RUST-SYNTAX-06A)
+
+See [const review](rust-syntax-06a.md): first 20/529 original
+missing_const_for_fn coordinates, six proposed changes and 14
+intentional retentions. Five tests exercise const evaluation and
+exact existing mappings. Standalone expected syntax/API 877;
+fresh compiler and integration evidence required.
