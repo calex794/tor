@@ -141,7 +141,7 @@ async fn contextual_admin_has_live_role_csrf_cas_readonly_and_outage_recovery() 
         StatusCode::CONFLICT,
     );
     let catalog = PgCatalog::connect(&h.url).await.unwrap();
-    let store = PgRecommendations::new(catalog.pool().clone());
+    let store = PgRecommendations::new(catalog.pool());
     for _ in 0..2000 {
         store.advance_contextual_generation().await.unwrap();
         if h.sql(&format!(

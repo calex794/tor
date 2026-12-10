@@ -378,7 +378,7 @@ mod tests {
             verify_full_pack(&target, &editions, &corrupt_table, &sidecar).err(),
             Some(StorageError::Corrupt)
         );
-        let mut manifest = sidecar.clone();
+        let mut manifest = sidecar;
         *manifest.last_mut().unwrap() ^= 1;
         assert_eq!(
             verify_full_pack(&target, &editions, &pack, &manifest).err(),
@@ -400,7 +400,7 @@ mod tests {
             verify_full_pack(&target, &wrong, &pack, &sidecar).err(),
             Some(StorageError::Corrupt)
         );
-        let mut wrong_digest = editions.clone();
+        let mut wrong_digest = editions;
         wrong_digest[1] = FreeChapterObject::for_markdown(13, 23, "other text").unwrap();
         assert_eq!(
             verify_full_pack(&target, &wrong_digest, &pack, &sidecar).err(),
@@ -429,7 +429,7 @@ mod tests {
             verify_full_pack(&forged, &editions, &pack, &sidecar).err(),
             Some(StorageError::Invalid)
         );
-        let mut forged = target.clone();
+        let mut forged = target;
         forged.manifest_bytes = MAX_PACK_MANIFEST_BYTES + 1;
         assert_eq!(
             verify_full_pack(&forged, &editions, &pack, &sidecar).err(),
@@ -465,7 +465,7 @@ mod tests {
         let mut manifest: serde_json::Value = serde_json::from_slice(&sidecar).unwrap();
         manifest["entries"][1]["offset"] = serde_json::Value::from(0);
         let forged_sidecar = serde_json::to_vec(&manifest).unwrap();
-        let mut forged_target = target.clone();
+        let mut forged_target = target;
         forged_target.manifest_sha256 = sha256_bytes(&forged_sidecar);
         forged_target.manifest_bytes = forged_sidecar.len() as u64;
         assert_eq!(

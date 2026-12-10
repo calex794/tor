@@ -1,6 +1,7 @@
 //! Explicit opt-in paid verified source; never an admin or bearer grant.
 use super::*;
 use axum::Extension;
+use std::fmt::Write as _;
 use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
 use tor_reading::services::paid_delivery::read_paid_encrypted_chapter_source;
 
@@ -43,7 +44,7 @@ pub(super) fn mark_shell(
     }
     let mut replacement = format!("{prefix} data-paid-verified-source=\"1\"");
     if let Some(version) = version {
-        replacement.push_str(&format!(" data-expected-version=\"{}\"", version.get()));
+        write!(replacement, " data-expected-version=\"{}\"", version.get()).expect("String");
     }
     Ok(axum::response::Html(shell.0.replacen(
         prefix,

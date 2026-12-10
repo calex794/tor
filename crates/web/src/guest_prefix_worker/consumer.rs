@@ -35,8 +35,8 @@ pub struct GuestPrefixConsumer {
 impl GuestPrefixConsumer {
     pub fn new(catalog: &PgCatalog) -> Self {
         Self {
-            repo: PgGuestPrefix::new(catalog.pool().clone()),
-            outbox: PgOutbox::new(catalog.pool().clone()),
+            repo: PgGuestPrefix::new(catalog.pool()),
+            outbox: PgOutbox::new(catalog.pool()),
         }
     }
 

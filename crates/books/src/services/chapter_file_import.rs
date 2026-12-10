@@ -324,7 +324,7 @@ mod tests {
         assert!(!is_append_after(900, &chapters));
         assert!(!is_append_after(-1, &chapters));
         assert!(!is_append_after(850, &[]));
-        let mut reversed = chapters.clone();
+        let mut reversed = chapters;
         reversed.reverse();
         assert!(!is_append_after(850, &reversed));
         reversed[0].number = reversed[1].number;

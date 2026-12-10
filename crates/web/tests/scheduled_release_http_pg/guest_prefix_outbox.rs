@@ -227,8 +227,8 @@ async fn auth_read_real_outbox_claim_replay_and_stale_epoch() {
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
 async fn auth_read_consumer_retries_holds_and_settles_only_proved_outcomes() {
     let (url, catalog, owner, book) = fixture().await;
-    let author = PgAuthoring::new(catalog.pool().clone());
-    let prefix = PgGuestPrefix::new(catalog.pool().clone());
+    let author = PgAuthoring::new(catalog.pool());
+    let prefix = PgGuestPrefix::new(catalog.pool());
     let worker = GuestPrefixConsumer::new(&catalog);
     let source = "Visible beginning. The private tail belongs only to the full chapter.";
     let saved = publish(&author, owner, book, 7, 'a', source).await;

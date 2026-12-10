@@ -293,7 +293,7 @@ fn a_stalled_trace_socket_never_blocks_http_and_enforces_queue_limit() {
     fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
     // Deliberately never accept or acknowledge: the background publisher
     // must not wait on this socket from the visitor's request path.
-    let publisher = TracePublisher::new(Some(socket.clone()));
+    let publisher = TracePublisher::new(Some(socket));
     let started = Instant::now();
     let trace = RequestTrace {
         trace_id: 0x9f,
