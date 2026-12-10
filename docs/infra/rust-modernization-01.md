@@ -1078,6 +1078,27 @@ compile-time calls; no guaranteed runtime acceleration or new policy.
 Require exact combined full Integration CI, repository rules and three
 advisory profiles; no local compiler verification or deployment.
 
+## Syntax/API: stable search and traffic mappings (RUST-SYNTAX-06C)
+
+See [const review](rust-syntax-06c.md): 74 original Social, Search,
+and Traffic behavior candidates, eight proposed removals, 66
+intentional retentions, six const-evaluation regression tests.
+Also review and retain two new eligible runtime policy functions.
+Accepted 06AB audit confirms 762 syntax/API and 509 const warnings.
+Cumulative 140/529 original const candidates reviewed; 389 remain.
+
+## Syntax/API: Mail review and 06C consolidation (RUST-SYNTAX-06D)
+
+See [Mail and consolidation evidence](rust-syntax-06d.md). Retain
+all 33 original Mail candidates; combine #1726 and #1727 using the
+latter's six exact Rust blobs, with eight const conversions. Withdraw
+the two redundant runtime URL getter proposals. Original const queue
+173/529 classified; 30 proposed removals (22 accepted), 143 retained,
+356 outstanding. Overall 536/892 classified, 132 accepted, eight
+pending, 396 retained, 356 open; two new policy retentions separate.
+Actual baseline 762 syntax/API, 509 const; expected 754/501. Require
+fresh exact-head CI and audit. No deployment.
+
 ## Syntax/API: recommendation and reading wire labels (RUST-SYNTAX-06E)
 
 See [review evidence](rust-syntax-06e.md). 84 original candidates,
@@ -1089,3 +1110,13 @@ Through pending 06C/D and 06E: 620/892 original syntax sites reviewed,
 149 proposed (132 accepted), 471 retained, 272 outstanding.
 Reconcile append-only audit index with #1726 before integration.
 No deployment; require exact combined CI and audit.
+
+## SYNTAX-06E synchronization
+
+Accepted #1726 and #1727 in main f5b5a8b89eb2d8182db470ea98ca440b5564f511.
+Integration 25/25, five workflows successful, exact Production artifact
+16404062435: syntax/API 755, const 502. Retain newly eligible record_flow.
+All nine non-index blobs of #1728 preserved exactly. No Rust overlap.
+Cumulative original 620/892 classified; 140 accepted, nine pending,
+471 retained, 272 outstanding. Expected combined 746/493, subject to
+fresh exact-head CI and audit. No deployment.
