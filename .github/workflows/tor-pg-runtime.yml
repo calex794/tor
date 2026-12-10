@@ -198,6 +198,12 @@ jobs:
           PGPASSWORD=tor-ci-migrate PGUSER=tor_migrator PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 < tools/ci_pg_runtime_fixtures/sequences.sql
       - name: Set ENOT audit screenshot directory
         run: printf '%s\n' "TOR_ENOT_AUDIT_SHOTS=$RUNNER_TEMP/enot-ui-special" >> "$GITHUB_ENV"
+      - name: Install pinned public API schema fuzzer (isolated PG only)
+        if: ${{ matrix.shard == 'commerce' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tor-api-fuzz-venv"
+          "$RUNNER_TEMP/tor-api-fuzz-venv/bin/python" -m pip --isolated install --disable-pip-version-check --only-binary=:all: -r tools/api_fuzz_requirements.txt
+          printf '%s\n' "TOR_API_FUZZ_PYTHON=$RUNNER_TEMP/tor-api-fuzz-venv/bin/python" >> "$GITHUB_ENV"
       - name: Database and HTTP integration
         run: bash tools/ci_pg_runtime_acceptance.sh
 

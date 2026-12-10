@@ -1224,3 +1224,11 @@ diagnostics classified, including 18 returned-value contracts and
 other 4992 and total 6239, functional acceptance still pending.
 Combined forecast other 4947; fresh exact-tree CI required.
 No deployment.
+
+## Risk-based end of bulk Rust modernization
+
+See [exit decision and handoff](rust-modernization-exit.md). Owner-approved
+stop to bulk lint cleanup; historical #1735 audit confirms other 4947,
+total 6194. Reconcile latest main and exact rustfmt correction, require
+full CI. Continue security, reliability (#886), fuzzing, measured
+performance and architecture, not warning quotas. No deployment.
