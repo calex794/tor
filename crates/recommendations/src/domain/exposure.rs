@@ -108,7 +108,7 @@ pub enum ObservationClass {
     Observed,
 }
 impl ObservationClass {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Unknown => "unknown",
             Self::LowObserved => "low",
@@ -197,6 +197,16 @@ pub struct ExposureReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn observation_class_labels_are_const_and_exact() {
+        const LABELS: [&str; 3] = [
+            ObservationClass::Unknown.as_str(),
+            ObservationClass::LowObserved.as_str(),
+            ObservationClass::Observed.as_str(),
+        ];
+        assert_eq!(LABELS, ["unknown", "low", "observed"]);
+    }
+
     #[test]
     fn missing_signals_never_classify_as_unseen_or_unique() {
         assert_eq!(Counts::default().known_views(), None);

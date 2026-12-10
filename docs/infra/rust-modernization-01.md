@@ -1077,3 +1077,15 @@ require fresh complete compiler evidence. Const qualification enables
 compile-time calls; no guaranteed runtime acceleration or new policy.
 Require exact combined full Integration CI, repository rules and three
 advisory profiles; no local compiler verification or deployment.
+
+## Syntax/API: recommendation and reading wire labels (RUST-SYNTAX-06E)
+
+See [review evidence](rust-syntax-06e.md). 84 original candidates,
+nine proposed removals, 75 retained. Eight exact const-initializer
+tests for stable labels; no policy or resource changes. The #1726
+advisory audit reports 755 syntax/API and 502 const candidates
+(eight removed, new mutable record_flow retained separately).
+Through pending 06C/D and 06E: 620/892 original syntax sites reviewed,
+149 proposed (132 accepted), 471 retained, 272 outstanding.
+Reconcile append-only audit index with #1726 before integration.
+No deployment; require exact combined CI and audit.
