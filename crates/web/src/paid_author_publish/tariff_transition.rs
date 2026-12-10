@@ -43,7 +43,7 @@ pub async fn switch_verified_manual_tariff<S: PrivateObjectStore>(
         .await
 }
 
-fn map_delivery(error: DeliveryError) -> AuthorError {
+pub(super) fn map_delivery(error: DeliveryError) -> AuthorError {
     match error {
         DeliveryError::Conflict | DeliveryError::Invalid => AuthorError::Conflict,
         DeliveryError::Denied | DeliveryError::Hidden | DeliveryError::Unauthenticated => {

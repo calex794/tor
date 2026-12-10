@@ -143,3 +143,20 @@ edition/physical snapshot remains unchanged in either order. Mandatory
 DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK. This does not yet prove historical
 D/G reader delivery after the tariff changes; that remains DROP-U2d.
 No checkout runtime, schema, entitlement or production routing change.
+
+## DROP-U2c3c1: read-only illustrated preflight
+
+A separate owner-scoped repeatable-read snapshot binds the selected body,
+all exact immutable image ordinals, UUIDs, MIME types, hashes and encrypted
+object metadata. Reject invalid membership rather than silently filtering it.
+The existing text-only candidate and receipt still exclude illustrated
+editions. The explicit G composition verifies selected text and each
+referenced image through the same configured private source, with exact
+marker-to-membership equality, bounded sequential image memory and a 60s
+overall proof budget. It returns metadata only after a fresh coherent B
+snapshot matches, and never writes, signs or grants reader access.
+Real PG/MinIO proof runs for both paid and free tariffs, rejects another
+owner, missing image reads and corrupted ciphertext, and confirms no receipt
+or metadata change. Mandatory DROP_U_TARIFF_ILLUSTRATED_PREFLIGHT_OK.
+The next slice must bind the image snapshot to immutable receipt/replay
+and the post-I/O transaction before allowing an illustrated tariff change.

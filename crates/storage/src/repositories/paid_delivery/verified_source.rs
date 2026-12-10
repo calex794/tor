@@ -20,7 +20,7 @@ use sqlx::Row;
 use std::sync::Arc;
 use tor_contracts::paid_delivery::{
     ChapterVersionRef, ContentCodec, DeliveryError, EncryptedObjectKind, EncryptedObjectRef,
-    VerifiedChapterSourcePort,
+    ObjectId, VerifiedAssetSource, VerifiedAssetSourcePort, VerifiedChapterSourcePort,
 };
 
 #[async_trait]
@@ -52,6 +52,19 @@ impl<S: PrivateObjectStore> PgSelectedChapterSource<S> {
             delivery,
             pack_store,
         }
+    }
+
+    /// The same configured G instance verifies exact immutable image bytes.
+    /// This physical read is not an entitlement or a signing capability.
+    pub async fn read_verified_edition_asset(
+        &self,
+        pinned: ChapterVersionRef,
+        body: &ObjectId,
+        encrypted: &EncryptedObjectRef,
+    ) -> Result<VerifiedAssetSource, DeliveryError> {
+        self.delivery
+            .read_verified_free_edition_asset(pinned, body, encrypted)
+            .await
     }
 }
 
