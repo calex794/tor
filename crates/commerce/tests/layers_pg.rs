@@ -291,7 +291,7 @@ async fn d_05_removed_books_are_accumulated_across_continuous_renewals() {
     .await
     .unwrap();
     let mut expected = vec![(book, 2), (new_book, 1)];
-    expected.sort();
+    expected.sort_unstable();
     assert_eq!(second_revisions, expected, "renewal freezes old+new books");
     let first_split: Vec<(i64, i16)> = sqlx::query_as(
         "SELECT user_id,share_percent FROM commerce_layer_term_share_lines

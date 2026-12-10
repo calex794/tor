@@ -1204,3 +1204,12 @@ categories 2418 -> 1247, net -48.43%. See [residual review](rust-modernization-0
 for the 5006-other-warning inventory and first 38 individual reviews:
 two proposed dead collection removals, 36 retained. Exact CI required.
 No deployment or runtime gain claim.
+
+## Residual computation and API review (RUST-MODERN-08B)
+
+See [review evidence](rust-modernization-08b.md): 26 additional
+individual sites, 12 proposed removals and 14 retained. #1733 audit
+confirms both unread collections removed (other 5004, total 6251).
+Original residual queue 64/5006 reviewed, 14 proposed, 50 retained,
+4942 outstanding. Combined forecast other 4992; fresh full CI required.
+No deployment.

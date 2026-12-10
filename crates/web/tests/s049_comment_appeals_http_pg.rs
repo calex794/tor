@@ -416,7 +416,7 @@ async fn s049_comment_hide_appeal_requires_independent_admin_and_immutable_audit
         send(&app, "POST", &decision_path, &admin_cookies, &decision)
     );
     let mut codes = [a.status().as_u16(), b.status().as_u16()];
-    codes.sort();
+    codes.sort_unstable();
     assert_eq!(
         codes,
         [

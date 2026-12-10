@@ -223,7 +223,7 @@ mod tests {
             assert_eq!(experiment_arm(&KEY, &SESSION), arm);
         }
         let mut other_key = KEY;
-        other_key[0] ^= 11;
+        other_key[0] ^= 0x0b;
         assert_ne!(
             (0..1000)
                 .map(|i| {

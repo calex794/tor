@@ -233,9 +233,8 @@ pub(super) struct ShareForm {
 
 impl ShareForm {
     fn shares(&self) -> Result<([i32; 3], [i32; 2]), FeedbackError> {
-        fn parse(value: &Option<String>) -> Result<i32, FeedbackError> {
+        fn parse(value: Option<&str>) -> Result<i32, FeedbackError> {
             value
-                .as_deref()
                 .ok_or(FeedbackError::Invalid)?
                 .parse::<i32>()
                 .map_err(|_| FeedbackError::Invalid)
@@ -243,13 +242,13 @@ impl ShareForm {
         let values = match self.action {
             ShareAction::Save => (
                 [
-                    parse(&self.author_pct)?,
-                    parse(&self.teammate_pct)?,
-                    parse(&self.other_authors_pct)?,
+                    parse(self.author_pct.as_deref())?,
+                    parse(self.teammate_pct.as_deref())?,
+                    parse(self.other_authors_pct.as_deref())?,
                 ],
                 [
-                    parse(&self.no_team_author_pct)?,
-                    parse(&self.no_team_other_authors_pct)?,
+                    parse(self.no_team_author_pct.as_deref())?,
+                    parse(self.no_team_other_authors_pct.as_deref())?,
                 ],
             ),
             ShareAction::Defaults => ([50, 40, 10], [70, 30]),

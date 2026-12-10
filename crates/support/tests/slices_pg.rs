@@ -328,7 +328,7 @@ async fn e_11_concurrent_sends_claims_admin_cursor_and_expiry() {
     ));
     // An expired unrelated guest conversation and its private messages disappear.
     let mut expired = hash;
-    expired[31] ^= 17;
+    expired[31] ^= 0x11;
     let who = Requester::Guest(expired);
     service
         .send(&who, "EXPIRED PRIVATE TEXT", Some("expired"))

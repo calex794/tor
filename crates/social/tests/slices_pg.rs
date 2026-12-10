@@ -497,7 +497,7 @@ async fn e_08_source_page_size_and_no_invented_send_limit() {
         }
     }
     assert_eq!(all.len(), 56);
-    all.sort();
+    all.sort_unstable();
     all.dedup();
     assert_eq!(all.len(), 56);
     assert!(s.messages(a, id, Some(0), Some(1), 50).await.is_err());

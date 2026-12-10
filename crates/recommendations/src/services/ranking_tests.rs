@@ -160,6 +160,8 @@ fn median_binary_placement_handles_multiple_existing_tiers() {
     assert_eq!(st, AnswerStatus::Placing);
     let q = s.next_question().unwrap().unwrap();
     assert_eq!(q.target_book_id, 1); // positions 0..1: midpoint 0
+    let placement = s.placement.as_ref().unwrap();
+    assert_eq!((placement.low_position, placement.high_position), (0, 1));
 }
 #[test]
 fn extreme_tiers_insert_without_overflow_or_changing_order() {
