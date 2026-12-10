@@ -27,9 +27,11 @@ pub(super) fn page(days: i32, report: Option<&SignalReport>) -> Html<String> {
     }
     for rule in Rule::ALL {
         let saved = report.and_then(|report| report.states.iter().find(|state| state.rule == rule));
-        let status = saved.zip(report).map_or(Status::Unknown, |(state, report)| {
-            state.effective_result(report.checked_at_ms).status
-        });
+        let status = saved
+            .zip(report)
+            .map_or(Status::Unknown, |(state, report)| {
+                state.effective_result(report.checked_at_ms).status
+            });
         write!(body, r#"<section class="book-section-card" data-testid="signal-state" data-rule="{}" data-state="{}"><h2>{}</h2><p><strong>{}</strong></p>"#,
             rule.code(), status.code(), title(rule), status_label(status)).expect("String");
         if let Some(state) = saved {
