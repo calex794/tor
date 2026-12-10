@@ -143,9 +143,9 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
                 f.book
             ),
         );
-        let repo = PgGuestPrefix::new(f.catalog.pool().clone());
-        let references = PgFreeS3Ref::new(f.catalog.pool().clone());
-        let outbox = PgOutbox::new(f.catalog.pool().clone());
+        let repo = PgGuestPrefix::new(f.catalog.pool());
+        let references = PgFreeS3Ref::new(f.catalog.pool());
+        let outbox = PgOutbox::new(f.catalog.pool());
         let store = S3FreeChapterStore::new(f.client.clone(), BUCKET.to_owned()).unwrap();
         let page = repo.enqueue_missing_page(f.book, 1, 0, 64).await.unwrap();
         assert_eq!(page.enqueued, 2);
@@ -257,8 +257,8 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         )
         .parse()
         .unwrap();
-        let search = PgSearch::new(f.catalog.pool().clone());
-        let reader = PgReader::new(f.catalog.pool().clone());
+        let search = PgSearch::new(f.catalog.pool());
+        let reader = PgReader::new(f.catalog.pool());
         assert!(
             prepare_pg(&search, &reader, u64::try_from(chapter).unwrap())
                 .await
@@ -305,9 +305,7 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
         assert!(!html.contains("data-free-s3-chapter="));
 
         let changing = tor_web::free_author_publish::PgFreeAuthorPublisher::new(
-            tor_books::repositories::free_s3_publish::PgFreeS3Publication::new(
-                f.catalog.pool().clone(),
-            ),
+            tor_books::repositories::free_s3_publish::PgFreeS3Publication::new(f.catalog.pool()),
             SeoOwnerChangeAfterSource {
                 store,
                 url: f.url.clone(),
@@ -335,9 +333,8 @@ async fn auth_read_claimed_sources_single_and_pack_are_exact_bodyless() {
             ),
         );
         if packed {
-            let placement = tor_books::repositories::free_pack_attach::PgFreePackCatalog::new(
-                f.catalog.pool().clone(),
-            );
+            let placement =
+                tor_books::repositories::free_pack_attach::PgFreePackCatalog::new(f.catalog.pool());
             let record = references
                 .current_pack_session(chapter, None)
                 .await

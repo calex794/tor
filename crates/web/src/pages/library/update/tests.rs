@@ -71,7 +71,7 @@ fn paid_update_is_escaped_and_points_to_enabled_checkout() {
     assert!(unavailable.contains("Чтение временно недоступно"));
     assert!(!unavailable.contains("/read/paid/12"));
     assert!(!unavailable.contains("/me/books/9/buy-chapters"));
-    let mut acknowledged = page.clone();
+    let mut acknowledged = page;
     acknowledged.items[0].is_read = true;
     let seen = update_cards(&acknowledged, true, true, &owned, "csrf-token", None);
     assert!(seen.contains("value=\"unread\""));

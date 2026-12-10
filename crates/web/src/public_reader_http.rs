@@ -331,7 +331,7 @@ pub(super) async fn reader_page(
             (Ok(chapter_id), Ok(version_id)) => (chapter_id, version_id),
             _ => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
         };
-        let store = PgPublicChapterComments::new(catalog.pool().clone());
+        let store = PgPublicChapterComments::new(catalog.pool());
         let listed = store
             .list_free_for_session(
                 chapter_id,

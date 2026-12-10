@@ -133,6 +133,8 @@ mod tests {
             ([40, 30, 30], [70, 31]),
             ([40, 30, 30], [-1, 101]),
             ([101, 0, -1], [60, 40]),
+            ([i32::MAX, i32::MAX, i32::MAX], [60, 40]),
+            ([50, 40, 10], [i32::MIN, i32::MAX]),
         ] {
             assert_eq!(
                 ShelfSharePolicy::validated(ordinary, without_team),

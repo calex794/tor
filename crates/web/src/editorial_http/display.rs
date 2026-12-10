@@ -31,7 +31,7 @@ pub(crate) fn configured(
     });
     Some(DisplayRuntime::new(
         PgEditorial::new(catalog.pool()),
-        PgRecommendations::new(catalog.pool().clone()),
+        PgRecommendations::new(catalog.pool()),
         authority,
     ))
 }

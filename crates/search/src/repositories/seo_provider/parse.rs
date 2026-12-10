@@ -3,6 +3,8 @@ use crate::domain::seo_analytics::*;
 use serde_json::Value;
 use std::collections::BTreeMap;
 type E = SeoAnalyticsError;
+// Integer-valued f64s in the admitted range are exactly representable.
+const _: () = assert!(MAX_COUNT <= 9_007_199_254_740_992);
 pub(super) fn number(value: &Value) -> Result<f64, E> {
     value
         .as_f64()
@@ -10,6 +12,10 @@ pub(super) fn number(value: &Value) -> Result<f64, E> {
         .ok_or(E::InvalidResponse)
 }
 pub(super) fn count(value: &Value) -> Result<u64, E> {
+    if let Some(n) = value.as_u64() {
+        return (n <= MAX_COUNT).then_some(n).ok_or(E::InvalidResponse);
+    }
+    // Preserve the provider contract for integral decimal/exponent values.
     let n = number(value)?;
     if n.fract() != 0.0 || n > MAX_COUNT as f64 {
         return Err(E::InvalidResponse);

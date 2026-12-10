@@ -93,7 +93,7 @@ async fn f_03_nfkc_and_yo_e_search_match_without_exposing_private_rows() {
             .await
             .unwrap();
         assert_eq!(page.items.len(), 1, "unexpected normalized results for {q}");
-        assert_eq!(page.items[0].id as i64, visible_id);
+        assert_eq!(page.items[0].id, u64::try_from(visible_id).unwrap());
         assert_eq!(
             search
                 .count_faceted(q, Some("ru"), Some("f03-nfkc-test"))
@@ -114,7 +114,7 @@ async fn f_03_nfkc_and_yo_e_search_match_without_exposing_private_rows() {
         .await
         .unwrap();
     assert_eq!(lexical.items.len(), 1);
-    assert_eq!(lexical.items[0].id as i64, visible_id);
+    assert_eq!(lexical.items[0].id, u64::try_from(visible_id).unwrap());
 
     // Removing visibility immediately changes both the matches and exact total.
     sqlx::query("UPDATE books SET admin_hold=TRUE WHERE id=$1")

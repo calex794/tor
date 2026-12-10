@@ -27,6 +27,10 @@ impl PgDiscoveryAudience {
             query.without_tag,
             query.after_id,
         )?;
+        let page_size =
+            i64::try_from(BOOK_DISCOVERY_PAGE_SIZE + 1).map_err(|_| DiscoveryError::Unavailable)?;
+        let filter_options = i64::try_from(BOOK_DISCOVERY_FILTER_OPTIONS + 1)
+            .map_err(|_| DiscoveryError::Unavailable)?;
         let mut tx = begin_read_report(&self.pool).await.map_err(unavailable)?;
         // The report joins only fixed SQL constants; all filter values are bound.
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql::report()))
@@ -36,8 +40,8 @@ impl PgDiscoveryAudience {
             .bind(query.without_genre)
             .bind(query.without_tag)
             .bind(query.after_id)
-            .bind((BOOK_DISCOVERY_PAGE_SIZE + 1) as i64)
-            .bind((BOOK_DISCOVERY_FILTER_OPTIONS + 1) as i64)
+            .bind(page_size)
+            .bind(filter_options)
             .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;

@@ -41,8 +41,10 @@ use tor_contracts::paid_delivery::{
 // Preserve the existing whole-second UTC wire format, rounding expiry down.
 // An unrepresentable date fails closed rather than extending a signed URL.
 fn grant_expiry(issued_at: OffsetDateTime) -> Result<String, DeliveryError> {
+    let ttl =
+        i64::try_from(DEFAULT_SIGNED_GET_TTL.as_secs()).map_err(|_| DeliveryError::Unavailable)?;
     issued_at
-        .checked_add(Duration::seconds(DEFAULT_SIGNED_GET_TTL.as_secs() as i64))
+        .checked_add(Duration::seconds(ttl))
         .ok_or(DeliveryError::Unavailable)?
         .replace_nanosecond(0)
         .map_err(|_| DeliveryError::Unavailable)?

@@ -124,10 +124,13 @@ fn date(seconds: i64) -> String {
         .unwrap()
 }
 fn create(book_id: i64, slot: PromotionSlot) -> Command {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
+    let now = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap();
     Command {
         action: Action::Create,
         campaign_id: None,
@@ -414,10 +417,13 @@ async fn serving_rechecks_book_age_session_explicit_hide_schedule_and_each_slot(
         service.execute(&f.admin, &key_string(999), &denied).await,
         Err(EditorialError::NotFound)
     );
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
+    let now = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap();
     denied.details = Some(CampaignSpec {
         book_id: host,
         slot: PromotionSlot::HomeFeatured,

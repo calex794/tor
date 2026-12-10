@@ -16,6 +16,8 @@ impl PgAudience {
         if query.after_id.is_some() || query.after_label.is_some() {
             return Err(AudienceError::Invalid);
         }
+        let page_size =
+            i64::try_from(CANONICAL_PAGE_SIZE).map_err(|_| AudienceError::Unavailable)?;
         let mut tx = self.begin_report(ReportTimeout::StatementAndLock).await?;
         let records = sqlx::query(super::RANK_SQL)
             .bind(query.days)
@@ -24,7 +26,7 @@ impl PgAudience {
             .bind(query.without_genre)
             .bind(query.without_tag)
             .bind(query.dimension.key())
-            .bind(CANONICAL_PAGE_SIZE as i64)
+            .bind(page_size)
             .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;

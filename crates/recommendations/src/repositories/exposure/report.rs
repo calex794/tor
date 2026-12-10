@@ -36,12 +36,12 @@ const BASE: &str = r#"WITH bounds AS (
 )
 "#;
 
-fn bind<'q>(
+fn bind(
     sql: sqlx::AssertSqlSafe<String>,
-    f: &'q ExposureFilter,
+    f: &ExposureFilter,
     closed: bool,
     book: Option<i64>,
-) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
+) -> sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments> {
     sqlx::query(sql)
         .bind(f.days)
         .bind(f.surface.map(|s| s.as_str()))

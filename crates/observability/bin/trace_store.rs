@@ -98,7 +98,8 @@ mod unix_store {
                     .map(|item| (item.observed_at_unix, item.trace)),
             };
             let response = lookup::encode_reply(&result).ok_or("invalid lookup result")?;
-            stream.write_all(&(response.len() as u32).to_be_bytes())?;
+            let length = u32::try_from(response.len())?;
+            stream.write_all(&length.to_be_bytes())?;
             stream.write_all(&response)?;
             return Ok(());
         }
@@ -106,7 +107,8 @@ mod unix_store {
             let page = store.background_for_parent(id)?;
             let response =
                 background_lookup::encode_reply(&page).ok_or("invalid background lookup result")?;
-            stream.write_all(&(response.len() as u32).to_be_bytes())?;
+            let length = u32::try_from(response.len())?;
+            stream.write_all(&length.to_be_bytes())?;
             stream.write_all(&response)?;
             return Ok(());
         }

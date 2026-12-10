@@ -32,7 +32,7 @@ fn totals_match(period: &ReadingTimePeriod, expected: (i64, i64)) {
                 sum.1 += value.chapter_completions;
             }
         }
-        assert_eq!(hours as usize, period.hours.len());
+        assert_eq!(usize::try_from(hours).unwrap(), period.hours.len());
         assert_eq!(sum, expected);
     }
 }

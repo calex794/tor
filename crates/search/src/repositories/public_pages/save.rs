@@ -40,6 +40,10 @@ impl PgPublicPages {
             let status = result
                 .and_then(|r| r.status)
                 .filter(|_| candidate.path().is_some());
+            let sql_status = status
+                .map(i16::try_from)
+                .transpose()
+                .map_err(|_| PageProbeError::Invalid)?;
             let previous = old.iter().find(|r| target(r).as_ref() == Ok(&candidate));
             let continuing = previous_origin.as_deref() == Some(&lease.origin)
                 && previous.is_some_and(|r| r.try_get::<bool, _>("fresh").unwrap_or(false));
@@ -58,7 +62,7 @@ impl PgPublicPages {
                 last_success_at=EXCLUDED.last_success_at,checked_at=EXCLUDED.checked_at")
                 .bind(candidate.slot.code()).bind(candidate.book_id).bind(candidate.chapter_id)
                 .bind(&candidate.book_revision).bind(&candidate.chapter_revision).bind(&candidate.publication_revision)
-                .bind(candidate.version_id).bind(status.map(|s| s as i16)).bind(baseline).bind(continuing)
+                .bind(candidate.version_id).bind(sql_status).bind(baseline).bind(continuing)
                 .execute(&mut *tx).await.map_err(unavailable)?;
         }
         let changed=sqlx::query("UPDATE flow_public_page_probe SET finished_at=now(),finished_origin=origin,lease_until=NULL

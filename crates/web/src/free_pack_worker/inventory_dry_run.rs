@@ -102,8 +102,8 @@ impl FreeInventoryDryRun {
             return Err(FreeDryRunError::Invalid);
         }
         Ok(Self {
-            expected: PgFreeExpectedInventory::new(catalog.pool().clone()),
-            observed: PgFreeObservedClassifier::new(catalog.pool().clone()),
+            expected: PgFreeExpectedInventory::new(catalog.pool()),
+            observed: PgFreeObservedClassifier::new(catalog.pool()),
             lister: S3FreeInventoryLister::new(client.clone()),
             verifier: S3FreeExpectedObjectVerifier::new(client),
             bucket: private_bucket,

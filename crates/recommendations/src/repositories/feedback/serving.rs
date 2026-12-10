@@ -99,7 +99,7 @@ impl PgRecommendations {
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(actor)
             .bind(seed)
-            .bind(limit as i64)
+            .bind(i64::try_from(limit).map_err(|_| FeedbackError::Invalid)?)
             .bind(REVISION_STRIDE)
             .fetch_all(&self.pool)
             .await?;

@@ -242,8 +242,8 @@ async fn s059_http_import_retry_and_restart_evidence() {
     );
     assert!(tor_web::activate_ril_sqlx_observation());
     let catalog = PgCatalog::connect(DATABASE).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
-    let authoring = PgAuthoring::new(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
+    let authoring = PgAuthoring::new(catalog.pool());
     let token = generate_session_token();
     let stranger = generate_session_token();
     let csrf = generate_session_token();
