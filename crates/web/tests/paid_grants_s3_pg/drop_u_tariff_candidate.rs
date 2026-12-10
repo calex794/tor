@@ -174,8 +174,25 @@ fn check_receipts(url: &str, current: &TariffCandidate, paid_key: &str, free_key
     for sql in [
         format!("UPDATE chapter_tariff_transition_receipts SET new_price_amount=1 WHERE chapter_id={chapter}"),
         format!("DELETE FROM chapter_tariff_transition_receipts WHERE chapter_id={chapter}"),
-        "TRUNCATE chapter_tariff_transition_receipts".to_owned(),
     ] {
         denied(url, &sql, "immutable chapter tariff receipt");
     }
+    // Runtime has no TRUNCATE privilege. Verify that defense first, and
+    // independently require the enabled BEFORE TRUNCATE guard in the schema.
+    denied(
+        url,
+        "TRUNCATE chapter_tariff_transition_receipts",
+        "permission denied for table chapter_tariff_transition_receipts",
+    );
+    assert_eq!(
+        scalar(
+            url,
+            "SELECT count(*) FROM pg_trigger
+             WHERE tgrelid='chapter_tariff_transition_receipts'::regclass
+               AND tgname='chapter_tariff_receipt_no_truncate'
+               AND tgenabled IN ('O','A') AND tgtype=34
+               AND tgfoid='reject_chapter_tariff_receipt_mutation()'::regprocedure"
+        ),
+        1
+    );
 }

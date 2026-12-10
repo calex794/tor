@@ -73,3 +73,6 @@ A persisted receipt prevents physical deletion of its referenced edition;
 book, object, PACK, authorization and slot references also restrict deletion.
 Do not enable receipt writers, retirement or hard-deletion changes until
 those obligations and the receipt lifetime have been explicitly reconciled.
+
+Runtime TRUNCATE is denied by ACL before any trigger runs; the fixture also
+checks the installed enabled BEFORE TRUNCATE guard. No privilege is widened.
