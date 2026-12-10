@@ -66,7 +66,7 @@ pub(crate) fn page(
     )
 }
 
-fn kind_key(kind: GroupDiscoveryKind) -> &'static str {
+const fn kind_key(kind: GroupDiscoveryKind) -> &'static str {
     match kind {
         GroupDiscoveryKind::Genres => "genres",
         GroupDiscoveryKind::Tags => "tags",
@@ -273,4 +273,18 @@ fn returns_url(query: &GroupDiscoveryQuery, label: Option<&str>) -> String {
         None => url.push_str("&without_label=true"),
     }
     url
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn group_filter_keys_are_const_and_exact() {
+        const KEYS: [&str; 2] = [
+            kind_key(GroupDiscoveryKind::Genres),
+            kind_key(GroupDiscoveryKind::Tags),
+        ];
+        assert_eq!(KEYS, ["genres", "tags"]);
+    }
 }

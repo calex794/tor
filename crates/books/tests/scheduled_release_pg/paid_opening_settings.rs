@@ -655,3 +655,137 @@ async fn enot_opening_closes_proven_empty_without_spending_or_skipping_paid_draf
     assert_eq!(next.policy_revision, scheduled.policy_revision);
     assert_eq!(next.planned_chapters, 2);
 }
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn enot_opening_creation_is_atomic_with_exact_command_replay() {
+    use tor_books::services::authoring::new_book;
+    let url = std::env::var("TEST_DATABASE_URL").unwrap();
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
+    assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
+    let pool = PgPool::connect(&url).await.unwrap();
+    let service = PgAuthoring::new(pool.clone());
+    let (owner, digest) = actor(&pool).await;
+    let (_, foreign) = actor(&pool).await;
+    let command = new_book(
+        &format!("ci:opening-create:{owner}"),
+        "ru",
+        &format!("Opening create {owner}"),
+        &"x".repeat(43),
+    )
+    .unwrap();
+    let cadence = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 3,
+        interval_days: 2,
+        moscow_minute: 1430,
+        configured_cap: 5,
+    };
+    let choice = PaidOpeningWrite::Override(cadence);
+    assert_eq!(
+        service
+            .create_owned_book_with_opening_settings(owner, &foreign, &command, None, None, choice)
+            .await,
+        Err(AuthorError::Forbidden)
+    );
+    // Missing reviewed delayed template fails after the Book insert. Its
+    // command, Book, discount and opening configuration must all roll back.
+    assert!(service
+        .create_owned_book_with_opening_settings(
+            owner,
+            &digest,
+            &command,
+            Some((1, false)),
+            Some(25),
+            choice,
+        )
+        .await
+        .is_err());
+    let before: i64 = sqlx::query_scalar("SELECT count(*) FROM books WHERE source_identity=$1")
+        .bind(&command.source_identity)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(before, 0);
+    let (a, b) = tokio::join!(
+        service.create_owned_book_with_opening_settings(
+            owner,
+            &digest,
+            &command,
+            None,
+            Some(25),
+            choice,
+        ),
+        service.create_owned_book_with_opening_settings(
+            owner,
+            &digest,
+            &command,
+            None,
+            Some(25),
+            choice,
+        ),
+    );
+    let id = a.unwrap();
+    assert_eq!(b, Ok(id));
+    let view = service.owned_paid_opening_form(&digest, id).await.unwrap();
+    assert_eq!(view.selection, choice);
+    assert_eq!((view.ownership_revision, view.revision), (1, 1));
+    assert_eq!(
+        service
+            .create_owned_book_with_opening_settings(
+                owner,
+                &digest,
+                &command,
+                None,
+                Some(25),
+                PaidOpeningWrite::Inherit,
+            )
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    let effects: (String, i16, i64, i64, i64) = sqlx::query_as(
+        "SELECT visibility,batch_discount_override_percent,
+            (SELECT count(*) FROM book_paid_free_opening_slots WHERE book_id=$1),
+            (SELECT count(*) FROM book_paid_opening_execution_caps WHERE book_id=$1),
+            (SELECT count(*) FROM chapters WHERE book_id=$1)
+         FROM books WHERE id=$1",
+    )
+    .bind(id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(effects, ("draft".to_owned(), 25, 0, 0, 0));
+    let inherited = new_book(
+        &format!("ci:opening-inherit:{owner}"),
+        "ru",
+        &format!("Opening inherit {owner}"),
+        &"y".repeat(43),
+    )
+    .unwrap();
+    let inherited = service
+        .create_owned_book_with_opening_settings(
+            owner,
+            &digest,
+            &inherited,
+            None,
+            None,
+            PaidOpeningWrite::Inherit,
+        )
+        .await
+        .unwrap();
+    let view = service
+        .owned_paid_opening_form(&digest, inherited)
+        .await
+        .unwrap();
+    assert_eq!(view.selection, PaidOpeningWrite::Inherit);
+    assert!(view.inherited.is_none());
+    service
+        .save_paid_opening_account_default(&digest, 0, cadence)
+        .await
+        .unwrap();
+    let view = service
+        .owned_paid_opening_form(&digest, inherited)
+        .await
+        .unwrap();
+    assert_eq!(view.inherited, Some(cadence));
+}

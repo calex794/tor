@@ -84,7 +84,17 @@ impl PgEditorial {
                 AND NOT(COALESCE(host_book.tags,ARRAY[]::text[])
                         && COALESCE(promoted_book.tags,ARRAY[]::text[]))
             ))
-        ) SELECT * FROM choices WHERE duplicate_rank=1 ORDER BY priority DESC,id LIMIT 4")
+        ), eligible AS (
+          SELECT id,revision,book_id,title,priority,
+            row_number() OVER(PARTITION BY priority ORDER BY id)-1 AS position,
+            count(*) OVER(PARTITION BY priority) AS cohort_size
+          FROM choices WHERE duplicate_rank=1
+        ) SELECT id,revision,book_id,title FROM eligible
+          ORDER BY priority DESC,
+            CASE WHEN $2='home_promo_strip' THEN
+              mod(position+cohort_size-mod(floor(extract(epoch FROM now())/300)::bigint,cohort_size),cohort_size)
+            ELSE position END,id
+          LIMIT (CASE WHEN $2='home_promo_strip' THEN 40 ELSE 4 END)")
             .bind(viewer.map(|v|v.user_id)).bind(slot.as_str()).bind(host)
             .bind(viewer.map(|v|v.session_digest.as_slice())).fetch_all(&mut *tx).await?;
         let cards = rows

@@ -56,7 +56,7 @@ impl PgPublicCoverPublications {
         Self { pool }
     }
 
-    fn kind_name(kind: PublicCoverKind) -> &'static str {
+    const fn kind_name(kind: PublicCoverKind) -> &'static str {
         match kind {
             PublicCoverKind::Card => "card",
             PublicCoverKind::Main => "main",

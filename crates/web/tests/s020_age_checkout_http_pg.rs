@@ -316,3 +316,7 @@ async fn s020_age_checkout_http_denies_and_restores_single_batch_without_false_d
     assert_eq!(finance(&url, buyer), (600, 4, 4, 4));
     pool.close().await;
 }
+
+// The existing mandatory S020 commerce invocation also selects this campaign.
+#[path = "s020_age_checkout_http_pg/fuzz.rs"]
+mod checkout_fuzz;

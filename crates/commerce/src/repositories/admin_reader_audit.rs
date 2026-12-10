@@ -11,7 +11,7 @@ pub enum AdminReadAction {
 }
 
 impl AdminReadAction {
-    fn as_str(self) -> &'static str {
+    const fn as_str(self) -> &'static str {
         match self {
             Self::UnsealedBody => "unsealed_body",
             Self::SealedChapterGrant => "sealed_chapter_grant",
@@ -77,5 +77,27 @@ impl PgAdminChapterAccessAudit {
         .map_err(|_| DeliveryError::Unavailable)?;
         tx.commit().await.map_err(|_| DeliveryError::Unavailable)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn admin_read_action_labels_are_const_and_exact() {
+        const LABELS: [&str; 3] = [
+            AdminReadAction::UnsealedBody.as_str(),
+            AdminReadAction::SealedChapterGrant.as_str(),
+            AdminReadAction::SealedAssetGrant.as_str(),
+        ];
+        assert_eq!(
+            LABELS,
+            [
+                "unsealed_body",
+                "sealed_chapter_grant",
+                "sealed_asset_grant"
+            ]
+        );
     }
 }

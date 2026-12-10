@@ -86,6 +86,73 @@ async fn explicit_settings_work_without_subject_and_gets_do_not_create_state() {
 
 #[tokio::test]
 #[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn home_fill_checks_session_hides_and_occupied_books_before_limit() {
+    let (pool, store, actor, occupied) = fixture("home-fill").await;
+    let digest: [u8; 32] = sha2::Sha256::digest(format!("home-fill:{actor}")).into();
+    sqlx::query(
+        "INSERT INTO sessions(token_hash,user_id,expires_at)
+         VALUES($1,$2,now()+interval '1 hour')",
+    )
+    .bind(digest.as_slice())
+    .bind(actor)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let viewer = Some((actor, &digest));
+    assert!(store
+        .home_organic_fill(viewer, &[])
+        .await
+        .unwrap()
+        .is_empty());
+    let full = (1..=40).collect::<Vec<i64>>();
+    assert!(store
+        .home_organic_fill(viewer, &full)
+        .await
+        .unwrap()
+        .is_empty());
+    let original = store.home_organic_fill(viewer, &[occupied]).await.unwrap();
+    assert!(!original.is_empty());
+    assert!(original.len() <= 39);
+    assert!(original.iter().all(|(id, _)| *id != occupied));
+    assert_eq!(counts(&pool, actor).await, (0, 0, 0, 0));
+
+    let hidden = original[0].0;
+    store
+        .set_feedback(
+            actor,
+            hidden,
+            Choice::NotInterested,
+            0,
+            &new_ticket().unwrap(),
+        )
+        .await
+        .unwrap();
+    let filled = store.home_organic_fill(viewer, &[occupied]).await.unwrap();
+    assert!(filled.len() <= 39);
+    assert!(filled
+        .iter()
+        .all(|(id, _)| *id != hidden && *id != occupied));
+    assert_eq!(counts(&pool, actor).await, (1, 1, 1, 0));
+    assert!(store
+        .home_organic_fill(Some((actor, &[0; 32])), &[occupied])
+        .await
+        .unwrap()
+        .is_empty());
+    sqlx::query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1")
+        .bind(digest.as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(store
+        .home_organic_fill(viewer, &[occupied])
+        .await
+        .unwrap()
+        .is_empty());
+}
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
 async fn retired_consent_writes_cannot_change_explicit_choices_or_receipts() {
     let (pool, store, actor, book) = fixture("scope").await;
     let key = new_ticket().unwrap();

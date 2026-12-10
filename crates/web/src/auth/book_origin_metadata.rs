@@ -321,6 +321,15 @@ pub(super) async fn index(
         super::author_price_defaults::book_form(id, value, volume, &csrf)
     });
     if owner {
+        match state.authoring.owned_paid_opening_form(&digest, id).await {
+            Ok(view) => {
+                owner_sections.push_str(&super::author_opening_settings::book_form(id, view, &csrf))
+            }
+            Err(AuthorError::Missing | AuthorError::Forbidden) => {
+                return deny(StatusCode::NOT_FOUND);
+            }
+            Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+        }
         match state
             .authoring
             .owned_paid_opening_draft_pause(&digest, id)

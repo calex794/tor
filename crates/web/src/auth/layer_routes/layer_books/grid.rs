@@ -245,12 +245,8 @@ pub(super) fn detail(
     }
     let mut tiles = String::new();
     let mut visible = Vec::new();
-    let mut included = Vec::new();
     for book in &books.books {
         visible.push(book.id.to_string());
-        if book.included {
-            included.push(book.id.to_string());
-        }
         let staged_selected = if book.included {
             !draft.removals.contains(&book.id)
         } else {

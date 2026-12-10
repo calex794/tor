@@ -112,34 +112,65 @@
   .home-special-carousel__viewport { scroll-behavior: auto; }
 }
 
-/* PROMO-P1: server-rendered home editorial strip. No floating overlays. */
+/* HOME-PROMO-01: full-width, native-scroll editorial cover shelf.
+   Keep the same horizontal composition in all three appearance modes. */
 .tor-promo-strip {
-  padding: 10px 0;
-  background: #131828;
-  color: #f7f8ff;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px 0 0;
+  background: var(--bg-surface);
+  color: var(--text-main);
 }
-.tor-promo-strip__inner {
+.tor-promo-strip__heading {
+  margin: 0 12px 4px;
+  color: var(--text-muted);
+  font-size: var(--tor-type-hint);
+  font-weight: 750;
+}
+.tor-promo-strip__track {
+  box-sizing: border-box;
   display: flex;
-  gap: 24px;
-  align-items: center;
-  justify-content: space-between;
+  width: 100%;
+  min-width: 0;
+  gap: 10px;
+  padding: 4px 12px 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
 }
-.tor-promo-strip__copy { display: grid; gap: 4px; min-width: 0; }
-.tor-promo-strip__copy strong {
-  font-size: clamp(16px, 2.3vw, 24px);
-  line-height: 1.25;
-  overflow-wrap: anywhere;
+.tor-promo-strip__track:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: -2px;
 }
-.tor-promo-strip__eyebrow {
-  color: #c4b5fd;
-  font-size: 12px;
-  font-weight: 700;
+.tor-promo-strip__card {
+  flex: 0 0 clamp(120px, 7.3vw, 136px);
+  scroll-snap-align: start;
 }
-.tor-promo-strip__cta {
-  flex: 0 0 auto;
-  text-align: center;
+.tor-promo-strip__card .book-mini-card__link {
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
 }
-@media (max-width: 640px) {
-  .tor-promo-strip__inner { align-items: stretch; flex-direction: column; gap: 10px; }
-  .tor-promo-strip__cta { width: 100%; }
+.tor-promo-strip__card .book-mini-card__link:hover {
+  transform: none;
+}
+.tor-promo-strip__card .book-mini-card__cover {
+  border-radius: var(--radius-sm);
+}
+.tor-promo-strip__card .book-mini-card__body {
+  padding-top: 6px;
+}
+.tor-promo-strip__card .book-mini-card__title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 650;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }

@@ -2601,10 +2601,28 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 and all(_contains_scoped_call(submit, {operation}) for operation in (
                     "create_owned_book", "create_owned_book_with_session",
                     "create_owned_book_with_schedule_template",
+                    "create_owned_book_with_opening_settings",
                 ))
                 and "session_token_digest(&token)" in submit
                 and "book_guest_reading::lock_session(&mut tx, session).await? != user_id" in repo
                 and "author_delayed_template::select_revision(&mut tx, user_id, revision)" in repo
+                and "paid_opening_settings::insert_creation_settings(&mut tx, user_id, book_id, opening)" in repo
+                and "opening != PaidOpeningWrite::Off" in repo
+            )
+        elif entry["source"] == "crates/web/src/auth/author_opening_settings.rs":
+            repo = _production((root / "crates/books/src/repositories/postgres/paid_opening_settings.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = bool(
+                (entry["method"], entry["template"], entry["handler"], policy)
+                == ("POST", "/me/books/{id}/settings/paid-opening", "save_book", "owner")
+                and re.search(r"\.save_paid_opening_book_settings\s*\(\s*&digest\s*,\s*id\s*,"
+                              r"\s*\(ownership,\s*form\.expected_revision\)\s*,\s*selection", body)
+                and "session_token_digest(&token)" in body
+                and "let actor = lock_session(&mut tx, digest).await?" in repo
+                and "lock_owned_book(&mut tx, book, actor).await?" in repo
+                and "owner_user_id=$2" in repo
+                and "ownership != expected_ownership" in repo
+                and "WHERE book_paid_opening_settings.revision=$4 RETURNING revision" in repo
             )
         elif (entry["source"] == "crates/web/src/auth/book_origin_metadata/delayed_publication.rs"
               and entry["template"] == "/me/books/{id}/settings/delayed-publication"):
@@ -2702,6 +2720,19 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             and "WHERE user_id=$1 AND revision=$2 RETURNING revision" in repo
         ):
             errors.append(f"{label}: missing session-bound delayed template CAS")
+    elif (entry["source"] == "crates/web/src/auth/author_opening_settings.rs"
+          and entry["template"] == "/me/settings/paid-opening"):
+        repo = _production((root / "crates/books/src/repositories/postgres/paid_opening_settings.rs")
+                           .read_text(encoding="utf-8"))
+        if not (
+            (entry["method"], entry["handler"], policy) == ("POST", "save_account", "session")
+            and re.search(r"\.save_paid_opening_account_default\s*\(\s*&digest\s*,\s*form\.expected_revision\s*,\s*cadence", body)
+            and "session_token_digest(&token)" in body
+            and "let actor = lock_session(&mut tx, digest).await?" in repo
+            and ".bind(actor)" in repo
+            and "WHERE author_paid_opening_defaults.revision=$2 RETURNING revision" in repo
+        ):
+            errors.append(f"{label}: missing session-bound opening default CAS")
     elif entry["source"] == "crates/web/src/auth/author_price_defaults.rs":
         price_binding = {
             ("POST", "/me/settings/chapter-price", "save_account", "session"):

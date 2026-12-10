@@ -52,7 +52,7 @@ fn target(dir: &str, scope: &str) -> Option<(Direction, PrivateScope)> {
     };
     Some((direction, scope))
 }
-fn slug(dir: Direction) -> &'static str {
+const fn slug(dir: Direction) -> &'static str {
     match dir {
         Direction::Forward => "s3-to-pg",
         Direction::Reverse => "pg-to-s3",
@@ -390,6 +390,16 @@ fn accepted() -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inventory_direction_slugs_are_const_and_exact() {
+        const SLUGS: [&str; 3] = [
+            slug(Direction::Forward),
+            slug(Direction::Reverse),
+            slug(Direction::Body),
+        ];
+        assert_eq!(SLUGS, ["s3-to-pg", "pg-to-s3", "get-sha"]);
+    }
+
     #[test]
     fn only_private_directions_and_scopes() {
         assert!(target("pg-to-s3", "chapter").is_some());
