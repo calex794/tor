@@ -261,6 +261,10 @@ pub(super) fn decode_lexical_cursor(
     for digits in hex.as_bytes().as_chunks::<2>().0 {
         decoded.push((hex_nibble(digits[0])? << 4) | hex_nibble(digits[1])?);
     }
+    // PostgreSQL text cannot represent an embedded NUL, even in valid UTF-8.
+    if decoded.contains(&0) {
+        return Err(SearchError::Invalid);
+    }
     let key = String::from_utf8(decoded).map_err(|_| SearchError::Invalid)?;
     Ok((Some(key), id))
 }
@@ -390,6 +394,26 @@ pub(super) async fn taxonomy_options(pool: &PgPool) -> Result<TaxonomyOptions, S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lexical_cursor_rejects_nul_and_preserves_valid_keys() {
+        for sort in [CatalogSort::Title, CatalogSort::Author] {
+            for key in ["\0", "\0a", "a\0", "a\0b", "я\0书"] {
+                let cursor = encode_lexical_cursor(sort, key, 1);
+                assert_eq!(
+                    decode_lexical_cursor(Some(&cursor), sort),
+                    Err(SearchError::Invalid)
+                );
+            }
+            for key in ["", "a", "Жюль", "书", "a\tb", "é"] {
+                let cursor = encode_lexical_cursor(sort, key, 1);
+                assert_eq!(
+                    decode_lexical_cursor(Some(&cursor), sort),
+                    Ok((Some(key.to_owned()), 1))
+                );
+            }
+        }
+    }
 
     #[test]
     fn cursor_hex_is_const_and_lowercase_only() {
