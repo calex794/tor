@@ -1034,3 +1034,46 @@ removals (9 accepted; 101 pending), 253 retained, 529 outstanding
 missing_const_for_fn. Combined expected syntax/API count 782; verify
 actual diagnostic count, cargo exit, and new coordinates, not only status.
 No runtime performance claim, no policy or dependency change, no deployment.
+
+## Syntax/API: stable const mappings (RUST-SYNTAX-06A)
+
+See [const review](rust-syntax-06a.md): first 20/529 original
+missing_const_for_fn coordinates, six proposed changes and 14
+intentional retentions. Five tests exercise const evaluation and
+exact existing mappings. Standalone expected syntax/API 877;
+fresh compiler and integration evidence required.
+
+## Syntax/API: stable domain const contracts (RUST-SYNTAX-06B)
+
+See [domain const review](rust-syntax-06b.md): 46 Accounts,
+Contracts and Discussions candidates, 16 proposed corrections,
+30 intentional retentions, eight compile-time evaluation tests.
+Cumulative 66/529 const candidates reviewed with 06A.
+
+## Const-function consolidated acceptance (06A and 06B)
+
+Accepted #1714 on main 506f5259eaca2950acc5f2326ffe77aa11a6e439;
+exact tested tree bea2cf6b823e547b85903adf624c2a62c6043a0a.
+Integration 25/25, five workflows successful; Production audit
+48520965357, artifact 16393140690, syntax/API 782, missing_const_for_fn
+529, numeric 413, memory/work 69, resource lifetime 38, cargo exit 0.
+
+Integrate original #1722 a58e243a and #1724 01296253. No overlap in
+Rust paths with one another or accepted main. 16 distinct paths total:
+13 Rust files and three documentation files. Copy all non-shared
+source blobs by SHA, except the exact test-module relocation in
+image_pipeline/validate.rs. The #1722 image and demo Clippy gates
+rejected items_after_test_module; move its unchanged const MIME-label
+test module after the final production item. Do not suppress the lint
+or change image container checks. #1724 passed all four workflows and
+25/25 Integration CI before consolidation. Preserve both audit documents,
+all main changes, and both source heads as parents.
+
+66/529 original const candidates classified: 22 proposed removals,
+44 retained. Original overall syntax queue 429/892 classified; 132
+proposed removals (110 accepted; 22 pending), 297 retained, 463 open.
+Expected combined Production syntax/API 760, const 507; actual counts
+require fresh complete compiler evidence. Const qualification enables
+compile-time calls; no guaranteed runtime acceleration or new policy.
+Require exact combined full Integration CI, repository rules and three
+advisory profiles; no local compiler verification or deployment.
