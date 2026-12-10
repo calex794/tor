@@ -1,6 +1,9 @@
 //! Actual C -> G selected source against disposable PG18 and MinIO.
 //! The injected race changes real PG generations during real Range I/O.
 use super::*;
+
+#[path = "drop_u_tariff_candidate.rs"]
+mod tariff_candidate;
 use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
@@ -83,6 +86,7 @@ pub(super) async fn verify(
     let before = selections.selection(member, STORE).await.unwrap();
     assert_eq!(before.generation, 4);
     assert!(before.pack.is_none());
+    let tariff = tariff_candidate::single(url, member).await;
     let expected = Some("PACK catalog member 1 😀".to_owned());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
     assert!(selections
@@ -90,6 +94,7 @@ pub(super) async fn verify(
         .await
         .unwrap());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
+    tariff_candidate::selected(url, member, pack_id, tariff).await;
 
     // Selected PACK failure must not silently return the old SINGLE.
     assert_eq!(
