@@ -31,32 +31,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      # Temporary draft-only resolver: remove together with committing the actual lock.
-      - name: Generate candidate lock delta (draft diagnostic only)
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'fix/rustsec-lettre-ecdsa-20261211' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          trap 'git restore --source=HEAD -- Cargo.lock' EXIT
-          cargo update -p lettre --precise 0.11.26
-          echo 'TOR_LETTRE_LOCK_DIFF_BEGIN'
-          git diff --no-ext-diff -- Cargo.lock
-          echo 'TOR_LETTRE_LOCK_DIFF_END'
-          rc=0
-          cargo update -p ecdsa || rc=$?
-          echo "TOR_ECDSA_UPDATE_EXIT=$rc"
-          echo 'TOR_SECURITY_LOCK_DIFF_BEGIN'
-          git diff --no-ext-diff -- Cargo.lock
-          echo 'TOR_SECURITY_LOCK_DIFF_END'
-          python3 - <<'PY'
-          import tomllib
-          from pathlib import Path
-          packages = tomllib.loads(Path("Cargo.lock").read_text())["package"]
-          for package in packages:
-              if package["name"] in ("lettre", "ecdsa", "p256", "aws-sigv4"):
-                  print("TOR_SECURITY_CANDIDATE", package["name"], package["version"])
-          PY
-          exit "$rc"
       - name: Resolve and record dependency snapshot
         id: snapshot
         shell: bash
