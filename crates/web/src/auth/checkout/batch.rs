@@ -67,13 +67,11 @@ pub(super) async fn buy_for_actor(
         Some(key) => key,
         None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
     };
-    let actor = match PositiveId::new(actor) {
-        Ok(actor) => actor,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(actor) = PositiveId::new(actor) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
-    let wallet = match WalletId::new(actor.get()) {
-        Ok(wallet) => wallet,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(wallet) = WalletId::new(actor.get()) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let mut offers = Vec::with_capacity(input.chapters.len());
     for selected in input.chapters {
@@ -96,9 +94,8 @@ pub(super) async fn buy_for_actor(
             expected_price,
         });
     }
-    let command = match BatchPurchaseCommand::new(actor, wallet, offers, key) {
-        Ok(command) => command,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(command) = BatchPurchaseCommand::new(actor, wallet, offers, key) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     match state.checkout.checkout_batch_once(&command).await {
         Ok(receipt) => private_response(

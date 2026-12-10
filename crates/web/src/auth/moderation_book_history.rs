@@ -178,9 +178,8 @@ pub(super) async fn reviewed_index(
         Ok(kind) => kind,
         Err(()) => return deny(StatusCode::BAD_REQUEST),
     };
-    let outcome = match read_filter(query.outcome.as_deref(), &["approved", "rejected"]) {
-        Ok(outcome) => outcome,
-        Err(()) => return deny(StatusCode::BAD_REQUEST),
+    let Ok(outcome) = read_filter(query.outcome.as_deref(), &["approved", "rejected"]) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let before = match query
         .before

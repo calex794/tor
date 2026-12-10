@@ -669,3 +669,121 @@ contract, lint allowances or deployment changes. Expected 883 remaining
 original syntax/API coordinates if fresh audit confirms the nine removals.
 Local compilation/rustfmt not checked; exact full CI and three profiles
 required before acceptance. No measured performance improvement claimed.
+
+## Syntax/API review: explicit failure guards (RUST-SYNTAX-05A)
+
+Accepted Syntax-01 main 7abf2f70fd5eccce4471480f8b882b97f4c0d014;
+Production audit 48445263834, artifact 16354406272, tested merge
+a00f816081cb45e0282453cc6331ab369ba54150. Deduplicated raw Cargo
+manual_let_else primary coordinates: 138 in 85 files, Web 129,
+Discussions 4, Books 2, Storage 2, Mail 1. Review the actual match
+expressions, not only lint names. Do not apply HasPlaceholders suggestions
+mechanically. Keep this tranche bounded to synchronous validation.
+
+| Decision | Coordinates |
+| --- | ---: |
+| Proposed let-else conversion | 44 |
+| Retained after expression review | 73 |
+| Deferred for next tranche | 21 |
+| Total | 138 |
+
+44 uniquely matched original expressions in 31 existing Web Rust files
+are changed to let-else with the same successful binding, scrutinee,
+error status and immediate return. Form/Query destructuring, bounded
+price/ID/cursor parsing, canonical registration request, paid/free
+comment validation, checkout input and layer/filter checks are unchanged.
+No await, transaction, new resource, query, retry, permission decision,
+SQL, schema, dependency, assertion, or error variant is changed. Preserve
+all clones and ownership transfers, HTTP error and secure response helpers.
+Do not treat syntax cleanup as measured runtime improvement. Existing full
+CI and three compiler profiles required; local compiler/rustfmt unavailable.
+
+Retain the following original coordinates (paths relative to crates/).
+These are explicit scope/readability decisions, not assertions that
+let-else is impossible or that a defect has been established:
+
+| Group | Coordinates | Reason |
+| --- | --- | --- |
+| Transaction/reconciliation (8) | books/src/repositories/postgres/book_delayed_schedule/frontier.rs:218; books/src/repositories/postgres/book_delayed_schedule/release.rs:114; discussions/src/repositories/paid_chapter_comments.rs:78; discussions/src/repositories/public_book_comments.rs:158,417; discussions/src/repositories/public_chapter_comments.rs:120; storage/src/repositories/reconciliation_body.rs:191; storage/src/repositories/reconciliation_reverse.rs:189 | Retain explicit transaction begin, rollback and error-evidence recording. No release-order or reconciliation change justified. |
+| Symmetric fixture alternatives (2) | mail/tests/quota_pg/postbox_profile/operator_test.rs:92; web/tests/scheduled_release_http_pg/seo_chapter_checkpoint.rs:49 | Keep symmetric success/conflict and exactly-one-worker match witnesses; do not make test patterns less clear. |
+| Resource acquisition (4) | web/src/auth/notification_proof_delivery.rs:65; web/src/auth/reset_delivery.rs:59; web/src/free_pack_http.rs:319; web/src/free_pack_http/layer_archive.rs:136 | Preserve child process and semaphore permit acquisition/drop scopes. |
+| Explicit branches (4) | web/src/auth/account_form_http.rs:296,445; web/src/auth/audience_http/returns.rs:41; web/src/recommendation_http/decorate.rs:150 | Keep invite error rendering, invalid-auth observation, allowed-days match and original response fallback on invalid UTF-8 explicit. |
+
+The 55 awaited or async-failure expressions below retain their exact
+match form. This avoids changing temporary destruction boundaries across
+await/return or body/worker handling after the previously accepted
+resource-lifetime and Edition review. No new lock defect is asserted.
+
+| File | Lines | Count |
+| --- | --- | ---: |
+| web/src/achievement_consumer.rs | 13 | 1 |
+| web/src/auth.rs | 502 | 1 |
+| web/src/auth/account_home.rs | 38,42,46,55,61 | 5 |
+| web/src/auth/admin_entry/sessions.rs | 204 | 1 |
+| web/src/auth/admin_mail_cost/activation.rs | 378 | 1 |
+| web/src/auth/admin_s3.rs | 71 | 1 |
+| web/src/auth/author_book_page.rs | 67 | 1 |
+| web/src/auth/batch_checkout_browser.rs | 311,374 | 2 |
+| web/src/auth/book_likes.rs | 109,122 | 2 |
+| web/src/auth/book_origin_metadata.rs | 294,305 | 2 |
+| web/src/auth/book_registration_http.rs | 31,40,44 | 3 |
+| web/src/auth/chapter_thanks.rs | 97 | 1 |
+| web/src/auth/checkout_browser.rs | 159 | 1 |
+| web/src/auth/continuation_stats.rs | 50,89 | 2 |
+| web/src/auth/direct_swap_browser.rs | 125 | 1 |
+| web/src/auth/layer_routes/layer_create.rs | 64 | 1 |
+| web/src/auth/library_actions.rs | 125 | 1 |
+| web/src/auth/library_page.rs | 24,59,63 | 3 |
+| web/src/auth/moderation_books.rs | 353 | 1 |
+| web/src/auth/moderation_covers.rs | 230,238,307 | 3 |
+| web/src/auth/moderation_registration.rs | 246 | 1 |
+| web/src/auth/package_covers.rs | 189 | 1 |
+| web/src/auth/private_reader.rs | 58 | 1 |
+| web/src/auth/profile_http.rs | 116,144 | 2 |
+| web/src/auth/public_profile.rs | 61,71 | 2 |
+| web/src/auth/purchased_library.rs | 50 | 1 |
+| web/src/auth/session_security.rs | 45,92 | 2 |
+| web/src/auth/text_issues.rs | 82 | 1 |
+| web/src/author_chapter_http.rs | 353 | 1 |
+| web/src/author_chapter_http/chapter_import.rs | 181 | 1 |
+| web/src/author_chapter_http/schedule.rs | 45 | 1 |
+| web/src/author_cover_http/package_cover.rs | 99 | 1 |
+| web/src/cover_cdn_lifecycle.rs | 84 | 1 |
+| web/src/flow_exposure/client.rs | 94 | 1 |
+| web/src/lib.rs | 299 | 1 |
+| web/src/recommendation_http/admin.rs | 181 | 1 |
+| web/src/recommendation_http/decorate.rs | 146 | 1 |
+| web/tests/free_author_s3_pg/traffic.rs | 76 | 1 |
+
+The following 21 synchronous composite/long expressions remain OPEN
+for 05B: compare full source contexts and decide individually, including
+paired version IDs, financial commands, guest policy, encrypted profile,
+chapter authoring and long HTTP rendering. Do not count as retained or
+corrected until reviewed against the next source candidate.
+
+| File | Lines | Count |
+| --- | --- | ---: |
+| web/src/auth.rs | 562 | 1 |
+| web/src/auth/admin_mail_cost/mod.rs | 355 | 1 |
+| web/src/auth/book_origin_metadata/guest_reading.rs | 80 | 1 |
+| web/src/auth/checkout.rs | 79,106 | 2 |
+| web/src/auth/checkout/batch.rs | 62,80 | 2 |
+| web/src/auth/checkout_browser.rs | 177 | 1 |
+| web/src/auth/complete_chapter.rs | 72 | 1 |
+| web/src/auth/direct_swap_browser.rs | 237 | 1 |
+| web/src/auth/moderation_book_history.rs | 174,185 | 2 |
+| web/src/auth/private_reader.rs | 54 | 1 |
+| web/src/author_chapter_http.rs | 198,206,455 | 3 |
+| web/src/author_chapter_http/paid_editor.rs | 94 | 1 |
+| web/src/author_chapter_images.rs | 297 | 1 |
+| web/src/flow_exposure/report.rs | 125 | 1 |
+| web/src/operator_traces.rs | 210 | 1 |
+| web/src/public_reader_http.rs | 329 | 1 |
+
+Cumulative original Syntax/API queue across 01 through 05A:
+342/892 classified; 93 proposed corrections (9 accepted; 84 pending),
+249 intentionally retained; 550 outstanding (21 manual_let_else and
+529 missing_const_for_fn). Expected standalone Syntax/API count 839,
+and 799 after all prepared fixes, subject to fresh compiler evidence.
+Separate from pending #1714, #1717 and #1718; reconcile documentation
+and any source overlap before combined acceptance. No deployment.

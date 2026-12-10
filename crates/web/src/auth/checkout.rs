@@ -84,9 +84,8 @@ pub(super) async fn buy(
         Some(key) => key,
         None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
     };
-    let actor = match PositiveId::new(actor) {
-        Ok(actor) => actor,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(actor) = PositiveId::new(actor) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let (chapter_id, version_id) = match (
         positive(&input.chapter_id),
@@ -99,9 +98,8 @@ pub(super) async fn buy(
         Ok(price) if price.get() > 0 => price,
         _ => return deny(StatusCode::UNPROCESSABLE_ENTITY),
     };
-    let wallet = match WalletId::new(actor.get()) {
-        Ok(wallet) => wallet,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(wallet) = WalletId::new(actor.get()) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let command = match PurchaseCommand::new(
         actor,

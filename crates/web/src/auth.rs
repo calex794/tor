@@ -464,9 +464,8 @@ async fn create_book(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let request = match book_registration_http::request(actor, &form) {
-        Ok(request) => request,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    let Ok(request) = book_registration_http::request(actor, &form) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let created = book_registration_http::submit(&state, &headers, actor, &form, &request).await;
     match created {
