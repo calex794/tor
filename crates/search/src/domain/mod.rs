@@ -37,7 +37,7 @@ impl CatalogSort {
             _ => Err(SearchError::Invalid),
         }
     }
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Oldest => "oldest",
             Self::Newest => "newest",
@@ -159,6 +159,18 @@ pub fn normalize_language(raw: Option<&str>) -> Result<Option<String>, SearchErr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn catalog_sort_labels_are_const_and_exact() {
+        const LABELS: [&str; 4] = [
+            CatalogSort::Oldest.as_str(),
+            CatalogSort::Newest.as_str(),
+            CatalogSort::Title.as_str(),
+            CatalogSort::Author.as_str(),
+        ];
+        assert_eq!(LABELS, ["oldest", "newest", "title", "author"]);
+    }
+
     #[test]
     fn f_03_rejects_bad_queries() {
         assert_eq!(validate(" ", None, 20), Err(SearchError::Invalid));

@@ -1077,3 +1077,17 @@ require fresh complete compiler evidence. Const qualification enables
 compile-time calls; no guaranteed runtime acceleration or new policy.
 Require exact combined full Integration CI, repository rules and three
 advisory profiles; no local compiler verification or deployment.
+
+## Syntax/API const review: Social and Search (06C)
+
+Accepted #1722 and #1724 on main 1f36053b7536faaa20b301bcb704d6834f4f8f63.
+Production artifact 16401364166 confirms 22 const removals and two new
+policy-function candidates; actual syntax/API 762, const 509. Both new
+candidates retained as runtime policies. Review 43 original Social/Search
+coordinates: eight proposed Search conversions, 35 retained. See
+[rust-syntax-06c.md](rust-syntax-06c.md) for all coordinates and decisions.
+Original const queue 109/529 classified, 30 proposed (22 accepted), 79
+retained, 420 outstanding. Original overall syntax queue 472/892 classified,
+132 accepted, eight pending, 332 retained, 420 outstanding; two additional
+retained policy functions tracked separately. Fresh expected syntax 754,
+const 501. No local compiler check or deployment; require full exact CI.
