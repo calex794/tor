@@ -3,6 +3,9 @@
 //! Runs inside the real isolated S034 MinIO/PostgreSQL HTTP acceptance fixture.
 use super::*;
 
+#[path = "grant_fuzz.rs"]
+mod grant_fuzz;
+
 async fn assert_rejected(
     app: &Router,
     edition: (i64, i64, i64),
@@ -153,6 +156,14 @@ pub(super) async fn verify_isolated_text_grants(
         .as_str()
         .is_some_and(|url| url.starts_with(ENDPOINT)));
     assert!(!signed.to_string().contains(MARKDOWN));
+    grant_fuzz::verify(
+        app,
+        url,
+        accounts,
+        (buyer, &session, csrf),
+        (chapter, purchase, v1),
+    )
+    .await;
 
     pg(
         url,
