@@ -629,3 +629,85 @@ lock lifetimes are safe. Memory 69: 68 reviewed ownership sites and
 one deliberate concurrent test collection. No policy, schema,
 dependency, runtime code or deployment changes in this follow-up.
 Require exact candidate full CI and all three advisory profiles.
+
+## Syntax/API review: Option and Result branches (RUST-SYNTAX-02)
+
+Baseline: Production audit 48438665682, artifact 16350499963, accepted
+main dd457f2df08b985c984a1ec8ae56a9075cf16e41. Review all 60 original
+`option_if_let_else` coordinates (46 Web, 14 other crates). Clippy marks
+these suggestions MaybeIncorrect; do not apply them mechanically.
+
+Five proposed corrections: use map_or with the existing canonical-order
+function and constant overflow fallback; unwrap_or for the operator-test
+timeout outcome; ok_or for the ranking session's absent-user case; map_or
+with the existing constructors for resolved registration and support
+sources. Keep all awaits, guard lifetimes, error outcomes and source
+validation. Add exact append-ceiling tests for zero, i32::MAX - 1 and
+i32::MAX. No new eager expensive work, policy or public API change.
+
+| Domain | Reviewed | Proposed | Retained |
+| --- | ---: | ---: | ---: |
+| Accounts | 2 | 0 | 2 |
+| Books | 4 | 1 | 3 |
+| Commerce | 2 | 0 | 2 |
+| Discussions | 1 | 0 | 1 |
+| Mail | 2 | 1 | 1 |
+| Reading | 1 | 0 | 1 |
+| Search | 2 | 0 | 2 |
+| Web | 46 | 3 | 43 |
+| Total | 60 | 5 | 55 |
+
+Retained positions below use original artifact paths (relative to crates/)
+and coordinates. Preserve explicit branching for policy, distinct states,
+lazy side effects, templates or test readability; no lint suppression.
+
+| File and original lines | Retained | Reason |
+| --- | ---: | --- |
+| accounts/src/services/login_identity.rs:42 | 1 | Explicit authentication digest namespaces |
+| accounts/src/services/validation.rs:47 | 1 | Random fallback generated only when absent |
+| books/src/repositories/guest_prefix/scheduler.rs:101 | 1 | Explicit scheduler cursor states |
+| books/src/repositories/postgres/book_creation.rs:121 | 1 | Digest ownership and conditional transform |
+| books/tests/book_slot_occurrences_pg.rs:113 | 1 | Winner/loser test and lazy unwrap |
+| commerce/src/repositories/admin_reader_entitlements.rs:274,317 | 2 | Explicit allowed and denied outcomes |
+| discussions/src/domain/spoilers.rs:54 | 1 | Two distinct parser branches |
+| mail/src/domain/quota/identity/mod.rs:173 | 1 | Distinct IPv4/IPv6 digest namespaces |
+| reading/src/repositories/notification_preferences.rs:35 | 1 | Missing row versus invalid stored preference |
+| search/src/services/seo.rs:33,57 | 2 | Explicit SEO gate and invalid-identity denial |
+| web/src/auth/account_form_http.rs:477 | 1 | Password verification versus dummy work |
+| web/src/auth/admin_mail_cost/profile.rs:78 | 1 | Distinct profile-display states |
+| web/src/auth/audience_http/render/group_returns.rs:169 | 1 | Explicit filter URL alternatives |
+| web/src/auth/audience_http/render/groups.rs:252 | 1 | Explicit filter URL alternatives |
+| web/src/auth/auth_observation.rs:64 | 1 | Paired source/subnet values |
+| web/src/auth/batch_checkout_browser.rs:412 | 1 | Stale-offer denial versus confirmation |
+| web/src/auth/book_access_level.rs:29,36 | 2 | Age-policy branches and form construction |
+| web/src/auth/book_comments.rs:132,181,320 | 3 | Overflow fallback, authenticated form/token, canonical payload |
+| web/src/auth/book_ownership_finance.rs:81 | 1 | Explicit financial form availability |
+| web/src/auth/book_stats_http.rs:113 | 1 | Cursor URL readability |
+| web/src/auth/chapter_comments.rs:64 | 1 | Canonical comment scope payload |
+| web/src/auth/layer_routes/layer_books/grid.rs:65 | 1 | Ordered cover fallbacks |
+| web/src/auth/postbox_feedback.rs:74 | 1 | Explicit missing-config logging |
+| web/src/auth/referral_alias.rs:77 | 1 | Explicit status and failure mapping |
+| web/src/auth/support_bundle/../support_identity.rs:66 | 1 | Distinct privacy-preserving identity namespaces |
+| web/src/auth_cookies.rs:134 | 1 | Explicit missing-Origin policy and CSRF comment |
+| web/src/author_chapter_pages.rs:422 | 1 | Nested schedule status/template |
+| web/src/book_follow_page.rs:160 | 1 | Paired paid-prefix and editability policy |
+| web/src/operator_overview.rs:132,140,148,177,195 | 5 | Distinct measured/unmeasured templates |
+| web/src/pages.rs:307 | 1 | Ordered reader action choices |
+| web/src/pages/layer_storefront.rs:31,227 | 2 | Cover priority and term display |
+| web/src/pages/library.rs:298 | 1 | Explicit purchase/access/checkout states |
+| web/src/pages/profile_settings.rs:22 | 1 | Separate immutable-handle and form templates |
+| web/src/pages/reader_free_comments.rs:27 | 1 | Distinct comment/reply form fields |
+| web/src/pages/reader_paid.rs:166 | 1 | Active versus locked navigation markup |
+| web/src/paid_grants_http/paid_comments.rs:223 | 1 | Canonical comment scope payload |
+| web/src/seo_http.rs:124,152,175 | 3 | Explicit HTTP success/failure responses |
+| web/tests/book_follow_http_pg.rs:146 | 1 | Fixture URL readability |
+| web/tests/drop_04a_pack_direct_pg_minio/layer_archive.rs:126 | 1 | Fixture cookie alternatives |
+| web/tests/layer_checkout_http_pg.rs:70 | 1 | Fixture cookie alternatives |
+| web/tests/layer_free_private_s3_pg.rs:111 | 1 | Fixture cookie alternatives |
+| web/tests/paid_grants_s3_pg/drop_u_server_source.rs:167 | 1 | Distinct fixture SQL conditions |
+| web/tests/paid_grants_s3_pg/opening_retains_purchase.rs:599 | 1 | Explicit fixture add/drop constraint SQL |
+
+Total original syntax/API review: 69/892 classified across packages 01
+and 02, 14 proposed removals and 55 intentionally retained. Package 01
+has independent pending CI; counts are planned, not compiler-confirmed.
+Run full integration and three advisory profiles before acceptance.
