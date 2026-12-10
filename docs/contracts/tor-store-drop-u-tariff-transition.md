@@ -127,3 +127,19 @@ with illustrations remain ineligible until asset parity is independently
 proved. Mandatory DROP_U_TARIFF_SINGLE_PACK_RACES_OK and
 DROP_U_TARIFF_ILLUSTRATED_DENIAL_OK. This is not a checkout-race, illustrated
 transition, 1000-switch benchmark or production activation proof.
+
+## DROP-U2c3b: checkout versus same-edition opening
+
+The existing D checkout Book SHARE fence is tested against B's Book UPDATE
+fence in both forced orders, for selected PACK and restored SINGLE. A live
+Chapter blocker stops the opening only after it owns Book UPDATE; D must
+wait behind it and then reject the now-free offer without a wallet debit,
+purchase fact, ledger entry or command receipt. In the reverse order a live
+Wallet blocker keeps the paid checkout holding Book SHARE; the opening
+must wait, then change only tariff metadata. Exactly one purchase/ledger
+entry is retained against the original edition; replay returns the same
+purchase without another debit. The B receipt count advances once and the
+edition/physical snapshot remains unchanged in either order. Mandatory
+DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK. This does not yet prove historical
+D/G reader delivery after the tariff changes; that remains DROP-U2d.
+No checkout runtime, schema, entitlement or production routing change.

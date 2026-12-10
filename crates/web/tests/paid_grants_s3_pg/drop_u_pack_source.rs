@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "drop_u_tariff_candidate.rs"]
 mod tariff_candidate;
+#[path = "drop_u_tariff_checkout.rs"]
+mod tariff_checkout;
 use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
@@ -97,6 +99,7 @@ pub(super) async fn verify(
     tariff_candidate::selected(url, member, pack_id, tariff).await;
     tariff_candidate::atomic(url, member, &source, &failed).await;
     tariff_candidate::concurrent_switches(url, member, &source).await;
+    tariff_checkout::verify(url, member, &source).await;
 
     // Selected PACK failure must not silently return the old SINGLE.
     assert_eq!(
@@ -140,6 +143,8 @@ pub(super) async fn verify(
     assert_eq!(read(&authority, &failed, member).await.unwrap(), expected);
     // SINGLE must work even when the unused PACK provider is unavailable.
     tariff_candidate::concurrent_switches(url, member, &failed).await;
+    tariff_checkout::verify(url, member, &failed).await;
+    println!("DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK");
     println!("DROP_U_TARIFF_SINGLE_PACK_RACES_OK");
     println!("DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK");
 }
