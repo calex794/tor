@@ -629,3 +629,43 @@ lock lifetimes are safe. Memory 69: 68 reviewed ownership sites and
 one deliberate concurrent test collection. No policy, schema,
 dependency, runtime code or deployment changes in this follow-up.
 Require exact candidate full CI and all three advisory profiles.
+
+## Syntax/API review: small categories (RUST-SYNTAX-01)
+
+Accepted #1711 main dd457f2df08b985c984a1ec8ae56a9075cf16e41.
+Production audit 48438665682, artifact 16350499963, exact tested tree
+6c4d70452330855178df4df899a86d5dc03fdefb: numeric 413 (931 initially),
+memory/work 69, resource lifetime 38, syntax/API 892. All three profiles
+and inventory successful. Begin syntax review with the nine coordinates
+from three smallest categories. Raw cargo.jsonl contains seven diagnostic
+messages: one lifetime message has three primary spans. Preserve the
+baseline queue's coordinate accounting, not message count.
+
+| Category | Baseline coordinates | Proposed corrections | Retained |
+| --- | ---: | ---: | ---: |
+| collapsible_else_if | 1 | 1 | 0 |
+| elidable_lifetime_names | 3 | 3 | 0 |
+| manual_is_variant_and | 5 | 5 | 0 |
+| Total | 9 | 9 | 0 |
+
+- Web main.rs: flatten the final unauthenticated PostgreSQL router branch;
+  the same cover-store match and router calls remain in the same order.
+- Recommendations exposure/report.rs: elide a single input/output borrow
+  lifetime; SQLx query still borrows the sole ExposureFilter reference.
+  Preserve SQL, bound values, query result and exposure access rules.
+- Reading progress.rs: check Result directly instead of Option/filter;
+  keep positive inclusive block-index bounds and conversion failure denial.
+- Web admin_mail_cost/profile.rs and admin_s3.rs: use Result::is_ok_and;
+  keep the exact HTTP localhost/127.0.0.1 predicate, secure-cookie branch,
+  step-up, authorization and existing URI parsing. Invalid URI still denies
+  the loopback exception. Do not broaden to IPv6 or change parsing rules.
+- Web yandex_cdn_purge.rs: require both parsed u64 IDs to be nonzero using
+  Result::is_ok_and; retain path, digest, variant and wildcard restrictions.
+  Add zero, negative, overflow, malformed and maximum-ID tests. Extend
+  reader bounds and S3 origin tests, retain all existing assertions.
+
+All six Rust files remain within 600 lines; no dependencies, SQL, schema,
+contract, lint allowances or deployment changes. Expected 883 remaining
+original syntax/API coordinates if fresh audit confirms the nine removals.
+Local compilation/rustfmt not checked; exact full CI and three profiles
+required before acceptance. No measured performance improvement claimed.

@@ -63,8 +63,8 @@ fn validated_purge_path(path: &str) -> Result<(), CoverError> {
         .split('/')
         .collect();
     if parts.len() != 3
-        || parts[0].parse::<u64>().ok().filter(|n| *n > 0).is_none()
-        || parts[1].parse::<u64>().ok().filter(|n| *n > 0).is_none()
+        || !parts[0].parse::<u64>().is_ok_and(|n| n > 0)
+        || !parts[1].parse::<u64>().is_ok_and(|n| n > 0)
     {
         return Err(CoverError::Invalid);
     }
@@ -240,6 +240,22 @@ mod tests {
         ] {
             assert!(validated_purge_path(path).is_err(), "{path}");
         }
+    }
+
+    #[test]
+    fn purge_ids_preserve_positive_u64_bounds() {
+        let digest = "ab".repeat(32);
+        for invalid in ["0", "-1", "18446744073709551616", "abc"] {
+            for path in [
+                format!("/public/covers/{invalid}/1/main-{digest}.webp*"),
+                format!("/public/covers/1/{invalid}/main-{digest}.webp*"),
+            ] {
+                assert_eq!(validated_purge_path(&path), Err(CoverError::Invalid));
+            }
+        }
+        let max = u64::MAX;
+        let path = format!("/public/covers/{max}/{max}/card-{digest}.webp*");
+        assert!(validated_purge_path(&path).is_ok());
     }
 
     #[test]

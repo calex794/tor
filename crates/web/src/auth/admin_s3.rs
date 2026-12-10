@@ -36,7 +36,7 @@ struct ConnectionForm {
 }
 
 fn local_http_origin(origin: &str) -> bool {
-    origin.parse::<Uri>().ok().is_some_and(|uri| {
+    origin.parse::<Uri>().is_ok_and(|uri| {
         uri.scheme_str() == Some("http") && matches!(uri.host(), Some("127.0.0.1" | "localhost"))
     })
 }
@@ -256,5 +256,8 @@ mod tests {
         assert!(local_http_origin("http://localhost:3000"));
         assert!(!local_http_origin("http://localhost.evil.example"));
         assert!(!local_http_origin("http://example.com"));
+        assert!(!local_http_origin("https://localhost"));
+        assert!(!local_http_origin("http://["));
+        assert!(!local_http_origin("localhost"));
     }
 }
