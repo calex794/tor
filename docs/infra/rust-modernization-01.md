@@ -1077,3 +1077,12 @@ require fresh complete compiler evidence. Const qualification enables
 compile-time calls; no guaranteed runtime acceleration or new policy.
 Require exact combined full Integration CI, repository rules and three
 advisory profiles; no local compiler verification or deployment.
+
+## Syntax/API: stable search and traffic mappings (RUST-SYNTAX-06C)
+
+See [const review](rust-syntax-06c.md): 74 original Social, Search,
+and Traffic behavior candidates, eight proposed removals, 66
+intentional retentions, six const-evaluation regression tests.
+Also review and retain two new eligible runtime policy functions.
+Accepted 06AB audit confirms 762 syntax/API and 509 const warnings.
+Cumulative 140/529 original const candidates reviewed; 389 remain.
