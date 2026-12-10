@@ -228,7 +228,10 @@ async fn api_fuzz_public_pg_loopback() {
         .map(|param| param["name"].as_str().unwrap())
         .collect::<Vec<_>>();
     assert_eq!(fields.len(), 9);
-    assert_eq!(spec["paths"][CATALOG]["get"]["parameters"][0]["name"], "limit");
+    assert_eq!(
+        spec["paths"][CATALOG]["get"]["parameters"][0]["name"],
+        "limit"
+    );
 
     for limit in 1..=100 {
         let text = limit.to_string();
@@ -249,7 +252,11 @@ async fn api_fuzz_public_pg_loopback() {
         ];
         let (status, page) = campaign.search(&query, "positive search control").await;
         assert_eq!(status, StatusCode::OK);
-        assert!(page["items"].as_array().unwrap().iter().any(|row| row["id"] == "1"));
+        assert!(page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["id"] == "1"));
         assert!(page["total"].as_u64().unwrap() >= 1);
     }
     for query in [
@@ -314,7 +321,10 @@ async fn api_fuzz_public_pg_loopback() {
     // Decoded lexical keys must not contain NUL. Keep this explicit candidate
     // after the generated campaign so its result is distinguishable in logs.
     let (status, _) = campaign
-        .search(&[("sort", "title"), ("after", "title.00.1")], "cursor NUL control")
+        .search(
+            &[("sort", "title"), ("after", "title.00.1")],
+            "cursor NUL control",
+        )
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     server.abort();
