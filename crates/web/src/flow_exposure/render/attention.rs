@@ -15,7 +15,7 @@ enum Signal {
     Observed,
 }
 impl Signal {
-    fn key(self) -> &'static str {
+    const fn key(self) -> &'static str {
         match self {
             Self::Unknown => "unknown",
             Self::Low => "low",
@@ -180,6 +180,16 @@ mod tests {
             },
         }
     }
+    #[test]
+    fn attention_keys_are_const_and_exact() {
+        const KEYS: [&str; 3] = [
+            Signal::Unknown.key(),
+            Signal::Low.key(),
+            Signal::Observed.key(),
+        ];
+        assert_eq!(KEYS, ["unknown", "low", "observed"]);
+    }
+
     #[test]
     fn missing_dom_is_unknown_not_zero_or_a_trend() {
         let mut html = String::new();
