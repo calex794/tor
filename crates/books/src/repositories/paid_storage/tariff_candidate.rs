@@ -4,7 +4,9 @@
 //! identity before any write. No reader grant, receipt or event is produced.
 use super::{AuthorError, PgPaidStorage};
 use sqlx::Row;
-use tor_contracts::paid_delivery::{ChapterVersionRef, ObjectId};
+use tor_contracts::paid_delivery::{
+    ChapterVersionRef, ContentCodec, EncryptedObjectKind, EncryptedObjectRef, ObjectId, ObjectRef,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TariffCandidate {
@@ -19,6 +21,14 @@ pub struct TariffCandidate {
     pub ciphertext_bytes: i64,
     pub placement_generation: i64,
     pub pack_id: Option<ObjectId>,
+    encrypted: EncryptedObjectRef,
+}
+
+impl TariffCandidate {
+    /// Server-only G input; no wrapped DEK, signed URL or reader authority.
+    pub fn encrypted(&self) -> &EncryptedObjectRef {
+        &self.encrypted
+    }
 }
 
 impl PgPaidStorage {
@@ -49,7 +59,8 @@ pub(super) async fn inspect_tariff_candidate<'e>(
                 (SELECT COALESCE(MAX(e.id)+1,1) FROM book_owner_transfer_events e
                    WHERE e.book_id=b.id) AS ownership_revision,
                 o.id::text AS object_id,v.content_sha256,o.sha256_ciphertext,
-                o.size_bytes,COALESCE(s.generation,0) AS generation,
+                o.size_bytes,o.object_nonce,o.object_aad,o.kek_id,
+                COALESCE(s.generation,0) AS generation,
                 s.pack_id::text AS pack_id
          FROM books b
          JOIN users u ON u.id=b.owner_user_id AND u.account_state='active'
@@ -115,24 +126,44 @@ fn decode(
     let pack_id: Option<String> = row.try_get("pack_id").map_err(unavailable)?;
     let plaintext: Vec<u8> = row.try_get("content_sha256").map_err(unavailable)?;
     let ciphertext: Vec<u8> = row.try_get("sha256_ciphertext").map_err(unavailable)?;
+    let object_id = ObjectId::parse(&id).map_err(|_| AuthorError::Unavailable)?;
+    let ciphertext_sha256: [u8; 32] =
+        ciphertext.try_into().map_err(|_| AuthorError::Unavailable)?;
+    let ciphertext_bytes: i64 = row.try_get("size_bytes").map_err(unavailable)?;
+    let nonce: Vec<u8> = row.try_get("object_nonce").map_err(unavailable)?;
+    let object = ObjectRef::new(
+        object_id.clone(),
+        EncryptedObjectKind::Chapter,
+        ciphertext_sha256,
+        ciphertext_bytes
+            .try_into()
+            .map_err(|_| AuthorError::Unavailable)?,
+    )
+    .map_err(|_| AuthorError::Unavailable)?;
+    let encrypted = EncryptedObjectRef {
+        object,
+        nonce: nonce.try_into().map_err(|_| AuthorError::Unavailable)?,
+        aad: row.try_get("object_aad").map_err(unavailable)?,
+        wrapped_key_id: row.try_get("kek_id").map_err(unavailable)?,
+        codec: ContentCodec::Gzip,
+    };
     let candidate = TariffCandidate {
         pinned,
         price_amount: row.try_get("price_amount").map_err(unavailable)?,
         chapter_revision: row.try_get("chapter_revision").map_err(unavailable)?,
         guest_policy_revision: row.try_get("guest_policy_revision").map_err(unavailable)?,
         ownership_revision: row.try_get("ownership_revision").map_err(unavailable)?,
-        object_id: ObjectId::parse(&id).map_err(|_| AuthorError::Unavailable)?,
+        object_id,
         plaintext_sha256: plaintext.try_into().map_err(|_| AuthorError::Unavailable)?,
-        ciphertext_sha256: ciphertext
-            .try_into()
-            .map_err(|_| AuthorError::Unavailable)?,
-        ciphertext_bytes: row.try_get("size_bytes").map_err(unavailable)?,
+        ciphertext_sha256,
+        ciphertext_bytes,
         placement_generation: row.try_get("generation").map_err(unavailable)?,
         pack_id: pack_id
             .as_deref()
             .map(ObjectId::parse)
             .transpose()
             .map_err(|_| AuthorError::Unavailable)?,
+        encrypted,
     };
     if candidate.price_amount < 0
         || candidate.chapter_revision < 0

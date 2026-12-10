@@ -95,3 +95,20 @@ exact replay, receipt identity and one retained version. Mandatory
 DROP_U_MANUAL_TARIFF_CAS_OK. The digest is not evidence that a caller used G;
 no HTTP/worker caller is added. Trusted G command orchestration, historical
 rights, scheduler, deletion retention and full activation remain unimplemented.
+
+## DROP-U2c2: explicit verified manual command
+
+The owner-scoped B snapshot now includes canonical G metadata (nonce/AAD/KEK
+identifier, never a DEK). The web composition accepts only the concrete
+selected G source, not a caller-supplied plaintext body or legacy SINGLE port.
+It checks a live owner/epoch and exact committed command before network I/O,
+then compares the live B snapshot, verifies/decrypts the selected bytes and
+passes transient plaintext to B's atomic CAS. Replay returns the old receipt
+without G I/O; mismatched command reuse fails. The post-I/O CAS still fences
+owner, policy, version, revision and selected placement. No route or runtime
+activation. The real PG/MinIO selected PACK fixture proves both tariff
+directions, fail-closed missing Range source, non-owner and stale generation,
+and successful replay even when the selected provider is unavailable.
+Mandatory DROP_U_VERIFIED_TARIFF_COMMAND_OK. Separate SINGLE and checkout race
+proof, illustrated parity, historical rights, guest repair, scheduled cap/slot,
+retention and production activation remain acceptance gates.

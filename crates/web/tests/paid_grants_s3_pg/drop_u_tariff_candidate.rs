@@ -1,7 +1,7 @@
 //! Read-only B snapshot over real released SINGLE/PACK; no tariff command.
 use super::*;
 use tor_books::repositories::paid_storage::{ManualTariffChange, TariffCandidate};
-use tor_contracts::paid_delivery::{EncryptedObjectRef, VerifiedChapterSourcePort};
+use tor_web::paid_author_publish::switch_verified_manual_tariff;
 
 fn identity(url: &str, member: &EncryptedPackMember) -> (i64, i64) {
     let chapter = member.pinned.chapter_id.get();
@@ -202,18 +202,14 @@ fn check_receipts(url: &str, current: &TariffCandidate, paid_key: &str, free_key
 pub(super) async fn atomic(
     url: &str,
     member: &EncryptedPackMember,
-    source: &dyn VerifiedChapterSourcePort,
-    encrypted: &EncryptedObjectRef,
+    source: &PgSelectedChapterSource<S3PrivateStore>,
+    failed: &PgSelectedChapterSource<S3PrivateStore>,
 ) {
     let catalog = PgCatalog::connect(url).await.unwrap();
     let books = PgPaidStorage::new(catalog.pool().clone());
     let (book, owner) = identity(url, member);
     let load = || books.inspect_owned_tariff_candidate(owner, book, member.pinned);
     let initial = load().await.unwrap().unwrap();
-    let body = source
-        .read_verified_chapter(member.pinned, encrypted, &initial.plaintext_sha256)
-        .await
-        .unwrap();
     let paid_key = generate_session_token();
     let free_key = generate_session_token();
     let command = ManualTariffChange {
@@ -233,13 +229,21 @@ pub(super) async fn atomic(
         expected: &stale,
         ..command
     };
-    assert!(books
-        .commit_manual_tariff_after_verified_read(stale_command, &body)
+    assert!(switch_verified_manual_tariff(&books, source, stale_command)
+        .await
+        .is_err());
+    let outsider = ManualTariffChange {
+        actor: owner + 1,
+        ..command
+    };
+    assert!(switch_verified_manual_tariff(&books, source, outsider)
+        .await
+        .is_err());
+    assert!(switch_verified_manual_tariff(&books, failed, command)
         .await
         .is_err());
     assert_eq!(load().await.unwrap().unwrap(), initial);
-    let receipt = books
-        .commit_manual_tariff_after_verified_read(command, &body)
+    let receipt = switch_verified_manual_tariff(&books, source, command)
         .await
         .unwrap();
     let paid = load().await.unwrap().unwrap();
@@ -251,22 +255,20 @@ pub(super) async fn atomic(
         new_price: 200,
         ..command
     };
-    assert!(books
-        .commit_manual_tariff_after_verified_read(duplicate, &body)
+    assert!(switch_verified_manual_tariff(&books, failed, duplicate)
         .await
         .is_err());
-    let paid_body = source
-        .read_verified_chapter(member.pinned, encrypted, &paid.plaintext_sha256)
-        .await
-        .unwrap();
     let opening = ManualTariffChange {
         expected: &paid,
         new_price: 0,
         command_key: &free_key,
         ..command
     };
-    let second = books
-        .commit_manual_tariff_after_verified_read(opening, &paid_body)
+    assert!(switch_verified_manual_tariff(&books, failed, opening)
+        .await
+        .is_err());
+    assert_eq!(load().await.unwrap().unwrap(), paid);
+    let second = switch_verified_manual_tariff(&books, source, opening)
         .await
         .unwrap();
     assert_ne!(receipt, second);
@@ -274,8 +276,7 @@ pub(super) async fn atomic(
     expected.chapter_revision += 1;
     assert_eq!(load().await.unwrap().unwrap(), expected);
     assert_eq!(
-        books
-            .commit_manual_tariff_after_verified_read(command, &body)
+        switch_verified_manual_tariff(&books, failed, command)
             .await
             .unwrap(),
         receipt
@@ -291,4 +292,5 @@ pub(super) async fn atomic(
         1
     );
     println!("DROP_U_MANUAL_TARIFF_CAS_OK");
+    println!("DROP_U_VERIFIED_TARIFF_COMMAND_OK");
 }

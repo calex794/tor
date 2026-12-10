@@ -24,6 +24,20 @@ pub struct ManualTariffChange<'a> {
 }
 
 impl PgPaidStorage {
+    /// A committed exact command can be acknowledged without another G read.
+    /// The live owner/epoch fence still applies; no new write or reader grant.
+    pub async fn replay_manual_tariff(
+        &self,
+        command: ManualTariffChange<'_>,
+    ) -> Result<Option<i64>, AuthorError> {
+        validate_command(command)?;
+        let mut tx = self.pool.begin().await.map_err(map_write)?;
+        lock_book(&mut tx, command).await?;
+        let prior = replay(&mut tx, command).await?;
+        tx.commit().await.map_err(map_write)?;
+        Ok(prior)
+    }
+
     /// Internal post-G transaction kernel, not an author-facing command.
     /// The digest check is defense in depth, not proof of provider I/O.
     /// Keep inactive until trusted G orchestration and D/guest parity pass.
@@ -49,7 +63,7 @@ impl PgPaidStorage {
     }
 }
 
-fn validate(command: ManualTariffChange<'_>, body: &str) -> Result<(), AuthorError> {
+fn validate_command(command: ManualTariffChange<'_>) -> Result<(), AuthorError> {
     let old = command.expected;
     if command.actor <= 0
         || command.book <= 0
@@ -63,6 +77,12 @@ fn validate(command: ManualTariffChange<'_>, body: &str) -> Result<(), AuthorErr
     {
         return Err(AuthorError::Invalid);
     }
+    Ok(())
+}
+
+fn validate(command: ManualTariffChange<'_>, body: &str) -> Result<(), AuthorError> {
+    validate_command(command)?;
+    let old = command.expected;
     let digest: [u8; 32] = Sha256::digest(body.as_bytes()).into();
     if body.is_empty()
         || body.len() > 200_000
