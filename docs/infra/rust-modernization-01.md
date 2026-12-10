@@ -673,5 +673,5 @@ required before acceptance. No measured performance improvement claimed.
 ## Syntax/API: direct method references (RUST-SYNTAX-04)
 
 See [method-reference review](rust-syntax-04.md) for all 79 original
-coordinates: 14 proposed removals and 65 intentional adapters.
-Standalone expected syntax/API 869; fresh audit required.
+coordinates: 13 proposed removals and 66 intentional adapters.
+Standalone expected syntax/API 870; fresh audit required.

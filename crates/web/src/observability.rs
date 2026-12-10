@@ -214,7 +214,10 @@ fn collected_metrics(metrics: &HttpMetrics) -> String {
     .expect("String");
     #[cfg(unix)]
     {
-        let counts = PUBLISHER.get().map(TracePublisher::counts).unwrap_or_default();
+        let counts = PUBLISHER
+            .get()
+            .map(TracePublisher::counts)
+            .unwrap_or_default();
         text.push_str(
             "# HELP tor_trace_export_sent_total Successfully acknowledged trace frames.\n\
              # TYPE tor_trace_export_sent_total counter\n",

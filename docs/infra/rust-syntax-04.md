@@ -10,9 +10,9 @@ accepted main 7abf2f70fd5eccce4471480f8b882b97f4c0d014
 Inspect raw Cargo diagnostics; deduplicate by primary file, line,
 column. All 79 redundant_closure_for_method_calls coordinates in
 61 files have machine-applicable method-reference suggestions.
-Classification: 14 concise direct references in 12 paths,
+Classification after CI: 13 concise direct references in 11 paths,
 34 inferred-size array-to-slice adapters retained, 31 SQLSTATE
-adapters retained. The closure wrappers are not themselves a
+adapters retained and one architecture-sensitive closure retained. The closure wrappers are not themselves a
 heap allocation; no throughput or CPU improvement is asserted.
 
 ## Selected changes (original source coordinates)
@@ -31,9 +31,6 @@ heap allocation; no throughput or CPU improvement is asserted.
 - books/src/services/docx_import.rs:116:47:
   Node::is_element; no change to descendant order, XML/ZIP size
   bounds or external-relation/entity protections.
-- traffic_behavior/src/services/recorder.rs:167:51:
-  FlowGuard::observation_time; borrowed guard still lives across
-  the same protected operation, no change to fencing or telemetry.
 - storage/src/repositories/free_inventory_list_s3.rs:105:62:
   DateTime::secs; preserve optional provider timestamp and
   read-only namespace, bounds and error handling.
@@ -53,7 +50,7 @@ heap allocation; no throughput or CPU improvement is asserted.
   Preserve all other feature branches and fail-closed error paths.
 
 Only methods and imports change, except collapsing a now-short iterator
-chain. All 12 Rust paths <=600 lines (max 555). No new dependencies,
+chain. All 11 changed Rust paths <=600 lines (max 555). No new dependencies,
 policy, SQL, schema, lint allowances or deployment. Existing tests
 remain the functional contract; local cargo/rustfmt unavailable.
 Require exact integration CI, repository rules and three audit profiles.
@@ -126,17 +123,37 @@ outcomes, transaction rollback, test witnesses or error ownership.
 - social/tests/support/e08_group_creator_lifecycle_pg.rs 90:49 109:49
 - traffic_behavior/tests/ril_rollups_pg/observed.rs 384:23
 
+## Retained: architecture-sensitive capture (1)
+
+- traffic_behavior/src/services/recorder.rs:167:51: keep the original
+  guard.observation_time() closure. Repository rules on #1718 and
+  #1719 rejected the alternative because the observation-hour ordering
+  test anchors this call before queue insertion and guard release.
+  Restore the entire original recorder blob. Do not weaken the test
+  or alter the lock/capture contract for a stylistic warning.
+
 ## Review accounting
 
-Standalone expected Production syntax/API count 883 -> 869,
+Standalone expected Production syntax/API count 883 -> 870,
 subject to fresh audit (other profiles can report additional
 feature-gated coordinates). Original queue 225/892 classified
-across #1713, #1714, #1717 and this tranche: 49 proposed
-eliminations (9 accepted; 40 pending) and 176 retained.
+across #1713, #1714, #1717 and this tranche: 48 proposed
+eliminations (9 accepted; 39 pending) and 177 retained.
 This is review progress, not the current diagnostic count.
-With both other pending syntax PRs, expected 843 syntax/API
-coordinates, subject to combined audit. The 12 source paths
+With both other pending syntax PRs, expected 844 syntax/API
+coordinates, subject to combined audit. The 11 source paths
 do not overlap #1714 or #1717; common evidence index must be
 reconciled on integration. Next: manual_let_else (138) and
 missing_const_for_fn (529). Preserve lifetime/error and
 feature-gated contracts. No performance claim.
+
+## CI correction
+
+Initial #1719 REC acceptance 48518104884 failed on one rustfmt hunk
+in observability.rs, and Repository rules 48518104873 failed the
+observation-hour architecture witness described above. Apply the
+exact formatter hunk and retain the original recorder source.
+#1718 independently produced the same 14 source replacements:
+11 of 12 Rust blobs identical, observability differs only in import
+placement. Keep a single corrected candidate; no double counting.
+Fresh exact-head CI remains mandatory.
