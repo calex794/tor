@@ -1,5 +1,6 @@
 """FUZZ-04A: inventory must preserve separate handlers and expose gaps."""
 from pathlib import Path
+import json
 import sys
 import unittest
 
@@ -57,6 +58,7 @@ class FuzzSurfaceInventoryTests(unittest.TestCase):
         self.assertLessEqual(summary["http_paths"], summary["http_operations"])
         self.assertLessEqual(summary["http_operations"], summary["http_bindings"])
         self.assertEqual(summary["candidate_signal_groups"], len(result["rust_candidate_queue"]))
+        print("FUZZ-04A_SUMMARY " + json.dumps(summary, sort_keys=True))
 
 
 if __name__ == "__main__":
