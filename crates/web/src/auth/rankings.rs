@@ -190,10 +190,9 @@ async fn view(
 }
 
 async fn actor(state: &AuthState, headers: &HeaderMap) -> Result<i64, StatusCode> {
-    match session_user(state, headers).await? {
-        Some(user) => Ok(user),
-        None => Err(StatusCode::UNAUTHORIZED),
-    }
+    session_user(state, headers)
+        .await?
+        .ok_or(StatusCode::UNAUTHORIZED)
 }
 
 async fn change_choice(

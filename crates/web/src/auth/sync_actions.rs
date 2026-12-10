@@ -153,9 +153,8 @@ pub(super) async fn get_free(
     if !valid_reader_length(&chapter.body_markdown) {
         return deny(StatusCode::PAYLOAD_TOO_LARGE);
     }
-    let version_id = match i64::try_from(chapter.version_id) {
-        Ok(id) => id,
-        Err(_) => return deny(StatusCode::NOT_FOUND),
+    let Ok(version_id) = i64::try_from(chapter.version_id) else {
+        return deny(StatusCode::NOT_FOUND);
     };
     match state.sync.free_state(actor, chapter_id).await {
         Ok(saved) => private_response(Json(actual_state(chapter_id, version_id, saved)), &[]),

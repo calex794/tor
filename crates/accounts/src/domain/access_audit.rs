@@ -9,7 +9,7 @@ pub enum LoginEventKind {
 }
 
 impl LoginEventKind {
-    pub fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Registration => "registration",
             Self::PasswordLogin => "password_login",
@@ -29,7 +29,7 @@ pub enum UserAgentFamily {
 }
 
 impl UserAgentFamily {
-    pub fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Edge => "edge",
             Self::Chrome => "chrome",
@@ -48,4 +48,34 @@ pub struct LoginAuditContext {
     pub verified_ip: Option<IpAddr>,
     pub agent_family: UserAgentFamily,
     pub event_kind: LoginEventKind,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audit_labels_are_const_and_stable() {
+        const EVENTS: [&str; 3] = [
+            LoginEventKind::Registration.label(),
+            LoginEventKind::PasswordLogin.label(),
+            LoginEventKind::PasswordChange.label(),
+        ];
+        const AGENTS: [&str; 6] = [
+            UserAgentFamily::Edge.label(),
+            UserAgentFamily::Chrome.label(),
+            UserAgentFamily::Firefox.label(),
+            UserAgentFamily::Safari.label(),
+            UserAgentFamily::Other.label(),
+            UserAgentFamily::Unknown.label(),
+        ];
+        assert_eq!(
+            EVENTS,
+            ["registration", "password_login", "password_change"]
+        );
+        assert_eq!(
+            AGENTS,
+            ["edge", "chrome", "firefox", "safari", "other", "unknown"]
+        );
+    }
 }

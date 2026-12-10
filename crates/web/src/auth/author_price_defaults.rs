@@ -179,9 +179,8 @@ async fn save_account(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = session_token_digest(&token);
-    let price = match parse_override(&form.price_minor) {
-        Ok(Some(price)) => price,
-        _ => return deny(StatusCode::BAD_REQUEST),
+    let Ok(Some(price)) = parse_override(&form.price_minor) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let volume = match submitted_discount(&form, state.checkout.batch_volume_discount_enabled()) {
         Ok(value) => value,

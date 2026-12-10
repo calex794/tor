@@ -59,9 +59,8 @@ pub(super) async fn request(
     if state.reset_queue.is_none() && state.reset_delivery.is_none() {
         return private_response(StatusCode::SERVICE_UNAVAILABLE, &[]);
     }
-    let email = match normalize_email(&form.email) {
-        Ok(email) => email,
-        Err(_) => return private_response(StatusCode::UNPROCESSABLE_ENTITY, &[]),
+    let Ok(email) = normalize_email(&form.email) else {
+        return private_response(StatusCode::UNPROCESSABLE_ENTITY, &[]);
     };
     let verified_ip = login_limiter::verified_client_ip(peer.0.ip(), &headers);
     if let Err(status) = login_limiter::limit(&state, "reset-request", &email, &headers, peer).await

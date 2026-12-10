@@ -169,7 +169,7 @@ impl AuthInputs {
                         covers,
                     ),
                 };
-                return result.map_err(|reason| reason.into());
+                return result.map_err(Into::into);
             }
             #[cfg(all(feature = "s3-paid", not(feature = "s3-free")))]
             {

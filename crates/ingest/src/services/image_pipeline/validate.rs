@@ -18,21 +18,6 @@ impl InputFormat {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn input_mime_labels_are_const_and_exact() {
-        const LABELS: [&str; 3] = [
-            InputFormat::Jpeg.mime_type(),
-            InputFormat::Png.mime_type(),
-            InputFormat::Webp.mime_type(),
-        ];
-        assert_eq!(LABELS, ["image/jpeg", "image/png", "image/webp"]);
-    }
-}
-
 pub(crate) fn validate_input(bytes: &[u8], declared_content_type: &str) -> Result<(), Error> {
     if bytes.is_empty() {
         return Err(Error::EmptySource);
@@ -281,4 +266,19 @@ fn check_jpeg(bytes: &[u8]) -> Result<(), Error> {
         pos = end;
     }
     Err(Error::InvalidContainer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_mime_labels_are_const_and_exact() {
+        const LABELS: [&str; 3] = [
+            InputFormat::Jpeg.mime_type(),
+            InputFormat::Png.mime_type(),
+            InputFormat::Webp.mime_type(),
+        ];
+        assert_eq!(LABELS, ["image/jpeg", "image/png", "image/webp"]);
+    }
 }
