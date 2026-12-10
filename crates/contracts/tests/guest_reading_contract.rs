@@ -29,7 +29,7 @@ fn auth_read_zero_cutoff_percent_choices_and_policy_changes() {
         assert_eq!(
             policy.for_public_free(1),
             Ok(GuestFreeText::Excerpt {
-                percent: percent as u8,
+                percent: u8::try_from(percent).unwrap(),
             })
         );
     }
@@ -55,7 +55,7 @@ fn auth_read_invalid_persisted_facts_never_default_open() {
         GuestReadingPolicy::from_db("open", -1, 20),
         Err(GuestPolicyError::InvalidOpenThrough)
     );
-    for percent in [-1, 0, 15, 100, i16::MAX] {
+    for percent in [i16::MIN, -246, -1, 0, 15, 100, 266, 276, 286, 306, i16::MAX] {
         assert_eq!(
             GuestReadingPolicy::from_db("login_preview", 10, percent),
             Err(GuestPolicyError::InvalidPreviewPercent)

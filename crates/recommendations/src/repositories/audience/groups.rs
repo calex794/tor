@@ -18,6 +18,8 @@ impl PgDiscoveryAudience {
         query: &GroupDiscoveryQuery,
     ) -> Result<GroupDiscoveryReport, DiscoveryError> {
         let query = GroupDiscoveryQuery::new(query.days, query.kind, query.after.clone())?;
+        let page_size = i64::try_from(GROUP_DISCOVERY_PAGE_SIZE + 1)
+            .map_err(|_| DiscoveryError::Unavailable)?;
         let mut tx = begin_read_report(&self.pool).await.map_err(unavailable)?;
         // The report joins only fixed SQL constants; all filter values are bound.
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql::report()))
@@ -28,7 +30,7 @@ impl PgDiscoveryAudience {
             .bind(false)
             .bind(query.kind.as_str())
             .bind(query.after.as_deref())
-            .bind((GROUP_DISCOVERY_PAGE_SIZE + 1) as i64)
+            .bind(page_size)
             .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;

@@ -75,7 +75,7 @@ pub fn encode(trace: &RequestTrace) -> Result<Vec<u8>, WireError> {
             out.extend_from_slice(&sql.observed_queries.to_be_bytes());
             out.extend_from_slice(&sql.observed_elapsed_us.to_be_bytes());
             out.extend_from_slice(&sql.uncaptured_spans.to_be_bytes());
-            out.push(sql.spans.len() as u8);
+            out.push(u8::try_from(sql.spans.len()).map_err(|_| WireError::InvalidValue)?);
             for span in &sql.spans {
                 if span.completed_at_us > trace.duration_us || span.elapsed_us > MAX_DURATION_US {
                     return Err(WireError::InvalidValue);
@@ -203,6 +203,22 @@ mod tests {
         let mut wrong = bytes;
         wrong.extend_from_slice(b"raw path /private?token=secret");
         assert!(decode(&wrong).is_err());
+    }
+
+    #[test]
+    fn exact_maximum_span_count_roundtrips_and_excess_is_rejected() {
+        let mut trace = sample();
+        let sql = trace.sqlx.as_mut().unwrap();
+        sql.observed_queries = u64::try_from(MAX_SQL_SPANS).unwrap();
+        sql.spans = vec![SqlSpan::default(); MAX_SQL_SPANS];
+        sql.uncaptured_spans = 0;
+        let frame = encode(&trace).unwrap();
+        assert!(frame.len() <= MAX_FRAME_BYTES);
+        assert_eq!(decode(&frame), Ok(trace.clone()));
+        let sql = trace.sqlx.as_mut().unwrap();
+        sql.spans.push(SqlSpan::default());
+        sql.observed_queries += 1;
+        assert_eq!(encode(&trace), Err(WireError::InvalidValue));
     }
 
     #[test]

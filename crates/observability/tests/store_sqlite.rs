@@ -202,6 +202,71 @@ fn filtered_search_reports_exact_archive_scope_and_never_stores_raw_strings() {
 }
 
 #[test]
+fn signed_storage_boundary_preserves_exact_values_and_rejects_bad_filter() {
+    let dir = TemporaryStore::new();
+    let mut db = TraceStore::open(&dir.path(), policy(16)).unwrap();
+    let mut trace = example(16, StatusGroup::Success);
+    trace.duration_us = 86_400_000_000;
+    let sql = trace.sqlx.as_mut().unwrap();
+    sql.observed_queries = 1_000_000;
+    sql.observed_elapsed_us = 86_400_000_000;
+    sql.spans[0].completed_at_us = trace.duration_us;
+    sql.spans[0].elapsed_us = trace.duration_us;
+    sql.uncaptured_spans = 999_998;
+    assert!(db.append(&trace, 1_900_000_000).unwrap());
+    let page = db.search(SearchFilter::default()).unwrap();
+    assert_eq!(page.items[0].trace, trace);
+    let maximum = u64::try_from(i64::MAX).unwrap();
+    assert_eq!(
+        db.search(SearchFilter {
+            min_duration_us: Some(maximum),
+            ..SearchFilter::default()
+        })
+        .unwrap()
+        .matches,
+        0
+    );
+    for invalid in [maximum + 1, u64::MAX] {
+        assert!(matches!(
+            db.search(SearchFilter {
+                min_duration_us: Some(invalid),
+                ..SearchFilter::default()
+            }),
+            Err(tor_observability::repositories::sqlite::StoreError::Invalid)
+        ));
+    }
+}
+
+#[test]
+fn corrupted_negative_metrics_are_not_returned_as_huge_positive_values() {
+    // Fault injection only in isolated temporary databases, never in the store.
+    for update in [
+        "UPDATE traces SET duration_us=-1",
+        "UPDATE traces SET queries=-1",
+        "UPDATE traces SET query_elapsed_us=-1",
+        "UPDATE traces SET uncaptured=-1",
+        "UPDATE query_spans SET completed_at_us=-1",
+        "UPDATE query_spans SET elapsed_us=-1",
+    ] {
+        let dir = TemporaryStore::new();
+        let mut db = TraceStore::open(&dir.path(), policy(16)).unwrap();
+        db.append(&example(16, StatusGroup::Success), 1_900_000_000)
+            .unwrap();
+        drop(db);
+        let raw = rusqlite::Connection::open(dir.path()).unwrap();
+        raw.execute_batch("PRAGMA ignore_check_constraints=ON;")
+            .unwrap();
+        raw.execute(update, []).unwrap();
+        drop(raw);
+        let db = TraceStore::open(&dir.path(), policy(16)).unwrap();
+        assert!(matches!(
+            db.search(SearchFilter::default()),
+            Err(tor_observability::repositories::sqlite::StoreError::Invalid)
+        ));
+    }
+}
+
+#[test]
 fn invalid_limits_and_symlinks_do_not_open_unsafe_store() {
     let dir = TemporaryStore::new();
     assert!(TraceStore::open(

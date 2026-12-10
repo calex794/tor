@@ -20,7 +20,10 @@ impl PgAudience {
             .fetch_all(&mut *tx)
             .await
             .map_err(unavailable)?;
-        let length = days as usize * 24;
+        let length = usize::try_from(days)
+            .ok()
+            .and_then(|days| days.checked_mul(24))
+            .ok_or(AudienceError::Unavailable)?;
         if rows.len() != length * 2 {
             return Err(AudienceError::Unavailable);
         }

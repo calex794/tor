@@ -40,7 +40,9 @@ fn send_one(socket_path: &PathBuf, bytes: &[u8]) -> std::io::Result<()> {
     let mut stream = UnixStream::connect(socket_path)?;
     stream.set_read_timeout(Some(IPC_TIMEOUT))?;
     stream.set_write_timeout(Some(IPC_TIMEOUT))?;
-    stream.write_all(&(bytes.len() as u32).to_be_bytes())?;
+    let length = u32::try_from(bytes.len())
+        .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidData))?;
+    stream.write_all(&length.to_be_bytes())?;
     stream.write_all(bytes)?;
     let mut ack = [0_u8; 1];
     stream.read_exact(&mut ack)?;

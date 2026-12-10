@@ -128,7 +128,8 @@ impl PgRanking {
                     book_id: row.try_get("id")?,
                     title: row.try_get("title")?,
                     tier: row.try_get("tier")?,
-                    comparisons_count: count as u64,
+                    comparisons_count: u64::try_from(count)
+                        .map_err(|_| RankingStoreError::Invalid)?,
                 })
             })
             .collect()
@@ -268,7 +269,7 @@ pub(super) async fn load_snapshot(
         return Err(RankingStoreError::Invalid);
     }
     let mut result = RankingSnapshot::empty(user_id)?;
-    result.revision = revision as u64;
+    result.revision = u64::try_from(revision).map_err(|_| RankingStoreError::Invalid)?;
     let ranks = sqlx::query(
         "SELECT book_id,tier,comparisons_count FROM user_book_rank
          WHERE user_id=$1 ORDER BY tier,book_id::text LIMIT 501",
@@ -287,7 +288,7 @@ pub(super) async fn load_snapshot(
         result.ranks.push(BookRank {
             book_id: row.try_get("book_id")?,
             tier: row.try_get("tier")?,
-            comparisons_count: count as u64,
+            comparisons_count: u64::try_from(count).map_err(|_| RankingStoreError::Invalid)?,
         });
     }
     let state = sqlx::query(
@@ -307,8 +308,9 @@ pub(super) async fn load_snapshot(
             placing_book_id: row.try_get("placing_book_id")?,
             low_position: row.try_get("low_position")?,
             high_position: row.try_get("high_position")?,
-            state_version: state_version as u64,
-            placement_epoch: placement_epoch as u64,
+            state_version: u64::try_from(state_version).map_err(|_| RankingStoreError::Invalid)?,
+            placement_epoch: u64::try_from(placement_epoch)
+                .map_err(|_| RankingStoreError::Invalid)?,
         });
     }
     let deferred = sqlx::query(
