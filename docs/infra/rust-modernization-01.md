@@ -596,3 +596,36 @@ Keep prior candidates open until the combined gate passes; no
 local compiler/rustfmt available, require Integration CI, REC,
 repository rules, PERF-STATIC and three-profile audit. No runtime
 gain claimed before representative measurements.
+
+## Final numeric, memory and resource reconciliation (07A)
+
+Accepted #1698, main 5aca9ad8541b4bd38d31e134456ba1e45068da8e,
+with the exact CI-tested tree 2f7b4ef01f84e640c444d0817e9360e675ab25a4.
+Integration 25/25, five workflows successful. Production advisory run
+48434343230, artifact 16349416127, 21 workspace members, 301 targets,
+cargo exit 0. Numeric-review 415, memory-and-work 69, resource-lifetime
+38, syntax-and-api 892. Default/all-features numeric 308/415, memory
+66/70, resource 33/38. All three profiles complete; no runtime claim.
+
+Original numeric queue 931 classified, 518 corrections accepted,
+413 retained. Two additional cast_sign_loss diagnostics occur in
+Layer integration test files encrypted_source.rs:125 and
+its child encrypted_source/illustrated.rs:41. Both convert a signed
+PostgreSQL fixture book ID to u64. Use checked conversion with a
+fixture-specific failure message; valid IDs and all assertions,
+SQL, encryption and archive access behavior remain unchanged.
+Expected production numeric count 413, subject to fresh audit.
+
+All 38 current resource-lifetime coordinates are significant_drop_tightening.
+Reconcile the current production review queue with the 04C review:
+19 terminal/appropriately scoped releases, six protected operations,
+13 ownership transfers/consuming cleanup calls. Paths and occurrence
+counts match the retained 04C set, with line shifts only. Retain the
+38 warnings, including storage receipt reconciliation and exposure
+fixture cleanup. No mechanically inserted drop calls or lint allows.
+The two earlier actionable test-store sites are absent. Resource
+review is complete for this snapshot, not an assertion that all future
+lock lifetimes are safe. Memory 69: 68 reviewed ownership sites and
+one deliberate concurrent test collection. No policy, schema,
+dependency, runtime code or deployment changes in this follow-up.
+Require exact candidate full CI and all three advisory profiles.
