@@ -1,6 +1,7 @@
 //! Read-only B snapshot over real released SINGLE/PACK; no tariff command.
 use super::*;
-use tor_books::repositories::paid_storage::TariffCandidate;
+use tor_books::repositories::paid_storage::{ManualTariffChange, TariffCandidate};
+use tor_contracts::paid_delivery::{EncryptedObjectRef, VerifiedChapterSourcePort};
 
 fn identity(url: &str, member: &EncryptedPackMember) -> (i64, i64) {
     let chapter = member.pinned.chapter_id.get();
@@ -178,4 +179,99 @@ fn check_receipts(url: &str, current: &TariffCandidate, paid_key: &str, free_key
     ] {
         denied(url, &sql, "immutable chapter tariff receipt");
     }
+}
+
+/// Real selected G reads, followed by the inactive B transaction kernel.
+pub(super) async fn atomic(
+    url: &str,
+    member: &EncryptedPackMember,
+    source: &dyn VerifiedChapterSourcePort,
+    encrypted: &EncryptedObjectRef,
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let books = PgPaidStorage::new(catalog.pool().clone());
+    let (book, owner) = identity(url, member);
+    let load = || books.inspect_owned_tariff_candidate(owner, book, member.pinned);
+    let initial = load().await.unwrap().unwrap();
+    let body = source
+        .read_verified_chapter(member.pinned, encrypted, &initial.plaintext_sha256)
+        .await
+        .unwrap();
+    let paid_key = generate_session_token();
+    let free_key = generate_session_token();
+    let command = ManualTariffChange {
+        actor: owner,
+        book,
+        expected: &initial,
+        new_price: 175,
+        command_key: &paid_key,
+    };
+    assert!(books
+        .commit_manual_tariff_after_verified_read(command, "wrong")
+        .await
+        .is_err());
+    let mut stale = initial.clone();
+    stale.placement_generation += 1;
+    let stale_command = ManualTariffChange {
+        expected: &stale,
+        ..command
+    };
+    assert!(books
+        .commit_manual_tariff_after_verified_read(stale_command, &body)
+        .await
+        .is_err());
+    assert_eq!(load().await.unwrap().unwrap(), initial);
+    let receipt = books
+        .commit_manual_tariff_after_verified_read(command, &body)
+        .await
+        .unwrap();
+    let paid = load().await.unwrap().unwrap();
+    let mut expected = initial.clone();
+    expected.price_amount = 175;
+    expected.chapter_revision += 1;
+    assert_eq!(paid, expected);
+    let duplicate = ManualTariffChange {
+        new_price: 200,
+        ..command
+    };
+    assert!(books
+        .commit_manual_tariff_after_verified_read(duplicate, &body)
+        .await
+        .is_err());
+    let paid_body = source
+        .read_verified_chapter(member.pinned, encrypted, &paid.plaintext_sha256)
+        .await
+        .unwrap();
+    let opening = ManualTariffChange {
+        expected: &paid,
+        new_price: 0,
+        command_key: &free_key,
+        ..command
+    };
+    let second = books
+        .commit_manual_tariff_after_verified_read(opening, &paid_body)
+        .await
+        .unwrap();
+    assert_ne!(receipt, second);
+    expected.price_amount = 0;
+    expected.chapter_revision += 1;
+    assert_eq!(load().await.unwrap().unwrap(), expected);
+    assert_eq!(
+        books
+            .commit_manual_tariff_after_verified_read(command, &body)
+            .await
+            .unwrap(),
+        receipt
+    );
+    assert_eq!(load().await.unwrap().unwrap(), expected);
+    check_receipts(url, &expected, &paid_key, &free_key);
+    let chapter = member.pinned.chapter_id.get();
+    assert_eq!(
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}")
+        ),
+        1
+    );
+    println!("DROP_U_MANUAL_TARIFF_CAS_OK");
 }

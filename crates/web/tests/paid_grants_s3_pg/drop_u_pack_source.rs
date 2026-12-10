@@ -7,7 +7,7 @@ mod tariff_candidate;
 use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
-    services::paid_delivery::read_current_encrypted_free_source,
+    services::paid_delivery::{read_current_encrypted_free_source, CurrentEncryptedFreePort},
 };
 use tor_storage::{
     repositories::paid_delivery::PgSelectedChapterSource,
@@ -95,6 +95,13 @@ pub(super) async fn verify(
         .unwrap());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
     tariff_candidate::selected(url, member, pack_id, tariff).await;
+    let encrypted = authority
+        .current_encrypted_free(member.pinned.chapter_id, None)
+        .await
+        .unwrap()
+        .unwrap()
+        .encrypted;
+    tariff_candidate::atomic(url, member, &source, &encrypted).await;
 
     // Selected PACK failure must not silently return the old SINGLE.
     assert_eq!(

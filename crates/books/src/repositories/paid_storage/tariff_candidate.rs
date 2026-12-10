@@ -12,6 +12,7 @@ pub struct TariffCandidate {
     pub price_amount: i64,
     pub chapter_revision: i64,
     pub guest_policy_revision: i64,
+    pub ownership_revision: i64,
     pub object_id: ObjectId,
     pub plaintext_sha256: [u8; 32],
     pub ciphertext_sha256: [u8; 32],
@@ -29,69 +30,80 @@ impl PgPaidStorage {
         book: i64,
         pinned: ChapterVersionRef,
     ) -> Result<Option<TariffCandidate>, AuthorError> {
-        if actor <= 0 || book <= 0 {
-            return Ok(None);
-        }
-        let row = sqlx::query(
-            "SELECT c.price_amount,c.edit_revision::bigint AS chapter_revision,
-                    b.guest_policy_revision::bigint AS guest_policy_revision,
-                    o.id::text AS object_id,v.content_sha256,o.sha256_ciphertext,
-                    o.size_bytes,COALESCE(s.generation,0) AS generation,
-                    s.pack_id::text AS pack_id
-             FROM books b
-             JOIN users u ON u.id=b.owner_user_id AND u.account_state='active'
-             JOIN chapters c ON c.book_id=b.id
-             JOIN chapter_publications p ON p.chapter_id=c.id
-             JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=p.version_id
-             JOIN storage_objects o ON o.id=v.storage_object_id
-             JOIN chapter_encrypted_release_events r
-               ON r.chapter_id=c.id AND r.version_id=v.id AND r.storage_object_id=o.id
-             JOIN chapter_reader_manifests m
-               ON m.chapter_id=c.id AND m.version_id=v.id
-               AND m.storage_object_id=o.id AND m.content_sha256=v.content_sha256
-             LEFT JOIN encrypted_edition_placement_selection s
-               ON s.chapter_id=c.id AND s.version_id=v.id
-             WHERE b.id=$1 AND b.owner_user_id=$2 AND c.id=$3 AND v.id=$4
-               AND b.visibility='public' AND b.visibility_status='active'
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND NOT b.admin_hold AND NOT b.is_deleted
-               AND c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-               AND ((c.access_level='free' AND c.price_amount=0)
-                 OR (c.access_level='paid' AND c.price_amount>0))
-               AND NOT EXISTS (SELECT 1 FROM chapter_working_drafts d WHERE d.chapter_id=c.id)
-               AND v.body_markdown IS NULL AND o.plaintext_sha256=v.content_sha256
-               AND o.state='attached' AND o.object_kind='chapter' AND o.codec='gzip'
-               AND o.verified_at IS NOT NULL AND o.attached_at IS NOT NULL
-               AND o.object_key='private/chapter-versions/' || o.id::text || '.enc'
-               AND o.object_aad=convert_to(
-                 'tor.encrypted.chapter.v1' || E'\\n' || c.id::text || E'\\n' ||
-                 v.id::text || E'\\n' || o.id::text || E'\\n' ||
-                 encode(v.content_sha256,'hex') || E'\\n','UTF8')
-               AND NOT EXISTS (SELECT 1 FROM free_chapter_storage_objects f
-                 WHERE f.chapter_id=c.id AND f.version_id=v.id)
-               AND NOT EXISTS (SELECT 1 FROM free_edition_active_storage a
-                 WHERE a.chapter_id=c.id AND a.version_id=v.id)
-               AND NOT EXISTS (SELECT 1 FROM chapter_version_assets a
-                 WHERE a.chapter_id=c.id AND a.version_id=v.id)
-               AND (s.generation IS NULL OR (s.object_id=o.id AND
-                 (s.pack_id IS NULL OR EXISTS (
-                   SELECT 1 FROM encrypted_storage_pack_members f
-                   JOIN encrypted_storage_packs pack ON pack.id=f.pack_id
-                   WHERE f.pack_id=s.pack_id AND f.chapter_id=c.id
-                     AND f.version_id=v.id AND f.object_id=o.id
-                     AND f.frame_bytes=o.size_bytes
-                     AND f.ciphertext_sha256=o.sha256_ciphertext AND pack.bucket=o.bucket))))",
-        )
-        .bind(book)
-        .bind(actor)
-        .bind(pinned.chapter_id.get())
-        .bind(pinned.version_id.get())
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| AuthorError::Unavailable)?;
-        row.map(|row| decode(row, pinned)).transpose()
+        inspect_tariff_candidate(&self.pool, actor, book, pinned).await
     }
+}
+
+pub(super) async fn inspect_tariff_candidate<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    actor: i64,
+    book: i64,
+    pinned: ChapterVersionRef,
+) -> Result<Option<TariffCandidate>, AuthorError> {
+    if actor <= 0 || book <= 0 {
+        return Ok(None);
+    }
+    let row = sqlx::query(
+        "SELECT c.price_amount,c.edit_revision::bigint AS chapter_revision,
+                b.guest_policy_revision::bigint AS guest_policy_revision,
+                (SELECT COALESCE(MAX(e.id)+1,1) FROM book_owner_transfer_events e
+                   WHERE e.book_id=b.id) AS ownership_revision,
+                o.id::text AS object_id,v.content_sha256,o.sha256_ciphertext,
+                o.size_bytes,COALESCE(s.generation,0) AS generation,
+                s.pack_id::text AS pack_id
+         FROM books b
+         JOIN users u ON u.id=b.owner_user_id AND u.account_state='active'
+         JOIN chapters c ON c.book_id=b.id
+         JOIN chapter_publications p ON p.chapter_id=c.id
+         JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=p.version_id
+         JOIN storage_objects o ON o.id=v.storage_object_id
+         JOIN chapter_encrypted_release_events r
+           ON r.chapter_id=c.id AND r.version_id=v.id AND r.storage_object_id=o.id
+         JOIN chapter_reader_manifests m
+           ON m.chapter_id=c.id AND m.version_id=v.id
+           AND m.storage_object_id=o.id AND m.content_sha256=v.content_sha256
+         LEFT JOIN encrypted_edition_placement_selection s
+           ON s.chapter_id=c.id AND s.version_id=v.id
+         WHERE b.id=$1 AND b.owner_user_id=$2 AND c.id=$3 AND v.id=$4
+           AND b.visibility='public' AND b.visibility_status='active'
+           AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+           AND NOT b.admin_hold AND NOT b.is_deleted
+           AND c.visibility='public' AND NOT c.admin_hold AND NOT c.is_deleted
+           AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+           AND ((c.access_level='free' AND c.price_amount=0)
+             OR (c.access_level='paid' AND c.price_amount>0))
+           AND NOT EXISTS (SELECT 1 FROM chapter_working_drafts d WHERE d.chapter_id=c.id)
+           AND v.body_markdown IS NULL AND o.plaintext_sha256=v.content_sha256
+           AND o.state='attached' AND o.object_kind='chapter' AND o.codec='gzip'
+           AND o.verified_at IS NOT NULL AND o.attached_at IS NOT NULL
+           AND o.object_key='private/chapter-versions/' || o.id::text || '.enc'
+           AND o.object_aad=convert_to(
+             'tor.encrypted.chapter.v1' || E'\\n' || c.id::text || E'\\n' ||
+             v.id::text || E'\\n' || o.id::text || E'\\n' ||
+             encode(v.content_sha256,'hex') || E'\\n','UTF8')
+           AND NOT EXISTS (SELECT 1 FROM free_chapter_storage_objects f
+             WHERE f.chapter_id=c.id AND f.version_id=v.id)
+           AND NOT EXISTS (SELECT 1 FROM free_edition_active_storage a
+             WHERE a.chapter_id=c.id AND a.version_id=v.id)
+           AND NOT EXISTS (SELECT 1 FROM chapter_version_assets a
+             WHERE a.chapter_id=c.id AND a.version_id=v.id)
+           AND (s.generation IS NULL OR (s.object_id=o.id AND
+             (s.pack_id IS NULL OR EXISTS (
+               SELECT 1 FROM encrypted_storage_pack_members f
+               JOIN encrypted_storage_packs pack ON pack.id=f.pack_id
+               WHERE f.pack_id=s.pack_id AND f.chapter_id=c.id
+                 AND f.version_id=v.id AND f.object_id=o.id
+                 AND f.frame_bytes=o.size_bytes
+                 AND f.ciphertext_sha256=o.sha256_ciphertext AND pack.bucket=o.bucket))))",
+    )
+    .bind(book)
+    .bind(actor)
+    .bind(pinned.chapter_id.get())
+    .bind(pinned.version_id.get())
+    .fetch_optional(executor)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    row.map(|row| decode(row, pinned)).transpose()
 }
 
 fn decode(
@@ -108,6 +120,7 @@ fn decode(
         price_amount: row.try_get("price_amount").map_err(unavailable)?,
         chapter_revision: row.try_get("chapter_revision").map_err(unavailable)?,
         guest_policy_revision: row.try_get("guest_policy_revision").map_err(unavailable)?,
+        ownership_revision: row.try_get("ownership_revision").map_err(unavailable)?,
         object_id: ObjectId::parse(&id).map_err(|_| AuthorError::Unavailable)?,
         plaintext_sha256: plaintext.try_into().map_err(|_| AuthorError::Unavailable)?,
         ciphertext_sha256: ciphertext
@@ -124,6 +137,7 @@ fn decode(
     if candidate.price_amount < 0
         || candidate.chapter_revision < 0
         || candidate.guest_policy_revision < 0
+        || candidate.ownership_revision <= 0
         || candidate.placement_generation < 0
         || candidate.ciphertext_bytes <= 16
         || candidate.plaintext_sha256 == [0; 32]

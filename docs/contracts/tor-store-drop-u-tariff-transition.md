@@ -67,3 +67,22 @@ Mandatory DROP_U_TARIFF_RECEIPT_OK. Positive scheduled execution, G proof,
 atomic application writer, replay API and historical entitlement integration
 remain unimplemented. FK retention is deliberate but must be reconciled with
 the hard-deletion contract before activation.
+
+## DROP-U2c1: inactive manual B CAS
+
+The manual post-G kernel captures ownership epoch and guest policy with the
+candidate. After trusted selected-source G verification, it checks the exact
+plaintext digest, locks Book, current chapter/publication/version and existing
+selector, rereads the entire candidate in the transaction, then atomically
+updates price/access/revision and inserts the receipt. The version FK fence
+covers first selector insertion; the selector row fence covers generation CAS.
+A same-key exact receipt returns its original ID without a new write, even
+after another tariff transition; a different payload or stale ownership epoch
+conflicts. The ordinary FREE guest-prefix producer participates in the same
+transaction; terminal-event repair/reopening semantics remain a separate gate.
+The real selected PACK fixture invokes the inactive kernel after actual G reads
+in both directions, checks stale generation, wrong plaintext, command mismatch,
+exact replay, receipt identity and one retained version. Mandatory
+DROP_U_MANUAL_TARIFF_CAS_OK. The digest is not evidence that a caller used G;
+no HTTP/worker caller is added. Trusted G command orchestration, historical
+rights, scheduler, deletion retention and full activation remain unimplemented.
