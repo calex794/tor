@@ -166,10 +166,20 @@ async fn assert_denied(
     label: &str,
 ) {
     assert_eq!(response.status(), status, "{label}");
-    assert!(!response.headers().contains_key(header::SET_COOKIE), "{label}");
-    assert!(!response.headers().contains_key(header::LOCATION), "{label}");
+    assert!(
+        !response.headers().contains_key(header::SET_COOKIE),
+        "{label}"
+    );
+    assert!(
+        !response.headers().contains_key(header::LOCATION),
+        "{label}"
+    );
     if !extractor_rejection {
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store", "{label}");
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "no-store",
+            "{label}"
+        );
     }
     let bytes = to_bytes(response.into_body(), 32 * 1024).await.unwrap();
     let body = String::from_utf8_lossy(&bytes);
@@ -232,10 +242,7 @@ impl Fixture {
         let mut count = 0;
         for seed in SEEDS {
             let mut generator = Generator(seed);
-            for (route, body, batch) in [
-                (SINGLE, &self.one, false),
-                (BATCH, &self.batch, true),
-            ] {
+            for (route, body, batch) in [(SINGLE, &self.one, false), (BATCH, &self.batch, true)] {
                 for family in 0..FAMILY_COUNT {
                     for round in 0..ROUNDS {
                         let label = format!(
@@ -267,15 +274,7 @@ impl Fixture {
             (BATCH, &self.batch, 'E', (700, 3, 3, 3)),
         ] {
             for replay in [false, true] {
-                let response = post(
-                    app,
-                    &self.token,
-                    &self.csrf,
-                    key,
-                    route,
-                    body.clone(),
-                )
-                .await;
+                let response = post(app, &self.token, &self.csrf, key, route, body.clone()).await;
                 assert_eq!(response.status(), StatusCode::OK);
                 assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
                 assert_eq!(json_body(response).await["replayed"], replay);
@@ -298,7 +297,7 @@ async fn s020_age_checkout_http_fuzz_authorization_and_finance() {
         "refuse any non-fixture database URL"
     );
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let pool = catalog.pool();
+    let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
     let fixture = Fixture::create(&url, &accounts).await;
     let app = tor_web::router_with_postgres_reading_auth(
@@ -311,7 +310,10 @@ async fn s020_age_checkout_http_fuzz_authorization_and_finance() {
     let initial = library(&app, &fixture.token).await;
     assert_eq!(initial.status(), StatusCode::OK);
     assert_eq!(initial.headers()[header::CACHE_CONTROL], "no-store");
-    assert!(json_body(initial).await["items"].as_array().unwrap().is_empty());
+    assert!(json_body(initial).await["items"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     assert_eq!(finance(&url, fixture.buyer), (1000, 0, 0, 0));
 
     fixture.mutations(&app, &url).await;
@@ -328,12 +330,23 @@ async fn s020_age_checkout_http_fuzz_authorization_and_finance() {
         "revoked library",
     )
     .await;
-    for (route, body, key) in [
-        (SINGLE, &fixture.one, 'D'),
-        (BATCH, &fixture.batch, 'E'),
-    ] {
-        let response = post(&app, &fixture.token, &fixture.csrf, key, route, body.clone()).await;
-        assert_denied(response, StatusCode::UNAUTHORIZED, false, "revoked purchase").await;
+    for (route, body, key) in [(SINGLE, &fixture.one, 'D'), (BATCH, &fixture.batch, 'E')] {
+        let response = post(
+            &app,
+            &fixture.token,
+            &fixture.csrf,
+            key,
+            route,
+            body.clone(),
+        )
+        .await;
+        assert_denied(
+            response,
+            StatusCode::UNAUTHORIZED,
+            false,
+            "revoked purchase",
+        )
+        .await;
     }
     assert_eq!(finance(&url, fixture.buyer), (700, 3, 3, 3));
     println!("FUZZ-02C1: 256 mutations + 8 controls; replay and revocation invariant");
