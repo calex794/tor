@@ -12,7 +12,7 @@ pub enum GroupBookReadingReturnsKind {
 }
 
 impl GroupBookReadingReturnsKind {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Genres => "genres",
             Self::Tags => "tags",
@@ -61,6 +61,15 @@ pub struct GroupBookReadingReturnsReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_book_return_labels_are_const_and_exact() {
+        const LABELS: [&str; 2] = [
+            GroupBookReadingReturnsKind::Genres.as_str(),
+            GroupBookReadingReturnsKind::Tags.as_str(),
+        ];
+        assert_eq!(LABELS, ["genres", "tags"]);
+    }
 
     #[test]
     fn exactly_one_group_uses_shared_normalization_and_periods() {

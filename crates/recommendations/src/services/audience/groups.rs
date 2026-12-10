@@ -13,7 +13,7 @@ pub enum GroupDiscoveryKind {
 }
 
 impl GroupDiscoveryKind {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Genres => "genres",
             Self::Tags => "tags",
@@ -78,6 +78,15 @@ pub struct GroupDiscoveryReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_discovery_labels_are_const_and_exact() {
+        const LABELS: [&str; 2] = [
+            GroupDiscoveryKind::Genres.as_str(),
+            GroupDiscoveryKind::Tags.as_str(),
+        ];
+        assert_eq!(LABELS, ["genres", "tags"]);
+    }
 
     #[test]
     fn group_cursor_is_bounded_and_cannot_alias_the_missing_group() {
