@@ -212,7 +212,10 @@ mod tests {
     #[test]
     fn valid_place_preserves_positive_inclusive_bounds() {
         assert_eq!(valid_place(1, 0), Err(ProgressError::Invalid));
-        assert_eq!(valid_place(i32::MIN, usize::MAX), Err(ProgressError::Invalid));
+        assert_eq!(
+            valid_place(i32::MIN, usize::MAX),
+            Err(ProgressError::Invalid)
+        );
         assert_eq!(valid_place(-1, usize::MAX), Err(ProgressError::Invalid));
         assert_eq!(valid_place(0, usize::MAX), Err(ProgressError::Invalid));
         assert_eq!(valid_place(1, 1), Ok(()));
