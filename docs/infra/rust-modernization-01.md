@@ -1098,3 +1098,14 @@ the two redundant runtime URL getter proposals. Original const queue
 pending, 396 retained, 356 open; two new policy retentions separate.
 Actual baseline 762 syntax/API, 509 const; expected 754/501. Require
 fresh exact-head CI and audit. No deployment.
+
+## Syntax/API: Commerce and Storage representation labels (RUST-SYNTAX-06F)
+
+See [review evidence](rust-syntax-06f.md). 105 original candidates:
+seven proposed removals, 98 retained. Six const-initializer regression
+tests cover unchanged paid-term, audit, object and namespace labels.
+Through pending 06E and 06F: 725/892 original syntax sites classified,
+156 proposed (140 accepted), 569 retained, 167 outstanding. Three new
+policy/state candidates retained separately. 06E audit 746 syntax/API,
+493 const; combined forecast 739/486. Reconcile index with #1728 before
+integration. Require exact combined CI and audit. No deployment.

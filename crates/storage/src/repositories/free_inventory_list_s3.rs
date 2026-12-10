@@ -12,7 +12,7 @@ pub enum FreeListNamespace {
 }
 
 impl FreeListNamespace {
-    pub fn prefix(self) -> &'static str {
+    pub const fn prefix(self) -> &'static str {
         match self {
             Self::Single => "private/free-chapters/",
             Self::Pack => "private/free-packs/",
@@ -128,7 +128,10 @@ mod tests {
 
     #[test]
     fn two_fixed_namespaces_cannot_escape_private_free_storage() {
-        assert_eq!(FreeListNamespace::Single.prefix(), "private/free-chapters/");
-        assert_eq!(FreeListNamespace::Pack.prefix(), "private/free-packs/");
+        const PREFIXES: [&str; 2] = [
+            FreeListNamespace::Single.prefix(),
+            FreeListNamespace::Pack.prefix(),
+        ];
+        assert_eq!(PREFIXES, ["private/free-chapters/", "private/free-packs/"]);
     }
 }

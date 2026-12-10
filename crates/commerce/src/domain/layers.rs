@@ -8,7 +8,7 @@ pub enum LayerTermKind {
     Lifetime,
 }
 impl LayerTermKind {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Prepaid30Days => "prepaid_30d",
             Self::Lifetime => "lifetime",
@@ -118,7 +118,10 @@ mod tests {
     use super::*;
     #[test]
     fn d_05_terms_are_not_automatic_recurring_payments() {
-        assert_eq!(LayerTermKind::Prepaid30Days.as_str(), "prepaid_30d");
-        assert_eq!(LayerTermKind::Lifetime.as_str(), "lifetime");
+        const TERMS: [&str; 2] = [
+            LayerTermKind::Prepaid30Days.as_str(),
+            LayerTermKind::Lifetime.as_str(),
+        ];
+        assert_eq!(TERMS, ["prepaid_30d", "lifetime"]);
     }
 }
