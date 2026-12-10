@@ -25,24 +25,21 @@ async fn e_08_book_room_join_read_send_leave_private_and_csrf() {
         .unwrap()
         .as_nanos();
     let hash = hash_password("BookRoomTestingPassword2026").unwrap();
-    let mut users = Vec::new();
     let mut cookies = Vec::new();
     let mut tokens = Vec::new();
     for i in 0..3 {
         let session = generate_session_token();
         let csrf = generate_session_token();
-        users.push(
-            accounts
-                .register_with_session(
-                    &format!("room-http-{nonce}-{i}@example.invalid"),
-                    &format!("Room reader {i}"),
-                    &hash,
-                    &session_token_digest(&session),
-                    NonZeroU32::new(3600).unwrap(),
-                )
-                .await
-                .unwrap(),
-        );
+        accounts
+            .register_with_session(
+                &format!("room-http-{nonce}-{i}@example.invalid"),
+                &format!("Room reader {i}"),
+                &hash,
+                &session_token_digest(&session),
+                NonZeroU32::new(3600).unwrap(),
+            )
+            .await
+            .unwrap();
         cookies.push(format!("tor-dev-session={session}; tor-dev-csrf={csrf}"));
         tokens.push(csrf);
     }
