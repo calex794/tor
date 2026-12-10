@@ -629,3 +629,9 @@ lock lifetimes are safe. Memory 69: 68 reviewed ownership sites and
 one deliberate concurrent test collection. No policy, schema,
 dependency, runtime code or deployment changes in this follow-up.
 Require exact candidate full CI and all three advisory profiles.
+
+## Final isolated HTTP comparison (07)
+
+See [final benchmark evidence](rust-modernization-07-http-comparison.md)
+for the completed 27-stage comparison, all measurements and limitations.
+The next review queue is syntax/API (892 at the benchmark snapshot).
