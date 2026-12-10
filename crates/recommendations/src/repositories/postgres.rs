@@ -73,7 +73,7 @@ pub(super) struct AnswerEvidence {
     outcome: &'static str,
 }
 
-fn outcome_name(value: Outcome) -> &'static str {
+const fn outcome_name(value: Outcome) -> &'static str {
     match value {
         Outcome::AWins => "a_wins",
         Outcome::BWins => "b_wins",
@@ -459,4 +459,25 @@ pub(super) async fn persist(
         return Err(RankingStoreError::Stale);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranking_outcome_labels_are_const_and_exact() {
+        const LABELS: [&str; 6] = [
+            outcome_name(Outcome::AWins),
+            outcome_name(Outcome::BWins),
+            outcome_name(Outcome::Tie),
+            outcome_name(Outcome::Skip),
+            outcome_name(Outcome::DeferA),
+            outcome_name(Outcome::DeferB),
+        ];
+        assert_eq!(
+            LABELS,
+            ["a_wins", "b_wins", "tie", "skip", "defer_a", "defer_b"]
+        );
+    }
 }

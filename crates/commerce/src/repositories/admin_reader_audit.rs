@@ -93,7 +93,11 @@ mod tests {
         ];
         assert_eq!(
             LABELS,
-            ["unsealed_body", "sealed_chapter_grant", "sealed_asset_grant"]
+            [
+                "unsealed_body",
+                "sealed_chapter_grant",
+                "sealed_asset_grant"
+            ]
         );
     }
 }

@@ -1099,6 +1099,28 @@ pending, 396 retained, 356 open; two new policy retentions separate.
 Actual baseline 762 syntax/API, 509 const; expected 754/501. Require
 fresh exact-head CI and audit. No deployment.
 
+## Syntax/API: recommendation and reading wire labels (RUST-SYNTAX-06E)
+
+See [review evidence](rust-syntax-06e.md). 84 original candidates,
+nine proposed removals, 75 retained. Eight exact const-initializer
+tests for stable labels; no policy or resource changes. The #1726
+advisory audit reports 755 syntax/API and 502 const candidates
+(eight removed, new mutable record_flow retained separately).
+Through pending 06C/D and 06E: 620/892 original syntax sites reviewed,
+149 proposed (132 accepted), 471 retained, 272 outstanding.
+Reconcile append-only audit index with #1726 before integration.
+No deployment; require exact combined CI and audit.
+
+## SYNTAX-06E synchronization
+
+Accepted #1726 and #1727 in main f5b5a8b89eb2d8182db470ea98ca440b5564f511.
+Integration 25/25, five workflows successful, exact Production artifact
+16404062435: syntax/API 755, const 502. Retain newly eligible record_flow.
+All nine non-index blobs of #1728 preserved exactly. No Rust overlap.
+Cumulative original 620/892 classified; 140 accepted, nine pending,
+471 retained, 272 outstanding. Expected combined 746/493, subject to
+fresh exact-head CI and audit. No deployment.
+
 ## Syntax/API: Commerce and Storage representation labels (RUST-SYNTAX-06F)
 
 See [review evidence](rust-syntax-06f.md). 105 original candidates:
@@ -1109,3 +1131,15 @@ Through pending 06E and 06F: 725/892 original syntax sites classified,
 policy/state candidates retained separately. 06E audit 746 syntax/API,
 493 const; combined forecast 739/486. Reconcile index with #1728 before
 integration. Require exact combined CI and audit. No deployment.
+
+## SYNTAX-06F synchronization
+
+Accepted #1728 on main b4081b20e3889a9fbddcfc8b00585eba65d753ef.
+Integration 25/25, five workflows successful, exact Production artifact
+16407426381: syntax/API 746, const 493. The standalone 06F audit confirmed
+seven expected removals (syntax 748, const 495 on its old base).
+Apply the exact CI rustfmt correction in admin_reader_audit.rs and
+preserve all other non-index blobs of #1729. No Rust overlap.
+Cumulative original 725/892 classified; 149 accepted, seven pending,
+569 retained, 167 outstanding. Expected combined 739/486, subject to
+fresh exact-head CI and audit. No deployment.
