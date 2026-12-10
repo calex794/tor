@@ -35,6 +35,7 @@ impl CoverDelivery {
 
     /// Explicit opt-in for privileged CDN publishing. The default construction
     /// must fail closed: an S3 adapter alone cannot publish outside the ledger.
+    #[must_use]
     pub fn with_publication_registry(mut self, registry: PgPublicCoverPublications) -> Self {
         self.publications = Some(registry);
         self

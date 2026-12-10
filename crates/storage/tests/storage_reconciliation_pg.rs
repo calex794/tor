@@ -429,12 +429,11 @@ async fn g_09_reverse_registered_2501_resume_reference_and_unknown_fail_closed()
             .await
             .unwrap();
     assert_eq!(pinned, REVERSE_V1, "audit must never change pinned V1");
-    assert_eq!(
+    assert!(
         audit
             .begin_next_cycle(REVERSE_BUCKET, PrivateScope::Chapter)
             .await
-            .unwrap(),
-        true
+            .unwrap()
     );
     let next = audit
         .progress(REVERSE_BUCKET, PrivateScope::Chapter)

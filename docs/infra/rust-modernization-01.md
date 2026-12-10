@@ -1213,3 +1213,14 @@ confirms both unread collections removed (other 5004, total 6251).
 Original residual queue 64/5006 reviewed, 14 proposed, 50 retained,
 4942 outstanding. Combined forecast other 4992; fresh full CI required.
 No deployment.
+
+## Returned-value contracts and residual triage (RUST-MODERN-08C)
+
+See [review evidence](rust-modernization-08c.md): 75 additional
+diagnostics classified, including 18 returned-value contracts and
+15 overlapping must_use_candidate diagnostics. 45 proposed removals,
+30 retained; cumulative 139/5006 reviewed, 59 proposed, 80 retained.
+#1733 accepted on main 62f15aac; #1734 Production audit confirms
+other 4992 and total 6239, functional acceptance still pending.
+Combined forecast other 4947; fresh exact-tree CI required.
+No deployment.

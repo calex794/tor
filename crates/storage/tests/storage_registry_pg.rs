@@ -183,11 +183,10 @@ async fn g_09_s3_08_pending_verified_ready_immutability_and_retention() {
         registry.mark_ready(&receipt).await,
         Err(RegistryError::Conflict)
     );
-    assert_eq!(
+    assert!(
         upload_and_verify(&storage, &object, &encrypted.ciphertext)
             .await
             .is_ok(),
-        true,
         "restart after successful S3 PUT must verify existing bytes, not overwrite"
     );
 

@@ -257,7 +257,7 @@ impl PgRegisteredAudit {
             .rows_affected();
             if inserted == 1 {
                 counts[0] += 1;
-                counts[1] += if has_ref { 1 } else { 0 };
+                counts[1] += i64::from(has_ref);
                 match status {
                     "healthy" => counts[2] += 1,
                     "referenced_but_missing" => {
