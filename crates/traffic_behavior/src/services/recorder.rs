@@ -6,7 +6,7 @@ use crate::domain::{
     SketchSnapshot, SqlCostEvent, VerifiedSubjectKey, MAX_SUBJECTS,
 };
 use crate::services::paths_worker::PathRecorder;
-use flow_health::FlowGate;
+use flow_health::{FlowGate, FlowGuard};
 use std::collections::{HashSet, VecDeque};
 use std::{
     sync::{
@@ -164,7 +164,7 @@ impl TrafficRecorder {
             self.flow_candidates.fetch_add(1, Ordering::Relaxed);
         }
         let guard = has_flow.then(|| self.flow_gate.lock()).flatten();
-        let observed_at = guard.as_ref().and_then(|guard| guard.observation_time());
+        let observed_at = guard.as_ref().and_then(FlowGuard::observation_time);
         let unavailable = has_flow && observed_at.is_none();
         if unavailable {
             self.flow_dropped.fetch_add(1, Ordering::Relaxed);

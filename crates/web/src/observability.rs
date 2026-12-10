@@ -11,6 +11,8 @@ use std::{
     },
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
+#[cfg(unix)]
+use tor_observability::services::publisher::TracePublisher;
 use tor_observability::{
     domain::{RouteGroup, StatusGroup},
     services::{
@@ -25,14 +27,13 @@ static LOGIN_METRICS: OnceLock<LoginMetrics> = OnceLock::new();
 static TRACES: OnceLock<TraceBuffer> = OnceLock::new();
 static TRACE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
 #[cfg(unix)]
-static PUBLISHER: OnceLock<tor_observability::services::publisher::TracePublisher> =
-    OnceLock::new();
+static PUBLISHER: OnceLock<TracePublisher> = OnceLock::new();
 
 #[cfg(unix)]
-fn publisher() -> &'static tor_observability::services::publisher::TracePublisher {
+fn publisher() -> &'static TracePublisher {
     PUBLISHER.get_or_init(|| {
         let configured = std::env::var_os("TOR_TRACE_STORE_SOCKET").map(std::path::PathBuf::from);
-        tor_observability::services::publisher::TracePublisher::new(configured)
+        TracePublisher::new(configured)
     })
 }
 
@@ -112,7 +113,7 @@ pub(crate) fn http_summary() -> tor_observability::services::HttpSummary {
 #[cfg(unix)]
 pub(crate) fn trace_delivery_counts(
 ) -> Option<tor_observability::services::publisher::PublisherCounts> {
-    PUBLISHER.get().map(|publisher| publisher.counts())
+    PUBLISHER.get().map(TracePublisher::counts)
 }
 
 pub(crate) fn record_http(family: &str, status: u16, elapsed: Duration) {
@@ -212,7 +213,7 @@ fn collected_metrics(metrics: &HttpMetrics) -> String {
     .expect("String");
     #[cfg(unix)]
     {
-        let counts = PUBLISHER.get().map(|p| p.counts()).unwrap_or_default();
+        let counts = PUBLISHER.get().map(TracePublisher::counts).unwrap_or_default();
         text.push_str(
             "# HELP tor_trace_export_sent_total Successfully acknowledged trace frames.\n\
              # TYPE tor_trace_export_sent_total counter\n",

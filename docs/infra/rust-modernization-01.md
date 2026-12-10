@@ -669,3 +669,109 @@ contract, lint allowances or deployment changes. Expected 883 remaining
 original syntax/API coordinates if fresh audit confirms the nine removals.
 Local compilation/rustfmt not checked; exact full CI and three profiles
 required before acceptance. No measured performance improvement claimed.
+
+## Syntax/API review: direct method references (RUST-SYNTAX-04)
+
+Accepted Syntax-01 main 7abf2f70fd5eccce4471480f8b882b97f4c0d014;
+Production audit 48445263834, artifact 16354406272, tested merge
+a00f816081cb45e0282453cc6331ab369ba54150: 883 syntax/API, 413 numeric,
+69 memory/work, 38 resource-lifetime. Deduplicated raw cargo.jsonl and
+cross-checked diagnostics.json: 79 unique redundant_closure_for_method_calls
+coordinates in 61 files, all MachineApplicable suggestions.
+
+| Group | Reviewed | Proposed | Retained |
+| --- | ---: | ---: | ---: |
+| Fixed-size byte array as_slice | 34 | 0 | 34 |
+| SQLx DatabaseError::code | 31 | 0 | 31 |
+| Other direct method calls | 14 | 14 | 0 |
+| Total | 79 | 14 | 65 |
+
+Use direct method references in 12 Rust files: checked u32 addition,
+ASCII digit scanning, DOCX element filtering, checked-out book-owner ID,
+exposure surface/class, owned SQLSTATE fixture string, S3 modification
+time, fenced telemetry timestamp, startup error conversion, effective
+chapter price, publisher counts (two sites), and lowercase referrer host.
+Use existing imports or narrowly scoped type imports; preserve the unix
+publisher cfg. No ownership changes, extra allocations, queries, altered
+error matching, permissions, timestamp semantics, DOCX limits or new
+runtime behavior. Existing checked arithmetic and iterator short-circuit
+behavior remain unchanged. Preserve all test assertions.
+
+Keep the 34 existing byte-array closures: the suggested fully qualified
+array syntax repeats the fixed array length (33 x 32 bytes, 1 x 12 bytes)
+and couples local mapping expressions to the concrete input type. The
+closure reads the same method directly; no evidence of an allocation or
+runtime penalty. Original artifact coordinates relative to crates/:
+
+| File | Lines | Count |
+| --- | --- | ---: |
+| accounts/src/repositories/email_ownership.rs | 146 | 1 |
+| accounts/src/repositories/password_reset_mail.rs | 68 | 1 |
+| accounts/src/repositories/postgres.rs | 398 | 1 |
+| accounts/src/repositories/registration_mail.rs | 24 | 1 |
+| accounts/src/repositories/registration_resend.rs | 150 | 1 |
+| discussions/src/repositories/public_book_comments.rs | 546 | 1 |
+| discussions/src/repositories/public_chapter_comments.rs | 309,357 | 2 |
+| mail/src/repositories/launch.rs | 153 | 1 |
+| mail/src/repositories/quota.rs | 100 | 1 |
+| mail/src/repositories/quota/ledger.rs | 87,101 | 2 |
+| mail/tests/quota_pg/mod.rs | 114 | 1 |
+| mail/tests/quota_pg/reset_proof.rs | 23 | 1 |
+| reading/src/repositories/demand.rs | 115 | 1 |
+| reading/src/repositories/free_open_capture.rs | 175 | 1 |
+| reading/src/repositories/free_s3_ref/current.rs | 75,134 | 2 |
+| reading/src/repositories/free_s3_ref/current_encrypted.rs | 78 | 1 |
+| reading/src/repositories/postgres.rs | 113,181,226,339 | 4 |
+| reading/src/repositories/postgres/guest_access.rs | 63 | 1 |
+| reading/src/repositories/postgres/guest_excerpt.rs | 53 | 1 |
+| reading/src/repositories/postgres/toc_window.rs | 60,93,200 | 3 |
+| reading/src/repositories/progress.rs | 271,353 | 2 |
+| reading/src/repositories/sync/current_free.rs | 97,191 | 2 |
+| referrals/tests/slices_pg.rs | 71 | 1 |
+| storage/src/repositories/admin_s3_profiles/selection.rs | 246 | 1 |
+
+Keep the 31 SQLSTATE closures: a one-method closure is shorter than the
+fully qualified DatabaseError trait reference, without an extra trait
+import. Retain the exact borrowing, error-code and assertion behavior.
+No runtime gain established from rewriting these sites.
+
+| File | Lines | Count |
+| --- | --- | ---: |
+| ads/src/repositories/editorial/mod.rs | 19 | 1 |
+| books/src/repositories/free_key_quarantine.rs | 93 | 1 |
+| books/src/repositories/free_pack_jobs.rs | 142 | 1 |
+| books/tests/book_members_pg.rs | 261 | 1 |
+| books/tests/free_expected_inventory_pg/retention_race.rs | 159 | 1 |
+| books/tests/free_inventory_cycles_pg/pack_placement_gate.rs | 119 | 1 |
+| commerce/src/repositories/checkout.rs | 31,323 | 2 |
+| commerce/src/repositories/checkout/batch.rs | 116,472 | 2 |
+| commerce/src/repositories/refund_requests.rs | 249 | 1 |
+| commerce/tests/direct_swap_pg.rs | 168 | 1 |
+| commerce/tests/layers_pg/layer_picker.rs | 274,289 | 2 |
+| migrations/tests/collection_retirement_installed_upgrade_pg/contextual.rs | 16 | 1 |
+| migrations/tests/flow_book_indexes_pg.rs | 145 | 1 |
+| migrations/tests/flow_book_indexes_pg/interrupted.rs | 84 | 1 |
+| reading/src/repositories/audience/transaction.rs | 114 | 1 |
+| reading/src/repositories/flow_capture.rs | 188 | 1 |
+| recommendations/src/repositories/exposure/write.rs | 247 | 1 |
+| recommendations/src/repositories/feedback/shelf_policy.rs | 83 | 1 |
+| recommendations/src/repositories/report_transaction.rs | 88 | 1 |
+| recommendations/tests/catalog_feed_pg/share_policy.rs | 40 | 1 |
+| social/src/repositories/book_rooms.rs | 25 | 1 |
+| social/src/repositories/group_mail.rs | 36 | 1 |
+| social/src/repositories/mail.rs | 18 | 1 |
+| social/tests/slices_pg.rs | 164 | 1 |
+| social/tests/support/e08_book_rooms_pg.rs | 94 | 1 |
+| social/tests/support/e08_group_creator_lifecycle_pg.rs | 90,109 | 2 |
+| traffic_behavior/tests/ril_rollups_pg/observed.rs | 384 | 1 |
+
+Cumulative original Syntax/API review across 01/02/03/04: 225/892
+classified; 49 proposed corrections (9 accepted; 40 awaiting acceptance),
+176 deliberately retained. 667 remaining original coordinates. This
+tranche is independent of still-pending #1714 and #1717 except for the
+shared append-only evidence document. Expected standalone syntax count
+869; combined expected count 843, subject to fresh compiler evidence.
+The selected anchors matched uniquely in current-main sources. Local
+compiler/rustfmt unavailable; full CI, repository rules and three-profile
+modernization audit required. No lint suppression, schema, dependencies,
+release or deployment changes. No measured performance claim.

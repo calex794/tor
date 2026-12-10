@@ -89,10 +89,7 @@ fn heading(line: &str) -> Result<Option<(i32, String)>, ImportError> {
         return Ok(None);
     }
     let rest = rest.trim_start();
-    let digits = rest
-        .bytes()
-        .take_while(|byte| byte.is_ascii_digit())
-        .count();
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     if digits == 0 {
         return Ok(None);
     }
