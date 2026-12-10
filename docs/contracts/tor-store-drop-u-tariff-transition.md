@@ -45,3 +45,25 @@ disposable raw tariff toggle; it does not certify the future transition.
 - Accept both directions, illustrated and selected PACK parity, then 1,000
   committed switches with zero new versions/PUT and immutable identities.
   Do not enable a worker, route, GC or production wiring until full acceptance.
+
+## DROP-U2b: inactive immutable receipt
+
+One new additive migration: chapter_tariff_transition_receipts. A receipt
+retains a single exact version/object and physical snapshot, two prices,
+expected/result edit revisions, owner and ownership epoch. Unique chapter
+revision, owner command key and scheduled occurrence/chapter prevent duplicate
+receipt creation even across lease epochs. Scheduled fields are mutually
+exclusive with manual commands. The insertion guard checks the current
+committed-side metadata, no draft/hold/mixed source, exact manifest/AAD and
+selected placement; scheduled metadata must match a live bound slot/cap.
+Rows cannot be updated, deleted or truncated. No old receipt or ACL changes.
+
+This is NOT proof of a prior price, provider read, cap debit or authority:
+only the future B-owned atomic CAS can create a trustworthy transition.
+No runtime code consumes these receipts or changes tariff. Disposable
+PG/MinIO fixture exercises manual receipt identity in both directions,
+wrong current metadata/generation, rollback on command reuse and immutability.
+Mandatory DROP_U_TARIFF_RECEIPT_OK. Positive scheduled execution, G proof,
+atomic application writer, replay API and historical entitlement integration
+remain unimplemented. FK retention is deliberate but must be reconciled with
+the hard-deletion contract before activation.

@@ -60,24 +60,53 @@ pub(super) async fn selected(
     single.pack_id = Some(pack_id.clone());
     assert_eq!(selected, single);
 
-    // Tariff-neutral snapshot: a disposable raw SQL fixture (NOT the future
-    // production transition) changes only the tariff and optimistic revision.
+    // Raw SQL only in this disposable fixture. The future B writer still
+    // needs live authority, G verification, CAS and transactional replay.
     let chapter = member.pinned.chapter_id.get();
-    pg(
-        url,
-        &format!("UPDATE chapters SET access_level='paid',price_amount=175,edit_revision=edit_revision+1 WHERE id={chapter}"),
-    );
     let mut paid = selected;
     paid.price_amount = 175;
     paid.chapter_revision += 1;
-    assert_eq!(load().await.unwrap().unwrap(), paid);
-    pg(
+    let paid_key = generate_session_token();
+    let paid_receipt = receipt_sql(book, owner, &paid, 0, &paid_key);
+    denied(
         url,
-        &format!("UPDATE chapters SET access_level='free',price_amount=0,edit_revision=edit_revision+1 WHERE id={chapter}"),
+        &paid_receipt,
+        "tariff receipt requires exact current encrypted metadata",
     );
-    paid.price_amount = 0;
-    paid.chapter_revision += 1;
+    let to_paid = format!(
+        "UPDATE chapters SET access_level='paid',price_amount=175,edit_revision=edit_revision+1 WHERE id={chapter}"
+    );
+    pg(url, &format!("BEGIN; {to_paid}; {paid_receipt}; COMMIT;"));
     assert_eq!(load().await.unwrap().unwrap(), paid);
+    denied(url, &paid_receipt, "duplicate key value violates unique constraint");
+    let mut free = paid.clone();
+    free.price_amount = 0;
+    free.chapter_revision += 1;
+    let to_free = format!(
+        "UPDATE chapters SET access_level='free',price_amount=0,edit_revision=edit_revision+1 WHERE id={chapter}"
+    );
+    // Reusing an old command for a new transition must roll back the update.
+    let replay = receipt_sql(book, owner, &free, 175, &paid_key);
+    denied(
+        url,
+        &format!("BEGIN; {to_free}; {replay}; COMMIT;"),
+        "duplicate key value violates unique constraint",
+    );
+    assert_eq!(load().await.unwrap().unwrap(), paid);
+    let mut wrong = free.clone();
+    wrong.placement_generation += 1;
+    let free_key = generate_session_token();
+    let wrong = receipt_sql(book, owner, &wrong, 175, &free_key);
+    denied(
+        url,
+        &format!("BEGIN; {to_free}; {wrong}; COMMIT;"),
+        "tariff receipt requires exact current encrypted metadata",
+    );
+    assert_eq!(load().await.unwrap().unwrap(), paid);
+    let free_receipt = receipt_sql(book, owner, &free, 175, &free_key);
+    pg(url, &format!("BEGIN; {to_free}; {free_receipt}; COMMIT;"));
+    assert_eq!(load().await.unwrap().unwrap(), free);
+    check_receipts(url, &free, &paid_key, &free_key);
     assert_eq!(
         scalar(
             url,
@@ -86,4 +115,63 @@ pub(super) async fn selected(
         1
     );
     println!("DROP_U_TARIFF_CANDIDATE_OK");
+    println!("DROP_U_TARIFF_RECEIPT_OK");
+}
+
+fn receipt_sql(
+    book: i64,
+    owner: i64,
+    current: &TariffCandidate,
+    old_price: i64,
+    key: &str,
+) -> String {
+    let chapter = current.pinned.chapter_id.get();
+    let version = current.pinned.version_id.get();
+    let object = current.object_id.as_str();
+    let committed = current.chapter_revision;
+    let expected = committed - 1;
+    let price = current.price_amount;
+    let plain = hex::encode(current.plaintext_sha256);
+    let cipher = hex::encode(current.ciphertext_sha256);
+    let bytes = current.ciphertext_bytes;
+    let generation = current.placement_generation;
+    let pack = current
+        .pack_id
+        .as_ref()
+        .map_or_else(|| "NULL".to_owned(), |id| format!("'{}'", id.as_str()));
+    format!(
+        "INSERT INTO chapter_tariff_transition_receipts
+          (book_id,owner_user_id,ownership_revision,chapter_id,version_id,object_id,
+           expected_revision,committed_revision,old_price_amount,new_price_amount,
+           plaintext_sha256,ciphertext_sha256,ciphertext_bytes,placement_generation,pack_id,command_key)
+         VALUES({book},{owner},
+            (SELECT COALESCE(MAX(id)+1,1) FROM book_owner_transfer_events WHERE book_id={book}),
+            {chapter},{version},'{object}',{expected},{committed},{old_price},{price},
+            decode('{plain}','hex'),decode('{cipher}','hex'),{bytes},{generation},{pack},'{key}')"
+    )
+}
+
+fn check_receipts(url: &str, current: &TariffCandidate, paid_key: &str, free_key: &str) {
+    let chapter = current.pinned.chapter_id.get();
+    let version = current.pinned.version_id.get();
+    let object = current.object_id.as_str();
+    assert_eq!(
+        scalar(
+            url,
+            &format!(
+                "SELECT count(*) FROM chapter_tariff_transition_receipts
+                 WHERE chapter_id={chapter} AND version_id={version} AND object_id='{object}'
+                   AND ((command_key='{paid_key}' AND old_price_amount=0 AND new_price_amount=175)
+                     OR (command_key='{free_key}' AND old_price_amount=175 AND new_price_amount=0))"
+            )
+        ),
+        2
+    );
+    for sql in [
+        format!("UPDATE chapter_tariff_transition_receipts SET new_price_amount=1 WHERE chapter_id={chapter}"),
+        format!("DELETE FROM chapter_tariff_transition_receipts WHERE chapter_id={chapter}"),
+        "TRUNCATE chapter_tariff_transition_receipts".to_owned(),
+    ] {
+        denied(url, &sql, "immutable chapter tariff receipt");
+    }
 }
