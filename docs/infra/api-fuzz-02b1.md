@@ -46,3 +46,52 @@ source-derived OpenAPI subset, not Schemathesis execution or coverage-guided
 fuzzing. After runtime evidence, connect a separately pinned schema engine
 to the same loopback fixture; expand to authenticated, PG/S3 and stateful
 oracles. No deployment.
+
+## FUZZ-02B2 — pinned schema engine
+
+Native demo #1732 passed Integration 25/25 and Repository rules on
+7dab6dd3. CI confirms api_fuzz_smoke completed (1391 requests by the
+fixed loops and controls). It has been synchronized to current main.
+Native PG #1736 initially stopped at rustfmt; all three exact changes
+applied in cee0076c. Its functional result is not yet known.
+
+Add Schemathesis 4.35.2 in a dedicated venv in the existing commerce
+PostgreSQL shard of both integration and standalone PG workflows.
+Only the direct Python package is version pinned; transitive dependencies
+are not locked yet. Nothing is installed in the application or deployed.
+The new ignored test runs in the existing mandatory test invocation;
+missing tool, timeout or failing CLI status fails the test, not a skip.
+Preserve separate native and schema tests so native failures are visible.
+
+The runner requires an exact local IPv4 origin and the exact two GET
+operations, rejects alternate servers, references, callbacks, webhooks
+and links, launches in a clean temporary directory without inherited
+proxy/credentials/config and forbids redirects. The real server is
+bound to an ephemeral loopback port by the test. The test requires the
+existing disposable PG URL, positive fixture controls and identical
+public ID sets before and after the schema campaign. No production host,
+authentication, writes or real customer data.
+
+Use fuzzing phase only, positive and negative generation, one worker,
+128 max examples per operation (256 nominal generation cap; actual
+requests can differ due to shrinking and adaptive generation),
+fixed seed 1414484550, five-second request timeout, no retries,
+180-second process timeout, and explicit server-error/status/content
+type/response-schema checks. Do not claim positive-data acceptance
+or negative-data rejection for all generated inputs: the current
+contract deliberately describes a bounded subset and has cross-field
+and normalization rules. Native controls still assert actual acceptance,
+rejection, visibility and ordering. CI logs include schema runner output
+and native counts via --show-output. Offline guards check loopback,
+schema scope, command limits and both existing workflow wiring.
+
+Reference: https://schemathesis.readthedocs.io/en/stable/reference/cli/
+Release: https://pypi.org/project/schemathesis/4.35.2/
+
+Focused local run (disposable migrated fixtures only):
+    python3 -m venv /tmp/tor-api-fuzz-venv
+    /tmp/tor-api-fuzz-venv/bin/python -m pip install -r tools/api_fuzz_requirements.txt
+    TOR_API_FUZZ_PYTHON=/tmp/tor-api-fuzz-venv/bin/python cargo test -p tor-web --test catalog_pagination_http_pg api_fuzz_public_pg_schema -- --ignored --nocapture
+
+Actual engine execution and count await CI. No local Rust compiler
+or rustfmt verification, no deployment.

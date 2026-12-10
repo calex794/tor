@@ -330,3 +330,58 @@ async fn api_fuzz_public_pg_loopback() {
     server.abort();
     println!("FUZZ-02B1: final cursor control passed; total requests=633");
 }
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci and pinned Schemathesis virtual environment"]
+async fn api_fuzz_public_pg_schema() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("isolated PostgreSQL");
+    assert!(
+        url == "postgresql://tor_app:tor-ci-app@127.0.0.1:5432/tor_ci",
+        "refuse any non-fixture database URL"
+    );
+    let python = std::env::var_os("TOR_API_FUZZ_PYTHON").expect("pinned fuzz Python");
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tools/api_fuzz_schemathesis.py");
+    let catalog_ids = public_ids(&url, false);
+    let search_ids = public_ids(&url, true);
+    for ids in [&catalog_ids, &search_ids] {
+        assert!(ids.contains(&1) && !ids.contains(&2) && !ids.contains(&3));
+    }
+
+    let catalog = PgCatalog::connect(&url).await.unwrap();
+    let app = tor_web::router_with_postgres(catalog);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let campaign = Campaign {
+        client: Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(5))
+            .build()
+            .unwrap(),
+        origin: Url::parse(&origin).unwrap(),
+        catalog_ids,
+        search_ids,
+    };
+    let (status, count) = campaign.catalog(&[("limit", "1")], "schema control").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(count, 1);
+    let (status, page) = campaign.search(&[("q", TERM)], "schema control").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!page["items"].as_array().unwrap().is_empty());
+
+    let result = tokio::task::spawn_blocking(move || {
+        std::process::Command::new(python)
+            .arg(script)
+            .arg(origin)
+            .status()
+    })
+    .await
+    .expect("schema runner task")
+    .expect("schema runner process");
+    server.abort();
+    assert_eq!(public_ids(&url, false), campaign.catalog_ids);
+    assert_eq!(public_ids(&url, true), campaign.search_ids);
+    assert!(result.success(), "Schemathesis failed: {result}");
+}
