@@ -302,7 +302,9 @@ fn receipt_count(url: &str, member: &EncryptedPackMember) -> i64 {
     let chapter = member.pinned.chapter_id.get();
     scalar(
         url,
-        &format!("SELECT count(*) FROM chapter_tariff_transition_receipts WHERE chapter_id={chapter}"),
+        &format!(
+            "SELECT count(*) FROM chapter_tariff_transition_receipts WHERE chapter_id={chapter}"
+        ),
     )
 }
 
