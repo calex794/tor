@@ -115,7 +115,10 @@ async fn denied(app: &Router, path: &str, label: &str) {
     );
     let body = String::from_utf8_lossy(&bytes);
     for marker in ["Закрытый черновик", "X-Amz-", "staging/covers/"] {
-        assert!(!body.contains(marker), "{label}: unexpected disclosure: {path}");
+        assert!(
+            !body.contains(marker),
+            "{label}: unexpected disclosure: {path}"
+        );
     }
 }
 
