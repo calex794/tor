@@ -47,9 +47,8 @@ pub(super) async fn list(
         Ok(value) => value,
         Err(error) => return deny(error),
     };
-    let chapter = match positive(&raw_chapter) {
-        Some(id) => id,
-        None => return deny(StatusCode::NOT_FOUND),
+    let Some(chapter) = positive(&raw_chapter) else {
+        return deny(StatusCode::NOT_FOUND);
     };
     if !state
         .history_rate_limits

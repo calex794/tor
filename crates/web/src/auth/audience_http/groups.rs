@@ -43,12 +43,11 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let query = match query
+    let Ok(query) = query
         .map_err(|_| DiscoveryError::Invalid)
         .and_then(|Query(query)| query.validated())
-    {
-        Ok(query) => query,
-        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    else {
+        return secure(StatusCode::BAD_REQUEST);
     };
     let report = match timeout_at(deadline, state.discovery.groups_report(&query)).await {
         Ok(Ok(report)) => Some(report),

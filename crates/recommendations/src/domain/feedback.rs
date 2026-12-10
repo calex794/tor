@@ -28,7 +28,7 @@ pub enum Surface {
     Library,
 }
 impl Surface {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Home => "home",
             Self::BookDetail => "book_detail",
@@ -144,7 +144,7 @@ pub enum OrganicSource {
     Catalog,
 }
 impl OrganicSource {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Search => "search",
             Self::Catalog => "catalog",
@@ -237,6 +237,26 @@ pub(crate) fn check_daily_assignment_budget(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn feedback_surface_and_source_labels_are_const_and_exact() {
+        const SURFACES: [&str; 5] = [
+            Surface::Home.as_str(),
+            Surface::BookDetail.as_str(),
+            Surface::ReaderEnd.as_str(),
+            Surface::Catalog.as_str(),
+            Surface::Library.as_str(),
+        ];
+        const SOURCES: [&str; 2] = [
+            OrganicSource::Search.as_str(),
+            OrganicSource::Catalog.as_str(),
+        ];
+        assert_eq!(
+            SURFACES,
+            ["home", "book_detail", "reader_end", "catalog", "library"]
+        );
+        assert_eq!(SOURCES, ["search", "catalog"]);
+    }
+
     #[test]
     fn assignment_budget_never_wraps_or_accepts_invalid_counts() {
         assert_eq!(check_daily_assignment_budget(980, 20), Ok(()));

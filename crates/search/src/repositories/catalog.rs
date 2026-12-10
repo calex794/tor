@@ -206,7 +206,7 @@ WHERE visibility='public' AND visibility_status='active' AND access_level='basic
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
 ORDER BY lower(author_name) ASC,id ASC LIMIT $4";
 
-fn hex_nibble(byte: u8) -> Result<u8, SearchError> {
+const fn hex_nibble(byte: u8) -> Result<u8, SearchError> {
     match byte {
         b'0'..=b'9' => Ok(byte - b'0'),
         b'a'..=b'f' => Ok(byte - b'a' + 10),
@@ -385,4 +385,27 @@ pub(super) async fn taxonomy_options(pool: &PgPool) -> Result<TaxonomyOptions, S
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cursor_hex_is_const_and_lowercase_only() {
+        const VALUES: [Result<u8, SearchError>; 4] = [
+            hex_nibble(b'0'),
+            hex_nibble(b'9'),
+            hex_nibble(b'a'),
+            hex_nibble(b'f'),
+        ];
+        const INVALID: [Result<u8, SearchError>; 4] = [
+            hex_nibble(b'A'),
+            hex_nibble(b'g'),
+            hex_nibble(b'/'),
+            hex_nibble(255),
+        ];
+        assert_eq!(VALUES, [Ok(0), Ok(9), Ok(10), Ok(15)]);
+        assert_eq!(INVALID, [Err(SearchError::Invalid); 4]);
+    }
 }

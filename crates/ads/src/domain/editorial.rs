@@ -37,7 +37,7 @@ pub enum Action {
     End,
 }
 impl Action {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Create => "create",
             Self::Update => "update",
@@ -187,6 +187,18 @@ mod tests {
             priority: 1,
         }
     }
+    #[test]
+    fn action_labels_are_const_and_stable() {
+        const LABELS: [&str; 5] = [
+            Action::Create.as_str(),
+            Action::Update.as_str(),
+            Action::Activate.as_str(),
+            Action::Pause.as_str(),
+            Action::End.as_str(),
+        ];
+        assert_eq!(LABELS, ["create", "update", "activate", "pause", "end"]);
+    }
+
     #[test]
     fn schedule_normalizes_instants_and_rejects_ambiguous_or_unbounded_values() {
         let original = spec();

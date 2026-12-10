@@ -66,9 +66,7 @@ pub(in crate::auth::audience_http) fn page(
 }
 
 fn number(value: Option<i64>) -> String {
-    value
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| "Нет измерения".to_owned())
+    value.map_or_else(|| "Нет измерения".to_owned(), |value| value.to_string())
 }
 
 fn period(body: &mut String, key: &str, title: &str, data: &FlowVisitsPeriod) {

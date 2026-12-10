@@ -357,7 +357,7 @@ pub(super) async fn save_preferences(
     if let Err(status) = csrf(
         &state,
         &headers,
-        fields.get("csrf_token").map(String::as_str).unwrap_or(""),
+        fields.get("csrf_token").map_or("", String::as_str),
     ) {
         return deny(status);
     }

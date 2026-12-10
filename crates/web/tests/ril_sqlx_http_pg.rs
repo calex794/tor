@@ -21,8 +21,9 @@ async fn route_sqlx_completion_measurements_survive_background_pg_flush() {
         before
             .iter()
             .find(|r| r.route == route)
-            .map(|r| (r.observed_requests, r.observed_queries, r.sqlx_elapsed_us))
-            .unwrap_or((0, 0, 0))
+            .map_or((0, 0, 0), |r| {
+                (r.observed_requests, r.observed_queries, r.sqlx_elapsed_us)
+            })
     };
     let old_catalog = old(RouteCode::ApiBooks as i16);
     let old_health = old(RouteCode::Health as i16);

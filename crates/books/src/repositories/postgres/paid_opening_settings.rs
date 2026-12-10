@@ -10,6 +10,8 @@ use crate::services::{
     },
 };
 use sqlx::{Postgres, Row, Transaction};
+mod form_view;
+pub use form_view::PaidOpeningBookForm;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PaidOpeningCadence {
@@ -52,6 +54,53 @@ pub enum PaidOpeningWrite {
     Off,
     Inherit,
     Override(PaidOpeningCadence),
+}
+
+impl PaidOpeningWrite {
+    pub(super) fn validate(self) -> Result<(), AuthorError> {
+        if let Self::Override(cadence) = self {
+            cadence.configuration()?;
+        }
+        Ok(())
+    }
+}
+
+/// The Book was inserted in the caller's live-session creation transaction.
+/// A new Book starts at ownership epoch 1. No execution state is seeded.
+pub(super) async fn insert_creation_settings(
+    tx: &mut Transaction<'_, Postgres>,
+    owner: i64,
+    book: i64,
+    opening: PaidOpeningWrite,
+) -> Result<(), AuthorError> {
+    let (mode, custom) = match opening {
+        PaidOpeningWrite::Off => return Ok(()),
+        PaidOpeningWrite::Inherit => ("inherit", None),
+        PaidOpeningWrite::Override(cadence) => {
+            cadence.configuration()?;
+            ("override", Some(cadence))
+        }
+    };
+    let ownership = lock_owned_book(tx, book, owner).await?;
+    sqlx::query(
+        "INSERT INTO book_paid_opening_settings
+             (book_id,owner_user_id,ownership_revision,revision,mode,cadence_enabled,
+              chapters_per_slot,interval_days,moscow_minute,configured_cap)
+         VALUES($1,$2,$3,1,$4,$5,$6,$7,$8,$9)",
+    )
+    .bind(book)
+    .bind(owner)
+    .bind(ownership)
+    .bind(mode)
+    .bind(custom.map(|c| c.enabled))
+    .bind(custom.map(|c| c.chapters_per_slot))
+    .bind(custom.map(|c| c.interval_days))
+    .bind(custom.map(|c| c.moscow_minute))
+    .bind(custom.map(|c| c.configured_cap))
+    .execute(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    Ok(())
 }
 
 pub(super) async fn lock_owned_book(

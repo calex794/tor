@@ -21,7 +21,7 @@ pub struct MentionResolution {
     pub recipients: Vec<i64>,
 }
 
-fn handle_byte(c: u8) -> bool {
+const fn handle_byte(c: u8) -> bool {
     c.is_ascii_alphanumeric() || c == b'_' || c == b'.'
 }
 
@@ -130,6 +130,25 @@ pub fn canonicalize(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mention_byte_grammar_is_const_and_ascii_only() {
+        const ACCEPTED: [bool; 5] = [
+            handle_byte(b'A'),
+            handle_byte(b'z'),
+            handle_byte(b'0'),
+            handle_byte(b'_'),
+            handle_byte(b'.'),
+        ];
+        const REJECTED: [bool; 4] = [
+            handle_byte(b'@'),
+            handle_byte(b'-'),
+            handle_byte(b' '),
+            handle_byte(255),
+        ];
+        assert_eq!(ACCEPTED, [true; 5]);
+        assert_eq!(REJECTED, [false; 4]);
+    }
 
     #[test]
     fn e_03_nonfriend_selected_id_is_preserved_only_when_server_verified() {

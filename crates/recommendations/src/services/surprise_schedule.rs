@@ -77,7 +77,7 @@ pub enum ExperimentArm {
 }
 
 impl ExperimentArm {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Control => "control",
             Self::Gentle => "gentle",
@@ -144,6 +144,16 @@ mod tests {
 
     const KEY: [u8; 32] = [0x93; 32];
     const SESSION: [u8; 32] = [0x27; 32];
+
+    #[test]
+    fn experiment_arm_labels_are_const_and_exact() {
+        const LABELS: [&str; 3] = [
+            ExperimentArm::Control.as_str(),
+            ExperimentArm::Gentle.as_str(),
+            ExperimentArm::Standard.as_str(),
+        ];
+        assert_eq!(LABELS, ["control", "gentle", "standard"]);
+    }
 
     #[test]
     fn default_off_and_invalid_policy_fail_closed() {

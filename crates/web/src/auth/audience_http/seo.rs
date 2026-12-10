@@ -40,9 +40,8 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let q = match query {
-        Ok(Query(q)) => q,
-        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    let Ok(Query(q)) = query else {
+        return secure(StatusCode::BAD_REQUEST);
     };
     let days = q.days.unwrap_or(7);
     let Some(provider) = Provider::parse(q.provider.as_deref().unwrap_or("google")) else {
@@ -80,9 +79,8 @@ pub(super) async fn refresh(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let body = match form {
-        Ok(Form(b)) => b,
-        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    let Ok(Form(body)) = form else {
+        return secure(StatusCode::BAD_REQUEST);
     };
     if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &body.csrf_token)
     {

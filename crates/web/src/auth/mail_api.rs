@@ -166,9 +166,8 @@ pub(super) async fn post(
     if let Err(s) = csrf(&state, &headers) {
         return deny(s);
     }
-    let key = match headers.get("idempotency-key").and_then(|h| h.to_str().ok()) {
-        Some(k) => k,
-        None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Some(key) = headers.get("idempotency-key").and_then(|h| h.to_str().ok()) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let peer = match input.peer_id.parse::<i64>() {
         Ok(id) if id > 0 && input.peer_id == id.to_string() => id,

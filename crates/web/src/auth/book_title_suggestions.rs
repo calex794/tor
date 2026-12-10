@@ -93,8 +93,12 @@ pub(super) fn registration_page(
     cookies: &[String],
     author_price_minor: i64,
     author_volume_percent: Option<i16>,
-    template: Option<&AuthorDelayedTemplate>,
+    templates: (
+        Option<&AuthorDelayedTemplate>,
+        Option<(i64, tor_books::repositories::postgres::PaidOpeningCadence)>,
+    ),
 ) -> Response {
+    let (template, opening) = templates;
     let mut html = author_pages::new_book(csrf, key, teams);
     html.0 = html.0.replace(
         "<!--AUTHOR_DEFAULT_CHAPTER_PRICE-->",
@@ -124,6 +128,10 @@ pub(super) fn registration_page(
     html.0 = html
         .0
         .replace("<!--AUTHOR_DELAYED_TEMPLATE_CHOICE-->", &choice);
+    html.0 = html.0.replace(
+        "<!--AUTHOR_OPENING_TEMPLATE-->",
+        &super::author_opening_settings::template_summary(opening),
+    );
     let mut response = private_response(html, cookies);
     response.headers_mut().insert(
         "content-security-policy",

@@ -1,7 +1,8 @@
 //! Build the S019 author request; PostgreSQL writes stay in the audited HTTP entry.
 use super::*;
 use tor_books::repositories::{
-    translation_team_invites::PgTeamInvites, translation_teams::PgTranslationTeams,
+    postgres::PaidOpeningWrite, translation_team_invites::PgTeamInvites,
+    translation_teams::PgTranslationTeams,
 };
 use tor_books::services::{
     authoring::{new_book_with_taxonomy, with_book_description, TaxonomyFields},
@@ -57,6 +58,10 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
     } else {
         None
     };
+    let opening = match state.authoring.author_paid_opening_form(actor).await {
+        Ok(value) => value,
+        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    };
     let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
     let command_key = generate_session_token();
     super::book_title_suggestions::registration_page(
@@ -66,7 +71,7 @@ pub(super) async fn new_page(State(state): State<AuthState>, headers: HeaderMap)
         &cookies,
         price.price_minor,
         volume,
-        template.as_ref(),
+        (template.as_ref(), opening),
     )
 }
 
@@ -136,8 +141,10 @@ pub(super) async fn submit(
         state.checkout.batch_volume_discount_enabled(),
         form.batch_discount_override_percent.as_deref(),
     )?;
+    let opening = super::author_opening_settings::creation_selection(form)?;
     if template.is_none()
         && volume.is_none()
+        && opening == PaidOpeningWrite::Off
         && book.creation_settings.guest_reading == GuestReadingPolicy::default()
     {
         return state.authoring.create_owned_book(actor, book).await;
@@ -148,6 +155,19 @@ pub(super) async fn submit(
         .ok_or(AuthorError::Forbidden)?;
     let digest = tor_accounts::services::security::session_token_digest(&token);
     let use_schedule = form.schedule_enabled.as_deref() == Some("on");
+    if opening != PaidOpeningWrite::Off {
+        return state
+            .authoring
+            .create_owned_book_with_opening_settings(
+                actor,
+                &digest,
+                book,
+                template.map(|revision| (revision, use_schedule)),
+                volume,
+                opening,
+            )
+            .await;
+    }
     if let Some(percent) = volume {
         return state
             .authoring
