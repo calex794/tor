@@ -40,13 +40,7 @@ struct GrantRequest {
 }
 
 impl GrantRequest {
-    fn new(
-        chapter: &str,
-        asset: Option<&str>,
-        session: &str,
-        csrf: &str,
-        purchase: i64,
-    ) -> Self {
+    fn new(chapter: &str, asset: Option<&str>, session: &str, csrf: &str, purchase: i64) -> Self {
         Self {
             path: route(chapter, asset),
             cookie: format!("tor-dev-session={session}; tor-dev-csrf={csrf}"),
@@ -104,13 +98,8 @@ impl GrantRequest {
                 StatusCode::NOT_FOUND
             }
             4 => {
-                self.body["purchase_id"] = json!(rng.choose(&[
-                    "",
-                    "0",
-                    "-1",
-                    "9223372036854775808",
-                    "invalid"
-                ]));
+                self.body["purchase_id"] =
+                    json!(rng.choose(&["", "0", "-1", "9223372036854775808", "invalid"]));
                 StatusCode::UNPROCESSABLE_ENTITY
             }
             5 => {
@@ -175,12 +164,7 @@ fn snapshot(url: &str, buyer: i64, other: i64) -> String {
     )
 }
 
-async fn mutations(
-    app: &Router,
-    chapter: &str,
-    purchase: i64,
-    (session, csrf): (&str, &str),
-) {
+async fn mutations(app: &Router, chapter: &str, purchase: i64, (session, csrf): (&str, &str)) {
     let unknown = generate_session_token();
     let mut count = 0;
     for seed in SEEDS {
@@ -193,12 +177,8 @@ async fn mutations(
                         asset.is_some()
                     );
                     let mut request = GrantRequest::new(chapter, asset, session, csrf, purchase);
-                    let status = request.mutate(
-                        family,
-                        &mut rng,
-                        (chapter, asset),
-                        (session, &unknown),
-                    );
+                    let status =
+                        request.mutate(family, &mut rng, (chapter, asset), (session, &unknown));
                     denied(request.send(app).await, status, family == 5, &label).await;
                     count += 1;
                 }
@@ -285,7 +265,10 @@ pub(super) async fn verify(
     assert_eq!(env::var("TOR_TEST_S3_ENDPOINT").as_deref(), Ok(ENDPOINT));
     let (other, other_session) = user(accounts, "fuzz-paid-outsider@tor-ci.example").await;
     let before = snapshot(url, buyer, other);
-    assert!(before.starts_with("250|2|2|2|"), "fixture purchases and wallet");
+    assert!(
+        before.starts_with("250|2|2|2|"),
+        "fixture purchases and wallet"
+    );
     mutations(app, &edition.0.to_string(), edition.1, (session, csrf)).await;
     assert_eq!(snapshot(url, buyer, other), before);
     ownership_controls(app, accounts, edition, (&other_session, csrf)).await;
