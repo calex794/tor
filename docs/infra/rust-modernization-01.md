@@ -1120,3 +1120,13 @@ All nine non-index blobs of #1728 preserved exactly. No Rust overlap.
 Cumulative original 620/892 classified; 140 accepted, nine pending,
 471 retained, 272 outstanding. Expected combined 746/493, subject to
 fresh exact-head CI and audit. No deployment.
+
+## Syntax/API: Books representation labels (RUST-SYNTAX-06G)
+
+See [review evidence](rust-syntax-06g.md). 55 Books candidates:
+seven proposed removals, 48 retained. Six const-initializer regression
+tests (three new, three strengthened). Accepted #1728: syntax/API 746,
+const 493. Through pending 06F and 06G: 780/892 original syntax sites
+classified; 149 accepted, 14 pending, 617 retained, 112 outstanding.
+Three new candidates retained separately. Combined forecast 732/479.
+Reconcile audit index with #1729 before integration. No deployment.
