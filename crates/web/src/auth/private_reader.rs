@@ -51,9 +51,9 @@ pub(super) async fn page(
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let (chapter_id, version_id) = match (i64::try_from(id), i64::try_from(chapter.version_id)) {
-        (Ok(chapter_id), Ok(version_id)) => (chapter_id, version_id),
-        _ => return deny(StatusCode::NOT_FOUND),
+    let (Ok(chapter_id), Ok(version_id)) = (i64::try_from(id), i64::try_from(chapter.version_id))
+    else {
+        return deny(StatusCode::NOT_FOUND);
     };
     let saved = match state
         .progress

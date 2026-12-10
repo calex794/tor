@@ -232,12 +232,11 @@ pub(super) async fn submit(
     let Some(intent) = intent(actor, &form) else {
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
-    let key = match form
+    let Some(key) = form
         .get("command_key")
         .and_then(|s| IdempotencyKey::parse(s).ok())
-    {
-        Some(key) => key,
-        None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let receipt = match PgDirectSwaps::new(state.accounts.pool().clone())
         .swap_once(intent, &key)

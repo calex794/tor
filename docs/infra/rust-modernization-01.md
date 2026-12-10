@@ -787,3 +787,50 @@ Cumulative original Syntax/API queue across 01 through 05A:
 and 799 after all prepared fixes, subject to fresh compiler evidence.
 Separate from pending #1714, #1717 and #1718; reconcile documentation
 and any source overlap before combined acceptance. No deployment.
+
+## Syntax/API: complete early-return review (RUST-SYNTAX-05B)
+
+Recheck the 21 open composite synchronous expressions in 05A against
+their exact original source blocks on main 7abf2f70 and candidate
+cdbb95e3. Every selected block matched exactly once in the candidate.
+18 more proposed let-else conversions in 13 Rust paths; three retained.
+
+| File (relative to crates/web/src/) | Original lines | Count | Decision |
+| --- | --- | ---: | --- |
+| auth.rs | 562 | 1 | paired checked IDs, same 404 |
+| auth/book_origin_metadata/guest_reading.rs | 80 | 1 | same guest policy and 400 |
+| auth/checkout.rs | 79,106 | 2 | same key/command, 422 |
+| auth/checkout/batch.rs | 62,80 | 2 | same key and paired offer IDs, 422 |
+| auth/checkout_browser.rs | 177 | 1 | same command and 422 |
+| auth/complete_chapter.rs | 72 | 1 | same checked chapter/version IDs and 404 |
+| auth/direct_swap_browser.rs | 237 | 1 | same idempotency key and 422 |
+| auth/moderation_book_history.rs | 174,185 | 2 | same filters and cursor, 400 |
+| auth/private_reader.rs | 54 | 1 | same checked version IDs and 404 |
+| author_chapter_http.rs | 198,206,455 | 3 | same access/price/save request and 400 |
+| author_chapter_http/paid_editor.rs | 94 | 1 | same paid request and optional response |
+| flow_exposure/report.rs | 125 | 1 | same query and secure 400 |
+| public_reader_http.rs | 329 | 1 | same checked IDs and private 404 |
+
+Retain auth/admin_mail_cost/mod.rs:355 (explicit seal result and
+secret-bearing construction); author_chapter_images.rs:297 (nested
+checked identifier return within struct construction); operator_traces.rs:210
+(explicit long HTML error response). These are conservative readability
+and scope choices, not identified security defects.
+
+All 138 original manual_let_else coordinates are now classified:
+62 proposed removals, 76 retained. Prefer the conservative synchronous
+candidate #1721 over overlapping #1720. Do not separately accept its
+transaction, async or temporary-scope changes: the 73 earlier retained
+sites remain intentionally untouched. The two #1718/#1719 method-reference
+candidates are also alternatives, not additive. Corrected #1719 retains
+the original observation-clock closure after the ordering architecture
+test rejected the rewrite; 13 proposed removals, 66 retained.
+
+Original Syntax/API queue: 363/892 classified; 110 proposed removals
+(9 in main, 101 pending); 253 intentionally retained; 529 outstanding,
+all missing_const_for_fn. Standalone expected syntax count 821; combined
+expected 782, subject to fresh compiler evidence. Historical intermediate
+totals above are superseded by this accounting. No additional queries,
+await conversions, policy, permissions, schema, dependencies, assertions,
+or deployment changes. Existing tests unchanged. Local compiler/rustfmt
+unavailable. Full exact-head CI and all three advisory profiles required.

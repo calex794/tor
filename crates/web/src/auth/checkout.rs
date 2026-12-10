@@ -76,13 +76,12 @@ pub(super) async fn buy(
     }
     // The key belongs in the HTTP header, never in the JSON body. Actor and
     // wallet IDs are server-derived exclusively from the revocable session.
-    let key = match headers
+    let Some(key) = headers
         .get("idempotency-key")
         .and_then(|value| value.to_str().ok())
         .and_then(|raw| IdempotencyKey::parse(raw).ok())
-    {
-        Some(key) => key,
-        None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let Ok(actor) = PositiveId::new(actor) else {
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
@@ -101,7 +100,7 @@ pub(super) async fn buy(
     let Ok(wallet) = WalletId::new(actor.get()) else {
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
-    let command = match PurchaseCommand::new(
+    let Ok(command) = PurchaseCommand::new(
         actor,
         wallet,
         ChapterVersionRef {
@@ -110,9 +109,8 @@ pub(super) async fn buy(
         },
         price,
         key,
-    ) {
-        Ok(command) => command,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    ) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     match state.checkout.checkout_once(&command).await {
         Ok(receipt) => private_response(

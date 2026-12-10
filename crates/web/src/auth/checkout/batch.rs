@@ -59,13 +59,12 @@ pub(super) async fn buy_for_actor(
     if !(2..=MAX_BATCH_CHAPTERS).contains(&input.chapters.len()) {
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    let key = match headers
+    let Some(key) = headers
         .get("idempotency-key")
         .and_then(|header| header.to_str().ok())
         .and_then(|value| IdempotencyKey::parse(value).ok())
-    {
-        Some(key) => key,
-        None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let Ok(actor) = PositiveId::new(actor) else {
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
@@ -75,12 +74,11 @@ pub(super) async fn buy_for_actor(
     };
     let mut offers = Vec::with_capacity(input.chapters.len());
     for selected in input.chapters {
-        let (chapter_id, version_id) = match (
+        let (Ok(chapter_id), Ok(version_id)) = (
             positive(&selected.chapter_id),
             positive(&selected.expected_version_id),
-        ) {
-            (Ok(chapter), Ok(version)) => (chapter, version),
-            _ => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+        ) else {
+            return deny(StatusCode::UNPROCESSABLE_ENTITY);
         };
         let expected_price = match MoneyMinor::new(selected.expected_price_minor) {
             Ok(price) if price.get() > 0 => price,

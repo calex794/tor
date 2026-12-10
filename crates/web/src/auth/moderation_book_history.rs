@@ -171,24 +171,22 @@ pub(super) async fn reviewed_index(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let kind = match read_filter(
+    let Ok(kind) = read_filter(
         query.kind.as_deref(),
         &["registration", "cover", "deletion"],
-    ) {
-        Ok(kind) => kind,
-        Err(()) => return deny(StatusCode::BAD_REQUEST),
+    ) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let Ok(outcome) = read_filter(query.outcome.as_deref(), &["approved", "rejected"]) else {
         return deny(StatusCode::BAD_REQUEST);
     };
-    let before = match query
+    let Ok(before) = query
         .before
         .as_deref()
         .map(ReviewedCursor::parse)
         .transpose()
-    {
-        Ok(value) => value,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let rows = match state
         .accounts

@@ -77,13 +77,12 @@ async fn save(
         return deny(StatusCode::UNAUTHORIZED);
     };
     let digest = tor_accounts::services::security::session_token_digest(&token);
-    let requested = match book_registration_http::guest_policy(
+    let Ok(requested) = book_registration_http::guest_policy(
         Some(&form.guest_read_mode),
         Some(&form.guest_open_through_chapter_no),
         Some(&form.guest_preview_percent),
-    ) {
-        Ok(policy) => policy,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    ) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let result = if pilot_enabled(&state, pilot, id) {
         state
