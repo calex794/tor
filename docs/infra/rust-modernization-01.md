@@ -669,3 +669,10 @@ contract, lint allowances or deployment changes. Expected 883 remaining
 original syntax/API coordinates if fresh audit confirms the nine removals.
 Local compilation/rustfmt not checked; exact full CI and three profiles
 required before acceptance. No measured performance improvement claimed.
+
+## Syntax/API: stable domain const contracts (RUST-SYNTAX-06B)
+
+See [domain const review](rust-syntax-06b.md): 46 Accounts,
+Contracts and Discussions candidates, 16 proposed corrections,
+30 intentional retentions, eight compile-time evaluation tests.
+Cumulative 66/529 const candidates reviewed with 06A.
