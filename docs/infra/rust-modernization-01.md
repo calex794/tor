@@ -596,3 +596,52 @@ Keep prior candidates open until the combined gate passes; no
 local compiler/rustfmt available, require Integration CI, REC,
 repository rules, PERF-STATIC and three-profile audit. No runtime
 gain claimed before representative measurements.
+
+## Final memory checkpoint and isolated comparison (07 evidence only)
+
+#1704 exact head 40cd99d286be7b51bcd37a20cb455e28c213dda7:
+five workflows SUCCESS, Integration 25/25, compiler audit 4/4,
+Production artifact 16342827323 (run 48421845919).
+Original memory/work 333 -> 69; remaining 68 intentional ownership
+sites and one eager concurrent-test collection. All other lints in
+this category are absent. Merged as ff3ccbe76ae85a9a86ceee1b7ccc389d24f53006.
+Numeric checkpoint subsequently advanced main to
+5aca9ad8541b4bd38d31e134456ba1e45068da8e.
+
+Historical isolated experiment #1682, run 48338119762,
+artifact 16305167485: all 18 stages PASS. At 250 target RPS, mean
+of two trial-level p95 values: baseline 6.802 ms, edition 7.202 ms,
+intermediate memory checkpoint 7.847 ms. Mean process CPU:
+13.667%, 14.714%, 13.783%; mean sampled process RSS:
+29.922, 29.431, 29.944 MiB, respectively. All reached approximately
+250 actual RPS without HTTP errors or dropped iterations. The
+intermediate trial p95s were 8.944 and 6.749 ms; the tail spread
+does not establish a stable runtime improvement or regression.
+
+Temporary evidence-only PR: repeat the proven local public workload
+using exact release builds of 8f07eac5 (original baseline),
+ff3ccbe7 (accepted final memory checkpoint), and 5aca9ad8 (current
+combined main). All 316 entries in migrations/ have identical
+names and blob SHAs across these revisions; workload blob
+9c10631cbe95e0dfcbf6731845abce1cb41ea45a matches the prior run.
+Use the same locked Rust 1.100.1 builds with default features,
+same disposable PG18 template with 10k books, loopback-only k6
+mixed public GET workload, 10s warmup, 25/100/250 RPS for 30s.
+Three rotated orders (baseline/memory/current,
+memory/current/baseline, current/baseline/memory) ensure each
+version occurs once in each ordinal position: 27 measured stages.
+Retain trial-level summaries, errors, dropped iterations, actual
+throughput, CPU/RSS samples, build provenance and migration tree.
+Existing HTTP load job remains intact; added job is restricted to
+this same-repository evidence PR branch. Also run the existing
+three-profile advisory audit on the PR merge snapshot.
+
+These versions include other intervening changes, so this is a
+comparison of complete snapshots, not a causal isolation of memory
+changes or maximum-capacity estimate. No authenticated write load,
+private S3, or allocator instrumentation. Two prior samples are
+not a sufficient estimate of tail variation. Do not compare across
+different runners as though hardware were constant. No production
+credentials, requests, deployment, or retained database. Do not
+merge the temporary workflow; record accepted measurements in a
+separate durable evidence document when available.

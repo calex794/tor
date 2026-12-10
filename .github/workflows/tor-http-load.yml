@@ -567,3 +567,211 @@ jobs:
           path: ${{ runner.temp }}/tor-load/
           if-no-files-found: warn
           retention-days: 14
+
+  modernization-final-ab:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/rust-modern-07-final-ab' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: tor-load-ci-superuser
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: tor-load-ci-superuser
+      TEST_DATABASE_URL: postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+      - name: PostgreSQL tools and k6
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y postgresql-client sysstat
+          curl -fsSL https://dl.k6.io/key.gpg | gpg --dearmor | sudo tee /usr/share/keyrings/k6-archive-keyring.gpg >/dev/null
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update -qq
+          sudo apt-get install -y k6
+      - name: Create disposable database and application role
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-load-ci-migrate';
+          CREATE ROLE tor_app LOGIN PASSWORD 'tor-load-ci-app';
+          CREATE DATABASE tor_ci OWNER tor_migrator;
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
+          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE ON SCHEMA public TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
+          SQL
+      - name: Run migrations and populate read fixtures
+        run: |
+          DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
+          PGPASSWORD=tor-load-ci-app PGUSER=tor_app PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          INSERT INTO books(id,source_identity,target_language,title,visibility,access_level)
+          VALUES (1,'ci:load:book:1','ru','Load Test Book','public','basic');
+          INSERT INTO chapters(id,book_id,chapter_no,title,visibility,access_level,price_amount)
+          VALUES (101,1,1,'Load Test Chapter','public','free',0);
+          INSERT INTO chapter_versions(id,chapter_id,version_no,body_markdown)
+          VALUES (201,101,1,'The load test chapter body.');
+          INSERT INTO chapter_publications(chapter_id,version_id)
+          VALUES (101,201);
+          -- Ten percent have real facets; empty-taxonomy rows dominate early TOR.
+          INSERT INTO books(id,source_identity,target_language,title,visibility,genres,tags,fandoms,access_level)
+          SELECT n,'ci:load:book:' || n, 'ru','Load Test Book ' || n,'public',
+                 CASE WHEN n % 10 = 0 THEN ARRAY['fantasy'] ELSE ARRAY[]::text[] END,
+                 CASE WHEN n % 10 = 0 THEN ARRAY['fiction'] ELSE ARRAY[]::text[] END,
+                 CASE WHEN n % 20 = 0 THEN ARRAY['world'] ELSE ARRAY[]::text[] END, 'basic'
+          FROM generate_series(2,10000) n;
+          SQL
+      - name: Prepare exact release binaries and frozen workload
+        shell: bash
+        env:
+          CARGO_INCREMENTAL: '0'
+          BASELINE_SHA: 8f07eac5a183967645e4f59e5979b89cea8a864c
+          MEMORY_SHA: ff3ccbe76ae85a9a86ceee1b7ccc389d24f53006
+          CURRENT_SHA: 5aca9ad8541b4bd38d31e134456ba1e45068da8e
+        run: |
+          set -euo pipefail
+          [[ "$PGHOST" == 127.0.0.1 && "$TEST_DATABASE_URL" == */tor_ci ]]
+          out="$RUNNER_TEMP/modernization-ab"
+          mkdir -p "$out/bin" "$out/sources"
+          rustc -Vv > "$out/rustc.txt"
+          cargo -V > "$out/cargo.txt"
+          k6 version > "$out/k6.txt"
+          lscpu > "$out/cpu.txt"
+          free -b > "$out/memory.txt"
+          test "$(git hash-object tests/load/tor_http.js)" = 9c10631cbe95e0dfcbf6731845abce1cb41ea45a
+          for sha in "$BASELINE_SHA" "$MEMORY_SHA" "$CURRENT_SHA"; do
+            git diff --exit-code "$BASELINE_SHA" "$sha" -- migrations/
+          done
+          git rev-parse "$CURRENT_SHA" > "$out/fixture-source.txt"
+          git ls-tree -r "$CURRENT_SHA" migrations/ > "$out/migrations.tsv"
+          cp tests/load/tor_http.js "$out/tor_http.js"
+          sha256sum "$out/tor_http.js" > "$out/workload-sha256.txt"
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target"
+          printf 'variant\tsha\tbytes\tsha256\n' > "$out/binaries.tsv"
+          for variant in baseline memory current; do
+            case "$variant" in
+              baseline) sha="$BASELINE_SHA";;
+              memory) sha="$MEMORY_SHA";;
+              current) sha="$CURRENT_SHA";;
+            esac
+            git worktree add --detach "$out/sources/$variant" "$sha"
+            test "$(git -C "$out/sources/$variant" rev-parse HEAD)" = "$sha"
+            (
+              cd "$out/sources/$variant"
+              /usr/bin/time -v -o "$out/build-$variant.txt" cargo build --locked --release -p tor-web
+              git diff --exit-code HEAD
+            )
+            cp "$CARGO_TARGET_DIR/release/tor-web" "$out/bin/$variant"
+            printf '%s\t%s\t%s\t%s\n' "$variant" "$sha" "$(stat -c %s "$out/bin/$variant")" "$(sha256sum "$out/bin/$variant" | cut -d' ' -f1)" >> "$out/binaries.tsv"
+          done
+          # Freeze the exact migrated 10k-book dataset before starting any server.
+          PGPASSWORD=tor-load-ci-migrate PGUSER=tor_migrator PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 -c 'ANALYZE'
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE tor_ci RENAME TO tor_modern_template'
+          psql -X -v ON_ERROR_STOP=1 -d postgres -c 'ALTER DATABASE tor_modern_template ALLOW_CONNECTIONS false'
+      - name: Three rotated trials on the same runner
+        shell: bash
+        env:
+          DATABASE_URL: ${{ env.TEST_DATABASE_URL }}
+          TOR_LISTEN_ADDR: 127.0.0.1:3089
+          TOR_AUTH_ENABLED: '0'
+          TOR_PAID_CHECKOUT_ENABLED: '0'
+          TOR_RECOMMENDATIONS_ENABLED: '0'
+          TOR_LOAD_PROFILE: mixed
+        run: |
+          set -euo pipefail
+          [[ "$PGHOST" == 127.0.0.1 && "$DATABASE_URL" == */tor_ci ]]
+          out="$RUNNER_TEMP/modernization-ab"
+          server_pid=
+          monitor_pid=
+          cleanup() {
+            if [[ -n "$monitor_pid" ]]; then kill "$monitor_pid" 2>/dev/null || true; wait "$monitor_pid" 2>/dev/null || true; fi
+            if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true; fi
+            server_pid=
+            monitor_pid=
+          }
+          trap cleanup EXIT
+          printf 'round\tvariant\ttarget_rps\tresult\n' > "$out/results.tsv"
+          failed=0
+          for round in 1 2 3; do
+            case "$round" in
+              1) order=(baseline memory current);;
+              2) order=(memory current baseline);;
+              3) order=(current baseline memory);;
+            esac
+            for variant in "${order[@]}"; do
+              dir="$out/round-$round/$variant"
+              mkdir -p "$dir"
+              psql -X -v ON_ERROR_STOP=1 -d postgres -c 'DROP DATABASE IF EXISTS tor_ci WITH (FORCE)'
+              psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE tor_ci OWNER tor_migrator TEMPLATE tor_modern_template'
+              psql -X -v ON_ERROR_STOP=1 -d postgres -c 'REVOKE ALL ON DATABASE tor_ci FROM PUBLIC; GRANT CONNECT ON DATABASE tor_ci TO tor_app'
+              (
+                cd "$out/sources/$variant"
+                exec "$out/bin/$variant"
+              ) > "$dir/server.log" 2>&1 &
+              server_pid=$!
+              ready=0
+              for i in $(seq 1 60); do
+                if curl -fsS http://127.0.0.1:3089/readyz >/dev/null; then ready=1; break; fi
+                if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
+                sleep 1
+              done
+              [[ "$ready" == 1 ]] || { tail -n 80 "$dir/server.log"; exit 1; }
+              for path in / /catalog /api/v1/books /api/v1/search/books?q=Load /books/1 /reader/101 /api/v1/books/1/toc; do
+                curl --fail --silent --show-error "http://127.0.0.1:3089$path" -o /dev/null
+              done
+              TARGET_RPS=25 STAGE_SECONDS=10 k6 run "$out/tor_http.js" > "$dir/warmup.log" 2>&1
+              for rate in 25 100 250; do
+                pidstat -h -u -r -p "$server_pid" 1 > "$dir/pidstat-$rate.txt" 2>&1 &
+                monitor_pid=$!
+                if TARGET_RPS="$rate" STAGE_SECONDS=30 k6 run --summary-export "$dir/summary-$rate.json" "$out/tor_http.js" > "$dir/k6-$rate.log" 2>&1; then
+                  outcome=PASS
+                else
+                  outcome=THRESHOLD_OR_RUNTIME_FAIL
+                  if (( rate == 25 )); then failed=1; fi
+                fi
+                kill "$monitor_pid" 2>/dev/null || true
+                wait "$monitor_pid" 2>/dev/null || true
+                monitor_pid=
+                printf '%s\t%s\t%s\t%s\n' "$round" "$variant" "$rate" "$outcome" | tee -a "$out/results.tsv"
+              done
+              cleanup
+            done
+          done
+          (( failed == 0 ))
+      - name: Retain comparison evidence only
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-modernization-final-ab
+          path: |
+            ${{ runner.temp }}/modernization-ab/*.txt
+            ${{ runner.temp }}/modernization-ab/*.tsv
+            ${{ runner.temp }}/modernization-ab/tor_http.js
+            ${{ runner.temp }}/modernization-ab/round-*/
+          retention-days: 14
+          if-no-files-found: error
