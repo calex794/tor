@@ -295,13 +295,11 @@ pub(super) async fn submit(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let body = match CommentBody::new(form.body) {
-        Ok(body) => body,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(body) = CommentBody::new(form.body) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
-    let key = match CommentIntentKey::new(form.command_key) {
-        Ok(key) => key,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(key) = CommentIntentKey::new(form.command_key) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     if book_id <= 0 {
         return deny(StatusCode::NOT_FOUND);

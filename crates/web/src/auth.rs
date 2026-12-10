@@ -464,9 +464,8 @@ async fn create_book(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let request = match book_registration_http::request(actor, &form) {
-        Ok(request) => request,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    let Ok(request) = book_registration_http::request(actor, &form) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let created = book_registration_http::submit(&state, &headers, actor, &form, &request).await;
     match created {
@@ -559,9 +558,9 @@ async fn save_place(
         block_index: form.block_index,
         char_offset: form.char_offset,
     };
-    let (chapter_id, version_id) = match (i64::try_from(id), i64::try_from(form.version_id)) {
-        (Ok(chapter_id), Ok(version_id)) => (chapter_id, version_id),
-        _ => return deny(StatusCode::NOT_FOUND),
+    let (Ok(chapter_id), Ok(version_id)) = (i64::try_from(id), i64::try_from(form.version_id))
+    else {
+        return deny(StatusCode::NOT_FOUND);
     };
     match state
         .sync

@@ -91,7 +91,7 @@ pub(super) async fn legacy_update(
     };
     if let (Some(paid), Some(publisher)) = (paid, state.paid_author.as_ref()) {
         let body = form.body.replace("\r\n", "\n").replace('\r', "\n");
-        let input = match save_chapter(SaveChapterRequest {
+        let Ok(input) = save_chapter(SaveChapterRequest {
             book_id: book,
             chapter_id: Some(chapter),
             number: form.number,
@@ -101,9 +101,8 @@ pub(super) async fn legacy_update(
             access: "paid",
             price_amount: paid.price_amount,
             command_key: &form.command_key,
-        }) {
-            Ok(input) => input,
-            Err(_) => return Some(deny(StatusCode::BAD_REQUEST)),
+        }) else {
+            return Some(deny(StatusCode::BAD_REQUEST));
         };
         return Some(match publisher.publish_edit(actor, &input).await {
             Ok(()) => private_response(Redirect::to(&format!("/me/books/{id}/issues")), &[]),

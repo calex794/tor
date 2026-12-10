@@ -111,9 +111,8 @@ pub(super) async fn submit(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let Form(form) = match submitted {
-        Ok(form) => form,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(Form(form)) = submitted else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     if !state.cookies.same_origin(&headers) || !state.cookies.valid_csrf(&headers, &form.csrf_token)
     {

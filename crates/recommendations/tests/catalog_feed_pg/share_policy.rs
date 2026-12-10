@@ -38,7 +38,7 @@ fn db_code(error: &sqlx::Error) -> Option<String> {
     error
         .as_database_error()
         .and_then(|db| db.code())
-        .map(|code| code.into_owned())
+        .map(std::borrow::Cow::into_owned)
 }
 
 #[tokio::test]

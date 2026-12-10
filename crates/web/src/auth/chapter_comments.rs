@@ -93,13 +93,11 @@ pub(super) async fn submit(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let body = match CommentBody::new(form.body.clone()) {
-        Ok(body) => body,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(body) = CommentBody::new(form.body.clone()) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
-    let key = match CommentIntentKey::new(form.command_key.clone()) {
-        Ok(key) => key,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(key) = CommentIntentKey::new(form.command_key.clone()) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     if chapter_id <= 0 || form.version_id <= 0 || form.parent_id.is_some_and(|id| id <= 0) {
         return deny(StatusCode::NOT_FOUND);

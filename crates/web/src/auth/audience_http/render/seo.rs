@@ -4,8 +4,7 @@ use axum::response::Html;
 use std::fmt::Write;
 use tor_search::domain::seo_analytics::*;
 fn number(n: Option<i64>) -> String {
-    n.map(|n| n.to_string())
-        .unwrap_or_else(|| "Нет данных".into())
+    n.map_or_else(|| "Нет данных".into(), |n| n.to_string())
 }
 fn ratio(clicks: Option<i64>, impressions: Option<i64>) -> String {
     match (clicks, impressions) {
