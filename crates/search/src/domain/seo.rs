@@ -176,6 +176,9 @@ mod tests {
             SeoRobots::NoIndexFollow.meta(),
             SeoRobots::NoIndexNoFollow.meta(),
         ];
-        assert_eq!(LABELS, ["index,follow", "noindex,follow", "noindex,nofollow"]);
+        assert_eq!(
+            LABELS,
+            ["index,follow", "noindex,follow", "noindex,nofollow"]
+        );
     }
 }

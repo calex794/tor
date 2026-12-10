@@ -120,7 +120,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn page_slot_codes_are_const_and_exact() {
+    fn public_page_slot_codes_are_const_and_stable() {
         const CODES: [i16; 4] = [
             PageSlot::Home.code(),
             PageSlot::Catalog.code(),
@@ -128,7 +128,7 @@ mod tests {
             PageSlot::FreeChapter.code(),
         ];
         assert_eq!(CODES, [1, 2, 3, 4]);
-        for (slot, code) in PageSlot::ALL.into_iter().zip(CODES) {
+        for (code, slot) in CODES.into_iter().zip(PageSlot::ALL) {
             assert_eq!(PageSlot::parse(code), Ok(slot));
         }
         assert_eq!(PageSlot::parse(0), Err(PageProbeError::Invalid));

@@ -246,7 +246,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn provider_keys_and_error_codes_are_const_and_exact() {
+    fn provider_and_error_codes_are_const_and_stable() {
         const PROVIDERS: [&str; 2] = [Provider::Google.key(), Provider::Yandex.key()];
         const ERRORS: [&str; 6] = [
             SeoAnalyticsError::Invalid.code(),
@@ -265,7 +265,7 @@ mod tests {
                 "authorization",
                 "rate_limited",
                 "stale",
-                "invalid_response",
+                "invalid_response"
             ]
         );
     }

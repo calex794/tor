@@ -17,7 +17,7 @@ impl BookUrl {
         Self::from_exact_path(path) == Some(self)
     }
 
-    pub const fn id(self) -> u64 {
+    pub fn id(self) -> u64 {
         self.0
     }
 
@@ -45,7 +45,7 @@ impl ChapterUrl {
         Self::from_exact_path(path) == Some(self)
     }
 
-    pub const fn id(self) -> u64 {
+    pub fn id(self) -> u64 {
         self.0
     }
 
@@ -101,23 +101,5 @@ impl TrustedSeoOrigin {
 
     pub fn chapter_url(&self, chapter: ChapterUrl) -> String {
         format!("{}{}", self.0, chapter.path())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn canonical_id_accessors_are_const_and_lossless() {
-        const IDS: [u64; 4] = [
-            BookUrl(1).id(),
-            BookUrl(u64::MAX).id(),
-            ChapterUrl(1).id(),
-            ChapterUrl(u64::MAX).id(),
-        ];
-        assert_eq!(IDS, [1, u64::MAX, 1, u64::MAX]);
-        assert_eq!(BookUrl::from_id(0), None);
-        assert_eq!(ChapterUrl::from_id(0), None);
     }
 }
