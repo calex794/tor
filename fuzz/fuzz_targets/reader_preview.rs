@@ -89,7 +89,7 @@ fn preview(source: &str, percent: u8) {
         assert!(excerpt.len() <= MAX_PREFIX_BYTES);
         assert!(excerpt.chars().count() <= MAX_PREFIX_SCALARS);
     }
-});
+}
 
 fuzz_target!(|data: &[u8]| {
     let source = String::from_utf8_lossy(data);
