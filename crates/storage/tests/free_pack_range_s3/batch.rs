@@ -3,6 +3,7 @@ use super::{test_client, ByteStream};
 use aws_sdk_s3::Client;
 use std::{
     fmt::Write,
+    io::Write as _,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -112,7 +113,10 @@ async fn get_exact(client: &Client, key: &str, size: u64, span: Option<Span>) ->
     let response = request.send().await.unwrap();
     let expected = span.map(Span::response);
     assert_eq!(response.content_range(), expected.as_deref());
-    assert_eq!(response.content_length(), Some(i64::try_from(size).unwrap()));
+    assert_eq!(
+        response.content_length(),
+        Some(i64::try_from(size).unwrap())
+    );
     assert!(response.content_encoding().is_none());
     let mut bytes = Vec::new();
     response
@@ -151,7 +155,11 @@ impl Fixture {
                 .send()
                 .await
                 .unwrap();
-            offsets.push(offsets[index].checked_add(member.object.size_bytes).unwrap());
+            offsets.push(
+                offsets[index]
+                    .checked_add(member.object.size_bytes)
+                    .unwrap(),
+            );
         }
         let id = ObjectId::parse("bd000000-0000-4000-8000-000000000099").unwrap();
         let prepared = prepare_encrypted_pack(BUCKET, &id, &sources).unwrap();
@@ -272,11 +280,14 @@ fn report(mode: Mode, count: usize, bytes: u64, mut times: Vec<u128>) {
     } else {
         TRIALS * count
     };
-    println!(
+    // Direct stdout keeps the numeric evidence in the default captured CI lane.
+    writeln!(
+        std::io::stdout().lock(),
         "PACK_RANGE_BENCH mode={mode:?} batch={count} trials={TRIALS} logical_gets={gets} payload_bytes={bytes} p50_us={} p95_us={}",
         times[TRIALS.div_ceil(2) - 1],
         times[(TRIALS * 95).div_ceil(100) - 1]
-    );
+    )
+    .unwrap();
 }
 
 async fn compare(fixture: &Arc<Fixture>, count: usize) {
@@ -320,5 +331,5 @@ async fn encrypted_pack_adjacent_range_comparison() {
         compare(&fixture, count).await;
     }
     fixture.check_corruption().await;
-    println!("PACK_ADJACENT_RANGE_BENCH_OK");
+    writeln!(std::io::stdout().lock(), "PACK_ADJACENT_RANGE_BENCH_OK").unwrap();
 }
