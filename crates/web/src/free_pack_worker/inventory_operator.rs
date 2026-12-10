@@ -160,7 +160,7 @@ impl OperatorObservedScanner {
         let audit = FreeInventoryDryRun::new(catalog, s3_client, bucket.clone())?;
         Ok(Self {
             audit,
-            checkpoints: PgFreeInventoryCheckpoints::new(catalog.pool().clone()),
+            checkpoints: PgFreeInventoryCheckpoints::new(catalog.pool()),
             bucket,
         })
     }

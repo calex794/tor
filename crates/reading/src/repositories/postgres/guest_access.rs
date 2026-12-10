@@ -76,7 +76,9 @@ impl PgReader {
             Some("guest_excerpt") => {
                 let percent: i16 = row.try_get("guest_preview_percent").map_err(map_db)?;
                 let percent = match percent {
-                    10 | 20 | 30 | 50 => percent as u8,
+                    10 | 20 | 30 | 50 => {
+                        u8::try_from(percent).map_err(|_| ReadingError::Unavailable)?
+                    }
                     _ => return Err(ReadingError::Unavailable),
                 };
                 CurrentFreeText::GuestExcerpt { percent }

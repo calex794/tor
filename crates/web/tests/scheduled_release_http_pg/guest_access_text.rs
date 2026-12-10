@@ -247,8 +247,8 @@ async fn auth_read_pg_text_gate_preserves_open_read_and_never_uses_prefix_as_ful
 #[ignore = "requires disposable TEST_DATABASE_URL ending in /tor_ci"]
 async fn auth_read_comment_pages_preserve_exact_free_edition_and_hard_denials() {
     let (url, catalog, owner, book) = fixture().await;
-    let author = PgAuthoring::new(catalog.pool().clone());
-    let comments = PgPublicChapterComments::new(catalog.pool().clone());
+    let author = PgAuthoring::new(catalog.pool());
+    let comments = PgPublicChapterComments::new(catalog.pool());
     let saved = publish(&author, owner, book, 11, 'c', "Exact visible beginning.").await;
     let chapter = saved.chapter_id;
     let version = saved.version_id;

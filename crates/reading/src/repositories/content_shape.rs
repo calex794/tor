@@ -38,6 +38,27 @@ impl super::PgReadingSync {
     }
 }
 
+fn markdown_shape(source: &str) -> Result<ReaderVersionManifestV1, sqlx::Error> {
+    let blocks = reader_blocks(source);
+    let invalid = |_| sqlx::Error::Protocol("reader coordinate outside signed range".into());
+    let lengths = blocks
+        .iter()
+        .map(|block| i32::try_from(block.encode_utf16().count()))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(invalid)?;
+    let last = blocks.iter().rposition(|block| !block.trim().is_empty());
+    let last_readable_block_index = last
+        .map(|index| i32::try_from(index + 1))
+        .transpose()
+        .map_err(invalid)?
+        .unwrap_or(0);
+    Ok(ReaderVersionManifestV1 {
+        last_readable_block_index,
+        last_readable_char_offset: last.map_or(0, |index| lengths[index]),
+        block_utf16_lengths: lengths,
+    })
+}
+
 pub(crate) async fn load(
     connection: &mut PgConnection,
     chapter: i64,
@@ -45,17 +66,7 @@ pub(crate) async fn load(
     markdown: Option<&str>,
 ) -> Result<ReaderVersionManifestV1, sqlx::Error> {
     if let Some(source) = markdown {
-        let blocks = reader_blocks(source);
-        let lengths: Vec<i32> = blocks
-            .iter()
-            .map(|b| b.encode_utf16().count() as i32)
-            .collect();
-        let last = blocks.iter().rposition(|b| !b.trim().is_empty());
-        return Ok(ReaderVersionManifestV1 {
-            last_readable_block_index: last.map_or(0, |i| (i + 1) as i32),
-            last_readable_char_offset: last.map_or(0, |i| lengths[i]),
-            block_utf16_lengths: lengths,
-        });
+        return markdown_shape(source);
     }
     let row = sqlx::query(
         "SELECT s.block_utf16_lengths,
@@ -92,4 +103,24 @@ pub(crate) async fn load(
         last_readable_block_index: row.try_get("last_readable_block_index")?,
         last_readable_char_offset: row.try_get("last_readable_char_offset")?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inline_shape_preserves_utf16_coordinates_and_blank_sentinel() {
+        let shape = markdown_shape("A😀\n\n  ").unwrap();
+        assert_eq!(shape.block_utf16_lengths, vec![3, 2]);
+        assert_eq!(shape.last_readable_block_index, 1);
+        assert_eq!(shape.last_readable_char_offset, 3);
+        assert!(shape.is_completed_place(1, 3));
+        assert!(!shape.is_completed_place(1, 2));
+        let blank = markdown_shape("  ").unwrap();
+        assert_eq!(blank.block_utf16_lengths, vec![2]);
+        assert_eq!(blank.last_readable_block_index, 0);
+        assert_eq!(blank.last_readable_char_offset, 0);
+        assert!(!blank.is_completed_place(0, 0));
+    }
 }

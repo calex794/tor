@@ -13,9 +13,9 @@ async fn fixture(name: &str) -> (Router, PgRanking, i64, String) {
     let url = std::env::var("TEST_DATABASE_URL").expect("PG URL");
     assert!(url.ends_with("/tor_ci"), "never use VPS");
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
-    let repo = PgRanking::new(catalog.pool().clone());
-    let reader = PgReader::new(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
+    let repo = PgRanking::new(catalog.pool());
+    let reader = PgReader::new(catalog.pool());
     let email = format!("f05-api-{name}@tor-ci.example");
     let token = generate_session_token();
     let digest = session_token_digest(&token);

@@ -460,12 +460,10 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     free_s3,
                 }
                 .router()?
+            } else if let Some(store) = cover_store {
+                tor_web::router_with_postgres_reading_covers(catalog, reader, store)
             } else {
-                if let Some(store) = cover_store {
-                    tor_web::router_with_postgres_reading_covers(catalog, reader, store)
-                } else {
-                    tor_web::router_with_postgres_reading(catalog, reader)
-                }
+                tor_web::router_with_postgres_reading(catalog, reader)
             }
         }
         Ok(_) => return Err("Use either DATABASE_URL or TOR_DEMO_MODE=1".into()),

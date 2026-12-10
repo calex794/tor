@@ -127,6 +127,18 @@ impl SeoAnalyticsStore for PgSeoAnalytics {
             return Err(E::Invalid);
         }
         snapshot.validate(&job.source.key.origin)?;
+        let totals = snapshot.totals.as_ref();
+        let clicks = totals
+            .map(|m| i64::try_from(m.clicks))
+            .transpose()
+            .map_err(|_| E::InvalidResponse)?;
+        let impressions = totals
+            .map(|m| i64::try_from(m.impressions))
+            .transpose()
+            .map_err(|_| E::InvalidResponse)?;
+        let provider_rows =
+            i64::try_from(snapshot.provider_rows).map_err(|_| E::InvalidResponse)?;
+        let omitted_rows = i64::try_from(snapshot.omitted_rows).map_err(|_| E::InvalidResponse)?;
         let mut tx = self.pool.begin().await.map_err(|_| E::Unavailable)?;
         limits(&mut tx, false).await?;
         // Serialize the enabled-source check with a configuration replacement.
@@ -143,15 +155,14 @@ impl SeoAnalyticsStore for PgSeoAnalytics {
         if changed.rows_affected() != 1 {
             return Err(E::Stale);
         }
-        let totals = snapshot.totals.as_ref();
         sqlx::query("INSERT INTO flow_seo_daily(source_id,day,status,total_clicks,total_impressions,total_position,provider_rows,omitted_rows,limit_reached)
             VALUES($1,$2::text::date,$3,$4,$5,$6,$7,$8,$9)
             ON CONFLICT(source_id,day) DO UPDATE SET measured_at=clock_timestamp(),status=excluded.status,
             total_clicks=excluded.total_clicks,total_impressions=excluded.total_impressions,total_position=excluded.total_position,
             provider_rows=excluded.provider_rows,omitted_rows=excluded.omitted_rows,limit_reached=excluded.limit_reached")
             .bind(job.source.id).bind(&job.day).bind(if snapshot.available(){"available"}else{"no_data"})
-            .bind(totals.map(|m|m.clicks as i64)).bind(totals.map(|m|m.impressions as i64)).bind(totals.and_then(|m|m.position))
-            .bind(snapshot.provider_rows as i64).bind(snapshot.omitted_rows as i64).bind(snapshot.limit_reached)
+            .bind(clicks).bind(impressions).bind(totals.and_then(|m|m.position))
+            .bind(provider_rows).bind(omitted_rows).bind(snapshot.limit_reached)
             .execute(&mut *tx).await.map_err(|_|E::Unavailable)?;
         sqlx::query("DELETE FROM flow_seo_pages WHERE source_id=$1 AND day=$2::text::date")
             .bind(job.source.id)

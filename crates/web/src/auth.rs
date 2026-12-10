@@ -221,7 +221,7 @@ fn router_inner(
         reset_delivery,
         reset_queue,
         notification_proof_delivery,
-        notification_preferences: PgNotificationPreferences::new(pool.clone()),
+        notification_preferences: PgNotificationPreferences::new(pool),
         accounts,
         checkout,
         paid_checkout_enabled,

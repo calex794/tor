@@ -124,12 +124,13 @@ async fn toc_501_chapters_keyset_pages_without_gaps() {
     .await
     .unwrap();
 
+    let reader_book_id = u64::try_from(book_id).ok().filter(|id| *id > 0).unwrap();
     let mut cursor = None;
     let mut numbers = Vec::new();
     let mut page_count = 0;
     loop {
         let page = reader
-            .public_book_page(book_id as u64, 100, cursor.as_deref())
+            .public_book_page(reader_book_id, 100, cursor.as_deref())
             .await
             .unwrap()
             .unwrap();
@@ -158,7 +159,7 @@ async fn toc_501_chapters_keyset_pages_without_gaps() {
     for invalid in [Some("0.1"), Some("1.0"), Some("1.2.3"), Some("-5.8")] {
         assert_eq!(
             reader
-                .public_book_page(book_id as u64, 100, invalid)
+                .public_book_page(reader_book_id, 100, invalid)
                 .await
                 .err(),
             Some(tor_reading::services::ReadingError::InvalidPage)
@@ -166,7 +167,7 @@ async fn toc_501_chapters_keyset_pages_without_gaps() {
     }
     assert_eq!(
         reader
-            .public_book_page(book_id as u64, 101, None)
+            .public_book_page(reader_book_id, 101, None)
             .await
             .err(),
         Some(tor_reading::services::ReadingError::InvalidPage)
@@ -175,7 +176,7 @@ async fn toc_501_chapters_keyset_pages_without_gaps() {
     use tor_reading::services::toc::{TocCursor, TocWindowPosition};
     let around = reader
         .public_toc_window_for_session(
-            book_id as u64,
+            reader_book_id,
             TocWindowPosition::Around(8_000_250),
             99,
             None,
@@ -203,7 +204,7 @@ async fn toc_501_chapters_keyset_pages_without_gaps() {
     while let Some(raw) = before.take() {
         let page = reader
             .public_toc_window_for_session(
-                book_id as u64,
+                reader_book_id,
                 TocWindowPosition::Before(TocCursor::parse(&raw).unwrap()),
                 60,
                 None,
@@ -225,7 +226,7 @@ async fn toc_501_chapters_keyset_pages_without_gaps() {
     while let Some(raw) = after.take() {
         let page = reader
             .public_toc_window_for_session(
-                book_id as u64,
+                reader_book_id,
                 TocWindowPosition::After(TocCursor::parse(&raw).unwrap()),
                 60,
                 None,
@@ -240,7 +241,7 @@ async fn toc_501_chapters_keyset_pages_without_gaps() {
     for hidden in [8_000_502, 999_999_999] {
         assert!(reader
             .public_toc_window_for_session(
-                book_id as u64,
+                reader_book_id,
                 TocWindowPosition::Around(hidden),
                 99,
                 None,
@@ -252,7 +253,7 @@ async fn toc_501_chapters_keyset_pages_without_gaps() {
     assert_eq!(
         reader
             .public_toc_window_for_session(
-                book_id as u64,
+                reader_book_id,
                 TocWindowPosition::Around(8_000_250),
                 101,
                 None,
@@ -264,7 +265,7 @@ async fn toc_501_chapters_keyset_pages_without_gaps() {
     assert_eq!(
         reader
             .public_toc_window_for_session(
-                book_id as u64,
+                reader_book_id,
                 TocWindowPosition::After(TocCursor::parse("249.8000250").unwrap()),
                 60,
                 None,

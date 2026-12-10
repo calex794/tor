@@ -374,3 +374,298 @@ All six Rust files <=600 lines. No lint allowance, policy/migration/
 manifest change or deployment. One additive ownership-transfer API;
 existing callers remain compatible. Full CI and three-profile audit
 required. Preserve all earlier evidence sections on integration.
+
+## Ownership review, final tranche (06F4)
+
+Original Production queue: #1688 run 48374032618, artifact 16318283404.
+Read the raw Cargo JSON diagnostics, deduplicated primary locations
+(path, line, column): 85 original needless_pass_by_value sites.
+Cross-reference the 63 individual decisions in 06F1-F3; review the
+remaining 22 against actual source at main
+9baca61d6fd28b123ca81ed99b813bd6efa78b35, which already contains
+the accepted numeric checkpoint #1685, consolidated memory #1688
+and ownership #1695. The latter's independent Production audit
+(run 48394701397, artifact 16331815018) reports 79 ownership rows
+(85 -> 79 in isolation); do not add independent reductions as a
+substitute for a fresh combined scan.
+
+All 22 remaining sites are intentional consuming SQL adapters.
+Twelve terminal row decoders, called with owned query results,
+Option::map, into_iter().map or equivalent consuming closures:
+- reading repositories/free_s3_ref.rs decode: SHA-256 and size
+  validation; five owned optional-row maps.
+- reading repositories/postgres/toc_window.rs chapter_from_row:
+  owned anchor row after extracting key/revision and owned window rows.
+- reading repositories/sync.rs parse_receipt: owned optional row or
+  terminal use of the stored progress row.
+- search repositories/showcases.rs decode_book: owned result rows,
+  checked ID and owned search metadata.
+- books repositories/translation_team_books.rs decode_book and
+  translation_teams.rs decode: owned result rows in team queries.
+- books repositories/postgres.rs decode_public and shadow.rs decode:
+  owned optional/list rows, preserve public visibility and checked IDs.
+- commerce repositories/entitlements/toc_window.rs chapter_from_row:
+  owned window rows, preserve purchased/version access distinction.
+- social repositories/book_collections.rs row_collection: owned
+  create, list and detail rows.
+- mail repositories/launch.rs decode: owned optional snapshot row,
+  preserve sealed profile validity, limits and usage checks.
+- referrals repositories/postgres.rs ReferralCandidate::from_row:
+  owned optional rows for both manual and guest capture provenance.
+
+Ten terminal error adapters, consuming the original error without a clone:
+- books repositories/translation_team_books.rs db_error,
+  translation_team_invites.rs db_error, translation_teams.rs db_error:
+  preserve 23505 -> Conflict, other errors -> Unavailable.
+- commerce repositories/checkout.rs unavailable and
+  checkout/batch.rs unavailable: preserve P0R38 -> InsufficientBalance,
+  other errors -> Unavailable, existing transaction/replay behavior.
+- social repositories/book_rooms.rs missing_or_unavailable,
+  group_mail.rs missing_or_unavailable, mail.rs foreign_or_unavailable:
+  preserve 23503 -> NotFound, other errors -> Unavailable.
+- storage repositories/encrypted_pack_catalog.rs map_error:
+  preserve 23505/23514/23503 -> Conflict.
+- storage repositories/registry.rs sql_error:
+  preserve 23505 -> Conflict, 23514 -> Invalid and fallback Unavailable.
+
+Moving an owned PgRow or sqlx::Error into a function is not cloning its
+heap data. Replacing these signatures with references would mostly
+introduce closures/borrowing at call sites, and can prolong the source
+row lifetime. No eliminated allocation or deep copy is established.
+No source rewrite or lint suppression is warranted for these 22 sites.
+Keep the existing contracts, row validation and error mapping.
+
+Original ownership review complete: 85/85 classified, 17 proposed
+corrections now included in main, 68 intentional retained sites.
+This tranche: 22 reviewed, zero code changes. Original memory/work
+review accounting: 235/333 classified; 98 original redundant_clone
+sites remain. This is classification progress, not the current
+diagnostic count or a benchmark. Prior deferred cover-key optimization
+and remaining diagnostic occurrences must stay visible; do not claim
+zero memory/work warnings. Fresh three-profile audit on the combined
+main-based tree is required to establish actual counts. No runtime
+gain claimed, no policy, dependency, migration, source or deployment
+change in this documentation-only checkpoint.
+
+## Redundant clone review, first tranche (06G1)
+
+#1696 passed integration 25/25, compiler audit 4/4 and repository
+rules. Its Production artifact 16337246173 from run 48407848639
+(tested merge cac8139816cbcf0adee09da06e59e844f16552e1) confirms:
+6696 total diagnostics, 172 memory/work; needless_pass_by_value
+85 -> 68 across the combined changes, exactly 17 eliminations.
+Remaining: 98 redundant_clone, 5 format_collect, 1 needless_collect,
+and 68 intentionally retained ownership sites. All 21 workspace
+members and 301 reported targets; complete advisory scan.
+
+Review the 27 unique original redundant_clone locations outside
+crates/web/tests, across 17 Rust paths. This branch is stacked on
+the green documentation-only #1696 head f1a70a3b; main remains
+9baca61d. Recheck each target line and base blob SHA. Remove exactly
+27 diagnosed clone calls, including 13 production sites and 14
+test/example sites. Do not remove clones outside the audit queue.
+
+- books zip_import.rs: move the normalized filename into the duplicate
+  detection set after the suffix checks. Avoid one owned String copy
+  per admitted member, preserve original filename, case-insensitive
+  collision rejection, extension checks, traversal and size bounds.
+  Add explicit case-insensitive collision test with distinct chapter
+  numbers to distinguish the filename and chapter-number checks.
+- web auth.rs: move the final owned pool into notification preferences.
+  editorial_http/display.rs, guest_prefix_worker/consumer.rs (2),
+  free_pack_worker/inventory_dry_run.rs (2), inventory_operator.rs,
+  public_reader_http.rs, drop_pack_bootstrap.rs (3),
+  paid_author_bootstrap/runtime.rs: remove second handle clone from
+  catalog.pool(), which already returns an owned PgPool. Keep the
+  same pool and connections, all schema probes, authorization and
+  bucket checks. Public reader discussion path benefits per call;
+  other production handle changes mainly concern setup.
+- web auth/reset_queue/support_reply/tests.rs (3), examples
+  drop_quarantine.rs and drop_pack_rollback_drill.rs: remove the
+  same redundant handle clone. Preserve all test/drill boundaries.
+- books chapter_file_import.rs, observability trace_store_daemon.rs,
+  mail services/launch/tests.rs (2), storage free_pack_proof.rs (4),
+  web pages/library/update/tests.rs: move existing owned final-use
+  fixtures (chapter vector, socket path, snapshots, sidecar, editions,
+  targets and page). Keep independent clones needed by earlier or
+  repeated checks. Preserve all assertion inputs and expected results.
+
+No new crate, API, policy, schema, permissions or deployment changes.
+All changed Rust files remain at most 600 lines. Local compiler and
+rustfmt unavailable; require full integration, formatting, repository
+rules and fresh three-profile audit. No benchmark or global speed
+claim; pool clone is primarily a reference count operation, not a
+copy of a database connection. Cumulative original review accounting:
+262/333 classified, 27/98 redundant_clone proposed eliminations;
+71 remaining in web integration-test files. Reconcile residual
+format_collect and needless_collect occurrences before closing
+memory/work. The original classification denominator is not a
+current lint count.
+
+## Redundant clone review, final tranche (06G2)
+
+Source: completed Production advisory run 48411536814, artifact
+16338437587, tested merge b2554d88bdd4cf0c074cd7a6bec62d02b653403c.
+Complete scan, cargo exit 0, 21 workspace members, 301 targets.
+The combined #1697 tree confirms redundant_clone 98 -> 71 and
+needless_pass_by_value remains 68. Memory/work 172 -> 146:
+27 removals and one additional format_push_string occurrence on
+the advanced main. Total diagnostics 6685. #1697 repository rules,
+PERF-STATIC and advisory audit are green; integration is not yet
+fully accepted at the start of this tranche.
+
+Read raw Cargo JSON and deduplicate all remaining redundant_clone
+primary coordinates. All 71 unique suggestions are machine-applicable
+deletions of .clone() after catalog.pool(), f.catalog.pool(), or
+self.catalog.pool(). Verify each diagnostic's actual source line
+against #1697 head c1533528d7a8a84cce21c3aae833147f823b7a76.
+PgCatalog::pool returns an owned PgPool handle, not a reference.
+Remove exactly the 71 second clones across 32 integration test
+files under crates/web/tests; no unrelated edits or line additions.
+Preserve existing pool ownership at every constructor, connections,
+DB isolation, test fixtures, SQL, assertions, access policy, crypto,
+browser and S3 verification. Existing test line counts unchanged
+(maximum 840, below the 1000-line integration test boundary).
+
+Original memory/work review: 333/333 classified, redundant_clone
+98/98 proposed eliminations (27 independently confirmed, 71 pending
+fresh audit). Do not claim that all current memory/work warnings
+are gone. On the prior audited tree 68 intentional ownership,
+5 format_collect, 1 needless_collect and 1 format_push_string
+remain in addition to the 71 clones. Reconcile residual and newly
+introduced occurrences before accepting the memory/work checkpoint.
+This tranche changes test code only and does not directly accelerate
+production. No dependencies, policies, schemas or deployment changed.
+Run full integration CI and the three-profile advisory audit on the
+combined 06F4/06G1/06G2 tree. Preserve source ancestry; accept the
+combined PR only after checks succeed. No local compiler/rustfmt
+available, no performance claim without measured benchmarks.
+
+## Memory/work residual reconciliation (06H)
+
+Production advisory run 48414666772, artifact 16340117463, checked
+merge 96e9bfbab4ef3ad23ed46c87904b7c9791ec5a47: cargo exit 0,
+complete scan, 21 workspace members and 301 reported targets.
+Total unique diagnostics 6614, memory/work 75 (333 originally).
+Redundant_clone is absent: all 98 original removals now independently
+confirmed. Remaining memory/work: 68 intentional needless_pass_by_value,
+five format_collect, one format_push_string and one needless_collect.
+The first #1699 integration and REC runs failed preflight rustfmt
+(four hunks in three integration-test files); no functional acceptance
+from those runs. Updated #1699 head 8dc6a829 already includes the
+format corrections, #1269 recommendation regressions and accepted
+main c8894ffd with AAD/session/body regression changes intact.
+The new combined CI was still queued/in progress when this review began.
+
+Recheck the seven unique residual diagnostic coordinates against that
+exact updated head:
+- books cover_publications.rs: format lowercase SHA-256 directly
+  into the final object-key String, retaining the exact immutable
+  key namespace and CDN wildcard purge path. Reserve 69 trailing
+  bytes (64 digest digits and five suffix bytes). No new dependency;
+  the former hex-crate implementation could not compile as a library.
+  Move the existing test into the conventional child tests.rs module
+  to stay within the 600-line production limit, and extend its exact
+  key and purge assertions to cover leading zeros and 0xff.
+- web moderation_book_history.rs: both constant filter option
+  lists write directly into a String, with a shared private helper.
+  Preserve labels, order, selected markers, all page escaping and
+  moderator-only access. Extend exact selected/default assertions.
+- web author_pages.rs: write team options directly into the
+  existing buffer, preserving escaped team names and all form fields.
+- web reader_guest.rs: append paragraph wrappers and escaped text
+  directly, retaining newline-to-br conversion, blank filtering,
+  empty fallback and preview-only/noindex behavior. Add a combined
+  newline, empty-paragraph and escaping regression assertion.
+- web paid_grants_http/paid_source.rs: write the expected numeric
+  version attribute directly into the existing replacement buffer.
+  Preserve the literal shell marker count, disabled path, version
+  binding, authentication, and all verified-source checks.
+- observability sqlite/background.rs: intentionally retain the
+  eager collection of 32 thread handles before joining. Applying
+  Clippy's lazy iterator suggestion would serialize spawn and join
+  and change the concurrency witness. No allowance or code change.
+
+Six proposed string-work removals in five existing Rust files plus
+one relocated test module; one residual diagnostic intentionally
+retained. If confirmed by a fresh combined audit with no new
+occurrences, memory/work becomes 69 (68 ownership, one concurrency
+test). This is a forecast, not an accepted count. Source sizes at
+most 585 lines. No dependency, schema, policy or deployment change.
+Keep prior candidates open until the combined gate passes; no
+local compiler/rustfmt available, require Integration CI, REC,
+repository rules, PERF-STATIC and three-profile audit. No runtime
+gain claimed before representative measurements.
+
+## Final numeric, memory and resource reconciliation (07A)
+
+Accepted #1698, main 5aca9ad8541b4bd38d31e134456ba1e45068da8e,
+with the exact CI-tested tree 2f7b4ef01f84e640c444d0817e9360e675ab25a4.
+Integration 25/25, five workflows successful. Production advisory run
+48434343230, artifact 16349416127, 21 workspace members, 301 targets,
+cargo exit 0. Numeric-review 415, memory-and-work 69, resource-lifetime
+38, syntax-and-api 892. Default/all-features numeric 308/415, memory
+66/70, resource 33/38. All three profiles complete; no runtime claim.
+
+Original numeric queue 931 classified, 518 corrections accepted,
+413 retained. Two additional cast_sign_loss diagnostics occur in
+Layer integration test files encrypted_source.rs:125 and
+its child encrypted_source/illustrated.rs:41. Both convert a signed
+PostgreSQL fixture book ID to u64. Use checked conversion with a
+fixture-specific failure message; valid IDs and all assertions,
+SQL, encryption and archive access behavior remain unchanged.
+Expected production numeric count 413, subject to fresh audit.
+
+All 38 current resource-lifetime coordinates are significant_drop_tightening.
+Reconcile the current production review queue with the 04C review:
+19 terminal/appropriately scoped releases, six protected operations,
+13 ownership transfers/consuming cleanup calls. Paths and occurrence
+counts match the retained 04C set, with line shifts only. Retain the
+38 warnings, including storage receipt reconciliation and exposure
+fixture cleanup. No mechanically inserted drop calls or lint allows.
+The two earlier actionable test-store sites are absent. Resource
+review is complete for this snapshot, not an assertion that all future
+lock lifetimes are safe. Memory 69: 68 reviewed ownership sites and
+one deliberate concurrent test collection. No policy, schema,
+dependency, runtime code or deployment changes in this follow-up.
+Require exact candidate full CI and all three advisory profiles.
+
+## Syntax/API review: small categories (RUST-SYNTAX-01)
+
+Accepted #1711 main dd457f2df08b985c984a1ec8ae56a9075cf16e41.
+Production audit 48438665682, artifact 16350499963, exact tested tree
+6c4d70452330855178df4df899a86d5dc03fdefb: numeric 413 (931 initially),
+memory/work 69, resource lifetime 38, syntax/API 892. All three profiles
+and inventory successful. Begin syntax review with the nine coordinates
+from three smallest categories. Raw cargo.jsonl contains seven diagnostic
+messages: one lifetime message has three primary spans. Preserve the
+baseline queue's coordinate accounting, not message count.
+
+| Category | Baseline coordinates | Proposed corrections | Retained |
+| --- | ---: | ---: | ---: |
+| collapsible_else_if | 1 | 1 | 0 |
+| elidable_lifetime_names | 3 | 3 | 0 |
+| manual_is_variant_and | 5 | 5 | 0 |
+| Total | 9 | 9 | 0 |
+
+- Web main.rs: flatten the final unauthenticated PostgreSQL router branch;
+  the same cover-store match and router calls remain in the same order.
+- Recommendations exposure/report.rs: elide a single input/output borrow
+  lifetime; SQLx query still borrows the sole ExposureFilter reference.
+  Preserve SQL, bound values, query result and exposure access rules.
+- Reading progress.rs: check Result directly instead of Option/filter;
+  keep positive inclusive block-index bounds and conversion failure denial.
+- Web admin_mail_cost/profile.rs and admin_s3.rs: use Result::is_ok_and;
+  keep the exact HTTP localhost/127.0.0.1 predicate, secure-cookie branch,
+  step-up, authorization and existing URI parsing. Invalid URI still denies
+  the loopback exception. Do not broaden to IPv6 or change parsing rules.
+- Web yandex_cdn_purge.rs: require both parsed u64 IDs to be nonzero using
+  Result::is_ok_and; retain path, digest, variant and wildcard restrictions.
+  Add zero, negative, overflow, malformed and maximum-ID tests. Extend
+  reader bounds and S3 origin tests, retain all existing assertions.
+
+All six Rust files remain within 600 lines; no dependencies, SQL, schema,
+contract, lint allowances or deployment changes. Expected 883 remaining
+original syntax/API coordinates if fresh audit confirms the nine removals.
+Local compilation/rustfmt not checked; exact full CI and three profiles
+required before acceptance. No measured performance improvement claimed.

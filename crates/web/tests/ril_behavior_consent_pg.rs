@@ -88,7 +88,7 @@ async fn retired_consent_and_legacy_flags_never_identify_navigation() {
         current_schema, "t",
         "current-schema RIL proof requires retirement 192"
     );
-    let reader = PgReader::new(catalog.pool().clone());
+    let reader = PgReader::new(catalog.pool());
     let accounts = PgAccounts::from_pool(catalog.pool());
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

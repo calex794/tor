@@ -55,10 +55,14 @@ impl PgSurprises {
         // Account arm is pinned across days and tabs by a separate HMAC
         // domain. Control users get a negative daily decision, not an icon.
         let arm = experimental.then(|| experiment_arm(server_key, &subject));
+        let probability = u16::try_from(prob).map_err(|_| SurpriseError::Invalid)?;
+        if probability > 1000 {
+            return Err(SurpriseError::Invalid);
+        }
         let appearance_per_mille = match arm {
             Some(ExperimentArm::Control) => 0_u16,
-            Some(ExperimentArm::Gentle) => (prob as u16) / 2,
-            Some(ExperimentArm::Standard) | None => prob as u16,
+            Some(ExperimentArm::Gentle) => probability / 2,
+            Some(ExperimentArm::Standard) | None => probability,
         };
         let scheduled = decide(
             server_key,
@@ -74,9 +78,10 @@ impl PgSurprises {
         let (state, seconds, anchor, content) = match scheduled {
             Decision::Planned(plan) => (
                 "planned",
-                Some(plan.active_after_seconds as i32),
-                Some(plan.anchor_ticket as i64),
-                Some(plan.content_ticket as i64),
+                Some(i32::try_from(plan.active_after_seconds).map_err(|_| SurpriseError::Invalid)?),
+                // BIGINT stores the opaque ticket's full bit pattern, not a magnitude.
+                Some(i64::from_be_bytes(plan.anchor_ticket.to_be_bytes())),
+                Some(i64::from_be_bytes(plan.content_ticket.to_be_bytes())),
             ),
             Decision::NotSelected | Decision::Disabled => ("not_selected", None, None, None),
         };

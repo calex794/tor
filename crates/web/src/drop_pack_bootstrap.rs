@@ -151,7 +151,7 @@ pub async fn configure(
     let single = snapshot
         .single_store()
         .map_err(|_| "Invalid private DROP FREE S3 bucket")?;
-    let b = PgFreePackCatalog::new(catalog.pool().clone());
+    let b = PgFreePackCatalog::new(catalog.pool());
     b.probe_pack_worker_schema()
         .await
         .map_err(|_| "DROP PACK job schema not migrated")?;
@@ -198,7 +198,7 @@ pub async fn configure_planner(
     let single = snapshot
         .single_store()
         .map_err(|_| "Invalid DROP planner FREE S3 bucket")?;
-    let b = PgFreePackCatalog::new(catalog.pool().clone());
+    let b = PgFreePackCatalog::new(catalog.pool());
     b.probe_pack_planner_schema()
         .await
         .map_err(|_| "DROP pack planner migration not applied")?;
@@ -261,7 +261,7 @@ pub async fn configure_cutover(
     let single = snapshot
         .single_store()
         .map_err(|_| "Invalid private DROP activation bucket")?;
-    let b = PgFreePackCatalog::new(catalog.pool().clone());
+    let b = PgFreePackCatalog::new(catalog.pool());
     b.probe_pack_worker_schema()
         .await
         .map_err(|_| "DROP PACK worker schema not migrated")?;
