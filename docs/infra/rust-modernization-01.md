@@ -1184,3 +1184,12 @@ The prior benchmark evidence is historical and does not measure these
 const changes. Require full integration, applicable advisory workflows,
 repository rules and three audit profiles on the exact combined tree.
 No deployment. Next: Web, 112 original const candidates.
+
+## Syntax/API: final Web const review (RUST-SYNTAX-06H)
+
+See [Web const review](rust-syntax-06h.md): all 112 original Web
+candidates, five proposed removals and 107 intentional retentions.
+Original const queue 529/529 classified; overall 892/892 classified.
+Accepted actual syntax/API 732, const 479. Expected final 727/474,
+including three separately reviewed new candidates. Require full
+exact-head CI and audit before closing the category. No deployment.
