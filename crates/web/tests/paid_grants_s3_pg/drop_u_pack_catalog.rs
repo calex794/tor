@@ -39,7 +39,8 @@ fn denied(url: &str, sql: &str, message: &str) {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains(message));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains(message), "expected {message:?}; got {stderr}");
 }
 
 fn copy_header(id: &str) -> String {

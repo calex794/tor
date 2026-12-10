@@ -55,6 +55,11 @@ WITH actual AS (
       ('chapter_scheduled_releases',
        'chapter_scheduled_releases_version_id_fkey',
        ARRAY['version_id'], ARRAY['id'], 'r', 'scheduled-release-reference'),
+      -- Inactive tariff history anchor: exact chapter/version RESTRICT is
+      -- an audit obligation, not a reader pin or physical deletion approval.
+      ('chapter_tariff_transition_receipts',
+       'chapter_tariff_transition_receipts_chapter_id_version_id_fkey',
+       ARRAY['chapter_id','version_id'], ARRAY['chapter_id','id'], 'r', 'tariff-history-anchor'),
       ('chapter_version_assets',
        'chapter_version_assets_chapter_id_version_id_fkey',
        ARRAY['chapter_id','version_id'], ARRAY['chapter_id','id'], 'r', 'exact-paid-asset-reference'),
