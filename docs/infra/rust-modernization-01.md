@@ -1143,3 +1143,44 @@ preserve all other non-index blobs of #1729. No Rust overlap.
 Cumulative original 725/892 classified; 149 accepted, seven pending,
 569 retained, 167 outstanding. Expected combined 739/486, subject to
 fresh exact-head CI and audit. No deployment.
+
+## Syntax/API: Books representation labels (RUST-SYNTAX-06G)
+
+See [review evidence](rust-syntax-06g.md). 55 Books candidates:
+seven proposed removals, 48 retained. Six const-initializer regression
+tests (three new, three strengthened). Accepted #1728: syntax/API 746,
+const 493. Through pending 06F and 06G: 780/892 original syntax sites
+classified; 149 accepted, 14 pending, 617 retained, 112 outstanding.
+Three new candidates retained separately. Combined forecast 732/479.
+Reconcile audit index with #1729 before integration. No deployment.
+
+## Final isolated HTTP comparison (07)
+
+See [final benchmark evidence](rust-modernization-07-http-comparison.md)
+for the completed 27-stage comparison, all measurements and limitations.
+Syntax/API baseline 892 at the benchmark snapshot; subsequent
+RUST-SYNTAX-01 is preserved above.
+
+## SYNTAX-06F/G consolidated checkpoint
+
+Accepted #1728 on main b4081b20, exact tested tree; Integration 25/25,
+five workflows SUCCESS. Production audit 48548467675 artifact
+16407426381 confirms syntax/API 746, missing_const_for_fn 493.
+Original #1729 preflight failed on a single rustfmt hunk; corrected
+head 99a97f1d has the exact CI formatting correction, with all assertions
+preserved. Books review independently reconciled against the same
+Production artifact: all 55 signatures match the original queue.
+Select #1730's seven conversions rather than the alternative eight;
+retain TeamPeriod::days as reporting-duration policy.
+Consolidate exact source/evidence blobs from #1729 and #1730,
+plus the already tested documentation-only #1716 HTTP comparison.
+No Rust path overlap. Preserve each source head as a commit parent.
+Original const queue 417/529 classified: 53 proposed (39 accepted,
+14 pending), 364 retained, 112 outstanding. Overall 780/892 classified,
+163 proposed (149 accepted, 14 pending), 617 retained, 112 outstanding.
+Three new policy/state candidates retained outside original denominator.
+Forecast syntax/API 732, const 479, subject to new compiler evidence.
+The prior benchmark evidence is historical and does not measure these
+const changes. Require full integration, applicable advisory workflows,
+repository rules and three audit profiles on the exact combined tree.
+No deployment. Next: Web, 112 original const candidates.
