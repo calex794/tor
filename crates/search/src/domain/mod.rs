@@ -37,7 +37,7 @@ impl CatalogSort {
             _ => Err(SearchError::Invalid),
         }
     }
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Oldest => "oldest",
             Self::Newest => "newest",
@@ -194,6 +194,17 @@ mod tests {
             validate_facets("", Some("ru"), None, Some("01"), 20),
             Err(SearchError::Invalid)
         );
+    }
+
+    #[test]
+    fn catalog_sort_labels_are_const_and_stable() {
+        const LABELS: [&str; 4] = [
+            CatalogSort::Oldest.as_str(),
+            CatalogSort::Newest.as_str(),
+            CatalogSort::Title.as_str(),
+            CatalogSort::Author.as_str(),
+        ];
+        assert_eq!(LABELS, ["oldest", "newest", "title", "author"]);
     }
 
     #[test]

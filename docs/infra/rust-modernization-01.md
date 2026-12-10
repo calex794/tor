@@ -1077,3 +1077,24 @@ require fresh complete compiler evidence. Const qualification enables
 compile-time calls; no guaranteed runtime acceleration or new policy.
 Require exact combined full Integration CI, repository rules and three
 advisory profiles; no local compiler verification or deployment.
+
+## Syntax/API: stable search and traffic mappings (RUST-SYNTAX-06C)
+
+See [const review](rust-syntax-06c.md): 74 original Social, Search,
+and Traffic behavior candidates, eight proposed removals, 66
+intentional retentions, six const-evaluation regression tests.
+Also review and retain two new eligible runtime policy functions.
+Accepted 06AB audit confirms 762 syntax/API and 509 const warnings.
+Cumulative 140/529 original const candidates reviewed; 389 remain.
+
+## Syntax/API: Mail review and 06C consolidation (RUST-SYNTAX-06D)
+
+See [Mail and consolidation evidence](rust-syntax-06d.md). Retain
+all 33 original Mail candidates; combine #1726 and #1727 using the
+latter's six exact Rust blobs, with eight const conversions. Withdraw
+the two redundant runtime URL getter proposals. Original const queue
+173/529 classified; 30 proposed removals (22 accepted), 143 retained,
+356 outstanding. Overall 536/892 classified, 132 accepted, eight
+pending, 396 retained, 356 open; two new policy retentions separate.
+Actual baseline 762 syntax/API, 509 const; expected 754/501. Require
+fresh exact-head CI and audit. No deployment.
