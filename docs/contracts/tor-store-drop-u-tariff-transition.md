@@ -66,4 +66,10 @@ wrong current metadata/generation, rollback on command reuse and immutability.
 Mandatory DROP_U_TARIFF_RECEIPT_OK. Positive scheduled execution, G proof,
 atomic application writer, replay API and historical entitlement integration
 remain unimplemented. FK retention is deliberate but must be reconciled with
-the hard-deletion contract before activation.
+the hard-deletion contract before activation. D-001 inventory classifies the
+validated composite version FK as `tariff-history-anchor` with RESTRICT.
+This is schema evidence only, not a reader entitlement or deletion gate.
+A persisted receipt prevents physical deletion of its referenced edition;
+book, object, PACK, authorization and slot references also restrict deletion.
+Do not enable receipt writers, retirement or hard-deletion changes until
+those obligations and the receipt lifetime have been explicitly reconciled.
