@@ -7,7 +7,8 @@ Base 5fff95a2ad685be809f79264dcbdfaa064d20bd1. FUZZ-02A/B/C1 accepted in main:
 cases and 264 synthetic checkout requests/controls passed (2471
 successful cases, not unique coverage). One decoded lexical cursor
 defect fixed and verified. FUZZ-02C2 #1738 remains separate, with
-exact formatter corrections and new paid MinIO acceptance pending.
+paid MinIO acceptance passed (192 generated requests + 8 controls),
+and was merged as 46d1f26cb3534bbf53e9e3abed34174393eb9455.
 
 ## Four libFuzzer targets
 
@@ -29,11 +30,17 @@ customer data, database or object store. No new application dependency.
 
 Separate non-publishable fuzz workspace, no production workspace member
 or root lockfile changes. Pin cargo-fuzz 0.13.2, libfuzzer-sys 0.4.13,
-dated nightly-2026-12-01 (availability/build still to be verified).
-Bootstrap separate lock from accepted root lock when absent and resolve
-only fuzz dependencies. Preserve resolved lock as artifact; fully
-committed transitive fuzz lock is a follow-up after the first actual
-resolution, not claimed yet. Both production crates use default features
+dated nightly-2026-12-01. The first successful specialist run
+48668434932 used merge candidate 661683c9f00d68db28b58e6351504da209f6035c.
+Artifact 16466516055 contains the resolved 68-package fuzz/Cargo.lock,
+SHA-256 6d09bcf97276e6fe0eb7373c14989040efbeb1a0b1eb9ed6fbc6441bfc610044.
+All four targets reached 10000 runs (40000 total); no ASan or assertion
+failure was reported. libFuzzer cov counters were 241, 465, 1238, 342
+respectively (instrumentation coverage, not percentages).
+Commit the exact resolved lock, require locked metadata and fetch,
+then build and run offline and reject changes to either lock.
+Repeat exact-head CI before acceptance; unrelated root dependency security
+findings are handled separately in #1741. Both production crates use default features
 off; no PG or S3 provider enabled. Build ASan-instrumented targets.
 Run offline with 26 synthetic seed files, seed 1414484550, up to 10000
 iterations or 30 seconds per target, 5-second individual timeout,

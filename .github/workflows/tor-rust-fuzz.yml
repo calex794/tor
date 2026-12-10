@@ -45,11 +45,12 @@ jobs:
           cargo +"$FUZZ_TOOLCHAIN" fuzz --version
       - name: Build four instrumented targets
         run: |
-          if [ ! -f fuzz/Cargo.lock ]; then
-            cp Cargo.lock fuzz/Cargo.lock
-          fi
-          cargo +"$FUZZ_TOOLCHAIN" metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
-          cargo +"$FUZZ_TOOLCHAIN" fuzz build --sanitizer address
+          git ls-files --error-unmatch fuzz/Cargo.lock
+          test -s fuzz/Cargo.lock
+          cargo +"$FUZZ_TOOLCHAIN" metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+          cargo +"$FUZZ_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
+          CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" fuzz build --sanitizer address
+          git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock
           sha256sum fuzz/Cargo.lock
           python3 fuzz/seed_corpus.py
       - name: Bounded local-only synthetic campaigns
@@ -67,7 +68,7 @@ jobs:
               status=1
             fi
           done
-          git diff --exit-code -- Cargo.toml Cargo.lock
+          git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock
           exit "$status"
       - name: Retain synthetic corpus, failures, logs and resolved dependencies
         if: always()

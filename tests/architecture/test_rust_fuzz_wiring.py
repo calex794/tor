@@ -31,6 +31,11 @@ class RustFuzzWiringTests(unittest.TestCase):
             self.assertIn("fuzz_target!", source)
         root = tomllib.loads((ROOT / "Cargo.toml").read_text())
         self.assertNotIn("fuzz", root["workspace"]["members"])
+        locked = tomllib.loads((FUZZ / "Cargo.lock").read_text())
+        self.assertEqual(locked["version"], 4)
+        packages = {(entry["name"], entry["version"]) for entry in locked["package"]}
+        self.assertIn(("tor-fuzz", "0.1.0"), packages)
+        self.assertIn(("libfuzzer-sys", "0.4.13"), packages)
 
     def test_deterministic_nonempty_seed_corpus(self):
         spec = importlib.util.spec_from_file_location("seed_corpus", FUZZ / "seed_corpus.py")
@@ -56,11 +61,16 @@ class RustFuzzWiringTests(unittest.TestCase):
             "-seed=1414484550", "-runs=10000", "-max_total_time=30", "-timeout=5",
             "-max_len=16384", "-rss_limit_mb=1024", "set -euo pipefail",
             'exit "$status"', "fuzz/Cargo.lock", "fuzz/corpus/", "fuzz/artifacts/",
-            "fuzz/logs/", "if: always()", "git diff --exit-code -- Cargo.toml Cargo.lock",
+            "fuzz/logs/", "if: always()", "git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock",
+            "git ls-files --error-unmatch fuzz/Cargo.lock",
+            "metadata --locked --manifest-path fuzz/Cargo.toml",
+            "fetch --locked --manifest-path fuzz/Cargo.toml",
+            'CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" fuzz build',
         ):
             self.assertIn(value, workflow)
         for target in TARGETS:
             self.assertIn(target, workflow)
+        self.assertNotIn("cp Cargo.lock fuzz/Cargo.lock", workflow)
         self.assertNotIn("continue-on-error", workflow)
         self.assertNotIn("pull_request_target", workflow)
         self.assertNotIn("secrets.", workflow)
