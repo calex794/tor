@@ -45,18 +45,6 @@ jobs:
           cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
           rustc +"$FUZZ_TOOLCHAIN" --version --verbose
           cargo +"$FUZZ_TOOLCHAIN" fuzz --version
-      # Temporary draft-only resolution; remove once the CI-generated lock is committed.
-      - name: Resolve candidate fuzz lock delta (draft diagnostic only)
-        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'test/api-fuzz-03b-import-crypto-20261211' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          trap 'git restore --source=HEAD -- fuzz/Cargo.lock' EXIT
-          cargo +"$FUZZ_TOOLCHAIN" metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
-          echo 'TOR_FUZZ_LOCK_DIFF_BEGIN'
-          git diff --no-ext-diff -- fuzz/Cargo.lock
-          echo 'TOR_FUZZ_LOCK_DIFF_END'
-          sha256sum fuzz/Cargo.lock
       - name: Build eight instrumented targets
         run: |
           git ls-files --error-unmatch fuzz/Cargo.lock
