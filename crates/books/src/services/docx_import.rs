@@ -1,6 +1,6 @@
 //! Bounded DOCX text extractor. Never follows external relations or entities.
 use crate::services::chapter_file_import::{ImportError, MAX_IMPORT_BYTES};
-use roxmltree::{Document, ParsingOptions};
+use roxmltree::{Document, Node, ParsingOptions};
 use std::io::{Cursor, Read};
 
 pub const MAX_DOCX_BYTES: usize = 1_250_000;
@@ -113,7 +113,7 @@ pub fn extract_docx_text(source: &[u8]) -> Result<String, ImportError> {
         .filter(|n| n.has_tag_name((WORD_NS, "p")))
     {
         paragraphs += 1;
-        for node in para.descendants().filter(|n| n.is_element()) {
+        for node in para.descendants().filter(Node::is_element) {
             if node.has_tag_name((WORD_NS, "t")) {
                 let value = node.text().unwrap_or("");
                 if text.len().saturating_add(value.len()) > MAX_IMPORT_BYTES {

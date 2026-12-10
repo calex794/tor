@@ -9,7 +9,7 @@ pub(crate) enum InputFormat {
     Webp,
 }
 impl InputFormat {
-    fn mime_type(self) -> &'static str {
+    const fn mime_type(self) -> &'static str {
         match self {
             Self::Jpeg => "image/jpeg",
             Self::Png => "image/png",
@@ -266,4 +266,19 @@ fn check_jpeg(bytes: &[u8]) -> Result<(), Error> {
         pos = end;
     }
     Err(Error::InvalidContainer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn input_mime_labels_are_const_and_exact() {
+        const LABELS: [&str; 3] = [
+            InputFormat::Jpeg.mime_type(),
+            InputFormat::Png.mime_type(),
+            InputFormat::Webp.mime_type(),
+        ];
+        assert_eq!(LABELS, ["image/jpeg", "image/png", "image/webp"]);
+    }
 }

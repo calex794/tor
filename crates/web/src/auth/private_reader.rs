@@ -51,9 +51,9 @@ pub(super) async fn page(
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let (chapter_id, version_id) = match (i64::try_from(id), i64::try_from(chapter.version_id)) {
-        (Ok(chapter_id), Ok(version_id)) => (chapter_id, version_id),
-        _ => return deny(StatusCode::NOT_FOUND),
+    let (Ok(chapter_id), Ok(version_id)) = (i64::try_from(id), i64::try_from(chapter.version_id))
+    else {
+        return deny(StatusCode::NOT_FOUND);
     };
     let saved = match state
         .progress
@@ -75,9 +75,8 @@ pub(super) async fn page(
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
     let demand = if completed && chapter.next_chapter_id.is_none() {
-        let book_id = match i64::try_from(chapter.book_id) {
-            Ok(value) => value,
-            Err(_) => return deny(StatusCode::NOT_FOUND),
+        let Ok(book_id) = i64::try_from(chapter.book_id) else {
+            return deny(StatusCode::NOT_FOUND);
         };
         match state.demand.state(actor, book_id, chapter_id).await {
             Ok(status) => Some(status),

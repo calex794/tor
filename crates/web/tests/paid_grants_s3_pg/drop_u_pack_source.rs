@@ -96,6 +96,7 @@ pub(super) async fn verify(
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
     tariff_candidate::selected(url, member, pack_id, tariff).await;
     tariff_candidate::atomic(url, member, &source, &failed).await;
+    tariff_candidate::concurrent_switches(url, member, &source).await;
 
     // Selected PACK failure must not silently return the old SINGLE.
     assert_eq!(
@@ -107,10 +108,10 @@ pub(super) async fn verify(
         expected
     );
     let moving = PgSelectedChapterSource::new(
-        delivery,
+        delivery.clone(),
         Arc::new(MovingRange {
             packs: packs.clone(),
-            catalog: PgEncryptedPackCatalog::new(pool),
+            catalog: PgEncryptedPackCatalog::new(pool.clone()),
             generation: 5,
         }),
     );
@@ -122,11 +123,23 @@ pub(super) async fn verify(
     assert_eq!(after.generation, 7);
     assert_eq!(after.pack.as_ref().unwrap().target().id(), pack_id);
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
+    let moving = PgSelectedChapterSource::new(
+        delivery,
+        Arc::new(MovingRange {
+            packs: packs.clone(),
+            catalog: PgEncryptedPackCatalog::new(pool),
+            generation: 7,
+        }),
+    );
+    tariff_candidate::reject_moving(url, member, &moving).await;
     assert!(selections
-        .compare_and_select(member, STORE, 7, None)
+        .compare_and_select(member, STORE, 9, None)
         .await
         .unwrap());
     // Explicit rollback is different from automatic fallback.
     assert_eq!(read(&authority, &failed, member).await.unwrap(), expected);
+    // SINGLE must work even when the unused PACK provider is unavailable.
+    tariff_candidate::concurrent_switches(url, member, &failed).await;
+    println!("DROP_U_TARIFF_SINGLE_PACK_RACES_OK");
     println!("DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK");
 }

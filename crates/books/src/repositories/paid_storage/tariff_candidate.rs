@@ -127,8 +127,9 @@ fn decode(
     let plaintext: Vec<u8> = row.try_get("content_sha256").map_err(unavailable)?;
     let ciphertext: Vec<u8> = row.try_get("sha256_ciphertext").map_err(unavailable)?;
     let object_id = ObjectId::parse(&id).map_err(|_| AuthorError::Unavailable)?;
-    let ciphertext_sha256: [u8; 32] =
-        ciphertext.try_into().map_err(|_| AuthorError::Unavailable)?;
+    let ciphertext_sha256: [u8; 32] = ciphertext
+        .try_into()
+        .map_err(|_| AuthorError::Unavailable)?;
     let ciphertext_bytes: i64 = row.try_get("size_bytes").map_err(unavailable)?;
     let nonce: Vec<u8> = row.try_get("object_nonce").map_err(unavailable)?;
     let object = ObjectRef::new(

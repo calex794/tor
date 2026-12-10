@@ -79,10 +79,7 @@ impl OperatorTestSender {
             return OperatorTestResult::NotSent;
         };
         let result = timeout(TEST_LIMIT, self.run_inner(&grant)).await;
-        match result {
-            Ok(result) => result,
-            Err(_) => OperatorTestResult::Unavailable,
-        }
+        result.unwrap_or(OperatorTestResult::Unavailable)
     }
 
     async fn run_inner(&self, grant: &OperatorTestGrant) -> OperatorTestResult {

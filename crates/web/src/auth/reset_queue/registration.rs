@@ -112,10 +112,10 @@ pub(super) async fn resolve(
     let Ok(keys) = signer.keys_for_registration(claim.intent, address, evidence) else {
         return SourceDecision::Unavailable;
     };
-    match ResolvedRegistration::new(address.to_owned(), keys, candidate.revision()) {
-        Some(source) => SourceDecision::RegistrationConfirmation(source),
-        None => SourceDecision::Unavailable,
-    }
+    ResolvedRegistration::new(address.to_owned(), keys, candidate.revision()).map_or(
+        SourceDecision::Unavailable,
+        SourceDecision::RegistrationConfirmation,
+    )
 }
 
 #[cfg(test)]

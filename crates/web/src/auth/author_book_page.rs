@@ -55,9 +55,8 @@ pub(super) async fn page(
         Ok(None) => return deny(StatusCode::NOT_FOUND),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let cursor = match chapter_cursor(query.after.as_deref()) {
-        Ok(cursor) => cursor,
-        Err(()) => return deny(StatusCode::BAD_REQUEST),
+    let Ok(cursor) = chapter_cursor(query.after.as_deref()) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let published = match state.authoring.owned_book_is_public(actor, id).await {
         Ok(published) => published,

@@ -1,6 +1,9 @@
-//! Read-only B snapshot over real released SINGLE/PACK; no tariff command.
+//! Real PG/MinIO proof for the inactive same-edition manual tariff command.
 use super::*;
-use tor_books::repositories::paid_storage::{ManualTariffChange, TariffCandidate};
+use tor_books::{
+    repositories::paid_storage::{ManualTariffChange, TariffCandidate},
+    services::authoring::AuthorError,
+};
 use tor_web::paid_author_publish::switch_verified_manual_tariff;
 
 fn identity(url: &str, member: &EncryptedPackMember) -> (i64, i64) {
@@ -293,4 +296,136 @@ pub(super) async fn atomic(
     );
     println!("DROP_U_MANUAL_TARIFF_CAS_OK");
     println!("DROP_U_VERIFIED_TARIFF_COMMAND_OK");
+}
+
+fn receipt_count(url: &str, member: &EncryptedPackMember) -> i64 {
+    let chapter = member.pinned.chapter_id.get();
+    scalar(
+        url,
+        &format!("SELECT count(*) FROM chapter_tariff_transition_receipts WHERE chapter_id={chapter}"),
+    )
+}
+
+async fn race_close(
+    books: &PgPaidStorage,
+    source: &PgSelectedChapterSource<S3PrivateStore>,
+    command: ManualTariffChange<'_>,
+) {
+    let other_key = generate_session_token();
+    let other = ManualTariffChange {
+        command_key: &other_key,
+        ..command
+    };
+    let (left, right) = tokio::join!(
+        switch_verified_manual_tariff(books, source, command),
+        switch_verified_manual_tariff(books, source, other),
+    );
+    let (winner, loser, receipt) = match (left, right) {
+        (Ok(id), Err(AuthorError::Conflict)) => (command, other, id),
+        (Err(AuthorError::Conflict), Ok(id)) => (other, command, id),
+        actual => panic!("expected exactly one committed transition: {actual:?}"),
+    };
+    assert_eq!(
+        books.replay_manual_tariff(winner).await.unwrap(),
+        Some(receipt)
+    );
+    assert_eq!(books.replay_manual_tariff(loser).await.unwrap(), None);
+    assert_eq!(
+        switch_verified_manual_tariff(books, source, loser).await,
+        Err(AuthorError::Conflict)
+    );
+}
+
+/// Two concurrent identical commands must converge on one receipt, while
+/// competing command keys with one expected revision have exactly one winner.
+/// Run against both selected PACK and explicitly restored SINGLE.
+pub(super) async fn concurrent_switches(
+    url: &str,
+    member: &EncryptedPackMember,
+    source: &PgSelectedChapterSource<S3PrivateStore>,
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let books = PgPaidStorage::new(catalog.pool().clone());
+    let (book, owner) = identity(url, member);
+    let load = || books.inspect_owned_tariff_candidate(owner, book, member.pinned);
+    let before = load().await.unwrap().unwrap();
+    assert_eq!(before.price_amount, 0);
+    let count = receipt_count(url, member);
+    let paid_key = generate_session_token();
+    let command = ManualTariffChange {
+        actor: owner,
+        book,
+        expected: &before,
+        new_price: 175,
+        command_key: &paid_key,
+    };
+    let (left, right) = tokio::join!(
+        switch_verified_manual_tariff(&books, source, command),
+        switch_verified_manual_tariff(&books, source, command),
+    );
+    assert_eq!(left.unwrap(), right.unwrap());
+    let paid = load().await.unwrap().unwrap();
+    let mut expected = before.clone();
+    expected.price_amount = 175;
+    expected.chapter_revision += 1;
+    assert_eq!(paid, expected);
+    assert_eq!(receipt_count(url, member), count + 1);
+    let close_key = generate_session_token();
+    race_close(
+        &books,
+        source,
+        ManualTariffChange {
+            expected: &paid,
+            new_price: 0,
+            command_key: &close_key,
+            ..command
+        },
+    )
+    .await;
+    expected.price_amount = 0;
+    expected.chapter_revision += 1;
+    assert_eq!(load().await.unwrap().unwrap(), expected);
+    assert_eq!(receipt_count(url, member), count + 2);
+    let chapter = member.pinned.chapter_id.get();
+    assert_eq!(
+        scalar(
+            url,
+            &format!("SELECT count(*) FROM chapter_versions WHERE chapter_id={chapter}")
+        ),
+        1
+    );
+}
+
+/// Real Range read changes generation twice (PACK -> SINGLE -> PACK).
+/// Even equal object/hash/range cannot authorize a stale tariff write.
+pub(super) async fn reject_moving(
+    url: &str,
+    member: &EncryptedPackMember,
+    source: &PgSelectedChapterSource<S3PrivateStore>,
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let books = PgPaidStorage::new(catalog.pool().clone());
+    let (book, owner) = identity(url, member);
+    let load = || books.inspect_owned_tariff_candidate(owner, book, member.pinned);
+    let before = load().await.unwrap().unwrap();
+    assert_eq!(before.price_amount, 0);
+    assert!(before.pack_id.is_some());
+    let count = receipt_count(url, member);
+    let key = generate_session_token();
+    let command = ManualTariffChange {
+        actor: owner,
+        book,
+        expected: &before,
+        new_price: 175,
+        command_key: &key,
+    };
+    assert_eq!(
+        switch_verified_manual_tariff(&books, source, command).await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(books.replay_manual_tariff(command).await.unwrap(), None);
+    let mut after = before;
+    after.placement_generation += 2;
+    assert_eq!(load().await.unwrap().unwrap(), after);
+    assert_eq!(receipt_count(url, member), count);
 }

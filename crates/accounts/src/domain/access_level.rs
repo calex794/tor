@@ -8,11 +8,26 @@ pub enum EffectiveUserTier {
 }
 
 impl EffectiveUserTier {
-    pub fn as_persisted(self) -> &'static str {
+    pub const fn as_persisted(self) -> &'static str {
         match self {
             Self::Basic => "basic",
             Self::Adult => "adult",
             Self::ProAdult => "pro_adult",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn persisted_tier_labels_are_const_and_stable() {
+        const LABELS: [&str; 3] = [
+            EffectiveUserTier::Basic.as_persisted(),
+            EffectiveUserTier::Adult.as_persisted(),
+            EffectiveUserTier::ProAdult.as_persisted(),
+        ];
+        assert_eq!(LABELS, ["basic", "adult", "pro_adult"]);
     }
 }

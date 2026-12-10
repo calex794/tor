@@ -32,7 +32,7 @@ pub fn parse(body: &str) -> Vec<Segment<'_>> {
     parts
 }
 
-fn handle_byte(b: u8) -> bool {
+const fn handle_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_' || b == b'.'
 }
 
@@ -100,6 +100,25 @@ pub fn delivery_preview(body: &str, max_chars: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn masked_mention_byte_grammar_is_const_and_ascii_only() {
+        const ACCEPTED: [bool; 5] = [
+            handle_byte(b'A'),
+            handle_byte(b'z'),
+            handle_byte(b'0'),
+            handle_byte(b'_'),
+            handle_byte(b'.'),
+        ];
+        const REJECTED: [bool; 4] = [
+            handle_byte(b'@'),
+            handle_byte(b'-'),
+            handle_byte(b' '),
+            handle_byte(255),
+        ];
+        assert_eq!(ACCEPTED, [true; 5]);
+        assert_eq!(REJECTED, [false; 4]);
+    }
 
     #[test]
     fn e_04_newboo_pairs_and_literal_unclosed_markup() {

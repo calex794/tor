@@ -112,3 +112,18 @@ and successful replay even when the selected provider is unavailable.
 Mandatory DROP_U_VERIFIED_TARIFF_COMMAND_OK. Separate SINGLE and checkout race
 proof, illustrated parity, historical rights, guest repair, scheduled cap/slot,
 retention and production activation remain acceptance gates.
+
+## DROP-U2c3a: concurrent commands and selected SINGLE/PACK proof
+
+The real PG/MinIO fixture exercises two simultaneous identical command keys
+(one receipt ID), then two competing keys against the same paid revision
+(one committed opening and one conflict). It repeats the checks in selected
+PACK and restored SINGLE, counts new receipts and retains exact edition
+identity and placement metadata. A live Range read moves PACK -> SINGLE ->
+PACK while keeping the ciphertext identical; the stale tariff command must
+conflict, with no price/revision/receipt mutation. An unavailable PACK source
+must not affect explicit SINGLE. Both current paid and current free versions
+with illustrations remain ineligible until asset parity is independently
+proved. Mandatory DROP_U_TARIFF_SINGLE_PACK_RACES_OK and
+DROP_U_TARIFF_ILLUSTRATED_DENIAL_OK. This is not a checkout-race, illustrated
+transition, 1000-switch benchmark or production activation proof.

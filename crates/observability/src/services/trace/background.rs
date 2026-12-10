@@ -19,7 +19,7 @@ pub enum Outcome {
 }
 
 impl Outcome {
-    pub fn label(self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Completed => "completed",
             Self::Retried => "retried",
@@ -123,6 +123,29 @@ mod tests {
             duration_us: 100_000,
             phase_us: [10_000, 20_000, 30_000, 5_000],
         }
+    }
+
+    #[test]
+    fn outcome_labels_are_const_and_stable() {
+        const LABELS: [&str; 6] = [
+            Outcome::Completed.label(),
+            Outcome::Retried.label(),
+            Outcome::Failed.label(),
+            Outcome::Stale.label(),
+            Outcome::Interrupted.label(),
+            Outcome::Unavailable.label(),
+        ];
+        assert_eq!(
+            LABELS,
+            [
+                "completed",
+                "retried",
+                "failed",
+                "stale",
+                "interrupted",
+                "unavailable"
+            ]
+        );
     }
 
     #[test]

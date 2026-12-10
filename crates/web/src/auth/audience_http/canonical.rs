@@ -61,12 +61,11 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let (query, ranked) = match query
+    let Ok((query, ranked)) = query
         .map_err(|_| AudienceError::Invalid)
         .and_then(|Query(q)| q.validated())
-    {
-        Ok(q) => q,
-        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    else {
+        return secure(StatusCode::BAD_REQUEST);
     };
     if ranked {
         let report = match timeout_at(deadline, state.store.canonical_rank_report(&query)).await {
