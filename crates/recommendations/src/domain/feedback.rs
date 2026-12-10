@@ -246,7 +246,10 @@ mod tests {
             Surface::Catalog.as_str(),
             Surface::Library.as_str(),
         ];
-        const SOURCES: [&str; 2] = [OrganicSource::Search.as_str(), OrganicSource::Catalog.as_str()];
+        const SOURCES: [&str; 2] = [
+            OrganicSource::Search.as_str(),
+            OrganicSource::Catalog.as_str(),
+        ];
         assert_eq!(
             SURFACES,
             ["home", "book_detail", "reader_end", "catalog", "library"]
