@@ -318,17 +318,18 @@ async fn api_fuzz_public_pg_loopback() {
     assert_eq!(public_ids(&url, true), campaign.search_ids);
     println!("FUZZ-02B1: generated=512 controls=120 success={successes:?} rejected={rejected:?}");
 
-    // Decoded lexical keys must not contain NUL. Keep this explicit candidate
-    // after the generated campaign so its result is distinguishable in logs.
-    let (status, _) = campaign
-        .search(
-            &[("sort", "title"), ("after", "title.00.1")],
-            "cursor NUL control",
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+    // Retain the original failing case and cover both lexical sort directions.
+    for sort in ["title", "author"] {
+        for key in ["00", "0061", "6100", "610062", "d18f00e4b9a6"] {
+            let cursor = format!("{sort}.{key}.1");
+            let (status, _) = campaign
+                .search(&[("sort", sort), ("after", &cursor)], "cursor NUL control")
+                .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+        }
+    }
     server.abort();
-    println!("FUZZ-02B1: final cursor control passed; total requests=633");
+    println!("FUZZ-02B1: all cursor controls passed; total requests=642");
 }
 
 #[tokio::test]

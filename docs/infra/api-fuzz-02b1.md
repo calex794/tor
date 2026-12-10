@@ -95,3 +95,34 @@ Focused local run (disposable migrated fixtures only):
 
 Actual engine execution and count await CI. No local Rust compiler
 or rustfmt verification, no deployment.
+
+## FUZZ-02B3 — first confirmed regression and repair
+
+Integration run 48573721848, commerce job 149250067380, tested
+merge cc01429bc75167f6cff1c49a3cedf24c00a93c2d. Native campaign
+completed 512 generated requests and 120 controls. Catalog generated
+14 successful / 242 rejected; search 81 successful / 175 rejected.
+The last native control returned 503 rather than 400 for a decoded
+embedded NUL in a lexical cursor. PostgreSQL logs corroborate invalid
+UTF8 byte sequence 0x00 in the lexical query. No leak or incorrect
+visibility was observed by the preceding controls. Independently,
+Schemathesis 4.35.2 tested both operations: 174 generated, 174 passed,
+3.13 seconds. The schema engine alone did not expose this regression.
+
+Fix at the shared decode_lexical_cursor boundary, before binding any
+key to PostgreSQL. Reject embedded NUL with SearchError::Invalid;
+existing HTTP error mapping supplies 400. The decoder also serves
+reverse catalog pagination. Preserve all other valid UTF-8, including
+empty lexical keys and non-NUL controls that PostgreSQL can store.
+No SQL, query policy, status remapping or relaxed assertions.
+Add unit roundtrip controls for both lexical sorts, five malformed
+keys per sort and six valid keys per sort. Extend original HTTP
+control to ten invalid cursors; now 512 generated plus 130 controls
+(642 total native requests). Original failure remains covered.
+
+#1732 accepted in main d80b92be1068d4b8ab05d08e10326cc9c0685050; both workflows and 25/25
+Integration CI passed after synchronization. Exact four accepted
+fuzz inventory/demo blobs and all nonoverlapping #1736 blobs retained.
+Require fresh combined full CI, including native PG and Schemathesis,
+for this fix. The new implementation has not yet passed CI.
+No deployment or production HTTP traffic.
