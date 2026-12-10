@@ -31,8 +31,7 @@ fn render(id: i64, book: &OwnedBookTitles, csrf: &str) -> Html<String> {
     let alt = |index: usize| {
         book.alternatives
             .get(index)
-            .map(String::as_str)
-            .unwrap_or("")
+            .map_or("", String::as_str)
     };
     let content = format!(
         r#"<section class="section auth-section"><div class="container">

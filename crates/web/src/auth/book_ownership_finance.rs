@@ -295,7 +295,7 @@ async fn save_shares(
     if !state.cookies.same_origin(&headers)
         || !state.cookies.valid_csrf(
             &headers,
-            form.get("csrf_token").map(String::as_str).unwrap_or(""),
+            form.get("csrf_token").map_or("", String::as_str),
         )
     {
         return deny(StatusCode::FORBIDDEN);

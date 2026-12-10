@@ -669,3 +669,95 @@ contract, lint allowances or deployment changes. Expected 883 remaining
 original syntax/API coordinates if fresh audit confirms the nine removals.
 Local compilation/rustfmt not checked; exact full CI and three profiles
 required before acceptance. No measured performance improvement claimed.
+
+## Syntax/API review: map and fallback chains (RUST-SYNTAX-03)
+
+Accepted Syntax-01 main 7abf2f70fd5eccce4471480f8b882b97f4c0d014;
+Production audit 48445263834, artifact 16354406272, tested merge
+a00f816081cb45e0282453cc6331ab369ba54150: 883 syntax/API, 413 numeric,
+69 memory/work, 38 resource-lifetime. Original map_unwrap_or queue: 77
+unique primary coordinates in 53 files. Inspected deduplicated primary
+expression spans and MachineApplicable suggestions from raw cargo.jsonl.
+The selected expressions were matched uniquely in current-main sources
+before applying edits. Retained decisions below concern the observed
+expressions, not a new whole-file security or lifetime audit.
+
+| Form | Reviewed | Proposed | Retained |
+| --- | ---: | ---: | ---: |
+| map + unwrap_or | 13 | 13 | 0 |
+| map + unwrap_or_else | 22 | 8 | 14 |
+| map + unwrap_or_default | 42 | 0 | 42 |
+| Total | 77 | 21 | 56 |
+
+Use map_or only with inert literal or enum/tuple defaults (empty string,
+zero, default fixture port, Unknown and Long). Preserve parsing panics
+for malformed disposable database ports, exact route registry indices,
+unknown-route fallback, saturating time arithmetic, SQL source IDs,
+CSRF empty-string behavior, CDN content-length parsing, and RIL fixture
+assertions. Use map_or_else for the unknown route constructor and seven
+simple numeric-to-string/absent-label cases; allocating fallback strings
+must still occur only on None. No changes to data values, access checks,
+SQL, route tables, dependencies, tests' expected outcomes or schemas.
+Eighteen changed Rust files. No lint allowances or runtime speed claim.
+
+For the 42 default-form expressions, retain the established, explicit
+map/unwrap_or_default idiom; it communicates the fallback and preserves
+existing default construction and compatibility. Do not introduce a
+new convenience API solely for the warning count. Original coordinates
+(relative to crates/) from artifact 16354406272:
+
+| File | Lines | Count |
+| --- | --- | ---: |
+| books/src/services/book_registration.rs | 192 | 1 |
+| discussions/src/services/inbox.rs | 85 | 1 |
+| web/src/auth/admin_mail_cost/view.rs | 103,108,111,114 | 4 |
+| web/src/auth/audience_http/render/canonical.rs | 31 | 1 |
+| web/src/auth/audience_http/render/canonical/ranking.rs | 36 | 1 |
+| web/src/auth/batch_checkout_browser.rs | 396 | 1 |
+| web/src/auth/book_origin_metadata.rs | 50 | 1 |
+| web/src/auth/direct_swap_browser.rs | 183,225 | 2 |
+| web/src/auth/group_mail.rs | 239,243 | 2 |
+| web/src/auth/mail.rs | 254,255 | 2 |
+| web/src/auth/moderation_overdue_inbox.rs | 72 | 1 |
+| web/src/auth/teams/analytics.rs | 214 | 1 |
+| web/src/book_error_pages.rs | 77 | 1 |
+| web/src/editorial_http/display.rs | 182,215 | 2 |
+| web/src/flow_exposure/mod.rs | 179 | 1 |
+| web/src/flow_exposure/render.rs | 241 | 1 |
+| web/src/header_nav.rs | 292 | 1 |
+| web/src/lib.rs | 550 | 1 |
+| web/src/observability.rs | 215 | 1 |
+| web/src/pages/account.rs | 49,91,362 | 3 |
+| web/src/pages/library.rs | 127,365 | 2 |
+| web/src/pages/library_saved_free.rs | 65 | 1 |
+| web/src/pages/password_reset.rs | 26 | 1 |
+| web/src/pages/profile_settings.rs | 19 | 1 |
+| web/src/pages/public_catalog.rs | 317 | 1 |
+| web/src/pages/reader_free.rs | 141,168,184 | 3 |
+| web/src/pages/reader_private.rs | 208,212 | 2 |
+| web/src/pages/referrals.rs | 36 | 1 |
+| web/src/recommendation_http/pages.rs | 85 | 1 |
+
+The 14 other lazy cases remain explicit for readability and to avoid
+reordering more complicated formatting/ownership operations for no
+established benefit:
+
+| File | Lines | Reason |
+| --- | --- | --- |
+| web/src/auth/audience_http/render/seo.rs | 26,95 | Keep decimal-position rendering and fallback visibly separate, including the long write macro. |
+| web/src/auth/audience_http/signals/render.rs | 151 | Keep percent formatting and unknown label separate. |
+| web/src/auth/collections.rs | 341 | Keep rating display and absent-rating message separate. |
+| web/src/auth/layer_routes/layer_books/grid.rs | 73 | Retain clear cover-versus-placeholder markup. |
+| web/src/auth/referral_dashboard.rs | 146 | Retain explicit URL mapping and redirect fallback after validated BookUrl. |
+| web/src/flow_signal_worker/providers.rs | 94 | Retain existing timestamp clone/mapping and label fallback; no ownership refactor. |
+| web/src/operator_overview.rs | 116,121,126,180,198,215 | Keep measured versus unmeasured formatting, including longer HTML closures, readable. |
+| web/src/operator_overview/workers.rs | 83 | Keep saturating elapsed-time formatting separate from missing measurement. |
+
+Cumulative original Syntax/API queue across 01/02/03: 146/892 classified,
+35 proposed removals (9 accepted; 26 pending), 111 retained. This tranche
+is based on accepted 01, not the still-pending 02; preserve both evidence
+appends during later integration. Expected standalone syntax count 862,
+and 857 after accepting 02 as well, subject to fresh compiler evidence.
+Local compiler/rustfmt unavailable. Require full integration CI,
+repository rules, relevant advisory checks and all three audit profiles.
+No deployment.
