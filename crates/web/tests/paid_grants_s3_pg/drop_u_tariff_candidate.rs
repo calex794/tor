@@ -78,7 +78,11 @@ pub(super) async fn selected(
     );
     pg(url, &format!("BEGIN; {to_paid}; {paid_receipt}; COMMIT;"));
     assert_eq!(load().await.unwrap().unwrap(), paid);
-    denied(url, &paid_receipt, "duplicate key value violates unique constraint");
+    denied(
+        url,
+        &paid_receipt,
+        "duplicate key value violates unique constraint",
+    );
     let mut free = paid.clone();
     free.price_amount = 0;
     free.chapter_revision += 1;

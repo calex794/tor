@@ -75,12 +75,7 @@ pub enum ProgressError {
 }
 
 pub fn valid_place(block_index: i32, block_count: usize) -> Result<(), ProgressError> {
-    if block_index <= 0
-        || usize::try_from(block_index)
-            .ok()
-            .filter(|n| *n <= block_count)
-            .is_none()
-    {
+    if block_index <= 0 || !usize::try_from(block_index).is_ok_and(|n| n <= block_count) {
         return Err(ProgressError::Invalid);
     }
     Ok(())
@@ -212,6 +207,21 @@ mod tests {
             };
             assert!(!is_completed_place(place, &blocks));
         }
+    }
+
+    #[test]
+    fn valid_place_preserves_positive_inclusive_bounds() {
+        assert_eq!(valid_place(1, 0), Err(ProgressError::Invalid));
+        assert_eq!(
+            valid_place(i32::MIN, usize::MAX),
+            Err(ProgressError::Invalid)
+        );
+        assert_eq!(valid_place(-1, usize::MAX), Err(ProgressError::Invalid));
+        assert_eq!(valid_place(0, usize::MAX), Err(ProgressError::Invalid));
+        assert_eq!(valid_place(1, 1), Ok(()));
+        assert_eq!(valid_place(2, 2), Ok(()));
+        assert_eq!(valid_place(3, 2), Err(ProgressError::Invalid));
+        assert_eq!(valid_place(i32::MAX, usize::MAX), Ok(()));
     }
 
     #[test]
