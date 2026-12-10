@@ -1184,3 +1184,15 @@ The prior benchmark evidence is historical and does not measure these
 const changes. Require full integration, applicable advisory workflows,
 repository rules and three audit profiles on the exact combined tree.
 No deployment. Next: Web, 112 original const candidates.
+
+## Syntax/API: Web machine identifiers (RUST-SYNTAX-06H)
+
+See [review evidence](rust-syntax-06h.md). All 112 Web const candidates:
+seven proposed removals, 105 retained; six const-initializer regression
+tests. Accepted 06F/G: syntax/API 732, const 479. Original Syntax/API
+review 892/892 classified; 163 accepted, seven pending, 722 retained.
+Original const review 529/529 classified; 53 accepted, seven pending,
+469 retained. Three new retained candidates tracked separately.
+Expected final 725 syntax/API, 472 const; require exact combined CI and
+fresh compiler evidence before declaring acceptance complete.
+No deployment or measured performance claim.

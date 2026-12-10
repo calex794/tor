@@ -29,7 +29,7 @@ pub(super) enum AppealTarget {
 }
 
 impl AppealTarget {
-    fn author_route(self) -> &'static str {
+    const fn author_route(self) -> &'static str {
         match self {
             Self::Book => "comment-appeals",
             Self::Free => "free-comment-appeals",
@@ -37,7 +37,7 @@ impl AppealTarget {
         }
     }
 
-    fn admin_route(self) -> &'static str {
+    const fn admin_route(self) -> &'static str {
         match self {
             Self::Book => "book-comment-appeals",
             Self::Free => "free-comment-appeals",
@@ -107,6 +107,22 @@ pub(super) fn author_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn appeal_route_segments_are_const_and_exact() {
+        const BOOK_AUTHOR: &str = AppealTarget::Book.author_route();
+        const FREE_AUTHOR: &str = AppealTarget::Free.author_route();
+        const PAID_AUTHOR: &str = AppealTarget::Paid.author_route();
+        const BOOK_ADMIN: &str = AppealTarget::Book.admin_route();
+        const FREE_ADMIN: &str = AppealTarget::Free.admin_route();
+        const PAID_ADMIN: &str = AppealTarget::Paid.admin_route();
+        assert_eq!(BOOK_AUTHOR, "comment-appeals");
+        assert_eq!(FREE_AUTHOR, "free-comment-appeals");
+        assert_eq!(PAID_AUTHOR, "paid-comment-appeals");
+        assert_eq!(BOOK_ADMIN, "book-comment-appeals");
+        assert_eq!(FREE_ADMIN, "free-comment-appeals");
+        assert_eq!(PAID_ADMIN, "paid-comment-appeals");
+    }
 
     #[test]
     fn all_targets_preserve_their_exact_author_and_admin_form_markup() {
