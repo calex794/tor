@@ -10,7 +10,7 @@ pub enum DirectGrantKind {
     Asset,
 }
 impl DirectGrantKind {
-    fn wire(self) -> &'static str {
+    const fn wire(self) -> &'static str {
         match self {
             Self::Chapter => "chapter",
             Self::Asset => "asset",
@@ -90,5 +90,19 @@ impl PgDirectFirstExposure {
         .await
         .map_err(|_| DeliveryError::Unavailable)?;
         tx.commit().await.map_err(|_| DeliveryError::Unavailable)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn direct_grant_kind_labels_are_const_and_exact() {
+        const LABELS: [&str; 2] = [
+            DirectGrantKind::Chapter.wire(),
+            DirectGrantKind::Asset.wire(),
+        ];
+        assert_eq!(LABELS, ["chapter", "asset"]);
     }
 }

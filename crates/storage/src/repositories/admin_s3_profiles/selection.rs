@@ -17,7 +17,7 @@ pub enum SelectionAction {
 }
 
 impl SelectionAction {
-    fn label(self) -> &'static str {
+    const fn label(self) -> &'static str {
         match self {
             Self::Select => "select",
             Self::Rollback => "rollback",
@@ -255,5 +255,19 @@ impl PgAdminS3Profiles {
             selected: Some(intent.target),
             previous: current.selected,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generation_selection_labels_are_const_and_exact() {
+        const LABELS: [&str; 2] = [
+            SelectionAction::Select.label(),
+            SelectionAction::Rollback.label(),
+        ];
+        assert_eq!(LABELS, ["select", "rollback"]);
     }
 }
