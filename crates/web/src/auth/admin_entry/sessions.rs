@@ -201,9 +201,8 @@ async fn revoke(
         Ok(false) => return deny(StatusCode::TOO_MANY_REQUESTS),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let hash = match state.accounts.password_hash_for_user(actor).await {
-        Ok(Some(hash)) => hash,
-        _ => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(Some(hash)) = state.accounts.password_hash_for_user(actor).await else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     let password = form.current_password;
     let proof = match state

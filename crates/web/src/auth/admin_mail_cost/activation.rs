@@ -375,9 +375,8 @@ pub(super) async fn confirm(
     }
     // A DB commit alone cannot arm sending. Never automatically roll back
     // an ambiguous commit: another operator could own a newer revision.
-    let active = match launch.snapshot().await {
-        Ok(Some(value)) => value,
-        _ => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(Some(active)) = launch.snapshot().await else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     if let Err(error) = control.fence().complete_activation(intent, &active) {
         return deny(launch_status(error));

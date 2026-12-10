@@ -75,9 +75,8 @@ impl PgPaidChapterComments {
         if !valid_comment(actor, purchase, &c) {
             return CreateResult::Invalid;
         }
-        let mut tx = match self.pool.begin().await {
-            Ok(tx) => tx,
-            Err(_) => return CreateResult::Unavailable,
+        let Ok(mut tx) = self.pool.begin().await else {
+            return CreateResult::Unavailable;
         };
         let source = sqlx::query_scalar::<_, String>(
             "SELECT v.body_markdown

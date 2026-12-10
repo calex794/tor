@@ -188,12 +188,9 @@ impl PgBodyAudit {
                 .map_err(|_| InventoryError::Invalid)?;
             let object = ObjectRef::new(object_id.clone(), kind, digest, size_bytes)
                 .map_err(|_| InventoryError::Invalid)?;
-            let result = match store.probe_registered_body(&object).await {
-                Ok(result) => result,
-                Err(_) => {
-                    self.note_unavailable(bucket, scope, epoch).await;
-                    return Err(InventoryError::Unavailable);
-                }
+            let Ok(result) = store.probe_registered_body(&object).await else {
+                self.note_unavailable(bucket, scope, epoch).await;
+                return Err(InventoryError::Unavailable);
             };
             let (index, status) = match result {
                 RegisteredBodyResult::Verified => (0, None),

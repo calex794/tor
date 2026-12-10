@@ -10,12 +10,9 @@ pub fn start_achievements_consumer(repo: PgAchievements) -> tokio::task::JoinHan
         tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
             tick.tick().await;
-            let ids = match repo.pending_completion_event_ids().await {
-                Ok(ids) => ids,
-                Err(_) => {
-                    tracing::warn!("achievement outbox polling unavailable");
-                    continue;
-                }
+            let Ok(ids) = repo.pending_completion_event_ids().await else {
+                tracing::warn!("achievement outbox polling unavailable");
+                continue;
             };
             for id in ids {
                 if repo.accept_completed_chapter(&id).await.is_err() {

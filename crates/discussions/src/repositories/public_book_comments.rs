@@ -155,9 +155,8 @@ impl PgPublicBookComments {
         {
             return CreateResult::Conflict;
         }
-        let mut tx = match self.pool.begin().await {
-            Ok(tx) => tx,
-            Err(_) => return CreateResult::Unavailable,
+        let Ok(mut tx) = self.pool.begin().await else {
+            return CreateResult::Unavailable;
         };
         // Lock publication state: a parallel withdrawal cannot race past the
         // comment insert. Hidden/held/deleted objects never permit a new write.
@@ -414,9 +413,8 @@ impl PgPublicBookComments {
         if actor_id <= 0 || reply_id <= 0 {
             return ReadStateResult::NotFound;
         }
-        let mut tx = match self.pool.begin().await {
-            Ok(tx) => tx,
-            Err(_) => return ReadStateResult::Unavailable,
+        let Ok(mut tx) = self.pool.begin().await else {
+            return ReadStateResult::Unavailable;
         };
         let allowed = sqlx::query_scalar::<_, i64>(
             "SELECT reply.id

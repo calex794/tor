@@ -293,14 +293,12 @@ pub(super) async fn register(
 
     // Check the manual invitation before Argon2 and before account creation.
     // Invalid or disabled codes must not silently result in a new account.
-    let manual_code = match tor_referrals::domain::manual_code(form.manual_invite_code.as_deref()) {
-        Ok(code) => code,
-        Err(_) => {
-            return invalid_invite(
-                &form,
-                "Некорректный код приглашения. Исправьте или удалите код.",
-            )
-        }
+    let Ok(manual_code) = tor_referrals::domain::manual_code(form.manual_invite_code.as_deref())
+    else {
+        return invalid_invite(
+            &form,
+            "Некорректный код приглашения. Исправьте или удалите код.",
+        );
     };
     if let Some(code) = manual_code {
         match state.referrals.active_code(code).await {
@@ -442,12 +440,9 @@ pub(super) async fn login(
         observed.report(auth_observation::Outcome::InvalidForm, None);
         return invalid_credentials();
     }
-    let identity = match login_identity(&form.email, &form.password) {
-        Ok(identity) => identity,
-        Err(_) => {
-            observed.report(auth_observation::Outcome::InvalidForm, None);
-            return invalid_credentials();
-        }
+    let Ok(identity) = login_identity(&form.email, &form.password) else {
+        observed.report(auth_observation::Outcome::InvalidForm, None);
+        return invalid_credentials();
     };
     let audit = source;
     observed.set_identity(identity.as_str());

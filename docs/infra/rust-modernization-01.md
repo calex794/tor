@@ -669,3 +669,9 @@ contract, lint allowances or deployment changes. Expected 883 remaining
 original syntax/API coordinates if fresh audit confirms the nine removals.
 Local compilation/rustfmt not checked; exact full CI and three profiles
 required before acceptance. No measured performance improvement claimed.
+
+## Syntax/API: early-return bindings (RUST-SYNTAX-05A)
+
+See [early-return review](rust-syntax-05a.md): first 29/138 original
+manual_let_else locations, 27 proposed corrections and two intentional
+retentions. Standalone expected syntax/API 856; fresh audit required.

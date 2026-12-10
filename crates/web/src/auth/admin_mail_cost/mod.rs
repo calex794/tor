@@ -352,9 +352,8 @@ async fn save_profile(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(error) => return deny(error),
     };
-    let candidate = match master.seal(identity, next_revision, &secrets) {
-        Ok(value) => value,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(candidate) = master.seal(identity, next_revision, &secrets) else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     let proof = match state
         .accounts

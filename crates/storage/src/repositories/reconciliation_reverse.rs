@@ -186,12 +186,9 @@ impl PgRegisteredAudit {
                 u64::try_from(bytes).map_err(|_| InventoryError::Invalid)?,
             )
             .map_err(|_| InventoryError::Invalid)?;
-            let result = match store.head_registered(&object).await {
-                Ok(status) => status,
-                Err(_) => {
-                    self.note_unavailable(bucket, scope, epoch).await;
-                    return Err(InventoryError::Unavailable);
-                }
+            let Ok(result) = store.head_registered(&object).await else {
+                self.note_unavailable(bucket, scope, epoch).await;
+                return Err(InventoryError::Unavailable);
             };
             let status = match result {
                 RegisteredHeadResult::Present => "healthy",

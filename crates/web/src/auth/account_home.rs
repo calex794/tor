@@ -35,13 +35,11 @@ pub(super) async fn page(
         tor_discussions::repositories::public_book_comments::PgPublicBookComments::new(
             state.accounts.pool().clone(),
         );
-    let replies = match discussions.received_replies(user_id, 10).await {
-        Ok(replies) => replies,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(replies) = discussions.received_replies(user_id, 10).await else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
-    let unread = match state.follow_updates.unread_count_capped(user_id).await {
-        Ok(count) => count,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(unread) = state.follow_updates.unread_count_capped(user_id).await else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     let revisions = match tor_social::repositories::notifications::PgNotifications::new(
         state.accounts.pool().clone(),
@@ -52,15 +50,13 @@ pub(super) async fn page(
         Ok(count) => count,
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let achievements = match state.achievements.snapshot(user_id).await {
-        Ok(achievements) => achievements,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(achievements) = state.achievements.snapshot(user_id).await else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     // The existing Library resolver is the sole source of Home resume links.
     // Failure is unavailable, never a fallback URL that could bypass access.
-    let resumes = match state.progress.continue_reading(user_id).await {
-        Ok(items) => items,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(resumes) = state.progress.continue_reading(user_id).await else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     // Paid-only Books have no free cursor. Reuse Library's live D policy
     // (including session, age, deletion and refund gates) for their links.

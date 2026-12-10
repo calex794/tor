@@ -117,9 +117,8 @@ impl PgPublicChapterComments {
         if !valid_request(actor_id, &comment) {
             return CreateResult::Invalid;
         }
-        let mut tx = match self.pool.begin().await {
-            Ok(tx) => tx,
-            Err(_) => return CreateResult::Unavailable,
+        let Ok(mut tx) = self.pool.begin().await else {
+            return CreateResult::Unavailable;
         };
         let source = sqlx::query_as::<_,(Option<String>,Option<Vec<u8>>)>(
             "SELECT v.body_markdown,v.content_sha256 FROM chapters c

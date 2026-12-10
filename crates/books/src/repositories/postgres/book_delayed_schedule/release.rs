@@ -111,15 +111,12 @@ impl PgAuthoring {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let chapter_id = match bound.flatten() {
-            Some(chapter_id) => chapter_id,
-            None => {
-                // SQLx drop schedules rollback asynchronously. Returning
-                // before it finishes can make a subsequent SKIP LOCKED claim
-                // incorrectly observe no due book.
-                tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
-                return Err(AuthorError::Conflict);
-            }
+        let Some(chapter_id) = bound.flatten() else {
+            // SQLx drop schedules rollback asynchronously. Returning
+            // before it finishes can make a subsequent SKIP LOCKED claim
+            // incorrectly observe no due book.
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+            return Err(AuthorError::Conflict);
         };
         let first = sqlx::query(
             "SELECT c.id,c.visibility,c.access_level,c.price_amount,

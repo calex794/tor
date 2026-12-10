@@ -215,13 +215,10 @@ impl PgAuthoring {
         .fetch_optional(&mut *tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let occurrence = match occurrence {
-            Some(row) => row,
-            None => {
-                // Expired and replaced workers cannot retain the Book lock.
-                tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
-                return Err(AuthorError::Conflict);
-            }
+        let Some(occurrence) = occurrence else {
+            // Expired and replaced workers cannot retain the Book lock.
+            tx.rollback().await.map_err(|_| AuthorError::Unavailable)?;
+            return Err(AuthorError::Conflict);
         };
         let bound: Option<i64> = occurrence
             .try_get("chapter_id")

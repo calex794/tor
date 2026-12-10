@@ -68,9 +68,8 @@ async fn page(State(state): State<AuthState>, headers: HeaderMap) -> Response {
         return deny(status);
     }
     let profiles = PgAdminS3Profiles::new(state.accounts.pool().clone());
-    let record = match profiles.overview().await {
-        Ok(value) => value,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(record) = profiles.overview().await else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     let (csrf, cookie_headers) = state.cookies.csrf_for_page(&headers);
     let csrf = pages::escape_html(&csrf);
