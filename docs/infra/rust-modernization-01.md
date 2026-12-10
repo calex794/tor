@@ -1193,3 +1193,14 @@ Original const queue 529/529 classified; overall 892/892 classified.
 Accepted actual syntax/API 732, const 479. Expected final 727/474,
 including three separately reviewed new candidates. Require full
 exact-head CI and audit before closing the category. No deployment.
+
+## Accepted Syntax/API closure and residual review (RUST-MODERN-08A)
+
+Accepted #1731, main 79871342, full Integration 25/25 and audit 4/4.
+Production artifact 16412467878 confirms syntax/API 727, const 474.
+All 892 original syntax sites classified and 168 removals accepted;
+724 retained plus three new intentional retentions. Five targeted
+categories 2418 -> 1247, net -48.43%. See [residual review](rust-modernization-08a.md)
+for the 5006-other-warning inventory and first 38 individual reviews:
+two proposed dead collection removals, 36 retained. Exact CI required.
+No deployment or runtime gain claim.
