@@ -185,9 +185,8 @@ pub(super) async fn submit(
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
     }
     if step == "preview" {
-        let (source, target) = match form.get("choice").and_then(|v| parse_choice(v)) {
-            Some(pair) => pair,
-            None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+        let Some((source, target)) = form.get("choice").and_then(|v| parse_choice(v)) else {
+            return deny(StatusCode::UNPROCESSABLE_ENTITY);
         };
         let quote = match PgDirectRefundPreflight::new(state.accounts.pool().clone())
             .swap_quote(actor, source, target)
@@ -230,16 +229,14 @@ pub(super) async fn submit(
     if step != "commit" {
         return deny(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    let intent = match intent(actor, &form) {
-        Some(i) => i,
-        None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Some(intent) = intent(actor, &form) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
-    let key = match form
+    let Some(key) = form
         .get("command_key")
         .and_then(|s| IdempotencyKey::parse(s).ok())
-    {
-        Some(key) => key,
-        None => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let receipt = match PgDirectSwaps::new(state.accounts.pool().clone())
         .swap_once(intent, &key)

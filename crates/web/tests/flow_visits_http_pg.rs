@@ -68,9 +68,7 @@ fn assert_report(html: &str, report: &FlowVisitsReport) {
                 .unwrap();
             assert_eq!(
                 value,
-                expected
-                    .map(|n| n.to_string())
-                    .unwrap_or_else(|| "Нет измерения".to_owned())
+                expected.map_or_else(|| "Нет измерения".to_owned(), |n| n.to_string())
             );
         }
         for row in &period.rows {

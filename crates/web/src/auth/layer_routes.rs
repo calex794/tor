@@ -48,9 +48,8 @@ pub(super) async fn author_index(
     if !layer_books::enabled() {
         return private_response(author_pages::index(books, &covers, &csrf), &cookies);
     }
-    let actor = match PositiveId::new(actor) {
-        Ok(id) => id,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(actor) = PositiveId::new(actor) else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
     let owned = service.owned_layers(actor, 100).await;

@@ -1,7 +1,7 @@
 //! DROP-07b: bounded, strictly read-only listing of private FREE namespaces.
 //! Listing is not proof that an object is orphaned or safe to delete. S3
 //! errors, malformed pagination and provider clock uncertainty fail closed.
-use aws_sdk_s3::Client;
+use aws_sdk_s3::{primitives::DateTime, Client};
 
 use crate::domain::provider::{valid_private_bucket, StorageError};
 
@@ -102,7 +102,7 @@ impl S3FreeInventoryLister {
             listed.push(ListedFreeObject {
                 object_key: key.to_owned(),
                 size_bytes: u64::try_from(size).map_err(|_| StorageError::Corrupt)?,
-                modified_at_unix: object.last_modified().map(|date| date.secs()),
+                modified_at_unix: object.last_modified().map(DateTime::secs),
             });
             previous = Some(key);
         }

@@ -53,7 +53,7 @@ impl InventoryPageCounts {
             self.unverifiable,
         ]
         .into_iter()
-        .try_fold(0_u32, |a, b| a.checked_add(b));
+        .try_fold(0_u32, u32::checked_add);
         self.inspected <= 128 && total == Some(self.inspected)
     }
 }
