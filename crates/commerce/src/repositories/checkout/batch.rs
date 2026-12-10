@@ -7,6 +7,7 @@ use crate::domain::{
     money::{CheckoutError, PurchaseReceipt},
 };
 use sqlx::Row;
+use tor_contracts::auth::UserId;
 
 #[derive(Clone, Debug)]
 pub struct SelectableBatchOffer {
@@ -160,7 +161,7 @@ impl PgCheckout {
         .bind(command.request_sha256().as_slice())
         .bind(count)
         .bind(volume.map(|preview| preview.quote.book_id.get()))
-        .bind(volume.and_then(|preview| preview.book_owner.map(|id| id.get())))
+        .bind(volume.and_then(|preview| preview.book_owner.map(UserId::get)))
         .bind(volume.map(|preview| preview.book_revision))
         .bind(volume.map(|preview| preview.account_revision))
         .bind(scope)
