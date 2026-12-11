@@ -7,14 +7,11 @@ import subprocess
 
 from global_coverage_inventory import ROOT, inventory
 from global_coverage_report import combine, fuzz_evidence, metric_total
+from global_coverage_pg import PROFILES
 from global_coverage_other import browser_union, sql_evidence
 
 ORDINARY = ("tests:default", "tests:s3")
-RUNTIME = (
-    "tests:postgres:foundation", "tests:postgres:reading", "tests:postgres:commerce",
-    "tests:minio:storage", "tests:minio:cover", "tests:minio:paid",
-    "tests:minio:free", "tests:minio:import",
-)
+RUNTIME = tuple("tests:" + profile for profile in PROFILES)
 TEST_PROFILES = set(ORDINARY + RUNTIME)
 BROWSER_PROFILES = {"visual", "reader-browser"}
 

@@ -3,11 +3,11 @@
 Collect successful artifacts from the same merged checkout SHA. The offline
 join is deliberately independent of CI execution and never treats artifacts
 from different commits as comparable, even if some source files happen to
-match. Keep ordinary tests, eight runtime profiles, the registered libFuzzer
+match. Keep ordinary tests, eleven runtime profiles, the registered libFuzzer
 targets, two Chromium profiles and SQL/infrastructure evidence separate.
 
 Run from a clean checkout of the recorded SHA. Extract successful workflow
-artifacts into separate directories; pass each of the ten raw Rust evidence
+artifacts into separate directories; pass each of the thirteen raw Rust evidence
 JSON files with repeated --test-report, the original successful fuzz
 coverage-report directory (not its minimized subdirectory), and the two
 browser report.json files and SQL report.json, for example:
@@ -22,6 +22,9 @@ browser report.json files and SQL report.json, for example:
       --test-report evidence/minio-paid.json \
       --test-report evidence/minio-free.json \
       --test-report evidence/minio-import.json \
+      --test-report evidence/postgres-analytics.json \
+      --test-report evidence/postgres-rec-current.json \
+      --test-report evidence/postgres-rec-historical.json \
       --fuzz-report evidence/fuzz \
       --browser-visual evidence/visual/report.json \
       --browser-reader evidence/reader-browser/report.json \
@@ -49,3 +52,16 @@ artifacts.
 The existing fuzz workflow gets three additional PR-only path filters to
 produce compatible evidence for this package, using the same single engine.
 Normal push triggers, campaigns and release gates are unchanged.
+
+## Additional existing runtime evidence (GLOBAL-07A)
+
+The initial ten Rust profiles omitted reading analytics and the two REC13
+browser-backed PostgreSQL lanes. The existing jobs now opt in to the same
+isolated LLVM collector, with unchanged acceptance calls and ordinary 35m
+limits/cache behavior. Instrumented runs have the existing coverage-only 75m
+limit. REC current and historical remain separate; server SIGTERM already
+requests graceful shutdown, while forcibly terminated or environment-cleared
+subprocesses may still not flush counters. No new test jobs or repeated suites.
+Measure these before authoring duplicate tests for FLOW, visits, editorial,
+surprise and exposure gaps. Complete-input status now requires all 13 Rust
+profiles, not just the original ten.
