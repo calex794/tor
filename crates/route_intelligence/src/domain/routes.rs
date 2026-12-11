@@ -9,7 +9,7 @@ use TrafficSurface::{Api, PublicPage as Page, Service, Static};
 
 // Fixed-index route registry: keep compact entries stable for review.
 #[rustfmt::skip]
-static ROUTES: [RouteRegistration; 482] = [
+static ROUTES: [RouteRegistration; 484] = [
     RouteRegistration::new("/", "GET", "/", Exact, Page, Catalog, Read), // 0
     RouteRegistration::new("/catalog", "GET", "/catalog/", Exact, Page, Catalog, Read), // 1
     RouteRegistration::new("/books/{id}", "GET", "/books/", Prefix, Page, Reading, Read), // 2
@@ -492,6 +492,8 @@ static ROUTES: [RouteRegistration; 482] = [
     RouteRegistration::new("/api/v1/chapters/{id}/free-cipher-grant", "GET", "/api/v1/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 479
     RouteRegistration::new("/api/v1/chapters/{id}/free-assets/{asset}", "GET", "/api/v1/chapters/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 480
     RouteRegistration::new("/api/v1/reader/layer/free/{id}/assets/{version}/{asset}", "POST", "/api/v1/reader/layer/", Prefix, Api, Reading, CostClass::ExpensiveRead), // 481
+    RouteRegistration::new("/me/settings/paid-opening", "POST", "/me/settings/", Exact, Page, Dashboard, Write), // 482
+    RouteRegistration::new("/me/books/{id}/settings/paid-opening", "POST", "/me/", Prefix, Page, Dashboard, Write), // 483
 ];
 
 pub const fn registry() -> &'static [RouteRegistration] {

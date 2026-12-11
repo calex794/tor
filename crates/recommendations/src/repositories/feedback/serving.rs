@@ -5,6 +5,44 @@ use crate::domain::feedback::{Feed, FeedItem, MAX_ITEMS};
 use sqlx::Row;
 
 impl PgRecommendations {
+    /// Bounded catalogue fill for an active editorial home shelf. This is
+    /// organic discovery, not a campaign, ticket, or reading-history model.
+    pub async fn home_organic_fill(
+        &self,
+        viewer: Option<(i64, &[u8; 32])>,
+        occupied: &[i64],
+    ) -> Result<Vec<(i64, String)>, FeedbackError> {
+        if occupied.len() > 40
+            || occupied.iter().any(|id| *id <= 0)
+            || viewer.is_some_and(|(actor, _)| actor <= 0)
+        {
+            return Err(FeedbackError::Invalid);
+        }
+        let limit = (40 - occupied.len()) as i64;
+        if occupied.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        let sql = format!(
+            "{ACTOR_DISCOVERY_CTE}
+             SELECT b.id,b.title FROM rec_actor_books b
+             WHERE NOT(b.id=ANY($2::bigint[]))
+               AND ($1::bigint IS NULL OR EXISTS(
+                   SELECT 1 FROM sessions s WHERE s.user_id=$1 AND s.token_hash=$4
+                     AND s.revoked_at IS NULL AND s.expires_at>now()))
+               AND NOT EXISTS(SELECT 1 FROM rec_book_preferences p
+                 WHERE p.user_id=$1 AND p.book_id=b.id AND p.hidden AND p.expires_at>now())
+             ORDER BY b.created_at DESC,b.id DESC LIMIT $3"
+        );
+        // SQL text interpolates only the static ACTOR_DISCOVERY_CTE; values stay bound.
+        Ok(sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(viewer.map(|(actor, _)| actor))
+            .bind(occupied)
+            .bind(limit)
+            .bind(viewer.map(|(_, digest)| digest.as_slice()))
+            .fetch_all(&self.pool)
+            .await?)
+    }
+
     pub async fn feed(
         &self,
         actor: Option<i64>,

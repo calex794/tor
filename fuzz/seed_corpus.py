@@ -83,6 +83,10 @@ def seed(root: Path) -> None:
             b"\xff\x00",
             archive([("[Content_Types].xml", b"<Types/>"), ("word/document.xml", xml), ("../escape.txt", b"x")]),
         ],
+        "direct_entitlement": [
+            b"\x10", b"\x00", b"\x01", b"\x02", b"\x04", b"\x08",
+            b"\x1f", b"\x10" + b"\xff" * 16,
+        ],
         "free_pack_proof": [
             b"\x00", b"\x01\x05", b"\x02\x06", b"\x03\x07",
             b"\x04\x08", b"\x05\x09",
