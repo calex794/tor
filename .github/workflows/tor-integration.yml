@@ -1474,7 +1474,6 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-      TOR_EDITORIAL_PG_CONTAINER: ${{ job.services.postgres.id }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1485,6 +1484,8 @@ jobs:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
       - name: Run exact editorial timeout witness in isolated databases
+        env:
+          TOR_EDITORIAL_PG_CONTAINER: ${{ job.services.postgres.id }}
         run: bash tools/editorial_timeout_diagnostic_ci.sh
       - name: Verify unchanged source
         if: always()
