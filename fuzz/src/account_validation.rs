@@ -17,7 +17,8 @@ fn legacy_ok(password: &str) -> bool {
 }
 
 fn expected_identity(raw: &str) -> Option<String> {
-    let candidate = raw.trim().chars().flat_map(char::to_lowercase).collect::<String>();
+    // Use the standard contextual Unicode lowercase operation for identity.
+    let candidate = raw.trim().to_lowercase();
     let separator = candidate.find('@')?;
     if !(3..=254).contains(&candidate.len())
         || separator == 0
@@ -114,7 +115,7 @@ pub fn check_account_validation(data: &[u8]) {
     check_credentials(&email, &name, &password, &confirmation, &name);
     check_credentials("reader@example.invalid", &name, &password, &password, "old");
     check_credentials(&email, "Reader", "password1234", "password1234", "old");
-    let byte = |index| data.get(index).copied().unwrap_or_default();
+    let byte = |index: usize| data.get(index).copied().unwrap_or_default();
     check_ascii_boundary(usize::from(byte(0) % 66), usize::from(byte(1) % 65), byte(2));
 }
 
@@ -142,6 +143,8 @@ mod tests {
             delivery_address("A+Books@пример.рф").ok().as_deref(),
             Some("A+Books@xn--e1afmkfd.xn--p1ai"),
         );
+        check_mailbox("ΟΣ@EXAMPLE.COM");
+        check_mailbox("a@ΟΣ.example");
         assert!(registration_email("a@b").is_err());
         assert_eq!(login("A@B", "legacy").ok().as_deref(), Some("a@b"));
         assert!(registration("a@example.com", "A@EXAMPLE.COM", "password1234").is_err());
