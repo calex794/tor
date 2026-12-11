@@ -1210,12 +1210,25 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("rust-modernization-audit.yml",
                          (WORKFLOWS / CI_WORKFLOW).read_text())
 
+    def test_mutation_calibration_is_isolated_and_retains_replay(self):
+        text = (WORKFLOWS / "tor-fuzz-mutation.yml").read_text()
+        for value in ("contents: read", "persist-credentials: false",
+                      "group: [contracts, imports, storage]", "fail-fast: false",
+                      "CARGO_NET_OFFLINE: 'true'", "metadata --locked",
+                      "fetch --locked", "git diff --exit-code",
+                      "fuzz/tools/mutation_calibration.py", "runner.temp",
+                      "retention-days: 14"):
+            self.assertIn(value, text)
+        for value in ("pull_request_target:", "secrets.", "actions/cache",
+                      "environment:", "contents: write"):
+            self.assertNotIn(value, text)
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
                     "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
                     "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
-                    "tor-rust-fuzz.yml"}
+                    "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

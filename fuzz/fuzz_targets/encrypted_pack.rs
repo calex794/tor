@@ -33,21 +33,35 @@ fn source(input: &[u8], id: i64) -> (EncryptedPackMember, Vec<u8>) {
 }
 
 fuzz_target!(|data: &[u8]| {
-    let (left, right) = data.split_at(data.len() / 2);
-    let sources = [source(left, 1), source(right, 2)];
+    let count = 2 + usize::from(data.first().copied().unwrap_or_default() % 7);
+    let sources: Vec<_> = (0..count)
+        .map(|index| {
+            let start = data.len() * index / count;
+            let end = data.len() * (index + 1) / count;
+            source(&data[start..end], i64::try_from(index + 1).unwrap())
+        })
+        .collect();
     let pack_id = ObjectId::parse("a0000000-0000-4000-8000-000000000003").unwrap();
     let bucket = "tor-private-ci";
     let prepared = prepare_encrypted_pack(bucket, &pack_id, &sources).unwrap();
-    let expected = [sources[0].1.as_slice(), sources[1].1.as_slice()].concat();
+    let expected: Vec<u8> = sources.iter().flat_map(|(_, bytes)| bytes.iter().copied()).collect();
     assert_eq!(prepared.bytes(), expected.as_slice());
     assert_eq!(prepared.target().size(), u64::try_from(expected.len()).unwrap());
     assert_eq!(prepared.target().sha256(), &sha256_bytes(&expected));
 
+    assert_eq!(prepared.target().id(), &pack_id);
+    assert_eq!(prepared.target().bucket(), bucket);
+    assert_eq!(prepared.target().key(), format!("private/encrypted-packs/{}.bin", pack_id.as_str()));
     let verified = prepared.verify_download(&expected).unwrap();
+    assert_eq!(verified.target(), prepared.target());
     let mut start = 0;
     for (member, bytes) in &sources {
         let frame = verified.frame(member).unwrap();
         let end = start + bytes.len();
+        assert_eq!(frame.member(), member);
+        assert_eq!(frame.target(), prepared.target());
+        assert_eq!(frame.size(), bytes.len() as u64);
+        assert!(frame.verify_ciphertext(&bytes[..bytes.len() - 1]).is_err());
         assert_eq!(frame.gateway_range(), format!("bytes={start}-{}", end - 1));
         assert_eq!(
             frame.content_range(),
@@ -58,7 +72,7 @@ fuzz_target!(|data: &[u8]| {
         altered[0] ^= 1;
         assert!(frame.verify_ciphertext(&altered).is_err());
         let mut foreign = member.clone();
-        foreign.pinned.version_id = PositiveId::new(3).unwrap();
+        foreign.pinned.version_id = PositiveId::new(99).unwrap();
         assert!(verified.frame(&foreign).is_err());
         start = end;
     }
@@ -77,4 +91,8 @@ fuzz_target!(|data: &[u8]| {
         _ => invalid[1].0.object.sha256_ciphertext[0] ^= 1,
     }
     assert!(prepare_encrypted_pack(bucket, &pack_id, &invalid).is_err());
+    let mut zero_digest = sources.clone();
+    zero_digest[0].0.object.sha256_ciphertext = [0; 32];
+    assert!(prepare_encrypted_pack(bucket, &pack_id, &zero_digest).is_err());
+    assert!(prepare_encrypted_pack("public-invalid", &pack_id, &sources).is_err());
 });
