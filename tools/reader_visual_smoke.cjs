@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const browserCoverage = require('./global_browser_coverage.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { assertSiteTheme, chooseSiteTheme, verifySiteThemeNavigation } = require('./site_theme_navigation.cjs');
@@ -121,6 +122,7 @@ async function inspect(page, name, where) {
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       let checkpoint = performance.now();
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+      await browserCoverage.start(page);
       const book = await timedGoto(page, base + '/books/1', { waitUntil: 'load' });
       assert(book && book.status() === 200, name + ': public book missing');
       const hero = await page.locator('.book-hero-card').evaluate(node => {
@@ -337,6 +339,7 @@ async function inspect(page, name, where) {
             name + ': 404 indexed');
         }
       }
+      await browserCoverage.stop(page);
       await page.close();
       reportPhase('guest_denials', name, checkpoint);
     }
@@ -348,6 +351,7 @@ async function inspect(page, name, where) {
       const page = await browser.newPage({
         viewport: { width, height }, deviceScaleFactor: 1, colorScheme: 'dark'
       });
+      await browserCoverage.start(page);
       for (const [location, url] of [
         ['home', '/'],
         ['catalog', '/catalog'],
@@ -406,6 +410,7 @@ async function inspect(page, name, where) {
         !restored.logo.includes('-dark.png'),
         name + ': original light logo and surface not restored');
       await inspect(page, name + '-light', 'catalog');
+      await browserCoverage.stop(page);
       await page.close();
       reportPhase('theme_light', name, checkpoint);
     }
@@ -417,6 +422,7 @@ async function inspect(page, name, where) {
         viewport: { width, height }, deviceScaleFactor: 1
       });
       const page = await context.newPage();
+      await browserCoverage.start(page);
       await timedGoto(page, base + '/register');
       assert(await page.getByRole('heading', { name: 'Регистрация' }).isVisible(), name + ': registration form hidden');
       assert(await page.locator('.auth-card--newboo .auth-panda__svg').isVisible(),
@@ -634,11 +640,13 @@ async function inspect(page, name, where) {
           window.scrollY > 0);
       });
       const secondTab = await page.context().newPage();
+      await browserCoverage.start(secondTab);
       await secondTab.goto(base + '/reader/101', { waitUntil: 'load' });
       await secondTab.waitForFunction(() =>
         document.querySelector('[data-free-progress-chapter]')?.dataset.freeProgressRestored === '1');
       assert(await secondTab.evaluate(() => window.scrollY > 0),
         name + ': second browser tab did not restore PostgreSQL cursor');
+      await browserCoverage.stop(secondTab);
       await secondTab.close();
       await inspect(page, name, 'free-resume');
       checkpoint = reportPhase('reader_resume', name, checkpoint);
@@ -890,6 +898,7 @@ async function inspect(page, name, where) {
       assert(errorStyle.text === 'rgb(248, 250, 252)',
         name + ': registration error has unreadable foreground in dark mode');
       await inspect(page, name + '-dark', 'registration-error');
+      await browserCoverage.stopContext(context);
       await context.close();
       reportPhase('login_and_errors', name, checkpoint);
     }
@@ -922,6 +931,7 @@ async function inspect(page, name, where) {
     console.log('TOR PG reader+auth browser PASS: 2 viewports, localized validation, full error pages, clean profile and real DB');
   } finally {
     const closeStarted = performance.now();
+    await browserCoverage.stopBrowser(browser);
     await browser.close();
     reportPhase('chromium_close', 'all', closeStarted);
     reportIoTotals();
