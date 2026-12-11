@@ -757,6 +757,8 @@ mod d02_unknown_book_age;
 mod d06_direct_exposure;
 #[path = "slices_pg/d06_multi_wallet_contention.rs"]
 mod d06_multi_wallet_contention;
+#[path = "slices_pg/d06_finance_lifecycle.rs"]
+mod d06_finance_lifecycle;
 #[path = "slices_pg/d06_refund_approval.rs"]
 mod d06_refund_approval;
 #[path = "slices_pg/d06_refund_requests.rs"]
