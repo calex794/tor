@@ -25,8 +25,8 @@ fuzz_target!(|data: &[u8]| {
     let object = ObjectId::parse("c0a00000-0001-4000-8000-000000000001").unwrap();
     let other = ObjectId::parse("c0a00000-0001-4000-8000-000000000002").unwrap();
     let version = ChapterVersionRef {
-        chapter_id: PositiveId::new(1).unwrap(),
-        version_id: PositiveId::new(2).unwrap(),
+        chapter_id: PositiveId::new(1 + i64::from(data.get(1).copied().unwrap_or_default())).unwrap(),
+        version_id: PositiveId::new(2 + i64::from(data.get(2).copied().unwrap_or_default())).unwrap(),
     };
     let nonce = [11; 12];
     let arbitrary = rewrap_registered_v1_to_v2(&object, data, &nonce, &key1, &key2);
@@ -52,6 +52,11 @@ fuzz_target!(|data: &[u8]| {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     assert_eq!(sealed.plaintext_sha256, sha256_bytes(normalized.as_bytes()));
     assert_eq!(sealed.aad, chapter_aad(version, &object, &sealed.plaintext_sha256));
+    let hex: String = sealed.plaintext_sha256.iter().map(|byte| format!("{byte:02x}")).collect();
+    let expected_aad = format!("tor.encrypted.chapter.v1\n{}\n{}\n{}\n{hex}\n",
+        version.chapter_id.get(), version.version_id.get(), object.as_str());
+    assert_eq!(sealed.aad, expected_aad.as_bytes());
+    assert_eq!(wrap_aad(&object), format!("tor.wrap.v1\n{}\n", object.as_str()).as_bytes());
     assert!(verify_ciphertext(&sealed, &sealed.ciphertext));
     let aad = wrap_aad(&object);
     let dek = open(&V1, &sealed.wrap_nonce, &aad, &sealed.wrapped_dek).unwrap();

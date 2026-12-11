@@ -1,7 +1,7 @@
 {
   "schema": "tor_fuzz_target_passports_v1",
   "reviewed_against": "e235deca1966ee2d0a57305b2cacddda9c6de502",
-  "scope": "Eight existing targets only; descriptive baseline, not completed target-quality audit or source coverage.",
+  "scope": "Eight existing targets with FUZZ-06A quality improvements submitted; exact-head execution and source coverage pending.",
   "engine": {
     "name": "libFuzzer",
     "driver": "cargo-fuzz",
@@ -59,7 +59,7 @@
         "ObjectRef minimum 17 ciphertext bytes, nonzero SHA-256; upper storage size is a separate rule.",
         "SecretValue 1–4096 UTF-8 bytes; Debug must redact."
       ],
-      "generation": "Lossy UTF-8 for string APIs; padded little-endian 8-byte integer and 32-byte digest, TTL seconds modulo 241 plus fractional component; fixed valid chapter object ID.",
+      "generation": "Both Chapter and ChapterAsset kinds; arbitrary nanosecond fraction modulo 1e9.",
       "oracles": [
         "Independent UUID lexical predicate and signed integer acceptance; wire roundtrip.",
         "TTL interval comparison.",
@@ -68,14 +68,14 @@
       ],
       "controls": [
         "Canonical versus uppercase UUID and invalid IDs; signed extrema; zero/nonzero digest; 4097-byte secret seed.",
-        "Every input asserts independent acceptance predicates; explicit fixed positive/negative boundary controls still needed."
+        "Every input asserts independent acceptance predicates; explicit fixed positive/negative boundary controls still needed.",
+        "Exact i64/UUID/secret and nanosecond TTL endpoints in quality_contracts; arbitrary fractions and both object kinds."
       ],
       "gaps": [
-        "Only Chapter kind is constructed; not testing actual grant construction, entitlement dispatch, URL signing, S3 policy or max ciphertext size.",
-        "Fractional TTL generation is limited; exact 30/120 s neighbors not explicitly guaranteed.",
+        "Actual grant construction, entitlement, URL signing and storage-specific maximum size remain separate.",
         "Lossy UTF-8 is a string adapter, not raw request decoding."
       ],
-      "next": "FUZZ-06: explicit controls for UUID, i64, TTL nanosecond and secret boundaries; vary object kinds. FUZZ-10/12: separate entitlement and remote metadata targets.",
+      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/delivery_contracts.rs",
@@ -86,6 +86,13 @@
             "ObjectRef::new(",
             "SecretValue::new(",
             "[REDACTED]"
+          ]
+        },
+        {
+          "path": "fuzz/src/quality_contracts.rs",
+          "anchors": [
+            "#[test]",
+            "fn delivery_exact_boundaries("
           ]
         }
       ],
@@ -129,14 +136,14 @@
       ],
       "controls": [
         "Blank/CRLF, supplementary Unicode, >400 paragraph seed, invalid UTF-8 replacement input.",
-        "Each accepted manifest checks block boundaries, -1 offsets and i32 extremes."
+        "Each accepted manifest checks block boundaries, -1 offsets and i32 extremes.",
+        "Independent grouping model for every input; explicit 199/200/201 paragraphs and 99999/100000/100001 UTF-16 units."
       ],
       "gaps": [
-        "16 KiB raw input cannot reach 100000 UTF-16 block units; large generated cases needed.",
-        "Reference computes lengths from production reader_blocks, so grouping algorithm is not fully independently checked.",
+        "Browser parity, tor-reading progress validators and DB revision/entitlement remain outside target.",
         "No browser parser equivalence, tor-reading progress validators or database revision/entitlement checks."
       ],
-      "next": "FUZZ-06/09: independent grouping model, explicit 199/200/201 paragraph and 99999/100000/100001-unit controls; cross-runtime deterministic fixtures.",
+      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/reader_manifest.rs",
@@ -146,6 +153,13 @@
             "manifest.valid_place(",
             "manifest.is_completed_place(",
             "i32::from_le_bytes"
+          ]
+        },
+        {
+          "path": "fuzz/src/quality_contracts.rs",
+          "anchors": [
+            "#[test]",
+            "fn manifest_exact_block_and_utf16_boundaries("
           ]
         }
       ],
@@ -199,15 +213,16 @@
       ],
       "controls": [
         "Headings, emphasis, links, literal HTML, image syntax, fenced blocks, emoji/combining characters, repeated bracket and invalid byte seeds.",
-        "Checks all four allowed percentages whenever projection construction succeeds."
+        "Checks all four allowed percentages whenever projection construction succeeds.",
+        "Positive safe links, negative URL grammar, failing encoder, exact 50000/50001 scalar bounds and plain guest prefix controls."
       ],
       "gaps": [
+        "HTML oracle remains restricted-string based; independent grapheme and full browser semantics still needed.",
         "HTML oracle is a restricted string checker, not a browser HTML parser or complete XSS proof; URL safety oracle checks only coarse prefixes.",
-        "Constant glyph mapping does not test failed/partial encoder or actual private font profile.",
         "No direct independent grapheme/visible-text oracle; 50000-scalar limit unreachable in current smoke.",
         "Stored prefix/digest binding and web response authorization remain separate."
       ],
-      "next": "FUZZ-06/09: explicit valid render/projection and rejection controls, independent safe-link and grapheme assertions, failed encoder, larger generated inputs; compare with offline browser fixture tests.",
+      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/reader_preview.rs",
@@ -217,6 +232,13 @@
             "render_protected(&source",
             "GuestPrefix::from_source(source)",
             "excerpt_from_projection("
+          ]
+        },
+        {
+          "path": "fuzz/src/quality_contracts.rs",
+          "anchors": [
+            "#[test]",
+            "fn preview_positive_negative_and_length_controls("
           ]
         }
       ],
@@ -274,21 +296,22 @@
         "1–4096 members, pack <=16 MiB, each ciphertext >=17 bytes and <=16 MiB, nonzero digest, unique version/object IDs, valid private bucket and Chapter kind.",
         "Range endpoints inclusive; checked offset/length and digest are essential."
       ],
-      "generation": "Split arbitrary bytes into two synthetic members, pad to 17 bytes; fixed bucket and IDs; mutate one invalid inventory property and selected ciphertext bytes.",
+      "generation": "Split bytes among 2–8 members; fixed valid bucket and distinct object IDs.",
       "oracles": [
         "Pack concatenation/size/digest equals independently assembled bytes; frame range strings and exact edition match.",
         "Modified/truncated download and modified frame rejected; duplicate version/object, asset kind, extreme declared size or altered hash rejected."
       ],
       "controls": [
         "Every input builds valid two-member pack; every input tests corruption, truncation and wrong edition.",
-        "Seeds include short and longer arbitrary bytes; five selected metadata invalidations."
+        "Seeds include short and longer arbitrary bytes; five selected metadata invalidations.",
+        "Variable 2–8 members per mutation, exact 0/1/4096/4097 member controls and invalid bucket."
       ],
       "gaps": [
-        "Only two members; not reaching 1/4096/4097 member or 16 MiB limits.",
+        "Exact total pack bytes, catalog construction and S3 metadata/stream behavior remain untested.",
         "Does not call pg-gated from_catalog or S3 response metadata/bounded-stream code; no actual decryption or Zstd.",
         "Digest oracle uses same SHA helper (integrity consistency, not independent hash implementation)."
       ],
-      "next": "FUZZ-06/12: structured member counts, bucket/identity variations, exact size/count controls and real catalog/range validation via safe internal boundary.",
+      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/encrypted_pack.rs",
@@ -299,6 +322,13 @@
             "frame.content_range()",
             "frame.verify_ciphertext(",
             "u64::MAX"
+          ]
+        },
+        {
+          "path": "fuzz/src/quality_storage.rs",
+          "anchors": [
+            "#[test]",
+            "fn pack_exact_member_counts("
           ]
         }
       ],
@@ -345,15 +375,16 @@
       ],
       "controls": [
         "Valid single/multiple chapters, duplicate number, huge/zero number, malformed bytes and decorative heading seeds.",
-        "Known-valid chapter exercises filename acceptance on every input."
+        "Known-valid chapter exercises filename acceptance on every input.",
+        "Always-valid generated two-chapter fixture with exact chapter fields; 500/501 chapters, 50000/50001 body scalars, 700000/700001 bytes, filename 128/129 bytes."
       ],
       "gaps": [
-        "Arbitrary text often rejected before deep chapter parsing; need grammar-based generation.",
+        "More grammar diversity, independent filename acceptance and transactional no-overwrite remain.",
         "No independent full heading/title/body parse oracle; helper compares filename API with same parser policy.",
         "700000-byte/500-chapter/50000-scalar boundaries need explicit valid/invalid tests; newline equality is not unconditional when raw input exceeds size limit.",
         "No JSON/base64 dispatch, authorization, write/queue or no-overwrite transactional proof."
       ],
-      "next": "FUZZ-06/09/13: independent expected chapter fixtures and structured headings, exact limits, valid/invalid filenames and book/mode fingerprint changes; keep PG append controls.",
+      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/import_text.rs",
@@ -371,6 +402,13 @@
             "fingerprint_for_mode(",
             "mode_for_fingerprint(",
             "is_append_after("
+          ]
+        },
+        {
+          "path": "fuzz/src/quality_import.rs",
+          "anchors": [
+            "#[test]",
+            "fn text_exact_limits("
           ]
         }
       ],
@@ -426,14 +464,15 @@
         "Unsupported encoding, ../escape member and nested ZIP member rejected."
       ],
       "controls": [
-        "Valid deflated two-member ZIP, CP1251, nested DOCX, unsafe path, truncated ZIP, and selector/body seeds."
+        "Valid deflated two-member ZIP, CP1251, nested DOCX, unsafe path, truncated ZIP, and selector/body seeds.",
+        "Known three-member stored/deflated archives with natural ordering and expected bodies; 100/101 members and case-folded duplicate rejection."
       ],
       "gaps": [
-        "Structured generator is stored-only, fixed two members and four paths; no full valid compressed grammar, explicit symlink/duplicate/case controls or all size/count/ratio boundaries.",
+        "Exact compressed/uncompressed/ratio limits, symlink and broader structural variations remain.",
         "Determinism and reparse oracle reuse production parsing; no independent natural sort/chapter assembly oracle.",
         "No HTTP preview dispatch or queue/transaction tests inside target."
       ],
-      "next": "FUZZ-06/09/13: structured member names/counts/methods, CRC-valid compressed fixtures and independent expected sorted chapter list; bounded exact limit tests without filesystem extraction.",
+      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/import_zip.rs",
@@ -451,6 +490,13 @@
           "anchors": [
             "pub fn archive(",
             "CompressionMethod::Stored"
+          ]
+        },
+        {
+          "path": "fuzz/src/quality_import.rs",
+          "anchors": [
+            "#[test]",
+            "fn zip_exact_member_count_and_rejection("
           ]
         }
       ],
@@ -494,14 +540,15 @@
         "Determinism, nonblank accepted text and output byte bound; unsafe member rejected."
       ],
       "controls": [
-        "Valid Word XML, DTD-containing ZIP, truncated DOCX, standalone XML/DTD, malformed bytes, traversal fixture."
+        "Valid Word XML, DTD-containing ZIP, truncated DOCX, standalone XML/DTD, malformed bytes, traversal fixture.",
+        "Known Word XML with exact paragraph/tab/break output on every mutation; explicit DTD/missing-member rejection and 256/257 entries."
       ],
       "gaps": [
-        "No independent expected paragraph/tab/break output oracle; current DTD seed is exercised but target does not explicitly assert its rejection.",
+        "More structured XML, exact node/size/ratio limits and external relationship fixtures remain.",
         "No structured XML grammar beyond wrapping raw bytes; cannot reach all node/size/count boundaries under 16 KiB input.",
         "No end-to-end import or external-relationship handling proof; no network/file extraction in harness."
       ],
-      "next": "FUZZ-06/09/13: known valid XML exact output and explicit DTD rejection, duplicate/missing members, namespace, tabs/breaks, controlled size and node boundaries.",
+      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/import_docx.rs",
@@ -511,6 +558,13 @@
             "[Content_Types].xml",
             "../escape.txt",
             "MAX_IMPORT_BYTES"
+          ]
+        },
+        {
+          "path": "fuzz/src/quality_import.rs",
+          "anchors": [
+            "#[test]",
+            "fn docx_exact_output_dtd_and_entry_count("
           ]
         }
       ],
@@ -555,15 +609,16 @@
       ],
       "controls": [
         "Short, all-FF and arbitrary 48-byte wrapper seeds; text, Unicode, newline, 4096-byte synthetic payload.",
-        "Every nonempty input builds valid sealed envelope and valid rotation; tests negative authenticated paths."
+        "Every nonempty input builds valid sealed envelope and valid rotation; tests negative authenticated paths.",
+        "Independent serialized chapter/wrap AAD comparison, varying version IDs, exact plaintext scalar and UTF-8 byte limit controls."
       ],
       "gaps": [
+        "Private registered chapter/asset opener, keyring selection and authenticated malformed GZIP remain.",
         "Uses same crypto library and production AAD/hash helpers; not a cryptographic implementation certification or independent AAD format reference.",
-        "Keys and object/version fixed; randomness makes output bytes nondeterministic although assertions are semantic.",
         "No private registered chapter/asset opener, keyring selection, malformed authenticated GZIP or production-size boundaries.",
         "No real secrets, production key access, S3 or entitlement coverage."
       ],
-      "next": "FUZZ-06/12: exact bound controls, independently constructed AAD fixture, vary identities/metadata, reach actual registered opener with fuzz-only internal test boundary and bounded decode fixtures.",
+      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/crypto_envelope.rs",
@@ -574,6 +629,13 @@
             "verify_ciphertext(",
             "GzDecoder::new(",
             "wrong synthetic AAD"
+          ]
+        },
+        {
+          "path": "fuzz/src/quality_storage.rs",
+          "anchors": [
+            "#[test]",
+            "fn crypto_exact_plaintext_bounds("
           ]
         }
       ],
@@ -586,5 +648,16 @@
       },
       "isolation": "Synthetic inputs only; no database, live network, customer data or external services."
     }
-  ]
+  ],
+  "quality": {
+    "stage": "FUZZ-06A",
+    "status": "submitted_not_executed",
+    "controls": 8,
+    "command": "cargo test --release --locked --manifest-path fuzz/Cargo.toml --lib",
+    "control_files": [
+      "fuzz/src/quality_contracts.rs",
+      "fuzz/src/quality_import.rs",
+      "fuzz/src/quality_storage.rs"
+    ]
+  }
 }
