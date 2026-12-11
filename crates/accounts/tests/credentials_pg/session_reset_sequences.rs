@@ -85,7 +85,11 @@ impl Scenario {
             .fetch_one(accounts.pool())
             .await
             .unwrap();
-        Session { digest, id, live: true }
+        Session {
+            digest,
+            id,
+            live: true,
+        }
     }
 
     fn next_digest(&mut self, kind: &str) -> [u8; 32] {
@@ -101,31 +105,43 @@ impl Scenario {
             agent_family: UserAgentFamily::Unknown,
             event_kind: LoginEventKind::PasswordLogin,
         };
-        let accepted = self.accounts
+        let accepted = self
+            .accounts
             .insert_verified_session(
-                self.owner, proof, &digest, NonZeroU32::new(TTL).unwrap(), audit,
+                self.owner,
+                proof,
+                &digest,
+                NonZeroU32::new(TTL).unwrap(),
+                audit,
             )
             .await
             .unwrap();
         assert_eq!(accepted, valid);
         if accepted {
-            self.sessions.push(Self::session(&self.accounts, digest).await);
+            self.sessions
+                .push(Self::session(&self.accounts, digest).await);
         } else {
-            assert_eq!(self.accounts.active_session_user(&digest).await.unwrap(), None);
-            let exists: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1)",
-            )
-            .bind(digest.as_slice())
-            .fetch_one(self.accounts.pool())
-            .await
-            .unwrap();
+            assert_eq!(
+                self.accounts.active_session_user(&digest).await.unwrap(),
+                None
+            );
+            let exists: bool =
+                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sessions WHERE token_hash=$1)")
+                    .bind(digest.as_slice())
+                    .fetch_one(self.accounts.pool())
+                    .await
+                    .unwrap();
             assert!(!exists);
         }
     }
 
     async fn renew(&self, index: usize) {
         let session = &self.sessions[index];
-        let age = self.accounts.renew_session_on_activity(&session.digest).await.unwrap();
+        let age = self
+            .accounts
+            .renew_session_on_activity(&session.digest)
+            .await
+            .unwrap();
         assert_eq!(age.is_some(), session.live);
         if let Some(age) = age {
             assert!((1..=2_592_000).contains(&age));
@@ -152,11 +168,16 @@ impl Scenario {
 
     async fn revoke(&mut self, actor: usize, target: usize, valid: bool, foreign: bool) {
         let requester = &self.sessions[actor];
-        let selected = if foreign { &self.foreign_session } else { &self.sessions[target] };
+        let selected = if foreign {
+            &self.foreign_session
+        } else {
+            &self.sessions[target]
+        };
         let permitted = requester.live && selected.live && valid && !foreign;
         let expected = permitted.then_some(actor == target);
         let proof = if valid { self.hash.as_str() } else { STALE };
-        let actual = self.accounts
+        let actual = self
+            .accounts
             .revoke_owned_session(self.owner, &requester.digest, &selected.id, proof)
             .await
             .unwrap();
@@ -169,11 +190,15 @@ impl Scenario {
     async fn revoke_others(&mut self, actor: usize, valid: bool) {
         let requester = &self.sessions[actor];
         let permitted = requester.live && valid;
-        let count = self.sessions.iter().enumerate()
+        let count = self
+            .sessions
+            .iter()
+            .enumerate()
             .filter(|(index, session)| *index != actor && session.live)
             .count();
         let proof = if valid { self.hash.as_str() } else { STALE };
-        let actual = self.accounts
+        let actual = self
+            .accounts
             .revoke_other_owned_sessions(self.owner, &requester.digest, proof)
             .await
             .unwrap();
@@ -191,7 +216,10 @@ impl Scenario {
         let digest = self.next_digest("reset");
         let proof = if valid { self.hash.as_str() } else { STALE };
         assert_eq!(
-            self.accounts.issue_password_reset(self.owner, proof, &digest).await.unwrap(),
+            self.accounts
+                .issue_password_reset(self.owner, proof, &digest)
+                .await
+                .unwrap(),
             valid,
         );
         if valid {
@@ -199,7 +227,10 @@ impl Scenario {
                 reset.live = false;
             }
         }
-        self.resets.push(Reset { digest, live: valid });
+        self.resets.push(Reset {
+            digest,
+            live: valid,
+        });
     }
 
     async fn expire_reset(&mut self, index: usize) {
@@ -222,7 +253,8 @@ impl Scenario {
     async fn consume(&mut self, index: usize) {
         self.serial += 1;
         let next = format!("$argon2id$synthetic-{}", self.serial);
-        let accepted = self.accounts
+        let accepted = self
+            .accounts
             .consume_password_reset(&self.resets[index].digest, &next)
             .await
             .unwrap();
@@ -240,36 +272,62 @@ impl Scenario {
 
     async fn verify(&self) {
         assert_eq!(
-            self.accounts.password_hash_for_user(self.owner).await.unwrap().as_deref(),
+            self.accounts
+                .password_hash_for_user(self.owner)
+                .await
+                .unwrap()
+                .as_deref(),
             Some(self.hash.as_str()),
         );
         for session in &self.sessions {
             assert_eq!(
-                self.accounts.active_session_user(&session.digest).await.unwrap(),
+                self.accounts
+                    .active_session_user(&session.digest)
+                    .await
+                    .unwrap(),
                 session.live.then_some(self.owner),
             );
         }
-        let mut actual: Vec<_> = self.accounts
+        let mut actual: Vec<_> = self
+            .accounts
             .list_active_sessions(self.owner, &self.sessions[0].digest)
-            .await.unwrap().into_iter()
-            .map(|session| session.id).collect();
-        let mut expected: Vec<_> = self.sessions.iter()
-            .filter(|session| session.live).map(|session| session.id.clone()).collect();
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|session| session.id)
+            .collect();
+        let mut expected: Vec<_> = self
+            .sessions
+            .iter()
+            .filter(|session| session.live)
+            .map(|session| session.id.clone())
+            .collect();
         actual.sort_unstable();
         expected.sort_unstable();
         assert_eq!(actual, expected);
         for reset in &self.resets {
             assert_eq!(
-                self.accounts.live_reset_password_hash(&reset.digest).await.unwrap().as_deref(),
+                self.accounts
+                    .live_reset_password_hash(&reset.digest)
+                    .await
+                    .unwrap()
+                    .as_deref(),
                 reset.live.then_some(self.hash.as_str()),
             );
         }
         assert_eq!(
-            self.accounts.active_session_user(&self.foreign_session.digest).await.unwrap(),
+            self.accounts
+                .active_session_user(&self.foreign_session.digest)
+                .await
+                .unwrap(),
             Some(self.foreign),
         );
         assert_eq!(
-            self.accounts.password_hash_for_user(self.foreign).await.unwrap().as_deref(),
+            self.accounts
+                .password_hash_for_user(self.foreign)
+                .await
+                .unwrap()
+                .as_deref(),
             Some(ORIGINAL),
         );
     }
@@ -361,17 +419,21 @@ async fn fuzz_10c_session_reset_state_sequences_pg() {
     tokio::time::timeout(Duration::from_secs(60), async {
         let pool = sqlx::PgPool::connect(&url).await.unwrap();
         let accounts = PgAccounts::from_pool(pool.clone());
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         for (index, seed) in SEEDS.into_iter().enumerate() {
             eprintln!("FUZZ-10C seed={seed:016x}");
-            let mut scenario = Scenario::create(
-                accounts.clone(), format!("fuzz10c-{nonce}-{index}"),
-            ).await;
+            let mut scenario =
+                Scenario::create(accounts.clone(), format!("fuzz10c-{nonce}-{index}")).await;
             scenario.verify().await;
             scenario.prelude().await;
             scenario.generated(seed).await;
         }
         pool.close().await;
-    }).await.expect("bounded synthetic state campaign");
+    })
+    .await
+    .expect("bounded synthetic state campaign");
     println!("FUZZ-10C_OK sequences=2 generated_commands=48 prelude_commands=48");
 }
