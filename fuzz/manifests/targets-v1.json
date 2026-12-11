@@ -1,7 +1,7 @@
 {
   "schema": "tor_fuzz_target_passports_v1",
   "reviewed_against": "e235deca1966ee2d0a57305b2cacddda9c6de502",
-  "scope": "Nine targets after FUZZ-09A; previous eight-target coverage baseline is historical, new exact-head tests pending.",
+  "scope": "Ten targets after FUZZ-10A; earlier coverage evidence remains historical; new target awaits exact-head CI.",
   "engine": {
     "name": "libFuzzer",
     "driver": "cargo-fuzz",
@@ -362,8 +362,8 @@
       "owner": "tor-books",
       "priority": "P0",
       "origin": "Author TXT/Markdown content and filename supplied to preview and queued import; pure parser precedes ownership and commit.",
-      "seed_count": 7,
-      "corpus_schema": "import_text-bytes-v1",
+      "seed_count": 13,
+      "corpus_schema": "import_text-bytes-v2",
       "harness": "fuzz/fuzz_targets/import_text.rs",
       "production": [
         {
@@ -380,24 +380,26 @@
       "limits": [
         "Input <=700000 bytes, filename 1–128 bytes with TXT/MD suffix and no control/path separators; 1–500 chapters, chapter numbers 1–1000000, title <=200 scalars, body <=50000 scalars, no NUL/U+FFFD."
       ],
-      "generation": "Lossy UTF-8 arbitrary source under fixed TXT/MD names, newline normalization comparison, independent known-valid chapter under arbitrary filename; accepted chapters passed to shared helper.",
+      "generation": "Lossy UTF-8 arbitrary source under fixed TXT/MD names, newline normalization comparison, independent known-valid chapter under arbitrary filename; accepted chapters passed to shared helper. Rare FZB: compact descriptors expand to 49999/50000/50001 Unicode scalars or 699999/700000/700001 UTF-8 bytes with valid chapter geometry, bypassing neither production limit nor the raw fuzz input cap.",
       "oracles": [
         "TXT/MD and newline normalization equivalence within smoke size.",
         "Accepted chapter uniqueness, bounds and body validity; append ordering predicate.",
-        "Fingerprints distinguish book and mode and reverse-resolve matching mode only."
+        "Fingerprints distinguish book and mode and reverse-resolve matching mode only.",
+        "Exact fixed production limits: acceptance below/at the boundary with preserved body and chapter identity; TooLarge just above. Independent numeric thresholds, not imported production constants."
       ],
       "controls": [
         "Valid single/multiple chapters, duplicate number, huge/zero number, malformed bytes and decorative heading seeds.",
         "Known-valid chapter exercises filename acceptance on every input.",
-        "Always-valid generated two-chapter fixture with exact chapter fields; 500/501 chapters, 50000/50001 body scalars, 700000/700001 bytes, filename 128/129 bytes."
+        "Always-valid generated two-chapter fixture with exact chapter fields; 500/501 chapters, 50000/50001 body scalars, 700000/700001 bytes, filename 128/129 bytes.",
+        "Six compact boundary seeds; body scalar generator varies ASCII, three-byte and four-byte Unicode; full aggregate import uses 15 nonblank chapters."
       ],
       "gaps": [
         "More grammar diversity, independent filename acceptance and transactional no-overwrite remain.",
         "No independent full heading/title/body parse oracle; helper compares filename API with same parser policy.",
-        "700000-byte/500-chapter/50000-scalar boundaries need explicit valid/invalid tests; newline equality is not unconditional when raw input exceeds size limit.",
-        "No JSON/base64 dispatch, authorization, write/queue or no-overwrite transactional proof."
+        "No JSON/base64 dispatch, authorization, write/queue or no-overwrite transactional proof.",
+        "500-chapter boundary remains a deterministic release test; the compact boundary generator tests size thresholds only. Long campaign throughput and coverage preservation still require CI evidence."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "FUZZ-CAL-02: repeat the same two previously surviving mutants and retain baseline/kill/replay evidence; then broader long campaigns.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/import_text.rs",
@@ -405,7 +407,11 @@
             "parse_text(\"synthetic.txt\", &text)",
             "parse_text(\"synthetic.MD\", &text)",
             "check_chapters(&chapters)",
-            "valid_filename(&text)"
+            "valid_filename(&text)",
+            "fn check_import_boundary(",
+            "data.strip_prefix(b\"FZB:\")",
+            "49_999 + delta",
+            "699_999 + delta"
           ]
         },
         {
@@ -756,6 +762,73 @@
         ]
       },
       "isolation": "Only synthetic in-memory fixtures, no customer content, credentials, database or live network."
+    },
+    {
+      "id": "direct_entitlement",
+      "owner": "tor-commerce",
+      "priority": "P0",
+      "origin": "Authoritative purchased-edition record after repository join, including moderation, legal block and revocation.",
+      "seed_count": 8,
+      "corpus_schema": "direct_entitlement-bytes-v1",
+      "harness": "fuzz/fuzz_targets/direct_entitlement.rs",
+      "production": [
+        {
+          "path": "crates/commerce/src/services/entitlements.rs",
+          "symbols": [
+            "pub struct DirectPurchaseRecord",
+            "pub fn decide_direct_purchase(",
+            "if record.admin_hold",
+            "record.legal_blocked || record.hard_deleted",
+            "if record.revoked",
+            "if !record.canonical_readable",
+            "PositiveId::new(record.purchased_version_id)"
+          ]
+        }
+      ],
+      "limits": [
+        "Chapter and purchased version are positive i64 identifiers; five independent record flags; absent record denies.",
+        "Fuzz input 17 bytes of interest, zero-padded; production DB and authorization dispatch not called."
+      ],
+      "generation": "Flag mask and two arbitrary signed i64 values, with structured valid and invalid version controls; exhaustive 32-state fixed release test.",
+      "oracles": [
+        "Explicit table of 32 policy flag states gives the expected denial or conditional permit.",
+        "Absent purchase always denies; all admitted results preserve the exact chapter and version; invalid version never grants."
+      ],
+      "controls": [
+        "All 32 flag combinations crossed with i64::MIN, -1, 0, 1, i64::MAX and absent record, for minimum and maximum chapter IDs.",
+        "Every mutation also exercises valid and invalid version IDs and absent record."
+      ],
+      "gaps": [
+        "Does not establish authoritative DB join, session/CSRF, Layer/term access, grant dispatch or transaction/race behavior.",
+        "No claims about coverage until exact-head instrumented run."
+      ],
+      "next": "FUZZ-10: account validation and remaining entitlement/session controls; compare real SQL behavior in existing isolated PG acceptance.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/direct_entitlement.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_direct_entitlement(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/entitlement.rs",
+          "anchors": [
+            "fn check_case(",
+            "decide_direct_purchase(",
+            "const POLICY:",
+            "fn all_direct_entitlement_states("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/commerce/src/services/entitlements.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no SQL, live network, credentials or real user content."
     }
   ],
   "quality": {

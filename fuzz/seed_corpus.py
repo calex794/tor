@@ -63,6 +63,8 @@ def seed(root: Path) -> None:
             "Глава 0: X\nТекст".encode(),
             b"\xff\x00",
             "=== Глава 3 ===\nТекст".encode(),
+            b"FZB:\x00\x00", b"FZB:\x00\x01", b"FZB:\x00\x02",
+            b"FZB:\x01\x00", b"FZB:\x01\x01", b"FZB:\x01\x02",
         ],
         "import_zip": [
             good_zip,
@@ -82,6 +84,10 @@ def seed(root: Path) -> None:
             dtd,
             b"\xff\x00",
             archive([("[Content_Types].xml", b"<Types/>"), ("word/document.xml", xml), ("../escape.txt", b"x")]),
+        ],
+        "direct_entitlement": [
+            b"\x10", b"\x00", b"\x01", b"\x02", b"\x04", b"\x08",
+            b"\x1f", b"\x10" + b"\xff" * 16,
         ],
         "free_pack_proof": [
             b"\x00", b"\x01\x05", b"\x02\x06", b"\x03\x07",
