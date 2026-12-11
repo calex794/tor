@@ -59,6 +59,8 @@ pub fn word_xml(body: &str) -> String {
     format!(r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{body} &amp;</w:t><w:tab/><w:t>line</w:t><w:br/><w:t>end</w:t></w:r></w:p></w:body></w:document>"#)
 }
 
+pub mod entitlement;
+
 #[cfg(test)]
 mod quality_contracts;
 #[cfg(test)]
