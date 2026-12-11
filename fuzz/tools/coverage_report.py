@@ -128,7 +128,7 @@ def corpus_info(directory, maximum):
     if directory.is_symlink() or not directory.is_dir():
         raise ValueError("missing or unsafe corpus directory")
     files = sorted(directory.iterdir())
-    if not files or len(files) > 10_054:
+    if not files or len(files) > 14_150:
         raise ValueError("empty or oversized corpus")
     fingerprints = []
     total = 0
