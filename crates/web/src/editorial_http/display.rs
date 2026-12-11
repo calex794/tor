@@ -1,3 +1,4 @@
+mod home_pacing;
 mod home_strip;
 
 use crate::{auth_cookies::CookiePolicy, pages};
@@ -29,11 +30,16 @@ pub(crate) fn configured(
         let (accounts, cookies) = control.browser_context();
         (accounts.clone(), cookies.clone())
     });
-    Some(DisplayRuntime::new(
-        PgEditorial::new(catalog.pool()),
-        PgRecommendations::new(catalog.pool()),
-        authority,
-    ))
+    Some(
+        DisplayRuntime::new(
+            PgEditorial::new(catalog.pool()),
+            PgRecommendations::new(catalog.pool()),
+            authority,
+        )
+        .with_home_pacing(tor_recommendations::repositories::exposure::PgExposure::new(
+            catalog.pool(),
+        )),
+    )
 }
 
 pub(crate) async fn book(
@@ -65,6 +71,7 @@ pub(crate) struct DisplayRuntime {
     authority: Option<(PgAccounts, CookiePolicy)>,
     enabled: bool,
     home_covers: Option<crate::cover_delivery::CoverDelivery>,
+    home_pacing: Option<home_pacing::HomePacingCache>,
 }
 impl DisplayRuntime {
     pub(crate) fn new(
@@ -78,7 +85,16 @@ impl DisplayRuntime {
             authority,
             enabled: super::enabled(),
             home_covers: None,
+            home_pacing: None,
         }
+    }
+
+    fn with_home_pacing(
+        mut self,
+        exposure: tor_recommendations::repositories::exposure::PgExposure,
+    ) -> Self {
+        self.home_pacing = Some(home_pacing::HomePacingCache::new(self.store.clone(), exposure));
+        self
     }
 
     pub(crate) fn with_home_covers(
@@ -125,8 +141,9 @@ impl DisplayRuntime {
         let started = tokio::time::Instant::now();
         let operation = async {
             let viewer = self.viewer(headers).await?;
+            let pacing = self.home_pacing.as_ref().and_then(|cache| cache.snapshot());
             HomeShelf::new(&self.store)
-                .cards(viewer.as_ref())
+                .cards_with_pacing(viewer.as_ref(), pacing.as_deref())
                 .await
                 .ok()
         };

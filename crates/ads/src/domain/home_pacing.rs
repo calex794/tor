@@ -1,5 +1,8 @@
 //! HOME-04A: nonfinancial pacing over a qualified, closed observation window.
 //! No default target, reader identity, database access or payment authority.
+mod snapshot;
+pub use snapshot::{CampaignTarget, PacingSnapshot};
+
 const WINDOW_SECONDS: i64 = 86_400;
 const SCALE: u32 = 1_000;
 const MIN_MULTIPLIER: u32 = 300;

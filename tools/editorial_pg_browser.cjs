@@ -226,10 +226,13 @@ async function observedCard(page,card,campaign,before,response,events){
   await stripForm.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
   await stripForm.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
   await stripForm.getByLabel('Приоритет (0–100)',{exact:true}).fill('90');
+  await stripForm.getByLabel('Цель наблюдений за 24 часа',{exact:true}).fill('500');
   await submit(page,stripForm);
   const stripCampaign=Number(new URL(page.url()).searchParams.get('changed'));
   assert.ok(stripCampaign>0);
   const stripManagement=page.locator(`[data-editorial-management="${stripCampaign}"]`);
+  assert.equal(sql(`SELECT daily_view_target FROM editorial_campaigns WHERE id=${stripCampaign}`),'500');
+  assert.match(await stripManagement.locator('[data-home-daily-target]').innerText(),/500/);
   await stripManagement.getByText('Предпросмотр карточки',{exact:true}).click();
   assert.equal(await stripManagement.locator('[data-flow-proof]').count(),0);
   await action(page,stripCampaign,'activate');
