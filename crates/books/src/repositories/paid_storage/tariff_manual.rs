@@ -6,7 +6,7 @@ use super::{
     IllustratedTariffCandidate, PgPaidStorage, TariffCandidate,
 };
 use crate::{
-    repositories::guest_prefix::{GuestPrefixTarget, PreparedGuestPrefix, store_tariff_guest_prefix},
+    repositories::guest_prefix::{store_tariff_guest_prefix, GuestPrefixTarget, PreparedGuestPrefix},
     services::{
         authoring::{valid_command_key, AuthorError},
         paid_asset_markers::referenced_private_image_ids,
