@@ -1,0 +1,77 @@
+name: TOR global test coverage
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/tor-global-coverage.yml'
+      - 'tools/global_coverage_*.py'
+      - 'tests/architecture/test_global_coverage.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test-coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [default, s3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+          components: llvm-tools-preview
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Validate report semantics
+        run: python3 -m unittest discover -s tests/architecture -p test_global_coverage.py
+      - name: Instrument and execute ordinary Rust tests
+        run: |
+          python3 tools/global_coverage_rust_tests.py \
+            --profile "${{ matrix.profile }}" \
+            --work "$RUNNER_TEMP/global-coverage" \
+            --output "$RUNNER_TEMP/evidence/${{ matrix.profile }}.json"
+      - name: Retain exact-head test evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-tests-${{ matrix.profile }}-${{ github.sha }}
+          path: ${{ runner.temp }}/evidence/
+          if-no-files-found: error
+          retention-days: 14
+  report:
+    needs: test-coverage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tor-global-tests-*-${{ github.sha }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/evidence
+      - name: Account for every tracked path and combine ordinary test profiles
+        run: |
+          mkdir -p "$RUNNER_TEMP/report"
+          python3 tools/global_coverage_inventory.py > "$RUNNER_TEMP/report/inventory.json"
+          python3 tools/global_coverage_report.py \
+            --test-report "$RUNNER_TEMP/evidence/default.json" \
+            --test-report "$RUNNER_TEMP/evidence/s3.json" \
+            --output "$RUNNER_TEMP/report/coverage.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-coverage-${{ github.sha }}
+          path: ${{ runner.temp }}/report/
+          if-no-files-found: error
+          retention-days: 14

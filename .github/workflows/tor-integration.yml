@@ -6,6 +6,11 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      collect_coverage:
+        description: 'Measure coverage of existing disposable PostgreSQL and S3 acceptance'
+        required: false
+        type: boolean
+        default: false
       s061_previous_sha:
         description: 'Optional previous TOR SHA for the populated-schema upgrade and rollback drill'
         required: false
@@ -134,7 +139,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [foundation, reading, commerce]
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '' && 75 || 30 }}
+    timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '')) && 75 || 30 }}
     services:
       postgres:
         image: postgres:18
@@ -175,7 +180,23 @@ jobs:
         with:
           toolchain: '1.100.1'
           components: rustfmt, clippy
+      - name: Opt in to coverage before any Rust build
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        env:
+          PREVIOUS_SHA: ${{ inputs.s061_previous_sha }}
+        run: |
+          set -euo pipefail
+          test -z "$PREVIOUS_SHA"
+          test ! -e target
+          rustup component add llvm-tools-preview --toolchain 1.100.1
+          mkdir -p "$RUNNER_TEMP/runtime-coverage/raw"
+          echo 'RUSTFLAGS=-C instrument-coverage' >> "$GITHUB_ENV"
+          echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_TEST_DEBUG=0' >> "$GITHUB_ENV"
+          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/runtime-coverage/raw/%m-%p.profraw" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
           shared-key: postgres-runtime-no-debug-v1
       - name: Disk usage after cache restore
@@ -438,6 +459,21 @@ jobs:
           cargo test -p tor-reading --test notification_preferences_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_access_audit_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_sessions_http_pg a_03_ -- --ignored --test-threads=1
+      - name: Collect coverage after successful runtime acceptance
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          python3 tools/global_coverage_pg.py \
+            --profile "postgres:${{ matrix.shard }}" \
+            --work "$RUNNER_TEMP/runtime-coverage" \
+            --output "$RUNNER_TEMP/runtime-coverage-evidence/postgres-${{ matrix.shard }}.json"
+      - name: Retain successful runtime coverage evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-runtime-postgres-${{ matrix.shard }}-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime-coverage-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: D-04 diagnostic HTTP logs
         if: ${{ failure() && matrix.shard == 'foundation' }}
         run: |
@@ -935,7 +971,7 @@ jobs:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"storage_s3":true}').storage_s3) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) && 60 || 30 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -944,7 +980,23 @@ jobs:
         with:
           toolchain: '1.100.1'
           components: rustfmt, clippy
+      - name: Opt in to coverage before any Rust build
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        env:
+          PREVIOUS_SHA: ${{ inputs.s061_previous_sha }}
+        run: |
+          set -euo pipefail
+          test -z "$PREVIOUS_SHA"
+          test ! -e target
+          rustup component add llvm-tools-preview --toolchain 1.100.1
+          mkdir -p "$RUNNER_TEMP/runtime-coverage/raw"
+          echo 'RUSTFLAGS=-C instrument-coverage' >> "$GITHUB_ENV"
+          echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_TEST_DEBUG=0' >> "$GITHUB_ENV"
+          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/runtime-coverage/raw/%m-%p.profraw" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
       - name: Boundary and formatting
         run: |
           python3 tools/check_feature_layout.py
@@ -990,6 +1042,21 @@ jobs:
           cargo fmt -p tor-imports -- --check
           cargo clippy -p tor-storage --features s3 --all-targets -- -D warnings
           cargo clippy -p tor-imports --features s3 --all-targets -- -D warnings
+      - name: Collect coverage after successful runtime acceptance
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          python3 tools/global_coverage_pg.py \
+            --profile "minio:storage" \
+            --work "$RUNNER_TEMP/runtime-coverage" \
+            --output "$RUNNER_TEMP/runtime-coverage-evidence/minio-storage.json"
+      - name: Retain successful runtime coverage evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-runtime-minio-storage-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime-coverage-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: MinIO diagnostics without signed URL on failure
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-chapter-minio.log" || true
@@ -1025,7 +1092,23 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
+      - name: Opt in to coverage before any Rust build
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        env:
+          PREVIOUS_SHA: ${{ inputs.s061_previous_sha }}
+        run: |
+          set -euo pipefail
+          test -z "$PREVIOUS_SHA"
+          test ! -e target
+          rustup component add llvm-tools-preview --toolchain 1.100.1
+          mkdir -p "$RUNNER_TEMP/runtime-coverage/raw"
+          echo 'RUSTFLAGS=-C instrument-coverage' >> "$GITHUB_ENV"
+          echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_TEST_DEBUG=0' >> "$GITHUB_ENV"
+          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/runtime-coverage/raw/%m-%p.profraw" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
       - name: Run shared private S3 cover acceptance
         uses: ./.github/actions/pg-cover-s3
       # This parallel S3 runner has spare time after real MinIO/PG acceptance.
@@ -1037,6 +1120,21 @@ jobs:
         run: |
           bash tools/build_tor_production_web.sh
           bash tools/test_tor_production_web_startup.sh
+      - name: Collect coverage after successful runtime acceptance
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          python3 tools/global_coverage_pg.py \
+            --profile "minio:cover" \
+            --work "$RUNNER_TEMP/runtime-coverage" \
+            --output "$RUNNER_TEMP/runtime-coverage-evidence/minio-cover.json"
+      - name: Retain successful runtime coverage evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-runtime-minio-cover-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime-coverage-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: MinIO diagnostics on failure
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-cover-minio.log" || true
@@ -1129,7 +1227,7 @@ jobs:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"paid_e2e":true}').paid_e2e) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) && 75 || 35 }}
     strategy:
       fail-fast: false
       matrix:
@@ -1169,7 +1267,23 @@ jobs:
         with:
           toolchain: '1.100.1'
           components: rustfmt, clippy
+      - name: Opt in to coverage before any Rust build
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        env:
+          PREVIOUS_SHA: ${{ inputs.s061_previous_sha }}
+        run: |
+          set -euo pipefail
+          test -z "$PREVIOUS_SHA"
+          test ! -e target
+          rustup component add llvm-tools-preview --toolchain 1.100.1
+          mkdir -p "$RUNNER_TEMP/runtime-coverage/raw"
+          echo 'RUSTFLAGS=-C instrument-coverage' >> "$GITHUB_ENV"
+          echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_TEST_DEBUG=0' >> "$GITHUB_ENV"
+          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/runtime-coverage/raw/%m-%p.profraw" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
           key: paid-e2e-no-debug-v1-${{ matrix.lane }}
       - uses: actions/setup-node@v4
@@ -1197,6 +1311,21 @@ jobs:
           TOR_PAID_E2E_LANE: ${{ matrix.lane }}
           TOR_PAID_READER_SHOTS: ${{ runner.temp }}/tor-paid-reader-visual
         run: bash tools/ci_paid_e2e_acceptance.sh
+      - name: Collect coverage after successful runtime acceptance
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          python3 tools/global_coverage_pg.py \
+            --profile "minio:${{ matrix.lane }}" \
+            --work "$RUNNER_TEMP/runtime-coverage" \
+            --output "$RUNNER_TEMP/runtime-coverage-evidence/minio-${{ matrix.lane }}.json"
+      - name: Retain successful runtime coverage evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-runtime-minio-${{ matrix.lane }}-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime-coverage-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: Save masked real NEwBOO reader screenshots (1440/390, light/dark)
         if: always()
         uses: actions/upload-artifact@v4
