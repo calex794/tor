@@ -138,7 +138,9 @@ pub(super) async fn page(
             escape_html(&book.title)
         );
     }
-    body.push_str("</select></label><button class=\"ui-button\" type=\"submit\">Показать</button></form>");
+    body.push_str(
+        "</select></label><button class=\"ui-button\" type=\"submit\">Показать</button></form>",
+    );
     let mut csv_url = format!(
         "/me/teams/{team_id}/analytics.csv?period={}",
         report.period.code()
