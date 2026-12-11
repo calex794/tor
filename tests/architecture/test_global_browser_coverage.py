@@ -21,12 +21,16 @@ class GlobalBrowserCoverageTests(unittest.TestCase):
                 self.assertEqual(source.count(".newPage("), source.count("await browserCoverage.start("))
                 self.assertIn("await browserCoverage.stopBrowser(browser);", source)
                 self.assertIn("await browser.close();", source)
+                disabled = int(name in {"tor_appearance_browser_smoke", "auth_dialog_browser"})
+                self.assertEqual(source.count("javaScriptEnabled: false"), disabled)
+                self.assertEqual(source.count("javascriptEnabled: false"), disabled)
                 if name == "tor_appearance_browser_smoke":
-                    self.assertEqual(source.count("javaScriptEnabled: false"), 1)
-                    self.assertEqual(source.count("javascriptEnabled: false"), 1)
                     self.assertIn("const noJs = await browser.newContext({ javaScriptEnabled: false,", source)
                     self.assertIn("const page = await noJs.newPage();\n"
                                   "    await browserCoverage.start(page, { javascriptEnabled: false });", source)
+                if name == "auth_dialog_browser":
+                    self.assertIn("const noJs = await browser.newPage({ javaScriptEnabled: false,", source)
+                    self.assertIn("await browserCoverage.start(noJs, { javascriptEnabled: false });", source)
 
     def test_report_only_after_existing_acceptance(self):
         for filename, scenario in (

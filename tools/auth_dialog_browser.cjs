@@ -236,7 +236,7 @@ async function openDialog(page, mobile = false) {
     await mobile.close();
 
     const noJs = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1440, height: 900 } });
-    await browserCoverage.start(noJs);
+    await browserCoverage.start(noJs, { javascriptEnabled: false });
     await noJs.goto(base + '/');
     await noJs.locator('.site-header__auth a[href="/login"]').click();
     await noJs.waitForURL('**/login');
