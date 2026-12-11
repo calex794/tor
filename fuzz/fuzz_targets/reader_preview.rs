@@ -40,13 +40,17 @@ fn check_html(mut html: &str, source: &str, protected: bool) {
             .and_then(|value| value.strip_suffix("\" rel=\"nofollow noopener noreferrer\""))
         {
             assert!(!protected);
-            assert!(!href.contains(['"', '<', '>']));
-            assert!(
-                href.starts_with("https://")
-                    || href.starts_with("http://")
-                    || href.starts_with('#')
-                    || (href.starts_with('/') && !href.starts_with("//"))
-            );
+            // The renderer escapes ampersands; decode one layer, not recursively.
+            let raw = href.replace("&amp;", "&");
+            assert!(raw.len() <= 2048);
+            assert!(!raw.chars().any(|ch| ch.is_control() || ch.is_whitespace()
+                || matches!(ch, '<' | '>' | '"' | '\'' | '\\' | '{' | '}' | '\u{60}')));
+            if let Some(authority) = raw.strip_prefix("https://").or_else(|| raw.strip_prefix("http://")) {
+                let host = authority.split(['/', '?', '#']).next().unwrap();
+                assert!(!host.is_empty() && !host.starts_with('.') && !host.contains('@'));
+            } else {
+                assert!(raw.starts_with('#') || (raw.starts_with('/') && !raw.starts_with("//")));
+            }
             "a"
         } else {
             assert!(matches!(

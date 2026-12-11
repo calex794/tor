@@ -89,6 +89,43 @@ class GlobalCoverageTests(unittest.TestCase):
         self.assertEqual(row["status"], "mapped_no_lines")
         self.assertIsNone(row["lines"]["percent"])
 
+    def test_distinct_llvm_aliases_union_lines_not_function_counts(self):
+        path = self.paths[0]
+        absolute = str(self.root / path)
+        raw = (
+            f"SF:{path}\nDA:1,1\nDA:2,0\nend_of_record\n"
+            f"SF:{absolute}\nDA:2,4\nDA:3,0\nend_of_record\n"
+        )
+        aliases = {}
+        mapped = parse_lcov(raw, self.root, set(self.paths), aliases)
+        self.assertEqual(line_rows(mapped), {path: {"executable": [1, 2, 3], "covered": [1, 2]}})
+        self.assertEqual(aliases[path], sorted([path, absolute]))
+        summary = {k: {"count": 2, "covered": 1} for k in ("functions", "regions", "lines")}
+        records = [{"filename": name, "summary": summary} for name in (path, absolute)]
+        export = {"type": "llvm.coverage.json.export", "data": [{"files": records}]}
+        details = {}
+        self.assertIsNone(llvm_summary(export, self.root, set(self.paths), details)[path])
+        self.assertEqual(len(details[path]), 2)
+        records.append(records[0])
+        with self.assertRaises(ValueError):
+            llvm_summary(export, self.root, set(self.paths))
+        with self.assertRaises(ValueError):
+            parse_lcov(raw + f"SF:{path}\nDA:1,1\nend_of_record\n", self.root, set(self.paths))
+
+    def test_pg_coverage_reuses_existing_suite_and_is_opt_in(self):
+        workflow = (ROOT / ".github/workflows/tor-pg-runtime.yml").read_text()
+        self.assertIn("collect_coverage:", workflow)
+        self.assertIn("default: false", workflow)
+        self.assertIn("if: ${{ !inputs.collect_coverage }}", workflow)
+        self.assertIn('test -z "$PREVIOUS_SHA"', workflow)
+        self.assertIn("test ! -e target", workflow)
+        self.assertLess(workflow.index("Opt in to coverage before any Rust build"),
+                        workflow.index("Standalone manual workspace baseline"))
+        self.assertLess(workflow.index("run: bash tools/ci_pg_runtime_acceptance.sh"),
+                        workflow.index("Collect coverage after successful PostgreSQL acceptance"))
+        self.assertIn("if: ${{ success() && inputs.collect_coverage }}", workflow)
+        self.assertEqual(workflow.count("run: bash tools/ci_pg_runtime_acceptance.sh"), 1)
+
     def test_workflow_isolated_and_not_release_gate(self):
         workflow = (ROOT / ".github/workflows/tor-global-coverage.yml").read_text()
         self.assertIn("profile: [default, s3]", workflow)

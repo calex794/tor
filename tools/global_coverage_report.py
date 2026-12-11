@@ -26,33 +26,48 @@ def source_path(raw, root, allowed):
     return next(iter(matches), None)
 
 
-def parse_lcov(text, root, allowed):
+def parse_lcov(text, root, allowed, alias_details=None):
+    """Union distinct source spellings; reject repeated records/lines per spelling."""
     result = {}
+    raw_names = set()
+    aliases = defaultdict(list)
     current = None
+    record = None
     opened = False
     for line in text.splitlines():
         if line.startswith("SF:"):
             if opened:
                 raise ValueError("nested LCOV record")
             opened = True
-            current = source_path(line[3:], root, allowed)
+            raw = line[3:]
+            current = source_path(raw, root, allowed)
+            record = {}
             if current is not None:
-                if current in result:
-                    raise ValueError("duplicate LCOV file: " + current)
-                result[current] = {}
+                if raw in raw_names:
+                    raise ValueError("duplicate raw LCOV source: " + raw)
+                raw_names.add(raw)
+                aliases[current].append(raw)
         elif line.startswith("DA:") and current is not None:
             number, count, *_ = line[3:].split(",")
             number, count = int(number), int(count)
-            if number <= 0 or count < 0 or number in result[current]:
+            if number <= 0 or count < 0 or number in record:
                 raise ValueError("invalid or duplicate LCOV line")
-            result[current][number] = count
+            record[number] = count
         elif line == "end_of_record":
             if not opened:
                 raise ValueError("LCOV end without source")
+            if current is not None:
+                merged = result.setdefault(current, {})
+                for number, count in record.items():
+                    merged[number] = max(merged.get(number, 0), count)
             opened = False
             current = None
+            record = None
     if opened or not result:
         raise ValueError("incomplete or empty owned LCOV")
+    if alias_details is not None:
+        alias_details.update({path: sorted(names) for path, names in aliases.items()
+                              if len(names) > 1})
     return result
 
 
@@ -63,17 +78,20 @@ def line_rows(mapped):
     }
 
 
-def llvm_summary(export, root, allowed):
+def llvm_summary(export, root, allowed, alias_details=None):
     if export.get("type") != "llvm.coverage.json.export" or len(export.get("data", [])) != 1:
         raise ValueError("invalid LLVM export")
-    result = {}
+    groups = defaultdict(list)
+    seen = set()
     for entry in export["data"][0]["files"]:
-        path = source_path(entry["filename"], root, allowed)
+        raw = entry["filename"]
+        path = source_path(raw, root, allowed)
         if path is None:
             continue
-        if path in result:
-            raise ValueError("duplicate LLVM source")
-        result[path] = {}
+        if raw in seen:
+            raise ValueError("duplicate raw LLVM source: " + raw)
+        seen.add(raw)
+        metrics = {}
         for metric in METRICS:
             if metric not in entry["summary"]:
                 if metric == "branches":
@@ -83,9 +101,17 @@ def llvm_summary(export, root, allowed):
             n, hit = data["count"], data["covered"]
             if type(n) is not int or type(hit) is not int or not 0 <= hit <= n:
                 raise ValueError("invalid LLVM metric")
-            result[path][metric] = {"count": n, "covered": hit}
-    if not result:
+            metrics[metric] = {"count": n, "covered": hit}
+        groups[path].append({"filename": raw, "metrics": metrics})
+    if not groups:
         raise ValueError("no owned LLVM source")
+    result = {}
+    for path, records in groups.items():
+        # Raw aliases can have different functions/regions. Counts are not
+        # identity sets: never sum or guess a combined non-line denominator.
+        result[path] = records[0]["metrics"] if len(records) == 1 else None
+        if alias_details is not None and len(records) > 1:
+            alias_details[path] = sorted(records, key=lambda row: row["filename"])
     return result
 
 
@@ -206,6 +232,7 @@ def main():
             "Exact source line union, not sum of coverage percentages.",
             "Only LLVM-mapped executable lines form the percentage denominator; unmapped files remain explicit.",
             "Functions/regions remain per-build LLVM metrics; do not sum overlapping profiles.",
+            "Distinct LLVM source spellings are united by exact tracked path and line identity; aliased non-line metrics remain separate.",
             "Ignored, external-service and other runtime scenarios require additional evidence.",
             "No fuzz result means not measured, not zero coverage.",
         ],

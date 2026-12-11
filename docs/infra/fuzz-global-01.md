@@ -67,3 +67,40 @@ Run:
 References:
 https://doc.rust-lang.org/rustc/instrument-coverage.html
 https://llvm.org/docs/CommandGuide/llvm-cov.html
+
+
+## FUZZ-GLOBAL-02A/03A — measured baseline and report correction
+
+Actual standard-profile run 48709009135, artifact 16485765284,
+checkout 7dc9fd0705f7ace182e2b728d8967498d3119623: 1,017 mapped
+src files (500 with executed lines), 48,652/143,589 mapped lines,
+4,194/11,032 functions, 56,943/136,494 regions; 1,306 passing tests,
+923 ignored tests, 304 test/server binaries and 4,306 raw profiles.
+The denominator includes compiler-mapped test code in src and excludes
+154 unmapped files, not a whole-production coverage percentage.
+The S3 job completed test execution but failed exporting duplicate
+normalized LLVM source paths. Correct the exporter, not application
+assertions: allow distinct path spellings resolving to the same tracked
+file; union exact LCOV line identities, retain raw alias metadata, leave
+non-line metrics null for aliases rather than adding overlapping counts.
+Repeated identical raw source records and duplicate lines inside a
+record still fail. The next actual S3 run must confirm this diagnosis.
+
+The existing manual tor-pg-runtime.yml now offers collect_coverage
+(default false). It instruments the existing three disposable
+PostgreSQL shards (foundation, reading, commerce), disables the build
+cache for opt-in only, disallows a previous-SHA cutover in the same
+measurement, retains its current fixture setup, tests, and gates, and
+collects successful-job Rust evidence from mapped ELF binaries and
+flushed profiles. No new test command or blanket --ignored invocation.
+The foundation shard also runs the existing ordinary baseline, so its
+numbers are not a pure PG-only count. Opt-in timeout ceiling 75 minutes.
+No raw profile/binary or credential artifact; only source metrics.
+The regular manual suite and automatic integration CI remain unchanged.
+Run the manual coverage option on the accepted exact source SHA;
+combine its three JSON profiles with ordinary and fuzz evidence only
+at matching SHA. MinIO-specific profiles, browser JS and complete
+production-only denominator remain pending. A killed process may not
+flush profiles; instrumentation does not prove execution of each
+possible feature or branch. The GitHub connector cannot dispatch this
+new manual input in this session; actual PG measurement remains open.
