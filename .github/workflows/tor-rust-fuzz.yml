@@ -53,14 +53,6 @@ jobs:
           cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
           rustc +"$FUZZ_TOOLCHAIN" --version --verbose
           cargo +"$FUZZ_TOOLCHAIN" fuzz --version
-      # Temporary draft-only lock diagnostic. Remove before acceptance.
-      - name: Resolve proposed account fuzz lock for review
-        if: github.event_name == 'pull_request' && github.head_ref == 'test/fuzz-10b-account-validation-20261211'
-        run: |
-          set -euo pipefail
-          cargo +"$FUZZ_TOOLCHAIN" metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
-          git diff -- fuzz/Cargo.lock
-          git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock
       - name: Build eleven instrumented targets
         run: |
           git ls-files --error-unmatch fuzz/Cargo.lock

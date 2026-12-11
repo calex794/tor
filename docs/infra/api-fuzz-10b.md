@@ -12,13 +12,9 @@ separate. Existing ASan smoke parameters remain unchanged.
 
 ## Dependency acceptance
 
-The isolated fuzz lock does not yet include tor-accounts. The root lock and
-fuzz lock use different compatible transitive versions (notably rand and
-uuid). Do not manually copy the root lock or pretend a guessed closure is
-verified. The temporary branch-restricted draft diagnostic resolves the
-real Cargo metadata, prints the lock delta and deliberately fails if any
-tracked lock changes. It runs before the existing strict locked build;
-no acceptance or successful coverage is claimed. Review and commit only
-the isolated lock, remove the diagnostic, and require fresh exact-head
-rules, instrumented fuzz, security and integration CI. No production
-dependencies or application code changed, no deployment.
+The temporary draft diagnostic produced the exact Cargo.lock delta in
+GitHub Actions run 48818603355, job 150101195889. Applied all 32 hunks
+with exact original context; 235 -> 284 packages, no removed
+package versions. Remove the diagnostic and retain strict locked metadata,
+fetch, release controls and ASan build. Fresh exact-head CI is required;
+no passing result is claimed yet. No production lock or code changes.
