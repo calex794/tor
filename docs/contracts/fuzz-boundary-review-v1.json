@@ -358,7 +358,7 @@
           "path": "crates/web/src/auth/postbox_feedback.rs",
           "anchors": [
             "async fn receive(",
-            "fn single_header(",
+            "fn single_header<'a>(",
             ".authenticate(timestamp, signature, &body, now.as_secs())",
             "record_verified_event(&event, &state.signer)"
           ]

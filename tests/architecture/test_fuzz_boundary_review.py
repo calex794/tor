@@ -56,8 +56,9 @@ class FuzzBoundaryReviewTests(unittest.TestCase):
                         cache[path] = source
                     self.assertTrue(item["anchors"])
                     for anchor in item["anchors"]:
-                        self.assertTrue(anchor.strip())
-                        self.assertIn(anchor, cache[path], msg=f"stale source anchor: {anchor}")
+                        with self.subTest(anchor=anchor):
+                            self.assertTrue(anchor.strip())
+                            self.assertIn(anchor, cache[path], msg=f"stale source anchor: {anchor}")
                         count += 1
         print("FUZZ-04B1_SUMMARY " + json.dumps({
             "reviewed_families": len(self.data["boundaries"]),
