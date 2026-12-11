@@ -150,3 +150,40 @@ decisions. No additional mechanical rewrite selected.
 Mass cleanup stops now. Accumulated functional acceptance, fresh
 audit and post-merge verification remain mandatory before declaring
 this checkpoint complete. No production deployment.
+
+## Final candidate evidence and integration of accepted fuzzing
+
+Exact #1735 head f14c2133432a93f10f353df57d517bb1c5f2161a
+tested merge 5a4cb1403ea1a482f43ce649a90528b4d37e4e39, tree
+0ba2accd12fda92b07e633f1e3aaac3869cb3743. All five workflows
+SUCCESS: Integration 48676638593 (25/25), audit 48676638519 (4/4),
+REC 48676638648, rules 48676638550, PERF-STATIC 48676638511.
+The earlier editorial test passed without changes to its query,
+timeouts or assertions. This does not resolve the intermittent
+timeout root cause; #886 remains the diagnostic follow-up.
+
+Production artifact 16470745940: COMPLETE_ADVISORY, cargo exit 0,
+21 workspace members, 302 reported targets, 6206 unique warnings.
+Memory/work 75, numeric 413, syntax/API 728, resource lifetime 38,
+other 4952, Edition 2024 zero. Compare raw primary spans from
+artifact 16417526912 (6194 warnings) using a multiset of lint code,
+path and trimmed source text, ignoring shifted line numbers.
+Exactly 12 new sites, no removed signatures:
+- catalog_pagination_http_pg/fuzz.rs: too_many_lines 191,
+  assert_is_empty 373;
+- paid_grants_s3_pg/grant_fuzz.rs: doc_markdown 1,
+  option_if_let_else 26, assigning_clones 78 and 89;
+- s020_age_checkout_http_pg/fuzz.rs: doc_markdown 2,
+  assigning_clones 81,91,96,107, assert_is_empty 313.
+All are in newly added integration fuzz fixtures, not production
+runtime changes. Defer these advisory style/test-work diagnostics
+under the approved exit policy; do not suppress them or count
+them as evidence of actual bugs.
+
+Main advanced to d30ecc6f1c0b04f3028d980ab8f289166312065a
+through accepted FUZZ-03A #1739 and FUZZ-04A #1744. Compare
+against prior base 598c1830: 16 changed paths, no intersection
+with the 38 candidate paths. Preserve the accepted fuzz workspace,
+workflow, architecture witnesses and methodology. Reconcile
+both parents, with no new Rust edits. All fresh exact-head gates
+and post-merge checks remain required. No deployment.

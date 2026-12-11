@@ -1,0 +1,45 @@
+[package]
+name = "tor-fuzz"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+resolver = "3"
+
+[dependencies]
+libfuzzer-sys = "=0.4.13"
+tor-contracts = { path = "../crates/contracts", default-features = false }
+tor-storage = { path = "../crates/storage", default-features = false }
+
+[[bin]]
+name = "delivery_contracts"
+path = "fuzz_targets/delivery_contracts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reader_manifest"
+path = "fuzz_targets/reader_manifest.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "reader_preview"
+path = "fuzz_targets/reader_preview.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "encrypted_pack"
+path = "fuzz_targets/encrypted_pack.rs"
+test = false
+doc = false
+bench = false
