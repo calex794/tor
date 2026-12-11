@@ -1,9 +1,9 @@
-//! Explicit read-only B/G preflight for an illustrated tariff transition.
-//! No HTTP route or tariff writer consumes this snapshot yet.
+//! Explicit B/G illustrated preflight and inactive manual CAS orchestration.
+//! No HTTP route, scheduler or production caller.
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tor_books::{
-    repositories::paid_storage::{IllustratedTariffCandidate, PgPaidStorage},
+    repositories::paid_storage::{IllustratedTariffCandidate, ManualTariffChange, PgPaidStorage},
     services::{authoring::AuthorError, paid_asset_markers::referenced_private_image_ids},
 };
 use tor_contracts::paid_delivery::{ChapterVersionRef, VerifiedChapterSourcePort};
@@ -42,10 +42,46 @@ pub async fn verify_illustrated_tariff_candidate<S: PrivateObjectStore>(
     .map_err(|_| AuthorError::Unavailable)?
 }
 
+/// Only the concrete selected G source can supply the verified text/images.
+/// The B kernel independently rechecks the full snapshot inside its commit.
+pub async fn switch_verified_illustrated_tariff<S: PrivateObjectStore>(
+    books: &PgPaidStorage,
+    source: &PgSelectedChapterSource<S>,
+    command: ManualTariffChange<'_>,
+    expected: &IllustratedTariffCandidate,
+) -> Result<i64, AuthorError> {
+    if let Some(id) = books
+        .replay_illustrated_manual_tariff(command, expected)
+        .await?
+    {
+        return Ok(id);
+    }
+    let current = books
+        .inspect_owned_illustrated_tariff_candidate(
+            command.actor,
+            command.book,
+            command.expected.pinned,
+        )
+        .await?
+        .ok_or(AuthorError::Conflict)?;
+    if current != *expected {
+        return books
+            .replay_illustrated_manual_tariff(command, expected)
+            .await?
+            .ok_or(AuthorError::Conflict);
+    }
+    let markdown = tokio::time::timeout(PROOF_BUDGET, verify_bytes(source, &current))
+        .await
+        .map_err(|_| AuthorError::Unavailable)??;
+    books
+        .commit_illustrated_tariff_after_verified_read(command, expected, markdown.as_str())
+        .await
+}
+
 async fn verify_bytes<S: PrivateObjectStore>(
     source: &PgSelectedChapterSource<S>,
     snapshot: &IllustratedTariffCandidate,
-) -> Result<(), AuthorError> {
+) -> Result<Zeroizing<String>, AuthorError> {
     let body = &snapshot.body;
     let markdown = Zeroizing::new(
         source
@@ -63,10 +99,9 @@ async fn verify_bytes<S: PrivateObjectStore>(
     {
         return Err(AuthorError::Conflict);
     }
-    let referenced =
-        referenced_private_image_ids(&markdown).map_err(|_| AuthorError::Conflict)?;
+    let referenced = referenced_private_image_ids(&markdown).map_err(|_| AuthorError::Conflict)?;
     let mut attached: Vec<_> = snapshot
-        .assets
+        .assets()
         .iter()
         .map(|asset| asset.encrypted.object.object_id.as_str().to_owned())
         .collect();
@@ -75,7 +110,7 @@ async fn verify_bytes<S: PrivateObjectStore>(
         return Err(AuthorError::Conflict);
     }
     // Sequential reads bound transient plaintext memory to one image.
-    for asset in &snapshot.assets {
+    for asset in snapshot.assets() {
         let image = source
             .read_verified_edition_asset(body.pinned, &body.object_id, &asset.encrypted)
             .await
@@ -86,5 +121,5 @@ async fn verify_bytes<S: PrivateObjectStore>(
             return Err(AuthorError::Conflict);
         }
     }
-    Ok(())
+    Ok(markdown)
 }

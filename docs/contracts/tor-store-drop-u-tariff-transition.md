@@ -160,3 +160,21 @@ owner, missing image reads and corrupted ciphertext, and confirms no receipt
 or metadata change. Mandatory DROP_U_TARIFF_ILLUSTRATED_PREFLIGHT_OK.
 The next slice must bind the image snapshot to immutable receipt/replay
 and the post-I/O transaction before allowing an illustrated tariff change.
+
+## DROP-U2c3c2: inactive atomic illustrated tariff CAS
+
+Migration 903 preserves the earlier receipt and adds canonical JSONB image
+identity (empty array for text). The SQL guard independently requires the
+complete valid immutable image set, including ordinals, UUIDs, MIME, both
+digests, size, nonce/AAD and KEK identifier. It fails closed for invalid
+membership; the existing body/placement/owner/scheduled-slot checks and
+immutability triggers remain. A separate internal illustrated command uses
+the verified G preflight, then the shared Book/edition/selector CAS repeats
+the full B snapshot before changing price and inserting the exact receipt
+in one transaction. Text-only and illustrated replay are not interchangeable.
+No provider locks held across I/O; no new object or revision, no re-encryption,
+no signing, no route or worker. The real PG/MinIO fixture exercises both
+directions, bad/missing image denial, identical image/edition snapshot,
+one receipt per change, and replay with all provider reads forbidden.
+Mandatory DROP_U_TARIFF_ILLUSTRATED_ATOMIC_OK. Historical D delivery, guest
+repair, scheduled opening and production acceptance remain separate gates.

@@ -206,6 +206,7 @@ pub(super) async fn verify(
     tariff_illustrated::verify(url, owner, book, pinned, store, kek, 0).await;
     println!("DROP_U_TARIFF_ILLUSTRATED_PREFLIGHT_OK");
     println!("DROP_U_TARIFF_ILLUSTRATED_DENIAL_OK");
+    tariff_illustrated::verify_switches(url, owner, book, pinned, store, kek).await;
     let current = authority
         .current_with_assets(pinned.chapter_id, None)
         .await

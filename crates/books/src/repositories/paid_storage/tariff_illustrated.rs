@@ -1,5 +1,5 @@
 //! DROP-U2c3c1: owner-scoped coherent body and immutable image snapshot.
-//! Read-only evidence; the text-only tariff writer and receipt remain closed.
+//! Shared read-only and post-I/O CAS snapshot; no reader entitlement.
 use super::{tariff_candidate::inspect_tariff_candidate_mode, PgPaidStorage, TariffCandidate};
 use crate::services::authoring::AuthorError;
 use sqlx::{Postgres, Row, Transaction};
@@ -18,7 +18,18 @@ pub struct TariffAssetSnapshot {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IllustratedTariffCandidate {
     pub body: TariffCandidate,
-    pub assets: Vec<TariffAssetSnapshot>,
+    assets: Vec<TariffAssetSnapshot>,
+    receipt_assets: String,
+}
+
+impl IllustratedTariffCandidate {
+    pub fn assets(&self) -> &[TariffAssetSnapshot] {
+        &self.assets
+    }
+
+    pub(super) fn receipt_assets(&self) -> &str {
+        &self.receipt_assets
+    }
 }
 
 impl PgPaidStorage {
@@ -35,13 +46,13 @@ impl PgPaidStorage {
             .execute(&mut *tx)
             .await
             .map_err(unavailable)?;
-        let result = inspect(&mut tx, actor, book, pinned).await?;
+        let result = inspect_illustrated(&mut tx, actor, book, pinned).await?;
         tx.commit().await.map_err(unavailable)?;
         Ok(result)
     }
 }
 
-async fn inspect(
+pub(super) async fn inspect_illustrated(
     tx: &mut Transaction<'_, Postgres>,
     actor: i64,
     book: i64,
@@ -83,7 +94,20 @@ async fn inspect(
         .into_iter()
         .map(decode_asset)
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Some(IllustratedTariffCandidate { body, assets }))
+    let receipt_assets: Option<String> = sqlx::query_scalar(
+        "SELECT chapter_tariff_asset_snapshot($1,$2)::text",
+    )
+    .bind(pinned.chapter_id.get())
+    .bind(pinned.version_id.get())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(unavailable)?;
+    let receipt_assets = receipt_assets.ok_or(AuthorError::Conflict)?;
+    Ok(Some(IllustratedTariffCandidate {
+        body,
+        assets,
+        receipt_assets,
+    }))
 }
 
 fn unavailable(_: sqlx::Error) -> AuthorError {
@@ -95,7 +119,10 @@ fn decode_asset(row: sqlx::postgres::PgRow) -> Result<TariffAssetSnapshot, Autho
     let media_type: String = row.try_get("media_type").map_err(unavailable)?;
     if !row.try_get::<bool, _>("valid").map_err(unavailable)?
         || !(1..=64).contains(&ordinal)
-        || !matches!(media_type.as_str(), "image/png" | "image/jpeg" | "image/webp")
+        || !matches!(
+            media_type.as_str(),
+            "image/png" | "image/jpeg" | "image/webp"
+        )
     {
         return Err(AuthorError::Conflict);
     }
