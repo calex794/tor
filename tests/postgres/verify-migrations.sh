@@ -25,6 +25,15 @@ apply() {
   if (( ${#args[@]} )); then
     psql -X -v ON_ERROR_STOP=1 -1 -d "$db" "${args[@]}" || return
   fi
+  # Only a wholly successful apply call contributes evidence. The report
+  # verifies the full ordered checkout tree independently after acceptance.
+  if [[ -n ${TOR_SQL_COVERAGE_DIR:-} ]]; then
+    case "$db" in
+      tor_migrations_fresh|tor_migrations_upgrade)
+        printf '%s\n' "$@" >> "$TOR_SQL_COVERAGE_DIR/$db.applied" || return ;;
+      *) return 2 ;;
+    esac
+  fi
 }
 
 main() {
@@ -32,6 +41,15 @@ main() {
   : "${PGHOST:?}"
   : "${PGUSER:?}"
   : "${PGPASSWORD:?}"
+  if [[ -n ${TOR_SQL_COVERAGE_DIR:-} ]]; then
+    [[ ${GITHUB_ACTIONS:-} == true && $PGHOST == 127.0.0.1 &&
+       ${PGPORT:-5432} == 5432 && $PGUSER == postgres &&
+       -n ${RUNNER_TEMP:-} &&
+       $TOR_SQL_COVERAGE_DIR == "$RUNNER_TEMP/global-sql-infra" &&
+       -d $TOR_SQL_COVERAGE_DIR && ! -L $TOR_SQL_COVERAGE_DIR &&
+       ! -e $TOR_SQL_COVERAGE_DIR/tor_migrations_fresh.applied &&
+       ! -e $TOR_SQL_COVERAGE_DIR/tor_migrations_upgrade.applied ]] || return 2
+  fi
 
   psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE tor_migrations_fresh'
   psql -X -v ON_ERROR_STOP=1 -d postgres -c 'CREATE DATABASE tor_migrations_upgrade'
@@ -118,7 +136,7 @@ SQL
     "SELECT count(*) FROM books WHERE source_identity='ci-preexisting'" | grep -qx '1'
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade -f tests/postgres/migrations-smoke.sql
 
-  bash tests/postgres/verify-migration-modes.sh
+  TOR_SQL_COVERAGE_DIR= bash tests/postgres/verify-migration-modes.sh
   echo 'PG18: fresh SQL migrations PASS, retained FREE S3-only V1/V2 + purchased PAID V1/V2 upgrade PASS, privacy/constraints PASS'
 }
 

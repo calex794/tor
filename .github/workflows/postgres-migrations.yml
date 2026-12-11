@@ -1,6 +1,12 @@
 name: TOR PostgreSQL 18 migration contract
 on:
   workflow_dispatch:
+    inputs:
+      collect_coverage:
+        description: 'Report migration application and infrastructure syntax evidence'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -49,5 +55,24 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y postgresql-client
           fi
+      - name: Enable migration application evidence
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          set -euo pipefail
+          mkdir -m 700 "$RUNNER_TEMP/global-sql-infra"
+          echo "TOR_SQL_COVERAGE_DIR=$RUNNER_TEMP/global-sql-infra" >> "$GITHUB_ENV"
       - name: Verify donor SQL blobs plus TOR cover schema, fresh and upgrade migrations
         run: bash tests/postgres/verify-migrations.sh
+      - name: Report SQL application and infrastructure syntax evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          python3 tools/global_coverage_sql_infra.py \
+            --ledger-dir "$RUNNER_TEMP/global-sql-infra"
+      - name: Retain SQL and infrastructure evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-sql-infra-${{ github.sha }}
+          path: ${{ runner.temp }}/global-sql-infra/
+          if-no-files-found: error
+          retention-days: 14
