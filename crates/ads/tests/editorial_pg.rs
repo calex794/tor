@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
-use tor_ads::domain::home_allocation::{weighted_order, WeightedCandidate, MAX_SLOTS};
+use tor_ads::domain::home_mix::{allocate, Candidate, Policy, Source};
 use tor_ads::{
     domain::editorial::*, repositories::editorial::PgEditorial, services::editorial::Editorial,
 };
@@ -15,6 +15,7 @@ struct Fixture {
     store: PgEditorial,
     admin: Administrator,
     stamp: u128,
+    extra_owners: Vec<i64>,
 }
 impl Fixture {
     async fn new() -> Self {
@@ -39,12 +40,16 @@ impl Fixture {
                 session_digest: admin.session_digest,
             },
             stamp,
+            extra_owners: Vec::new(),
         }
     }
     async fn book(&self, label: &str, access: &str) -> i64 {
-        sqlx::query_scalar("INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES($1,'ru',$2,'public',$3) RETURNING id")
+        self.owned_book(label, access, None).await
+    }
+    async fn owned_book(&self, label: &str, access: &str, owner: Option<i64>) -> i64 {
+        sqlx::query_scalar("INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id) VALUES($1,'ru',$2,'public',$3,$4) RETURNING id")
             .bind(format!("ci:editorial:{}:{label}",self.stamp)).bind(format!("Editorial <safe> {label}"))
-            .bind(access).fetch_one(&self.pool).await.unwrap()
+            .bind(access).bind(owner).fetch_one(&self.pool).await.unwrap()
     }
     async fn create(&self, book: i64, slot: PromotionSlot, key: u32) -> Receipt {
         Editorial::new(&self.store)
@@ -84,6 +89,11 @@ impl Fixture {
             .unwrap();
         sqlx::query("DELETE FROM users WHERE id=$1")
             .bind(self.admin.user_id)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM users WHERE id=ANY($1::bigint[])")
+            .bind(&self.extra_owners)
             .execute(&self.pool)
             .await
             .unwrap();
@@ -680,10 +690,13 @@ async fn chapter_end_editorial_skips_disjoint_genres_but_preserves_other_slots()
     f.clean().await;
 }
 
+#[path = "editorial_pg/home_mixed.rs"]
+mod home_mixed;
+
 #[tokio::test]
 #[ignore]
 async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
-    let fixture = Fixture::new().await;
+    let mut fixture = Fixture::new().await;
     let book = fixture.book("promo-home-strip", "basic").await;
     let active = fixture
         .active(book, PromotionSlot::HomePromoStrip, 501)
@@ -714,9 +727,22 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
         .iter()
         .any(|card| card.campaign_id == active.campaign_id));
 
+    for index in 0..4 {
+        let owner = user(
+            &fixture.pool,
+            &format!("editorial-owner-{}-{index}", fixture.stamp),
+            false,
+        )
+        .await;
+        fixture.extra_owners.push(owner.user_id);
+    }
     let mut books = Vec::new();
-    for index in 0..42_u32 {
-        let id = fixture.book(&format!("promo-row-{index}"), "basic").await;
+    for index in 0..50_u32 {
+        let group = if index < 20 { 0 } else { (index - 20) / 10 + 1 };
+        let owner = fixture.extra_owners[group as usize];
+        let id = fixture
+            .owned_book(&format!("promo-row-{index}"), "basic", Some(owner))
+            .await;
         let mut command = create(id, PromotionSlot::HomePromoStrip);
         let priority = (index % 5) * 20;
         command.details.as_mut().unwrap().priority = i16::try_from(priority).unwrap();
@@ -729,8 +755,10 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
             .act(&draft, Action::Activate, key + 1)
             .await
             .unwrap();
-        books.push(WeightedCandidate {
+        books.push(Candidate {
             book_id: id,
+            owner_user_id: Some(owner),
+            source: Source::Editorial,
             weight: priority + 1,
         });
     }
@@ -758,8 +786,9 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
     let ids = row.iter().map(|card| card.book_id).collect::<Vec<_>>();
     let eligible = &books[1..];
     assert!([before, after].into_iter().any(|bucket| {
-        weighted_order(eligible, MAX_SLOTS, bucket)
+        allocate(eligible, Policy::editorial_only(), bucket)
             .unwrap()
+            .indices
             .into_iter()
             .map(|index| eligible[index].book_id)
             .eq(ids.iter().copied())
@@ -768,6 +797,14 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
         ids.iter().collect::<std::collections::HashSet<_>>().len(),
         40
     );
+    for owner in &fixture.extra_owners {
+        let count = eligible
+            .iter()
+            .filter(|candidate| candidate.owner_user_id == Some(*owner))
+            .filter(|candidate| ids.contains(&candidate.book_id))
+            .count();
+        assert!(count <= 12);
+    }
     let fallback = editorial
         .cards(None, PromotionSlot::HomeFeatured, None)
         .await
