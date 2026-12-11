@@ -203,7 +203,7 @@ async function closeAppearancePicker(page, label) {
     const noJs = await browser.newContext({ javaScriptEnabled: false,
       viewport: { width: 390, height: 844 } });
     const page = await noJs.newPage();
-    await browserCoverage.start(page);
+    await browserCoverage.start(page, { javascriptEnabled: false });
     await open(page, "/catalog");
     assert(!(await page.locator("[data-tor-appearance]").isVisible()),
       "No-JavaScript fallback must hide nonfunctional picker");

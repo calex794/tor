@@ -21,6 +21,10 @@ class GlobalBrowserCoverageTests(unittest.TestCase):
                 self.assertEqual(source.count(".newPage("), source.count("await browserCoverage.start("))
                 self.assertIn("await browserCoverage.stopBrowser(browser);", source)
                 self.assertIn("await browser.close();", source)
+                if name == "tor_appearance_browser_smoke":
+                    self.assertEqual(source.count("javascriptEnabled: false"), 2)
+                    self.assertIn("const page = await noJs.newPage();\n"
+                                  "    await browserCoverage.start(page, { javascriptEnabled: false });", source)
 
     def test_report_only_after_existing_acceptance(self):
         for filename, scenario in (

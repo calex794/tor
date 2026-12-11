@@ -32,3 +32,13 @@ First actual report and then expanded scenario coverage required.
 No new dependencies, fuzzers, live endpoints or deployments.
 
 Reference: https://playwright.dev/docs/api/class-coverage
+
+## CI follow-up: server bundles and JavaScript-disabled acceptance
+
+The no-JavaScript catalog acceptance remains mandatory but is not instrumented.
+Rust serves exact concatenations for free and paid reader scripts and the
+S3 progress script. Reconstruct the three reviewed bundles, verify the entire
+runtime source digest, and clip UTF-16 executed ranges to each tracked source
+file. Generated separators/wrappers are not counted. Direct exact assets
+served by isolated mocks remain valid. Changed content of known assets or
+bundles still fails closed. Source-unavailable components remain unresolved.

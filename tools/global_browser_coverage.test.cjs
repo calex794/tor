@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { executedRanges, unionRanges, pageEvidence, combine } = require('./global_browser_coverage.cjs');
+const { start, executedRanges, unionRanges, pageEvidence, combine } = require('./global_browser_coverage.cjs');
 
 const fn = (...ranges) => ({ ranges: ranges.map(([startOffset, endOffset, count]) => ({ startOffset, endOffset, count })) });
 const source = '0123456789abcdefghij';
@@ -45,4 +45,75 @@ test('same-source page union keeps missing files and rejects stale identity', ()
   assert.equal(combined.unobserved_assets, 1);
   assert.equal(combined.files.find(file => file.path === missing).covered, null);
   assert.throws(() => combine([{ ...snapshot, source_sha: 'b'.repeat(40) }], assets, sha));
+});
+
+test('script-disabled fallback never starts the Chromium debugger', async () => {
+  await start({ coverage: { startJSCoverage() { throw Error('debugger must not start'); } } },
+    { javascriptEnabled: false });
+});
+
+function trackedSources(sources) {
+  return new Map(Object.entries(sources).map(([file, source]) => [
+    'crates/web/assets/' + file,
+    { source, units: source.length, sha256: createHash('sha256').update(source).digest('hex') },
+  ]));
+}
+
+test('exact free reader bundle projects ranges to original files without wrappers', () => {
+  const tracked = trackedSources({
+    'newboo-free-reader.js': 'reader',
+    'newboo-free-progress.js': 'progress',
+    'newboo-toc-dialog.js': 'dialog',
+    'newboo-free-toc.js': 'toc',
+    'newboo-free-issues.js': 'issues',
+    'newboo-free-comments.js': 'comments',
+  });
+  const bundled = 'reader\nprogress\n\n(() => {\n"use strict";\ndialog\ntoc\n})();\n\nissues\ncomments';
+  const dialogOffset = bundled.indexOf('dialog');
+  const progressOffset = bundled.indexOf('progress');
+  const entry = {
+    url: 'http://127.0.0.1:3098/assets/newboo-free-reader.js',
+    source: bundled, functions: [fn([0, bundled.length, 1],
+      [progressOffset + 2, dialogOffset + 2, 0])],
+  };
+  const result = pageEvidence([entry], tracked);
+  assert.equal(result.files.length, 6);
+  const ranges = Object.fromEntries(result.files.map(row => [row.path.split('/').pop(), row.ranges]));
+  assert.deepEqual(ranges['newboo-free-reader.js'], [[0, 6]]);
+  assert.deepEqual(ranges['newboo-free-progress.js'], [[0, 2]]);
+  assert.deepEqual(ranges['newboo-toc-dialog.js'], [[2, 6]]);
+  assert.deepEqual(ranges['newboo-free-toc.js'], [[0, 3]]);
+  assert.deepEqual(ranges['newboo-free-comments.js'], [[0, 8]]);
+  assert.throws(() => pageEvidence([{ ...entry, source: bundled.replace('dialog', 'DIALOG') }], tracked));
+  const direct = pageEvidence([{ ...entry, source: 'reader', functions: [fn([0, 6, 1])] }], tracked);
+  assert.equal(direct.files.length, 1);
+  const unavailable = pageEvidence([{ url: entry.url }], tracked);
+  assert.equal(unavailable.unresolved.length, 6);
+});
+
+test('S3 progress bundle uses its original assets rather than the synthetic URL', () => {
+  const tracked = trackedSources({
+    'newboo-free-progress.js': 'progress',
+    'newboo-free-issues.js': 'issues',
+    'newboo-free-comments.js': 'comments',
+  });
+  const bundled = 'progress\nissues\ncomments';
+  const result = pageEvidence([{ url: 'http://127.0.0.1:3098/assets/newboo-free-progress-s3.js',
+    source: bundled, functions: [fn([0, bundled.length, 1])] }], tracked);
+  assert.equal(result.files.length, 3);
+  assert.equal(result.files.reduce((sum, row) => sum + row.ranges[0][1], 0), 22);
+});
+
+test('paid reader bundle maps shared TOC and module sources', () => {
+  const tracked = trackedSources({
+    'newboo-paid-reader.mjs': 'reader',
+    'newboo-paid-source.mjs': 'source',
+    'newboo-toc-dialog.js': 'dialog',
+    'newboo-paid-toc.js': 'toc',
+  });
+  const bundled = 'reader\nsource\n\n(() => {\n"use strict";\ndialog\ntoc\n})();\n';
+  const result = pageEvidence([{ url: 'http://127.0.0.1:3099/assets/newboo-paid-reader.mjs',
+    source: bundled, functions: [fn([0, bundled.length, 1])] }], tracked);
+  assert.equal(result.files.length, 4);
+  assert.equal(result.files.reduce((sum, row) => sum + row.ranges[0][1], 0), 21);
 });

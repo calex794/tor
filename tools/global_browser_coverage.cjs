@@ -97,6 +97,41 @@ function executedRanges(functions, length) {
   return unionRanges(ranges, length);
 }
 
+// Match exact Rust include_str! concatenations. Generated wrapper text
+// and separators have no tracked-source attribution.
+const assetPath = name => 'crates/web/assets/' + name;
+const toc = name => [
+  '\n(() => {\n"use strict";\n', ['newboo-toc-dialog.js'], '\n', [name], '\n})();\n',
+];
+const bundles = new Map([
+  ['/assets/newboo-free-reader.js', [
+    ['newboo-free-reader.js'], '\n', ['newboo-free-progress.js'], '\n',
+    ...toc('newboo-free-toc.js'), '\n', ['newboo-free-issues.js'], '\n',
+    ['newboo-free-comments.js'],
+  ]],
+  ['/assets/newboo-paid-reader.mjs', [
+    ['newboo-paid-reader.mjs'], '\n', ['newboo-paid-source.mjs'], '\n',
+    ...toc('newboo-paid-toc.js'),
+  ]],
+  ['/assets/newboo-free-progress-s3.js', [
+    ['newboo-free-progress.js'], '\n', ['newboo-free-issues.js'], '\n',
+    ['newboo-free-comments.js'],
+  ]],
+]);
+
+function bundleLayout(parts, assets) {
+  let source = '';
+  const segments = [];
+  for (const part of parts) {
+    if (typeof part === 'string') { source += part; continue; }
+    const name = assetPath(part[0]), asset = assets.get(name);
+    assert.ok(asset, 'missing tracked bundle component: ' + name);
+    segments.push({ name, start: source.length, end: source.length + asset.units });
+    source += asset.source;
+  }
+  return { source, segments };
+}
+
 function pageEvidence(entries, assets) {
   const files = new Map(), unresolved = new Set();
   for (const entry of entries) {
@@ -104,15 +139,42 @@ function pageEvidence(entries, assets) {
     try { url = new URL(entry.url); } catch { continue; }
     if (!origins.has(url.origin)) continue;
     const name = 'crates/web' + url.pathname;
-    const asset = assets.get(name);
-    if (!asset) continue;
-    if (typeof entry.source !== 'string') { unresolved.add(name); continue; }
-    assert.equal(sha256(Buffer.from(entry.source, 'utf8')), asset.sha256,
-      'browser asset differs from tracked source: ' + name);
-    assert.equal(entry.source.length, asset.units);
-    const previous = files.get(name)?.ranges || [];
-    files.set(name, { path: name, sha256: asset.sha256, units: asset.units,
-      ranges: unionRanges([...previous, ...executedRanges(entry.functions, asset.units)], asset.units) });
+    const asset = assets.get(name), parts = bundles.get(url.pathname);
+    if (!asset && !parts) continue;
+    if (typeof entry.source !== 'string') {
+      if (asset) unresolved.add(name);
+      for (const part of parts || []) {
+        if (Array.isArray(part)) {
+          const component = assetPath(part[0]);
+          assert.ok(assets.has(component), 'missing tracked bundle component: ' + component);
+          unresolved.add(component);
+        }
+      }
+      continue;
+    }
+    let layout;
+    // Isolated mock fixtures can serve a single original asset directly.
+    // Accept that only when its entire source is also an exact match.
+    if (asset && entry.source === asset.source) {
+      layout = { source: asset.source, segments: [{ name, start: 0, end: asset.units }] };
+    } else if (parts) {
+      layout = bundleLayout(parts, assets);
+    } else {
+      layout = { source: asset.source, segments: [{ name, start: 0, end: asset.units }] };
+    }
+    assert.equal(sha256(Buffer.from(entry.source, 'utf8')), sha256(Buffer.from(layout.source, 'utf8')),
+      'browser asset differs from tracked source or reviewed bundle: ' + name);
+    assert.equal(entry.source.length, layout.source.length);
+    const hits = executedRanges(entry.functions, layout.source.length);
+    for (const segment of layout.segments) {
+      const component = assets.get(segment.name);
+      const local = hits.filter(([a, b]) => a < segment.end && b > segment.start)
+        .map(([a, b]) => [Math.max(a, segment.start) - segment.start,
+          Math.min(b, segment.end) - segment.start]);
+      const previous = files.get(segment.name)?.ranges || [];
+      files.set(segment.name, { path: segment.name, sha256: component.sha256, units: component.units,
+        ranges: unionRanges([...previous, ...local], component.units) });
+    }
   }
   return { files: [...files.values()].sort((a, b) => a.path.localeCompare(b.path)),
     unresolved: [...unresolved].sort() };
@@ -129,8 +191,10 @@ function outputDirectory() {
   return resolved;
 }
 
-async function start(page) {
-  if (!outputDirectory()) return;
+async function start(page, { javascriptEnabled = true } = {}) {
+  // A deliberately script-disabled fallback remains an acceptance test,
+  // but Chromium forbids Debugger.enable in that context.
+  if (!javascriptEnabled || !outputDirectory()) return;
   assert.ok(!active.has(page));
   await page.coverage.startJSCoverage({ resetOnNavigation: false, reportAnonymousScripts: false });
   active.add(page);
@@ -202,7 +266,8 @@ function combine(snapshots, assets, sourceSha) {
     covered_utf16_units: covered,
     observed_source_utf16_units: observed.reduce((sum, row) => sum + row.units, 0),
     limitations: ['V8 source-range metric, not Rust line or branch coverage',
-      'Only explicitly instrumented pages and tracked external JS assets',
+      'Only explicitly instrumented JS-enabled pages and tracked external JS assets',
+      'Reviewed server bundles are matched in full; wrapper units are not attributed',
       'Navigation may reset Chromium coverage even with resetOnNavigation false',
       'Missing/unobserved sources remain unresolved, not measured 0%'], files };
 }
