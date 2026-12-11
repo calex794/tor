@@ -4,10 +4,10 @@ use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+use tor_ads::domain::home_allocation::{weighted_order, WeightedCandidate, MAX_SLOTS};
 use tor_ads::{
     domain::editorial::*, repositories::editorial::PgEditorial, services::editorial::Editorial,
 };
-use tor_ads::domain::home_allocation::{weighted_order, WeightedCandidate, MAX_SLOTS};
 use tor_contracts::exposure::{CardObservation, EditorialPlacement, PromotionSlot};
 
 struct Fixture {
@@ -725,7 +725,10 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
             .execute(&fixture.admin, &key_string(key), &command)
             .await
             .unwrap();
-        fixture.act(&draft, Action::Activate, key + 1).await.unwrap();
+        fixture
+            .act(&draft, Action::Activate, key + 1)
+            .await
+            .unwrap();
         books.push(WeightedCandidate {
             book_id: id,
             weight: priority + 1,

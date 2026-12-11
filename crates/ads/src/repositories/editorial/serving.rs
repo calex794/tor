@@ -1,6 +1,8 @@
 use super::{limits, PgEditorial};
 use crate::domain::editorial::*;
-use crate::domain::home_allocation::{weighted_order, WeightedCandidate, MAX_CANDIDATES, MAX_SLOTS};
+use crate::domain::home_allocation::{
+    weighted_order, WeightedCandidate, MAX_CANDIDATES, MAX_SLOTS,
+};
 use async_trait::async_trait;
 use sqlx::Row;
 use tor_contracts::exposure::{
@@ -107,14 +109,16 @@ impl PgEditorial {
                 .iter()
                 .map(|row| {
                     let priority: i16 = row.try_get("priority")?;
-                    let weight = u32::try_from(priority).map_err(|_| EditorialError::Unavailable)?;
+                    let weight =
+                        u32::try_from(priority).map_err(|_| EditorialError::Unavailable)?;
                     Ok(WeightedCandidate {
                         book_id: row.try_get("book_id")?,
                         weight: weight + 1,
                     })
                 })
                 .collect::<Result<Vec<_>, EditorialError>>()?;
-            weighted_order(&candidates, MAX_SLOTS, bucket).map_err(|_| EditorialError::Unavailable)?
+            weighted_order(&candidates, MAX_SLOTS, bucket)
+                .map_err(|_| EditorialError::Unavailable)?
         } else {
             (0..rows.len()).collect()
         };
