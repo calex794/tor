@@ -1,0 +1,60 @@
+name: TOR fuzz mutation calibration
+on:
+  pull_request:
+    paths:
+      - 'fuzz/tools/mutation_calibration.py'
+      - 'fuzz/manifests/mutation-calibration-v1.json'
+      - '.github/workflows/tor-fuzz-mutation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  calibrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [contracts, imports, storage]
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-12-01
+      CARGO_FUZZ_VERSION: '0.13.2'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install identical isolated fuzz engine
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+          cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+          rustc +"$FUZZ_TOOLCHAIN" --version --verbose
+          cargo +"$FUZZ_TOOLCHAIN" fuzz --version
+          cargo +"$FUZZ_TOOLCHAIN" metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+          cargo +"$FUZZ_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
+          git diff --exit-code
+      - name: Baseline, isolated mutants and counterexample replay
+        env:
+          CARGO_NET_OFFLINE: 'true'
+          MUTATION_GROUP: ${{ matrix.group }}
+        run: |
+          python3 fuzz/tools/mutation_calibration.py --group "$MUTATION_GROUP" --output "$RUNNER_TEMP/mutation-evidence"
+      - name: Confirm no tracked mutation remains
+        if: always()
+        run: git diff --exit-code
+      - name: Retain synthetic calibration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-fuzz-mutation-${{ matrix.group }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/mutation-evidence/**/report.json
+            ${{ runner.temp }}/mutation-evidence/**/build.log
+            ${{ runner.temp }}/mutation-evidence/**/run.log
+            ${{ runner.temp }}/mutation-evidence/**/counterexample
+          if-no-files-found: warn
+          retention-days: 14
