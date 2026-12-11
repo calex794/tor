@@ -143,8 +143,8 @@ async fn aggregate_wait_cannot_starve_checkpoint_or_commit_after_epoch_handoff()
     });
     during_aggregate_update(&f, &backend_pids).await;
     let started = Instant::now();
-    let checkpoint = tokio::time::timeout(Duration::from_millis(150), health.begin_checkpoint(epoch))
-        .await;
+    let checkpoint =
+        tokio::time::timeout(Duration::from_millis(150), health.begin_checkpoint(epoch)).await;
     println!(
         "TOR_EXPOSURE_EPOCH_CHECKPOINT elapsed_ms={} callback_finished={} timed_out={}",
         started.elapsed().as_millis(),

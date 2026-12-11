@@ -630,9 +630,11 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
                     // Drain all bounded requests rather than lose the remaining
                     // status and latency evidence at the first unexpected HTTP result.
                     if unexpected == StatusCode::SERVICE_UNAVAILABLE {
-                        let source = if response.contains("Импорт временно недоступен.") {
+                        let source = if response.contains("Импорт временно недоступен.")
+                        {
                             "database"
-                        } else if response.contains("Обработка файлов недоступна.") {
+                        } else if response.contains("Обработка файлов недоступна.")
+                        {
                             "cpu"
                         } else {
                             "other"

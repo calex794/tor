@@ -58,7 +58,7 @@ class RustFuzzWiringTests(unittest.TestCase):
                 return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
             original = files(first)
             self.assertEqual(original, files(second))
-            self.assertEqual(len(original), 68)
+            self.assertEqual(len(original), 74)
             self.assertTrue(all(0 < len(value) <= 16_384 for value in original.values()))
 
     def test_workflow_fails_closed_and_keeps_reproduction_evidence(self):
