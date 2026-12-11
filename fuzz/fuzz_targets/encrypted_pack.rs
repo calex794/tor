@@ -33,12 +33,18 @@ fn source(input: &[u8], id: i64) -> (EncryptedPackMember, Vec<u8>) {
 }
 
 fuzz_target!(|data: &[u8]| {
-    let (left, right) = data.split_at(data.len() / 2);
-    let sources = [source(left, 1), source(right, 2)];
+    let count = 2 + usize::from(data.first().copied().unwrap_or_default() % 7);
+    let sources: Vec<_> = (0..count)
+        .map(|index| {
+            let start = data.len() * index / count;
+            let end = data.len() * (index + 1) / count;
+            source(&data[start..end], i64::try_from(index + 1).unwrap())
+        })
+        .collect();
     let pack_id = ObjectId::parse("a0000000-0000-4000-8000-000000000003").unwrap();
     let bucket = "tor-private-ci";
     let prepared = prepare_encrypted_pack(bucket, &pack_id, &sources).unwrap();
-    let expected = [sources[0].1.as_slice(), sources[1].1.as_slice()].concat();
+    let expected: Vec<u8> = sources.iter().flat_map(|(_, bytes)| bytes.iter().copied()).collect();
     assert_eq!(prepared.bytes(), expected.as_slice());
     assert_eq!(prepared.target().size(), u64::try_from(expected.len()).unwrap());
     assert_eq!(prepared.target().sha256(), &sha256_bytes(&expected));
@@ -58,7 +64,7 @@ fuzz_target!(|data: &[u8]| {
         altered[0] ^= 1;
         assert!(frame.verify_ciphertext(&altered).is_err());
         let mut foreign = member.clone();
-        foreign.pinned.version_id = PositiveId::new(3).unwrap();
+        foreign.pinned.version_id = PositiveId::new(99).unwrap();
         assert!(verified.frame(&foreign).is_err());
         start = end;
     }

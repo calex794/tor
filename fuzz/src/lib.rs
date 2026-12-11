@@ -32,12 +32,36 @@ pub fn check_chapters(chapters: &[ImportedChapter]) {
 
 /// Rebuild a small stored ZIP so the mutated inner content has valid CRC and offsets.
 pub fn archive(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    archive_with_method(entries, zip::CompressionMethod::Stored)
+}
+
+pub fn archive_with_method(entries: &[(&str, &[u8])], method: zip::CompressionMethod) -> Vec<u8> {
     let mut writer = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    let options = zip::write::SimpleFileOptions::default()
-        .compression_method(zip::CompressionMethod::Stored);
+    let options = zip::write::SimpleFileOptions::default().compression_method(method);
     for (name, data) in entries {
         writer.start_file(*name, options).expect("fixed synthetic member");
         writer.write_all(data).expect("in-memory write");
     }
     writer.finish().expect("synthetic archive").into_inner()
 }
+
+
+/// Plain nonempty ASCII fixture content, derived from a bounded mutation.
+pub fn synthetic_body(data: &[u8]) -> String {
+    let mut body = String::from("Body ");
+    body.extend(data.iter().take(128).map(|byte| char::from(b'a' + byte % 26)));
+    body.push('z');
+    body
+}
+
+/// Only call with synthetic_body output or other plain ASCII fixture text.
+pub fn word_xml(body: &str) -> String {
+    format!(r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{body} &amp;</w:t><w:tab/><w:t>line</w:t><w:br/><w:t>end</w:t></w:r></w:p></w:body></w:document>"#)
+}
+
+#[cfg(test)]
+mod quality_contracts;
+#[cfg(test)]
+mod quality_import;
+#[cfg(test)]
+mod quality_storage;

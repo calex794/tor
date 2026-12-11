@@ -31,7 +31,11 @@ fn delivery_metadata(data: &[u8]) {
 
     let size = u64::from_le_bytes(numeric);
     let seconds = size % 241;
-    let nanos = u32::from(data.get(8).copied().unwrap_or_default()) * 1_000_000;
+    let mut fraction = [0; 4];
+    for (dst, src) in fraction.iter_mut().zip(data.iter().skip(8)) {
+        *dst = *src;
+    }
+    let nanos = u32::from_le_bytes(fraction) % 1_000_000_000;
     let ttl = Duration::new(seconds, nanos);
     assert_eq!(
         validate_signed_get_ttl(ttl).is_ok(),
@@ -41,9 +45,15 @@ fn delivery_metadata(data: &[u8]) {
     let len = data.len().min(digest.len());
     digest[..len].copy_from_slice(&data[..len]);
     let object = ObjectId::parse("a0000000-0000-4000-8000-000000000001").unwrap();
-    let result = ObjectRef::new(object, EncryptedObjectKind::Chapter, digest, size);
+    let kind = if data.get(12).copied().unwrap_or_default() % 2 == 0 {
+        EncryptedObjectKind::Chapter
+    } else {
+        EncryptedObjectKind::ChapterAsset
+    };
+    let result = ObjectRef::new(object, kind, digest, size);
     assert_eq!(result.is_ok(), size >= 17 && digest != [0; 32]);
     if let Ok(reference) = result {
+        assert_eq!(reference.kind, kind);
         assert_eq!(reference.size_bytes, size);
         assert_eq!(reference.sha256_ciphertext, digest);
     }
