@@ -4,6 +4,10 @@ on:
     paths:
       - 'fuzz/tools/mutation_calibration.py'
       - 'fuzz/manifests/mutation-calibration-v1.json'
+      - 'fuzz/fuzz_targets/**'
+      - 'fuzz/seed_corpus.py'
+      - 'fuzz/manifests/targets-v1.json'
+      - 'tests/architecture/test_ci_workflow_wiring.py'
       - '.github/workflows/tor-fuzz-mutation.yml'
   workflow_dispatch:
 permissions:

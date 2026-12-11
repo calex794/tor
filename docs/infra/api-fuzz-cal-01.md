@@ -29,3 +29,24 @@ Next: inspect actual logs and counterexamples, improve surviving oracles
 or generators, run a second calibration, then conduct longer campaigns
 with distinct seeds. A mutation kill is synthetic calibration evidence,
 not a real production defect.
+
+## First observed campaign and FUZZ-CAL-02
+
+Run 48859158614, head 47570b135a91ef28cd0d5e0975d4aae38425f176:
+all three calibration jobs passed, ten standard mutants killed, two
+boundary mutants survived, zero inconclusive. Seven counterexamples were
+classified as initial inputs and three as newly generated (guest-percent,
+refund-precedence, import-empty). All ten mutant replays failed as
+expected and the original replays succeeded. These are selected synthetic
+faults, not an overall security score. Existing deterministic release
+controls in quality_import.rs already exercise the two size limits; the
+observed gap is in the coverage-guided smoke campaign itself.
+
+Add six compact FZB: seeds and a structured boundary generator to the
+existing import_text target. Exercise exact character and byte thresholds
+with real nonblank bodies, preserve the 16 KiB raw input cap and use fixed
+independent threshold numbers. Corpus schema v2 intentionally invalidates
+old cache identity. Register the dedicated calibration workflow in the
+strict workflow inventory rather than disabling the architecture check.
+Repeat the unchanged mutation catalogue; no result for the strengthened
+campaign is claimed before fresh CI. No production source changes.
