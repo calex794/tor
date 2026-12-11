@@ -453,6 +453,22 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "isolated PostgreSQL 18 /tor_ci; concurrent author imports and simulated pool pressure"]
 async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
+    use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer as _};
+
+    // Global within this integration-test executable so the spawned HTTP
+    // tasks also emit the bounded, import-only diagnostic events.
+    tracing_subscriber::registry()
+        .with(
+            tracing_subscriber::fmt::layer()
+                .with_test_writer()
+                .with_ansi(false)
+                .with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
+                    metadata.target() == "tor::author_import_db"
+                })),
+        )
+        .try_init()
+        .expect("install import diagnostic subscriber");
+
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable TEST_DATABASE_URL");
     assert!(
         url.ends_with("/tor_ci"),
@@ -595,6 +611,7 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
 
     let mut ok = 0_usize;
     let mut busy = 0_usize;
+    let mut unexpected_statuses = Vec::new();
     let mut import_samples = Vec::with_capacity(REQUESTS);
     tokio::time::timeout(Duration::from_secs(15), async {
         while !requests.is_empty() {
@@ -610,7 +627,9 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
                 }
                 StatusCode::TOO_MANY_REQUESTS => busy += 1,
                 unexpected => {
-                    panic!("unexpected import status {unexpected}: {response}");
+                    // Drain all bounded requests rather than lose the remaining
+                    // status and latency evidence at the first unexpected HTTP result.
+                    unexpected_statuses.push((unexpected.as_u16(), elapsed.as_millis()));
                 }
             }
         }
@@ -618,6 +637,9 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     .await
     .expect("bounded imports must not hang");
 
+    if !unexpected_statuses.is_empty() {
+        println!("TOR_AUTHOR_CPU_CONTENTION_UNEXPECTED statuses_and_ms={unexpected_statuses:?}");
+    }
     simulated_db_consumers
         .await
         .expect("simulated DB consumers");
@@ -635,6 +657,10 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
         health_p99.as_millis(),
         ready_p95.as_millis(),
         import_p95.as_millis()
+    );
+    assert!(
+        unexpected_statuses.is_empty(),
+        "unexpected import HTTP statuses: {unexpected_statuses:?}"
     );
     assert_eq!(ok + busy, REQUESTS);
     assert!(ok > 0, "at least one complete import preview must succeed");

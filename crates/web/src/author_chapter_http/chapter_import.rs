@@ -120,6 +120,18 @@ fn database_unavailable() -> Response {
     )
 }
 
+// Static diagnostic labels and timings only; never identifiers, input,
+// database error text or credentials. The public 503 response is unchanged.
+fn preview_database_unavailable(stage: &'static str, started: std::time::Instant) -> Response {
+    tracing::debug!(
+        target: "tor::author_import_db",
+        stage,
+        elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        "import preview database unavailable"
+    );
+    database_unavailable()
+}
+
 fn import_error(error: ImportError) -> Response {
     let (code, message) = match error {
         ImportError::InvalidFilename => (
@@ -212,28 +224,34 @@ pub(super) async fn preview(
         return deny(StatusCode::FORBIDDEN);
     }
     // The ownership proof is actor-bound and rechecked on each request.
+    let started = std::time::Instant::now();
     let actor = match session_actor(&state, &headers).await {
         Ok(Some(actor)) => actor,
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
-        Err(StatusCode::SERVICE_UNAVAILABLE) => return database_unavailable(),
+        Err(StatusCode::SERVICE_UNAVAILABLE) => {
+            return preview_database_unavailable("session", started)
+        }
         Err(status) => return deny(status),
     };
+    let started = std::time::Instant::now();
     match state.authoring.owned_book(actor, id).await {
         Ok(Some(_)) => (),
         Ok(None) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return database_unavailable(),
+        Err(_) => return preview_database_unavailable("owned_book", started),
     }
+    let started = std::time::Instant::now();
     let mode = match state.authoring.owned_book_is_public(actor, id).await {
         Ok(false) => ChapterImportMode::DraftBook,
         Ok(true) => ChapterImportMode::PublishedAppend,
         Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
-        Err(_) => return database_unavailable(),
+        Err(_) => return preview_database_unavailable("publication_state", started),
     };
     let last = if mode == ChapterImportMode::PublishedAppend {
+        let started = std::time::Instant::now();
         match state.authoring.public_append_last_number(actor, id).await {
             Ok(value) => Some(value),
             Err(AuthorError::Missing) => return deny(StatusCode::NOT_FOUND),
-            Err(_) => return database_unavailable(),
+            Err(_) => return preview_database_unavailable("append_last_number", started),
         }
     } else {
         None
