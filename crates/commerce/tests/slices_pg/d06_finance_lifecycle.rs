@@ -270,9 +270,9 @@ async fn scenario(tag: &str, seed: u64) {
         checkout.checkout_once(&left),
         checkout.checkout_once(&right)
     );
-    let (winning, accepted) = match (a, b) {
-        (Ok(accepted), Err(CheckoutError::AlreadyOwned)) => (&left, accepted),
-        (Err(CheckoutError::AlreadyOwned), Ok(accepted)) => (&right, accepted),
+    let (winning, winning_key, accepted) = match (a, b) {
+        (Ok(accepted), Err(CheckoutError::AlreadyOwned)) => (&left, 'A', accepted),
+        (Err(CheckoutError::AlreadyOwned), Ok(accepted)) => (&right, 'B', accepted),
         other => panic!("expected exactly one purchase: {other:?}"),
     };
     model.purchase(accepted, chapter, version, price);
@@ -280,8 +280,7 @@ async fn scenario(tag: &str, seed: u64) {
     let replay = checkout.checkout_once(winning).await.unwrap();
     assert!(replay.replayed);
     assert_eq!(replay.purchase_id, accepted.purchase_id);
-    let mut conflict = winning.clone();
-    conflict.expected_price = tor_commerce::domain::money::MoneyMinor::new(price + 1).unwrap();
+    let conflict = command(f.buyer, chapter, version, price + 1, winning_key);
     assert_eq!(
         checkout.checkout_once(&conflict).await,
         Err(CheckoutError::DuplicateKeyDifferentRequest)
