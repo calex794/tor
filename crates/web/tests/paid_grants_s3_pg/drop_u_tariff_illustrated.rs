@@ -6,7 +6,7 @@ use tor_books::{
 };
 use tor_contracts::paid_delivery::{Actor, EncryptedObjectKind, ObjectRef, SecretValue};
 use tor_reading::services::paid_delivery::{
-    read_paid_encrypted_asset_source, read_paid_encrypted_chapter_source,
+    issue_paid_asset_grant, read_paid_encrypted_asset_source, read_paid_encrypted_chapter_source,
 };
 use tor_storage::{
     domain::provider::StorageError,
@@ -393,6 +393,25 @@ async fn verify_purchased_images(
             &asset,
         )
     };
+    // G's historical binding is not a purchase grant. Exercise the
+    // legacy C/D-authorized bearer path as well as the verified byte path.
+    let grant = |actor| {
+        issue_paid_asset_grant(
+            &rights,
+            &assets,
+            &image_source,
+            actor,
+            pinned.chapter_id,
+            id,
+            &asset,
+        )
+    };
+    let signed = grant(actor).await.unwrap();
+    assert_eq!(signed.schema, "tor.paid_asset_delivery.v1");
+    assert_eq!(signed.chapter_id, pinned.chapter_id.wire());
+    assert_eq!(signed.version_id, pinned.version_id.wire());
+    assert_eq!(signed.object_id, asset.as_str());
+    decrypt_png(&signed.content);
     let (image, _) = read(actor).await.unwrap();
     assert_eq!(image.media_type, "image/png");
     assert_eq!(image.bytes, hex::decode(PNG).unwrap());
@@ -411,6 +430,7 @@ async fn verify_purchased_images(
         user_id: PositiveId::new(outsider).unwrap(),
     };
     assert!(matches!(read(outsider).await, Err(DeliveryError::Denied)));
+    assert!(matches!(grant(outsider).await, Err(DeliveryError::Denied)));
     pg(
         url,
         &format!(
@@ -419,6 +439,7 @@ async fn verify_purchased_images(
         ),
     );
     assert!(matches!(read(actor).await, Err(DeliveryError::Denied)));
+    assert!(matches!(grant(actor).await, Err(DeliveryError::Denied)));
     assert!(matches!(
         read_paid_encrypted_chapter_source(
             &rights,
