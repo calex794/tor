@@ -11,6 +11,7 @@ TARGETS = {
     "delivery_contracts", "reader_manifest", "reader_preview", "encrypted_pack",
     "import_text", "import_zip", "import_docx", "crypto_envelope", "free_pack_proof",
     "direct_entitlement", "account_validation",
+    "finance_commands", "finance_allocation",
 }
 
 
@@ -59,7 +60,7 @@ class RustFuzzWiringTests(unittest.TestCase):
                 return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
             original = files(first)
             self.assertEqual(original, files(second))
-            self.assertEqual(len(original), 82)
+            self.assertEqual(len(original), 98)
             self.assertTrue(all(0 < len(value) <= 16_384 for value in original.values()))
 
     def test_workflow_fails_closed_and_keeps_reproduction_evidence(self):

@@ -53,7 +53,7 @@ jobs:
           cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
           rustc +"$FUZZ_TOOLCHAIN" --version --verbose
           cargo +"$FUZZ_TOOLCHAIN" fuzz --version
-      - name: Build eleven instrumented targets
+      - name: Build thirteen instrumented targets
         run: |
           git ls-files --error-unmatch fuzz/Cargo.lock
           test -s fuzz/Cargo.lock
@@ -86,7 +86,7 @@ jobs:
           set -euo pipefail
           mkdir -p fuzz/logs
           status=0
-          for target in delivery_contracts reader_manifest reader_preview encrypted_pack import_text import_zip import_docx crypto_envelope free_pack_proof direct_entitlement account_validation; do
+          for target in delivery_contracts reader_manifest reader_preview encrypted_pack import_text import_zip import_docx crypto_envelope free_pack_proof direct_entitlement account_validation finance_commands finance_allocation; do
             echo "FUZZ-03A/B: $target, source $(git rev-parse HEAD), seed 1414484550"
             if ! timeout 180s cargo +"$FUZZ_TOOLCHAIN" fuzz run "$target" --sanitizer address -- \
               -seed=1414484550 -runs=10000 -max_total_time=30 -timeout=5 \

@@ -98,3 +98,17 @@ path = "fuzz_targets/account_validation.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "finance_commands"
+path = "fuzz_targets/finance_commands.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "finance_allocation"
+path = "fuzz_targets/finance_allocation.rs"
+test = false
+doc = false
+bench = false

@@ -61,6 +61,9 @@ pub fn word_xml(body: &str) -> String {
 
 pub mod account_validation;
 pub mod entitlement;
+pub mod finance_commands;
+pub mod finance_allocation;
+mod finance_model;
 
 #[cfg(test)]
 mod quality_contracts;
