@@ -1,0 +1,442 @@
+{
+  "schema": "tor_fuzz_boundary_review_v1",
+  "reviewed_against": "e835c05eb0be2c764cf24fe89e18b43f833a008c",
+  "scope": "FUZZ-04B1: selected high-impact boundary families, not the complete review queue",
+  "target_evidence": {
+    "main": [
+      "delivery_contracts",
+      "encrypted_pack"
+    ],
+    "validated_on_unmerged_1743": [
+      "import_text",
+      "import_zip",
+      "import_docx",
+      "crypto_envelope"
+    ]
+  },
+  "boundaries": [
+    {
+      "id": "import_preview",
+      "priority": "P0",
+      "origin": "Author JSON preview: text, filename, base64 container, declared encoding",
+      "review": "partial",
+      "targets": [
+        "import_text",
+        "import_zip",
+        "import_docx"
+      ],
+      "evidence": [
+        {
+          "path": "crates/web/src/author_chapter_http/chapter_import.rs",
+          "anchors": [
+            "fn preview_source(",
+            "extract_zip_text(&bytes,",
+            "extract_docx_text(&bytes)?",
+            "parse_text(\"extracted.txt\", &extracted)?",
+            "owned_book(actor, id)"
+          ]
+        },
+        {
+          "path": "crates/books/src/services/chapter_file_import.rs",
+          "anchors": [
+            "pub fn parse_text(",
+            "MAX_IMPORT_BYTES: usize = 700_000",
+            "MAX_IMPORT_CHAPTERS: usize = 500",
+            "MAX_CHAPTER_CHARS: usize = 50_000"
+          ]
+        },
+        {
+          "path": "crates/books/src/services/zip_import.rs",
+          "anchors": [
+            "pub fn extract_zip_text(",
+            "MAX_ZIP_BYTES: usize = 1_250_000",
+            ".validate_header_consistency()"
+          ]
+        },
+        {
+          "path": "crates/books/src/services/docx_import.rs",
+          "anchors": [
+            "pub fn extract_docx_text(",
+            "MAX_DOCX_BYTES: usize = 1_250_000",
+            "allow_dtd: false",
+            "nodes_limit: 200_000"
+          ]
+        }
+      ],
+      "limits": "700000 canonical text bytes; 500 chapters; 50000 chars per chapter; 1250000 bytes per ZIP/DOCX; XML DTD disabled, 200000 nodes.",
+      "remaining": "Direct pure parsers exercised in #1743. JSON/base64 dispatch, ambiguous field combinations, actual request limits, authorization and confirmation are not established by those targets.",
+      "next": "Audit existing three targets, add exact boundary controls and isolate preview dispatch without weakening ownership; corroborate with existing HTTP/PG tests."
+    },
+    {
+      "id": "import_staging_worker",
+      "priority": "P0",
+      "origin": "Approved author input crosses queue, database claim and staged object store",
+      "review": "partial",
+      "targets": [
+        "import_text"
+      ],
+      "evidence": [
+        {
+          "path": "crates/web/src/chapter_import_queue_http.rs",
+          "anchors": [
+            "async fn enqueue(",
+            "parse_text(&input.filename, &input.text)?",
+            "fingerprint_for_mode(mode, book_id, &chapters)",
+            "if expected != approved"
+          ]
+        },
+        {
+          "path": "crates/imports/src/repositories/s3.rs",
+          "anchors": [
+            "async fn get_verified(",
+            ".take(max_bytes as u64 + 1)",
+            "actual != *sha256"
+          ]
+        },
+        {
+          "path": "crates/web/src/chapter_import_worker.rs",
+          "anchors": [
+            "async fn run_claim(",
+            ".get_verified(",
+            "String::from_utf8(bytes)",
+            "mode_for_fingerprint(book_id, &chapters, &approved_fingerprint)",
+            "complete_chapter_import_job(claim.job_id, claim.epoch, &chapters)"
+          ]
+        }
+      ],
+      "limits": "700000 source bytes via MAX_IMPORT_BYTES; exact stored length/digest, chapter count and approved book/mode fingerprint.",
+      "remaining": "Parser coverage does not exercise claim epoch, replay/cancellation, remote truncation or atomic publication.",
+      "next": "Factor pure staged-source validation for libFuzzer; maintain disposable PG/S3 integration evidence for claim and commit fences."
+    },
+    {
+      "id": "chapter_media_upload",
+      "priority": "P0",
+      "origin": "Authenticated author multipart PNG/JPEG/WebP upload",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/web/src/author_chapter_images.rs",
+          "anchors": [
+            "async fn read_form(",
+            "count > 7",
+            "MAX_SOURCE_BYTES",
+            "async fn create(",
+            "validate_cover_source(&check_bytes, &check_mime)"
+          ]
+        },
+        {
+          "path": "crates/ingest/src/services/image_pipeline/mod.rs",
+          "anchors": [
+            "pub fn validate_cover_source(",
+            "MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024",
+            "MAX_SOURCE_SIDE: u32 = 5_000",
+            "MAX_SOURCE_PIXELS: u64 = 24_000_000"
+          ]
+        },
+        {
+          "path": "crates/ingest/src/services/image_pipeline/decode.rs",
+          "anchors": [
+            "pub(crate) fn decode_image(",
+            ".set_limits(limits)",
+            "DynamicImage::from_decoder(decoder)"
+          ]
+        }
+      ],
+      "limits": "8 MiB source; 5000 pixels per side; 24000000 pixels; seven multipart fields; bounded body and CPU concurrency.",
+      "remaining": "No existing libFuzzer target directly exercises production raster validation/decode. Crypto integrity is not media parser coverage.",
+      "next": "FUZZ-13: use real validate_cover_source and small valid raster corpus with MIME, metadata, truncation and dimension boundaries; isolate transport tests."
+    },
+    {
+      "id": "cookie_csrf",
+      "priority": "P0",
+      "origin": "Untrusted Cookie, Origin, Sec-Fetch-Site and submitted CSRF token",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/web/src/auth_cookies.rs",
+          "anchors": [
+            "fn cookie_value(",
+            "headers.get_all(header::COOKIE)",
+            "if result.is_some()",
+            "fn valid_token(",
+            "token.len() == 43",
+            "fn valid_csrf(",
+            "fn same_origin("
+          ]
+        }
+      ],
+      "limits": "Session/CSRF token lexical length 43; duplicate cookie names denied; origin checks and token comparison are separate.",
+      "remaining": "Previous HTTP authorization checks are not a coverage-guided test of header parsing, token grammar or policy combinations.",
+      "next": "FUZZ-10: exercise real cookie/header functions via internal fuzz-only boundary; retain live revocation and database checks."
+    },
+    {
+      "id": "encrypted_pack_range",
+      "priority": "P0",
+      "origin": "Untrusted remote encrypted PACK object range bytes and metadata",
+      "review": "partial",
+      "targets": [
+        "encrypted_pack",
+        "delivery_contracts"
+      ],
+      "evidence": [
+        {
+          "path": "crates/storage/src/repositories/encrypted_pack_s3.rs",
+          "anchors": [
+            "pub async fn fetch_frame(",
+            "pub fn response_metadata_matches(",
+            "frame.verify_ciphertext(&bytes)?"
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/encrypted_pack.rs",
+          "anchors": [
+            "pub fn prepare_encrypted_pack(",
+            "pub fn verify_ciphertext(",
+            "pub fn verify_download("
+          ]
+        }
+      ],
+      "limits": "Exact range, content length and no content encoding; bounded stream and per-frame ciphertext digest.",
+      "remaining": "Existing targets cover pack layout, frame identity and digest invariants, not provider response metadata and stream behavior.",
+      "next": "FUZZ-12: target range/metadata and checked arithmetic with fake byte sources; corroborate actual S3 transport using existing integration."
+    },
+    {
+      "id": "free_pack_zstd",
+      "priority": "P0",
+      "origin": "Untrusted remote compressed FREE frame and range metadata",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/storage/src/repositories/free_pack_range_s3.rs",
+          "anchors": [
+            "pub fn response_metadata_matches(",
+            "async fn fetch_frame(",
+            "read_bounded_body("
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/free_pack_read.rs",
+          "anchors": [
+            "pub fn decode_exact_frame(",
+            "find_frame_compressed_size(encoded)",
+            ".window_log_max(20)",
+            "std::str::from_utf8(&decoded)",
+            "pub async fn read_reauthorized_pack_with_identity"
+          ]
+        }
+      ],
+      "limits": "Exact encoded frame size, one frame only, 200000 decoded bytes via MAX_FREE_MARKDOWN_BYTES, bounded Zstd window, SHA256 and UTF-8.",
+      "remaining": "Encrypted PACK layout target does not decode Zstd; remote stream and post-read authorization are separate.",
+      "next": "FUZZ-12: raw and valid constructed Zstd frames with size/digest/identity invariants; integration for read authorization races."
+    },
+    {
+      "id": "registered_chapter_open",
+      "priority": "P0",
+      "origin": "Attached PostgreSQL registry metadata and ciphertext from SINGLE/PACK",
+      "review": "partial",
+      "targets": [
+        "crypto_envelope",
+        "encrypted_pack"
+      ],
+      "evidence": [
+        {
+          "path": "crates/storage/src/repositories/paid_delivery/verified_source.rs",
+          "anchors": [
+            "async fn read_verified_chapter_inner(",
+            ".fetch_encrypted_frame(frame)",
+            "let opened = open_registered_paid_chapter("
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/crypto/open.rs",
+          "anchors": [
+            "pub(crate) fn open_registered_paid_chapter(",
+            "sha256_bytes(ciphertext) != *registry.ciphertext_sha256",
+            ".read_to_end(&mut plain)",
+            "sha256_bytes(&plain) != *registry.plaintext_sha256"
+          ]
+        }
+      ],
+      "limits": "Exact registered edition, ciphertext digest, authenticated AAD and wrapped key; bounded plaintext decode.",
+      "remaining": "Envelope fuzz target checks production seal/rewrap and independent AEAD/GZIP roundtrip. It does not invoke this private opener.",
+      "next": "FUZZ-12: internal fuzz-only harness for registered opener with synthetic keys, authenticated valid/mutated containers and plaintext limits; do not make private key or opening API public for tests."
+    },
+    {
+      "id": "registered_asset_open",
+      "priority": "P0",
+      "origin": "Attached chapter/image registry metadata and remote ciphertext",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/storage/src/repositories/paid_delivery/verified_asset.rs",
+          "anchors": [
+            "async fn read_verified_free_edition_asset(",
+            "let opened = open_registered_asset("
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/crypto/asset.rs",
+          "anchors": [
+            "pub(crate) fn open_registered_asset(",
+            "sha256_bytes(&plain) != *registry.plaintext_sha256",
+            "!valid_media(&plain, registry.media_type)"
+          ]
+        }
+      ],
+      "limits": "Exact asset edition, registered MIME, ciphertext length 32 through 8 MiB + 16, verified digest and AAD.",
+      "remaining": "Chapter envelope and PACK targets do not invoke the registered asset opener or establish raster decode safety.",
+      "next": "FUZZ-12/13: exercise private asset opener with synthetic fixtures; keep image decoder as independent target and actual authorization as integration."
+    },
+    {
+      "id": "browser_grant_decode",
+      "priority": "P0",
+      "origin": "Browser receives grant JSON and untrusted remote ciphertext/media",
+      "review": "runtime_specific",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/web/assets/newboo-paid-reader.mjs",
+          "anchors": [
+            "export async function decryptPaidGrant(",
+            "export async function decryptFreeGrant(",
+            "async function fetchVerifiedCiphertext(",
+            "async function decryptChapterCipher(",
+            "export async function decryptPaidAsset(",
+            "function boundedImageInfo("
+          ]
+        }
+      ],
+      "limits": "Browser-specific grant schema, expiry, S3 origin, exact digests, bounded streaming, WebCrypto and image dimensions.",
+      "remaining": "Rust targets cannot execute these JavaScript paths. Browser regression results are separate evidence, not libFuzzer coverage.",
+      "next": "Keep offline browser/WebCrypto fixture tests and compare shared invariants with Rust target outputs; no additional fuzz engine."
+    },
+    {
+      "id": "browser_verified_source",
+      "priority": "P0",
+      "origin": "Browser receives server-verified private text with response identity headers",
+      "review": "runtime_specific",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/web/assets/newboo-paid-source.mjs",
+          "anchors": [
+            "async function readSelectedPaidText(",
+            "const reply = await fetch(",
+            "size <= 200000",
+            "offset + value.byteLength <= size",
+            "offset === size",
+            "crypto.subtle.digest(\"SHA-256\", bytes)"
+          ]
+        }
+      ],
+      "limits": "200000 UTF-8 bytes; 50000 code points; exact chapter/version/size/digest; no redirect.",
+      "remaining": "Not exercised by direct Rust reader manifest or crypto targets. Browser stream and header parsing remain runtime-specific.",
+      "next": "Add browser fixture controls for mismatched identity, size, hash and invalid UTF-8; keep test inputs synthetic."
+    },
+    {
+      "id": "mail_feedback",
+      "priority": "P0",
+      "origin": "Cloud relay event and authenticated service-to-service feedback body",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "ops/postbox-relay/index.py",
+          "anchors": [
+            "def select_event(",
+            "def handle_batch(",
+            "MAX_BATCH = 5",
+            "MAX_BODY = 65536",
+            "def sign("
+          ]
+        },
+        {
+          "path": "crates/web/src/auth/postbox_feedback.rs",
+          "anchors": [
+            "async fn receive(",
+            "fn single_header(",
+            ".authenticate(timestamp, signature, &body, now.as_secs())",
+            "record_verified_event(&event, &state.signer)"
+          ]
+        },
+        {
+          "path": "crates/mail/src/domain/postbox/relay.rs",
+          "anchors": [
+            "pub fn authenticate(",
+            "MAX_SKEW_SECONDS: u64 = 300",
+            "mac.verify_slice(&provided)",
+            "PostboxEvent::parse(body)"
+          ]
+        }
+      ],
+      "limits": "65536-byte body; one value per signature/timestamp header; 300-second timestamp skew; authenticated bytes before JSON; identity binding.",
+      "remaining": "Rust verifier and Python event reduction are distinct; neither is an existing libFuzzer target. Durable event replay requires DB tests.",
+      "next": "Use synthetic signing keys to reach valid/invalid Rust event parser paths with libFuzzer; test Python reduction and replay through existing deterministic fixtures."
+    },
+    {
+      "id": "edge_proxy",
+      "priority": "P0",
+      "origin": "HTTP request envelope and forwarding headers at Nginx public edge",
+      "review": "runtime_specific",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "ops/home-ingress/vps-site.nginx.conf.example",
+          "anchors": [
+            "client_max_body_size 34m;",
+            "proxy_set_header X-Forwarded-For $remote_addr;",
+            "proxy_set_header Forwarded \"\";",
+            "proxy_buffering off;"
+          ]
+        },
+        {
+          "path": "ops/fallback/nginx-proxy.conf",
+          "anchors": [
+            "proxy_intercept_errors off;",
+            "error_page 502 503 504 $tor_fallback_target;"
+          ]
+        }
+      ],
+      "limits": "Template edge limit 34m, bounded headers/body timeouts, rewritten forwarding headers; fallback must not replace application errors.",
+      "remaining": "Example configuration is not proof of deployed settings or actual network behavior; implicit methods and middleware still pending review.",
+      "next": "Use local edge/config regression tests for forwarding and app-owned header parsing with libFuzzer. No production traffic or second engine."
+    },
+    {
+      "id": "operator_restore",
+      "priority": "P0",
+      "origin": "Operator-supplied restore configuration and remote backup metadata",
+      "review": "runtime_specific",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "ops/verify-pg18-offsite-restore.sh",
+          "anchors": [
+            "unsafe restore target",
+            "restore target is nonempty or inaccessible"
+          ]
+        },
+        {
+          "path": "ops/verify-s3-offsite-restore.sh",
+          "anchors": [
+            "offsite restore remote must be a crypt backend",
+            "work=$(mktemp -d",
+            "sha256sum"
+          ]
+        }
+      ],
+      "limits": "Separate empty restore target; approved read-only encrypted backup remote; integrity checks. Operator trust is different from public request trust.",
+      "remaining": "Only selected script boundaries reviewed; do not claim complete backup/restore or CLI audit. Rust libFuzzer does not execute shell scripts.",
+      "next": "Review remaining operator/worker/config parsers and use isolated restore fixtures; never restore to live database or request actual credentials."
+    }
+  ],
+  "unresolved": [
+    "Full reconciliation of 485 HTTP bindings and 284 lexical candidate groups from FUZZ-04A; these family records are not a one-to-one subtraction.",
+    "Trace remaining session/entitlement, finance, ads, subscriptions, recommendations, search, moderation, reading sync and other handlers.",
+    "Complete frontend, edge, worker, DB, operator and feature/implicit-method inventory.",
+    "Exact production symbol passports, source coverage, persistent corpus, boundary controls and failure triage."
+  ]
+}
