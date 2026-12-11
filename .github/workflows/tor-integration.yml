@@ -492,7 +492,6 @@ jobs:
         run: |
           df -h . "$RUNNER_TEMP"
           du -sh target target/debug/deps target/debug/incremental 2>/dev/null || true
-
   pg-rec-browser:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"rec_browser":true}').rec_browser) }}
@@ -1061,12 +1060,11 @@ jobs:
       - name: MinIO diagnostics without signed URL on failure
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-chapter-minio.log" || true
-
   s3-cover-build:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"cover_s3":true}').cover_s3) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) && 90 || 55 }}
+    timeout-minutes: 55
     services:
       postgres:
         image: postgres:18
@@ -1140,7 +1138,6 @@ jobs:
       - name: MinIO diagnostics on failure
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-cover-minio.log" || true
-
   f02-100k:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"search_load":true}').search_load) }}
@@ -1340,7 +1337,6 @@ jobs:
       - name: MinIO diagnostics without signed credentials
         if: failure()
         run: tail -n 80 "$RUNNER_TEMP/tor-paid-minio.log" || true
-
   sealed-remote-copy:
     needs: [select, preflight]
     if: ${{ !cancelled() && needs.preflight.result == 'success' && (needs.select.result != 'success' || fromJSON(needs.select.outputs.suites || '{"backup_recovery":true}').backup_recovery) }}

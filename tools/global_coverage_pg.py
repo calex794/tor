@@ -19,30 +19,57 @@ PROFILES = ("postgres:foundation", "postgres:reading", "postgres:commerce",
 MAP_SECTION = re.compile(r"(?:^|\s)(?:__llvm_covmap|\.llvm_covmap)(?:\s|$)")
 
 
-def binaries(root):
-    result = {}
+def binary_directories(root):
+    """Include Cargo's custom build/out test executable locations."""
     target = root / "target"
     if target.is_symlink() or not target.is_dir():
         raise ValueError("invalid coverage target directory")
     for profile in ("debug", "release"):
-        for directory in (target / profile, target / profile / "deps", target / profile / "examples"):
-            if not directory.is_dir():
+        base = target / profile
+        for directory in (base, base / "deps", base / "examples"):
+            if directory.is_dir() and not directory.is_symlink():
+                yield directory
+        build = base / "build"
+        if not build.is_dir() or build.is_symlink():
+            continue
+        # The repository's test binaries may live under build/<crate>/<hash>/out,
+        # as well as Cargo's usual build/<crate>-<hash>/out. Bound traversal to
+        # these two layouts; never execute build scripts or follow symlinks.
+        for first in sorted(build.iterdir()):
+            if first.is_symlink() or not first.is_dir():
                 continue
-            for path in directory.iterdir():
-                if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+            out = first / "out"
+            if out.is_dir() and not out.is_symlink():
+                yield out
+            for second in sorted(first.iterdir()):
+                if second.name == "out" or second.is_symlink() or not second.is_dir():
                     continue
-                if not path.resolve().is_relative_to(target.resolve()):
-                    raise ValueError("coverage binary escapes target")
-                with path.open("rb") as stream:
-                    if stream.read(4) != b"\x7fELF":
-                        continue
-                stat = path.stat()
-                key = (stat.st_dev, stat.st_ino)
-                if key in result:
+                out = second / "out"
+                if out.is_dir() and not out.is_symlink():
+                    yield out
+
+
+def binaries(root):
+    result = {}
+    target = root / "target"
+    for directory in binary_directories(root):
+        if not directory.resolve().is_relative_to(target.resolve()):
+            raise ValueError("coverage directory escapes target")
+        for path in directory.iterdir():
+            if path.is_symlink() or not path.is_file() or not os.access(path, os.X_OK):
+                continue
+            if not path.resolve().is_relative_to(target.resolve()):
+                raise ValueError("coverage binary escapes target")
+            with path.open("rb") as stream:
+                if stream.read(4) != b"\x7fELF":
                     continue
-                sections = subprocess.check_output(["readelf", "-SW", str(path)], text=True)
-                if MAP_SECTION.search(sections):
-                    result[key] = path.resolve()
+            stat = path.stat()
+            key = (stat.st_dev, stat.st_ino)
+            if key in result:
+                continue
+            sections = subprocess.check_output(["readelf", "-SW", str(path)], text=True)
+            if MAP_SECTION.search(sections):
+                result[key] = path.resolve()
     if not result:
         raise ValueError("no instrumented ELF test/server binaries")
     return sorted(result.values())

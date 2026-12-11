@@ -112,6 +112,28 @@ class GlobalCoverageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_lcov(raw + f"SF:{path}\nDA:1,1\nend_of_record\n", self.root, set(self.paths))
 
+    def test_runtime_binary_discovery_includes_custom_cargo_out_paths(self):
+        from global_coverage_pg import binary_directories, binaries
+        from unittest.mock import patch
+        roots = [
+            "target/debug/deps",
+            "target/debug/build/tor-storage/abcdef/out",
+            "target/release/build/tor-web-abcdef/out",
+        ]
+        for index, name in enumerate(roots):
+            path = self.root / name
+            path.mkdir(parents=True, exist_ok=True)
+            executable = path / ("test-" + str(index))
+            executable.write_bytes(b"\x7fELFsynthetic")
+            executable.chmod(0o755)
+        (self.root / roots[1] / "test-alias").hardlink_to(self.root / roots[0] / "test-0")
+        outside = self.root / "outside"
+        outside.mkdir()
+        (self.root / "target/debug/build/escape").symlink_to(outside, target_is_directory=True)
+        self.assertTrue(set(self.root / path for path in roots) <= set(binary_directories(self.root)))
+        with patch("global_coverage_pg.subprocess.check_output", return_value="  __llvm_covmap  "):
+            self.assertEqual(len(binaries(self.root)), 3)
+
     def test_runtime_coverage_reuses_existing_suites_and_is_opt_in(self):
         names = {
             "tor-pg-runtime.yml": "run: bash tools/ci_pg_runtime_acceptance.sh",

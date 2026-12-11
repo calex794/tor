@@ -133,3 +133,32 @@ for this explicitly marked PR. Actual eight-profile measurement and
 source-SHA-compatible union still require CI evidence. The 923 ignored
 tests are not blanket enabled: existing suite filters remain as-is.
 No claim that all ignored test identities have been reconciled.
+
+
+## GLOBAL-03C — actual integration evidence and collector repair
+
+Run 48768856336: both ordinary profiles passed. Union at source
+24544aacf562bf0c60baddfb8737d60d7ba0d1d8 is 50,584 / 154,754 mapped
+lines (32.687%), 1,093 mapped files, 78 unmapped. This supersedes the
+default-only measurement, not a production-only denominator.
+
+Run 48768856507: six runtime profiles emitted evidence. MinIO Storage
+passed its existing tests, but coverage collection failed because actual
+test executable paths were target/debug/build/tor-storage/<hash>/out
+and target/debug/build/tor-imports/<hash>/out, not only deps/examples.
+Scan those bounded paths and conventional build/<crate>-<hash>/out,
+retain only executable ELF files with coverage maps, deduplicate inode
+aliases, reject path escapes. Earlier runtime reports may therefore
+underrepresent executed code and remain provisional.
+
+Reading shard failed the existing
+h_09_cpu_import_keeps_http_responsive_under_pool_pressure test with
+HTTP 503 rather than accepted 200/429. Do not relax the assertion,
+automatically retry requests, or infer the cause merely from coverage
+instrumentation. This requires separate diagnosis.
+
+The equality guard was also right to reject four central job bodies:
+they differed from their manual equivalents by a blank line at EOF.
+Restore exact byte identity with the original preflight gate difference,
+keep the existing 55-minute S3 cover timeout (observed successful),
+and leave the guard intact. Re-run acceptance. No production changes.
