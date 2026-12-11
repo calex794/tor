@@ -32,6 +32,42 @@ class GlobalBrowserCoverageTests(unittest.TestCase):
                     self.assertIn("const noJs = await browser.newPage({ javaScriptEnabled: false,", source)
                     self.assertIn("await browserCoverage.start(noJs, { javascriptEnabled: false });", source)
 
+    def test_extended_real_postgres_page_lifecycle(self):
+        for name, pages, disabled in (
+            ("br060_archive_browser_pg", 5, 0),
+            ("author_chapter_visual_smoke", 3, 0),
+            ("editorial_pg_browser", 3, 1),
+        ):
+            with self.subTest(scenario=name):
+                source = (ROOT / "tools" / (name + ".cjs")).read_text()
+                self.assertEqual(source.count(".newPage("), pages)
+                self.assertEqual(source.count("await browserCoverage.start("), pages)
+                self.assertEqual(source.count("javascriptEnabled: false"), disabled)
+                self.assertIn("await browser.close();", source)
+        archive = (ROOT / "tools/br060_archive_browser_pg.cjs").read_text()
+        self.assertIn("await browserCoverage.stopContext(readerContext);\n"
+                      "    await readerContext.close();", archive)
+        self.assertLess(archive.index("await browserCoverage.stopBrowser(browser);"),
+                        archive.index("BR-060 PASS:"))
+        author = (ROOT / "tools/author_chapter_visual_smoke.cjs").read_text()
+        self.assertIn("await browserCoverage.stopContext(guestContext);\n"
+                      "        await browserCoverage.stopContext(readerContext);\n"
+                      "      } finally {", author)
+        self.assertIn("await browserCoverage.stopContext(context);\n"
+                      "      await context.close();", author)
+        editorial = (ROOT / "tools/editorial_pg_browser.cjs").read_text()
+        self.assertIn("await browserCoverage.start(page, { javascriptEnabled: false });", editorial)
+        self.assertIn("await browserCoverage.stopContext(visual);\n"
+                      "   await visual.close();", editorial)
+        self.assertIn("await browserCoverage.stopContext(guest);\n"
+                      "  await guest.close();", editorial)
+        for workflow in ("tor-integration.yml", "tor-reader-visual.yml"):
+            text = (ROOT / ".github/workflows" / workflow).read_text()
+            start = text.index("Enable Chromium asset coverage")
+            end = text.index("Report executed JavaScript asset ranges", start)
+            for name in ("br060_archive_browser_pg", "author_chapter_visual_smoke", "editorial_pg_browser"):
+                self.assertIn("tools/" + name + ".cjs", text[start:end])
+
     def test_report_only_after_existing_acceptance(self):
         for filename, scenario in (
             ("visual-smoke.yml", "Browser layout checks and screenshots"),

@@ -1,6 +1,7 @@
 "use strict";
 // Native administration, four live editorial slots, and shared observation integration.
 const {chromium}=require('playwright');
+const browserCoverage = require('./global_browser_coverage.cjs');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -81,6 +82,7 @@ async function observedCard(page,card,campaign,before,response,events){
  try {
   browser=await chromium.launch({headless:true});
   const admin=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});const page=await admin.newPage();
+  await browserCoverage.start(page, { javascriptEnabled: false });
   await page.goto(base+'/register');
   const email=`editorial-browser-${stamp}@example.invalid`;
   await page.getByLabel('Электронная почта').fill(email);await page.getByLabel('Пароль (12–128 символов)').fill('EditorialBrowserPassword2026');
@@ -141,10 +143,14 @@ async function observedCard(page,card,campaign,before,response,events){
    if(expectObservations)assert.deepEqual(sums(campaign),[0,0,0,0]);
    await action(page,campaign,'activate');
   }
-  const guest=await browser.newContext({viewport:{width:1440,height:900}});await watchSecurity(guest);const publicPage=await guest.newPage();const publicEvents=observationResponses(publicPage);
+  const guest=await browser.newContext({viewport:{width:1440,height:900}});await watchSecurity(guest);const publicPage=await guest.newPage();
+  await browserCoverage.start(publicPage);
+  const publicEvents=observationResponses(publicPage);
   const slots=[['/',campaigns[0]], [`/books/${host}`,campaigns[1]],[`/reader/${chapter}`,campaigns[2]]];
   for(const width of [390,1440]){
-   const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});await watchSecurity(visual);const vp=await visual.newPage();const privateEvents=observationResponses(vp);
+   const visual=await browser.newContext({viewport:{width,height:900},storageState:await admin.storageState()});await watchSecurity(visual);const vp=await visual.newPage();
+   await browserCoverage.start(vp);
+   const privateEvents=observationResponses(vp);
    await privateResponse(await vp.goto(base+PAGE));assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    await vp.screenshot({path:path.join(shots,`editorial-admin-${width}.png`),fullPage:true,animations:'disabled'});
     assert.equal(await vp.locator('.admin-shell__nav [aria-current]').getAttribute('href'),PAGE);
@@ -158,6 +164,7 @@ async function observedCard(page,card,campaign,before,response,events){
    assert.equal(await vp.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
    if(expectObservations)await observedCard(vp,privateCard,campaigns[2],privateBefore,privatePageResponse,privateEvents);
    await privateCard.screenshot({path:path.join(shots,`editorial-free-account-${width}.png`)});
+   await browserCoverage.stopContext(visual);
    await visual.close();await publicPage.bringToFront();await publicPage.setViewportSize({width,height:900});
    for(const [route,campaign] of slots){
     const before=expectObservations?sums(campaign)[2]:0;
@@ -302,6 +309,7 @@ async function observedCard(page,card,campaign,before,response,events){
   sql(`UPDATE account_roles SET is_active=false WHERE user_id=${actor} AND role='administrator'`);await privateResponse(await page.goto(base+PAGE),403);
   assert.equal(sql('SELECT (SELECT count(*) FROM reader_wallet_entries)||\'|\'||(SELECT count(*) FROM reader_chapter_completions)||\'|\'||(SELECT count(*) FROM rec_subjects)'),baseline);
   assert.ok((await guest.cookies()).length===0);assert.ok((await admin.cookies()).every(c=>['tor-dev-session','tor-dev-csrf'].includes(c.name)));
+  await browserCoverage.stopContext(guest);
   await guest.close();await admin.close();
   console.log(`PASS editorial native no-JS create/activate/pause/update/end; four real slots;390/1440;live safety;shared observations=${expectObservations}`);
  } finally {

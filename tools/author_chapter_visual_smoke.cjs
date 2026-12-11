@@ -2,6 +2,7 @@
 const { randomBytes } = require('node:crypto');
 const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 const { chromium } = require('playwright');
+const browserCoverage = require('./global_browser_coverage.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
@@ -345,6 +346,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       let phaseStarted = viewportStarted;
       const context = await browser.newContext({ viewport: { width, height } });
       const page = await context.newPage();
+      await browserCoverage.start(page);
       await page.goto(base + '/register');
       await page.getByLabel('Электронная почта').fill('author.chapter.' + viewport + '@example.test');
       await page.getByLabel('Пароль (12–128 символов)').fill(randomBytes(24).toString('hex'));
@@ -748,6 +750,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const readerContext = await browser.newContext({ viewport: { width, height } });
       try {
         const guest = await guestContext.newPage();
+        await browserCoverage.start(guest);
         const catalogResponse = await guest.goto(base + '/catalog?q=' +
           encodeURIComponent('Новая книга ' + viewport), { waitUntil: 'networkidle' });
         assert(catalogResponse && catalogResponse.status() === 200,
@@ -766,6 +769,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           viewport + ': guest cannot read the real published chapter');
 
         const reader = await readerContext.newPage();
+        await browserCoverage.start(reader);
         const readerEmail = 'reader.chapter.' + viewport + '@example.test';
         const readerPassword = randomBytes(24).toString('hex');
         await reader.goto(base + '/register');
@@ -1086,10 +1090,13 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
           }
           await inspect(page,viewport,name);
         }
+        await browserCoverage.stopContext(guestContext);
+        await browserCoverage.stopContext(readerContext);
       } finally {
         await guestContext.close();
         await readerContext.close();
       }
+      await browserCoverage.stopContext(context);
       await context.close();
       reportPhase('context_cleanup', viewport, phaseStarted);
       console.log(`CI_BROWSER_PHASE_SECONDS scenario=${timingScenario} phase=viewport_total viewport=${viewport} seconds=${((performance.now() - viewportStarted) / 1000).toFixed(3)}`);

@@ -5,6 +5,7 @@ const { setFixtureDisplayName } = require('./browser_profile_fixture.cjs');
 // moderator approves through real HTTP before the reader restores pinned V1.
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
+const browserCoverage = require('./global_browser_coverage.cjs');
 const { execFileSync } = require('node:child_process');
 const fs = require('node:fs/promises');
 const path = require('node:path');
@@ -409,10 +410,13 @@ async function checkViewport(page, screen) {
   let freshContext;
   try {
     const owner = await ownerContext.newPage();
+    await browserCoverage.start(owner);
     const reader = await readerContext.newPage();
+    await browserCoverage.start(reader);
     await register(owner, address('owner'), 'Владелец BR-060');
     await register(reader, readerMail, 'Читатель BR-060');
     const reviewer = await reviewerContext.newPage();
+    await browserCoverage.start(reviewer);
     const reviewerMail = address('reviewer');
     await register(reviewer, reviewerMail, 'Сайт-модератор BR-060');
     const reviewerId = id(pg("SELECT id FROM users WHERE email_normalized='" + reviewerMail + "'"));
@@ -541,9 +545,11 @@ async function checkViewport(page, screen) {
       'WHERE chapter_id=' + chapter), '0', 'scroll must not mark chapter read');
 
     // A different browser context, smaller screen, and a brand-new session.
+    await browserCoverage.stopContext(readerContext);
     await readerContext.close();
     freshContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const fresh = await freshContext.newPage();
+    await browserCoverage.start(fresh);
     await login(fresh, readerMail);
     const library = await fresh.goto(base + '/me/library');
     assert.equal(library.status(), 200);
@@ -648,6 +654,7 @@ async function checkViewport(page, screen) {
 
     // Another signed-in user has neither a Book shelf item nor the old V1.
     const outsider = await outsiderContext.newPage();
+    await browserCoverage.start(outsider);
     await register(outsider, address('outsider'), 'Посторонний BR-060');
     assert.equal((await outsider.goto(archivedURL)).status(), 404);
     const outsiderReply = await outsiderContext.request.get(
@@ -661,6 +668,7 @@ async function checkViewport(page, screen) {
     assert(!(await outsider.content()).includes('Архивная книга BR-060 ' + nonce));
     assert.equal(pg('SELECT COUNT(*) FROM reader_chapter_completions ' +
       'WHERE chapter_id=' + chapter), '0');
+    await browserCoverage.stopBrowser(browser);
     console.log('BR-060 PASS: owner request + independent moderator approval, Chromium archived V1 autosave, ' +
       'fresh mobile login restore, immutable pin, outsider denial and no completion');
   } finally {
