@@ -125,7 +125,10 @@ impl DisplayRuntime {
         let started = tokio::time::Instant::now();
         let operation = async {
             let viewer = self.viewer(headers).await?;
-            HomeShelf::new(&self.store).cards(viewer.as_ref()).await.ok()
+            HomeShelf::new(&self.store)
+                .cards(viewer.as_ref())
+                .await
+                .ok()
         };
         // Leave part of the shared homepage budget for optional cover metadata
         // and the historical lower editorial fallback if the shelf is organic.

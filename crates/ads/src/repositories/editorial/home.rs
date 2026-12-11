@@ -8,7 +8,9 @@ use async_trait::async_trait;
 use sqlx::Row;
 use tor_contracts::exposure::PromotionSlot;
 
-const POOL_PER_SOURCE: i64 = 256;
+const EDITORIAL_POOL_LIMIT: i64 = 256;
+// The minimum exploration budget is 256 - 64 = 192 candidates.
+const WALK_STRIDE: i64 = 192;
 
 #[async_trait]
 impl HomeShelfStore for PgEditorial {
@@ -20,8 +22,9 @@ impl HomeShelfStore for PgEditorial {
         limits(&mut tx, true).await?;
         // Active assignments are classified exclusively as editorial before
         // applying either pool limit. Do not silently relabel overflow as organic.
-        // The organic input is deliberately a recent-catalogue pool for now;
-        // long-tail exploration and aggregate pacing are later policies.
+        // Return at most MAX_CANDIDATES total. The unused editorial budget
+        // goes to organic candidates; reserve at most one quarter for recent
+        // books and sweep the full positive ID range with a rotating cursor.
         let sql = format!(
             "{VISIBLE_CTE},
              active AS MATERIALIZED (
@@ -42,12 +45,46 @@ impl HomeShelfStore for PgEditorial {
                  floor(extract(epoch FROM now())/300)::bigint*$3::bigint,pool_size),pool_size),
                  campaign_id
                LIMIT $3
-             ), organic_pool AS (
-               SELECT b.id AS book_id,b.title,b.owner_user_id,NULL::bigint AS campaign_id,
-                      NULL::bigint AS revision,NULL::smallint AS priority
+             ), budget AS (
+               SELECT $4::bigint-count(*) AS slots FROM editorial_pool
+             ), eligible_organic AS NOT MATERIALIZED (
+               SELECT b.id,b.title,b.owner_user_id,b.created_at
                FROM visible b
-               WHERE NOT EXISTS(SELECT 1 FROM active a WHERE a.book_id=b.id)
-               ORDER BY b.created_at DESC,b.id DESC LIMIT $3
+               WHERE b.id>0 AND NOT EXISTS(SELECT 1 FROM active a WHERE a.book_id=b.id)
+             ), recent AS MATERIALIZED (
+               SELECT id,title,owner_user_id FROM eligible_organic
+               ORDER BY created_at DESC,id DESC
+               LIMIT (SELECT slots/4 FROM budget)
+             ), bounds AS (
+               SELECT
+                 (SELECT id FROM books WHERE id>0 AND visibility='public'
+                    AND visibility_status='active' AND NOT admin_hold AND NOT is_deleted
+                    ORDER BY id LIMIT 1) AS lo,
+                 (SELECT id FROM books WHERE id>0 AND visibility='public'
+                    AND visibility_status='active' AND NOT admin_hold AND NOT is_deleted
+                    ORDER BY id DESC LIMIT 1) AS hi
+             ), pivot AS (
+               SELECT lo+mod(floor(extract(epoch FROM now())/300)*$5::bigint,
+                             hi::numeric-lo+1)::bigint AS id
+               FROM bounds WHERE lo IS NOT NULL AND hi>=lo
+             ), after_pivot AS MATERIALIZED (
+               SELECT b.id,b.title,b.owner_user_id FROM eligible_organic b
+               WHERE b.id>=(SELECT id FROM pivot)
+                 AND NOT EXISTS(SELECT 1 FROM recent r WHERE r.id=b.id)
+               ORDER BY b.id
+               LIMIT (SELECT slots-(SELECT count(*) FROM recent) FROM budget)
+             ), before_pivot AS (
+               SELECT b.id,b.title,b.owner_user_id FROM eligible_organic b
+               WHERE b.id<(SELECT id FROM pivot)
+                 AND NOT EXISTS(SELECT 1 FROM recent r WHERE r.id=b.id)
+               ORDER BY b.id
+               LIMIT (SELECT slots-(SELECT count(*) FROM recent)
+                                  -(SELECT count(*) FROM after_pivot) FROM budget)
+             ), organic_pool AS (
+               SELECT id AS book_id,title,owner_user_id,NULL::bigint AS campaign_id,
+                      NULL::bigint AS revision,NULL::smallint AS priority
+               FROM (SELECT * FROM recent UNION ALL SELECT * FROM after_pivot
+                     UNION ALL SELECT * FROM before_pivot) organic
              )
              SELECT p.*,floor(extract(epoch FROM now())/300)::bigint AS bucket
              FROM (SELECT * FROM editorial_pool UNION ALL SELECT * FROM organic_pool) p"
@@ -55,7 +92,9 @@ impl HomeShelfStore for PgEditorial {
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(viewer.map(|v| v.user_id))
             .bind(viewer.map(|v| v.session_digest.as_slice()))
-            .bind(POOL_PER_SOURCE)
+            .bind(EDITORIAL_POOL_LIMIT)
+            .bind(i64::try_from(MAX_CANDIDATES).map_err(|_| EditorialError::Unavailable)?)
+            .bind(WALK_STRIDE)
             .fetch_all(&mut *tx)
             .await?;
         if rows.len() > MAX_CANDIDATES {
@@ -91,11 +130,7 @@ impl HomeShelfStore for PgEditorial {
                         }),
                     )
                 }
-                (None, None, None) => (
-                    Source::Organic,
-                    1,
-                    HomeCard::Organic { book_id, title },
-                ),
+                (None, None, None) => (Source::Organic, 1, HomeCard::Organic { book_id, title }),
                 _ => return Err(EditorialError::Unavailable),
             };
             candidates.push(Candidate {

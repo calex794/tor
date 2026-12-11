@@ -90,11 +90,14 @@ impl PgEditorial {
               mod(position+pool_size-mod(bucket*$5::bigint,pool_size),pool_size)
             ELSE id END,id
           LIMIT (CASE WHEN $3='home_promo_strip' THEN $5::bigint ELSE 4 END)");
-        let rows=sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(viewer.map(|v|v.user_id)).bind(viewer.map(|v|v.session_digest.as_slice()))
-            .bind(slot.as_str()).bind(host)
+        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(viewer.map(|v| v.user_id))
+            .bind(viewer.map(|v| v.session_digest.as_slice()))
+            .bind(slot.as_str())
+            .bind(host)
             .bind(i64::try_from(MAX_CANDIDATES).map_err(|_| EditorialError::Unavailable)?)
-            .fetch_all(&mut *tx).await?;
+            .fetch_all(&mut *tx)
+            .await?;
         let order = if slot == PromotionSlot::HomePromoStrip && !rows.is_empty() {
             let bucket: i64 = rows[0].try_get("bucket")?;
             let candidates = rows

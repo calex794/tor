@@ -35,7 +35,11 @@ pub(super) fn render(
         return items;
     }
     let (class, flag, label) = if promoted {
-        (" editorial-promotion", " data-home-editorial", "Специальное предложение")
+        (
+            " editorial-promotion",
+            " data-home-editorial",
+            "Специальное предложение",
+        )
     } else {
         ("", "", "Книжная витрина")
     };
@@ -71,7 +75,6 @@ fn editorial_card(
         r#"<article class="book-mini-card tor-promo-strip__card editorial-card" data-editorial-campaign="{}" data-editorial-book="{id}"{proof}><a data-flow-link class="book-mini-card__link" href="/books/{id}" aria-label="{title}">{cover}<div class="book-mini-card__body"><h3 class="book-mini-card__title">{title}</h3><span class="book-mini-card__meta">Выбор редакции</span></div></a></article>"#,
         card.campaign_id,
     )
-
 }
 
 fn organic_card(
@@ -122,7 +125,10 @@ mod tests {
                 slot: PromotionSlot::HomePromoStrip,
             },
         ];
-        let row = cards.into_iter().map(HomeCard::Editorial).collect::<Vec<_>>();
+        let row = cards
+            .into_iter()
+            .map(HomeCard::Editorial)
+            .collect::<Vec<_>>();
         let markup = render(&row, &HashSet::from([20]), None);
         assert!(markup.contains("data-promo-strip"));
         assert!(markup.contains("aria-label=\"Специальное предложение\""));
@@ -199,7 +205,10 @@ mod tests {
                 slot: PromotionSlot::HomePromoStrip,
             })
             .collect::<Vec<_>>();
-        let row = cards.into_iter().map(HomeCard::Editorial).collect::<Vec<_>>();
+        let row = cards
+            .into_iter()
+            .map(HomeCard::Editorial)
+            .collect::<Vec<_>>();
         let markup = render(&row, &HashSet::new(), Some(&HomeIssuer));
         assert_eq!(markup.matches("data-promo-strip ").count(), 1);
         assert_eq!(markup.matches("data-editorial-campaign=").count(), 40);

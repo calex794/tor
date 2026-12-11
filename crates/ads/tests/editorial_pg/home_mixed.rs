@@ -112,3 +112,57 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
     assert!(shelf.cards(Some(&viewer)).await.unwrap().is_empty());
     fixture.clean().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn mixed_home_reaches_old_books_beyond_the_newest_pool() {
+    let mut fixture = Fixture::new().await;
+    for index in 0..4 {
+        let owner = user(
+            &fixture.pool,
+            &format!("home-walk-owner-{}-{index}", fixture.stamp),
+            false,
+        )
+        .await;
+        fixture.extra_owners.push(owner.user_id);
+    }
+
+    // 400 newest books belong to one owner. 400 older books are distributed
+    // across three other owners and interleaved by ID, not by creation time.
+    // The old fixed 256-newest pool could never include the older inventory.
+    let rows: Vec<(i64, i64)> = sqlx::query_as(
+        "INSERT INTO books(source_identity,target_language,title,visibility,
+                           access_level,owner_user_id,created_at)
+         SELECT $1||g::text,'ru','Home walk '||g::text,'public','basic',
+                ($2::bigint[])[CASE WHEN mod(g,2)=0 THEN 1 ELSE 2+mod(g/2,3) END],
+                CASE WHEN mod(g,2)=0 THEN now() ELSE TIMESTAMPTZ '2020-01-01' END
+         FROM generate_series(0,799) g
+         RETURNING id,owner_user_id",
+    )
+    .bind(format!("ci:editorial:{}:walk-", fixture.stamp))
+    .bind(&fixture.extra_owners)
+    .fetch_all(&fixture.pool)
+    .await
+    .unwrap();
+    let older: HashSet<i64> = rows
+        .iter()
+        .filter(|(_, owner)| *owner != fixture.extra_owners[0])
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(older.len(), 400);
+
+    let cards = HomeShelf::new(&fixture.store).cards(None).await.unwrap();
+    assert_eq!(cards.len(), 40);
+    assert!(cards.iter().all(|card| !card.is_editorial()));
+    assert!(cards.iter().any(|card| older.contains(&card.book_id())));
+    let unique: HashSet<i64> = cards.iter().map(HomeCard::book_id).collect();
+    assert_eq!(unique.len(), 40);
+    let newest: HashSet<i64> = rows
+        .iter()
+        .filter(|(_, owner)| *owner == fixture.extra_owners[0])
+        .map(|(id, _)| *id)
+        .collect();
+    assert!(unique.intersection(&newest).count() <= 12);
+
+    fixture.clean().await;
+}

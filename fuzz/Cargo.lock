@@ -1729,6 +1729,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tor-commerce"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "sha2 0.10.9",
+ "sqlx",
+ "tor-contracts",
+]
+
+[[package]]
 name = "tor-contracts"
 version = "0.1.0"
 dependencies = [
@@ -1745,6 +1755,7 @@ dependencies = [
  "flate2",
  "libfuzzer-sys",
  "tor-books",
+ "tor-commerce",
  "tor-contracts",
  "tor-storage",
  "zip",
