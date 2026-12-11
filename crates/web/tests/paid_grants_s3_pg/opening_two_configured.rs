@@ -180,6 +180,51 @@ pub(super) async fn verify_two(
         ),
     );
     verify_pause_html(&settings_app, &settings_route, &outsider_session, false).await;
+    let outsider_settings =
+        private_get(&settings_app, "/me/settings", Some(&outsider_session)).await;
+    assert_eq!(outsider_settings.status(), StatusCode::OK);
+    let csrf_cookie = outsider_settings
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .find_map(|value| {
+            value
+                .to_str()
+                .ok()?
+                .strip_prefix("tor-dev-csrf=")?
+                .split(';')
+                .next()
+                .map(str::to_owned)
+        })
+        .unwrap();
+    let result = settings_app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(format!("{settings_route}/paid-opening"))
+                .header(header::ORIGIN, ORIGIN)
+                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+                .header(
+                    header::COOKIE,
+                    format!("tor-dev-session={outsider_session}; tor-dev-csrf={csrf_cookie}"),
+                )
+                .body(Body::from(format!(
+                    "expected_ownership=1&expected_revision=1&mode=off&chapters_per_slot=1&interval_days=1&moscow_time=06%3A00&configured_cap=0&csrf_token={csrf_cookie}"
+                )))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(result.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        schedule.owned_paid_opening_draft_pause(&digest, book).await,
+        Ok(Some(PaidOpeningDraftPause {
+            chapter_id: first_chapter,
+            chapter_no: 1,
+            target_unix: target,
+        }))
+    );
     for _ in 0..2 {
         assert_eq!(
             paid.resume_or_close_bound_paid_opening_one(free, &claim)

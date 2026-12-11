@@ -8,6 +8,7 @@ const { performance } = require('node:perf_hooks');
 const { approvePendingBookForIsolatedCi } = require('./site_moderation_ci.cjs');
 
 const { inspectChapterRelease } = require('./author_release_visual.cjs');
+const openingSettings = require('./author_opening_settings_visual.cjs');
 const { assertPinnedPublicCsp } = require('./flow_csp_fixture.cjs');
 
 const base = 'http://127.0.0.1:3098';
@@ -357,6 +358,8 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await page.waitForURL(base + '/me/settings');
       assert(await authorPriceForm.locator('[name="price_minor"]').inputValue() === '125',
         viewport + ': account default price was not persisted');
+      await openingSettings.account(page, base);
+      await inspect(page, viewport, 'author-paid-opening-settings');
       await page.goto(base + '/me/teams');
       const teamForm = page.locator('form[action="/me/teams"]');
       await teamForm.locator('[name="name"]').fill('Команда ' + viewport);
@@ -439,12 +442,16 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       await createForm.locator('[name="schedule_count"]').fill('5');
       await createForm.locator('[name="schedule_days"]').fill('1');
       await createForm.locator('[name="schedule_time"]').fill('06:00');
+      await openingSettings.creation(page);
       await inspectAuthorEditor(page, viewport, width, height, 'book');
       await page.getByRole('button', { name: 'Создать книгу' }).click();
       await page.waitForURL(/\/me\/books\/\d+$/);
 
       const bookId = page.url().split('/').pop();
       const bookSettings = base + '/me/books/' + bookId + '/settings';
+      await page.goto(bookSettings);
+      await openingSettings.book(page, bookSettings, bookId);
+      await inspect(page, viewport, 'book-paid-opening-settings');
       await page.goto(bookSettings);
       const bookPriceForm = page.locator('form[action="/me/books/' + bookId + '/settings/chapter-price"]');
       assert(await bookPriceForm.locator('[name="price_minor"]').inputValue() === '175',

@@ -98,13 +98,20 @@ pub(super) async fn publication_result(
     );
 }
 
-pub(super) async fn creation_related_selection(app: &Router, session: &str, target: i64) {
+pub(super) async fn creation_related_selection(
+    app: &Router,
+    session: &str,
+    revoked: &str,
+    target: i64,
+) {
     let page = send(app, request("GET", "/me/books/new", "", session, ORIGIN)).await;
     assert_eq!(page.status(), StatusCode::OK);
     let csrf_cookie = cookie(&page, "tor-dev-csrf=");
     let html = body_of(page).await;
     assert!(html.contains("name=\"related_book_ids\""));
     assert!(html.contains("id=\"related-title-search\""));
+    assert!(html.contains("<option value=\"off\" selected>"));
+    assert!(html.contains("name=\"opening_mode\""));
     let csrf = csrf_token(&html);
     let key = html
         .split("name=\"command_key\" value=\"")
@@ -115,6 +122,9 @@ pub(super) async fn creation_related_selection(app: &Router, session: &str, targ
         .unwrap();
     let cookies = format!("{session}; {csrf_cookie}");
     let form = format!("title=ENOT+explicit+related+selection+{target}&target_language=ru&command_key={key}&csrf_token={csrf}");
+    let form = format!(
+        "{form}&opening_mode=override&opening_enabled=on&opening_count=2&opening_days=4&opening_time=05%3A10&opening_cap=-1"
+    );
     let invalid = format!("{form}&related_book_ids={}", i64::MAX);
     assert_eq!(
         send(
@@ -126,6 +136,16 @@ pub(super) async fn creation_related_selection(app: &Router, session: &str, targ
         StatusCode::NOT_FOUND
     );
     let valid = format!("{form}&related_book_ids={target}&chapter_price_override_minor=175");
+    let invalid = valid.replace("opening_cap=-1", "opening_cap=-2");
+    assert_eq!(
+        send(
+            app,
+            request("POST", "/me/books", &invalid, &cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
     let created = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
     assert_eq!(created.status(), StatusCode::SEE_OTHER);
     let location = created.headers()[header::LOCATION]
@@ -135,15 +155,138 @@ pub(super) async fn creation_related_selection(app: &Router, session: &str, targ
     let replay = send(app, request("POST", "/me/books", &valid, &cookies, ORIGIN)).await;
     assert_eq!(replay.status(), StatusCode::SEE_OTHER);
     assert_eq!(replay.headers()[header::LOCATION], location.as_str());
+    let changed = valid.replace("opening_cap=-1", "opening_cap=9");
+    assert_eq!(
+        send(
+            app,
+            request("POST", "/me/books", &changed, &cookies, ORIGIN)
+        )
+        .await
+        .status(),
+        StatusCode::CONFLICT
+    );
     let settings = format!("{location}/settings");
     let price_page = send(app, request("GET", &settings, "", session, ORIGIN)).await;
     assert_eq!(price_page.status(), StatusCode::OK);
     let price_html = body_of(price_page).await;
     assert!(price_html.contains("Действующее значение: 175 коп."));
+    assert!(price_html.contains("<option value=\"override\" selected>"));
+    assert!(price_html.contains("value=\"05:10\""));
+    assert!(price_html.contains("name=\"configured_cap\" type=\"number\" min=\"-1\" value=\"-1\""));
     let settings = format!("{location}/settings/related");
     let linked = send(app, request("GET", &settings, "", session, ORIGIN)).await;
     assert_eq!(linked.status(), StatusCode::OK);
     assert!(body_of(linked)
         .await
         .contains(&format!("href=\"/books/{target}\"")));
+    opening_forms(app, session, revoked, &location).await;
+}
+
+async fn opening_forms(app: &Router, session: &str, revoked: &str, location: &str) {
+    let account = send(app, request("GET", "/me/settings", "", session, ORIGIN)).await;
+    assert_eq!(account.status(), StatusCode::OK);
+    let csrf_cookie = cookie(&account, "tor-dev-csrf=");
+    let html = body_of(account).await;
+    let csrf = csrf_token(&html);
+    let cookies = format!("{session}; {csrf_cookie}");
+    let form = html.split_once("id=\"author-paid-opening\"").unwrap().1;
+    assert!(form.contains("name=\"expected_revision\" value=\"0\""));
+    let payload = format!(
+        "expected_revision=0&enabled=on&chapters_per_slot=3&interval_days=2&moscow_time=23%3A50&configured_cap=5&csrf_token={csrf}"
+    );
+    let path = "/me/settings/paid-opening";
+    for (body, cookie, origin, status) in [
+        (payload.as_str(), session, ORIGIN, StatusCode::FORBIDDEN),
+        (
+            payload.as_str(),
+            cookies.as_str(),
+            "https://evil.example",
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        assert_eq!(
+            send(app, request("POST", path, body, cookie, origin))
+                .await
+                .status(),
+            status
+        );
+    }
+    let invalid = payload.replace("23%3A50", "24%3A00");
+    assert_eq!(
+        send(app, request("POST", path, &invalid, &cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        send(app, request("POST", path, &payload, &cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    assert_eq!(
+        send(app, request("POST", path, &payload, &cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::CONFLICT
+    );
+    let settings = format!("{location}/settings");
+    let path = format!("{settings}/paid-opening");
+    let saved = send(app, request("GET", &settings, "", &cookies, ORIGIN)).await;
+    assert_eq!(saved.status(), StatusCode::OK);
+    let saved = body_of(saved).await;
+    assert!(saved.contains("<option value=\"override\" selected>"));
+    let select = |revision, mode| {
+        format!(
+            "expected_ownership=1&expected_revision={revision}&mode={mode}&enabled=on&chapters_per_slot=2&interval_days=4&moscow_time=05%3A10&configured_cap=-1&csrf_token={csrf}"
+        )
+    };
+    let revoked = format!("{revoked}; {csrf_cookie}");
+    let inherit = select(1, "inherit");
+    assert_eq!(
+        send(app, request("POST", &path, &inherit, &revoked, ORIGIN))
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send(app, request("POST", &path, &inherit, &cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let saved = send(app, request("GET", &settings, "", &cookies, ORIGIN)).await;
+    assert_eq!(saved.headers()[header::CACHE_CONTROL], "no-store");
+    let saved = body_of(saved).await;
+    assert!(saved.contains("<option value=\"inherit\" selected>"));
+    assert!(saved.contains("глав за запуск: 3; интервал: 2 дн.; исходный лимит: 5."));
+    assert!(saved.contains("value=\"23:50\""));
+    let custom = select(2, "override");
+    let (a, b) = tokio::join!(
+        send(app, request("POST", &path, &custom, &cookies, ORIGIN)),
+        send(app, request("POST", &path, &custom, &cookies, ORIGIN))
+    );
+    assert!(matches!(
+        (a.status(), b.status()),
+        (StatusCode::SEE_OTHER, StatusCode::CONFLICT)
+            | (StatusCode::CONFLICT, StatusCode::SEE_OTHER)
+    ));
+    let saved = send(app, request("GET", &settings, "", &cookies, ORIGIN)).await;
+    let saved = body_of(saved).await;
+    assert!(saved.contains("<option value=\"override\" selected>"));
+    assert!(saved.contains("value=\"05:10\""));
+    assert!(saved.contains("name=\"configured_cap\" type=\"number\" min=\"-1\" value=\"-1\""));
+    let off = select(3, "off");
+    assert_eq!(
+        send(app, request("POST", &path, &off, &cookies, ORIGIN))
+            .await
+            .status(),
+        StatusCode::SEE_OTHER
+    );
+    let saved = send(app, request("GET", &settings, "", &cookies, ORIGIN)).await;
+    assert!(body_of(saved)
+        .await
+        .contains("<option value=\"off\" selected>"));
+    println!("ENOT_OPENING_NATIVE_SETTINGS_REVISION_AND_INHERITANCE_HTTP_OK");
+    println!("ENOT_OPENING_UNIFIED_CREATION_REPLAY_HTTP_OK");
 }
