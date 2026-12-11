@@ -39,7 +39,18 @@ pub struct Policy {
 }
 
 impl Policy {
-    /// Temporary editorial-only adapter; not the final mixed home policy.
+    /// Temporary mixed serving policy pending versioned administrative settings.
+    pub const fn mixed_preview() -> Self {
+        Self {
+            slots: MAX_SLOTS,
+            paid_limit: 0,
+            editorial_limit: 10,
+            owner_percent: 30,
+            owner_gap: 2,
+        }
+    }
+
+    /// Temporary editorial-only adapter for the existing selection port.
     pub const fn editorial_only() -> Self {
         Self {
             slots: MAX_SLOTS,

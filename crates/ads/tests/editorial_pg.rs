@@ -690,6 +690,9 @@ async fn chapter_end_editorial_skips_disjoint_genres_but_preserves_other_slots()
     f.clean().await;
 }
 
+#[path = "editorial_pg/home_mixed.rs"]
+mod home_mixed;
+
 #[tokio::test]
 #[ignore]
 async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
