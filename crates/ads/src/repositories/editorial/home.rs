@@ -3,18 +3,31 @@ use super::{limits, visibility::VISIBLE_CTE, PgEditorial};
 use crate::domain::editorial::{EditorialCard, EditorialError, HomeCard, Viewer};
 use crate::domain::home_allocation::MAX_CANDIDATES;
 use crate::domain::home_mix::{allocate, Candidate, Policy, Source};
+use crate::domain::home_pacing::{CampaignTarget, PacingSnapshot};
 use crate::services::home::HomeShelfStore;
 use async_trait::async_trait;
 use sqlx::Row;
 use tor_contracts::exposure::PromotionSlot;
 
-const EDITORIAL_POOL_LIMIT: i64 = 256;
+pub(super) const EDITORIAL_POOL_LIMIT: i64 = 256;
 // The minimum exploration budget is 256 - 64 = 192 candidates.
 const WALK_STRIDE: i64 = 192;
 
 #[async_trait]
 impl HomeShelfStore for PgEditorial {
     async fn home_cards(&self, viewer: Option<&Viewer>) -> Result<Vec<HomeCard>, EditorialError> {
+        self.home_cards_with_pacing(viewer, None).await
+    }
+
+    async fn home_pacing_targets(&self) -> Result<Vec<CampaignTarget>, EditorialError> {
+        super::pacing::targets(self).await
+    }
+
+    async fn home_cards_with_pacing(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
         if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
             return Err(EditorialError::Invalid);
         }
@@ -29,7 +42,10 @@ impl HomeShelfStore for PgEditorial {
             "{VISIBLE_CTE},
              active AS MATERIALIZED (
                SELECT DISTINCT ON(c.book_id) c.book_id,b.title,b.owner_user_id,
-                      c.id AS campaign_id,c.revision,c.priority
+                      c.id AS campaign_id,c.revision,c.priority,c.daily_view_target,
+                      c.starts_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
+                      AND c.updated_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
+                        AS pacing_eligible
                FROM editorial_campaigns c JOIN visible b ON b.id=c.book_id
                WHERE c.slot='home_promo_strip' AND c.status='active'
                  AND c.starts_at<=now() AND c.ends_at>now()
@@ -39,7 +55,8 @@ impl HomeShelfStore for PgEditorial {
                       count(*) OVER() AS pool_size
                FROM active
              ), editorial_pool AS (
-               SELECT book_id,title,owner_user_id,campaign_id,revision,priority
+               SELECT book_id,title,owner_user_id,campaign_id,revision,priority,
+                      daily_view_target,pacing_eligible
                FROM ranked
                ORDER BY mod(position+pool_size-mod(
                  floor(extract(epoch FROM now())/300)::bigint*$3::bigint,pool_size),pool_size),
@@ -82,11 +99,13 @@ impl HomeShelfStore for PgEditorial {
                                   -(SELECT count(*) FROM after_pivot) FROM budget)
              ), organic_pool AS (
                SELECT id AS book_id,title,owner_user_id,NULL::bigint AS campaign_id,
-                      NULL::bigint AS revision,NULL::smallint AS priority
+                      NULL::bigint AS revision,NULL::smallint AS priority,
+                      NULL::bigint AS daily_view_target,false AS pacing_eligible
                FROM (SELECT * FROM recent UNION ALL SELECT * FROM after_pivot
                      UNION ALL SELECT * FROM before_pivot) organic
              )
-             SELECT p.*,floor(extract(epoch FROM now())/300)::bigint AS bucket
+             SELECT p.*,floor(extract(epoch FROM now())/300)::bigint AS bucket,
+                    floor(extract(epoch FROM now()))::bigint AS now_epoch
              FROM (SELECT * FROM editorial_pool UNION ALL SELECT * FROM organic_pool) p"
         );
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
@@ -105,6 +124,7 @@ impl HomeShelfStore for PgEditorial {
             return Ok(Vec::new());
         };
         let bucket: i64 = first.try_get("bucket")?;
+        let now_epoch: i64 = first.try_get("now_epoch")?;
         let mut candidates = Vec::with_capacity(rows.len());
         let mut cards = Vec::with_capacity(rows.len());
         for row in rows {
@@ -118,9 +138,29 @@ impl HomeShelfStore for PgEditorial {
                 (Some(campaign_id), Some(revision), Some(priority))
                     if campaign_id > 0 && revision > 0 && (0..=100).contains(&priority) =>
                 {
+                    let base = u32::try_from(priority).map_err(|_| EditorialError::Unavailable)? + 1;
+                    let target: Option<i64> = row.try_get("daily_view_target")?;
+                    let weight = match (pacing, target) {
+                        (Some(snapshot), Some(daily_views))
+                            if row.try_get::<bool, _>("pacing_eligible")? && daily_views > 0 =>
+                        {
+                            snapshot.weight(
+                                base,
+                                CampaignTarget {
+                                    campaign_id,
+                                    book_id,
+                                    revision,
+                                    daily_views: u64::try_from(daily_views)
+                                        .map_err(|_| EditorialError::Unavailable)?,
+                                },
+                                now_epoch,
+                            )
+                        }
+                        _ => base,
+                    };
                     (
                         Source::Editorial,
-                        u32::try_from(priority).map_err(|_| EditorialError::Unavailable)? + 1,
+                        weight,
                         HomeCard::Editorial(EditorialCard {
                             campaign_id,
                             revision,

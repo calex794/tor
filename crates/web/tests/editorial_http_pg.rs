@@ -321,6 +321,7 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         ("starts_at", start.into()),
         ("ends_at", end.into()),
         ("priority", "90".into()),
+        ("daily_view_target", "500".into()),
     ]);
     let created = call(&app, "POST", PAGE, &cookie, ORIGIN, &strip_body).await;
     assert_eq!(created.status(), StatusCode::SEE_OTHER);
@@ -332,6 +333,8 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         .unwrap()
         .parse()
         .unwrap();
+    let management = html(call(&app, "GET", PAGE, &cookie, ORIGIN, "").await).await;
+    assert!(management.contains("Цель наблюдений за 24 часа: 500"));
     let enabled = call(
         &app,
         "POST",
