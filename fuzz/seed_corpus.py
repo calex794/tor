@@ -63,6 +63,8 @@ def seed(root: Path) -> None:
             "Глава 0: X\nТекст".encode(),
             b"\xff\x00",
             "=== Глава 3 ===\nТекст".encode(),
+            b"FZB:\x00\x00", b"FZB:\x00\x01", b"FZB:\x00\x02",
+            b"FZB:\x01\x00", b"FZB:\x01\x01", b"FZB:\x01\x02",
         ],
         "import_zip": [
             good_zip,

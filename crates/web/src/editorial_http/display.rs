@@ -1,6 +1,8 @@
+mod home_strip;
+
 use crate::{auth_cookies::CookiePolicy, pages};
 use axum::{http::HeaderMap, response::Html};
-use std::{fmt::Write as _, sync::Arc, time::Duration};
+use std::{collections::HashSet, fmt::Write as _, sync::Arc, time::Duration};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_ads::{
     domain::editorial::{EditorialCard, Viewer},
@@ -62,6 +64,7 @@ pub(crate) struct DisplayRuntime {
     previews: PgRecommendations,
     authority: Option<(PgAccounts, CookiePolicy)>,
     enabled: bool,
+    home_covers: Option<crate::cover_delivery::CoverDelivery>,
 }
 impl DisplayRuntime {
     pub(crate) fn new(
@@ -74,8 +77,74 @@ impl DisplayRuntime {
             previews,
             authority,
             enabled: super::enabled(),
+            home_covers: None,
         }
     }
+
+    pub(crate) fn with_home_covers(
+        mut self,
+        covers: Option<crate::cover_delivery::CoverDelivery>,
+    ) -> Self {
+        self.home_covers = covers;
+        self
+    }
+
+    async fn home_cover_ids(&self, ids: &[u64], budget: Duration) -> HashSet<u64> {
+        let Some(delivery) = self.home_covers.as_ref() else {
+            return HashSet::new();
+        };
+        if ids.is_empty() || budget.is_zero() {
+            return HashSet::new();
+        }
+        tokio::time::timeout(budget, delivery.available_card_ids(ids))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    }
+
+    async fn home_markup(
+        &self,
+        cards: &[EditorialCard],
+        viewer: Option<&Viewer>,
+        remaining: Duration,
+        issuer: Option<&dyn ObservationIssuer>,
+    ) -> String {
+        if cards.is_empty() {
+            return String::new();
+        }
+        let started = tokio::time::Instant::now();
+        let budget = remaining.saturating_sub(Duration::from_millis(25));
+        let occupied = cards.iter().map(|card| card.book_id).collect::<Vec<_>>();
+        let organic_budget = budget.min(Duration::from_millis(75));
+        let organic = if organic_budget.is_zero() || occupied.len() >= 40 {
+            Vec::new()
+        } else {
+            tokio::time::timeout(
+                organic_budget,
+                self.previews.home_organic_fill(
+                    viewer.map(|value| (value.user_id, &value.session_digest)),
+                    &occupied,
+                ),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+        };
+        let ids = occupied
+            .into_iter()
+            .chain(organic.iter().map(|(id, _)| *id))
+            .take(40)
+            .filter_map(|id| u64::try_from(id).ok())
+            .collect::<Vec<_>>();
+        let cover_budget = budget
+            .saturating_sub(started.elapsed())
+            .min(Duration::from_millis(100));
+        let covers = self.home_cover_ids(&ids, cover_budget).await;
+        home_strip::render(cards, &organic, &covers, issuer)
+    }
+
     pub(crate) async fn attach(
         &self,
         headers: &HeaderMap,
@@ -130,6 +199,12 @@ impl DisplayRuntime {
             .flatten()
             .unwrap_or_default();
         let remaining = Duration::from_millis(400).saturating_sub(started.elapsed());
+        if slot == PromotionSlot::HomePromoStrip {
+            let markup = self
+                .home_markup(&cards, viewer.as_ref(), remaining, observation)
+                .await;
+            return Html(html.0.replace(marker, &markup));
+        }
         let preview_budget = remaining.min(Duration::from_millis(150));
         let previews = if slot == PromotionSlot::ChapterEndFree
             && !cards.is_empty()
@@ -177,38 +252,7 @@ fn render_cards_with_previews(
         .first()
         .is_some_and(|card| card.slot == PromotionSlot::HomePromoStrip)
     {
-        // A home strip is one editorial Book offer, not a four-card shelf.
-        let card = &cards[0];
-        let proof = issuer
-            .and_then(|issuer| {
-                issuer.issue(CardObservation {
-                    book_id: card.book_id,
-                    surface: card.slot.surface(),
-                    editorial: Some(EditorialPlacement {
-                        campaign_id: card.campaign_id,
-                        revision: card.revision,
-                        slot: card.slot,
-                    }),
-                })
-            })
-            .map(|proof| format!(" data-flow-proof=\"{}\"", pages::escape_html(&proof)))
-            .unwrap_or_default();
-        return format!(
-            concat!(
-                "<section class=\"tor-promo-strip editorial-promotion\" data-promo-strip ",
-                "aria-label=\"Специальное предложение\" data-editorial-campaign=\"{}\"{}>",
-                "<div class=\"container tor-promo-strip__inner\">",
-                "<div class=\"tor-promo-strip__copy\">",
-                "<span class=\"tor-promo-strip__eyebrow\">Выбор редакции</span>",
-                "<strong>{}</strong></div>",
-                "<a data-flow-link class=\"ui-button tor-promo-strip__cta\" href=\"/books/{}\">",
-                "Открыть книгу</a></div></section>"
-            ),
-            card.campaign_id,
-            proof,
-            pages::escape_html(&card.title),
-            card.book_id
-        );
+        return home_strip::render(cards, &[], &HashSet::new(), issuer);
     }
     let mut items = String::new();
     for card in cards.iter().take(4) {
@@ -289,35 +333,6 @@ mod tests {
         assert!(!markup.contains("Выбор редакции"));
         assert!(markup.contains("<!--READER_END_ORGANIC_CARDS-->"));
     }
-    #[test]
-    fn home_strip_has_one_accessible_escaped_book_offer() {
-        let cards = vec![
-            EditorialCard {
-                campaign_id: 15,
-                revision: 3,
-                book_id: 20,
-                title: "<script>Акция & книга".into(),
-                slot: PromotionSlot::HomePromoStrip,
-            },
-            EditorialCard {
-                campaign_id: 16,
-                revision: 1,
-                book_id: 21,
-                title: "Другая книга".into(),
-                slot: PromotionSlot::HomePromoStrip,
-            },
-        ];
-        let markup = render_cards(&cards, None);
-        assert!(markup.contains("data-promo-strip"));
-        assert!(markup.contains("aria-label=\"Специальное предложение\""));
-        assert_eq!(markup.matches("data-editorial-campaign=").count(), 1);
-        assert!(markup.contains("/books/20"));
-        assert!(!markup.contains("/books/21"));
-        assert!(markup.contains("&lt;script&gt;Акция &amp; книга"));
-        assert!(!markup.contains("<script>"));
-        assert!(!markup.contains("data-flow-proof"));
-    }
-
     #[test]
     fn preview_does_not_mint_measurements_and_markup_is_escaped() {
         let cards = vec![EditorialCard {

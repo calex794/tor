@@ -26,7 +26,8 @@ class FuzzTargetPassportTests(unittest.TestCase):
         for row in self.rows:
             with self.subTest(target=row["id"]):
                 self.assertEqual(row["harness"], "fuzz/" + actual[row["id"]])
-                self.assertEqual(row["corpus_schema"], row["id"] + "-bytes-v1")
+                version = 2 if row["id"] == "import_text" else 1
+                self.assertEqual(row["corpus_schema"], f"{row['id']}-bytes-v{version}")
                 self.assertEqual(row["state"], "implemented_smoke_only")
                 self.assertEqual(row["coverage"]["status"], "not_measured")
                 self.assertEqual(set(row["coverage"]["scope"]),
