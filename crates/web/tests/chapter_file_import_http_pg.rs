@@ -456,11 +456,11 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer as _};
 
     // Global within this integration-test executable so the spawned HTTP
-    // tasks also emit the bounded, import-only diagnostic events.
+    // tasks also emit bounded import-only events directly to CI stderr.
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
-                .with_test_writer()
+                .with_writer(std::io::stderr)
                 .with_ansi(false)
                 .with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
                     metadata.target() == "tor::author_import_db"
@@ -629,6 +629,16 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
                 unexpected => {
                     // Drain all bounded requests rather than lose the remaining
                     // status and latency evidence at the first unexpected HTTP result.
+                    if unexpected == StatusCode::SERVICE_UNAVAILABLE {
+                        let source = if response.contains("Импорт временно недоступен.") {
+                            "database"
+                        } else if response.contains("Обработка файлов недоступна.") {
+                            "cpu"
+                        } else {
+                            "other"
+                        };
+                        println!("TOR_AUTHOR_CPU_CONTENTION_503 source={source}");
+                    }
                     unexpected_statuses.push((unexpected.as_u16(), elapsed.as_millis()));
                 }
             }
