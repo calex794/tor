@@ -1,7 +1,7 @@
 {
   "schema": "tor_fuzz_target_passports_v1",
   "reviewed_against": "e235deca1966ee2d0a57305b2cacddda9c6de502",
-  "scope": "Nine targets after FUZZ-09A; previous eight-target coverage baseline is historical, new exact-head tests pending.",
+  "scope": "Ten targets after FUZZ-10A; earlier coverage evidence remains historical; new target awaits exact-head CI.",
   "engine": {
     "name": "libFuzzer",
     "driver": "cargo-fuzz",
@@ -756,6 +756,73 @@
         ]
       },
       "isolation": "Only synthetic in-memory fixtures, no customer content, credentials, database or live network."
+    },
+    {
+      "id": "direct_entitlement",
+      "owner": "tor-commerce",
+      "priority": "P0",
+      "origin": "Authoritative purchased-edition record after repository join, including moderation, legal block and revocation.",
+      "seed_count": 8,
+      "corpus_schema": "direct_entitlement-bytes-v1",
+      "harness": "fuzz/fuzz_targets/direct_entitlement.rs",
+      "production": [
+        {
+          "path": "crates/commerce/src/services/entitlements.rs",
+          "symbols": [
+            "pub struct DirectPurchaseRecord",
+            "pub fn decide_direct_purchase(",
+            "if record.admin_hold",
+            "record.legal_blocked || record.hard_deleted",
+            "if record.revoked",
+            "if !record.canonical_readable",
+            "PositiveId::new(record.purchased_version_id)"
+          ]
+        }
+      ],
+      "limits": [
+        "Chapter and purchased version are positive i64 identifiers; five independent record flags; absent record denies.",
+        "Fuzz input 17 bytes of interest, zero-padded; production DB and authorization dispatch not called."
+      ],
+      "generation": "Flag mask and two arbitrary signed i64 values, with structured valid and invalid version controls; exhaustive 32-state fixed release test.",
+      "oracles": [
+        "Explicit table of 32 policy flag states gives the expected denial or conditional permit.",
+        "Absent purchase always denies; all admitted results preserve the exact chapter and version; invalid version never grants."
+      ],
+      "controls": [
+        "All 32 flag combinations crossed with i64::MIN, -1, 0, 1, i64::MAX and absent record, for minimum and maximum chapter IDs.",
+        "Every mutation also exercises valid and invalid version IDs and absent record."
+      ],
+      "gaps": [
+        "Does not establish authoritative DB join, session/CSRF, Layer/term access, grant dispatch or transaction/race behavior.",
+        "No claims about coverage until exact-head instrumented run."
+      ],
+      "next": "FUZZ-10: account validation and remaining entitlement/session controls; compare real SQL behavior in existing isolated PG acceptance.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/direct_entitlement.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_direct_entitlement(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/entitlement.rs",
+          "anchors": [
+            "fn check_case(",
+            "decide_direct_purchase(",
+            "const POLICY:",
+            "fn all_direct_entitlement_states("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/commerce/src/services/entitlements.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no SQL, live network, credentials or real user content."
     }
   ],
   "quality": {
