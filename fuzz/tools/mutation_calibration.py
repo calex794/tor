@@ -47,6 +47,7 @@ def run(argv, log, timeout):
         "completed_runs": int(matches[-1]) if matches else None,
         "panic": panic.group(1).strip() if panic else None,
         "signal": "ERROR: libFuzzer: deadly signal" in text,
+        "executed_file": bool(re.search(r"^Executed .+ in \d+ ms", text, re.MULTILINE)),
     }
 
 
@@ -161,9 +162,16 @@ def calibrate(case, baseline, seeds, work, build_dir, engine, host, profile, loc
         replay, replay_artifact = execute(binary, artifact, directory / "replay-mutant",
                                           profile, "mutant_replay", True)
         result["replay_mutant"] = replay
-        if not (assertion_crash(replay, replay_artifact)
-                and replay["panic"] == trial["panic"]
-                and sha(replay_artifact) == sha(artifact)):
+        # File-mode libFuzzer replay can omit writing a second crash artifact.
+        # The exact saved input is passed as a file, and the same panic must recur.
+        replay_matches = (replay.get("exit") == 77 and replay.get("signal") is True
+                          and replay.get("panic") == trial["panic"]
+                          and sha(artifact) == result["counterexample_sha256"])
+        if replay_artifact.exists():
+            replay_matches = (replay_matches and replay_artifact.is_file()
+                              and not replay_artifact.is_symlink()
+                              and sha(replay_artifact) == sha(artifact))
+        if not replay_matches:
             result["outcome"] = "inconclusive_replay"
             return result
     finally:
@@ -174,7 +182,9 @@ def calibrate(case, baseline, seeds, work, build_dir, engine, host, profile, loc
     control, _ = execute(baseline, artifact, directory / "replay-original",
                          profile, "original_replay", True)
     result["replay_original"] = control
-    result["outcome"] = "killed" if passed(control) else "inconclusive_original_replay"
+    verified = (passed(control) and control.get("executed_file")
+                and sha(artifact) == result["counterexample_sha256"])
+    result["outcome"] = "killed" if verified else "inconclusive_original_replay"
     return result
 
 
