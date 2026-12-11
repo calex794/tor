@@ -1,0 +1,1433 @@
+{
+  "schema": "tor_fuzz_boundary_review_v1",
+  "reviewed_against": "e835c05eb0be2c764cf24fe89e18b43f833a008c",
+  "scope": "FUZZ-04B1/B2/B3: selected input boundary families, not the complete review queue",
+  "target_evidence": {
+    "main": [
+      "delivery_contracts",
+      "encrypted_pack"
+    ],
+    "validated_on_unmerged_1743": [
+      "import_text",
+      "import_zip",
+      "import_docx",
+      "crypto_envelope"
+    ]
+  },
+  "boundaries": [
+    {
+      "id": "import_preview",
+      "priority": "P0",
+      "origin": "Author JSON preview: text, filename, base64 container, declared encoding",
+      "review": "partial",
+      "targets": [
+        "import_text",
+        "import_zip",
+        "import_docx"
+      ],
+      "evidence": [
+        {
+          "path": "crates/web/src/author_chapter_http/chapter_import.rs",
+          "anchors": [
+            "fn preview_source(",
+            "extract_zip_text(&bytes,",
+            "extract_docx_text(&bytes)?",
+            "parse_text(\"extracted.txt\", &extracted)?",
+            "owned_book(actor, id)"
+          ]
+        },
+        {
+          "path": "crates/books/src/services/chapter_file_import.rs",
+          "anchors": [
+            "pub fn parse_text(",
+            "MAX_IMPORT_BYTES: usize = 700_000",
+            "MAX_IMPORT_CHAPTERS: usize = 500",
+            "MAX_CHAPTER_CHARS: usize = 50_000"
+          ]
+        },
+        {
+          "path": "crates/books/src/services/zip_import.rs",
+          "anchors": [
+            "pub fn extract_zip_text(",
+            "MAX_ZIP_BYTES: usize = 1_250_000",
+            ".validate_header_consistency()"
+          ]
+        },
+        {
+          "path": "crates/books/src/services/docx_import.rs",
+          "anchors": [
+            "pub fn extract_docx_text(",
+            "MAX_DOCX_BYTES: usize = 1_250_000",
+            "allow_dtd: false",
+            "nodes_limit: 200_000"
+          ]
+        }
+      ],
+      "limits": "700000 canonical text bytes; 500 chapters; 50000 chars per chapter; 1250000 bytes per ZIP/DOCX; XML DTD disabled, 200000 nodes.",
+      "remaining": "Direct pure parsers exercised in #1743. JSON/base64 dispatch, ambiguous field combinations, actual request limits, authorization and confirmation are not established by those targets.",
+      "next": "Audit existing three targets, add exact boundary controls and isolate preview dispatch without weakening ownership; corroborate with existing HTTP/PG tests.",
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/me/books/{id}/chapters/import-preview",
+          "source": "crates/web/src/author_chapter_http.rs",
+          "handler": "chapter_import::preview",
+          "policy": "owner"
+        }
+      ]
+    },
+    {
+      "id": "import_staging_worker",
+      "priority": "P0",
+      "origin": "Approved author input crosses queue, database claim and staged object store",
+      "review": "partial",
+      "targets": [
+        "import_text"
+      ],
+      "evidence": [
+        {
+          "path": "crates/web/src/chapter_import_queue_http.rs",
+          "anchors": [
+            "async fn enqueue(",
+            "parse_text(&input.filename, &input.text)?",
+            "fingerprint_for_mode(mode, book_id, &chapters)",
+            "if expected != approved"
+          ]
+        },
+        {
+          "path": "crates/imports/src/repositories/s3.rs",
+          "anchors": [
+            "async fn get_verified(",
+            ".take(max_bytes as u64 + 1)",
+            "actual != *sha256"
+          ]
+        },
+        {
+          "path": "crates/web/src/chapter_import_worker.rs",
+          "anchors": [
+            "async fn run_claim(",
+            ".get_verified(",
+            "String::from_utf8(bytes)",
+            "mode_for_fingerprint(book_id, &chapters, &approved_fingerprint)",
+            "complete_chapter_import_job(claim.job_id, claim.epoch, &chapters)"
+          ]
+        }
+      ],
+      "limits": "700000 source bytes via MAX_IMPORT_BYTES; exact stored length/digest, chapter count and approved book/mode fingerprint.",
+      "remaining": "Parser coverage does not exercise claim epoch, replay/cancellation, remote truncation or atomic publication.",
+      "next": "Factor pure staged-source validation for libFuzzer; maintain disposable PG/S3 integration evidence for claim and commit fences.",
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/me/books/{book_id}/chapters/import-queue",
+          "source": "crates/web/src/chapter_import_queue_http.rs",
+          "handler": "enqueue",
+          "policy": "owner"
+        }
+      ]
+    },
+    {
+      "id": "chapter_media_upload",
+      "priority": "P0",
+      "origin": "Authenticated author multipart PNG/JPEG/WebP upload",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/web/src/author_chapter_images.rs",
+          "anchors": [
+            "async fn read_form(",
+            "count > 7",
+            "MAX_SOURCE_BYTES",
+            "async fn create(",
+            "validate_cover_source(&check_bytes, &check_mime)"
+          ]
+        },
+        {
+          "path": "crates/ingest/src/services/image_pipeline/mod.rs",
+          "anchors": [
+            "pub fn validate_cover_source(",
+            "MAX_SOURCE_BYTES: usize = 8 * 1024 * 1024",
+            "MAX_SOURCE_SIDE: u32 = 5_000",
+            "MAX_SOURCE_PIXELS: u64 = 24_000_000"
+          ]
+        },
+        {
+          "path": "crates/ingest/src/services/image_pipeline/decode.rs",
+          "anchors": [
+            "pub(crate) fn decode_image(",
+            ".set_limits(limits)",
+            "DynamicImage::from_decoder(decoder)"
+          ]
+        }
+      ],
+      "limits": "8 MiB source; 5000 pixels per side; 24000000 pixels; seven multipart fields; bounded body and CPU concurrency.",
+      "remaining": "No existing libFuzzer target directly exercises production raster validation/decode. Crypto integrity is not media parser coverage.",
+      "next": "FUZZ-13: use real validate_cover_source and small valid raster corpus with MIME, metadata, truncation and dimension boundaries; isolate transport tests.",
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/me/books/{id}/chapters/illustrated",
+          "source": "crates/web/src/author_chapter_images.rs",
+          "handler": "create",
+          "policy": "owner"
+        }
+      ]
+    },
+    {
+      "id": "cookie_csrf",
+      "priority": "P0",
+      "origin": "Untrusted Cookie, Origin, Sec-Fetch-Site and submitted CSRF token",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/web/src/auth_cookies.rs",
+          "anchors": [
+            "fn cookie_value(",
+            "headers.get_all(header::COOKIE)",
+            "if result.is_some()",
+            "fn valid_token(",
+            "token.len() == 43",
+            "fn valid_csrf(",
+            "fn same_origin("
+          ]
+        }
+      ],
+      "limits": "Session/CSRF token lexical length 43; duplicate cookie names denied; origin checks and token comparison are separate.",
+      "remaining": "Previous HTTP authorization checks are not a coverage-guided test of header parsing, token grammar or policy combinations.",
+      "next": "FUZZ-10: exercise real cookie/header functions via internal fuzz-only boundary; retain live revocation and database checks."
+    },
+    {
+      "id": "encrypted_pack_range",
+      "priority": "P0",
+      "origin": "Untrusted remote encrypted PACK object range bytes and metadata",
+      "review": "partial",
+      "targets": [
+        "encrypted_pack",
+        "delivery_contracts"
+      ],
+      "evidence": [
+        {
+          "path": "crates/storage/src/repositories/encrypted_pack_s3.rs",
+          "anchors": [
+            "pub async fn fetch_frame(",
+            "pub fn response_metadata_matches(",
+            "frame.verify_ciphertext(&bytes)?"
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/encrypted_pack.rs",
+          "anchors": [
+            "pub fn prepare_encrypted_pack(",
+            "pub fn verify_ciphertext(",
+            "pub fn verify_download("
+          ]
+        }
+      ],
+      "limits": "Exact range, content length and no content encoding; bounded stream and per-frame ciphertext digest.",
+      "remaining": "Existing targets cover pack layout, frame identity and digest invariants, not provider response metadata and stream behavior.",
+      "next": "FUZZ-12: target range/metadata and checked arithmetic with fake byte sources; corroborate actual S3 transport using existing integration."
+    },
+    {
+      "id": "free_pack_zstd",
+      "priority": "P0",
+      "origin": "Untrusted remote compressed FREE frame and range metadata",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/storage/src/repositories/free_pack_range_s3.rs",
+          "anchors": [
+            "pub fn response_metadata_matches(",
+            "async fn fetch_frame(",
+            "read_bounded_body("
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/free_pack_read.rs",
+          "anchors": [
+            "pub fn decode_exact_frame(",
+            "find_frame_compressed_size(encoded)",
+            ".window_log_max(20)",
+            "std::str::from_utf8(&decoded)",
+            "pub async fn read_reauthorized_pack_with_identity"
+          ]
+        }
+      ],
+      "limits": "Exact encoded frame size, one frame only, 200000 decoded bytes via MAX_FREE_MARKDOWN_BYTES, bounded Zstd window, SHA256 and UTF-8.",
+      "remaining": "Encrypted PACK layout target does not decode Zstd; remote stream and post-read authorization are separate.",
+      "next": "FUZZ-12: raw and valid constructed Zstd frames with size/digest/identity invariants; integration for read authorization races."
+    },
+    {
+      "id": "registered_chapter_open",
+      "priority": "P0",
+      "origin": "Attached PostgreSQL registry metadata and ciphertext from SINGLE/PACK",
+      "review": "partial",
+      "targets": [
+        "crypto_envelope",
+        "encrypted_pack"
+      ],
+      "evidence": [
+        {
+          "path": "crates/storage/src/repositories/paid_delivery/verified_source.rs",
+          "anchors": [
+            "async fn read_verified_chapter_inner(",
+            ".fetch_encrypted_frame(frame)",
+            "let opened = open_registered_paid_chapter("
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/crypto/open.rs",
+          "anchors": [
+            "pub(crate) fn open_registered_paid_chapter(",
+            "sha256_bytes(ciphertext) != *registry.ciphertext_sha256",
+            ".read_to_end(&mut plain)",
+            "sha256_bytes(&plain) != *registry.plaintext_sha256"
+          ]
+        }
+      ],
+      "limits": "Exact registered edition, ciphertext digest, authenticated AAD and wrapped key; bounded plaintext decode.",
+      "remaining": "Envelope fuzz target checks production seal/rewrap and independent AEAD/GZIP roundtrip. It does not invoke this private opener.",
+      "next": "FUZZ-12: internal fuzz-only harness for registered opener with synthetic keys, authenticated valid/mutated containers and plaintext limits; do not make private key or opening API public for tests."
+    },
+    {
+      "id": "registered_asset_open",
+      "priority": "P0",
+      "origin": "Attached chapter/image registry metadata and remote ciphertext",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/storage/src/repositories/paid_delivery/verified_asset.rs",
+          "anchors": [
+            "async fn read_verified_free_edition_asset(",
+            "let opened = open_registered_asset("
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/crypto/asset.rs",
+          "anchors": [
+            "pub(crate) fn open_registered_asset(",
+            "sha256_bytes(&plain) != *registry.plaintext_sha256",
+            "!valid_media(&plain, registry.media_type)"
+          ]
+        }
+      ],
+      "limits": "Exact asset edition, registered MIME, ciphertext length 32 through 8 MiB + 16, verified digest and AAD.",
+      "remaining": "Chapter envelope and PACK targets do not invoke the registered asset opener or establish raster decode safety.",
+      "next": "FUZZ-12/13: exercise private asset opener with synthetic fixtures; keep image decoder as independent target and actual authorization as integration."
+    },
+    {
+      "id": "browser_grant_decode",
+      "priority": "P0",
+      "origin": "Browser receives grant JSON and untrusted remote ciphertext/media",
+      "review": "runtime_specific",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/web/assets/newboo-paid-reader.mjs",
+          "anchors": [
+            "export async function decryptPaidGrant(",
+            "export async function decryptFreeGrant(",
+            "async function fetchVerifiedCiphertext(",
+            "async function decryptChapterCipher(",
+            "export async function decryptPaidAsset(",
+            "function boundedImageInfo("
+          ]
+        }
+      ],
+      "limits": "Browser-specific grant schema, expiry, S3 origin, exact digests, bounded streaming, WebCrypto and image dimensions.",
+      "remaining": "Rust targets cannot execute these JavaScript paths. Browser regression results are separate evidence, not libFuzzer coverage.",
+      "next": "Keep offline browser/WebCrypto fixture tests and compare shared invariants with Rust target outputs; no additional fuzz engine."
+    },
+    {
+      "id": "browser_verified_source",
+      "priority": "P0",
+      "origin": "Browser receives server-verified private text with response identity headers",
+      "review": "runtime_specific",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "crates/web/assets/newboo-paid-source.mjs",
+          "anchors": [
+            "async function readSelectedPaidText(",
+            "const reply = await fetch(",
+            "size <= 200000",
+            "offset + value.byteLength <= size",
+            "offset === size",
+            "crypto.subtle.digest(\"SHA-256\", bytes)"
+          ]
+        }
+      ],
+      "limits": "200000 UTF-8 bytes; 50000 code points; exact chapter/version/size/digest; no redirect.",
+      "remaining": "Not exercised by direct Rust reader manifest or crypto targets. Browser stream and header parsing remain runtime-specific.",
+      "next": "Add browser fixture controls for mismatched identity, size, hash and invalid UTF-8; keep test inputs synthetic."
+    },
+    {
+      "id": "mail_feedback",
+      "priority": "P0",
+      "origin": "Cloud relay event and authenticated service-to-service feedback body",
+      "review": "missing",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "ops/postbox-relay/index.py",
+          "anchors": [
+            "def select_event(",
+            "def handle_batch(",
+            "MAX_BATCH = 5",
+            "MAX_BODY = 65536",
+            "def sign("
+          ]
+        },
+        {
+          "path": "crates/web/src/auth/postbox_feedback.rs",
+          "anchors": [
+            "async fn receive(",
+            "fn single_header<'a>(",
+            ".authenticate(timestamp, signature, &body, now.as_secs())",
+            "record_verified_event(&event, &state.signer)"
+          ]
+        },
+        {
+          "path": "crates/mail/src/domain/postbox/relay.rs",
+          "anchors": [
+            "pub fn authenticate(",
+            "MAX_SKEW_SECONDS: u64 = 300",
+            "mac.verify_slice(&provided)",
+            "PostboxEvent::parse(body)"
+          ]
+        }
+      ],
+      "limits": "65536-byte body; one value per signature/timestamp header; 300-second timestamp skew; authenticated bytes before JSON; identity binding.",
+      "remaining": "Rust verifier and Python event reduction are distinct; neither is an existing libFuzzer target. Durable event replay requires DB tests.",
+      "next": "Use synthetic signing keys to reach valid/invalid Rust event parser paths with libFuzzer; test Python reduction and replay through existing deterministic fixtures.",
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/internal/mail/postbox-feedback",
+          "source": "crates/web/src/auth/postbox_feedback.rs",
+          "handler": "receive",
+          "policy": "postbox_relay"
+        }
+      ]
+    },
+    {
+      "id": "edge_proxy",
+      "priority": "P0",
+      "origin": "HTTP request envelope and forwarding headers at Nginx public edge",
+      "review": "runtime_specific",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "ops/home-ingress/vps-site.nginx.conf.example",
+          "anchors": [
+            "client_max_body_size 34m;",
+            "proxy_set_header X-Forwarded-For $remote_addr;",
+            "proxy_set_header Forwarded \"\";",
+            "proxy_buffering off;"
+          ]
+        },
+        {
+          "path": "ops/fallback/nginx-proxy.conf",
+          "anchors": [
+            "proxy_intercept_errors off;",
+            "error_page 502 503 504 $tor_fallback_target;"
+          ]
+        }
+      ],
+      "limits": "Template edge limit 34m, bounded headers/body timeouts, rewritten forwarding headers; fallback must not replace application errors.",
+      "remaining": "Example configuration is not proof of deployed settings or actual network behavior; implicit methods and middleware still pending review.",
+      "next": "Use local edge/config regression tests for forwarding and app-owned header parsing with libFuzzer. No production traffic or second engine."
+    },
+    {
+      "id": "operator_restore",
+      "priority": "P0",
+      "origin": "Operator-supplied restore configuration and remote backup metadata",
+      "review": "runtime_specific",
+      "targets": [],
+      "evidence": [
+        {
+          "path": "ops/verify-pg18-offsite-restore.sh",
+          "anchors": [
+            "unsafe restore target",
+            "restore target is nonempty or inaccessible"
+          ]
+        },
+        {
+          "path": "ops/verify-s3-offsite-restore.sh",
+          "anchors": [
+            "offsite restore remote must be a crypt backend",
+            "work=$(mktemp -d",
+            "sha256sum"
+          ]
+        }
+      ],
+      "limits": "Separate empty restore target; approved read-only encrypted backup remote; integrity checks. Operator trust is different from public request trust.",
+      "remaining": "Only selected script boundaries reviewed; do not claim complete backup/restore or CLI audit. Rust libFuzzer does not execute shell scripts.",
+      "next": "Review remaining operator/worker/config parsers and use isolated restore fixtures; never restore to live database or request actual credentials."
+    },
+    {
+      "id": "login_identity_and_return",
+      "priority": "P0",
+      "origin": "Login form identity/password and optional post-auth destination",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/account_form_http.rs",
+          "anchors": [
+            "pub(super) async fn login(",
+            "Form(form): Form<LoginForm>",
+            "Some(hash) => verify_password(&password, &hash)",
+            "auth_return_target"
+          ]
+        },
+        {
+          "path": "crates/accounts/src/services/login_identity.rs",
+          "anchors": [
+            "pub fn login_identity(",
+            "password.len() > 512",
+            "normalize_handle(raw)?",
+            "pub fn submitted_attempt_key(",
+            "fn account_attempt_key("
+          ]
+        },
+        {
+          "path": "crates/web/src/auth/account_form_http/login_admission.rs",
+          "anchors": [
+            "pub(super) async fn admit(",
+            ".find_user_by_login(identity)",
+            ".permit_login_account_attempt("
+          ]
+        },
+        {
+          "path": "crates/web/src/auth/account_form_http/return_target.rs",
+          "anchors": [
+            "fn auth_return_target(",
+            "raw_id.starts_with('0')",
+            "raw_id.parse::<i64>()"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/login",
+          "source": "crates/web/src/auth/account_form_http.rs",
+          "handler": "login",
+          "policy": "entry"
+        }
+      ],
+      "limits": "Separate email and handle namespaces; handle-login password <=512 bytes; allowlisted return destinations or positive canonical read IDs. Shared account-level admission budget.",
+      "remaining": "Existing route tests do not establish coverage-guided normalization, parsing or alias-budget identity invariants. Expensive Argon2 and database rate-limit checks are not appropriate per-mutation work.",
+      "next": "FUZZ-10: target production login identity and allowlisted redirect normalization; verify idempotence, invalid inputs and canonical aliases. Keep credential verification and rate limits in isolated integration tests."
+    },
+    {
+      "id": "session_revocation_and_renewal",
+      "priority": "P0",
+      "origin": "Authenticated session activity, revoke/logout forms and session identifiers",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/session_security.rs",
+          "anchors": [
+            "pub(super) async fn revoke(",
+            "fn valid_session_id(",
+            ".revoke_other_owned_sessions(",
+            ".revoke_owned_session(",
+            "pub(super) async fn logout("
+          ]
+        },
+        {
+          "path": "crates/accounts/src/services/security.rs",
+          "anchors": [
+            "SESSION_AGE_SECONDS: u32 = 30 * 24 * 60 * 60",
+            "SESSION_RENEWAL_INTERVAL_SECONDS: u32 = 24 * 60 * 60",
+            "pub fn session_token_digest("
+          ]
+        },
+        {
+          "path": "crates/accounts/src/repositories/sessions.rs",
+          "anchors": [
+            "pub async fn renew_session_on_activity(",
+            "s.revoked_at IS NULL AND s.expires_at>now()",
+            "pub async fn revoke_owned_session(",
+            "pub async fn revoke_other_owned_sessions("
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/me/security/sessions",
+          "source": "crates/web/src/auth/settings_routes.rs",
+          "handler": "session_security::revoke",
+          "policy": "session"
+        },
+        {
+          "method": "POST",
+          "template": "/logout",
+          "source": "crates/web/src/auth.rs",
+          "handler": "session_security::logout",
+          "policy": "csrf_only"
+        }
+      ],
+      "limits": "30-day session, renewal interval 24 hours; authenticated user and owned target, expiry/revocation fences and current password proof.",
+      "remaining": "Cookie grammar review is separate; actual database revocation, renewal and races need real transactional evidence. No dedicated libFuzzer lifecycle target.",
+      "next": "FUZZ-10/14: model expiry, activity and revocation as commands with an independent state oracle, map pure rules to actual code; corroborate with existing PG tests."
+    },
+    {
+      "id": "direct_purchase_command",
+      "priority": "P0",
+      "origin": "JSON single-chapter purchase and idempotency header; server-derived wallet",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/checkout.rs",
+          "anchors": [
+            "pub(super) async fn buy(",
+            "#[serde(deny_unknown_fields)]",
+            "IdempotencyKey::parse(raw)",
+            "WalletId::new(actor.get())",
+            "PurchaseCommand::new(",
+            "state.checkout.checkout_once(&command).await"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/money.rs",
+          "anchors": [
+            "pub struct MoneyMinor(i64);",
+            "pub fn from_rub_micros_exact(",
+            "pub struct IdempotencyKey(String);",
+            "bytes.len() != 43",
+            "pub struct PurchaseCommand",
+            "wallet_id.get() != actor_id.get()",
+            "expected_price.get() == 0",
+            "canonical_request_sha256"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/checkout.rs",
+          "anchors": [
+            "async fn checkout_once(",
+            "offer_locks::lock_books(&mut tx, &[chapter])",
+            "ON CONFLICT (user_id, command_key) DO NOTHING",
+            "CheckoutError::DuplicateKeyDifferentRequest",
+            "balance_minor >= $2",
+            "INSERT INTO reader_wallet_entries",
+            "tx.commit().await.map_err(unavailable)?"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/api/v1/purchases",
+          "source": "crates/web/src/auth.rs",
+          "handler": "checkout::buy",
+          "policy": "session"
+        }
+      ],
+      "limits": "Positive i64 IDs, nonnegative integer kopecks, positive charge, matching owner, canonical 43-character base64url command key; exact quote; atomic wallet/ledger/purchase transaction.",
+      "remaining": "FUZZ-02C1 tested selected HTTP/PG cases, not coverage-guided money arithmetic, command key canonicality or typed command invariants. A pure command test cannot establish transaction atomicity.",
+      "next": "FUZZ-11: exercise real MoneyMinor/LedgerDelta/IdempotencyKey/PurchaseCommand; independent i128 arithmetic and canonical intent oracle; retain PG replay, balance, rollback and concurrency controls."
+    },
+    {
+      "id": "batch_purchase_command",
+      "priority": "P0",
+      "origin": "JSON list of selected chapter editions and expected prices",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/checkout.rs",
+          "anchors": [
+            "pub(super) async fn buy_batch(",
+            "batch::buy_for_actor(&state, actor, &headers, input).await"
+          ]
+        },
+        {
+          "path": "crates/web/src/auth/checkout/batch.rs",
+          "anchors": [
+            "async fn buy_for_actor(",
+            "2..=MAX_BATCH_CHAPTERS",
+            "BatchPurchaseCommand::new(",
+            "state.checkout.checkout_batch_once(&command).await"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/batch_checkout.rs",
+          "anchors": [
+            "MAX_BATCH_CHAPTERS: usize = 20",
+            "offers.sort_by_key(",
+            ".windows(2)",
+            ".checked_add(offer.expected_price)",
+            "pub fn from_volume_preview(",
+            "if same != preview.quote"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/checkout/batch.rs",
+          "anchors": [
+            "pub async fn checkout_batch_once(",
+            "original_hash.as_slice() != command.request_sha256()",
+            "if balance < command.total().get()"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/api/v1/purchases/batch",
+          "source": "crates/web/src/auth.rs",
+          "handler": "checkout::buy_batch",
+          "policy": "session"
+        }
+      ],
+      "limits": "2–20 distinct chapter IDs; sorted canonical quote, positive prices, checked sum; volume preview bound to policy, quote and revisions.",
+      "remaining": "No dedicated coverage-guided batch/volume quote target. Existing integration evidence is distinct from domain coverage.",
+      "next": "FUZZ-11: generate bounded offer lists including duplicate IDs, reorderings, extreme integer totals and stale volume quote combinations; compare accepted totals and canonical identities to reference model."
+    },
+    {
+      "id": "grant_authority_and_direct_entitlement",
+      "priority": "P0",
+      "origin": "Paid grant JSON provenance plus authoritative purchase/version/revocation facts",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "evidence": [
+        {
+          "path": "crates/web/src/paid_grants_http/request_auth.rs",
+          "anchors": [
+            "async fn authenticate_grant(",
+            ".active_session_user(&session_token_digest(&session))",
+            "state.cookies.valid_csrf(headers, csrf)"
+          ]
+        },
+        {
+          "path": "crates/web/src/paid_grants_http/chapter_grants.rs",
+          "anchors": [
+            "async fn grant(",
+            "body.source.is_some() && purchase_id.is_some()",
+            "Some(GrantSource::Layer) => &state.layer",
+            "None => &state.entitlement",
+            "issue_paid_chapter_grant("
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/entitlements.rs",
+          "anchors": [
+            "async fn resolve_entitlement(",
+            "decide_direct_purchase(chapter_id, record)"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/services/entitlements.rs",
+          "anchors": [
+            "pub fn decide_direct_purchase(",
+            "if record.admin_hold",
+            "record.legal_blocked || record.hard_deleted",
+            "if record.revoked",
+            "if !record.canonical_readable",
+            "PositiveId::new(record.purchased_version_id)"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/api/v1/reader/chapters/{chapter_id}/delivery-grants",
+          "source": "crates/web/src/paid_grants_http.rs",
+          "handler": "chapter_grants::grant",
+          "policy": "session"
+        }
+      ],
+      "limits": "Session + strict JSON Origin/CSRF; explicit provenance cannot combine with direct purchase ID; direct purchase pins exact version; moderation, legal block and revocation deny.",
+      "remaining": "FUZZ-02C2 covered selected real PG/S3 cases. Delivery-contract and encryption targets do not invoke the pure entitlement decision or verify full authority dispatch.",
+      "next": "FUZZ-10: exhaust flag combinations and integer boundaries against independent policy table; verify no provenance fallthrough with isolated HTTP/PG controls."
+    },
+    {
+      "id": "refund_approval_and_rejection",
+      "priority": "P0",
+      "origin": "Administrator decision forms, step-up proof, revision, purchase/refund records",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/admin_refund_review/approval.rs",
+          "anchors": [
+            "pub(super) async fn submit(",
+            "state.cookies.valid_csrf(&headers, &form.csrf_token)",
+            ".approve_once("
+          ]
+        },
+        {
+          "path": "crates/web/src/auth/admin_refund_review/rejection.rs",
+          "anchors": [
+            "pub(super) async fn submit(",
+            "state.cookies.valid_csrf(&headers, &form.csrf_token)",
+            ".reject_once("
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/refund_approvals.rs",
+          "anchors": [
+            "pub fn approval_step_up_payload_digest(",
+            "pub async fn approve_once(",
+            "REFUND_APPROVAL_STEP_UP_SCOPE",
+            "platform.checked_add(creator) != Some(amount)",
+            ".checked_add(amount)"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/refund_decisions.rs",
+          "anchors": [
+            "pub fn rejection_step_up_payload_digest(",
+            "pub async fn reject_once(",
+            "expected_revision.checked_add(1)"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/refund_preflight.rs",
+          "anchors": [
+            "pub fn checked_swap_delta(",
+            ".checked_sub(source_minor)"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/odmen/finance/refunds/approve",
+          "source": "crates/web/src/auth/admin_refund_review.rs",
+          "handler": "approval::submit",
+          "policy": "admin_refund_approve"
+        },
+        {
+          "method": "POST",
+          "template": "/odmen/finance/refunds/reject",
+          "source": "crates/web/src/auth/admin_refund_review.rs",
+          "handler": "rejection::submit",
+          "policy": "admin_refund_reject"
+        }
+      ],
+      "limits": "Scoped one-time step-up, exact request revision, policy/ledger and exposure barriers; checked money arithmetic and purchase-bound reversal.",
+      "remaining": "Only approval/rejection and swap arithmetic traced here, not full refund preparation, payout or all posting paths. No dedicated libFuzzer refund target.",
+      "next": "FUZZ-11/14: target actual pure swap/digest/arithmetic rules and independent transition oracle; verify one-time proofs, race with first exposure and atomic ledger reversals using PG."
+    },
+    {
+      "id": "layer_checkout_and_term_access",
+      "priority": "P0",
+      "origin": "Paid Layer quote, current composition, prepaid/lifetime term and entitlement records",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/layer_checkout_api.rs",
+          "anchors": [
+            "async fn charge(",
+            "IdempotencyKey::parse(command_key)",
+            "LayerCheckoutCommand {",
+            ".buy(&command)"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/layers.rs",
+          "anchors": [
+            "Prepaid30Days",
+            "Lifetime",
+            "pub fn validate(&self)",
+            "self.wallet.get() != self.actor.get()"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/layers.rs",
+          "anchors": [
+            "pub async fn buy(&self, cmd: &LayerCheckoutCommand)",
+            "cmd.validate()?",
+            "LayerError::ReplayConflict",
+            "if available < price",
+            "if has_lifetime",
+            "GREATEST(now(),COALESCE((SELECT expires_at FROM prior),now()))",
+            "INTERVAL '30 days'"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/layer_entitlements.rs",
+          "anchors": [
+            "async fn resolve_entitlement(",
+            "if purchase_id.is_some()",
+            "t.started_at<=now()",
+            "t.expires_at IS NULL OR t.expires_at>now()",
+            "commerce_layer_term_revocations"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/api/v1/layers/{layer_id}/purchase",
+          "source": "crates/web/src/auth/layer_storefront.rs",
+          "handler": "layer_checkout_api::buy",
+          "policy": "scoped"
+        }
+      ],
+      "limits": "Verified server actor and exact offer/version/price; prepaid 30-day renewal extends the nonrevoked chain, lifetime term is distinct; start <= now < expiry, revocation overrides.",
+      "remaining": "Layer grant also uses the shared paid grant binding above; native form, composition editing and all term/finance SQL branches not fully reviewed. No dedicated coverage-guided term target.",
+      "next": "FUZZ-10/11/14: target actual command validation, extract/test pure term decisions only with preserved SQL semantics and independent time model; use disposable PG for interval, rollover, composition and race behavior."
+    },
+    {
+      "id": "editorial_campaign_command",
+      "priority": "P0",
+      "origin": "Administrator editorial promotion form and schedule/revision state",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "evidence": [
+        {
+          "path": "crates/web/src/editorial_http/admin.rs",
+          "anchors": [
+            "pub(super) async fn submit(",
+            "administrator(&state, &headers).await?",
+            "state.cookies.valid_csrf(&headers, &form.csrf_token)",
+            ".execute(&actor, &form.command_key, &command)"
+          ]
+        },
+        {
+          "path": "crates/ads/src/domain/editorial.rs",
+          "anchors": [
+            "Explicitly nonfinancial campaigns",
+            "pub fn normalize(&self)",
+            "value.len() > 40",
+            "0..=100",
+            "366 * 86_400",
+            "pub fn valid_command_key("
+          ]
+        },
+        {
+          "path": "crates/ads/src/services/editorial.rs",
+          "anchors": [
+            "pub async fn execute(",
+            ".apply(administrator, command_key, &command.normalize()?)"
+          ]
+        },
+        {
+          "path": "crates/ads/src/repositories/editorial/commands.rs",
+          "anchors": [
+            "async fn apply(",
+            "public.editorial_administrator()",
+            "pg_advisory_xact_lock",
+            "payload_hash",
+            "revision != command.expected_revision",
+            "status == \"ended\""
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/odmen/promotion/editorial",
+          "source": "crates/web/src/editorial_http/mod.rs",
+          "handler": "admin::submit",
+          "policy": "admin_editorial"
+        }
+      ],
+      "limits": "RFC3339 UTC instants with whole seconds; priority 0–100; schedule <=366 days; command key, live admin and exact revision. Current implementation explicitly nonfinancial.",
+      "remaining": "No libFuzzer target for command/date normalization. Do not invent a paid-ad debit flow from the ads crate name.",
+      "next": "FUZZ-15: structured command/date normalization target and reference schedule/state oracle; verify real eligibility, replay and transaction behavior in PG."
+    },
+    {
+      "id": "promo_offer_domain_candidate",
+      "priority": "P0",
+      "origin": "External promotion URL and offer draft domain types; actual external caller not yet verified",
+      "review": "candidate",
+      "targets": [],
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "evidence": [
+        {
+          "path": "crates/ads/src/domain/promo_offer.rs",
+          "anchors": [
+            "No money, purchase evidence, user history or active serving",
+            "pub fn parse(value: &str)",
+            "value.len() > 2048",
+            "url.host_str() != Some(\"boosty.to\")",
+            "url.fragment().is_some()",
+            "pub struct PromoDraft",
+            "end.checked_sub(start)"
+          ]
+        }
+      ],
+      "http_bindings": [],
+      "limits": "HTTPS Boosty host, bounded URL, no credentials/fragment, creative and schedule validation; external offer does not prove purchase or subscriber status.",
+      "remaining": "Only domain source examined. No active HTTP binding or runtime reachability established; keep as a candidate, not an exercised attack surface.",
+      "next": "Trace actual callers and feature state before deciding target/passport or documented exclusion. No live external provider requests."
+    },
+    {
+      "id": "registration_validation",
+      "priority": "P0",
+      "origin": "Public registration form: mailbox, optional display name and password",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "98da087ef33f9d196d158a33da53aa7d87d0bf05",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/account_form_http.rs",
+          "anchors": [
+            "pub(super) async fn register(",
+            "rules::registration_with_optional_name(",
+            "login_limiter::limit(&state, \"register\""
+          ]
+        },
+        {
+          "path": "crates/accounts/src/services/validation.rs",
+          "anchors": [
+            "pub fn registration(",
+            "registration_email(email)?",
+            "pub fn registration_with_optional_name(",
+            "(1..=80).contains(&length)",
+            "(12..=128).contains(&password.chars().count())",
+            "password.len() > 512"
+          ]
+        },
+        {
+          "path": "crates/accounts/src/domain/email.rs",
+          "anchors": [
+            "pub fn registration_email(",
+            "pub fn delivery_address(",
+            "address.len() > 254",
+            "local.len() > 64",
+            "idna::domain_to_ascii_strict(domain)",
+            "label.len() > 63"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/register",
+          "source": "crates/web/src/auth/account_form_http.rs",
+          "handler": "register",
+          "policy": "entry"
+        }
+      ],
+      "limits": "Display name 1–80 characters, password 12–128 characters and <=512 bytes, mailbox <=254 bytes, ASCII local <=64 bytes, bounded DNS/IDNA labels.",
+      "remaining": "Actual normalization and validation not targeted; mailbox syntax does not prove delivery or identity ownership. Generated public name uses OS RNG.",
+      "next": "FUZZ-10: structured mailbox/name/password inputs, independent acceptance and normalization checks; integration for identity uniqueness and delivery."
+    },
+    {
+      "id": "password_recovery",
+      "priority": "P0",
+      "origin": "Recovery forms and credential-bound reset token",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "98da087ef33f9d196d158a33da53aa7d87d0bf05",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/password_reset.rs",
+          "anchors": [
+            "pub(super) async fn request(",
+            "pub(super) async fn confirm(",
+            "form.token.len() != 43",
+            "password_reset(&form.new_password, &form.confirm_password)",
+            ".live_reset_password_hash(",
+            ".consume_password_reset("
+          ]
+        },
+        {
+          "path": "crates/accounts/src/services/validation.rs",
+          "anchors": [
+            "pub fn password_reset(",
+            "new_password != confirmation",
+            "new_password.len() > 512"
+          ]
+        },
+        {
+          "path": "crates/accounts/src/repositories/password_reset.rs",
+          "anchors": [
+            "pub async fn issue_password_reset(",
+            "pub async fn consume_password_reset(",
+            "consumed_at IS NULL AND expires_at>now() FOR UPDATE",
+            "proof.as_deref() != Some(session_token_digest(&current).as_slice())",
+            "UPDATE sessions SET revoked_at=now()",
+            "UPDATE password_reset_tokens SET consumed_at=now()"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/forgot-password",
+          "source": "crates/web/src/auth/settings_routes.rs",
+          "handler": "password_reset::request",
+          "policy": "recovery"
+        },
+        {
+          "method": "POST",
+          "template": "/reset-password",
+          "source": "crates/web/src/auth/settings_routes.rs",
+          "handler": "password_reset::confirm",
+          "policy": "recovery"
+        }
+      ],
+      "limits": "43-character token grammar, password confirmation and policy, live unconsumed expiry and exact credential fingerprint, successful reset revokes sessions and outstanding proofs without logging in.",
+      "remaining": "No coverage-guided validation/lifecycle target. Keep Argon2, rate limits, delivery and atomic proof use in isolated integration tests.",
+      "next": "FUZZ-10/14: real password validation, token grammar and reference recovery-state transitions; PG checks concurrent consume, credential change and revocation."
+    },
+    {
+      "id": "purchase_revenue_allocation",
+      "priority": "P0",
+      "origin": "Typed gross, approved fee policy, frozen shares and persisted refund deadline",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "98da087ef33f9d196d158a33da53aa7d87d0bf05",
+      "evidence": [
+        {
+          "path": "crates/commerce/src/repositories/checkout/revenue.rs",
+          "anchors": [
+            "async fn load_terms(",
+            "calculate_purchase_allocation(",
+            ".creator_holds("
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/revenue_allocation.rs",
+          "anchors": [
+            "pub fn calculate_purchase_allocation(",
+            "total_share != 100",
+            "fee_numerator + HALF_BASIS",
+            "apportionment::allocate(",
+            "if allocated != creator_pool",
+            "pub fn creator_holds(",
+            "MissingRefundDeadline"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/apportionment.rs",
+          "anchors": [
+            "pub(super) fn allocate(",
+            "i128::from(total_minor) * i128::from(weight)",
+            "weight_sum != denominator",
+            ".then_with(|| left.recipient_id.cmp(&right.recipient_id))"
+          ]
+        }
+      ],
+      "http_bindings": [],
+      "limits": "Nonnegative integer kopecks, positive gross, fee 0–10000 bps, unique positive shares totaling 100%, round-half-up fee, largest-remainder tie break by recipient ID. Holds use persisted refund deadline.",
+      "remaining": "Internal caller traced from checkout revenue; no distinct route or dedicated target. Pure allocation does not establish committed ledger correctness.",
+      "next": "FUZZ-11: real allocation and hold functions; i128 independent conservation, permutation and remainder oracle; PG verifies immutable posting and reversal."
+    },
+    {
+      "id": "creator_payout_posting",
+      "priority": "P0",
+      "origin": "Administrator payout approval, request amount, one-time step-up and wallet reserve facts",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "98da087ef33f9d196d158a33da53aa7d87d0bf05",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/admin_creator_payouts/posting.rs",
+          "anchors": [
+            "pub(super) async fn submit(",
+            "payout_step_up_payload_digest(actor, id, intent.amount_minor, reason)",
+            ".issue_administrator_payout_step_up(",
+            ".approve_once(actor, &digest, &proof, id, intent.amount_minor, reason)"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/creator_payout_posting.rs",
+          "anchors": [
+            "pub fn payout_step_up_payload_digest(",
+            "pub async fn approve_once(",
+            ".checked_sub(amount)",
+            ".checked_add(totals.mature_minor)",
+            ".checked_sub(totals.open_refund_hold_minor)",
+            "if signed < amount || actual_balance < amount",
+            "step_up_used_at IS NULL"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/odmen/finance/payouts/{id}/post",
+          "source": "crates/web/src/auth/admin_creator_payouts.rs",
+          "handler": "posting::submit",
+          "policy": "admin_payout"
+        }
+      ],
+      "limits": "Internal wallet posting only, not bank transfer; live role/session, amount-bound proof, checked reserve and matured-funds arithmetic, sufficient actual balance and atomic debit.",
+      "remaining": "Preparation/rejection and payout quote need review; no dedicated target for pure arithmetic and intent digest. PG transaction correctness remains separate.",
+      "next": "FUZZ-11/14: pure payout amount and proof-binding rules with independent i128 oracle, real DB integration for materialization, replay and debit."
+    },
+    {
+      "id": "book_registration_moderation",
+      "priority": "P0",
+      "origin": "Moderator confirmation form, revision, owner/reviewer and book status",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "98da087ef33f9d196d158a33da53aa7d87d0bf05",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/moderation_registration.rs",
+          "anchors": [
+            "pub(super) async fn decide(",
+            "moderation_confirm::was_confirmed(",
+            ".moderate_book_registration("
+          ]
+        },
+        {
+          "path": "crates/accounts/src/repositories/moderation_registration.rs",
+          "anchors": [
+            "pub async fn moderate_book_registration(",
+            "reason.len() > 2000",
+            "owner == Some(reviewer)",
+            "before != \"pending_moderation\"",
+            "current_revision != expected_revision",
+            ".checked_add(1)",
+            "INSERT INTO book_registration_decisions"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/moderation/books/{id}/registration",
+          "source": "crates/web/src/auth/moderation_registration.rs",
+          "handler": "decide",
+          "policy": "scoped"
+        }
+      ],
+      "limits": "Positive book/revision, approve or reject only, rejection reason required, <=2000 reason bytes, owner cannot review own book, exact pending revision, no held/deleted book.",
+      "remaining": "Other moderation paths and actual role transaction remain separate; no coverage-guided decision-validation target.",
+      "next": "FUZZ-14/15: actual pure transition rules with role/revision/status model after safe test boundary; PG corroborates self-review denial and atomic decision."
+    },
+    {
+      "id": "reading_progress_sync",
+      "priority": "P0",
+      "origin": "Free, archived-free and purchased reading position JSON, version and CAS revision",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "98da087ef33f9d196d158a33da53aa7d87d0bf05",
+      "evidence": [
+        {
+          "path": "crates/web/src/auth/sync_actions.rs",
+          "anchors": [
+            "pub(super) async fn put_free(",
+            "pub(super) async fn put_archived_free(",
+            "pub(super) async fn put_purchased(",
+            ".free_source_position(",
+            ".save_archived_free(",
+            "valid_text_place(place, &blocks)",
+            ".save_purchased("
+          ]
+        },
+        {
+          "path": "crates/reading/src/services/progress.rs",
+          "anchors": [
+            "pub fn valid_text_place(",
+            "place.char_offset > 100_000",
+            "text.encode_utf16().count()",
+            "pub fn is_completed_place("
+          ]
+        },
+        {
+          "path": "crates/reading/src/services/sync.rs",
+          "anchors": [
+            "pub fn positive_id(",
+            "raw.len() > 19",
+            "pub fn checked_place(",
+            "revision < 0",
+            "1..=200",
+            "0..=100_000"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "PUT",
+          "template": "/api/v1/me/progress/free",
+          "source": "crates/web/src/auth.rs",
+          "handler": "sync_actions::put_free",
+          "policy": "scoped"
+        },
+        {
+          "method": "PUT",
+          "template": "/api/v1/me/progress/purchased",
+          "source": "crates/web/src/auth.rs",
+          "handler": "sync_actions::put_purchased",
+          "policy": "scoped"
+        },
+        {
+          "method": "PUT",
+          "template": "/api/v1/me/progress/archived-free",
+          "source": "crates/web/src/auth/saved_free_chapters.rs",
+          "handler": "super::sync_actions::put_archived_free",
+          "policy": "scoped"
+        }
+      ],
+      "limits": "Positive i64 IDs, revision >=0, block 1–200, offset 0–100000 UTF-16 units with actual text bounds. Position is never an entitlement; completion only exact last nonblank block endpoint.",
+      "remaining": "reader_manifest is related but does not execute this reading service/transport; exact entitlement and revision fences require PG evidence.",
+      "next": "FUZZ-06/15: check existing reader_manifest scope, then exercise real sync/progress validators with Unicode and independent completion oracle; integrate revision/ownership tests."
+    },
+    {
+      "id": "recommendation_feedback",
+      "priority": "P1",
+      "origin": "Authenticated hide/clear command, book ID, preference epoch/revision and idempotency key",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "98da087ef33f9d196d158a33da53aa7d87d0bf05",
+      "evidence": [
+        {
+          "path": "crates/web/src/recommendation_http/api.rs",
+          "anchors": [
+            "pub(super) async fn feedback(",
+            "idempotency_key(&headers)",
+            "book_id(&body.book_id)",
+            ".set_feedback(actor, book, body.choice, body.expected_revision, key)"
+          ]
+        },
+        {
+          "path": "crates/recommendations/src/domain/feedback.rs",
+          "anchors": [
+            "pub fn token_digest(",
+            "pub fn book_id(",
+            "id.to_string() != value",
+            "pub fn hidden(self)"
+          ]
+        },
+        {
+          "path": "crates/recommendations/src/services/feedback.rs",
+          "anchors": [
+            "pub fn validate_revision(",
+            "0..i64::MAX"
+          ]
+        },
+        {
+          "path": "crates/recommendations/src/repositories/feedback/preferences.rs",
+          "anchors": [
+            "pub async fn set_feedback(",
+            "expected / REVISION_STRIDE != epoch",
+            "commands >= 30",
+            "old.is_none() && count >= 1000",
+            "book_revision >= REVISION_STRIDE - 1",
+            "pub async fn hidden_books("
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "POST",
+          "template": "/api/v1/me/recommendation-feedback",
+          "handler": "api::feedback",
+          "policy": "scoped",
+          "source": "crates/web/src/recommendation_http/mod.rs"
+        },
+        {
+          "method": "GET",
+          "template": "/api/v1/me/recommendation-feedback",
+          "handler": "api::feedback_list",
+          "policy": "scoped",
+          "source": "crates/web/src/recommendation_http/mod.rs"
+        }
+      ],
+      "limits": "Canonical positive book ID, bounded revision and token, 30 commands/minute and 1000 preferences; exact replay does not reapply or extend retention; live visibility gate.",
+      "remaining": "Current impression/activation handlers examined return retired(), so do not infer active observation ingestion. Serving exclusions and ranking need separate trace. No dedicated target.",
+      "next": "FUZZ-15: real ID/token/revision validators and preference-transition oracle; verify live exclusion, idempotency, privacy and retention in PG."
+    },
+    {
+      "id": "public_search_filters_and_cursor",
+      "priority": "P1",
+      "origin": "Public catalog JSON query, filters, sort and numeric/lexical keyset cursors",
+      "review": "missing",
+      "targets": [],
+      "reviewed_against": "98da087ef33f9d196d158a33da53aa7d87d0bf05",
+      "evidence": [
+        {
+          "path": "crates/search/src/api/mod.rs",
+          "anchors": [
+            "async fn search_books(",
+            "Query(query): Query<SearchQuery>",
+            "query.include_total && query.after.is_some()",
+            ".search_catalog("
+          ]
+        },
+        {
+          "path": "crates/search/src/repositories/mod.rs",
+          "anchors": [
+            "pub async fn search_catalog(",
+            "CatalogSort::parse(sort)?",
+            "validate_browse(",
+            "catalog::read_lexical_page("
+          ]
+        },
+        {
+          "path": "crates/search/src/domain/mod.rs",
+          "anchors": [
+            "pub fn validate_browse(",
+            "1..=100",
+            "term.trim().chars().count() > 80",
+            "genre.chars().count() > 40",
+            "value.len() > 32"
+          ]
+        },
+        {
+          "path": "crates/search/src/repositories/catalog.rs",
+          "anchors": [
+            "fn encode_lexical_cursor(",
+            "fn decode_lexical_cursor(",
+            "raw.len() > 2048",
+            "hex.len() % 2 != 0",
+            "decoded.contains(&0)",
+            "String::from_utf8(decoded)",
+            "decode_lexical_cursor(after, sort)?"
+          ]
+        }
+      ],
+      "http_bindings": [
+        {
+          "method": "GET",
+          "template": "/api/v1/search/books",
+          "source": "crates/search/src/api/mod.rs",
+          "handler": "search_books",
+          "policy": "public"
+        }
+      ],
+      "limits": "Page 1–100, query <=80 chars, normalized genre/tag/fandom <=40 chars, language <=32 bytes, lexical cursor <=2048 bytes with exact sort prefix, UTF-8 and positive ID.",
+      "remaining": "SQL ordering and live catalog visibility are not covered by parser tests; lexical private helper must be reached through a safe test boundary. No dedicated target.",
+      "next": "FUZZ-15: real search normalization and cursor roundtrip/rejection; compare canonical values and exercise extreme IDs and Unicode; PG checks pagination/filter consistency."
+    }
+  ],
+  "unresolved": [
+    "Reconciliation tool accounts for every current literal HTTP binding and lexical signal group. Explicit HTTP mappings are partial; associated source files are not proof that every lexical signal was traced.",
+    "Review pending HTTP bindings and lexical groups: remaining admin sessions, grant modes, refund preparation/payout quotes, other moderation, serving/ranking, support, mail, sharing, team and book lifecycle handlers. Confirm caller of promo offer candidate.",
+    "Complete frontend, edge, worker, DB, operator and feature/implicit-method inventory.",
+    "Exact production symbol passports, source coverage, persistent corpus, boundary controls and failure triage."
+  ],
+  "tranches": [
+    {
+      "id": "FUZZ-04B1",
+      "reviewed_against": "e835c05eb0be2c764cf24fe89e18b43f833a008c",
+      "families": 13
+    },
+    {
+      "id": "FUZZ-04B2",
+      "reviewed_against": "d30ecc6f1c0b04f3028d980ab8f289166312065a",
+      "families": 9
+    },
+    {
+      "id": "FUZZ-04B3",
+      "reviewed_against": "98da087ef33f9d196d158a33da53aa7d87d0bf05",
+      "families": 8
+    }
+  ]
+}

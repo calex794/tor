@@ -180,7 +180,7 @@ impl PublicCoverKind {
         }
     }
 
-    fn as_str(self) -> &'static str {
+    const fn as_str(self) -> &'static str {
         match self {
             Self::Card => "card",
             Self::Main => "main",
@@ -308,6 +308,9 @@ mod public_cover_tests {
 
     #[test]
     fn accepts_only_bounded_cover_variants() {
+        const CARD: &str = PublicCoverKind::Card.as_str();
+        const MAIN: &str = PublicCoverKind::Main.as_str();
+        assert_eq!((CARD, MAIN), ("card", "main"));
         assert!(PublicCoverKind::from_route("card").is_some());
         assert!(PublicCoverKind::from_route("main").is_some());
         for invalid in ["", "CARD", "../card", "source", "thumb", "card/../main"] {

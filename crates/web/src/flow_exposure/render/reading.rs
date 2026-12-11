@@ -36,7 +36,7 @@ enum State {
     ReadingRecorded,
 }
 impl State {
-    fn key(self) -> &'static str {
+    const fn key(self) -> &'static str {
         match self {
             Self::Unknown => "unknown",
             Self::ObservedWithoutReading => "observed-without-verified-reading",
@@ -136,6 +136,23 @@ mod tests {
             ..Default::default()
         }
     }
+    #[test]
+    fn reading_keys_are_const_and_exact() {
+        const KEYS: [&str; 3] = [
+            State::Unknown.key(),
+            State::ObservedWithoutReading.key(),
+            State::ReadingRecorded.key(),
+        ];
+        assert_eq!(
+            KEYS,
+            [
+                "unknown",
+                "observed-without-verified-reading",
+                "reading-recorded"
+            ]
+        );
+    }
+
     #[test]
     fn badge_requires_current_health_sample_and_all_chapter_evidence() {
         let full = health();

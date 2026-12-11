@@ -2,6 +2,11 @@ name: TOR PostgreSQL runtime
 on:
   workflow_dispatch:
     inputs:
+      collect_coverage:
+        description: 'Measure Rust source coverage for the existing disposable PostgreSQL shards'
+        required: false
+        type: boolean
+        default: false
       s061_previous_sha:
         description: 'Optional previous TOR SHA for the populated-schema upgrade and rollback drill'
         required: false
@@ -24,7 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [foundation, reading, commerce]
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '' && 75 || 30 }}
+    timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '')) && 75 || 30 }}
     services:
       postgres:
         image: postgres:18
@@ -65,7 +70,23 @@ jobs:
         with:
           toolchain: '1.100.1'
           components: rustfmt, clippy
+      - name: Opt in to coverage before any Rust build
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        env:
+          PREVIOUS_SHA: ${{ inputs.s061_previous_sha }}
+        run: |
+          set -euo pipefail
+          test -z "$PREVIOUS_SHA"
+          test ! -e target
+          rustup component add llvm-tools-preview --toolchain 1.100.1
+          mkdir -p "$RUNNER_TEMP/runtime-coverage/raw"
+          echo 'RUSTFLAGS=-C instrument-coverage' >> "$GITHUB_ENV"
+          echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_TEST_DEBUG=0' >> "$GITHUB_ENV"
+          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/runtime-coverage/raw/%m-%p.profraw" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
           shared-key: postgres-runtime-no-debug-v1
       - name: Disk usage after cache restore
@@ -198,6 +219,12 @@ jobs:
           PGPASSWORD=tor-ci-migrate PGUSER=tor_migrator PGDATABASE=tor_ci psql -X -v ON_ERROR_STOP=1 < tools/ci_pg_runtime_fixtures/sequences.sql
       - name: Set ENOT audit screenshot directory
         run: printf '%s\n' "TOR_ENOT_AUDIT_SHOTS=$RUNNER_TEMP/enot-ui-special" >> "$GITHUB_ENV"
+      - name: Install pinned public API schema fuzzer (isolated PG only)
+        if: ${{ matrix.shard == 'commerce' }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/tor-api-fuzz-venv"
+          "$RUNNER_TEMP/tor-api-fuzz-venv/bin/python" -m pip --isolated install --disable-pip-version-check --only-binary=:all: -r tools/api_fuzz_requirements.txt
+          printf '%s\n' "TOR_API_FUZZ_PYTHON=$RUNNER_TEMP/tor-api-fuzz-venv/bin/python" >> "$GITHUB_ENV"
       - name: Database and HTTP integration
         run: bash tools/ci_pg_runtime_acceptance.sh
 
@@ -322,6 +349,21 @@ jobs:
           cargo test -p tor-reading --test notification_preferences_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_access_audit_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_sessions_http_pg a_03_ -- --ignored --test-threads=1
+      - name: Collect coverage after successful runtime acceptance
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          python3 tools/global_coverage_pg.py \
+            --profile "postgres:${{ matrix.shard }}" \
+            --work "$RUNNER_TEMP/runtime-coverage" \
+            --output "$RUNNER_TEMP/runtime-coverage-evidence/postgres-${{ matrix.shard }}.json"
+      - name: Retain successful runtime coverage evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-runtime-postgres-${{ matrix.shard }}-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime-coverage-evidence/
+          if-no-files-found: error
+          retention-days: 14
       - name: D-04 diagnostic HTTP logs
         if: ${{ failure() && matrix.shard == 'foundation' }}
         run: |

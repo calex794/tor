@@ -154,7 +154,28 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 for lane in ("paid", "free", "import"):
                     self.assertIn(f"{lane}_evidence: ", job)
                 self.assertIn("format('tor-paid-e2e-{0}-visual', matrix.lane)", job)
-                self.assertIn("    timeout-minutes: 35", job)
+                # Coverage is explicitly opted in; ordinary CI retains the
+                # original hard limit, including on push and unrelated PRs.
+                coverage_gate = (
+                    "((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || "
+                    "(github.event_name == 'pull_request' && "
+                    "contains(format('-{0}-', github.head_ref), '-test-coverage-')))"
+                )
+                timeout = "    timeout-minutes: ${{ " + coverage_gate + " && 75 || 35 }}"
+                self.assertEqual(
+                    re.findall(r"^    timeout-minutes:.*$", job, re.MULTILINE),
+                    [timeout],
+                )
+                self.assertIn(
+                    "      - name: Opt in to coverage before any Rust build\n"
+                    "        if: ${{ " + coverage_gate + " }}\n",
+                    job,
+                )
+                self.assertIn(
+                    "      - uses: Swatinem/rust-cache@v2\n"
+                    "        if: ${{ !" + coverage_gate + " }}\n",
+                    job,
+                )
                 self.assertIn("persist-credentials: false", job)
                 for path in PAID_E2E_SCRIPTS:
                     self.assertEqual(job.count(f"        run: bash {path}\n"), 1)

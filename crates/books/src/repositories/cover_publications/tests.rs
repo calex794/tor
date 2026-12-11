@@ -1,4 +1,11 @@
-use super::PublicCoverPublication;
+use super::{PgPublicCoverPublications, PublicCoverKind, PublicCoverPublication};
+
+#[test]
+fn publication_kind_names_are_const_and_exact() {
+    const CARD: &str = PgPublicCoverPublications::kind_name(PublicCoverKind::Card);
+    const MAIN: &str = PgPublicCoverPublications::kind_name(PublicCoverKind::Main);
+    assert_eq!((CARD, MAIN), ("card", "main"));
+}
 
 #[test]
 fn exact_immutable_key_and_segment_safe_yandex_purge_path() {

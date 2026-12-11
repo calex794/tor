@@ -27,7 +27,7 @@ impl TeamPeriod {
             Self::Quarter => 90,
         }
     }
-    pub fn code(self) -> &'static str {
+    pub const fn code(self) -> &'static str {
         match self {
             Self::Week => "7d",
             Self::Month => "30d",
@@ -276,6 +276,10 @@ mod tests {
     use super::{parse_currency_totals, TeamNumbers, TeamPeriod};
     #[test]
     fn s029_periods_reject_unknown_and_use_fixed_windows() {
+        const WEEK: &str = TeamPeriod::Week.code();
+        const MONTH: &str = TeamPeriod::Month.code();
+        const QUARTER: &str = TeamPeriod::Quarter.code();
+        assert_eq!((WEEK, MONTH, QUARTER), ("7d", "30d", "90d"));
         assert_eq!(TeamPeriod::parse(None).unwrap().days(), 30);
         assert_eq!(TeamPeriod::parse(Some("7d")).unwrap().days(), 7);
         assert_eq!(TeamPeriod::parse(Some("90d")).unwrap().days(), 90);

@@ -16,7 +16,7 @@ enum Theme {
 }
 
 impl Theme {
-    fn attribute(self) -> &'static str {
+    const fn attribute(self) -> &'static str {
         match self {
             Self::System => " data-tor-theme=\"system\"",
             Self::Light => " data-tor-theme=\"light\"",
@@ -115,6 +115,23 @@ mod tests {
     use super::*;
     use axum::{body::Body, http::StatusCode, routing::get};
     use tower::ServiceExt;
+
+    #[test]
+    fn theme_attributes_are_const_and_exact() {
+        const ATTRIBUTES: [&str; 3] = [
+            Theme::System.attribute(),
+            Theme::Light.attribute(),
+            Theme::Dark.attribute(),
+        ];
+        assert_eq!(
+            ATTRIBUTES,
+            [
+                " data-tor-theme=\"system\"",
+                " data-tor-theme=\"light\"",
+                " data-tor-theme=\"dark\""
+            ]
+        );
+    }
 
     #[test]
     fn only_fixed_theme_values_are_rendered_and_existing_attributes_survive() {

@@ -1214,7 +1214,8 @@ class WorkflowWiringTests(unittest.TestCase):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
                     "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
-                    "perf-static-pack-cpu.yml", "rust-modernization-audit.yml"}
+                    "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
+                    "tor-rust-fuzz.yml", "tor-global-coverage.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

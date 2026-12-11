@@ -12,14 +12,14 @@ pub enum PrivateScope {
 }
 
 impl PrivateScope {
-    pub fn prefix(self) -> &'static str {
+    pub const fn prefix(self) -> &'static str {
         match self {
             Self::Chapter => "private/chapter-versions/",
             Self::ChapterAsset => "private/chapter-assets/",
         }
     }
 
-    pub fn kind(self) -> &'static str {
+    pub const fn kind(self) -> &'static str {
         match self {
             Self::Chapter => "chapter",
             Self::ChapterAsset => "chapter_asset",
@@ -96,4 +96,26 @@ pub trait PrivateRegisteredBodyProbe: Send + Sync {
         &self,
         object: &tor_contracts::paid_delivery::ObjectRef,
     ) -> Result<RegisteredBodyResult, StorageError>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_scope_labels_and_prefixes_are_const_and_exact() {
+        const PREFIXES: [&str; 2] = [
+            PrivateScope::Chapter.prefix(),
+            PrivateScope::ChapterAsset.prefix(),
+        ];
+        const KINDS: [&str; 2] = [
+            PrivateScope::Chapter.kind(),
+            PrivateScope::ChapterAsset.kind(),
+        ];
+        assert_eq!(
+            PREFIXES,
+            ["private/chapter-versions/", "private/chapter-assets/"]
+        );
+        assert_eq!(KINDS, ["chapter", "chapter_asset"]);
+    }
 }
