@@ -10,6 +10,7 @@ on:
       - 'Cargo.lock'
       - '.github/workflows/tor-rust-fuzz.yml'
       - 'tests/architecture/test_rust_fuzz_wiring.py'
+      - 'tests/architecture/test_fuzz_coverage_report.py'
   push:
     branches: [main]
     paths:
@@ -21,6 +22,7 @@ on:
       - 'Cargo.lock'
       - '.github/workflows/tor-rust-fuzz.yml'
       - 'tests/architecture/test_rust_fuzz_wiring.py'
+      - 'tests/architecture/test_fuzz_coverage_report.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -83,5 +85,47 @@ jobs:
             fuzz/corpus/
             fuzz/artifacts/
             fuzz/logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+  coverage:
+    needs: fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-12-01
+      CARGO_FUZZ_VERSION: '0.13.2'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install matching source coverage tools
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal --component llvm-tools-preview
+          cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+          cargo +"$FUZZ_TOOLCHAIN" metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+          cargo +"$FUZZ_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
+      - name: Download successful synthetic corpus from this run only
+        uses: actions/download-artifact@v4
+        with:
+          name: tor-rust-fuzz-${{ github.sha }}
+          path: ${{ runner.temp }}/tor-fuzz-replay
+      - name: Replay corpus and export scoped source coverage
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          python3 fuzz/tools/coverage_report.py \
+            --artifact "$RUNNER_TEMP/tor-fuzz-replay" \
+            --output fuzz/coverage-report \
+            --build "$RUNNER_TEMP/tor-coverage-build"
+      - name: Retain source coverage evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-rust-coverage-${{ github.sha }}
+          path: fuzz/coverage-report/
           if-no-files-found: warn
           retention-days: 14
