@@ -94,14 +94,13 @@ pub(super) async fn inspect_illustrated(
         .into_iter()
         .map(decode_asset)
         .collect::<Result<Vec<_>, _>>()?;
-    let receipt_assets: Option<String> = sqlx::query_scalar(
-        "SELECT chapter_tariff_asset_snapshot($1,$2)::text",
-    )
-    .bind(pinned.chapter_id.get())
-    .bind(pinned.version_id.get())
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(unavailable)?;
+    let receipt_assets: Option<String> =
+        sqlx::query_scalar("SELECT chapter_tariff_asset_snapshot($1,$2)::text")
+            .bind(pinned.chapter_id.get())
+            .bind(pinned.version_id.get())
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(unavailable)?;
     let receipt_assets = receipt_assets.ok_or(AuthorError::Conflict)?;
     Ok(Some(IllustratedTariffCandidate {
         body,
