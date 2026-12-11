@@ -1,5 +1,6 @@
 use super::{limits, PgEditorial};
 use crate::domain::editorial::*;
+use crate::domain::home_allocation::{weighted_order, WeightedCandidate, MAX_CANDIDATES, MAX_SLOTS};
 use async_trait::async_trait;
 use sqlx::Row;
 use tor_contracts::exposure::{
@@ -86,20 +87,41 @@ impl PgEditorial {
             ))
         ), eligible AS (
           SELECT id,revision,book_id,title,priority,
-            row_number() OVER(PARTITION BY priority ORDER BY id)-1 AS position,
-            count(*) OVER(PARTITION BY priority) AS cohort_size
+            row_number() OVER(ORDER BY id)-1 AS position,
+            count(*) OVER() AS pool_size,
+            floor(extract(epoch FROM now())/300)::bigint AS bucket
           FROM choices WHERE duplicate_rank=1
-        ) SELECT id,revision,book_id,title FROM eligible
-          ORDER BY priority DESC,
+        ) SELECT id,revision,book_id,title,priority,bucket FROM eligible
+          ORDER BY CASE WHEN $2='home_promo_strip' THEN 0 ELSE priority END DESC,
             CASE WHEN $2='home_promo_strip' THEN
-              mod(position+cohort_size-mod(floor(extract(epoch FROM now())/300)::bigint,cohort_size),cohort_size)
-            ELSE position END,id
-          LIMIT (CASE WHEN $2='home_promo_strip' THEN 40 ELSE 4 END)")
+              mod(position+pool_size-mod(bucket*$5::bigint,pool_size),pool_size)
+            ELSE id END,id
+          LIMIT (CASE WHEN $2='home_promo_strip' THEN $5::bigint ELSE 4 END)")
             .bind(viewer.map(|v|v.user_id)).bind(slot.as_str()).bind(host)
-            .bind(viewer.map(|v|v.session_digest.as_slice())).fetch_all(&mut *tx).await?;
-        let cards = rows
+            .bind(viewer.map(|v|v.session_digest.as_slice()))
+            .bind(i64::try_from(MAX_CANDIDATES).map_err(|_| EditorialError::Unavailable)?)
+            .fetch_all(&mut *tx).await?;
+        let order = if slot == PromotionSlot::HomePromoStrip && !rows.is_empty() {
+            let bucket: i64 = rows[0].try_get("bucket")?;
+            let candidates = rows
+                .iter()
+                .map(|row| {
+                    let priority: i16 = row.try_get("priority")?;
+                    let weight = u32::try_from(priority).map_err(|_| EditorialError::Unavailable)?;
+                    Ok(WeightedCandidate {
+                        book_id: row.try_get("book_id")?,
+                        weight: weight + 1,
+                    })
+                })
+                .collect::<Result<Vec<_>, EditorialError>>()?;
+            weighted_order(&candidates, MAX_SLOTS, bucket).map_err(|_| EditorialError::Unavailable)?
+        } else {
+            (0..rows.len()).collect()
+        };
+        let cards = order
             .into_iter()
-            .map(|row| {
+            .map(|index| {
+                let row = &rows[index];
                 Ok(EditorialCard {
                     campaign_id: row.try_get("id")?,
                     revision: row.try_get("revision")?,
