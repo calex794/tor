@@ -1,0 +1,126 @@
+{
+  "schema": "tor_fuzz_mutation_calibration_v1",
+  "reviewed_against": "387f731e12c65e08ea1115e0ab32c064cf93a7a5",
+  "mutants": [
+    {
+      "id": "id-zero",
+      "group": "contracts",
+      "target": "delivery_contracts",
+      "path": "crates/contracts/src/paid_delivery.rs",
+      "before": "if value <= 0 {",
+      "after": "if value < 0 {",
+      "property": "Positive identifier boundary",
+      "kind": "standard"
+    },
+    {
+      "id": "bookmark-end",
+      "group": "contracts",
+      "target": "reader_manifest",
+      "path": "crates/contracts/src/reader_manifest.rs",
+      "before": ".is_some_and(|len| char_offset <= *len)",
+      "after": ".is_some_and(|len| char_offset < *len)",
+      "property": "Exact valid endpoint",
+      "kind": "standard"
+    },
+    {
+      "id": "guest-percent",
+      "group": "contracts",
+      "target": "reader_preview",
+      "path": "crates/contracts/src/guest_prefix.rs",
+      "before": "if !matches!(percent, 10 | 20 | 30 | 50) {",
+      "after": "if !matches!(percent, 10 | 20 | 30 | 40 | 50) {",
+      "property": "Guest excerpt percentage policy",
+      "kind": "standard"
+    },
+    {
+      "id": "import-empty",
+      "group": "imports",
+      "target": "import_text",
+      "path": "crates/books/src/services/chapter_file_import.rs",
+      "before": "if body.is_empty() {",
+      "after": "if false && body.is_empty() {",
+      "property": "Empty chapter rejection",
+      "kind": "standard"
+    },
+    {
+      "id": "zip-order",
+      "group": "imports",
+      "target": "import_zip",
+      "path": "crates/books/src/services/zip_import.rs",
+      "before": "natural_compare(left_name, right_name).then_with(|| natural_compare(&left.0, &right.0))",
+      "after": "natural_compare(right_name, left_name).then_with(|| natural_compare(&right.0, &left.0))",
+      "property": "Natural chapter ordering",
+      "kind": "standard"
+    },
+    {
+      "id": "docx-tab",
+      "group": "imports",
+      "target": "import_docx",
+      "path": "crates/books/src/services/docx_import.rs",
+      "before": "text.push('\\t');",
+      "after": "text.push(' ');",
+      "property": "DOCX text preservation",
+      "kind": "standard"
+    },
+    {
+      "id": "cipher-digest",
+      "group": "storage",
+      "target": "crypto_envelope",
+      "path": "crates/storage/src/services/crypto.rs",
+      "before": "        && sha256_bytes(bytes) == encrypted.ciphertext_sha256",
+      "after": "        && (sha256_bytes(bytes) == encrypted.ciphertext_sha256 || bytes.len() == encrypted.ciphertext.len())",
+      "property": "Ciphertext integrity",
+      "kind": "standard"
+    },
+    {
+      "id": "pack-digest",
+      "group": "storage",
+      "target": "encrypted_pack",
+      "path": "crates/storage/src/services/encrypted_pack.rs",
+      "before": "            || sha256_bytes(bytes) != self.member.object.sha256_ciphertext",
+      "after": "            || (sha256_bytes(bytes) != self.member.object.sha256_ciphertext && bytes.is_empty())",
+      "property": "Frame integrity",
+      "kind": "standard"
+    },
+    {
+      "id": "free-version",
+      "group": "storage",
+      "target": "free_pack_proof",
+      "path": "crates/storage/src/services/free_pack_proof.rs",
+      "before": "        || manifest.manifest_version != 1",
+      "after": "        || manifest.manifest_version > 2",
+      "property": "Manifest schema acceptance",
+      "kind": "standard"
+    },
+    {
+      "id": "refund-precedence",
+      "group": "contracts",
+      "target": "direct_entitlement",
+      "path": "crates/commerce/src/services/entitlements.rs",
+      "before": "if record.revoked {",
+      "after": "if record.revoked && !record.canonical_readable {",
+      "property": "Direct-purchase denial policy",
+      "kind": "standard"
+    },
+    {
+      "id": "import-max-chars",
+      "group": "imports",
+      "target": "import_text",
+      "path": "crates/books/src/services/chapter_file_import.rs",
+      "before": "if body.chars().count() > MAX_CHAPTER_CHARS || title.chars().count() > 200 {",
+      "after": "if body.chars().count() >= MAX_CHAPTER_CHARS || title.chars().count() > 200 {",
+      "property": "Exact production chapter-size boundary beyond smoke input cap",
+      "kind": "boundary"
+    },
+    {
+      "id": "import-max-bytes",
+      "group": "imports",
+      "target": "import_text",
+      "path": "crates/books/src/services/chapter_file_import.rs",
+      "before": "if text.len() > MAX_IMPORT_BYTES {",
+      "after": "if text.len() >= MAX_IMPORT_BYTES {",
+      "property": "Exact production import-size boundary beyond smoke input cap",
+      "kind": "boundary"
+    }
+  ]
+}

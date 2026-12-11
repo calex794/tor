@@ -3,6 +3,22 @@
 use libfuzzer_sys::fuzz_target;
 use tor_contracts::reader_manifest::{ReaderVersionManifestV1, reader_blocks};
 
+fn reference_blocks(normalized: &str) -> Vec<String> {
+    let count = normalized.split("\n\n").count();
+    let width = count / 200 + usize::from(count % 200 != 0);
+    let mut expected = Vec::<String>::new();
+    for (index, paragraph) in normalized.split("\n\n").enumerate() {
+        if index % width == 0 {
+            expected.push(paragraph.to_owned());
+        } else {
+            let block = expected.last_mut().unwrap();
+            block.push_str("\n\n");
+            block.push_str(paragraph);
+        }
+    }
+    expected
+}
+
 fuzz_target!(|data: &[u8]| {
     let source = String::from_utf8_lossy(data);
     let normalized = source.replace("\r\n", "\n").replace('\r', "\n");
@@ -10,11 +26,13 @@ fuzz_target!(|data: &[u8]| {
     assert!(!blocks.is_empty() && blocks.len() <= 200);
     assert_eq!(blocks.join("\n\n"), normalized);
 
-    let lengths: Vec<_> = blocks
+    let expected_blocks = reference_blocks(&normalized);
+    assert_eq!(blocks, expected_blocks);
+    let lengths: Vec<_> = expected_blocks
         .iter()
         .map(|block| i32::try_from(block.encode_utf16().count()).unwrap())
         .collect();
-    let last = blocks.iter().rposition(|block| !block.trim().is_empty());
+    let last = expected_blocks.iter().rposition(|block| !block.trim().is_empty());
     let manifest = ReaderVersionManifestV1::from_markdown(&source);
     assert_eq!(
         manifest.is_some(),

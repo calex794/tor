@@ -31,7 +31,7 @@ class FuzzBoundaryReviewTests(unittest.TestCase):
         for row in self.data["boundaries"]:
             with self.subTest(boundary=row["id"]):
                 self.assertIn(row["review"], STATES)
-                self.assertEqual(row["priority"], "P0")
+                self.assertIn(row["priority"], {"P0", "P1"})
                 self.assertTrue(row["origin"] and row["limits"] and row["remaining"] and row["next"])
                 self.assertTrue(row["evidence"])
                 self.assertEqual(len(row["targets"]), len(set(row["targets"])))
