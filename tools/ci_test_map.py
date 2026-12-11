@@ -154,6 +154,7 @@ TEST_SUITES = {
     "tools/operator_trace_visual_smoke.cjs": {"visual"},
     "tools/operator_trace_pg_smoke.py": {"reader_browser"},
     "tools/operator_trace_pg_browser.cjs": {"reader_browser"},
+    "tools/enot_import_overview.cjs": {"paid_e2e"},
     "tools/newboo_cover_visual_smoke.cjs": {"visual"},
     "tools/reader_visual_smoke.cjs": {"reader_browser"},
     "tools/auth_dialog_browser.cjs": {"reader_browser"},
