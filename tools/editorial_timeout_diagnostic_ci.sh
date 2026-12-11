@@ -4,7 +4,7 @@ set -euo pipefail
 
 [[ "$GITHUB_ACTIONS" == true && "$GITHUB_EVENT_NAME" == pull_request &&
    "$GITHUB_HEAD_REF" == i/editorial-pg-diag-886 &&
-   "$PGHOST" == 127.0.0.1 && "$PGDATABASE" == postgres &&
+   "$PGHOST" == 127.0.0.1 && "${PGPORT:-5432}" == 5432 && "$PGDATABASE" == postgres &&
    "$PGUSER" == postgres && "$PGPASSWORD" == isolated-ci-only &&
    "$TEST_DATABASE_URL" == postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci &&
    "$MIGRATOR_URL" == postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci &&
@@ -21,11 +21,11 @@ rustc -Vv > "$out/rustc.txt"
 docker inspect --format '{{.Config.Image}} {{.HostConfig.ShmSize}} {{.Image}}' \
   "$TOR_EDITORIAL_PG_CONTAINER" > "$out/postgres-container.txt"
 nproc > "$out/cpu-count.txt"
+bash tools/ci_prepare_isolated_pg.sh
 psql -X -qAt -v ON_ERROR_STOP=1 -c \
   "SELECT version(); SHOW shared_buffers; SHOW max_parallel_workers; SHOW max_parallel_workers_per_gather; SHOW dynamic_shared_memory_type" \
   > "$out/pg-config.txt"
 
-bash tools/ci_prepare_isolated_pg.sh
 DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
 DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
 cargo test --locked -p tor-ads --test editorial_pg --no-run
