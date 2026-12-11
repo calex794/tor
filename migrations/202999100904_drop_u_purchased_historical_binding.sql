@@ -46,4 +46,4 @@ CREATE OR REPLACE FUNCTION paid_opening_exact_historical_body(
             )
           )
     );
-$;
+$$;

@@ -79,7 +79,7 @@ impl PrivateObjectStore for WitnessStore {
 }
 
 fn source(
-    pool: &sqlx::PgPool,
+    catalog: &PgCatalog,
     store: &S3PrivateStore,
     kek: &Arc<ContentKek>,
     mode: ReadMode,
@@ -87,7 +87,7 @@ fn source(
     PgSelectedChapterSource::new(
         Arc::new(
             PgPrivateDelivery::new(
-                pool.clone(),
+                catalog.pool(),
                 WitnessStore {
                     inner: store.clone(),
                     mode,
@@ -113,7 +113,7 @@ pub(super) async fn verify(
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let books = PgPaidStorage::new(pool.clone());
-    let verified = source(&pool, store, kek, ReadMode::Normal);
+    let verified = source(&catalog, store, kek, ReadMode::Normal);
     let snapshot = books
         .inspect_owned_illustrated_tariff_candidate(owner, book, pinned)
         .await
@@ -139,7 +139,7 @@ pub(super) async fn verify(
         Err(AuthorError::Conflict)
     );
     for mode in [ReadMode::Missing, ReadMode::Corrupt] {
-        let broken = source(&pool, store, kek, mode);
+        let broken = source(&catalog, store, kek, mode);
         assert_eq!(
             verify_illustrated_tariff_candidate(&books, &broken, owner, book, pinned).await,
             Err(AuthorError::Unavailable)
@@ -190,13 +190,13 @@ fn count_receipts(url: &str, pinned: ChapterVersionRef) -> i64 {
 
 async fn reject_bad_images(
     books: &PgPaidStorage,
-    pool: &sqlx::PgPool,
+    catalog: &PgCatalog,
     (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
     command: ManualTariffChange<'_>,
     snapshot: &IllustratedTariffCandidate,
 ) {
     for mode in [ReadMode::Missing, ReadMode::Corrupt] {
-        let broken = source(pool, store, kek, mode);
+        let broken = source(catalog, store, kek, mode);
         assert_eq!(
             switch_verified_illustrated_tariff(books, &broken, command, snapshot).await,
             Err(AuthorError::Unavailable)
@@ -223,8 +223,8 @@ pub(super) async fn verify_switches(
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let books = PgPaidStorage::new(pool.clone());
-    let verified = source(&pool, store, kek, ReadMode::Normal);
-    let no_read = source(&pool, store, kek, ReadMode::Forbidden);
+    let verified = source(&catalog, store, kek, ReadMode::Normal);
+    let no_read = source(&catalog, store, kek, ReadMode::Forbidden);
     let initial = candidate(&books, owner, book, pinned).await;
     assert_eq!(initial.body.price_amount, 0);
     let count = count_receipts(url, pinned);
@@ -236,7 +236,7 @@ pub(super) async fn verify_switches(
         new_price: 175,
         command_key: &paid_key,
     };
-    reject_bad_images(&books, &pool, (store, kek), close, &initial).await;
+    reject_bad_images(&books, &catalog, (store, kek), close, &initial).await;
     assert_eq!(candidate(&books, owner, book, pinned).await, initial);
     assert_eq!(count_receipts(url, pinned), count);
     let first = switch_verified_illustrated_tariff(&books, &verified, close, &initial)
@@ -247,7 +247,7 @@ pub(super) async fn verify_switches(
     expected.body.price_amount = 175;
     expected.body.chapter_revision += 1;
     assert_eq!(paid, expected);
-    let (buyer, purchase) = buy_illustrated(url, &pool, pinned).await;
+    let (buyer, purchase) = buy_illustrated(url, &catalog, pinned).await;
     let open_key = generate_session_token();
     let open = ManualTariffChange {
         expected: &paid.body,
@@ -255,7 +255,7 @@ pub(super) async fn verify_switches(
         command_key: &open_key,
         ..close
     };
-    reject_bad_images(&books, &pool, (store, kek), open, &paid).await;
+    reject_bad_images(&books, &catalog, (store, kek), open, &paid).await;
     assert_eq!(candidate(&books, owner, book, pinned).await, paid);
     assert_eq!(count_receipts(url, pinned), count + 1);
     let second = switch_verified_illustrated_tariff(&books, &verified, open, &paid)
@@ -283,7 +283,7 @@ pub(super) async fn verify_switches(
         Err(AuthorError::Conflict)
     );
     check_receipts(url, pinned, first, second);
-    verify_purchased_images(url, &pool, (store, kek), pinned, buyer, purchase).await;
+    verify_purchased_images(url, &catalog, (store, kek), pinned, buyer, purchase).await;
     println!("DROP_U_TARIFF_ILLUSTRATED_ATOMIC_OK");
     println!("DROP_U_TARIFF_PURCHASED_ILLUSTRATED_OK");
 }
@@ -324,7 +324,8 @@ fn check_receipts(url: &str, pinned: ChapterVersionRef, first: i64, second: i64)
     );
 }
 
-async fn buy_illustrated(url: &str, pool: &sqlx::PgPool, pinned: ChapterVersionRef) -> (i64, i64) {
+async fn buy_illustrated(url: &str, catalog: &PgCatalog, pinned: ChapterVersionRef) -> (i64, i64) {
+    let pool = catalog.pool();
     let accounts = PgAccounts::from_pool(pool.clone());
     let (buyer, _) = user(&accounts, "drop-u-tariff-illustrated-buyer@tor-ci.example").await;
     pg(
@@ -353,16 +354,17 @@ async fn buy_illustrated(url: &str, pool: &sqlx::PgPool, pinned: ChapterVersionR
 
 async fn verify_purchased_images(
     url: &str,
-    pool: &sqlx::PgPool,
+    catalog: &PgCatalog,
     (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
     pinned: ChapterVersionRef,
     buyer: i64,
     purchase: i64,
 ) {
+    let pool = catalog.pool();
     let rights = PgDirectEntitlements::new(pool.clone());
     let books = PgPaidStorage::new(pool.clone());
     let assets = PgPaidAssets::new(pool.clone());
-    let selected = source(pool, store, kek, ReadMode::Normal);
+    let selected = source(catalog, store, kek, ReadMode::Normal);
     let image_source =
         PgPrivateDelivery::new(pool.clone(), store.clone(), kek.clone(), STORE.to_owned()).unwrap();
     let asset = ObjectId::parse(ASSET).unwrap();
