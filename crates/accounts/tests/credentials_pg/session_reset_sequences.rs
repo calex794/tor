@@ -357,7 +357,7 @@ impl Scenario {
 #[ignore = "requires exact disposable tor_ci PostgreSQL"]
 async fn fuzz_10c_session_reset_state_sequences_pg() {
     let url = std::env::var("TEST_DATABASE_URL").expect("isolated database URL");
-    assert_eq!(url, CI_URL, "refuse every non-fixture database");
+    assert!(url == CI_URL, "refuse every non-fixture database");
     tokio::time::timeout(Duration::from_secs(60), async {
         let pool = sqlx::PgPool::connect(&url).await.unwrap();
         let accounts = PgAccounts::from_pool(pool.clone());
@@ -373,5 +373,5 @@ async fn fuzz_10c_session_reset_state_sequences_pg() {
         }
         pool.close().await;
     }).await.expect("bounded synthetic state campaign");
-    println!("FUZZ-10C_OK sequences=2 generated_commands=48 prelude_commands=46");
+    println!("FUZZ-10C_OK sequences=2 generated_commands=48 prelude_commands=48");
 }

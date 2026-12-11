@@ -6,7 +6,7 @@ isolated PostgreSQL workflows. No new workflow or fuzz engine.
 
 The independent state model tracks synthetic owner/foreign accounts,
 credential generation, live sessions and live reset proof. Each of two
-sequences has 23 deterministic controls plus 24 seeded commands, with a
+sequences has 24 deterministic controls plus 24 seeded commands, with a
 repository-level readback after every transition. Production methods
 exercise credential CAS, renewal, owner-only revocation (including
 self/others), proof supersession, expiry, replay and reset invalidation.
