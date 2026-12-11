@@ -1,0 +1,84 @@
+name: TOR Rust fuzz smoke
+on:
+  pull_request:
+    paths:
+      - 'fuzz/**'
+      - 'crates/contracts/**'
+      - 'crates/storage/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/tor-rust-fuzz.yml'
+      - 'tests/architecture/test_rust_fuzz_wiring.py'
+  push:
+    branches: [main]
+    paths:
+      - 'fuzz/**'
+      - 'crates/contracts/**'
+      - 'crates/storage/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/tor-rust-fuzz.yml'
+      - 'tests/architecture/test_rust_fuzz_wiring.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-12-01
+      CARGO_FUZZ_VERSION: '0.13.2'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install isolated fuzz toolchain
+        run: |
+          rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+          cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+          rustc +"$FUZZ_TOOLCHAIN" --version --verbose
+          cargo +"$FUZZ_TOOLCHAIN" fuzz --version
+      - name: Build four instrumented targets
+        run: |
+          git ls-files --error-unmatch fuzz/Cargo.lock
+          test -s fuzz/Cargo.lock
+          cargo +"$FUZZ_TOOLCHAIN" metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+          cargo +"$FUZZ_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
+          CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" fuzz build --sanitizer address
+          git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock
+          sha256sum fuzz/Cargo.lock
+          python3 fuzz/seed_corpus.py
+      - name: Bounded local-only synthetic campaigns
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p fuzz/logs
+          status=0
+          for target in delivery_contracts reader_manifest reader_preview encrypted_pack; do
+            echo "FUZZ-03A: $target, source $(git rev-parse HEAD), seed 1414484550"
+            if ! timeout 180s cargo +"$FUZZ_TOOLCHAIN" fuzz run "$target" --sanitizer address -- \
+              -seed=1414484550 -runs=10000 -max_total_time=30 -timeout=5 \
+              -max_len=16384 -rss_limit_mb=1024 2>&1 | tee "fuzz/logs/$target.log"; then
+              status=1
+            fi
+          done
+          git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock
+          exit "$status"
+      - name: Retain synthetic corpus, failures, logs and resolved dependencies
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-rust-fuzz-${{ github.sha }}
+          path: |
+            fuzz/Cargo.lock
+            fuzz/corpus/
+            fuzz/artifacts/
+            fuzz/logs/
+          if-no-files-found: warn
+          retention-days: 14
