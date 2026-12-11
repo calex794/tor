@@ -1,0 +1,590 @@
+{
+  "schema": "tor_fuzz_target_passports_v1",
+  "reviewed_against": "e235deca1966ee2d0a57305b2cacddda9c6de502",
+  "scope": "Eight existing targets only; descriptive baseline, not completed target-quality audit or source coverage.",
+  "engine": {
+    "name": "libFuzzer",
+    "driver": "cargo-fuzz",
+    "toolchain": "nightly-2026-12-01",
+    "cargo_fuzz_version": "0.13.2",
+    "libfuzzer_sys": "0.4.13",
+    "sanitizer": "address",
+    "lock": "fuzz/Cargo.lock"
+  },
+  "smoke": {
+    "seed": 1414484550,
+    "runs": 10000,
+    "max_total_time_seconds": 30,
+    "per_input_timeout_seconds": 5,
+    "max_input_bytes": 16384,
+    "rss_limit_mib": 1024,
+    "outer_timeout_seconds": 180,
+    "artifact_retention_days": 14
+  },
+  "baseline": {
+    "run_id": 48690460223,
+    "head": "e235deca1966ee2d0a57305b2cacddda9c6de502",
+    "actual_runs": 80000,
+    "targets_completed": 8,
+    "reported_failures": 0,
+    "source_coverage_measured": false
+  },
+  "targets": [
+    {
+      "id": "delivery_contracts",
+      "owner": "tor-contracts",
+      "priority": "P0",
+      "origin": "Delivery identifiers and stored object metadata; TTL supplied to signing policy. Typed values are not proof of authorization.",
+      "seed_count": 9,
+      "corpus_schema": "delivery_contracts-bytes-v1",
+      "harness": "fuzz/fuzz_targets/delivery_contracts.rs",
+      "production": [
+        {
+          "path": "crates/contracts/src/paid_delivery.rs",
+          "symbols": [
+            "pub struct PositiveId",
+            "pub const fn new(value: i64)",
+            "pub fn validate_signed_get_ttl(",
+            "pub struct ObjectId",
+            "pub fn parse(raw: &str)",
+            "pub struct ObjectRef",
+            "pub struct SecretValue",
+            "fn fmt(&self, f: &mut fmt::Formatter"
+          ]
+        }
+      ],
+      "limits": [
+        "PositiveId > 0 (i64); canonical lowercase hyphenated 36-byte UUID spelling; no UUID variant/version restriction.",
+        "Signed GET TTL inclusive 30–120 s, including fractional seconds.",
+        "ObjectRef minimum 17 ciphertext bytes, nonzero SHA-256; upper storage size is a separate rule.",
+        "SecretValue 1–4096 UTF-8 bytes; Debug must redact."
+      ],
+      "generation": "Lossy UTF-8 for string APIs; padded little-endian 8-byte integer and 32-byte digest, TTL seconds modulo 241 plus fractional component; fixed valid chapter object ID.",
+      "oracles": [
+        "Independent UUID lexical predicate and signed integer acceptance; wire roundtrip.",
+        "TTL interval comparison.",
+        "ObjectRef acceptance, size and digest preservation.",
+        "SecretValue bounds and exact [REDACTED] Debug output."
+      ],
+      "controls": [
+        "Canonical versus uppercase UUID and invalid IDs; signed extrema; zero/nonzero digest; 4097-byte secret seed.",
+        "Every input asserts independent acceptance predicates; explicit fixed positive/negative boundary controls still needed."
+      ],
+      "gaps": [
+        "Only Chapter kind is constructed; not testing actual grant construction, entitlement dispatch, URL signing, S3 policy or max ciphertext size.",
+        "Fractional TTL generation is limited; exact 30/120 s neighbors not explicitly guaranteed.",
+        "Lossy UTF-8 is a string adapter, not raw request decoding."
+      ],
+      "next": "FUZZ-06: explicit controls for UUID, i64, TTL nanosecond and secret boundaries; vary object kinds. FUZZ-10/12: separate entitlement and remote metadata targets.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/delivery_contracts.rs",
+          "anchors": [
+            "fn canonical_id(",
+            "PositiveId::new(value)",
+            "validate_signed_get_ttl(ttl)",
+            "ObjectRef::new(",
+            "SecretValue::new(",
+            "[REDACTED]"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/contracts/src/paid_delivery.rs"
+        ]
+      },
+      "isolation": "Synthetic inputs only; no database, live network, customer data or external services."
+    },
+    {
+      "id": "reader_manifest",
+      "owner": "tor-contracts",
+      "priority": "P0",
+      "origin": "Immutable B-owned Markdown-derived reader geometry and untrusted bookmark coordinates; manifest itself is not a grant.",
+      "seed_count": 4,
+      "corpus_schema": "reader_manifest-bytes-v1",
+      "harness": "fuzz/fuzz_targets/reader_manifest.rs",
+      "production": [
+        {
+          "path": "crates/contracts/src/reader_manifest.rs",
+          "symbols": [
+            "pub fn reader_blocks(",
+            "pub fn from_markdown(",
+            "pub fn valid_place(",
+            "pub fn is_completed_place("
+          ]
+        }
+      ],
+      "limits": [
+        "At most 200 blocks after grouping normalized paragraphs.",
+        "UTF-16 offsets 0–100000; accepted manifest must have a nonblank readable block."
+      ],
+      "generation": "Lossy UTF-8, normalize CRLF/CR; mutate block and offset from first eight bytes; check all generated block endpoints.",
+      "oracles": [
+        "Join blocks equals normalized text, UTF-16 lengths and last nonblank block agree.",
+        "Manifest acceptance and endpoint bounds match reference geometry.",
+        "Completion matches exact last readable block endpoint; arbitrary coordinate result compared to expected."
+      ],
+      "controls": [
+        "Blank/CRLF, supplementary Unicode, >400 paragraph seed, invalid UTF-8 replacement input.",
+        "Each accepted manifest checks block boundaries, -1 offsets and i32 extremes."
+      ],
+      "gaps": [
+        "16 KiB raw input cannot reach 100000 UTF-16 block units; large generated cases needed.",
+        "Reference computes lengths from production reader_blocks, so grouping algorithm is not fully independently checked.",
+        "No browser parser equivalence, tor-reading progress validators or database revision/entitlement checks."
+      ],
+      "next": "FUZZ-06/09: independent grouping model, explicit 199/200/201 paragraph and 99999/100000/100001-unit controls; cross-runtime deterministic fixtures.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/reader_manifest.rs",
+          "anchors": [
+            "reader_blocks(&source)",
+            "ReaderVersionManifestV1::from_markdown(&source)",
+            "manifest.valid_place(",
+            "manifest.is_completed_place(",
+            "i32::from_le_bytes"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/contracts/src/reader_manifest.rs"
+        ]
+      },
+      "isolation": "Synthetic inputs only; no database, live network, customer data or external services."
+    },
+    {
+      "id": "reader_preview",
+      "owner": "tor-contracts",
+      "priority": "P0",
+      "origin": "Author/import Markdown and stored guest visible-text projection; rendering only after separate authorization.",
+      "seed_count": 8,
+      "corpus_schema": "reader_preview-bytes-v1",
+      "harness": "fuzz/fuzz_targets/reader_preview.rs",
+      "production": [
+        {
+          "path": "crates/contracts/src/reader_text.rs",
+          "symbols": [
+            "pub const MAX_READER_CHARS",
+            "pub fn valid_reader_length(",
+            "fn safe_link(",
+            "pub fn render(",
+            "pub fn render_protected("
+          ]
+        },
+        {
+          "path": "crates/contracts/src/guest_prefix.rs",
+          "symbols": [
+            "pub const MAX_PREFIX_SCALARS",
+            "pub const MAX_PREFIX_BYTES",
+            "pub fn from_source(",
+            "pub fn excerpt(",
+            "pub fn excerpt_from_projection("
+          ]
+        }
+      ],
+      "limits": [
+        "Protected/source length <=50000 Unicode scalar values; safe link <=2048 bytes and restricted URL grammar.",
+        "Guest output allowed 10/20/30/50%; <=2000 scalars and <=8000 bytes, strict prefix below full text, grapheme-aware boundaries."
+      ],
+      "generation": "Lossy UTF-8 Markdown; protected encoding maps every nonwhitespace scalar to one synthetic private-use glyph; first byte supplies an arbitrary percentage; hand-parse generated HTML.",
+      "oracles": [
+        "Balanced restricted HTML tags and attributes; offset within UTF-16 source; no links or plaintext glyphs in protected text.",
+        "Guest prefix bounds, percentage rejection and stored/constructed projection agreement."
+      ],
+      "controls": [
+        "Headings, emphasis, links, literal HTML, image syntax, fenced blocks, emoji/combining characters, repeated bracket and invalid byte seeds.",
+        "Checks all four allowed percentages whenever projection construction succeeds."
+      ],
+      "gaps": [
+        "HTML oracle is a restricted string checker, not a browser HTML parser or complete XSS proof; URL safety oracle checks only coarse prefixes.",
+        "Constant glyph mapping does not test failed/partial encoder or actual private font profile.",
+        "No direct independent grapheme/visible-text oracle; 50000-scalar limit unreachable in current smoke.",
+        "Stored prefix/digest binding and web response authorization remain separate."
+      ],
+      "next": "FUZZ-06/09: explicit valid render/projection and rejection controls, independent safe-link and grapheme assertions, failed encoder, larger generated inputs; compare with offline browser fixture tests.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/reader_preview.rs",
+          "anchors": [
+            "fn check_html(",
+            "render(&source)",
+            "render_protected(&source",
+            "GuestPrefix::from_source(source)",
+            "excerpt_from_projection("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/contracts/src/reader_text.rs",
+          "crates/contracts/src/guest_prefix.rs"
+        ]
+      },
+      "isolation": "Synthetic inputs only; no database, live network, customer data or external services."
+    },
+    {
+      "id": "encrypted_pack",
+      "owner": "tor-storage",
+      "priority": "P0",
+      "origin": "Internal B/G inventory of encrypted chapters and bytes; pack readback/ranges are influenced by stored and remote object data, not directly by browser member selection.",
+      "seed_count": 5,
+      "corpus_schema": "encrypted_pack-bytes-v1",
+      "harness": "fuzz/fuzz_targets/encrypted_pack.rs",
+      "production": [
+        {
+          "path": "crates/storage/src/services/encrypted_pack.rs",
+          "symbols": [
+            "pub fn prepare_encrypted_pack(",
+            "pub fn verify_download(",
+            "pub fn frame(",
+            "pub fn gateway_range(",
+            "pub fn content_range(",
+            "pub fn verify_ciphertext("
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/free_pack_proof.rs",
+          "symbols": [
+            "pub const MAX_PROOF_MEMBERS: usize = 4096"
+          ]
+        },
+        {
+          "path": "crates/storage/src/services/free_placement.rs",
+          "symbols": [
+            "pub const MAX_FREE_PACK_BYTES: u64 = 16 * 1024 * 1024"
+          ]
+        },
+        {
+          "path": "crates/storage/src/domain/provider.rs",
+          "symbols": [
+            "pub const MAX_PRIVATE_CIPHERTEXT_BYTES: u64 = 16 * 1024 * 1024",
+            "pub fn valid_ciphertext_size("
+          ]
+        }
+      ],
+      "limits": [
+        "1–4096 members, pack <=16 MiB, each ciphertext >=17 bytes and <=16 MiB, nonzero digest, unique version/object IDs, valid private bucket and Chapter kind.",
+        "Range endpoints inclusive; checked offset/length and digest are essential."
+      ],
+      "generation": "Split arbitrary bytes into two synthetic members, pad to 17 bytes; fixed bucket and IDs; mutate one invalid inventory property and selected ciphertext bytes.",
+      "oracles": [
+        "Pack concatenation/size/digest equals independently assembled bytes; frame range strings and exact edition match.",
+        "Modified/truncated download and modified frame rejected; duplicate version/object, asset kind, extreme declared size or altered hash rejected."
+      ],
+      "controls": [
+        "Every input builds valid two-member pack; every input tests corruption, truncation and wrong edition.",
+        "Seeds include short and longer arbitrary bytes; five selected metadata invalidations."
+      ],
+      "gaps": [
+        "Only two members; not reaching 1/4096/4097 member or 16 MiB limits.",
+        "Does not call pg-gated from_catalog or S3 response metadata/bounded-stream code; no actual decryption or Zstd.",
+        "Digest oracle uses same SHA helper (integrity consistency, not independent hash implementation)."
+      ],
+      "next": "FUZZ-06/12: structured member counts, bucket/identity variations, exact size/count controls and real catalog/range validation via safe internal boundary.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/encrypted_pack.rs",
+          "anchors": [
+            "prepare_encrypted_pack(",
+            "verify_download(",
+            "frame.gateway_range()",
+            "frame.content_range()",
+            "frame.verify_ciphertext(",
+            "u64::MAX"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/storage/src/services/encrypted_pack.rs",
+          "crates/storage/src/services/free_pack_proof.rs",
+          "crates/storage/src/services/free_placement.rs",
+          "crates/storage/src/domain/provider.rs"
+        ]
+      },
+      "isolation": "Synthetic inputs only; no database, live network, customer data or external services."
+    },
+    {
+      "id": "import_text",
+      "owner": "tor-books",
+      "priority": "P0",
+      "origin": "Author TXT/Markdown content and filename supplied to preview and queued import; pure parser precedes ownership and commit.",
+      "seed_count": 7,
+      "corpus_schema": "import_text-bytes-v1",
+      "harness": "fuzz/fuzz_targets/import_text.rs",
+      "production": [
+        {
+          "path": "crates/books/src/services/chapter_file_import.rs",
+          "symbols": [
+            "pub fn parse_text(",
+            "pub fn valid_filename(",
+            "pub fn is_append_after(",
+            "pub fn fingerprint_for_mode(",
+            "pub fn mode_for_fingerprint("
+          ]
+        }
+      ],
+      "limits": [
+        "Input <=700000 bytes, filename 1–128 bytes with TXT/MD suffix and no control/path separators; 1–500 chapters, chapter numbers 1–1000000, title <=200 scalars, body <=50000 scalars, no NUL/U+FFFD."
+      ],
+      "generation": "Lossy UTF-8 arbitrary source under fixed TXT/MD names, newline normalization comparison, independent known-valid chapter under arbitrary filename; accepted chapters passed to shared helper.",
+      "oracles": [
+        "TXT/MD and newline normalization equivalence within smoke size.",
+        "Accepted chapter uniqueness, bounds and body validity; append ordering predicate.",
+        "Fingerprints distinguish book and mode and reverse-resolve matching mode only."
+      ],
+      "controls": [
+        "Valid single/multiple chapters, duplicate number, huge/zero number, malformed bytes and decorative heading seeds.",
+        "Known-valid chapter exercises filename acceptance on every input."
+      ],
+      "gaps": [
+        "Arbitrary text often rejected before deep chapter parsing; need grammar-based generation.",
+        "No independent full heading/title/body parse oracle; helper compares filename API with same parser policy.",
+        "700000-byte/500-chapter/50000-scalar boundaries need explicit valid/invalid tests; newline equality is not unconditional when raw input exceeds size limit.",
+        "No JSON/base64 dispatch, authorization, write/queue or no-overwrite transactional proof."
+      ],
+      "next": "FUZZ-06/09/13: independent expected chapter fixtures and structured headings, exact limits, valid/invalid filenames and book/mode fingerprint changes; keep PG append controls.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/import_text.rs",
+          "anchors": [
+            "parse_text(\"synthetic.txt\", &text)",
+            "parse_text(\"synthetic.MD\", &text)",
+            "check_chapters(&chapters)",
+            "valid_filename(&text)"
+          ]
+        },
+        {
+          "path": "fuzz/src/lib.rs",
+          "anchors": [
+            "pub fn check_chapters(",
+            "fingerprint_for_mode(",
+            "mode_for_fingerprint(",
+            "is_append_after("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/books/src/services/chapter_file_import.rs"
+        ]
+      },
+      "isolation": "Synthetic inputs only; no database, live network, customer data or external services."
+    },
+    {
+      "id": "import_zip",
+      "owner": "tor-books",
+      "priority": "P0",
+      "origin": "User ZIP container with TXT/MD/DOCX members and declared encoding.",
+      "seed_count": 8,
+      "corpus_schema": "import_zip-bytes-v1",
+      "harness": "fuzz/fuzz_targets/import_zip.rs",
+      "production": [
+        {
+          "path": "crates/books/src/services/zip_import.rs",
+          "symbols": [
+            "pub fn extract_zip_text(",
+            "fn safe_member_path(",
+            "fn natural_compare(",
+            "fn decode_text(",
+            "validate_header_consistency()"
+          ]
+        },
+        {
+          "path": "crates/books/src/services/chapter_file_import.rs",
+          "symbols": [
+            "pub fn parse_text(",
+            "pub fn fingerprint_for_mode("
+          ]
+        },
+        {
+          "path": "crates/books/src/services/docx_import.rs",
+          "symbols": [
+            "pub fn extract_docx_text("
+          ]
+        }
+      ],
+      "limits": [
+        "Compressed input <=1250000 bytes; <=100 members; each <=1250000 bytes uncompressed; total <=16 MiB; integer compression-ratio guard 200; assembled text <=700000 bytes.",
+        "UTF-8 or Windows-1251 only; unsafe paths/symlinks, duplicate member names, nested ZIP and unsupported member formats rejected."
+      ],
+      "generation": "Raw ZIP mutation in both encodings and unsupported encoding; build valid stored ZIP with fixed first chapter and one mutated member selected from four names.",
+      "oracles": [
+        "Deterministic extraction; accepted output parses into valid chapter groups and shared append/fingerprint rules.",
+        "Unsupported encoding, ../escape member and nested ZIP member rejected."
+      ],
+      "controls": [
+        "Valid deflated two-member ZIP, CP1251, nested DOCX, unsafe path, truncated ZIP, and selector/body seeds."
+      ],
+      "gaps": [
+        "Structured generator is stored-only, fixed two members and four paths; no full valid compressed grammar, explicit symlink/duplicate/case controls or all size/count/ratio boundaries.",
+        "Determinism and reparse oracle reuse production parsing; no independent natural sort/chapter assembly oracle.",
+        "No HTTP preview dispatch or queue/transaction tests inside target."
+      ],
+      "next": "FUZZ-06/09/13: structured member names/counts/methods, CRC-valid compressed fixtures and independent expected sorted chapter list; bounded exact limit tests without filesystem extraction.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/import_zip.rs",
+          "anchors": [
+            "extract_zip_text(source, encoding)",
+            "parse_text(\"assembled.txt\", &text)",
+            "windows-1251",
+            "unsupported-encoding",
+            "../escape.txt",
+            "nested.zip"
+          ]
+        },
+        {
+          "path": "fuzz/src/lib.rs",
+          "anchors": [
+            "pub fn archive(",
+            "CompressionMethod::Stored"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/books/src/services/zip_import.rs",
+          "crates/books/src/services/chapter_file_import.rs",
+          "crates/books/src/services/docx_import.rs"
+        ]
+      },
+      "isolation": "Synthetic inputs only; no database, live network, customer data or external services."
+    },
+    {
+      "id": "import_docx",
+      "owner": "tor-books",
+      "priority": "P0",
+      "origin": "User DOCX container; selected word/document.xml and ZIP metadata.",
+      "seed_count": 7,
+      "corpus_schema": "import_docx-bytes-v1",
+      "harness": "fuzz/fuzz_targets/import_docx.rs",
+      "production": [
+        {
+          "path": "crates/books/src/services/docx_import.rs",
+          "symbols": [
+            "pub fn extract_docx_text(",
+            "fn safe_path(",
+            "allow_dtd: false",
+            "nodes_limit: 200_000",
+            "validate_header_consistency()"
+          ]
+        }
+      ],
+      "limits": [
+        "Compressed <=1250000 bytes, <=256 entries, <=16 MiB aggregate, XML <=8 MiB, integer compression ratio guard 200, XML <=200000 nodes, extracted text <=700000 bytes.",
+        "Required [Content_Types].xml and word/document.xml; paths/symlinks and duplicate required members rejected; DTD disabled; UTF-8 and Word namespace/body required."
+      ],
+      "generation": "Raw DOCX and valid stored ZIP containing arbitrary document.xml; second generated ZIP contains a fixed unsafe path.",
+      "oracles": [
+        "Determinism, nonblank accepted text and output byte bound; unsafe member rejected."
+      ],
+      "controls": [
+        "Valid Word XML, DTD-containing ZIP, truncated DOCX, standalone XML/DTD, malformed bytes, traversal fixture."
+      ],
+      "gaps": [
+        "No independent expected paragraph/tab/break output oracle; current DTD seed is exercised but target does not explicitly assert its rejection.",
+        "No structured XML grammar beyond wrapping raw bytes; cannot reach all node/size/count boundaries under 16 KiB input.",
+        "No end-to-end import or external-relationship handling proof; no network/file extraction in harness."
+      ],
+      "next": "FUZZ-06/09/13: known valid XML exact output and explicit DTD rejection, duplicate/missing members, namespace, tabs/breaks, controlled size and node boundaries.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/import_docx.rs",
+          "anchors": [
+            "extract_docx_text(source)",
+            "word/document.xml",
+            "[Content_Types].xml",
+            "../escape.txt",
+            "MAX_IMPORT_BYTES"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/books/src/services/docx_import.rs"
+        ]
+      },
+      "isolation": "Synthetic inputs only; no database, live network, customer data or external services."
+    },
+    {
+      "id": "crypto_envelope",
+      "owner": "tor-storage",
+      "priority": "P0",
+      "origin": "Synthetic Markdown and untrusted wrapped-key bytes; actual seal and V1-to-V2 rotation API, not registered reader opener.",
+      "seed_count": 6,
+      "corpus_schema": "crypto_envelope-bytes-v1",
+      "harness": "fuzz/fuzz_targets/crypto_envelope.rs",
+      "production": [
+        {
+          "path": "crates/storage/src/services/crypto.rs",
+          "symbols": [
+            "pub fn seal_chapter(",
+            "pub fn rewrap_registered_v1_to_v2(",
+            "pub fn verify_ciphertext(",
+            "pub fn chapter_aad(",
+            "pub fn wrap_aad(",
+            "const MAX_CHAPTER_UTF8_BYTES: usize = 200_000",
+            "const MAX_CHAPTER_CHARS: usize = 50_000"
+          ]
+        }
+      ],
+      "limits": [
+        "Nonempty normalized plaintext <=200000 UTF-8 bytes and <=50000 scalars; AES-256-GCM DEK 32 bytes, nonce 12 bytes, wrapped DEK 48 bytes; distinct V1/V2 KEKs."
+      ],
+      "generation": "Arbitrary wrapper bytes against fixed synthetic nonce/key/object; lossily decoded text sealed with production OS randomness; decrypt using AES-GCM library and bounded GZIP decoder in test, compare plaintext.",
+      "oracles": [
+        "Wrapper acceptance matches authenticated AES-GCM decode for 48-byte input; valid rotation preserves DEK and changes KEK identity.",
+        "Seal preserves normalized plaintext digest and AAD; tampered ciphertext, wrong AAD, wrong object/key, equal KEKs and damaged wrapper rejected."
+      ],
+      "controls": [
+        "Short, all-FF and arbitrary 48-byte wrapper seeds; text, Unicode, newline, 4096-byte synthetic payload.",
+        "Every nonempty input builds valid sealed envelope and valid rotation; tests negative authenticated paths."
+      ],
+      "gaps": [
+        "Uses same crypto library and production AAD/hash helpers; not a cryptographic implementation certification or independent AAD format reference.",
+        "Keys and object/version fixed; randomness makes output bytes nondeterministic although assertions are semantic.",
+        "No private registered chapter/asset opener, keyring selection, malformed authenticated GZIP or production-size boundaries.",
+        "No real secrets, production key access, S3 or entitlement coverage."
+      ],
+      "next": "FUZZ-06/12: exact bound controls, independently constructed AAD fixture, vary identities/metadata, reach actual registered opener with fuzz-only internal test boundary and bounded decode fixtures.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/crypto_envelope.rs",
+          "anchors": [
+            "ContentKek::from_bytes(V1)",
+            "seal_chapter(",
+            "rewrap_registered_v1_to_v2(",
+            "verify_ciphertext(",
+            "GzDecoder::new(",
+            "wrong synthetic AAD"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/storage/src/services/crypto.rs"
+        ]
+      },
+      "isolation": "Synthetic inputs only; no database, live network, customer data or external services."
+    }
+  ]
+}
