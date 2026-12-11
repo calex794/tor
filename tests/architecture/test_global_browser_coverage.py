@@ -22,7 +22,9 @@ class GlobalBrowserCoverageTests(unittest.TestCase):
                 self.assertIn("await browserCoverage.stopBrowser(browser);", source)
                 self.assertIn("await browser.close();", source)
                 if name == "tor_appearance_browser_smoke":
-                    self.assertEqual(source.count("javascriptEnabled: false"), 2)
+                    self.assertEqual(source.count("javaScriptEnabled: false"), 1)
+                    self.assertEqual(source.count("javascriptEnabled: false"), 1)
+                    self.assertIn("const noJs = await browser.newContext({ javaScriptEnabled: false,", source)
                     self.assertIn("const page = await noJs.newPage();\n"
                                   "    await browserCoverage.start(page, { javascriptEnabled: false });", source)
 
