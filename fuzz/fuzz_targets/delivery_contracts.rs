@@ -3,7 +3,8 @@
 use libfuzzer_sys::fuzz_target;
 use std::time::Duration;
 use tor_contracts::paid_delivery::{
-    EncryptedObjectKind, ObjectId, ObjectRef, PositiveId, SecretValue, validate_signed_get_ttl,
+    AssetDeliveryGrant, ChapterVersionRef, ContentCodec, DeliveryGrant, EncryptedObjectKind,
+    GrantedContent, ObjectId, ObjectRef, PositiveId, SecretValue, validate_signed_get_ttl,
 };
 
 fn canonical_id(raw: &str) -> bool {
@@ -59,6 +60,58 @@ fn delivery_metadata(data: &[u8]) {
     }
 }
 
+fn synthetic_content(codec: ContentCodec, id: u8) -> GrantedContent {
+    GrantedContent {
+        ciphertext_url: SecretValue::new(format!("https://example.invalid/synthetic-secret-url/{id}")).unwrap(),
+        object_sha256: "ab".repeat(32),
+        cipher: "aes-256-gcm",
+        codec: codec.wire(),
+        nonce_b64u: "synthetic-nonce".into(),
+        aad_b64u: "synthetic-aad".into(),
+        dek_b64u: SecretValue::new(format!("synthetic-secret-dek-{id}")).unwrap(),
+    }
+}
+
+fn check_grants(data: &[u8]) {
+    let chapter = 1 + i64::from(data.first().copied().unwrap_or_default());
+    let version = 1000 + i64::from(data.get(1).copied().unwrap_or_default());
+    let pinned = ChapterVersionRef {
+        chapter_id: PositiveId::new(chapter).unwrap(),
+        version_id: PositiveId::new(version).unwrap(),
+    };
+    assert_eq!(ContentCodec::Gzip.wire(), "gzip");
+    assert_eq!(ContentCodec::None.wire(), "none");
+    let expires = "2030-01-01T00:00:00Z";
+    let count = data.get(2).copied().unwrap_or_default() % 4;
+    let grant = DeliveryGrant::for_pinned_version(
+        pinned, expires.into(), synthetic_content(ContentCodec::Gzip, 0),
+        (0..count).map(|id| synthetic_content(ContentCodec::None, id + 1)).collect(),
+    );
+    assert_eq!(grant.schema, "tor.paid_delivery.v1");
+    assert_eq!(grant.chapter_id, chapter.to_string());
+    assert_eq!(grant.version_id, version.to_string());
+    assert_eq!(grant.expires_at, expires);
+    assert_eq!(grant.protected_mode, "pua_v1");
+    assert_eq!(grant.assets.len(), usize::from(count));
+    assert_eq!(grant.content.codec, "gzip");
+    assert!(grant.assets.iter().all(|asset| asset.codec == "none"));
+    let object = ObjectId::parse(&format!("a0000000-0000-4000-8000-{version:012x}")).unwrap();
+    let asset = AssetDeliveryGrant::for_pinned_asset(
+        pinned, &object, expires.into(), synthetic_content(ContentCodec::None, 0),
+    );
+    assert_eq!(asset.schema, "tor.paid_asset_delivery.v1");
+    assert_eq!(asset.chapter_id, chapter.to_string());
+    assert_eq!(asset.version_id, version.to_string());
+    assert_eq!(asset.object_id, object.as_str());
+    assert_eq!(asset.expires_at, expires);
+    assert_eq!(asset.content.codec, "none");
+    for debug in [format!("{grant:?}"), format!("{asset:?}")] {
+        assert!(debug.contains("[REDACTED]"));
+        assert!(!debug.contains("synthetic-secret-url"));
+        assert!(!debug.contains("synthetic-secret-dek"));
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
     let text = String::from_utf8_lossy(data);
     let id = ObjectId::parse(&text);
@@ -72,4 +125,5 @@ fuzz_target!(|data: &[u8]| {
         assert_eq!(format!("{secret:?}"), "[REDACTED]");
     }
     delivery_metadata(data);
+    check_grants(data);
 });
