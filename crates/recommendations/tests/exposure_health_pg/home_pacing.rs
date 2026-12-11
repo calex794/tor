@@ -48,11 +48,17 @@ async fn home_pacing_reads_only_qualified_closed_top_slot_observations() {
     assert!(qualified.healthy);
     assert_eq!(qualified.until_epoch, until);
     assert_eq!(
-        qualified.rows.iter().map(|r| r.observed_views).collect::<Vec<_>>(),
+        qualified
+            .rows
+            .iter()
+            .map(|r| r.observed_views)
+            .collect::<Vec<_>>(),
         vec![Some(5), None, None]
     );
     assert_eq!(
-        store.home_observation_snapshot(&[(41, book), (41, book)]).await,
+        store
+            .home_observation_snapshot(&[(41, book), (41, book)])
+            .await,
         Err(ExposureError::Invalid)
     );
     let too_many = (1..=257).map(|id| (id, book)).collect::<Vec<_>>();

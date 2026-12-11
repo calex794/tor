@@ -1,9 +1,7 @@
 //! Bounded owner-side read of nonfinancial observations for trusted campaign
 //! scopes. The homepage must not run a full report for every candidate.
 use super::{report::limits, PgExposure, PgExposureHealth};
-use crate::domain::exposure::{
-    ExposureError, MIN_OBSERVED_SAMPLE, MIN_OBSERVER_COVERAGE_PERCENT,
-};
+use crate::domain::exposure::{ExposureError, MIN_OBSERVED_SAMPLE, MIN_OBSERVER_COVERAGE_PERCENT};
 use sqlx::Row;
 use std::{collections::BTreeSet, time::Duration};
 
@@ -35,7 +33,9 @@ impl PgExposure {
         campaigns: &[(i64, i64)],
     ) -> Result<HomeObservationSnapshot, ExposureError> {
         if campaigns.len() > MAX_CAMPAIGNS
-            || campaigns.iter().any(|&(campaign, book)| campaign <= 0 || book <= 0)
+            || campaigns
+                .iter()
+                .any(|&(campaign, book)| campaign <= 0 || book <= 0)
             || campaigns
                 .iter()
                 .map(|&(campaign, _)| campaign)
@@ -102,11 +102,15 @@ impl PgExposure {
                 });
             }
         } else {
-            rows.extend(campaigns.iter().map(|&(campaign_id, book_id)| HomeObservation {
-                campaign_id,
-                book_id,
-                observed_views: None,
-            }));
+            rows.extend(
+                campaigns
+                    .iter()
+                    .map(|&(campaign_id, book_id)| HomeObservation {
+                        campaign_id,
+                        book_id,
+                        observed_views: None,
+                    }),
+            );
             rows.sort_unstable_by_key(|row| row.campaign_id);
         }
         tx.commit().await?;

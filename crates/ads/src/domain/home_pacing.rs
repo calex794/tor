@@ -98,10 +98,8 @@ pub fn evaluate(target: Option<Target>, evidence: Option<Evidence>, now_epoch: i
         numerator / u128::from(observed)
     };
     Pacing {
-        multiplier_per_mille: ratio.clamp(
-            u128::from(MIN_MULTIPLIER),
-            u128::from(MAX_MULTIPLIER),
-        ) as u32,
+        multiplier_per_mille: ratio.clamp(u128::from(MIN_MULTIPLIER), u128::from(MAX_MULTIPLIER))
+            as u32,
         reason: Reason::Applied,
     }
 }
@@ -134,7 +132,13 @@ mod tests {
 
     #[test]
     fn bounded_ratio_is_monotone_and_uses_qualified_zero_only() {
-        for (observed, expected) in [(0, 2000), (250, 2000), (500, 1000), (1000, 500), (5000, 300)] {
+        for (observed, expected) in [
+            (0, 2000),
+            (250, 2000),
+            (500, 1000),
+            (1000, 500),
+            (5000, 300),
+        ] {
             let actual = evaluate(Some(target(500)), Some(evidence(Some(observed))), NOW);
             assert_eq!(actual.reason, Reason::Applied);
             assert_eq!(actual.multiplier_per_mille, expected);
@@ -157,11 +161,26 @@ mod tests {
     fn mismatched_campaign_book_window_or_stale_sample_stays_neutral() {
         let good = evidence(Some(0));
         for bad in [
-            Evidence { campaign_id: 18, ..good },
-            Evidence { book_id: 4, ..good },
-            Evidence { until_epoch: UNTIL - 3600, ..good },
-            Evidence { checked_at_epoch: NOW + 1, ..good },
-            Evidence { checked_at_epoch: UNTIL + 901, ..good },
+            Evidence {
+                campaign_id: 18,
+                ..good
+            },
+            Evidence {
+                book_id: 4,
+                ..good
+            },
+            Evidence {
+                until_epoch: UNTIL - 3600,
+                ..good
+            },
+            Evidence {
+                checked_at_epoch: NOW + 1,
+                ..good
+            },
+            Evidence {
+                checked_at_epoch: UNTIL + 901,
+                ..good
+            },
         ] {
             assert_eq!(
                 evaluate(Some(target(500)), Some(bad), NOW),
