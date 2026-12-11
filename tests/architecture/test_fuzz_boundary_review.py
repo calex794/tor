@@ -5,7 +5,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "docs/contracts/fuzz-boundary-review-v1.json"
-STATES = {"partial", "missing", "runtime_specific"}
+STATES = {"partial", "missing", "runtime_specific", "candidate"}
 
 
 class FuzzBoundaryReviewTests(unittest.TestCase):
@@ -37,6 +37,26 @@ class FuzzBoundaryReviewTests(unittest.TestCase):
                 self.assertEqual(len(row["targets"]), len(set(row["targets"])))
                 self.assertLessEqual(set(row["targets"]), main | pending)
                 self.assertEqual(bool(row["targets"]), row["review"] == "partial")
+
+    def test_explicit_http_bindings_match_reviewed_ril(self):
+        registry = json.loads((ROOT / "docs/contracts/ril-route-guards-v1.json").read_text(
+            encoding="utf-8"
+        ))["routes"]
+        fields = ("method", "template", "source", "handler", "policy")
+        identities = {tuple(row[field] for field in fields) for row in registry}
+        mapped = set()
+        for row in self.data["boundaries"]:
+            bindings = row.get("http_bindings", [])
+            if row["review"] == "candidate":
+                self.assertFalse(bindings)
+            for binding in bindings:
+                identity = tuple(binding[field] for field in fields)
+                with self.subTest(boundary=row["id"], binding=identity):
+                    self.assertIn(identity, identities)
+                    self.assertNotIn(identity, mapped)
+                mapped.add(identity)
+        self.assertTrue(mapped)
+        print("FUZZ-04B2_HTTP_BINDINGS " + str(len(mapped)))
 
     def test_source_anchors_still_exist(self):
         cache = {}
