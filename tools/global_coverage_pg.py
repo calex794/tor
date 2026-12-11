@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect Rust coverage from the existing isolated manual PG runtime suite.
+"""Collect Rust coverage from existing isolated PG and MinIO runtime suites.
 
 This collector runs only after successful existing test steps. It neither
 starts tests nor changes their arguments. The runner must be fresh, with
@@ -14,7 +14,8 @@ import subprocess
 from global_coverage_inventory import ROOT, inventory
 from global_coverage_rust_tests import collect_evidence, llvm_tools
 
-SHARDS = ("foundation", "reading", "commerce")
+PROFILES = ("postgres:foundation", "postgres:reading", "postgres:commerce",
+            "minio:storage", "minio:cover", "minio:paid", "minio:free", "minio:import")
 MAP_SECTION = re.compile(r"(?:^|\s)(?:__llvm_covmap|\.llvm_covmap)(?:\s|$)")
 
 
@@ -49,7 +50,7 @@ def binaries(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shard", choices=SHARDS, required=True)
+    parser.add_argument("--profile", choices=PROFILES, required=True)
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -62,12 +63,12 @@ def main():
     if not raw.is_dir() or raw.is_symlink() or (work / "test.profdata").exists():
         raise ValueError("missing or stale coverage work")
     rustc, llvm = llvm_tools()
-    collect_evidence(inventory(), "tests:postgres:" + args.shard,
+    collect_evidence(inventory(), "tests:" + args.profile,
                      binaries(ROOT), raw, work, llvm, {
-        "rustc": rustc, "shard": args.shard,
-        "suite": "tor-pg-runtime.yml",
+        "rustc": rustc, "runtime_profile": args.profile,
+        "suite": "existing disposable runtime acceptance",
         "ignored_tests_included": True,
-        "note": "Successful existing PostgreSQL runtime shard; foundation also includes ordinary tests. Only final available instrumented binaries and flushed profiles are measured. No blanket ignored test invocation or live services.",
+        "note": "Successful existing isolated PG/MinIO acceptance. Foundation also includes ordinary tests on manual dispatch. Only available instrumented binaries and flushed profiles are measured; env-cleared or forcibly terminated subprocesses may not contribute. No blanket ignored tests or live services.",
     }, args.output)
 
 

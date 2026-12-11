@@ -112,19 +112,36 @@ class GlobalCoverageTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_lcov(raw + f"SF:{path}\nDA:1,1\nend_of_record\n", self.root, set(self.paths))
 
-    def test_pg_coverage_reuses_existing_suite_and_is_opt_in(self):
-        workflow = (ROOT / ".github/workflows/tor-pg-runtime.yml").read_text()
-        self.assertIn("collect_coverage:", workflow)
-        self.assertIn("default: false", workflow)
-        self.assertIn("if: ${{ !inputs.collect_coverage }}", workflow)
-        self.assertIn('test -z "$PREVIOUS_SHA"', workflow)
-        self.assertIn("test ! -e target", workflow)
-        self.assertLess(workflow.index("Opt in to coverage before any Rust build"),
-                        workflow.index("Standalone manual workspace baseline"))
-        self.assertLess(workflow.index("run: bash tools/ci_pg_runtime_acceptance.sh"),
-                        workflow.index("Collect coverage after successful PostgreSQL acceptance"))
-        self.assertIn("if: ${{ success() && inputs.collect_coverage }}", workflow)
-        self.assertEqual(workflow.count("run: bash tools/ci_pg_runtime_acceptance.sh"), 1)
+    def test_runtime_coverage_reuses_existing_suites_and_is_opt_in(self):
+        names = {
+            "tor-pg-runtime.yml": "run: bash tools/ci_pg_runtime_acceptance.sh",
+            "storage-s3.yml": "cargo test -p tor-storage --features s3 --test free_pack_range_s3",
+            "tor-cover-s3.yml": "uses: ./.github/actions/pg-cover-s3",
+            "tor-paid-grant-e2e.yml": "run: bash tools/ci_paid_e2e_acceptance.sh",
+        }
+        for filename, acceptance in names.items():
+            with self.subTest(workflow=filename):
+                workflow = (ROOT / ".github/workflows" / filename).read_text()
+                self.assertIn("collect_coverage:", workflow)
+                self.assertIn("default: false", workflow)
+                self.assertIn("github.event_name == 'workflow_dispatch' && inputs.collect_coverage", workflow)
+                self.assertIn("github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-')", workflow)
+                self.assertIn('test -z "$PREVIOUS_SHA"', workflow)
+                self.assertIn("test ! -e target", workflow)
+                self.assertIn("RUSTFLAGS=-C instrument-coverage", workflow)
+                self.assertLess(workflow.index("Opt in to coverage before any Rust build"),
+                                workflow.index("uses: Swatinem/rust-cache@v2"))
+                self.assertLess(workflow.index(acceptance),
+                                workflow.index("Collect coverage after successful runtime acceptance"))
+                self.assertEqual(workflow.count(acceptance), 1)
+                self.assertIn("tor-global-runtime-", workflow)
+                self.assertIn("success() &&", workflow)
+                self.assertNotIn("pull_request_target", workflow)
+        # Exact byte identity of manual and central jobs (except preflight
+        # gates) is still enforced by test_ci_workflow_wiring.py.
+        integration = (ROOT / ".github/workflows/tor-integration.yml").read_text()
+        self.assertEqual(integration.count("Opt in to coverage before any Rust build"), 4)
+        self.assertEqual(integration.count("Collect coverage after successful runtime acceptance"), 4)
 
     def test_workflow_isolated_and_not_release_gate(self):
         workflow = (ROOT / ".github/workflows/tor-global-coverage.yml").read_text()

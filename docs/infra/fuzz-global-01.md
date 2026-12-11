@@ -104,3 +104,32 @@ production-only denominator remain pending. A killed process may not
 flush profiles; instrumentation does not prove execution of each
 possible feature or branch. The GitHub connector cannot dispatch this
 new manual input in this session; actual PG measurement remains open.
+
+
+## GLOBAL-03B — runtime instrumentation without diverging the CI suites
+
+Run 48767277690 failed the existing exact equality guard between the
+manual PostgreSQL job and its automatic counterpart. The guard remains
+unchanged. All four manual suite job bodies are mirrored exactly into
+tor-integration.yml, retaining the existing preflight gate difference.
+
+Eight runtime coverage profiles: PostgreSQL foundation/reading/commerce,
+MinIO storage, MinIO cover, and existing paid/free/import E2E lanes.
+The ordinary test commands, fixture services, suite selection, and
+mandatory success gates are unchanged. Coverage mode is opt-in:
+manual collect_coverage (default false) OR an explicitly named PR
+branch with the delimited -test-coverage- marker. The current #1752
+branch qualifies. Normal push, workflow_call and unmarked PRs do not
+instrument. No new workflow or extra full runtime test invocation.
+Coverage opt-in skips Rust build cache, requires a fresh target and
+rejects mixing a previous-SHA cutover. Use the same pinned compiler,
+record actual raw profiles and coverage-mapped ELF binaries, and
+export only successful-run owned-source JSON. Opt-in time ceilings
+are 60–90 minutes; regular ceilings are preserved. Environment-cleared
+or killed subprocesses may not flush data; that remains a mapping gap.
+
+The previous manual-only dispatch limitation is no longer a blocker
+for this explicitly marked PR. Actual eight-profile measurement and
+source-SHA-compatible union still require CI evidence. The 923 ignored
+tests are not blanket enabled: existing suite filters remain as-is.
+No claim that all ignored test identities have been reconciled.

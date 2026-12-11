@@ -29,7 +29,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [foundation, reading, commerce]
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && (inputs.collect_coverage || inputs.s061_previous_sha != '') && 75 || 30 }}
+    timeout-minutes: ${{ (((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) || (github.event_name == 'workflow_dispatch' && inputs.s061_previous_sha != '')) && 75 || 30 }}
     services:
       postgres:
         image: postgres:18
@@ -71,7 +71,7 @@ jobs:
           toolchain: '1.100.1'
           components: rustfmt, clippy
       - name: Opt in to coverage before any Rust build
-        if: inputs.collect_coverage
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         env:
           PREVIOUS_SHA: ${{ inputs.s061_previous_sha }}
         run: |
@@ -79,11 +79,14 @@ jobs:
           test -z "$PREVIOUS_SHA"
           test ! -e target
           rustup component add llvm-tools-preview --toolchain 1.100.1
-          mkdir -p "$RUNNER_TEMP/pg-coverage/raw"
+          mkdir -p "$RUNNER_TEMP/runtime-coverage/raw"
           echo 'RUSTFLAGS=-C instrument-coverage' >> "$GITHUB_ENV"
-          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/pg-coverage/raw/%m-%p.profraw" >> "$GITHUB_ENV"
+          echo 'CARGO_INCREMENTAL=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_DEV_DEBUG=0' >> "$GITHUB_ENV"
+          echo 'CARGO_PROFILE_TEST_DEBUG=0' >> "$GITHUB_ENV"
+          echo "LLVM_PROFILE_FILE=$RUNNER_TEMP/runtime-coverage/raw/%m-%p.profraw" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
-        if: ${{ !inputs.collect_coverage }}
+        if: ${{ !((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         with:
           shared-key: postgres-runtime-no-debug-v1
       - name: Disk usage after cache restore
@@ -346,19 +349,19 @@ jobs:
           cargo test -p tor-reading --test notification_preferences_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_access_audit_pg -- --ignored --test-threads=1
           cargo test -p tor-web --test account_sessions_http_pg a_03_ -- --ignored --test-threads=1
-      - name: Collect coverage after successful PostgreSQL acceptance
-        if: ${{ success() && inputs.collect_coverage }}
+      - name: Collect coverage after successful runtime acceptance
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         run: |
           python3 tools/global_coverage_pg.py \
-            --shard "${{ matrix.shard }}" \
-            --work "$RUNNER_TEMP/pg-coverage" \
-            --output "$RUNNER_TEMP/pg-coverage-evidence/${{ matrix.shard }}.json"
-      - name: Retain successful PostgreSQL coverage evidence
-        if: ${{ success() && inputs.collect_coverage }}
+            --profile "postgres:${{ matrix.shard }}" \
+            --work "$RUNNER_TEMP/runtime-coverage" \
+            --output "$RUNNER_TEMP/runtime-coverage-evidence/postgres-${{ matrix.shard }}.json"
+      - name: Retain successful runtime coverage evidence
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
         uses: actions/upload-artifact@v4
         with:
-          name: tor-global-pg-${{ matrix.shard }}-${{ github.sha }}
-          path: ${{ runner.temp }}/pg-coverage-evidence/
+          name: tor-global-runtime-postgres-${{ matrix.shard }}-${{ github.sha }}
+          path: ${{ runner.temp }}/runtime-coverage-evidence/
           if-no-files-found: error
           retention-days: 14
       - name: D-04 diagnostic HTTP logs
