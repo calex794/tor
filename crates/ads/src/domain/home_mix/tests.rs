@@ -144,9 +144,7 @@ fn brute_force(candidates: &[Candidate], policy: Policy) -> (u32, u32) {
         for &index in &selected {
             counts[candidates[index].source.index()] += 1;
         }
-        if len > policy.slots
-            || counts[0] > policy.paid_limit
-            || counts[1] > policy.editorial_limit
+        if len > policy.slots || counts[0] > policy.paid_limit || counts[1] > policy.editorial_limit
         {
             continue;
         }
@@ -220,8 +218,10 @@ fn invalid_inputs_fail_and_zero_weight_does_not_consume_a_slot() {
         ),
         Err(MixError::InvalidPolicy)
     );
-    assert!(allocate(&[candidate(2, None, Source::Organic, 0)], policy, 0)
-        .unwrap()
-        .indices
-        .is_empty());
+    assert!(
+        allocate(&[candidate(2, None, Source::Organic, 0)], policy, 0)
+            .unwrap()
+            .indices
+            .is_empty()
+    );
 }
