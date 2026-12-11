@@ -29,3 +29,19 @@ keeps raw logs in runner temp and uploads only selected query/error evidence,
 test output and provenance. Parameter logging disabled. No external PG/S3/VPS.
 Do not merge this diagnostic branch; retain the resulting artifact and follow up
 on #886 with a separate bounded fix only if evidence justifies it.
+
+## Launch correction
+
+The initial REC diagnostic job was not scheduled on #1747 head
+3d15ad0c; ordinary Integration CI 48682056720 passed 25/25, but no
+reproduction artifact exists. Restore the original REC workflow
+exactly. Move only the temporary same-repository, branch-guarded
+job into the unconditional TOR Integration CI workflow, whose
+PR event is confirmed to run. The normal required suites,
+selection, manual wrappers and ci-required gate are untouched.
+The architecture witness explicitly accounts for the one extra
+job on this non-mergeable evidence branch. The diagnostic remains
+independent of ci-required: failure is evidence, not permission to
+weaken mandatory gates or merge this branch. No app, SQL or test
+fixture changes. Reconcile accepted main 98da087e, four independent
+fuzz-review files; all original diagnostic script blobs retained.

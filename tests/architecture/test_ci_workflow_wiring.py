@@ -60,7 +60,25 @@ class WorkflowWiringTests(unittest.TestCase):
             self.assertIn(f"  {event}", events)
         self.assertNotRegex(events, r"(?m)^\s+(paths|paths-ignore):")
         sections = job_sections(text)
-        self.assertEqual(set(sections), {"select", "preflight", CI_REQUIRED_JOB} | set(SUITE_JOB_IDS.values()))
+        # Temporary evidence-only branch: the original required suite set
+        # and ci-required dependency graph are unchanged. Never merge this job.
+        diagnostic = "editorial-timeout-diagnostic"
+        self.assertEqual(
+            set(sections),
+            {"select", "preflight", CI_REQUIRED_JOB, diagnostic}
+            | set(SUITE_JOB_IDS.values()),
+        )
+        self.assertIn(
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            sections[diagnostic],
+        )
+        self.assertIn(
+            "github.head_ref == 'i/editorial-pg-diag-886'",
+            sections[diagnostic],
+        )
+        self.assertIn("run: bash tools/editorial_timeout_diagnostic_ci.sh",
+                      sections[diagnostic])
+        self.assertNotIn(diagnostic, sections[CI_REQUIRED_JOB])
         self.assertEqual(text.count("    uses: ./.github/workflows/ci-selection.yml\n"), 1)
         self.assertIn("      caller: all\n", sections["select"])
         self.assertNotIn("pull_request_target:", text)
