@@ -1,8 +1,7 @@
 use super::{limits, PgEditorial};
 use crate::domain::editorial::*;
-use crate::domain::home_allocation::{
-    weighted_order, WeightedCandidate, MAX_CANDIDATES, MAX_SLOTS,
-};
+use crate::domain::home_allocation::MAX_CANDIDATES;
+use crate::domain::home_mix::{allocate, Candidate, Policy, Source};
 use async_trait::async_trait;
 use sqlx::Row;
 use tor_contracts::exposure::{
@@ -68,9 +67,10 @@ impl PgEditorial {
               OR (b.access_level='pro_adult' AND EXISTS(SELECT 1 FROM users u JOIN user_level_grants g ON g.user_id=u.id WHERE u.id=$1 AND u.account_state='active' AND g.level='pro_adult' AND g.is_active)))
             AND NOT EXISTS(SELECT 1 FROM rec_book_preferences p WHERE p.user_id=$1 AND p.book_id=b.id AND p.hidden AND p.expires_at>now())
         ), choices AS (
-          SELECT c.id,c.revision,c.book_id,b.title,c.priority,
+          SELECT c.id,c.revision,c.book_id,b.title,c.priority,source_book.owner_user_id,
             row_number() OVER(PARTITION BY c.book_id ORDER BY c.priority DESC,c.id) AS duplicate_rank
           FROM editorial_campaigns c JOIN visible b ON b.id=c.book_id
+          JOIN books source_book ON source_book.id=b.id
           WHERE c.slot=$2 AND c.status='active' AND c.starts_at<=now() AND c.ends_at>now()
             AND ($3::bigint IS NULL OR (c.book_id<>$3 AND EXISTS(SELECT 1 FROM visible WHERE id=$3)))
             -- Only the free-chapter shelf has an editorial genre guard.
@@ -88,12 +88,12 @@ impl PgEditorial {
                         && COALESCE(promoted_book.tags,ARRAY[]::text[]))
             ))
         ), eligible AS (
-          SELECT id,revision,book_id,title,priority,
+          SELECT id,revision,book_id,title,priority,owner_user_id,
             row_number() OVER(ORDER BY id)-1 AS position,
             count(*) OVER() AS pool_size,
             floor(extract(epoch FROM now())/300)::bigint AS bucket
           FROM choices WHERE duplicate_rank=1
-        ) SELECT id,revision,book_id,title,priority,bucket FROM eligible
+        ) SELECT id,revision,book_id,title,priority,owner_user_id,bucket FROM eligible
           ORDER BY CASE WHEN $2='home_promo_strip' THEN 0 ELSE priority END DESC,
             CASE WHEN $2='home_promo_strip' THEN
               mod(position+pool_size-mod(bucket*$5::bigint,pool_size),pool_size)
@@ -111,14 +111,17 @@ impl PgEditorial {
                     let priority: i16 = row.try_get("priority")?;
                     let weight =
                         u32::try_from(priority).map_err(|_| EditorialError::Unavailable)?;
-                    Ok(WeightedCandidate {
+                    Ok(Candidate {
                         book_id: row.try_get("book_id")?,
+                        owner_user_id: row.try_get("owner_user_id")?,
+                        source: Source::Editorial,
                         weight: weight + 1,
                     })
                 })
                 .collect::<Result<Vec<_>, EditorialError>>()?;
-            weighted_order(&candidates, MAX_SLOTS, bucket)
+            allocate(&candidates, Policy::editorial_only(), bucket)
                 .map_err(|_| EditorialError::Unavailable)?
+                .indices
         } else {
             (0..rows.len()).collect()
         };
