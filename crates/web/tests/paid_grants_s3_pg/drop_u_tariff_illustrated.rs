@@ -4,7 +4,10 @@ use tor_books::{
     repositories::paid_storage::{IllustratedTariffCandidate, ManualTariffChange},
     services::authoring::AuthorError,
 };
-use tor_contracts::paid_delivery::{EncryptedObjectKind, ObjectRef, SecretValue};
+use tor_contracts::paid_delivery::{Actor, EncryptedObjectKind, ObjectRef, SecretValue};
+use tor_reading::services::paid_delivery::{
+    read_paid_encrypted_asset_source, read_paid_encrypted_chapter_source,
+};
 use tor_storage::{
     domain::provider::StorageError,
     repositories::paid_delivery::PgSelectedChapterSource,
@@ -244,6 +247,7 @@ pub(super) async fn verify_switches(
     expected.body.price_amount = 175;
     expected.body.chapter_revision += 1;
     assert_eq!(paid, expected);
+    let (buyer, purchase) = buy_illustrated(url, &pool, pinned).await;
     let open_key = generate_session_token();
     let open = ManualTariffChange {
         expected: &paid.body,
@@ -279,7 +283,9 @@ pub(super) async fn verify_switches(
         Err(AuthorError::Conflict)
     );
     check_receipts(url, pinned, first, second);
+    verify_purchased_images(url, &pool, (store, kek), pinned, buyer, purchase).await;
     println!("DROP_U_TARIFF_ILLUSTRATED_ATOMIC_OK");
+    println!("DROP_U_TARIFF_PURCHASED_ILLUSTRATED_OK");
 }
 
 fn check_receipts(url: &str, pinned: ChapterVersionRef, first: i64, second: i64) {
@@ -316,4 +322,111 @@ fn check_receipts(url: &str, pinned: ChapterVersionRef, first: i64, second: i64)
         ),
         1
     );
+}
+
+async fn buy_illustrated(url: &str, pool: &sqlx::PgPool, pinned: ChapterVersionRef) -> (i64, i64) {
+    let accounts = PgAccounts::from_pool(pool.clone());
+    let (buyer, _) = user(&accounts, "drop-u-tariff-illustrated-buyer@tor-ci.example").await;
+    pg(
+        url,
+        &format!(
+            "INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency)
+             VALUES({buyer},600,'RUB')"
+        ),
+    );
+    let command = PurchaseCommand::new(
+        PositiveId::new(buyer).unwrap(),
+        WalletId::new(buyer).unwrap(),
+        pinned,
+        MoneyMinor::new(175).unwrap(),
+        IdempotencyKey::parse(&generate_session_token()).unwrap(),
+    )
+    .unwrap();
+    let receipt = PgCheckout::new(pool.clone())
+        .checkout_once(&command)
+        .await
+        .unwrap();
+    assert_eq!(receipt.pinned, pinned);
+    assert_eq!(receipt.balance_after.get(), 425);
+    (buyer, receipt.purchase_id.get())
+}
+
+async fn verify_purchased_images(
+    url: &str,
+    pool: &sqlx::PgPool,
+    (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
+    pinned: ChapterVersionRef,
+    buyer: i64,
+    purchase: i64,
+) {
+    let rights = PgDirectEntitlements::new(pool.clone());
+    let books = PgPaidStorage::new(pool.clone());
+    let assets = PgPaidAssets::new(pool.clone());
+    let selected = source(pool, store, kek, ReadMode::Normal);
+    let image_source =
+        PgPrivateDelivery::new(pool.clone(), store.clone(), kek.clone(), STORE.to_owned()).unwrap();
+    let asset = ObjectId::parse(ASSET).unwrap();
+    let actor = Actor {
+        user_id: PositiveId::new(buyer).unwrap(),
+    };
+    let id = Some(PositiveId::new(purchase).unwrap());
+    let text = read_paid_encrypted_chapter_source(
+        &rights,
+        &books,
+        &selected,
+        actor,
+        pinned.chapter_id,
+        id,
+    )
+    .await
+    .unwrap();
+    assert_eq!(text.pinned, pinned);
+    assert_eq!(text.text, TEXT);
+    let read = |actor| {
+        read_paid_encrypted_asset_source(
+            (&rights, &books, &assets, &image_source),
+            actor,
+            pinned,
+            id,
+            &asset,
+        )
+    };
+    let (image, _) = read(actor).await.unwrap();
+    assert_eq!(image.media_type, "image/png");
+    assert_eq!(image.bytes, hex::decode(PNG).unwrap());
+    // The existing legacy asset reference also remains version exact.
+    assert!(assets
+        .encrypted_for_pinned(pinned, &asset)
+        .await
+        .unwrap()
+        .is_some());
+    let (outsider, _) = user(
+        &PgAccounts::from_pool(pool.clone()),
+        "drop-u-tariff-illustrated-outsider@tor-ci.example",
+    )
+    .await;
+    let outsider = Actor {
+        user_id: PositiveId::new(outsider).unwrap(),
+    };
+    assert!(matches!(read(outsider).await, Err(DeliveryError::Denied)));
+    pg(
+        url,
+        &format!(
+            "INSERT INTO chapter_purchase_revocations(purchase_id,reversal_reference,reason)
+             VALUES({purchase},'ci:drop-u-tariff-image:{purchase}','refund')"
+        ),
+    );
+    assert!(matches!(read(actor).await, Err(DeliveryError::Denied)));
+    assert!(matches!(
+        read_paid_encrypted_chapter_source(
+            &rights,
+            &books,
+            &selected,
+            actor,
+            pinned.chapter_id,
+            id,
+        )
+        .await,
+        Err(DeliveryError::Denied)
+    ));
 }

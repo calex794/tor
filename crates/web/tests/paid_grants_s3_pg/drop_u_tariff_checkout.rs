@@ -8,6 +8,8 @@ use tor_books::{
     services::authoring::AuthorError,
 };
 use tor_commerce::domain::money::PurchaseReceipt;
+use tor_contracts::paid_delivery::Actor;
+use tor_reading::services::paid_delivery::read_paid_encrypted_chapter_source;
 use tor_web::paid_author_publish::switch_verified_manual_tariff;
 
 type CheckoutResult = Result<PurchaseReceipt, CheckoutError>;
@@ -235,11 +237,47 @@ impl Fixture<'_> {
             ),
             format!("{version}|{version}")
         );
+        self.check_historical_read(buyer, receipt.purchase_id.get())
+            .await;
+    }
+
+    async fn check_historical_read(&self, buyer: i64, purchase: i64) {
+        let catalog = PgCatalog::connect(self.url).await.unwrap();
+        let rights = PgDirectEntitlements::new(catalog.pool().clone());
+        let actor = Actor {
+            user_id: PositiveId::new(buyer).unwrap(),
+        };
+        let id = Some(PositiveId::new(purchase).unwrap());
+        let read = |actor| {
+            read_paid_encrypted_chapter_source(
+                &rights,
+                &self.books,
+                self.source,
+                actor,
+                self.pinned.chapter_id,
+                id,
+            )
+        };
+        let actual = read(actor).await.unwrap();
+        assert_eq!(actual.pinned, self.pinned);
+        assert_eq!(actual.text, "PACK catalog member 1 😀");
+        let outsider = Actor {
+            user_id: PositiveId::new(self.owner).unwrap(),
+        };
+        assert!(matches!(read(outsider).await, Err(DeliveryError::Denied)));
+        pg(
+            self.url,
+            &format!(
+                "INSERT INTO chapter_purchase_revocations(purchase_id,reversal_reference,reason)
+                 VALUES({purchase},'ci:drop-u-tariff-text:{purchase}','refund')"
+            ),
+        );
+        assert!(matches!(read(actor).await, Err(DeliveryError::Denied)));
     }
 }
 
 /// Both forced orders are repeated in selected PACK and restored SINGLE.
-/// The existing receipt/rights authorities are not modified by this test.
+/// Also exercise the actual D/B/G purchased-source path after opening.
 pub(super) async fn verify(
     url: &str,
     member: &EncryptedPackMember,

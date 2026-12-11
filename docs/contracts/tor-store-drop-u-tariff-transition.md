@@ -178,3 +178,22 @@ directions, bad/missing image denial, identical image/edition snapshot,
 one receipt per change, and replay with all provider reads forbidden.
 Mandatory DROP_U_TARIFF_ILLUSTRATED_ATOMIC_OK. Historical D delivery, guest
 repair, scheduled opening and production acceptance remain separate gates.
+
+## DROP-U2d1: direct-purchase historical physical binding
+
+Migration 904 extends the existing B/G historical metadata predicate, keeping
+the old automatic-conversion branch unchanged. A real paid-to-free tariff
+receipt binds only exact already released editions (release at or before the
+receipt). For the receipt's own version the object, digests and size must
+also match. The predicate grants no reader right, bypasses no D purchase
+revocation, and does not change A, D, C authorization or expose routes.
+Existing selected PACK/SINGLE checkout races now additionally exercise actual
+D/B/G text retrieval after opening, verify the original edition/text and deny
+a foreign actor and a revoked purchase. The illustrated SINGLE fixture buys
+the exact version before opening and verifies its original text and PNG after
+opening, including the legacy B image reference, then checks outsider and
+revoked denial. Mandatory DROP_U_TARIFF_PURCHASED_SINGLE_PACK_OK and
+DROP_U_TARIFF_PURCHASED_ILLUSTRATED_OK. These are service-level direct-purchase
+checks, not a financial refund settlement, historical HTTP/Chromium parity,
+older superseded edition race proof, or saved-free transition acceptance.
+Those and scheduled opening/guest repair/stress remain separate gates.

@@ -145,6 +145,7 @@ pub(super) async fn verify(
     tariff_candidate::concurrent_switches(url, member, &failed).await;
     tariff_checkout::verify(url, member, &failed).await;
     println!("DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK");
+    println!("DROP_U_TARIFF_PURCHASED_SINGLE_PACK_OK");
     println!("DROP_U_TARIFF_SINGLE_PACK_RACES_OK");
     println!("DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK");
 }
