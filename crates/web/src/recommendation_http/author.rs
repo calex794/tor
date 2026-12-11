@@ -67,10 +67,7 @@ pub(super) async fn page(
     for (value, label) in [
         ("unreviewed", "Не проверено — не рекомендовать"),
         ("general", "Для общей аудитории"),
-        (
-            "adult",
-            "Только взрослым — не рекомендовать до проверки возрастных прав",
-        ),
+        ("adult", "Только взрослым"),
     ] {
         write!(
             options,
@@ -95,7 +92,24 @@ pub(super) async fn page(
         _ => "Книга исключена из рекомендаций по выбранной категории.",
     };
     let authorization_note = "Редактирование книги и глав не требует повторного допуска в рекомендации. Модерация, блокировки и права доступа действуют отдельно.";
-    let body=format!("<section class=\"section\"><div class=\"container\"><h1>Рекомендации книги «{}»</h1><p>{audience_note}</p><p>{authorization_note}</p><p>Укажите действительную аудиторию. Видимость книги, блокировки и доступ к главам проверяются отдельно при каждой выдаче.</p><form method=\"post\" action=\"/me/books/{id}/recommendations\"><label>Аудитория <select name=\"audience\">{options}</select></label><label>Связанные публичные книги: не более 10 ID через запятую <input name=\"related\" value=\"{related}\" maxlength=\"220\"></label><input type=\"hidden\" name=\"expected_revision\" value=\"{}\"><input type=\"hidden\" name=\"csrf_token\" value=\"{}\"><button type=\"submit\">Сохранить</button></form><p><a href=\"/me/books/{id}\">Назад к книге</a></p></div></section>",html::escape_html(&settings.title),settings.revision,html::escape_html(&csrf));
+    let body = format!(
+        r#"<section class="section"><div class="container"><h1>Рекомендации книги «{}»</h1>
+<p>{audience_note}</p><p>{authorization_note}</p>
+<form class="auth-form author-width" method="post" action="/me/books/{id}/recommendations">
+<label for="rec-audience">Аудитория</label>
+<select id="rec-audience" class="ui-select" name="audience" aria-describedby="rec-audience-help">{options}</select>
+<p id="rec-audience-help">Книги для взрослых исключены из рекомендаций до проверки возрастных прав.</p>
+<label for="rec-related">Связанные публичные книги</label>
+<input id="rec-related" class="ui-input" name="related" value="{related}" maxlength="220" aria-describedby="rec-related-help">
+<p id="rec-related-help">Введите до 10 номеров книг через запятую.</p>
+<input type="hidden" name="expected_revision" value="{}">
+<input type="hidden" name="csrf_token" value="{}">
+<button class="ui-button" type="submit">Сохранить</button></form>
+<p><a href="/me/books/{id}">Назад к книге</a></p></div></section>"#,
+        html::escape_html(&settings.title),
+        settings.revision,
+        html::escape_html(&csrf)
+    );
     pages::secure_page(
         html::layout("Рекомендации книги", "Аудитория и связанные книги", &body),
         &cookies,
