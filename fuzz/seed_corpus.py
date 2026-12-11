@@ -83,6 +83,16 @@ def seed(root: Path) -> None:
             b"\xff\x00",
             archive([("[Content_Types].xml", b"<Types/>"), ("word/document.xml", xml), ("../escape.txt", b"x")]),
         ],
+        "account_validation": [
+            b"  Alice@Example.COM  \x00Reader\x00password1234\x00password1234",
+            "a@пример.рф\x00Читатель\x00парольнадёжный\x00парольнадёжный".encode(),
+            b"a..b@example.com\x00Reader\x00short",
+            b"a@b\x00A\x00legacy",
+            b"a@example.com\x00a@example.com\x00password1234",
+            b"a" * 65 + b"@example.com",
+            b"\xff\x00\x01\x00\x7f",
+            b"\x00" + b"x" * 513,
+        ],
         "direct_entitlement": [
             b"\x10", b"\x00", b"\x01", b"\x02", b"\x04", b"\x08",
             b"\x1f", b"\x10" + b"\xff" * 16,

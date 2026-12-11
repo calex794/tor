@@ -17,6 +17,7 @@ tor-contracts = { path = "../crates/contracts", default-features = false }
 tor-storage = { path = "../crates/storage", default-features = false }
 tor-books = { path = "../crates/books", default-features = false }
 tor-commerce = { path = "../crates/commerce", default-features = false }
+tor-accounts = { path = "../crates/accounts", default-features = false }
 zip = { version = "=9.8.2", default-features = false, features = ["deflate"] }
 aes-gcm = "=0.10.3"
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
@@ -87,6 +88,13 @@ bench = false
 [[bin]]
 name = "direct_entitlement"
 path = "fuzz_targets/direct_entitlement.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "account_validation"
+path = "fuzz_targets/account_validation.rs"
 test = false
 doc = false
 bench = false
