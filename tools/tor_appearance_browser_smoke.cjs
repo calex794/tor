@@ -1,6 +1,7 @@
 // UI-01: exercise real server-rendered pages and appearance controls in Chromium.
 // Read-only presentation tests: never write a user account or open paid content.
 const { chromium } = require("playwright");
+const browserCoverage = require('./global_browser_coverage.cjs');
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -54,6 +55,7 @@ async function closeAppearancePicker(page, label) {
       const page = await browser.newPage({
         viewport: { width, height: 900 }, deviceScaleFactor: 1, colorScheme: "dark"
       });
+      await browserCoverage.start(page);
       await open(page, "/");
       const picker = page.locator("[data-tor-appearance]");
       assert(await picker.isVisible(), width + ": switcher missing");
@@ -182,30 +184,37 @@ async function closeAppearancePicker(page, label) {
       }
       assert.equal(new Set(compositions).size, 3,
         width + ": three book designs must have visibly distinct computed layouts");
+      await browserCoverage.stop(page);
       await page.close();
     }
 
     const context = await browser.newContext({ viewport: { width: 768, height: 900 } });
     const first = await context.newPage();
+    await browserCoverage.start(first);
     const second = await context.newPage();
+    await browserCoverage.start(second);
     await open(first, "/");
     await open(second, "/catalog");
     await select(first, "theme", "dark");
     await second.waitForFunction(() => document.documentElement.dataset.torTheme === "dark");
+    await browserCoverage.stopContext(context);
     await context.close();
 
     const noJs = await browser.newContext({ javaScriptEnabled: false,
       viewport: { width: 390, height: 844 } });
     const page = await noJs.newPage();
+    await browserCoverage.start(page, { javascriptEnabled: false });
     await open(page, "/catalog");
     assert(!(await page.locator("[data-tor-appearance]").isVisible()),
       "No-JavaScript fallback must hide nonfunctional picker");
     assert((await page.locator(".catalog-grid a[href^='/books/']").count()) > 0,
       "No-JavaScript fallback must keep the real catalog");
     await noOverflow(page, "No-JavaScript catalog");
+    await browserCoverage.stopContext(noJs);
     await noJs.close();
     console.log("UI-01 Chromium PASS: 320/390/768/1440, preferences, OS override, links, no JS");
   } finally {
+    await browserCoverage.stopBrowser(browser);
     await browser.close();
   }
 })().catch(error => { console.error(error.stack || error); process.exitCode = 1; });

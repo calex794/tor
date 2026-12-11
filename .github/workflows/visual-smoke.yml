@@ -1,6 +1,12 @@
 name: TOR visual smoke
 on:
   workflow_dispatch:
+    inputs:
+      collect_coverage:
+        description: 'Collect JavaScript execution ranges during existing browser acceptance'
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -35,6 +41,12 @@ jobs:
           # Ubuntu 24.04 already has the runtime libraries. Optional fonts can
           # disappear from apt mirrors and are not a browser acceptance test.
           bash tools/ci_prepare_chromium.sh install-and-probe
+      - name: Enable Chromium asset coverage
+        if: ${{ ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          node --test tools/global_browser_coverage.test.cjs
+          mkdir -p "$RUNNER_TEMP/browser-coverage/raw"
+          echo "TOR_BROWSER_COVERAGE_DIR=$RUNNER_TEMP/browser-coverage/raw" >> "$GITHUB_ENV"
       - name: Browser layout checks and screenshots
         run: |
           set -euo pipefail
@@ -59,6 +71,18 @@ jobs:
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/visual-smoke.cjs
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/operator_trace_visual_smoke.cjs
           TOR_SCREENSHOT_DIR="$RUNNER_TEMP/tor-shots" node tools/newboo_cover_visual_smoke.cjs
+      - name: Report executed JavaScript asset ranges
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        run: |
+          node tools/global_browser_coverage.cjs report "$RUNNER_TEMP/browser-coverage/raw" "$RUNNER_TEMP/browser-coverage/report.json"
+      - name: Retain successful Chromium coverage report
+        if: ${{ success() && ((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || (github.event_name == 'pull_request' && contains(format('-{0}-', github.head_ref), '-test-coverage-'))) }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-global-browser-visual-${{ github.sha }}
+          path: ${{ runner.temp }}/browser-coverage/report.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload browser proof
         if: always()
         uses: actions/upload-artifact@v4
