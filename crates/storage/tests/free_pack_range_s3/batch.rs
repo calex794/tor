@@ -26,6 +26,7 @@ const BUCKET: &str = "tor-private-adjacent-pack-ci";
 const CHAPTERS: usize = 64;
 const TRIALS: usize = 20;
 const MAX_BATCH_BYTES: u64 = 1024 * 1024;
+const EXTRA_DELAY_MS: [u64; 2] = [10, 40];
 
 #[derive(Clone, Copy, Debug)]
 enum Mode {
@@ -189,8 +190,9 @@ impl Fixture {
         }
     }
 
-    async fn read_one(&self, index: usize, single: bool) -> u64 {
+    async fn read_one(&self, index: usize, single: bool, delay: Duration) -> u64 {
         let frame = self.frame(index);
+        pause_before_get(delay).await;
         let bytes = if single {
             let bytes = get_exact(
                 &self.client,
@@ -209,8 +211,14 @@ impl Fixture {
 
     // Only an exact contiguous window in this one verified, immutable PACK.
     // No gaps, browser input, decryption, authorization or production wiring.
-    async fn combined(&self, start: usize, count: usize) -> Result<u64, StorageError> {
+    async fn combined(
+        &self,
+        start: usize,
+        count: usize,
+        delay: Duration,
+    ) -> Result<u64, StorageError> {
         let span = self.span(start, count);
+        pause_before_get(delay).await;
         let bytes = get_exact(
             &self.client,
             self.pack.target().key(),
@@ -229,7 +237,13 @@ impl Fixture {
         Ok(u64::try_from(bytes.len()).unwrap())
     }
 
-    async fn separate(self: &Arc<Self>, mode: Mode, start: usize, count: usize) -> u64 {
+    async fn separate(
+        self: &Arc<Self>,
+        mode: Mode,
+        start: usize,
+        count: usize,
+        delay: Duration,
+    ) -> u64 {
         let single = matches!(mode, Mode::SingleSerial | Mode::SingleParallel);
         let parallel = matches!(mode, Mode::SingleParallel | Mode::PackParallel);
         let mut jobs = JoinSet::new();
@@ -237,9 +251,9 @@ impl Fixture {
         for index in start..start + count {
             if parallel {
                 let fixture = Arc::clone(self);
-                jobs.spawn(async move { fixture.read_one(index, single).await });
+                jobs.spawn(async move { fixture.read_one(index, single, delay).await });
             } else {
-                bytes += self.read_one(index, single).await;
+                bytes += self.read_one(index, single, delay).await;
             }
         }
         while let Some(result) = jobs.join_next().await {
@@ -248,10 +262,16 @@ impl Fixture {
         bytes
     }
 
-    async fn sample(self: &Arc<Self>, mode: Mode, start: usize, count: usize) -> u64 {
+    async fn sample(
+        self: &Arc<Self>,
+        mode: Mode,
+        start: usize,
+        count: usize,
+        delay: Duration,
+    ) -> u64 {
         match mode {
-            Mode::PackCombined => self.combined(start, count).await.unwrap(),
-            _ => self.separate(mode, start, count).await,
+            Mode::PackCombined => self.combined(start, count, delay).await.unwrap(),
+            _ => self.separate(mode, start, count, delay).await,
         }
     }
 
@@ -268,29 +288,49 @@ impl Fixture {
             .send()
             .await
             .unwrap();
-        assert_eq!(self.combined(1, 5).await, Err(StorageError::Corrupt));
-        assert_eq!(self.combined(0, 1).await.unwrap(), self.frame(0).size());
+        assert_eq!(
+            self.combined(1, 5, Duration::ZERO).await,
+            Err(StorageError::Corrupt)
+        );
+        assert_eq!(
+            self.combined(0, 1, Duration::ZERO).await.unwrap(),
+            self.frame(0).size()
+        );
     }
 }
 
-fn report(mode: Mode, count: usize, bytes: u64, mut times: Vec<u128>) {
+// Artificial request delay, not packet-level emulation or observed cloud RTT.
+// Applied once per real GET; parallel GET delays may overlap.
+async fn pause_before_get(delay: Duration) {
+    if !delay.is_zero() {
+        tokio::time::sleep(delay).await;
+    }
+}
+
+fn report(mode: Mode, count: usize, bytes: u64, mut times: Vec<u128>, delay: Duration) {
     times.sort_unstable();
     let gets = if matches!(mode, Mode::PackCombined) {
         TRIALS
     } else {
         TRIALS * count
     };
+    let label = if delay.is_zero() {
+        "PACK_RANGE_BENCH"
+    } else {
+        "PACK_DELAY_BENCH"
+    };
     // Direct stdout keeps the numeric evidence in the default captured CI lane.
     writeln!(
         std::io::stdout().lock(),
-        "PACK_RANGE_BENCH mode={mode:?} batch={count} trials={TRIALS} logical_gets={gets} payload_bytes={bytes} p50_us={} p95_us={}",
+        "{label} mode={mode:?} batch={count} trials={TRIALS} logical_gets={gets} payload_bytes={bytes} extra_delay_ms={} p50_us={} p95_us={}",
+        delay.as_millis(),
         times[TRIALS.div_ceil(2) - 1],
         times[(TRIALS * 95).div_ceil(100) - 1]
     )
     .unwrap();
 }
 
-async fn compare(fixture: &Arc<Fixture>, count: usize) {
+async fn compare(fixture: &Arc<Fixture>, count: usize, delay: Duration) {
     let mut times: [Vec<u128>; MODES.len()] = std::array::from_fn(|_| Vec::new());
     let mut bytes = [0_u64; MODES.len()];
     for trial in 0..TRIALS {
@@ -301,7 +341,7 @@ async fn compare(fixture: &Arc<Fixture>, count: usize) {
             let started = Instant::now();
             let observed = tokio::time::timeout(
                 Duration::from_secs(10),
-                fixture.sample(MODES[index], start, count),
+                fixture.sample(MODES[index], start, count, delay),
             )
             .await
             .unwrap();
@@ -312,7 +352,7 @@ async fn compare(fixture: &Arc<Fixture>, count: usize) {
     }
     for (index, samples) in times.into_iter().enumerate() {
         assert_eq!(bytes[index], bytes[0]);
-        report(MODES[index], count, bytes[index], samples);
+        report(MODES[index], count, bytes[index], samples, delay);
     }
 }
 
@@ -323,13 +363,21 @@ async fn encrypted_pack_adjacent_range_comparison() {
     // Warm up each mode before measuring; all ciphertext is identical.
     for mode in MODES {
         assert_eq!(
-            fixture.sample(mode, CHAPTERS - 10, 10).await,
+            fixture
+                .sample(mode, CHAPTERS - 10, 10, Duration::ZERO)
+                .await,
             fixture.span(CHAPTERS - 10, 10).len()
         );
     }
     for count in [1, 5, 10] {
-        compare(&fixture, count).await;
+        compare(&fixture, count, Duration::ZERO).await;
+    }
+    for delay_ms in EXTRA_DELAY_MS {
+        for count in [5, 10] {
+            compare(&fixture, count, Duration::from_millis(delay_ms)).await;
+        }
     }
     fixture.check_corruption().await;
+    writeln!(std::io::stdout().lock(), "PACK_DELAY_SENSITIVITY_OK").unwrap();
     writeln!(std::io::stdout().lock(), "PACK_ADJACENT_RANGE_BENCH_OK").unwrap();
 }
