@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FUZZ = ROOT / "fuzz"
 TARGETS = {
     "delivery_contracts", "reader_manifest", "reader_preview", "encrypted_pack",
-    "import_text", "import_zip", "import_docx", "crypto_envelope",
+    "import_text", "import_zip", "import_docx", "crypto_envelope", "free_pack_proof",
 }
 
 
@@ -55,7 +55,7 @@ class RustFuzzWiringTests(unittest.TestCase):
                 return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
             original = files(first)
             self.assertEqual(original, files(second))
-            self.assertEqual(len(original), 54)
+            self.assertEqual(len(original), 60)
             self.assertTrue(all(0 < len(value) <= 16_384 for value in original.values()))
 
     def test_workflow_fails_closed_and_keeps_reproduction_evidence(self):

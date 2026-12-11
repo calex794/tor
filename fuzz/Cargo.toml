@@ -75,3 +75,10 @@ path = "fuzz_targets/crypto_envelope.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "free_pack_proof"
+path = "fuzz_targets/free_pack_proof.rs"
+test = false
+doc = false
+bench = false
