@@ -197,3 +197,24 @@ DROP_U_TARIFF_PURCHASED_ILLUSTRATED_OK. These are service-level direct-purchase
 checks, not a financial refund settlement, historical HTTP/Chromium parity,
 older superseded edition race proof, or saved-free transition acceptance.
 Those and scheduled opening/guest repair/stress remain separate gates.
+
+## DROP-U2d2a: synchronous bounded derivative on manual opening
+
+The inactive manual CAS already receives the verified exact markdown from G.
+Derive the existing GUEST-PREFIX-1 projection before taking locks. After
+the normal Book/current edition/selector/policy recheck and tariff receipt,
+store the same immutable bounded projection in the same transaction, only
+for a live eligible basic FREE chapter outside the guest-open cutoff.
+Use the same writer and exact-source trigger as the ordinary worker; an
+identical derivative is reused, an incompatible existing row fails closed.
+Unsupported markup remains an empty terminal projection. No new read,
+publication event, queue key, reset, delivery receipt, worker or access
+policy; prior terminal outbox history remains unchanged. PAID excludes
+the derivative at read time and exact command replay does not write again.
+Existing publication/sweep producers remain unchanged. The real selected
+PACK and restored SINGLE fixture checks a pre-existing dead event, immediate
+bounded guest text after opening, denial while PAID, immutable edition,
+projection reuse and exact replay. Mandatory
+DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK. Illustrated derivative and
+guest HTTP/SEO integration, scheduler and production activation are separate
+acceptance gates; no full activation or GC.

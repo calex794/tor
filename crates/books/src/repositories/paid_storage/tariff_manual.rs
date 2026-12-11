@@ -6,7 +6,7 @@ use super::{
     IllustratedTariffCandidate, PgPaidStorage, TariffCandidate,
 };
 use crate::{
-    repositories::guest_prefix::enqueue_published_guest_prefix,
+    repositories::guest_prefix::{GuestPrefixTarget, PreparedGuestPrefix, store_tariff_guest_prefix},
     services::{
         authoring::{valid_command_key, AuthorError},
         paid_asset_markers::referenced_private_image_ids,
@@ -89,8 +89,15 @@ impl PgPaidStorage {
         illustrated: Option<&IllustratedTariffCandidate>,
     ) -> Result<i64, AuthorError> {
         validate(command, verified_markdown, illustrated)?;
+        // Reuse the verified body already obtained by G. No additional read,
+        // queue generation or full-text storage is needed for an opening.
+        let prefix = if command.new_price == 0 && command.expected.guest_policy_revision > 0 {
+            Some(PreparedGuestPrefix::from_source(verified_markdown)?)
+        } else {
+            None
+        };
         let mut tx = self.pool.begin().await.map_err(map_write)?;
-        let result = apply(&mut tx, command, illustrated).await;
+        let result = apply(&mut tx, command, illustrated, prefix.as_ref()).await;
         match result {
             Ok(id) => {
                 tx.commit().await.map_err(map_write)?;
@@ -176,6 +183,7 @@ async fn apply(
     tx: &mut Transaction<'_, Postgres>,
     command: ManualTariffChange<'_>,
     illustrated: Option<&IllustratedTariffCandidate>,
+    prefix: Option<&PreparedGuestPrefix>,
 ) -> Result<i64, AuthorError> {
     lock_book(tx, command).await?;
     if let Some(id) = replay(tx, command, receipt_assets(illustrated)).await? {
@@ -201,12 +209,16 @@ async fn apply(
         return Err(AuthorError::Conflict);
     }
     let id = insert_receipt(tx, command, receipt_assets(illustrated)).await?;
-    if command.new_price == 0 {
-        enqueue_published_guest_prefix(
+    if let Some(prefix) = prefix {
+        store_tariff_guest_prefix(
             tx,
-            command.book,
-            old.pinned.chapter_id.get(),
-            old.pinned.version_id.get(),
+            GuestPrefixTarget {
+                book_id: command.book,
+                chapter_id: old.pinned.chapter_id.get(),
+                version_id: old.pinned.version_id.get(),
+                policy_revision: old.guest_policy_revision,
+            },
+            prefix,
         )
         .await?;
     }
