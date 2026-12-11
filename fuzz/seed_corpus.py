@@ -83,6 +83,10 @@ def seed(root: Path) -> None:
             b"\xff\x00",
             archive([("[Content_Types].xml", b"<Types/>"), ("word/document.xml", xml), ("../escape.txt", b"x")]),
         ],
+        "free_pack_proof": [
+            b"\x00", b"\x01\x05", b"\x02\x06", b"\x03\x07",
+            b"\x04\x08", b"\x05\x09",
+        ],
         "crypto_envelope": [
             b"\x00", b"\xff" * 48, bytes(range(48)),
             b"synthetic\r\nchapter", "Глава 😀".encode(), b"x" * 4096,
