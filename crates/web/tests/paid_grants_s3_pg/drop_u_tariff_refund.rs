@@ -68,18 +68,10 @@ async fn step_up(
         fixture.url,
         &format!("SELECT password_hash FROM users WHERE id={moderator}"),
     );
-    let password =
-        verify_password_for_step_up("S034RealStorageE2EPassword2026", &hash).unwrap();
+    let password = verify_password_for_step_up("S034RealStorageE2EPassword2026", &hash).unwrap();
     let payload = approval_step_up_payload_digest(moderator, request_id, 1, reason);
     PgAccounts::from_pool(catalog.pool())
-        .issue_administrator_refund_step_up(
-            moderator,
-            digest,
-            &password,
-            request_id,
-            1,
-            &payload,
-        )
+        .issue_administrator_refund_step_up(moderator, digest, &password, request_id, 1, &payload)
         .await
         .unwrap()
 }
