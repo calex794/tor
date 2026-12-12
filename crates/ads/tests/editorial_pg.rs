@@ -185,6 +185,7 @@ fn create(book_id: i64, slot: PromotionSlot) -> Command {
             starts_at: date(now - 60),
             ends_at: date(now + 3600),
             priority: 20,
+            daily_view_target: None,
         }),
     }
 }
@@ -474,6 +475,7 @@ async fn serving_rechecks_book_age_session_explicit_hide_schedule_and_each_slot(
         starts_at: date(now + 600),
         ends_at: date(now + 1200),
         priority: 100,
+        daily_view_target: None,
     });
     let future = service
         .execute(&f.admin, &key_string(998), &denied)
@@ -725,6 +727,8 @@ async fn chapter_end_editorial_skips_disjoint_genres_but_preserves_other_slots()
 
 #[path = "editorial_pg/home_mixed.rs"]
 mod home_mixed;
+#[path = "editorial_pg/pacing_target.rs"]
+mod pacing_target;
 
 #[tokio::test]
 #[ignore]

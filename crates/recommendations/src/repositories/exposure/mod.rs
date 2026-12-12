@@ -7,6 +7,8 @@ use tor_contracts::exposure::{
 };
 mod health;
 pub use health::PgExposureHealth;
+mod home_pacing;
+pub use home_pacing::{HomeObservation, HomeObservationSnapshot};
 mod readiness;
 mod report;
 mod write;
