@@ -159,12 +159,7 @@ pub(super) async fn prepare_book(
     let schedule = PgAuthoring::new(catalog.pool());
     let digest = session_token_digest(session);
     schedule
-        .save_paid_opening_book_settings(
-            &digest,
-            book,
-            (1, 0),
-            PaidOpeningWrite::Override(cadence),
-        )
+        .save_paid_opening_book_settings(&digest, book, (1, 0), PaidOpeningWrite::Override(cadence))
         .await
         .unwrap();
     let view = schedule
