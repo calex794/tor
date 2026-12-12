@@ -421,6 +421,28 @@ async fn plan(pool: &PgPool, expected: EffectivePaidOpening, now: i64) -> Prepar
     planned
 }
 
+// The following test target exercises the global, unbound slot queue on
+// the same disposable database. Retire only this fixture's exact occurrence.
+async fn retire_fixture_slot(pool: &PgPool, slot: PreparedPaidOpeningSlot) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+        .bind(slot.book_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        PgAuthoring::invalidate_paid_opening_slot(
+            &mut tx,
+            slot.book_id,
+            slot.policy_revision,
+            slot.target_unix,
+        )
+        .await
+        .unwrap()
+    );
+    tx.commit().await.unwrap();
+}
+
 #[tokio::test]
 #[ignore = "requires disposable tor_ci PostgreSQL"]
 async fn enot_opening_due_plan_preserves_overdue_occurrence_and_never_reuses_target() {
@@ -533,6 +555,7 @@ async fn enot_opening_due_plan_preserves_overdue_occurrence_and_never_reuses_tar
     .await
     .unwrap();
     assert_eq!(audit, (3, 3, 1, 1));
+    retire_fixture_slot(&pool, scheduled).await;
 }
 
 #[tokio::test]
@@ -654,6 +677,7 @@ async fn enot_opening_closes_proven_empty_without_spending_or_skipping_paid_draf
     assert_eq!(next.target_unix, target + 86_400);
     assert_eq!(next.policy_revision, scheduled.policy_revision);
     assert_eq!(next.planned_chapters, 2);
+    retire_fixture_slot(&pool, next).await;
 }
 
 #[tokio::test]
