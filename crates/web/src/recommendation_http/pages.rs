@@ -194,7 +194,9 @@ pub(super) async fn page(
                 Ok(value) => value,
                 Err(error) => return api::error(error),
             };
-            body.push_str(&super::topics::form(&preferences, &csrf));
+            let labels =
+                super::topics::owner_labels(&state, &preferences.excluded_owner_ids).await;
+            body.push_str(&super::topics::form(&preferences, &csrf, &labels));
         }
         Ok(false) => {}
         Err(error) => return api::error(error),

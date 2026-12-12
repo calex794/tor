@@ -385,6 +385,53 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     assert!(!text(h.get(&h.other, "/me/recommendations").await)
         .await
         .contains(">home-blocked-topic</textarea>"));
+
+    // Public handle resolves to a stable account ID. Raw IDs cannot add an
+    // undisclosed account, and a stale or older form cannot erase the choice.
+    let handle = format!("owner{}", h.other.id);
+    h.sql(&format!(
+        "INSERT INTO account_settings(user_id,handle) VALUES({},'{}')
+         ON CONFLICT(user_id) DO UPDATE SET handle=EXCLUDED.handle",
+        h.other.id, handle
+    ));
+    let next = form.replace("expected_revision=0", "expected_revision=1");
+    let raw = format!("{next}&excluded_owners=id%3A{}", h.other.id);
+    private(&h.form(actor, endpoint, &raw).await, StatusCode::BAD_REQUEST);
+    let named = format!("{next}&excluded_owners=%40{handle}");
+    private(&h.form(actor, endpoint, &named).await, StatusCode::SEE_OTHER);
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT excluded_owner_ids::text FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        format!("{{{}}}", h.other.id)
+    );
+    let saved = text(h.get(actor, "/me/recommendations").await).await;
+    assert!(saved.contains(&format!(">id:{}</textarea>", h.other.id)));
+    assert!(saved.contains(&format!("@{handle}")));
+    private(
+        &h.form(actor, endpoint, &next.replace("expected_revision=1", "expected_revision=2")).await,
+        StatusCode::SEE_OTHER,
+    );
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT cardinality(excluded_owner_ids) FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        "1"
+    );
+    let clear = format!(
+        "{}&excluded_owners=",
+        next.replace("expected_revision=1", "expected_revision=3")
+    );
+    private(&h.form(actor, endpoint, &clear).await, StatusCode::SEE_OTHER);
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT cardinality(excluded_owner_ids) FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        "0"
+    );
     h.assert_no_analytics_subject(actor);
     h.cleanup();
 }

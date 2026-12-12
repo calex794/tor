@@ -35,6 +35,7 @@ rec_actor_candidates AS NOT MATERIALIZED (
     JOIN books meta ON meta.id=b.id
     WHERE NOT EXISTS(SELECT 1 FROM rec_topic_scope p
         WHERE meta.genres && p.excluded_genres
-            OR meta.tags && p.excluded_tags OR meta.fandoms && p.excluded_fandoms)
+            OR meta.tags && p.excluded_tags OR meta.fandoms && p.excluded_fandoms
+            OR meta.owner_user_id=ANY(p.excluded_owner_ids))
 )
 "#;

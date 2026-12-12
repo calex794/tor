@@ -6,7 +6,7 @@ use sqlx::Row;
 const TOPIC_SCOPE_CTE: &str = r#"
 rec_topic_scope AS MATERIALIZED (
     SELECT preferred_genres,preferred_tags,preferred_fandoms,
-           excluded_genres,excluded_tags,excluded_fandoms
+           excluded_genres,excluded_tags,excluded_fandoms,excluded_owner_ids
     FROM rec_topic_preferences WHERE user_id=$1
 )
 "#;
@@ -16,7 +16,8 @@ const HISTORICAL_TOPIC_SCOPE_CTE: &str = r#"
 rec_topic_scope AS (
     SELECT ARRAY[]::text[] AS preferred_genres,ARRAY[]::text[] AS preferred_tags,
            ARRAY[]::text[] AS preferred_fandoms,ARRAY[]::text[] AS excluded_genres,
-           ARRAY[]::text[] AS excluded_tags,ARRAY[]::text[] AS excluded_fandoms
+           ARRAY[]::text[] AS excluded_tags,ARRAY[]::text[] AS excluded_fandoms,
+           ARRAY[]::bigint[] AS excluded_owner_ids
     WHERE false
 )
 "#;
@@ -81,7 +82,8 @@ impl PgRecommendations {
                     COALESCE(p.preferred_fandoms,ARRAY[]::text[]) AS preferred_fandoms,
                     COALESCE(p.excluded_genres,ARRAY[]::text[]) AS excluded_genres,
                     COALESCE(p.excluded_tags,ARRAY[]::text[]) AS excluded_tags,
-                    COALESCE(p.excluded_fandoms,ARRAY[]::text[]) AS excluded_fandoms
+                    COALESCE(p.excluded_fandoms,ARRAY[]::text[]) AS excluded_fandoms,
+                    COALESCE(p.excluded_owner_ids,ARRAY[]::bigint[]) AS excluded_owner_ids
              FROM users u LEFT JOIN rec_topic_preferences p ON p.user_id=u.id
              WHERE u.id=$1 AND u.account_state='active'
                AND EXISTS(SELECT 1 FROM sessions s WHERE s.user_id=u.id
@@ -100,6 +102,7 @@ impl PgRecommendations {
             excluded_genres: row.try_get("excluded_genres")?,
             excluded_tags: row.try_get("excluded_tags")?,
             excluded_fandoms: row.try_get("excluded_fandoms")?,
+            excluded_owner_ids: row.try_get("excluded_owner_ids")?,
         })
     }
 
@@ -152,15 +155,16 @@ impl PgRecommendations {
         sqlx::query(
             "INSERT INTO rec_topic_preferences(user_id,revision,
                preferred_genres,preferred_tags,preferred_fandoms,
-               excluded_genres,excluded_tags,excluded_fandoms)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+               excluded_genres,excluded_tags,excluded_fandoms,excluded_owner_ids)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
              ON CONFLICT(user_id) DO UPDATE SET revision=EXCLUDED.revision,
                preferred_genres=EXCLUDED.preferred_genres,
                preferred_tags=EXCLUDED.preferred_tags,
                preferred_fandoms=EXCLUDED.preferred_fandoms,
                excluded_genres=EXCLUDED.excluded_genres,
                excluded_tags=EXCLUDED.excluded_tags,
-               excluded_fandoms=EXCLUDED.excluded_fandoms",
+               excluded_fandoms=EXCLUDED.excluded_fandoms,
+               excluded_owner_ids=EXCLUDED.excluded_owner_ids",
         )
         .bind(actor)
         .bind(next)
@@ -170,6 +174,7 @@ impl PgRecommendations {
         .bind(&settings.excluded_genres)
         .bind(&settings.excluded_tags)
         .bind(&settings.excluded_fandoms)
+        .bind(&settings.excluded_owner_ids)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;

@@ -11,5 +11,6 @@ pub(super) const VISIBLE_CTE: &str = r#"WITH visible AS NOT MATERIALIZED (
             AND NOT EXISTS(SELECT 1 FROM rec_book_preferences p WHERE p.user_id=$1 AND p.book_id=b.id AND p.hidden AND p.expires_at>now())
             AND NOT EXISTS(SELECT 1 FROM rec_topic_preferences p WHERE p.user_id=$1
               AND (source_book.genres && p.excluded_genres OR source_book.tags && p.excluded_tags
-                   OR source_book.fandoms && p.excluded_fandoms))
+                   OR source_book.fandoms && p.excluded_fandoms
+                   OR source_book.owner_user_id=ANY(p.excluded_owner_ids)))
         )"#;
