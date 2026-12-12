@@ -6,6 +6,8 @@ use super::*;
 mod fences;
 #[path = "drop_u_tariff_scheduled/recovery.rs"]
 mod recovery;
+#[path = "drop_u_tariff_scheduled/stress.rs"]
+mod stress;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tor_books::{
@@ -275,6 +277,18 @@ pub(super) async fn verify(
     println!("DROP_U_TARIFF_SCHEDULED_ATOMIC_OK");
     recovery::verify(url, (owner, session), (store, kek)).await;
     fences::verify(url, (owner, session), (store, kek)).await;
+    Box::pin(stress::verify(
+        url,
+        &fixture.books,
+        (owner, book),
+        (&fixture.source, &fixture.failed),
+        first.pinned,
+    ))
+    .await;
+    assert_eq!(fixture.reads.load(Ordering::SeqCst), 2 + stress::SWITCHES);
+    assert_eq!(fixture.failed_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.counters(), "0|2|t|502|0|2");
+    println!("DROP_U_TARIFF_STRESS_SINGLE_OK");
 }
 
 async fn verify_occurrence(
@@ -497,6 +511,18 @@ pub(super) async fn verify_pack(
             .unwrap(),
         Some(expected)
     );
+    Box::pin(stress::verify(
+        url,
+        &books,
+        (owner, book),
+        (&good, &broken),
+        member.pinned,
+    ))
+    .await;
+    assert_eq!(range.load(Ordering::SeqCst), 3 + stress::SWITCHES);
+    assert_eq!(single.load(Ordering::SeqCst), 0);
+    assert_eq!(slot_state(url, book), "0|1|t|1");
+    println!("DROP_U_TARIFF_STRESS_PACK_OK");
     let current = selections.selection(member, STORE).await.unwrap();
     assert_eq!(current.generation, old.generation + 1);
     assert!(selections
