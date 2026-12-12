@@ -78,17 +78,20 @@ impl Fixture {
     async fn clean(self) {
         let pattern = format!("ci:editorial:{}:%", self.stamp);
         let mut tx = self.pool.begin().await.unwrap();
-        // Owned fixtures get a B-09 membership automatically. Only remove
-        // memberships of this isolated fixture before deleting its books.
+        // Owned fixtures have immutable B-09/B-10 membership and economics.
+        // Retire only this fixture's owned books from discovery; the disposable
+        // database is destroyed by CI. Never delete or weaken share history.
         sqlx::query(
-            "DELETE FROM book_members m USING books b
-             WHERE m.book_id=b.id AND b.source_identity LIKE $1",
+            "UPDATE books SET admin_hold=true
+             WHERE source_identity LIKE $1 AND owner_user_id IS NOT NULL",
         )
         .bind(&pattern)
         .execute(&mut *tx)
         .await
         .unwrap();
-        sqlx::query("DELETE FROM books WHERE source_identity LIKE $1")
+        sqlx::query(
+            "DELETE FROM books WHERE source_identity LIKE $1 AND owner_user_id IS NULL",
+        )
             .bind(&pattern)
             .execute(&mut *tx)
             .await
@@ -105,11 +108,28 @@ impl Fixture {
             .execute(&self.pool)
             .await
             .unwrap();
-        sqlx::query("DELETE FROM users WHERE id=ANY($1::bigint[])")
+        sqlx::query("UPDATE sessions SET revoked_at=now() WHERE user_id=ANY($1::bigint[])")
             .bind(&self.extra_owners)
             .execute(&self.pool)
             .await
             .unwrap();
+        sqlx::query(
+            "DELETE FROM users u WHERE u.id=ANY($1::bigint[])
+             AND NOT EXISTS(SELECT 1 FROM books b WHERE b.owner_user_id=u.id)",
+        )
+        .bind(&self.extra_owners)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        let still_visible: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM rec_materializable_books v JOIN books b ON b.id=v.id
+             WHERE b.source_identity LIKE $1)",
+        )
+        .bind(&pattern)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        assert!(!still_visible, "retired fixtures must not pollute later shelves");
         self.pool.close().await;
     }
 }
