@@ -2,11 +2,57 @@
 use crate::{
     domain::{SearchBook, SearchError},
     services::showcases::{
-        ReleaseShowcaseRepository, RisingShowcaseRepository, ShowcaseRepository,
+        HomePublicShelves, HomeShowcaseRepository, ReleaseShowcaseRepository,
+        RisingShowcaseRepository, ShowcaseRepository,
     },
 };
 use async_trait::async_trait;
 use sqlx::{PgPool, Row};
+
+// Reuse the complete filtered SELECT in standalone and batched reads.
+// Both statements use $1 for the cap; the latest shelf alone uses $2 for genre.
+macro_rules! latest_public_sql {
+    () => {
+        "SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
+             WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
+               AND ($2::text IS NULL OR genres @> ARRAY[$2::text])
+             ORDER BY id DESC LIMIT $1"
+    };
+}
+macro_rules! recent_free_releases_sql {
+    () => {
+        "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms,
+                    MAX(e.created_at) AS released_at
+             FROM books b
+             JOIN chapters c ON c.book_id=b.id
+             JOIN chapter_first_release_events e ON e.chapter_id=c.id
+             JOIN chapter_publications p ON p.chapter_id=c.id
+             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+             WHERE b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND c.visibility='public' AND c.access_level='free'
+               AND NOT c.admin_hold AND NOT c.is_deleted
+               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+             GROUP BY b.id
+             ORDER BY MAX(e.created_at) DESC,b.id DESC
+             LIMIT $1"
+    };
+}
+
+const HOME_PUBLIC_SQL: &str = concat!(
+    "WITH latest AS MATERIALIZED (",
+    latest_public_sql!(),
+    "), releases AS MATERIALIZED (",
+    recent_free_releases_sql!(),
+    ") SELECT 0::smallint AS shelf,row_number() OVER (ORDER BY id DESC) AS position,
+              id,title,target_language,author_name,genres,tags,fandoms FROM latest
+       UNION ALL
+       SELECT 1::smallint AS shelf,row_number() OVER (ORDER BY released_at DESC,id DESC) AS position,
+              id,title,target_language,author_name,genres,tags,fandoms FROM releases
+       ORDER BY shelf,position"
+);
 
 #[derive(Clone)]
 pub struct PgShowcases {
@@ -41,6 +87,38 @@ fn decode_book(row: sqlx::postgres::PgRow) -> Result<SearchBook, SearchError> {
 }
 
 #[async_trait]
+impl HomeShowcaseRepository for PgShowcases {
+    async fn home_public_shelves(&self, limit: usize) -> Result<HomePublicShelves, SearchError> {
+        if !(1..=24).contains(&limit) {
+            return Err(SearchError::Invalid);
+        }
+        // One checkout and statement, with the original independent LIMITs
+        // and ordering. The common snapshot never bypasses live publication
+        // or age/hold/deletion authority and is not retained between requests.
+        let rows = sqlx::query(HOME_PUBLIC_SQL)
+            .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
+            .bind(None::<&str>)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
+        let mut shelves = HomePublicShelves {
+            latest: Vec::new(),
+            releases: Vec::new(),
+        };
+        for row in rows {
+            let shelf: i16 = row.try_get("shelf").map_err(|_| SearchError::Unavailable)?;
+            let book = decode_book(row)?;
+            match shelf {
+                0 => shelves.latest.push(book),
+                1 => shelves.releases.push(book),
+                _ => return Err(SearchError::Unavailable),
+            }
+        }
+        Ok(shelves)
+    }
+}
+
+#[async_trait]
 impl ShowcaseRepository for PgShowcases {
     async fn latest_public(
         &self,
@@ -49,14 +127,9 @@ impl ShowcaseRepository for PgShowcases {
     ) -> Result<Vec<SearchBook>, SearchError> {
         // The partial books_public_id_idx supports descending ID order.
         // Never use cached lists without publication-version invalidation.
-        let rows = sqlx::query(
-            "SELECT id,title,target_language,author_name,genres,tags,fandoms FROM books
-             WHERE visibility='public' AND visibility_status='active' AND access_level='basic' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted
-               AND ($1::text IS NULL OR genres @> ARRAY[$1::text])
-             ORDER BY id DESC LIMIT $2",
-        )
-        .bind(genre)
+        let rows = sqlx::query(latest_public_sql!())
         .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
+        .bind(genre)
         .fetch_all(&self.pool)
         .await
         .map_err(|_| SearchError::Unavailable)?;
@@ -73,24 +146,7 @@ impl ReleaseShowcaseRepository for PgShowcases {
         // B owns immutable chapter_first_release_events. Editing an existing
         // chapter does not promote it, and a revoked publication disappears.
         // This is not a notification queue, popularity score or insertion order.
-        let rows = sqlx::query(
-            "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
-             FROM books b
-             JOIN chapters c ON c.book_id=b.id
-             JOIN chapter_first_release_events e ON e.chapter_id=c.id
-             JOIN chapter_publications p ON p.chapter_id=c.id
-             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-             WHERE b.visibility='public' AND b.visibility_status='active'
-               AND b.access_level='basic'
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND NOT b.admin_hold AND NOT b.is_deleted
-               AND c.visibility='public' AND c.access_level='free'
-               AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-             GROUP BY b.id
-             ORDER BY MAX(e.created_at) DESC,b.id DESC
-             LIMIT $1",
-        )
+        let rows = sqlx::query(recent_free_releases_sql!())
         .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
         .fetch_all(&self.pool)
         .await

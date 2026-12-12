@@ -43,12 +43,7 @@ impl<'a> RecentShowcases<'a> {
             .repository
             .latest_public(genre.as_deref(), limit)
             .await?;
-        if books.len() > limit
-            || books.iter().any(|book| book.id == 0)
-            || books.windows(2).any(|pair| pair[0].id <= pair[1].id)
-        {
-            return Err(SearchError::Unavailable);
-        }
+        validate_latest(&books, limit)?;
         Ok(books)
     }
 }
@@ -74,16 +69,59 @@ impl<'a> ReleaseShowcases<'a> {
             return Err(SearchError::Invalid);
         }
         let books = self.repository.recent_free_releases(limit).await?;
-        let mut ids = HashSet::new();
-        if books.len() > limit
-            || books
-                .iter()
-                .any(|book| book.id == 0 || !ids.insert(book.id))
-        {
-            return Err(SearchError::Unavailable);
-        }
+        validate_releases(&books, limit)?;
         Ok(books)
     }
+}
+
+/// Two independent public shelves, each capped at the requested limit.
+#[derive(Debug, Eq, PartialEq)]
+pub struct HomePublicShelves {
+    pub latest: Vec<SearchBook>,
+    pub releases: Vec<SearchBook>,
+}
+
+#[async_trait]
+pub trait HomeShowcaseRepository: Send + Sync {
+    async fn home_public_shelves(&self, limit: usize) -> Result<HomePublicShelves, SearchError>;
+}
+
+pub struct HomeShowcases<'a> {
+    repository: &'a dyn HomeShowcaseRepository,
+}
+
+impl<'a> HomeShowcases<'a> {
+    pub fn new(repository: &'a dyn HomeShowcaseRepository) -> Self {
+        Self { repository }
+    }
+
+    pub async fn public_shelves(&self, limit: usize) -> Result<HomePublicShelves, SearchError> {
+        if !(1..=MAX_SHOWCASE_SIZE).contains(&limit) {
+            return Err(SearchError::Invalid);
+        }
+        let shelves = self.repository.home_public_shelves(limit).await?;
+        validate_latest(&shelves.latest, limit)?;
+        validate_releases(&shelves.releases, limit)?;
+        Ok(shelves)
+    }
+}
+
+fn validate_latest(books: &[SearchBook], limit: usize) -> Result<(), SearchError> {
+    if books.len() > limit
+        || books.iter().any(|book| book.id == 0)
+        || books.windows(2).any(|pair| pair[0].id <= pair[1].id)
+    {
+        return Err(SearchError::Unavailable);
+    }
+    Ok(())
+}
+
+fn validate_releases(books: &[SearchBook], limit: usize) -> Result<(), SearchError> {
+    let mut ids = HashSet::new();
+    if books.len() > limit || books.iter().any(|book| book.id == 0 || !ids.insert(book.id)) {
+        return Err(SearchError::Unavailable);
+    }
+    Ok(())
 }
 
 /// Genuine weekly growth in distinct readers who completed free chapters.
