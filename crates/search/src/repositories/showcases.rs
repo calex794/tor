@@ -128,11 +128,11 @@ impl ShowcaseRepository for PgShowcases {
         // The partial books_public_id_idx supports descending ID order.
         // Never use cached lists without publication-version invalidation.
         let rows = sqlx::query(latest_public_sql!())
-        .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
-        .bind(genre)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
+            .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
+            .bind(genre)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         rows.into_iter().map(decode_book).collect()
     }
 }
@@ -147,10 +147,10 @@ impl ReleaseShowcaseRepository for PgShowcases {
         // chapter does not promote it, and a revoked publication disappears.
         // This is not a notification queue, popularity score or insertion order.
         let rows = sqlx::query(recent_free_releases_sql!())
-        .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
+            .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         rows.into_iter().map(decode_book).collect()
     }
 }

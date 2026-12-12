@@ -1,15 +1,21 @@
 //! Exact parity of the two live homepage shelves, not a stale public cache.
 use sqlx::PgPool;
 use tor_search::{
-    SearchError,
     repositories::showcases::PgShowcases,
     services::showcases::{HomePublicShelves, HomeShowcases, RecentShowcases, ReleaseShowcases},
+    SearchError,
 };
 
 async fn check(pg: &PgShowcases, limit: usize) -> HomePublicShelves {
     let batch = HomeShowcases::new(pg).public_shelves(limit).await.unwrap();
-    let latest = RecentShowcases::new(pg).latest_added(None, limit).await.unwrap();
-    let releases = ReleaseShowcases::new(pg).recent_free_releases(limit).await.unwrap();
+    let latest = RecentShowcases::new(pg)
+        .latest_added(None, limit)
+        .await
+        .unwrap();
+    let releases = ReleaseShowcases::new(pg)
+        .recent_free_releases(limit)
+        .await
+        .unwrap();
     assert_eq!(batch.latest, latest);
     assert_eq!(batch.releases, releases);
     batch
@@ -48,7 +54,7 @@ async fn home_batch_preserves_order_caps_and_live_authority() {
         for no in 1..=2_i64 {
             let chapter: i64 = sqlx::query_scalar(
                 "INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount)
-                 VALUES($1,$2,'Home batch chapter','public','free',0) RETURNING id",
+                 VALUES($1,$2::bigint,'Home batch chapter','public','free',0) RETURNING id",
             )
             .bind(id)
             .bind(no)
@@ -82,8 +88,14 @@ async fn home_batch_preserves_order_caps_and_live_authority() {
         assert!(all.latest.iter().any(|b| b.id == id));
         assert_eq!(all.releases.iter().filter(|b| b.id == id).count(), 1);
     }
-    assert_eq!(HomeShowcases::new(&pg).public_shelves(0).await, Err(SearchError::Invalid));
-    assert_eq!(HomeShowcases::new(&pg).public_shelves(25).await, Err(SearchError::Invalid));
+    assert_eq!(
+        HomeShowcases::new(&pg).public_shelves(0).await,
+        Err(SearchError::Invalid)
+    );
+    assert_eq!(
+        HomeShowcases::new(&pg).public_shelves(25).await,
+        Err(SearchError::Invalid)
+    );
 
     // The same two shelves must reflect a moderation hold immediately.
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
@@ -92,7 +104,11 @@ async fn home_batch_preserves_order_caps_and_live_authority() {
         .await
         .unwrap();
     let held = check(&pg, 24).await;
-    assert!(!held.latest.iter().chain(&held.releases).any(|b| b.id == latest_id));
+    assert!(!held
+        .latest
+        .iter()
+        .chain(&held.releases)
+        .any(|b| b.id == latest_id));
     sqlx::query("UPDATE books SET admin_hold=false WHERE id=$1")
         .bind(books[1])
         .execute(&pool)

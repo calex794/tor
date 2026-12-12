@@ -118,7 +118,11 @@ fn validate_latest(books: &[SearchBook], limit: usize) -> Result<(), SearchError
 
 fn validate_releases(books: &[SearchBook], limit: usize) -> Result<(), SearchError> {
     let mut ids = HashSet::new();
-    if books.len() > limit || books.iter().any(|book| book.id == 0 || !ids.insert(book.id)) {
+    if books.len() > limit
+        || books
+            .iter()
+            .any(|book| book.id == 0 || !ids.insert(book.id))
+    {
         return Err(SearchError::Unavailable);
     }
     Ok(())
