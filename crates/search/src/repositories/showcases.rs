@@ -67,7 +67,8 @@ impl ShowcaseRepository for PgShowcases {
 // Compatibility for the explicitly supported installed historical schema.
 // The exact original live authority query is used only if the new relation
 // is absent, never as a retry after a timeout or permissions failure.
-const LEGACY_RECENT_FREE_RELEASES_SQL: &str = "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+const LEGACY_RECENT_FREE_RELEASES_SQL: &str =
+    "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
              FROM books b
              JOIN chapters c ON c.book_id=b.id
              JOIN chapter_first_release_events e ON e.chapter_id=c.id
