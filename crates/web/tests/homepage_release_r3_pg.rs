@@ -1,0 +1,241 @@
+//! R3 ordered fact projection: real owner publications and exact R0 parity.
+use std::process::Command;
+use tor_accounts::services::security::generate_session_token;
+use tor_books::{
+    repositories::{postgres::PgAuthoring, PgCatalog},
+    services::authoring::{save_chapter, SaveChapterRequest},
+};
+use tor_search::{
+    repositories::showcases::PgShowcases,
+    services::showcases::ReleaseShowcases,
+    SearchError,
+};
+
+// Match the existing tor-web isolated fixture helpers; no direct SQLx
+// dependency is introduced into the HTTP adapter crate.
+fn pg_sql(url: &str, query: &str) -> String {
+    assert!(url.ends_with("/tor_ci"), "never use a live database");
+    let result = Command::new("psql")
+        .args([
+            "-X",
+            "-A",
+            "-t",
+            "-q",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "--dbname",
+            url,
+            "--command",
+            query,
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    String::from_utf8(result.stdout).unwrap().trim().to_owned()
+}
+
+const REFERENCE_SQL: &str = r#"SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+             FROM books b
+             JOIN chapters c ON c.book_id=b.id
+             JOIN chapter_first_release_events e ON e.chapter_id=c.id
+             JOIN chapter_publications p ON p.chapter_id=c.id
+             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+             WHERE b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND c.visibility='public' AND c.access_level='free'
+               AND NOT c.admin_hold AND NOT c.is_deleted
+               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+             GROUP BY b.id
+             ORDER BY MAX(e.created_at) DESC,b.id DESC
+             LIMIT $1"#;
+
+async fn check(pg: &PgShowcases, url: &str, limit: usize) -> Vec<u64> {
+    let releases = ReleaseShowcases::new(pg)
+        .recent_free_releases(limit)
+        .await
+        .unwrap();
+    let expected = pg_sql(url, &REFERENCE_SQL.replace("$1", &limit.to_string()));
+    let ids = expected
+        .lines()
+        .map(|row| row.split('|').next().unwrap().parse::<u64>().unwrap())
+        .collect::<Vec<_>>();
+    let actual = releases.iter().map(|book| book.id).collect::<Vec<_>>();
+    assert_eq!(actual, ids, "R3 exact R0 ordered IDs");
+    assert!(actual.len() <= limit);
+    actual
+}
+
+#[tokio::test]
+#[ignore = "requires isolated tor_ci PostgreSQL fixtures; run serially"]
+async fn release_projection_preserves_order_caps_and_live_authority() {
+    let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL");
+    assert!(url.ends_with("/tor_ci"), "never use a live database");
+    let pool = PgCatalog::connect(&url).await.unwrap().into_pool();
+    assert_eq!(pg_sql(&url, "SELECT current_database()"), "tor_ci");
+    assert_eq!(
+        pg_sql(
+            &url,
+            "SELECT has_table_privilege(current_user,'public.home_release_facts','SELECT'),
+                    has_table_privilege(current_user,'public.home_release_facts','INSERT'),
+                    has_table_privilege(current_user,'public.home_release_facts','UPDATE'),
+                    has_table_privilege(current_user,'public.home_release_facts','DELETE'),
+                    has_table_privilege(current_user,'public.home_release_facts','TRUNCATE')"
+        ),
+        "t|f|f|f|f",
+        "application projection privilege must be read only"
+    );
+
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let owner: i64 = pg_sql(
+        &url,
+        &format!(
+            "INSERT INTO users(email_normalized,display_name,password_hash)
+             VALUES('home-release-r3-{stamp}@example.invalid','Home release R3 owner','$argon2id$fixture')
+             RETURNING id"
+        ),
+    )
+    .parse()
+    .unwrap();
+    let author = PgAuthoring::new(pool.clone());
+    let mut books = Vec::new();
+    let mut chapters = Vec::new();
+    for suffix in ["older", "newer"] {
+        let id: i64 = pg_sql(
+            &url,
+            &format!(
+                "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+                 VALUES('ci:home-release-r3:{stamp}:{suffix}','ru','Home release R3 {suffix}','public','basic',{owner})
+                 RETURNING id"
+            ),
+        )
+        .parse()
+        .unwrap();
+        books.push(id);
+        // Direct chapter_publications INSERT is not a first release. Use
+        // the actual owner Save path that commits the immutable release fact.
+        for no in 1..=2 {
+            let key = generate_session_token();
+            let request = save_chapter(SaveChapterRequest {
+                book_id: u64::try_from(id).unwrap(),
+                chapter_id: None,
+                number: no,
+                expected_revision: 0,
+                title: "Home release R3 chapter",
+                body: "Isolated publication",
+                access: "free",
+                price_amount: 0,
+                command_key: &key,
+            })
+            .unwrap();
+            let saved = author
+                .create_published_free_chapter(owner, &request)
+                .await
+                .unwrap();
+            chapters.push(saved.chapter_id);
+            assert_eq!(
+                author
+                    .create_published_free_chapter(owner, &request)
+                    .await
+                    .unwrap(),
+                saved,
+                "network retry must not create another projection fact"
+            );
+            assert_eq!(
+                pg_sql(
+                    &url,
+                    &format!(
+                        "SELECT count(*) FROM chapter_first_release_events e
+                         JOIN public.home_release_facts f USING(chapter_id)
+                         WHERE e.chapter_id={} AND e.version_id={}
+                           AND f.book_id={id} AND f.released_at=e.created_at",
+                        saved.chapter_id, saved.version_id
+                    )
+                ),
+                "1"
+            );
+        }
+    }
+
+    let pg = PgShowcases::new(pool.clone());
+    let latest_id = u64::try_from(books[1]).unwrap();
+    assert_eq!(check(&pg, &url, 1).await[0], latest_id);
+    check(&pg, &url, 12).await;
+    let all = check(&pg, &url, 24).await;
+    for id in &books {
+        let id = u64::try_from(*id).unwrap();
+        assert_eq!(all.iter().filter(|&&book| book == id).count(), 1);
+    }
+    assert_eq!(
+        ReleaseShowcases::new(&pg).recent_free_releases(0).await,
+        Err(SearchError::Invalid)
+    );
+    assert_eq!(
+        ReleaseShowcases::new(&pg).recent_free_releases(25).await,
+        Err(SearchError::Invalid)
+    );
+    pg_sql(
+        &url,
+        &format!("UPDATE books SET admin_hold=true WHERE id={}", books[1]),
+    );
+    assert!(!check(&pg, &url, 24).await.contains(&latest_id));
+    pg_sql(
+        &url,
+        &format!("UPDATE books SET admin_hold=false WHERE id={}", books[1]),
+    );
+    assert_eq!(check(&pg, &url, 24).await, all);
+    // Holding only the latest chapter must fall back to the same book's
+    // earlier real release, not lose the book or reuse the newer timestamp.
+    let last = chapters[3];
+    pg_sql(
+        &url,
+        &format!("UPDATE chapters SET admin_hold=true WHERE id={last}"),
+    );
+    assert!(check(&pg, &url, 24).await.contains(&latest_id));
+    pg_sql(
+        &url,
+        &format!("UPDATE chapters SET admin_hold=false WHERE id={last}"),
+    );
+    assert_eq!(check(&pg, &url, 24).await, all);
+    // Fact identity stays immutable across authority changes.
+    assert_eq!(
+        pg_sql(
+            &url,
+            "SELECT count(*) FROM (
+                 (SELECT e.chapter_id,c.book_id,e.created_at
+                  FROM chapter_first_release_events e JOIN chapters c ON c.id=e.chapter_id
+                  EXCEPT SELECT chapter_id,book_id,released_at FROM public.home_release_facts)
+                 UNION ALL
+                 (SELECT chapter_id,book_id,released_at FROM public.home_release_facts
+                  EXCEPT SELECT e.chapter_id,c.book_id,e.created_at
+                  FROM chapter_first_release_events e JOIN chapters c ON c.id=e.chapter_id)
+             ) delta"
+        ),
+        "0"
+    );
+
+    // Leave the test books out of later anonymous discovery assertions.
+    for id in books {
+        pg_sql(
+            &url,
+            &format!("UPDATE books SET admin_hold=true WHERE id={id}"),
+        );
+    }
+
+    let unavailable = PgCatalog::connect(&url).await.unwrap().into_pool();
+    unavailable.close().await;
+    assert_eq!(
+        ReleaseShowcases::new(&PgShowcases::new(unavailable))
+            .recent_free_releases(12)
+            .await,
+        Err(SearchError::Unavailable)
+    );
+}

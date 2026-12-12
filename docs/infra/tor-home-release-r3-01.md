@@ -1,0 +1,45 @@
+# HOME-PERF-03 / R3 functional candidate
+
+## Evidence and gate
+Diagnostic #1808 exact 6775ac7b, run 49015806685:
+R3 2880/2880 ordered-oracle results, zero timeout/error/mismatch.
+At 12 clients, both rounds: sparse 30k 1740–1900 qps p95 5.094–7.102ms;
+dense 300k 1905–1911 qps p95 5.493–7.217ms; hot 303k (3000 newest
+from one book) 1409–1411 qps p95 10.716–10.881ms. R0 and R1 hit
+shared-memory ENOSPC/timeout under dense and hot loads, so the overall
+diagnostic verdict failed; do not report a fully passing comparative run.
+
+HOME-PERF-01/02 #1803 run 49015902970 artifact 16635079133:
+batch control 14 median SQL commands / 5.5 acquisitions vs split 15/6.5.
+At target 100 arrivals/s split 42/1487 complete, batch 18/1526 complete
+over two rounds; both fail service goal. Do not merge #1805 based on
+that evidence. R3 removes historical regrouping rather than just a
+round trip. Full mixed-policy HTTP improvement remains unmeasured.
+
+## Functional candidate
+Exact R3 statement from experiment except table identity
+tor_home_release_probe.facts -> public.home_release_facts.
+No change to R0 visibility, current edition, free/schedule predicates,
+order, limit or error contract. No caching book rights or final cards.
+One additive migration: transactionally backfill canonical first-release
+events, use ordered index, read-only application role, definer trigger
+with fixed search_path for inserts/updates, FK cascades for deletion
+and chapter identity changes, exact backfill parity. Composite chapter
+identity index costs extra storage/write maintenance. This is a draft,
+not deployment approval. Role tor_app is explicit and conditional for
+fresh superuser-only migration tests; operator must verify live role
+and grants. No historical migration edited. Migration version chosen
+uniquely for this package, check pending migration ordering before merge.
+
+## Tests and remaining requirements
+Reuse existing real-author Save fixture pattern; compare actual ordered
+IDs with independent unchanged R0 at caps 1/12/24; two releases per book,
+idempotent retries, exact canonical facts, live book/chapter holds,
+closed pool, invalid cap, deny app projection writes via privileges.
+Foundation CI adds one serial invocation (61 / 176 total).
+Fresh/upgrade migration replay and actual owner path must pass.
+Before acceptance: independent nonempty upgrade/backfill, rollback
+and concurrent insert/identity change/delete checks, dense write and
+read cost including new FK index, all-hidden and empty shelf skew,
+statement/maintenance deadline, exact mixed-home HTTP and safe rollback.
+Do not merge until these are evidenced. No VPS changes.

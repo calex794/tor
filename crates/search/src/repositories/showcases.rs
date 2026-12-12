@@ -64,6 +64,61 @@ impl ShowcaseRepository for PgShowcases {
     }
 }
 
+// R3: ordered immutable release facts, then live authority before top-K.
+const RECENT_FREE_RELEASES_SQL: &str = r#"WITH RECURSIVE chosen AS (
+ (SELECT f.book_id,f.chapter_id,f.released_at,ARRAY[f.book_id] AS seen,1 AS n
+ FROM public.home_release_facts f
+JOIN LATERAL (
+ SELECT 1 AS authorized
+ FROM chapters c
+JOIN books b ON b.id=c.book_id
+JOIN chapter_publications p ON p.chapter_id=c.id
+JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND c.visibility='public' AND c.access_level='free'
+               AND NOT c.admin_hold AND NOT c.is_deleted
+               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+ OFFSET 0
+) live ON true
+WHERE true
+              ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 1)
+ UNION ALL
+ SELECT x.book_id,x.chapter_id,x.released_at,array_append(r.seen,x.book_id),r.n+1
+ FROM chosen r
+ CROSS JOIN LATERAL (
+   SELECT f.book_id,f.chapter_id,f.released_at
+   FROM public.home_release_facts f
+JOIN LATERAL (
+ SELECT 1 AS authorized
+ FROM chapters c
+JOIN books b ON b.id=c.book_id
+JOIN chapter_publications p ON p.chapter_id=c.id
+JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND c.visibility='public' AND c.access_level='free'
+               AND NOT c.admin_hold AND NOT c.is_deleted
+               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+ OFFSET 0
+) live ON true
+WHERE true
+             
+     AND (f.released_at,f.book_id,f.chapter_id)<(r.released_at,r.book_id,r.chapter_id)
+     AND f.book_id<>ALL(r.seen)
+   ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 1
+ ) x
+ WHERE r.n<$1
+)
+SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+FROM chosen r JOIN books b ON b.id=r.book_id
+WHERE $1>0
+ORDER BY r.released_at DESC,r.book_id DESC"#;
+
 #[async_trait]
 impl ReleaseShowcaseRepository for PgShowcases {
     async fn recent_free_releases(&self, limit: usize) -> Result<Vec<SearchBook>, SearchError> {
@@ -73,28 +128,11 @@ impl ReleaseShowcaseRepository for PgShowcases {
         // B owns immutable chapter_first_release_events. Editing an existing
         // chapter does not promote it, and a revoked publication disappears.
         // This is not a notification queue, popularity score or insertion order.
-        let rows = sqlx::query(
-            "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
-             FROM books b
-             JOIN chapters c ON c.book_id=b.id
-             JOIN chapter_first_release_events e ON e.chapter_id=c.id
-             JOIN chapter_publications p ON p.chapter_id=c.id
-             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-             WHERE b.visibility='public' AND b.visibility_status='active'
-               AND b.access_level='basic'
-               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
-               AND NOT b.admin_hold AND NOT b.is_deleted
-               AND c.visibility='public' AND c.access_level='free'
-               AND NOT c.admin_hold AND NOT c.is_deleted
-               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
-             GROUP BY b.id
-             ORDER BY MAX(e.created_at) DESC,b.id DESC
-             LIMIT $1",
-        )
-        .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
+        let rows = sqlx::query(RECENT_FREE_RELEASES_SQL)
+            .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         rows.into_iter().map(decode_book).collect()
     }
 }
