@@ -40,6 +40,33 @@ pub(super) const RANKED_INTERESTS_CTE: &str = r#"
     )
 "#;
 
+// A ranked book contributes at most one vote for each of its distinct terms.
+// Explicit choices have weight eight; five ranked seeds can contribute at most
+// five. Keep the highest weights before truncation, not alphabetical winners.
+const WEIGHTED_TERMS_CTE: &str = r#"
+    weighted_sources AS (
+      SELECT genres,tags,fandoms,1 AS weight FROM favored
+      UNION ALL
+      SELECT genres,tags,fandoms,8 AS weight FROM explicit_topics
+    ),
+    weighted_terms AS (
+      SELECT item.kind,item.term,LEAST(8,SUM(s.weight))::integer AS weight
+      FROM weighted_sources s
+      CROSS JOIN LATERAL (
+        SELECT 'genre' AS kind,term FROM unnest(s.genres) AS g(term)
+        UNION SELECT 'tag',term FROM unnest(s.tags) AS t(term)
+        UNION SELECT 'fandom',term FROM unnest(s.fandoms) AS f(term)
+      ) item
+      WHERE item.term IS NOT NULL AND item.term<>''
+      GROUP BY item.kind,item.term
+    ),
+    bounded_terms AS (
+      SELECT kind,term,weight,
+        row_number() OVER(PARTITION BY kind ORDER BY weight DESC,term) AS position
+      FROM weighted_terms
+    )
+"#;
+
 impl PgRecommendations {
     /// Explicit choices and ranking only: no history, subject, ticket or new row.
     pub async fn reader_interests(
@@ -52,19 +79,41 @@ impl PgRecommendations {
         }
         let topic_scope = self.topic_scope_cte().await?;
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}, {RANKED_INTERESTS_CTE}
-             SELECT genres,tags,fandoms FROM interests
-             WHERE EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
-               WHERE s.user_id=$1 AND s.token_hash=$2 AND u.account_state='active'
-                 AND s.revoked_at IS NULL AND s.expires_at>now())"
+            "{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}, {RANKED_INTERESTS_CTE},
+             {WEIGHTED_TERMS_CTE}
+             SELECT w.kind,w.term,w.weight
+             FROM (SELECT 1 WHERE EXISTS(
+                 SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
+                 WHERE s.user_id=$1 AND s.token_hash=$2 AND u.account_state='active'
+                   AND s.revoked_at IS NULL AND s.expires_at>now()
+             )) authorized
+             LEFT JOIN bounded_terms w ON w.position<=128"
         );
-        let (genres, tags, fandoms): (Vec<String>, Vec<String>, Vec<String>) =
+        let rows: Vec<(Option<String>, Option<String>, Option<i32>)> =
             sqlx::query_as(sqlx::AssertSqlSafe(sql))
                 .bind(actor)
                 .bind(session_digest.as_slice())
-                .fetch_optional(&self.pool)
-                .await?
-                .ok_or(FeedbackError::Forbidden)?;
-        Ok(ReaderInterests::with_fandoms(genres, tags, fandoms))
+                .fetch_all(&self.pool)
+                .await?;
+        if rows.is_empty() {
+            return Err(FeedbackError::Forbidden);
+        }
+        let (mut genres, mut tags, mut fandoms) = (Vec::new(), Vec::new(), Vec::new());
+        for (kind, term, weight) in rows {
+            match (kind, term, weight) {
+                (Some(kind), Some(term), Some(weight)) => {
+                    let weight = u8::try_from(weight).map_err(|_| FeedbackError::Unavailable)?;
+                    match kind.as_str() {
+                        "genre" => genres.push((term, weight)),
+                        "tag" => tags.push((term, weight)),
+                        "fandom" => fandoms.push((term, weight)),
+                        _ => return Err(FeedbackError::Unavailable),
+                    }
+                }
+                (None, None, None) => {}
+                _ => return Err(FeedbackError::Unavailable),
+            }
+        }
+        Ok(ReaderInterests::with_weighted_topics(genres, tags, fandoms))
     }
 }

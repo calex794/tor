@@ -153,15 +153,33 @@ pub fn allocate_relevant(
     policy: Policy,
     seed: i64,
 ) -> Result<Allocation, MixError> {
-    if relevant.len() != candidates.len() {
+    if relevant.len() != candidates.len() || candidates.len() > MAX_CANDIDATES {
         return Err(MixError::Limit);
     }
-    allocate_inner(candidates, Some(relevant), policy, seed)
+    let scores = relevant
+        .iter()
+        .map(|&matched| u8::from(matched))
+        .collect::<Vec<_>>();
+    allocate_scored(candidates, &scores, policy, seed)
+}
+
+/// On personalized draws, choose the strongest feasible interest score before
+/// applying campaign/organic lottery weights. Every fifth draw remains open.
+pub fn allocate_scored(
+    candidates: &[Candidate],
+    scores: &[u8],
+    policy: Policy,
+    seed: i64,
+) -> Result<Allocation, MixError> {
+    if scores.len() != candidates.len() {
+        return Err(MixError::Limit);
+    }
+    allocate_inner(candidates, Some(scores), policy, seed)
 }
 
 fn allocate_inner(
     candidates: &[Candidate],
-    relevant: Option<&[bool]>,
+    scores: Option<&[u8]>,
     policy: Policy,
     seed: i64,
 ) -> Result<Allocation, MixError> {
@@ -274,10 +292,16 @@ fn allocate_inner(
             result.spacing_relaxations += 1;
         }
         if draw % 5 != 4
-            && let Some(relevant) = relevant
-            && feasible.iter().any(|&(index, _)| relevant[index])
+            && let Some(scores) = scores
         {
-            feasible.retain(|&(index, _)| relevant[index]);
+            let strongest = feasible
+                .iter()
+                .map(|&(index, _)| scores[index])
+                .max()
+                .unwrap_or(0);
+            if strongest > 0 {
+                feasible.retain(|&(index, _)| scores[index] == strongest);
+            }
         }
         let total: u64 = feasible
             .iter()

@@ -2,7 +2,7 @@
 use super::{limits, visibility::VISIBLE_CTE, PgEditorial};
 use crate::domain::editorial::{EditorialCard, EditorialError, HomeCard, Viewer};
 use crate::domain::home_allocation::MAX_CANDIDATES;
-use crate::domain::home_mix::{allocate_relevant, Candidate, Policy, Source};
+use crate::domain::home_mix::{allocate_scored, Candidate, Policy, Source};
 use crate::domain::home_pacing::{CampaignTarget, PacingSnapshot};
 use crate::services::home::HomeShelfStore;
 use async_trait::async_trait;
@@ -152,8 +152,12 @@ impl HomeShelfStore for PgEditorial {
                      UNION ALL SELECT * FROM after_pivot UNION ALL SELECT * FROM before_pivot) organic
              )
              SELECT p.*,floor(extract(epoch FROM now())/300)::bigint AS bucket,
-                    floor(extract(epoch FROM now()))::bigint AS now_epoch
-             FROM (SELECT * FROM editorial_pool UNION ALL SELECT * FROM organic_pool) p"
+                    floor(extract(epoch FROM now()))::bigint AS now_epoch,
+                    COALESCE(meta.genres,ARRAY[]::text[]) AS score_genres,
+                    COALESCE(meta.tags,ARRAY[]::text[]) AS score_tags,
+                    COALESCE(meta.fandoms,ARRAY[]::text[]) AS score_fandoms
+             FROM (SELECT * FROM editorial_pool UNION ALL SELECT * FROM organic_pool) p
+             JOIN books meta ON meta.id=p.book_id"
         );
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(viewer.map(|v| v.user_id))
@@ -176,7 +180,7 @@ impl HomeShelfStore for PgEditorial {
         let bucket: i64 = first.try_get("bucket")?;
         let now_epoch: i64 = first.try_get("now_epoch")?;
         let mut candidates = Vec::with_capacity(rows.len());
-        let mut relevance = Vec::with_capacity(rows.len());
+        let mut scores = Vec::with_capacity(rows.len());
         let mut cards = Vec::with_capacity(rows.len());
         for row in rows {
             let book_id: i64 = row.try_get("book_id")?;
@@ -225,7 +229,12 @@ impl HomeShelfStore for PgEditorial {
                 (None, None, None) => (Source::Organic, 1, HomeCard::Organic { book_id, title }),
                 _ => return Err(EditorialError::Unavailable),
             };
-            relevance.push(row.try_get::<bool, _>("relevant")?);
+            // Score only the already bounded candidate pool. No per-book
+            // profile expansion or full-catalogue weighted sort.
+            let genres: Vec<String> = row.try_get("score_genres")?;
+            let tags: Vec<String> = row.try_get("score_tags")?;
+            let fandoms: Vec<String> = row.try_get("score_fandoms")?;
+            scores.push(interests.score(&genres, &tags, &fandoms));
             candidates.push(Candidate {
                 book_id,
                 owner_user_id,
@@ -235,7 +244,7 @@ impl HomeShelfStore for PgEditorial {
             cards.push(card);
         }
         let allocation =
-            allocate_relevant(&candidates, &relevance, Policy::mixed_preview(), bucket)
+            allocate_scored(&candidates, &scores, Policy::mixed_preview(), bucket)
                 .map_err(|_| EditorialError::Unavailable)?;
         let selected = allocation
             .indices

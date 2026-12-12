@@ -61,6 +61,8 @@ async fn reader_interests_use_only_top_five_live_ranked_books_and_valid_session(
     assert_eq!(profile.genres().len(), 5);
     assert!(!profile.genres().contains(&"ranked-5".to_owned()));
     assert_eq!(profile.tags(), &["favorite-tag".to_owned()]);
+    assert_eq!(profile.score(&[], &["favorite-tag".into()], &[]), 5);
+    assert_eq!(profile.score(&["ranked-first".into()], &[], &[]), 1);
     assert_eq!(counts(&pool, actor).await, (0, 0, 0, 0));
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
         .bind(book)
@@ -141,6 +143,10 @@ async fn explicit_topics_are_private_revisioned_and_feed_interests() {
     assert!(interests.genres().contains(&"cultivation".to_owned()));
     assert!(interests.tags().contains(&"system".to_owned()));
     assert!(interests.fandoms().contains(&"Marvel".to_owned()));
+    assert_eq!(
+        interests.score(&["cultivation".into()], &["system".into()], &["Marvel".into()]),
+        24
+    );
     assert_eq!(
         store.topic_preferences(actor, &[0; 32]).await,
         Err(FeedbackError::Forbidden)

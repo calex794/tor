@@ -1,11 +1,45 @@
 //! Request-local recommendation inputs, not an advertising identity.
 pub const MAX_INTEREST_TERMS: usize = 128;
+pub const MAX_TOPIC_WEIGHT: u8 = 8;
+
+#[derive(Clone, Default, PartialEq, Eq)]
+struct WeightedTopics {
+    terms: Vec<String>,
+    weights: Vec<u8>,
+}
+
+impl WeightedTopics {
+    fn new(terms: Vec<(String, u8)>) -> Self {
+        let mut unique = std::collections::BTreeMap::new();
+        for (term, weight) in terms {
+            if !term.is_empty() && weight > 0 {
+                let value = unique.entry(term).or_insert(0_u8);
+                *value = (*value).max(weight.min(MAX_TOPIC_WEIGHT));
+            }
+        }
+        let mut ranked = unique.into_iter().collect::<Vec<_>>();
+        ranked.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        ranked.truncate(MAX_INTEREST_TERMS);
+        ranked.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        let (terms, weights) = ranked.into_iter().unzip();
+        Self { terms, weights }
+    }
+
+    fn strongest(&self, book_terms: &[String]) -> u8 {
+        book_terms
+            .iter()
+            .filter_map(|term| self.terms.binary_search(term).ok())
+            .map(|index| self.weights[index])
+            .max()
+            .unwrap_or(0)
+    }
+}
 
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct ReaderInterests {
-    genres: Vec<String>,
-    tags: Vec<String>,
-    fandoms: Vec<String>,
+    genres: WeightedTopics,
+    tags: WeightedTopics,
+    fandoms: WeightedTopics,
 }
 
 impl ReaderInterests {
@@ -13,34 +47,39 @@ impl ReaderInterests {
         Self::with_fandoms(genres, tags, Vec::new())
     }
 
-    pub fn with_fandoms(
-        mut genres: Vec<String>,
-        mut tags: Vec<String>,
-        mut fandoms: Vec<String>,
+    pub fn with_fandoms(genres: Vec<String>, tags: Vec<String>, fandoms: Vec<String>) -> Self {
+        let unit = |terms: Vec<String>| terms.into_iter().map(|term| (term, 1)).collect();
+        Self::with_weighted_topics(unit(genres), unit(tags), unit(fandoms))
+    }
+
+    pub fn with_weighted_topics(
+        genres: Vec<(String, u8)>,
+        tags: Vec<(String, u8)>,
+        fandoms: Vec<(String, u8)>,
     ) -> Self {
-        for terms in [&mut genres, &mut tags, &mut fandoms] {
-            terms.retain(|term| !term.is_empty());
-            terms.sort_unstable();
-            terms.dedup();
-            terms.truncate(MAX_INTEREST_TERMS);
-        }
         Self {
-            genres,
-            tags,
-            fandoms,
+            genres: WeightedTopics::new(genres),
+            tags: WeightedTopics::new(tags),
+            fandoms: WeightedTopics::new(fandoms),
         }
     }
 
     pub fn genres(&self) -> &[String] {
-        &self.genres
+        &self.genres.terms
     }
 
     pub fn tags(&self) -> &[String] {
-        &self.tags
+        &self.tags.terms
     }
 
     pub fn fandoms(&self) -> &[String] {
-        &self.fandoms
+        &self.fandoms.terms
+    }
+
+    /// Maximum match per dimension, not the number of labels on a book.
+    /// The sum is bounded by 3 * MAX_TOPIC_WEIGHT; zero means unknown.
+    pub fn score(&self, genres: &[String], tags: &[String], fandoms: &[String]) -> u8 {
+        self.genres.strongest(genres) + self.tags.strongest(tags) + self.fandoms.strongest(fandoms)
     }
 }
 
@@ -58,4 +97,30 @@ mod tests {
         assert_eq!(interests.genres()[0], "000");
         assert_eq!(interests.tags(), &["tag".to_owned()]);
     }
+
+    #[test]
+    fn weighted_topics_keep_strongest_and_do_not_reward_repeated_labels() {
+        let mut genres = (0..200)
+            .map(|n| (format!("{n:03}"), 1))
+            .collect::<Vec<_>>();
+        genres.extend([("favorite".into(), 8), ("favorite".into(), 2)]);
+        let interests = ReaderInterests::with_weighted_topics(
+            genres,
+            vec![("system".into(), 3), ("magic".into(), 5)],
+            vec![("Marvel".into(), u8::MAX), ("ignored".into(), 0)],
+        );
+        assert_eq!(interests.genres().len(), MAX_INTEREST_TERMS);
+        assert!(interests.genres().contains(&"favorite".to_owned()));
+        assert_eq!(
+            interests.score(
+                &["favorite".into()],
+                &["system".into(), "magic".into(), "magic".into()],
+                &["Marvel".into()]
+            ),
+            21
+        );
+        assert_eq!(interests.score(&[], &[], &["ignored".into()]), 0);
+        assert_eq!(ReaderInterests::default().score(&[], &[], &[]), 0);
+    }
+
 }

@@ -275,3 +275,29 @@ fn matching_interests_precede_unrelated_high_weights_without_breaking_caps() {
         Err(MixError::Limit)
     );
 }
+
+#[test]
+fn stronger_interest_wins_personal_draws_even_against_maximum_campaign_weight() {
+    let candidates = [
+        candidate(1, Some(1), Source::Organic, 1),
+        candidate(2, Some(2), Source::Organic, 1),
+        candidate(3, Some(3), Source::Organic, 1),
+        candidate(4, Some(4), Source::Organic, 1),
+        candidate(5, Some(5), Source::Organic, 1),
+        candidate(6, Some(6), Source::Editorial, u32::MAX),
+    ];
+    let scores = [8, 8, 8, 8, 8, 1];
+    let policy = policy(5, 0, 1, 100);
+    let mut explored = false;
+    for seed in 0..32 {
+        let result = allocate_scored(&candidates, &scores, policy, seed).unwrap();
+        assert_eq!(result.indices.len(), 5);
+        assert!(result.indices.iter().take(4).all(|&i| scores[i] == 8));
+        explored |= scores[result.indices[4]] == 1;
+    }
+    assert!(explored, "the fifth draw must still permit exploration");
+    assert_eq!(
+        allocate_scored(&candidates, &[], policy, 0),
+        Err(MixError::Limit)
+    );
+}
