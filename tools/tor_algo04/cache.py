@@ -50,8 +50,13 @@ GRANT SELECT ON ALL TABLES IN SCHEMA tor_algo04_cache TO tor_app;
 # REPEATABLE READ snapshot for epoch, cached assignments and live authority.
 # A concurrent change can make a freshly built cache stale, but not usable:
 # the writer's old generation will differ from the committed generation.
-REFRESH = """
-BEGIN ISOLATION LEVEL REPEATABLE READ;
+# One background writer may rebuild across all processes. A competing writer
+# skips instead of waiting. Keep the generation and data in one RR snapshot.
+REFRESH_BEGIN = """BEGIN ISOLATION LEVEL REPEATABLE READ;
+SET LOCAL statement_timeout='2s';
+SET LOCAL lock_timeout='75ms';"""
+REFRESH_LOCK = "SELECT pg_try_advisory_xact_lock(760404, 1)"
+REFRESH_BODY = """
 DELETE FROM tor_algo04_cache.candidates;
 INSERT INTO tor_algo04_cache.candidates(slot,book_id,id,revision,priority)
 SELECT DISTINCT ON (c.slot,c.book_id) c.slot,c.book_id,c.id,c.revision,c.priority
@@ -67,8 +72,16 @@ SELECT true,e.generation,now(),COALESCE((
     WHERE c.status='active' AND boundary>now()
 ),'infinity'::timestamptz)
 FROM tor_algo04_cache.epoch e WHERE e.singleton;
+"""
+REFRESH = REFRESH_BEGIN + "\n" + REFRESH_LOCK + r""" AS refresh_owner \gset
+\if :refresh_owner
+""" + REFRESH_BODY + r"""
 COMMIT;
-ANALYZE tor_algo04_cache.candidates;
+\echo REFRESH built
+\else
+ROLLBACK;
+\echo REFRESH skipped
+\endif
 """
 
 HIT = """SELECT EXISTS (
@@ -83,11 +96,19 @@ def install():
     arena.psql(INSTALL, "tor_ci")
 
 
-def refresh():
+def try_refresh():
     arena.guard()
     start = time.monotonic()
-    arena.psql(REFRESH, "tor_ci")
-    return (time.monotonic()-start)*1000
+    outcome = arena.psql(REFRESH, "tor_ci")
+    arena.require(outcome in ("REFRESH built", "REFRESH skipped"), "missing refresh outcome")
+    return {"outcome": outcome.split()[-1], "ms": (time.monotonic()-start)*1000}
+
+
+def refresh():
+    report = try_refresh()
+    arena.require(report["outcome"] == "built", "expected sole refresh writer")
+    arena.psql("ANALYZE tor_algo04_cache.candidates;", "tor_ci")
+    return report["ms"]
 
 
 def compare(expect_hit, role="guest", slot="home_featured", user="NULL", digest="NULL"):

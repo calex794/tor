@@ -53,3 +53,35 @@ unexpected misses in stable warm workload. Retain A5 timeouts as evidence,
 not as an A5B failure. Mutation checks now compare all three in one snapshot.
 No change to the original runtime or CI gates. No concurrent refresh
 or production rollout until a meaningful repeatable win is demonstrated.
+
+## Round two result / TOR-ALGO-05 continuation
+
+Exact head 9a493006, run 48990443077, job 150683496455, artifact 16623227715:
+15,408 logical requests, A5B 5,136/5,136 successful, no misses in stable
+warm load, timeouts, errors or ordered result mismatches. At 1M / 24 clients
+A4/A5/A5B throughput 136.19/122.96/186.03 req/s, p95
+223.295/478.982/162.338ms, p99 261.903/593.469/192.424ms.
+A5B throughput +36.6% and p99 -26.5% vs A4 on this profile.
+At 1M/8 forced generic A4/A5/A5B 150.15/55.59/219.17 req/s.
+A5B is slower at some small-candidate profiles: do not infer a universal win.
+These numbers are from completed job logs, not a new verification of ZIP hash.
+
+Next diagnostic stage keeps the exact measured A4/A5/A5B SQL unchanged and
+adds a nonblocking transaction-level advisory lock for one refresh writer,
+bounded diagnostic refresh statements (2s statement/75ms lock). Explicit
+psql barriers exercise duplicate writer skip, uncommitted replacement,
+campaign pause committed while the rebuild sees an older epoch, stale
+publish rejection, rollback, and a real pause between separate A5B gate/card
+statements in a repeatable-read reader snapshot. Fresh requests must use A4
+until a current rebuild publishes. No production changes.
+
+On 1M / 10k campaigns / 3k winners per slot compare 24 persistent readers
+with and without repeated background refresh of the same stable fixture.
+Each group has 1,152 requests and the exact existing independent oracle.
+Record writer timings, failures and completed attempts, and read latency
+and throughput. No dropped/hidden failures. At least two completed
+refreshes are required; any reader timeout, mismatch, cache miss or
+background refresh error fails this diagnostic. This is not a test of
+sustained concurrent campaign mutations at scale, and not a production
+refresh scheduler. Cache installation and refresh still use the isolated
+CI owner; least-privilege production role and recovery remain unimplemented.
