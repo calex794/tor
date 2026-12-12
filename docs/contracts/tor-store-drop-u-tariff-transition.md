@@ -325,3 +325,19 @@ owner, draft and lease fences, reclosed-only/empty edge cases, combined
 illustrated PACK and bounded worker integration/stress remain acceptance
 work. The strict chapter-number ordering and no-skip policy are explicit
 conservative choices until production review.
+
+## DROP-U2e3b: deterministic mid-read fences (inactive)
+
+Real disposable PG/MinIO tests rendezvous two verified SINGLE reads before
+returning bytes to the writer. Both exact commands must return one receipt;
+only one cap debit and one price revision may commit. A test-only provider
+wrapper also commits a chapter hold or expires the current slot lease after
+reading verified bytes but before returning them. Both stale commands must
+fail without changing the receipt, cap, slot progress or edition. Release
+the hold and reclaim the expired lease through the real claim API; only the
+new epoch can finish the remaining chapter. No PUT, HEAD, signature or PACK
+fallback during the witness. The fixture uses controlled SQL for the hold
+and expiry, not a production moderation or policy endpoint.
+Mandatory DROP_U_TARIFF_SCHEDULED_MID_READ_FENCES_OK. Policy replacement,
+owner transfer, working draft and illustrated/PACK concurrency, empty and
+reclosed-only edge cases, worker integration and stress remain separate gates.

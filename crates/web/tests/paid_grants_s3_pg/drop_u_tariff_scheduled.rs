@@ -2,6 +2,8 @@
 //! No scheduler timer or automatic chapter selection is enabled.
 use super::*;
 
+#[path = "drop_u_tariff_scheduled/fences.rs"]
+mod fences;
 #[path = "drop_u_tariff_scheduled/recovery.rs"]
 mod recovery;
 
@@ -272,6 +274,7 @@ pub(super) async fn verify(
     verify_occurrence(&fixture, &claim, &first, &second).await;
     println!("DROP_U_TARIFF_SCHEDULED_ATOMIC_OK");
     recovery::verify(url, (owner, session), (store, kek)).await;
+    fences::verify(url, (owner, session), (store, kek)).await;
 }
 
 async fn verify_occurrence(
