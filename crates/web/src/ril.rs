@@ -37,6 +37,7 @@ static RIL_PUMP_MONITOR: OnceLock<PgPumpMonitor> = OnceLock::new();
 // PERF-02g: no user-derived or request-derived identifiers are stored.
 static CI_POOL_TIMING_ON: OnceLock<bool> = OnceLock::new();
 static CI_POOL_SAMPLE_COUNTER: AtomicU64 = AtomicU64::new(0);
+static CI_HOME_SQLX_ON: OnceLock<bool> = OnceLock::new();
 
 /// Process-local heartbeat. None means no PostgreSQL pump was started here.
 pub(crate) fn pump_health_snapshot() -> Option<PgPumpSnapshot> {
@@ -127,6 +128,7 @@ async fn observe(
     let passport = classify(template, request.method().as_str());
     // MatchedPath is a registered template, never a client-provided URL.
     let measured_book_get = is_measured_book_get(template, request.method());
+    let measured_home_get = template == Some("/") && request.method() == Method::GET;
     let flow_request = flow::FlowRequest::new(template, request.method(), request.headers());
     request.extensions_mut().insert(passport);
     let trace_id = crate::observability::new_trace_id();
@@ -164,6 +166,32 @@ async fn observe(
             measured.pool_acquire_elapsed_us,
             measured.pool_acquire_max_us
         );
+    }
+    // Numeric diagnostic response header in the exact isolated load job only.
+    // Reuse the existing task-local SQLx observer, not a second subscriber.
+    let home_sqlx_enabled = *CI_HOME_SQLX_ON.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("calex794/tor")
+            && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-load-01")
+            && std::env::var("DATABASE_URL").as_deref()
+                == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
+            && std::env::var("TOR_CI_HOME_SQLX_TIMING").as_deref() == Ok("1")
+    });
+    if home_sqlx_enabled
+        && measured_home_get
+        && let Some(measured) = sql_measurement.as_ref()
+    {
+        let header = format!(
+            "queries={},query_us={},acquires={},acquire_us={},max_acquire_us={}",
+            measured.queries,
+            measured.elapsed_us,
+            measured.pool_acquires,
+            measured.pool_acquire_elapsed_us,
+            measured.pool_acquire_max_us,
+        );
+        if let Ok(value) = HeaderValue::from_str(&header) {
+            response.headers_mut().insert("x-tor-ci-home-sqlx", value);
+        }
     }
     let observation = RouteObservation::new(passport, status, elapsed);
     crate::observability::record_http(passport.route_family, status, elapsed);

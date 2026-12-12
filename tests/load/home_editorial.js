@@ -26,6 +26,31 @@ const guestLatency = new Trend('home_guest_ms', true);
 const memberLatency = new Trend('home_member_ms', true);
 const completeLatency = new Trend('home_complete_ms', true);
 
+const sqlxRequired = __ENV.HOME_SQLX_REQUIRED === '1';
+const measured = new Counter('home_sqlx_measured');
+const noEvidence = new Counter('home_sqlx_missing');
+const queryCount = new Trend('home_sqlx_queries');
+const queryTime = new Trend('home_sqlx_client_ms', true);
+const acquireCount = new Trend('home_sqlx_acquires');
+const acquireTime = new Trend('home_sqlx_acquire_total_ms', true);
+const acquireMax = new Trend('home_sqlx_acquire_max_ms', true);
+function recordSqlx(res, page) {
+  if (!sqlxRequired) return;
+  const raw = String(res.headers['X-Tor-Ci-Home-Sqlx'] || '');
+  const match = /^queries=(\d+),query_us=(\d+),acquires=(\d+),acquire_us=(\d+),max_acquire_us=(\d+)$/.exec(raw);
+  const values = match ? match.slice(1).map(Number) : [];
+  const valid = values.length === 5 && values.every(Number.isSafeInteger) &&
+    values[0] > 0 && values[2] > 0 && values[3] >= values[4];
+  measured.add(page && valid ? 1 : 0);
+  noEvidence.add(page && !valid ? 1 : 0);
+  if (!page || !valid) return;
+  queryCount.add(values[0]);
+  queryTime.add(values[1]/1000);
+  acquireCount.add(values[2]);
+  acquireTime.add(values[3]/1000);
+  acquireMax.add(values[4]/1000);
+}
+
 export const options = {
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
   scenarios: {
@@ -47,6 +72,7 @@ export const options = {
     home_incomplete_strip: ['count==0'],
     home_acl_or_duplicate_error: ['count==0'],
     home_http_or_cache_error: ['count==0'],
+    ...(sqlxRequired ? { home_sqlx_missing: ['count==0'] } : {}),
   },
 };
 
@@ -75,6 +101,7 @@ export default function () {
   });
   const body = typeof res.body === 'string' ? res.body : '';
   const page = res.status === 200 && /no-store/i.test(String(res.headers['Cache-Control'] || ''));
+  recordSqlx(res, page);
   const strip = body.includes('data-promo-strip');
   const ids = offeredBooks(body);
   const unique = new Set(ids);

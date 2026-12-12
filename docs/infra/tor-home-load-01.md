@@ -53,3 +53,35 @@ settings, or 400ms budget between the A0 and A4 experiments. The
 workflow checkout synthetic merge should contain that same source.
 Separate CI runs are not identical hardware; compare delivery rates and
 latencies, not an absolute production QPS claim. Keep A0 artifact.
+
+## HOME-PERF-01/02 — same-runner batch A/B
+
+#1805 exact head 0e238e01: Integration CI 25/25, Repository rules pass,
+real publication/hold/restore test passed in foundation. Advisory
+PERF-STATIC failed preparing immutable source snapshot, not a confirmed
+regression. Not merged pending measured HTTP evidence.
+
+Reuse the identical 100k fixture and legacy 40-promotion oracle from
+#1803 with A4. Copy accepted query/service source files byte-for-byte
+from #1805; the diagnostic home switch calls the candidate batch path
+or standalone two-call path (using the same shared SELECT definitions).
+This isolates batching, not every historical R0 SQL detail. One binary,
+same runner/database, reverse split/batch and batch/split order, fresh
+server per arm. Four-request control, 25 and 100 arrivals/s for 15s each,
+12 measured stages. No changes to pool=3, 400ms promotion budget, A4,
+session/visibility predicates or workload fixture. Higher stages deferred
+until these pass. Fixture sparse in actual release events, not target
+mixed HOME policy; this test cannot replace the dense release arena
+or validate full recommendations.
+
+Use existing RIL numeric SQLx observer/CI acquire instrumentation.
+Header contains query completion counts, cumulative client query time,
+successful acquire count, cumulative and max checkout time; gated to
+exact isolated branch/database and explicit diagnostic environment.
+Same instrumentation for both arms. Never emit identities, SQL text,
+cookie or URL. Validate every successful response's numeric evidence
+and retain failures/drops/full-card delivery separately. SQLx client
+time includes transport; successful checkout includes queue/liveness/
+connection setup. Cancellations and unmeasured tasks are not counted;
+not server CPU or pure queue wait. pidstat and PG wait samples retained.
+Do not merge the diagnostic branch. No production config changes.

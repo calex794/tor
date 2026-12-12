@@ -34,7 +34,7 @@ concurrency:
 jobs:
   local-http-load:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:18

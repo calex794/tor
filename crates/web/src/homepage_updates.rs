@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use tor_search::{
     domain::SearchBook,
     repositories::showcases::PgShowcases,
-    services::showcases::{RecentShowcases, ReleaseShowcases, RisingShowcases},
+    services::showcases::{HomeShowcases, RecentShowcases, ReleaseShowcases, RisingShowcases},
     SearchError,
 };
 
@@ -88,6 +88,19 @@ fn card(book: SearchBook) -> pages::PublicBookCard {
     }
 }
 
+// Evidence-only A/B switch; one binary and runner, no production opt-in.
+fn isolated_batch_variant() -> bool {
+    static BATCH: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BATCH.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("calex794/tor")
+            && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-load-01")
+            && std::env::var("DATABASE_URL").as_deref()
+                == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
+            && std::env::var("TOR_CI_HOME_BATCH_VARIANT").as_deref() == Ok("batch")
+    })
+}
+
 pub(super) async fn homepage(
     state: AppState,
     issuer: Option<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>,
@@ -96,20 +109,31 @@ pub(super) async fn homepage(
         return Ok(pages::home(&public_cards(state.books.as_ref(), 6).await?));
     };
     let repository = PgShowcases::new(catalog.pool());
-    let latest = RecentShowcases::new(&repository)
-        .latest_added(None, 12)
-        .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
-    let releases = ReleaseShowcases::new(&repository)
-        .recent_free_releases(12)
-        .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
+    let (latest, releases) = if isolated_batch_variant() {
+        let shelves = HomeShowcases::new(&repository)
+            .public_shelves(12)
+            .await
+            .map_err(status)?;
+        let latest = shelves.latest.into_iter().map(card).collect::<Vec<_>>();
+        let releases = shelves.releases.into_iter().map(card).collect::<Vec<_>>();
+        (latest, releases)
+    } else {
+        let latest = RecentShowcases::new(&repository)
+            .latest_added(None, 12)
+            .await
+            .map_err(status)?
+            .into_iter()
+            .map(card)
+            .collect::<Vec<_>>();
+        let releases = ReleaseShowcases::new(&repository)
+            .recent_free_releases(12)
+            .await
+            .map_err(status)?
+            .into_iter()
+            .map(card)
+            .collect::<Vec<_>>();
+        (latest, releases)
+    };
 
     // Opt in only after a real-data PostgreSQL timing and abuse review.
     let rising = if std::env::var("TOR_RISING_SHELF_ENABLED").as_deref() == Ok("1") {
