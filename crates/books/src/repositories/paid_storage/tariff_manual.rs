@@ -17,6 +17,9 @@ use crate::{
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 
+mod scheduled;
+pub use scheduled::ScheduledTariffOpening;
+
 #[derive(Clone, Copy)]
 pub struct ManualTariffChange<'a> {
     pub actor: i64,
@@ -24,6 +27,25 @@ pub struct ManualTariffChange<'a> {
     pub expected: &'a TariffCandidate,
     pub new_price: i64,
     pub command_key: &'a str,
+}
+
+#[derive(Clone, Copy)]
+struct TariffMutation<'a> {
+    actor: i64,
+    book: i64,
+    expected: &'a TariffCandidate,
+    new_price: i64,
+}
+
+impl<'a> From<ManualTariffChange<'a>> for TariffMutation<'a> {
+    fn from(command: ManualTariffChange<'a>) -> Self {
+        Self {
+            actor: command.actor,
+            book: command.book,
+            expected: command.expected,
+            new_price: command.new_price,
+        }
+    }
 }
 
 impl PgPaidStorage {
@@ -52,7 +74,7 @@ impl PgPaidStorage {
     ) -> Result<Option<i64>, AuthorError> {
         validate_mode(command, illustrated)?;
         let mut tx = self.pool.begin().await.map_err(map_write)?;
-        lock_book(&mut tx, command).await?;
+        lock_book(&mut tx, command.into()).await?;
         let prior = replay(&mut tx, command, receipt_assets(illustrated)).await?;
         tx.commit().await.map_err(map_write)?;
         Ok(prior)
@@ -93,11 +115,7 @@ impl PgPaidStorage {
         validate(command, verified_markdown, illustrated)?;
         // Reuse the verified body already obtained by G. No additional read,
         // queue generation or full-text storage is needed for an opening.
-        let prefix = if command.new_price == 0 && command.expected.guest_policy_revision > 0 {
-            Some(PreparedGuestPrefix::from_source(verified_markdown)?)
-        } else {
-            None
-        };
+        let prefix = prepare_prefix(command.into(), verified_markdown)?;
         let mut tx = self.pool.begin().await.map_err(map_write)?;
         let result = apply(&mut tx, command, illustrated, prefix.as_ref()).await;
         match result {
@@ -113,7 +131,25 @@ impl PgPaidStorage {
     }
 }
 
+fn prepare_prefix(
+    change: TariffMutation<'_>,
+    markdown: &str,
+) -> Result<Option<PreparedGuestPrefix>, AuthorError> {
+    if change.new_price == 0 && change.expected.guest_policy_revision > 0 {
+        Ok(Some(PreparedGuestPrefix::from_source(markdown)?))
+    } else {
+        Ok(None)
+    }
+}
+
 fn validate_command(command: ManualTariffChange<'_>) -> Result<(), AuthorError> {
+    if !valid_command_key(command.command_key) {
+        return Err(AuthorError::Invalid);
+    }
+    validate_mutation(command.into())
+}
+
+fn validate_mutation(command: TariffMutation<'_>) -> Result<(), AuthorError> {
     let old = command.expected;
     if command.actor <= 0
         || command.book <= 0
@@ -123,7 +159,6 @@ fn validate_command(command: ManualTariffChange<'_>) -> Result<(), AuthorError> 
         || old.price_amount < 0
         || command.new_price < 0
         || (old.price_amount == 0) == (command.new_price == 0)
-        || !valid_command_key(command.command_key)
     {
         return Err(AuthorError::Invalid);
     }
@@ -153,6 +188,14 @@ fn validate(
     illustrated: Option<&IllustratedTariffCandidate>,
 ) -> Result<(), AuthorError> {
     validate_mode(command, illustrated)?;
+    validate_body(command.into(), body, illustrated)
+}
+
+fn validate_body(
+    command: TariffMutation<'_>,
+    body: &str,
+    illustrated: Option<&IllustratedTariffCandidate>,
+) -> Result<(), AuthorError> {
     let old = command.expected;
     let digest: [u8; 32] = Sha256::digest(body.as_bytes()).into();
     if body.is_empty()
@@ -187,10 +230,22 @@ async fn apply(
     illustrated: Option<&IllustratedTariffCandidate>,
     prefix: Option<&PreparedGuestPrefix>,
 ) -> Result<i64, AuthorError> {
-    lock_book(tx, command).await?;
+    let change = command.into();
+    lock_book(tx, change).await?;
     if let Some(id) = replay(tx, command, receipt_assets(illustrated)).await? {
         return Ok(id);
     }
+    apply_price(tx, change, illustrated).await?;
+    let id = insert_receipt(tx, command, receipt_assets(illustrated)).await?;
+    store_prefix(tx, change, prefix).await?;
+    Ok(id)
+}
+
+async fn apply_price(
+    tx: &mut Transaction<'_, Postgres>,
+    command: TariffMutation<'_>,
+    illustrated: Option<&IllustratedTariffCandidate>,
+) -> Result<(), AuthorError> {
     lock_edition(tx, command).await?;
     let old = command.expected;
     recheck(tx, command, illustrated).await?;
@@ -210,7 +265,15 @@ async fn apply(
     if affected.rows_affected() != 1 {
         return Err(AuthorError::Conflict);
     }
-    let id = insert_receipt(tx, command, receipt_assets(illustrated)).await?;
+    Ok(())
+}
+
+async fn store_prefix(
+    tx: &mut Transaction<'_, Postgres>,
+    command: TariffMutation<'_>,
+    prefix: Option<&PreparedGuestPrefix>,
+) -> Result<(), AuthorError> {
+    let old = command.expected;
     if let Some(prefix) = prefix {
         store_tariff_guest_prefix(
             tx,
@@ -224,12 +287,12 @@ async fn apply(
         )
         .await?;
     }
-    Ok(id)
+    Ok(())
 }
 
 async fn recheck(
     tx: &mut Transaction<'_, Postgres>,
-    command: ManualTariffChange<'_>,
+    command: TariffMutation<'_>,
     illustrated: Option<&IllustratedTariffCandidate>,
 ) -> Result<(), AuthorError> {
     let old = command.expected;
@@ -255,7 +318,7 @@ async fn recheck(
 
 async fn lock_book(
     tx: &mut Transaction<'_, Postgres>,
-    command: ManualTariffChange<'_>,
+    command: TariffMutation<'_>,
 ) -> Result<(), AuthorError> {
     // Same B Book fence used by checkout, authoring and owner transfer.
     let locked: Option<i64> = sqlx::query_scalar(
@@ -288,7 +351,7 @@ async fn lock_book(
 
 async fn lock_edition(
     tx: &mut Transaction<'_, Postgres>,
-    command: ManualTariffChange<'_>,
+    command: TariffMutation<'_>,
 ) -> Result<(), AuthorError> {
     let pinned = command.expected.pinned;
     // Lock the version as well as an existing selector. A first selector

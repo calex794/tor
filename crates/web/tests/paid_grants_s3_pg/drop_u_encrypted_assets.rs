@@ -63,11 +63,11 @@ impl VerifiedAssetSourcePort for ImageWitness {
 
 pub(super) async fn verify(
     url: &str,
-    owner: i64,
+    (owner, session): (i64, &str),
     (registry, store, kek): (&PgStorageRegistry, &S3PrivateStore, &Arc<ContentKek>),
     base_app: &Router,
 ) {
-    pack_catalog::verify(url, owner, (registry, store, kek), base_app).await;
+    pack_catalog::verify(url, (owner, session), (registry, store, kek), base_app).await;
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -211,6 +211,7 @@ pub(super) async fn verify(
         .await
         .is_err());
     tariff_illustrated::verify_switches(url, owner, book, pinned, store, kek).await;
+    tariff_illustrated::verify_scheduled(url, (owner, session), book, pinned, (store, kek)).await;
     let current = authority
         .current_with_assets(pinned.chapter_id, None)
         .await

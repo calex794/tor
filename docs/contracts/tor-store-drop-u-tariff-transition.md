@@ -261,3 +261,40 @@ after reopening, absence of purchased facts, session revocation and
 independent unbookmark-before-reopen denial. The redundant untested
 DROP_U_TARIFF_SAVED_FREE_SINGLE_PACK_OK fixture is superseded by the
 single canonical saved-text marker; the original branch commit is retained.
+
+## DROP-U2e1: exact bound scheduled text opening (inactive)
+
+Reuse the existing immutable scheduled receipt identity, with no synthetic
+manual command key, version allocation or legacy FREE upload. Preflight
+locks Book -> live authorization -> Slot -> Cap -> edition and validates
+the supplied exact current text candidate, then releases all locks for G.
+After selected source verification, the same locks and full CAS are taken
+again. In one transaction write price/access/revision, scheduled receipt,
+debit finite cap (leave unlimited at -1), advance and close the slot, and
+publish the verified guest prefix where required. Exact replay returns
+the original receipt before G even after slot closure; stale lease/count
+or changed snapshot fail closed. Legacy preparations and scheduled
+receipts cannot be mixed in the same occurrence. Mandatory
+DROP_U_TARIFF_SCHEDULED_ATOMIC_OK: a real bound two-chapter SINGLE fixture
+tests stale epoch/count, unavailable provider without debit, two exact
+same-edition openings, legacy reservation denial, closed-slot replay and
+exact read count with a provider forbidding PUT/HEAD/signing.
+No timer, production worker or selection rule; illustrated/PACK scheduled
+proof, policy/draft/lease races, recovery and 1000-switch acceptance remain.
+
+## DROP-U2e2: scheduled PACK and illustrated opening (inactive)
+
+The scheduled CAS shares the full illustrated candidate validation and
+canonical asset_snapshot with the manual writer. Text and illustrated
+replay cannot impersonate each other. G verifies the selected body and
+every exact asset before the atomic B price/receipt/cap/slot transaction.
+The existing real PACK fixture opens a bound one-chapter occurrence with
+counted range reads, a deliberately unavailable SINGLE source and a
+failed Range attempt. No SINGLE fallback, PUT, HEAD or signing; exactly
+one successful scheduled read, no extra read on replay. The real illustrated
+fixture checks missing/corrupt image denial without a debit, exact image
+receipt, original edition and closed-slot replay with GET forbidden.
+Mandatory DROP_U_TARIFF_SCHEDULED_PACK_OK and
+DROP_U_TARIFF_SCHEDULED_ILLUSTRATED_OK. No new schema, policy, timer, route,
+or production activation. Combined illustrated PACK and policy/lease/draft
+race proof, ordered selection/recovery and stress remain separate gates.
