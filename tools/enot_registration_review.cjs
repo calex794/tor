@@ -43,6 +43,12 @@ async function reviewWithSupport(browser, owner, book, viewport) {
     await registerStaff(admin, 'administrator');
     await rejectAndResubmitRegistration(owner, reviewer, book, () =>
       askSupport(owner, reviewer, admin, book, viewport));
+    // Keep only the ephemeral staff sessions in memory until the restart check.
+    return {
+      moderator: await moderatorContext.cookies(base),
+      admin: await adminContext.cookies(base),
+      thread: new URL(admin.url()).pathname,
+    };
   } finally {
     await adminContext.close();
     await moderatorContext.close();

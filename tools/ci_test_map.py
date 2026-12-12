@@ -162,6 +162,8 @@ TEST_SUITES = {
     "tools/support_browser_pg.cjs": {"reader_browser"},
     "tools/referral_share_browser_smoke.cjs": {"reader_browser"},
     "tools/author_chapter_visual_smoke.cjs": {"reader_browser"},
+    "tools/enot_registration_review.cjs": {"reader_browser"},
+    "tools/enot_restart_browser.cjs": {"reader_browser"},
     "tools/loop_01_browser_smoke.cjs": {"reader_browser"},
     "tools/chapter_file_import_browser.cjs": {"reader_browser"},
     "tools/search_visual_smoke.cjs": {"reader_browser"},

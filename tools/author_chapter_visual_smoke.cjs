@@ -593,7 +593,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const awaitingApproval = await page.goto(base + '/books/' + bookId);
       assert(awaitingApproval && awaitingApproval.status() === 404,
         viewport + ': new book bypassed pending site review');
-      await reviewWithSupport(browser, page, bookId, viewport);
+      const staff = await reviewWithSupport(browser, page, bookId, viewport);
       const newlyApproved = await page.goto(base + '/books/' + bookId);
       assert(newlyApproved && newlyApproved.status() === 200,
         viewport + ': site-approved book is not publicly visible');
@@ -955,8 +955,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await resume.isVisible(),
           viewport + ': re-adding bookmark changed saved reading position');
         await inspect(reader, viewport, 'bookmark-restored');
-
         phaseStarted = reportPhase('creator_follow_and_reading_progress', viewport, phaseStarted);
+        await require('./enot_restart_browser.cjs').verifyRestart(browser, {
+          viewport, staff, owner: page, reader, bookId, chapterId, scheduledDraftId,
+        });
+        phaseStarted = reportPhase('four_role_restart', viewport, phaseStarted);
         // E-12/S047-S048: a real reader selection becomes a version-pinned
         // issue. The author edits the chapter separately and closes the task.
         const issueReader = await reader.goto(base + '/read/' + chapterId);
