@@ -302,3 +302,42 @@ DROP_U_TARIFF_LAYER_SINGLE_PACK_OK. The fixture's legal revocation is
 not a financial Layer refund; browser/session and expiry behavior retain
 their separate pre-existing evidence. No new terms semantics, route,
 migration, source activation, deployment or GC.
+
+## DROP-U2e1: exact bound scheduled text opening (inactive)
+
+Reuse the existing immutable scheduled receipt identity, with no synthetic
+manual command key, version allocation or legacy FREE upload. Preflight
+locks Book -> live authorization -> Slot -> Cap -> edition and validates
+the supplied exact current text candidate, then releases all locks for G.
+After selected source verification, the same locks and full CAS are taken
+again. In one transaction write price/access/revision, scheduled receipt,
+debit finite cap (leave unlimited at -1), advance and close the slot, and
+publish the verified guest prefix where required. Exact replay returns
+the original receipt before G even after slot closure; stale lease/count
+or changed snapshot fail closed. Legacy preparations and scheduled
+receipts cannot be mixed in the same occurrence. Mandatory
+DROP_U_TARIFF_SCHEDULED_ATOMIC_OK: a real bound two-chapter SINGLE fixture
+tests stale epoch/count, unavailable provider without debit, two exact
+same-edition openings, legacy reservation denial, closed-slot replay and
+exact read count with a provider forbidding PUT/HEAD/signing.
+No timer, production worker or selection rule; illustrated/PACK scheduled
+proof, policy/draft/lease races, recovery and 1000-switch acceptance remain.
+
+## DROP-U2e2a: scheduled text opening from selected PACK
+
+Reuse the independently accepted SINGLE fixture and the same atomic
+scheduled writer. Publish two separate encrypted chapters, prepare and
+independently verify one immutable two-member PACK and select each exact
+edition before claiming the scheduled occurrence. Keep the prior SINGLE
+case and marker. The selected case rejects the stale pre-selection snapshot
+without provider I/O; uses two actual bounded Range reads for two committed
+openings, one intentionally failed Range call without any cap/slot/receipt
+change, and exact replay without further I/O. The read-only SINGLE wrapper
+panics on any attempted GET while PACK is selected, and on PUT/HEAD/sign
+in either case. Preserve the existing stale epoch/count, receipt and
+legacy-reservation fences, unchanged edition/object/digests/placement and
+closed-slot replay checks. PACK construction is fixture setup, not an
+opening-side PUT. Mandatory DROP_U_TARIFF_SCHEDULED_PACK_OK in addition
+to the existing SINGLE marker. No production source changes, worker
+activation or rollout in this increment. Illustrated scheduled proof,
+live policy/lease races, candidate/recovery and stress remain separate gates.
