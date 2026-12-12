@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const browserCoverage = require('./global_browser_coverage.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 (async () => {
@@ -8,6 +9,7 @@ const path = require('node:path');
   try {
     for (const [name, width, height] of [['desktop', 1440, 900], ['mobile', 390, 844]]) {
       const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+      await browserCoverage.start(page);
       for (const [label, url] of [['home','/'], ['catalog','/catalog'], ['book','/books/1'], ['login','/login']]) {
         const response = await page.goto('http://127.0.0.1:3099' + url, { waitUntil: 'networkidle' });
         if (!response || response.status() !== 200) throw new Error(name + ': ' + url + ' HTTP != 200');
@@ -28,9 +30,11 @@ const path = require('node:path');
           throw new Error('NEwBOO mobile navigation hidden');
         await page.locator('summary.site-mobile-menu__trigger').click();
       }
+      await browserCoverage.stop(page);
       await page.close();
     }
     const page = await browser.newPage();
+    await browserCoverage.start(page);
     const css = await page.request.get('http://127.0.0.1:3099/assets/newboo.css');
     if (!css.ok() || !(await css.text()).includes('--primary-color: #4f46e5'))
       throw new Error('NEwBOO design tokens not served');
@@ -39,6 +43,7 @@ const path = require('node:path');
       throw new Error('NEwBOO original brand logo not served');
     await page.goto('http://127.0.0.1:3099/catalog');
     if (await page.getByText('Закрытый черновик').count()) throw new Error('Draft leaked');
+    await browserCoverage.stop(page);
     await page.close();
     await require('./shared_controls_visual.cjs').checkSharedControls(
       browser, 'http://127.0.0.1:3099', out
@@ -52,6 +57,7 @@ const path = require('node:path');
     if (result.status !== 0) throw new Error('UI-01 Chromium appearance acceptance failed');
     console.log('Visual smoke PASS: desktop + mobile, 8 screenshots, no horizontal overflow');
   } finally {
+    await browserCoverage.stopBrowser(browser);
     await browser.close();
   }
 })().catch(err => { console.error(err); process.exitCode = 1; });

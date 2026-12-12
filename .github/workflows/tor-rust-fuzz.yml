@@ -13,6 +13,9 @@ on:
       - 'tests/architecture/test_rust_fuzz_wiring.py'
       - 'tests/architecture/test_fuzz_coverage_report.py'
       - 'tests/architecture/test_fuzz_corpus_state.py'
+      - 'tools/global_coverage_join.py'
+      - 'tools/global_coverage_other.py'
+      - 'tests/architecture/test_global_coverage_join.py'
   push:
     branches: [main]
     paths:

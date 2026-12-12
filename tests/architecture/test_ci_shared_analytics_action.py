@@ -22,7 +22,17 @@ class SharedAnalyticsActionTests(unittest.TestCase):
                 job = re.split(r"\n  [a-z][a-z0-9-]+:\n", job, maxsplit=1)[0]
                 self.assertEqual(job.count(ACTION_CALL), 1)
                 self.assertIn("    runs-on: ubuntu-24.04\n", job)
-                self.assertIn("    timeout-minutes: 35\n", job)
+                gate = (
+                    "((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || "
+                    "(github.event_name == 'pull_request' && "
+                    "contains(format('-{0}-', github.head_ref), '-test-coverage-')))"
+                )
+                self.assertEqual(re.findall(r"^    timeout-minutes:.*$", job, re.MULTILINE),
+                                 ["    timeout-minutes: ${{ " + gate + " && 75 || 35 }}"])
+                self.assertIn("      - name: Opt in to coverage before any Rust build\n"
+                              "        if: ${{ " + gate + " }}\n", job)
+                self.assertIn("      - uses: Swatinem/rust-cache@v2\n"
+                              "        if: ${{ !" + gate + " }}\n", job)
                 self.assertIn("image: postgres:18", job)
                 self.assertLess(job.index("uses: actions/checkout@v4"), job.index(ACTION_CALL))
                 self.assertLess(job.index("uses: Swatinem/rust-cache@v2"), job.index(ACTION_CALL))
