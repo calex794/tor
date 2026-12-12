@@ -1,7 +1,7 @@
 {
   "schema": "tor_fuzz_target_passports_v1",
   "reviewed_against": "e235deca1966ee2d0a57305b2cacddda9c6de502",
-  "scope": "Ten targets after FUZZ-10A; earlier coverage evidence remains historical; new target awaits exact-head CI.",
+  "scope": "Eleven targets after FUZZ-10B with FUZZ-CAL-02 import boundary generator; prior coverage evidence is historical and exact integrated head CI is required.",
   "engine": {
     "name": "libFuzzer",
     "driver": "cargo-fuzz",
@@ -829,6 +829,88 @@
         ]
       },
       "isolation": "Synthetic in-memory values only; no SQL, live network, credentials or real user content."
+    },
+    {
+      "id": "account_validation",
+      "owner": "tor-accounts",
+      "priority": "P0",
+      "origin": "Registration and legacy login mailbox strings, optional explicit display name, password reset and change inputs.",
+      "seed_count": 8,
+      "corpus_schema": "account_validation-bytes-v1",
+      "harness": "fuzz/fuzz_targets/account_validation.rs",
+      "production": [
+        {
+          "path": "crates/accounts/src/domain/mod.rs",
+          "symbols": [
+            "pub fn normalize_email("
+          ]
+        },
+        {
+          "path": "crates/accounts/src/domain/email.rs",
+          "symbols": [
+            "pub fn registration_email(",
+            "pub fn delivery_address(",
+            "idna::domain_to_ascii_strict(domain)"
+          ]
+        },
+        {
+          "path": "crates/accounts/src/services/validation.rs",
+          "symbols": [
+            "pub fn registration(",
+            "pub fn registration_with_optional_name(",
+            "pub fn password_change(",
+            "pub fn password_reset(",
+            "pub fn login("
+          ]
+        }
+      ],
+      "limits": [
+        "Mailbox normalized identity <=254 bytes; ASCII dot-atom local part <=64; DNS labels <=63; registration rejects control characters even before trimming.",
+        "Display name 1–80 Unicode scalar values after trim, no control or normalized private mailbox; password 12–128 scalars, <=512 bytes; legacy login/current password nonempty and <=512 bytes."
+      ],
+      "generation": "Lossy UTF-8 field adapter, arbitrary mailbox and credential fields, structured ASCII mailbox length/error modes and explicit Unicode/password boundary controls.",
+      "oracles": [
+        "Legacy normalization and password policy against independent scalar-count and identity predicates; registration success/rejection composed from the actual mailbox result plus independent display-name/password predicates.",
+        "Transport output ASCII DNS/local-part properties, stable delivery normalization, registration identity roundtrip; independent expected acceptance for structured ASCII local/label boundary cases.",
+        "Explicit-name optional registration agrees with named registration; reset/change confirmation and legacy bounds checked."
+      ],
+      "controls": [
+        "Deterministic local 64/65, label 63/64, mailbox 254/255 byte limits, IDNA example, malformed and legacy addresses; name 0/1/80/81 and password 11/12/128/129 scalar boundaries including four-byte Unicode; legacy 512/513-byte controls."
+      ],
+      "gaps": [
+        "No independent general IDNA implementation; arbitrary Unicode mailboxes use metamorphic and output checks, not an independent full acceptance oracle.",
+        "Lossy UTF-8 adapter not a raw form decoder. Omitted-name OS RNG, login identifier routing, Argon2, DNS, rate limiting, token grammar, reset consumption, session/DB ownership and races remain separate."
+      ],
+      "next": "FUZZ-10C recovery/session state and HTTP/PG corroboration; exact integrated head CI.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/account_validation.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_account_validation(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/account_validation.rs",
+          "anchors": [
+            "fn scalar_count(",
+            "fn check_mailbox(",
+            "fn check_credentials(",
+            "fn check_ascii_boundary(",
+            "fn exact_account_boundaries("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/accounts/src/domain/mod.rs",
+          "crates/accounts/src/domain/email.rs",
+          "crates/accounts/src/services/validation.rs"
+        ]
+      },
+      "isolation": "Synthetic UTF-8 strings; no credential storage, password hashing, DNS, live network, database or real accounts."
     }
   ],
   "quality": {
