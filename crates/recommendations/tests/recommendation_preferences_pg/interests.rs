@@ -144,7 +144,11 @@ async fn explicit_topics_are_private_revisioned_and_feed_interests() {
     assert!(interests.tags().contains(&"system".to_owned()));
     assert!(interests.fandoms().contains(&"Marvel".to_owned()));
     assert_eq!(
-        interests.score(&["cultivation".into()], &["system".into()], &["Marvel".into()]),
+        interests.score(
+            &["cultivation".into()],
+            &["system".into()],
+            &["Marvel".into()]
+        ),
         24
     );
     assert_eq!(

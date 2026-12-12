@@ -100,9 +100,7 @@ mod tests {
 
     #[test]
     fn weighted_topics_keep_strongest_and_do_not_reward_repeated_labels() {
-        let mut genres = (0..200)
-            .map(|n| (format!("{n:03}"), 1))
-            .collect::<Vec<_>>();
+        let mut genres = (0..200).map(|n| (format!("{n:03}"), 1)).collect::<Vec<_>>();
         genres.extend([("favorite".into(), 8), ("favorite".into(), 2)]);
         let interests = ReaderInterests::with_weighted_topics(
             genres,
@@ -122,5 +120,4 @@ mod tests {
         assert_eq!(interests.score(&[], &[], &["ignored".into()]), 0);
         assert_eq!(ReaderInterests::default().score(&[], &[], &[]), 0);
     }
-
 }

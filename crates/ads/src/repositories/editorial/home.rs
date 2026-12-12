@@ -243,9 +243,8 @@ impl HomeShelfStore for PgEditorial {
             });
             cards.push(card);
         }
-        let allocation =
-            allocate_scored(&candidates, &scores, Policy::mixed_preview(), bucket)
-                .map_err(|_| EditorialError::Unavailable)?;
+        let allocation = allocate_scored(&candidates, &scores, Policy::mixed_preview(), bucket)
+            .map_err(|_| EditorialError::Unavailable)?;
         let selected = allocation
             .indices
             .into_iter()
