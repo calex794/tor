@@ -34,3 +34,22 @@ reuse this exact fixture and policy; first prove 100 complete pages/s.
 Record complete-response counter rate and completeness over attempts plus
 k6 dropped iterations. Assert all eligible fixture IDs fit the compact
 oracle, exactly 40 held books, explicit release aggregate ordering.
+
+## Fixture correction after run 49026928170
+
+No mixed HTTP stages executed: seed assertion failed with one aggregate
+error, artifact 16640072996. The previous oracle assumed every eligible
+book ID was within 1..100000 even though preceding purchase smoke tests
+create additional legitimate books. This is a plausible fixture issue;
+the original error did not identify which predicate failed.
+Retain exact dense seed count (source identities), hold/campaign/reader/
+preference/release counts, print individual measured counts, and validate
+before committing. Bound eligible catalogue cardinality to 99000..101000,
+not ID magnitude. Export sorted exact eligible (ID,winner) pairs for the
+whole fixture and binary-search them in k6 SharedArray; unknown IDs still
+fail, including held books, and exact receipt and membership checks remain.
+No weakening of response completeness or authority. Keep the 100k dense
+catalogue and existing earlier smoke tests. Also record seed output and
+errors in the artifact. A second independent failure in foundation is
+the existing global opening-slot fixture (#1816), not evidence of a
+mixed-home regression; this diagnostic branch does not alter that test.

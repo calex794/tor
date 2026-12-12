@@ -19,7 +19,7 @@ nproc > "$out/cpu-count.txt"
 free -h > "$out/memory.txt"
 k6 version > "$out/k6-version.txt"
 psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" \
-  -f tests/load/home_mixed_seed.sql > "$out/seed.txt"
+  -f tests/load/home_mixed_seed.sql 2>&1 | tee "$out/seed.txt"
 psql -X -qAt -v ON_ERROR_STOP=1 "$MIGRATOR_URL" -c \
   'ANALYZE editorial_campaigns; ANALYZE users; ANALYZE sessions; ANALYZE rec_preference_accounts; ANALYZE rec_book_preferences; ANALYZE books; ANALYZE chapters; ANALYZE chapter_versions; ANALYZE chapter_publications; ANALYZE chapter_first_release_events;'
 psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -c \

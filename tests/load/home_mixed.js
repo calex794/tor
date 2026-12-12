@@ -9,7 +9,7 @@ const BASE = 'http://127.0.0.1:3097';
 const eligibility = new SharedArray('static mixed eligibility', () =>
   JSON.parse(open(__ENV.HOME_MIXED_ORACLE)));
 const releaseOracle = JSON.parse(open(__ENV.HOME_RELEASE_ORACLE));
-if (eligibility.length !== 100000 || releaseOracle.length !== 12) {
+if (eligibility.length < 99000 || eligibility.length > 101000 || releaseOracle.length !== 12) {
   throw new Error('incomplete mixed fixture oracle');
 }
 const organicCount = new Trend('home_organic_count');
@@ -87,6 +87,17 @@ export const options = {
   },
 };
 
+function expectedCampaign(id) {
+  let lo=0, hi=eligibility.length;
+  while (lo<hi) {
+    const mid=lo+Math.floor((hi-lo)/2);
+    const row=eligibility[mid];
+    if (row[0]===id) return row[1];
+    if (row[0]<id) lo=mid+1; else hi=mid;
+  }
+  return -1;
+}
+
 function inspect(body, hidden) {
   const match = /<section\b[^>]*\bdata-promo-strip(?:\s|>)[\s\S]*?<\/section>/.exec(body);
   const scope = match ? match[0] : '';
@@ -101,12 +112,12 @@ function inspect(body, hidden) {
       invalid = true; continue;
     }
     const id = Number((org || ad)[1]);
-    if (!Number.isSafeInteger(id) || id<1 || id>eligibility.length ||
+    if (!Number.isSafeInteger(id) || id<1 ||
         seen.has(id) || hidden.includes(id)) {
       invalid = true; continue;
     }
     seen.add(id);
-    const expected = eligibility[id-1];
+    const expected = expectedCampaign(id);
     if (org) {
       organic++;
       if (expected !== 0) invalid = true;

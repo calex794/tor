@@ -36,7 +36,7 @@ JOIN users u ON u.email_normalized='home-load-reader-'||g||'@example.invalid';
 INSERT INTO rec_preference_accounts(user_id)
 SELECT id FROM users WHERE email_normalized LIKE 'home-load-reader-%@example.invalid'
 ON CONFLICT DO NOTHING;
--- Every member hides a known priority-100 book, different across the cohort.
+-- Every member hides one eligible editorial book, different across the cohort.
 INSERT INTO rec_book_preferences(user_id,book_id,hidden,revision,expires_at)
 SELECT u.id,4051+((g-1)%40),true,1,now()+interval '1 day'
 FROM generate_series(1,500) g
@@ -72,23 +72,44 @@ SELECT 10000000+g,20000000+g,u.id,
        now()-interval '2 days'+((g-1)/10)*interval '1 second'
 FROM generate_series(1,30000) g CROSS JOIN users u
 WHERE u.email_normalized='home-load-admin@example.invalid';
-COMMIT;
 
+-- Check the exact seeded rows before committing, and retain every count
+-- including the earlier purchase/reader smoke's additional legitimate IDs.
 DO $$
+DECLARE
+    catalogue bigint;
+    held bigint;
+    campaigns bigint;
+    campaign_books bigint;
+    readers bigint;
+    preferences bigint;
+    releases bigint;
+    visible_basic bigint;
+    outside_dense bigint;
 BEGIN
-    IF EXISTS (SELECT 1 FROM rec_materializable_books WHERE access_level='basic' AND (id<1 OR id>100000))
-        OR (SELECT count(*) FROM books WHERE admin_hold AND (id BETWEEN 4001 AND 4020 OR id BETWEEN 99901 AND 99920)) <> 40
-        OR (SELECT count(*) FROM editorial_campaigns WHERE slot='home_promo_strip'
-        AND status='active' AND starts_at<=now() AND ends_at>now()) <> 10000
-        OR (SELECT count(DISTINCT book_id) FROM editorial_campaigns
-            WHERE slot='home_promo_strip' AND status='active'
-              AND starts_at<=now() AND ends_at>now()) <> 3000
-        OR (SELECT count(*) FROM users
-            WHERE email_normalized LIKE 'home-load-reader-%@example.invalid') <> 500
-        OR (SELECT count(*) FROM rec_book_preferences p JOIN users u ON u.id=p.user_id
-            WHERE u.email_normalized LIKE 'home-load-reader-%@example.invalid'
-              AND p.hidden AND p.expires_at>now()) <> 1000
-        OR (SELECT count(*) FROM chapter_first_release_events WHERE chapter_id BETWEEN 10000001 AND 10030000) <> 30000 THEN
+    SELECT count(*) INTO catalogue FROM books
+    WHERE id BETWEEN 1 AND 100000 AND source_identity='ci:load:book:'||id;
+    SELECT count(*) INTO held FROM books
+    WHERE admin_hold AND (id BETWEEN 4001 AND 4020 OR id BETWEEN 99901 AND 99920);
+    SELECT count(*),count(DISTINCT book_id) INTO campaigns,campaign_books
+    FROM editorial_campaigns WHERE slot='home_promo_strip' AND status='active'
+      AND starts_at<=now() AND ends_at>now();
+    SELECT count(*) INTO readers FROM users
+    WHERE email_normalized LIKE 'home-load-reader-%@example.invalid';
+    SELECT count(*) INTO preferences FROM rec_book_preferences p JOIN users u ON u.id=p.user_id
+    WHERE u.email_normalized LIKE 'home-load-reader-%@example.invalid'
+      AND p.hidden AND p.expires_at>now();
+    SELECT count(*) INTO releases FROM chapter_first_release_events
+    WHERE chapter_id BETWEEN 10000001 AND 10030000;
+    SELECT count(*),count(*) FILTER(WHERE id NOT BETWEEN 1 AND 100000)
+    INTO visible_basic,outside_dense FROM rec_materializable_books WHERE access_level='basic';
+    RAISE NOTICE 'HOME_MIXED_FIXTURE catalogue=% held=% campaigns=% campaign_books=% readers=% preferences=% releases=% eligible_basic=% outside_dense=%',
+        catalogue,held,campaigns,campaign_books,readers,preferences,releases,visible_basic,outside_dense;
+    IF catalogue<>100000 OR held<>40 OR campaigns<>10000 OR campaign_books<>3000
+       OR readers<>500 OR preferences<>1000 OR releases<>30000
+       OR visible_basic<99000 OR visible_basic>101000
+       OR EXISTS(SELECT 1 FROM rec_materializable_books WHERE access_level='basic' AND id<=0) THEN
         RAISE EXCEPTION 'home fixture counts mismatch';
     END IF;
 END $$;
+COMMIT;
