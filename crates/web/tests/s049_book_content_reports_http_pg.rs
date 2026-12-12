@@ -365,7 +365,7 @@ async fn s049_book_report_http_live_age_visibility_csrf_admin_review_and_audit()
         send(&app, "POST", &decision_path, &admin_cookies, &decision)
     );
     let mut statuses = [left.status().as_u16(), right.status().as_u16()];
-    statuses.sort();
+    statuses.sort_unstable();
     assert_eq!(
         statuses,
         [

@@ -1204,3 +1204,31 @@ categories 2418 -> 1247, net -48.43%. See [residual review](rust-modernization-0
 for the 5006-other-warning inventory and first 38 individual reviews:
 two proposed dead collection removals, 36 retained. Exact CI required.
 No deployment or runtime gain claim.
+
+## Residual computation and API review (RUST-MODERN-08B)
+
+See [review evidence](rust-modernization-08b.md): 26 additional
+individual sites, 12 proposed removals and 14 retained. #1733 audit
+confirms both unread collections removed (other 5004, total 6251).
+Original residual queue 64/5006 reviewed, 14 proposed, 50 retained,
+4942 outstanding. Combined forecast other 4992; fresh full CI required.
+No deployment.
+
+## Returned-value contracts and residual triage (RUST-MODERN-08C)
+
+See [review evidence](rust-modernization-08c.md): 75 additional
+diagnostics classified, including 18 returned-value contracts and
+15 overlapping must_use_candidate diagnostics. 45 proposed removals,
+30 retained; cumulative 139/5006 reviewed, 59 proposed, 80 retained.
+#1733 accepted on main 62f15aac; #1734 Production audit confirms
+other 4992 and total 6239, functional acceptance still pending.
+Combined forecast other 4947; fresh exact-tree CI required.
+No deployment.
+
+## Risk-based end of bulk Rust modernization
+
+See [exit decision and handoff](rust-modernization-exit.md). Owner-approved
+stop to bulk lint cleanup; historical #1735 audit confirms other 4947,
+total 6194. Reconcile latest main and exact rustfmt correction, require
+full CI. Continue security, reliability (#886), fuzzing, measured
+performance and architecture, not warning quotas. No deployment.
