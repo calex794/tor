@@ -50,6 +50,7 @@ impl ChapterImportWorker {
     }
 
     #[cfg(feature = "s3-free")]
+    #[must_use]
     pub fn with_free_s3(mut self, writer: crate::free_author_publish::S3FreeAuthor) -> Self {
         self.free_author = Some(Arc::new(writer));
         self

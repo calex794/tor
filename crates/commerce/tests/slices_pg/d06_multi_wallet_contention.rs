@@ -139,7 +139,7 @@ async fn d_06_multi_wallet_three_round_finance_contention() {
                     .expect("verify committed financial ledger");
                 assert_eq!((refunds, credits), (1, 1));
                 assert_eq!(purchases, if purchase_won { 2 } else { 1 });
-                assert_eq!(reservations, if reserve_won { 1 } else { 0 });
+                assert_eq!(reservations, i64::from(reserve_won));
                 assert_eq!(balance, 1000 + ledger_delta);
                 assert_eq!(balance, if purchase_won { 700 } else { 1000 });
 

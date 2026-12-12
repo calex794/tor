@@ -78,6 +78,9 @@ async fn home_pacing_reads_only_qualified_closed_top_slot_observations() {
         .unwrap();
     let incomplete = store.home_observation_snapshot(&scopes).await.unwrap();
     assert!(!incomplete.healthy);
-    assert!(incomplete.rows.iter().all(|row| row.observed_views.is_none()));
+    assert!(incomplete
+        .rows
+        .iter()
+        .all(|row| row.observed_views.is_none()));
     f.cleanup().await;
 }

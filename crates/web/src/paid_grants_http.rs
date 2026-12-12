@@ -15,7 +15,7 @@ mod paid_source;
 mod request_auth;
 mod text_issues;
 mod toc_window;
-pub use paid_source::with_paid_verified_source;
+pub use paid_source::{with_paid_verified_asset_source, with_paid_verified_source};
 
 use crate::{
     auth_cookies::{private_response, CookiePolicy},
@@ -60,10 +60,10 @@ const MAX_ACTORS: usize = 8192;
 const MAX_CONCURRENT_SIGNINGS: usize = 4;
 
 #[derive(Default)]
-struct RateLimits {
+struct RateLimits<const MAX: u8 = MAX_GRANTS_PER_ACTOR> {
     actors: HashMap<i64, (Instant, u8)>,
 }
-impl RateLimits {
+impl<const MAX: u8> RateLimits<MAX> {
     fn allow(&mut self, actor: i64, now: Instant) -> bool {
         if !self.actors.contains_key(&actor) && self.actors.len() >= MAX_ACTORS {
             self.actors
@@ -76,7 +76,7 @@ impl RateLimits {
         if now.duration_since(entry.0) >= WINDOW {
             *entry = (now, 0);
         }
-        if entry.1 >= MAX_GRANTS_PER_ACTOR {
+        if entry.1 >= MAX {
             return false;
         }
         entry.1 += 1;
@@ -588,7 +588,7 @@ mod tests {
     #[test]
     fn paid_grants_are_bounded_per_authenticated_actor() {
         let now = Instant::now();
-        let mut limits = RateLimits::default();
+        let mut limits = RateLimits::<MAX_GRANTS_PER_ACTOR>::default();
         for _ in 0..MAX_GRANTS_PER_ACTOR {
             assert!(limits.allow(10, now));
         }

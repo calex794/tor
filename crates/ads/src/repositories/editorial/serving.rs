@@ -1,4 +1,4 @@
-use super::{limits, visibility::VISIBLE_CTE, PgEditorial};
+use super::{limits, PgEditorial};
 use crate::domain::editorial::*;
 use crate::domain::home_allocation::MAX_CANDIDATES;
 use crate::domain::home_mix::{allocate, Candidate, Policy, Source};
@@ -7,6 +7,90 @@ use sqlx::Row;
 use tor_contracts::exposure::{
     CardObservation, EditorialObservationGuard, ObservationGuardError, PromotionSlot,
 };
+
+// A4 candidate-first selection: preserve exact live ACL, winner receipts and
+// host/genre guard for both allocators. Only the terminal home policy differs.
+macro_rules! live_choices_sql {
+    () => {
+        "WITH live_campaigns AS MATERIALIZED (
+          SELECT DISTINCT ON (c.book_id) c.* FROM editorial_campaigns c
+          WHERE c.slot=$2 AND c.status='active' AND c.starts_at<=now() AND c.ends_at>now()
+          ORDER BY c.book_id,c.priority DESC,c.id
+        ), candidate_rows AS MATERIALIZED (
+          SELECT c.id,c.revision,c.book_id,c.priority,c.slot,false AS is_host
+          FROM live_campaigns c
+          WHERE ($3::bigint IS NULL OR c.book_id<>$3)
+          UNION ALL
+          SELECT NULL::bigint,NULL::bigint,$3::bigint,NULL::smallint,$2::text,true
+          WHERE $3::bigint IS NOT NULL
+        ), visible AS MATERIALIZED (
+          SELECT c.id,c.revision,c.book_id,c.priority,c.slot,c.is_host,b.title
+          FROM candidate_rows c
+          JOIN LATERAL (
+            SELECT v.id,v.title,v.access_level FROM rec_materializable_books v
+            WHERE v.id=c.book_id OFFSET 0
+          ) b ON true
+          WHERE ($1::bigint IS NULL OR EXISTS(SELECT 1 FROM users u JOIN sessions s ON s.user_id=u.id
+              WHERE u.id=$1 AND u.account_state='active' AND s.token_hash=$4 AND s.revoked_at IS NULL AND s.expires_at>now()))
+            AND (b.access_level='basic'
+              OR (b.access_level='adult' AND EXISTS(SELECT 1 FROM users u WHERE u.id=$1 AND u.account_state='active' AND (u.adult_enabled OR EXISTS(SELECT 1 FROM user_level_grants g WHERE g.user_id=u.id AND g.level='pro_adult' AND g.is_active))))
+              OR (b.access_level='pro_adult' AND EXISTS(SELECT 1 FROM users u JOIN user_level_grants g ON g.user_id=u.id WHERE u.id=$1 AND u.account_state='active' AND g.level='pro_adult' AND g.is_active)))
+            AND NOT EXISTS(SELECT 1 FROM rec_book_preferences p WHERE p.user_id=$1 AND p.book_id=b.id AND p.hidden AND p.expires_at>now())
+        ), choices AS (
+          SELECT c.id,c.revision,c.book_id,c.title,c.priority,
+            1::bigint AS duplicate_rank
+          FROM visible c
+          WHERE NOT c.is_host
+            AND ($3::bigint IS NULL OR EXISTS(SELECT 1 FROM visible WHERE is_host))
+            -- Only the free-chapter shelf has an editorial genre guard.
+            -- With complete, explicitly disjoint genres and no shared tags,
+            -- an administrator's priority cannot displace relevant organic books.
+            -- Missing metadata is not proof of incompatibility, so fall back.
+            AND (c.slot<>'chapter_end_free' OR NOT EXISTS (
+              SELECT 1 FROM books host_book
+              JOIN books promoted_book ON promoted_book.id=c.book_id
+              WHERE host_book.id=$3
+                AND COALESCE(cardinality(host_book.genres),0)>0
+                AND COALESCE(cardinality(promoted_book.genres),0)>0
+                AND NOT(host_book.genres && promoted_book.genres)
+                AND NOT(COALESCE(host_book.tags,ARRAY[]::text[])
+                        && COALESCE(promoted_book.tags,ARRAY[]::text[]))
+            ))
+        "
+    };
+}
+
+const STRICT_LIVE_SQL: &str = concat!(
+    live_choices_sql!(),
+    "), eligible AS (
+          SELECT id,revision,book_id,title,priority,
+            row_number() OVER(PARTITION BY priority ORDER BY id)-1 AS position,
+            count(*) OVER(PARTITION BY priority) AS cohort_size
+          FROM choices WHERE duplicate_rank=1
+        ) SELECT id,revision,book_id,title FROM eligible
+          ORDER BY priority DESC,
+            CASE WHEN $2='home_promo_strip' THEN
+              mod(position+cohort_size-mod(floor(extract(epoch FROM now())/300)::bigint,cohort_size),cohort_size)
+            ELSE position END,id
+          LIMIT (CASE WHEN $2='home_promo_strip' THEN 40 ELSE 4 END)"
+);
+const WEIGHTED_HOME_SQL: &str = concat!(
+    "SELECT pool.*, source_book.owner_user_id FROM (",
+    live_choices_sql!(),
+    "), eligible AS (
+          SELECT id,revision,book_id,title,priority,
+            row_number() OVER(ORDER BY id)-1 AS position,
+            count(*) OVER() AS pool_size,
+            floor(extract(epoch FROM now())/300)::bigint AS bucket
+          FROM choices WHERE duplicate_rank=1
+        ) SELECT id,revision,book_id,title,priority,bucket FROM eligible
+          ORDER BY CASE WHEN $2='home_promo_strip' THEN 0 ELSE priority END DESC,
+            CASE WHEN $2='home_promo_strip' THEN
+              mod(position+pool_size-mod(bucket*$5::bigint,pool_size),pool_size)
+            ELSE id END,id
+          LIMIT (CASE WHEN $2='home_promo_strip' THEN $5::bigint ELSE 4 END)",
+    ") pool JOIN books source_book ON source_book.id=pool.book_id"
+);
 
 impl PgEditorial {
     /// Narrow report scope; the receiving report still applies current B access.
@@ -58,46 +142,27 @@ impl PgEditorial {
         }
         let mut tx = self.pool.begin().await?;
         limits(&mut tx, true).await?;
-        let sql = format!("{VISIBLE_CTE}, choices AS (
-          SELECT c.id,c.revision,c.book_id,b.title,c.priority,b.owner_user_id,
-            row_number() OVER(PARTITION BY c.book_id ORDER BY c.priority DESC,c.id) AS duplicate_rank
-          FROM editorial_campaigns c JOIN visible b ON b.id=c.book_id
-          WHERE c.slot=$3 AND c.status='active' AND c.starts_at<=now() AND c.ends_at>now()
-            AND ($4::bigint IS NULL OR (c.book_id<>$4 AND EXISTS(SELECT 1 FROM visible WHERE id=$4)))
-            -- Only the free-chapter shelf has an editorial genre guard.
-            -- With complete, explicitly disjoint genres and no shared tags,
-            -- an administrator's priority cannot displace relevant organic books.
-            -- Missing metadata is not proof of incompatibility, so fall back.
-            AND (c.slot<>'chapter_end_free' OR NOT EXISTS (
-              SELECT 1 FROM books host_book
-              JOIN books promoted_book ON promoted_book.id=c.book_id
-              WHERE host_book.id=$4
-                AND COALESCE(cardinality(host_book.genres),0)>0
-                AND COALESCE(cardinality(promoted_book.genres),0)>0
-                AND NOT(host_book.genres && promoted_book.genres)
-                AND NOT(COALESCE(host_book.tags,ARRAY[]::text[])
-                        && COALESCE(promoted_book.tags,ARRAY[]::text[]))
-            ))
-        ), eligible AS (
-          SELECT id,revision,book_id,title,priority,owner_user_id,
-            row_number() OVER(ORDER BY id)-1 AS position,
-            count(*) OVER() AS pool_size,
-            floor(extract(epoch FROM now())/300)::bigint AS bucket
-          FROM choices WHERE duplicate_rank=1
-        ) SELECT id,revision,book_id,title,priority,owner_user_id,bucket FROM eligible
-          ORDER BY CASE WHEN $3='home_promo_strip' THEN 0 ELSE priority END DESC,
-            CASE WHEN $3='home_promo_strip' THEN
-              mod(position+pool_size-mod(bucket*$5::bigint,pool_size),pool_size)
-            ELSE id END,id
-          LIMIT (CASE WHEN $3='home_promo_strip' THEN $5::bigint ELSE 4 END)");
-        let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
-            .bind(viewer.map(|v| v.user_id))
-            .bind(viewer.map(|v| v.session_digest.as_slice()))
-            .bind(slot.as_str())
-            .bind(host)
-            .bind(i64::try_from(MAX_CANDIDATES).map_err(|_| EditorialError::Unavailable)?)
-            .fetch_all(&mut *tx)
-            .await?;
+        let weighted_home = slot == PromotionSlot::HomePromoStrip;
+        let query = sqlx::query(if weighted_home {
+            WEIGHTED_HOME_SQL
+        } else {
+            STRICT_LIVE_SQL
+        })
+        .bind(viewer.map(|v| v.user_id))
+        .bind(slot.as_str())
+        .bind(host)
+        .bind(viewer.map(|v| v.session_digest.as_slice()));
+        let rows = if weighted_home {
+            query
+                .bind(i64::try_from(MAX_CANDIDATES).map_err(|_| EditorialError::Unavailable)?)
+                .fetch_all(&mut *tx)
+                .await?
+        } else {
+            query.fetch_all(&mut *tx).await?
+        };
+        // Rows are owned. Release the DB transaction before CPU-only sampling
+        // and card construction; commit failure still fails closed.
+        tx.commit().await?;
         let order = if slot == PromotionSlot::HomePromoStrip && !rows.is_empty() {
             let bucket: i64 = rows[0].try_get("bucket")?;
             let candidates = rows
@@ -133,7 +198,6 @@ impl PgEditorial {
                 })
             })
             .collect::<Result<Vec<_>, EditorialError>>()?;
-        tx.commit().await?;
         Ok(cards)
     }
 

@@ -20,7 +20,9 @@ pub use free_assets::{
     issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
     FreeAssetAccess,
 };
-pub use paid_source::{read_paid_encrypted_chapter_source, VerifiedPaidChapter};
+pub use paid_source::{
+    read_paid_encrypted_asset_source, read_paid_encrypted_chapter_source, VerifiedPaidChapter,
+};
 pub use saved_free::{
     issue_saved_encrypted_free_grant, SavedEncryptedFreeGrant, SavedEncryptedFreePort,
     SavedEncryptedFreeRef,

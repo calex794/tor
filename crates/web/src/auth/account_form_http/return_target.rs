@@ -5,7 +5,7 @@ pub(super) fn auth_return_target(raw: Option<&str>) -> Option<String> {
     if matches!(raw, "/me/library" | "/me/books/new") {
         return Some(raw.to_owned());
     }
-    let prefix = ["/read/", "/reader/"]
+    let prefix = ["/read/", "/reader/", "/books/"]
         .into_iter()
         .find(|prefix| raw.starts_with(*prefix))?;
     let raw_id = raw.strip_prefix(prefix)?;
@@ -24,9 +24,15 @@ mod tests {
     use super::auth_return_target;
 
     #[test]
-    fn allow_only_fixed_account_and_canonical_reader_paths() {
+    fn allow_only_fixed_account_and_canonical_reading_paths() {
         assert_eq!(auth_return_target(None), None);
-        for target in ["/me/library", "/me/books/new", "/read/42", "/reader/42"] {
+        for target in [
+            "/me/library",
+            "/me/books/new",
+            "/read/42",
+            "/reader/42",
+            "/books/42",
+        ] {
             assert_eq!(auth_return_target(Some(target)).as_deref(), Some(target));
         }
     }
@@ -39,6 +45,9 @@ mod tests {
             "/me",
             "//evil.test",
             "https://evil.test/reader/42",
+            "https://evil.test/books/42",
+            "/books/42/follow",
+            "/me/books/42/follow",
             "javascript:alert(1)",
             "/me/books/new/",
             "/me/books/new?next=//evil.test",
@@ -56,7 +65,7 @@ mod tests {
 
     #[test]
     fn reject_malformed_ids_queries_fragments_and_header_injection() {
-        for prefix in ["/read/", "/reader/"] {
+        for prefix in ["/read/", "/reader/", "/books/"] {
             for suffix in [
                 "",
                 "0",

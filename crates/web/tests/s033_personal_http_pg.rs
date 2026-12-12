@@ -202,6 +202,8 @@ async fn s033_http_owner_only_create_edit_read_and_deny_all_cross_user_paths() {
     let own_chapter = send(&app, "GET", &chapter_path, &owner, "").await;
     let html = body(own_chapter).await;
     assert!(html.contains("SECRET_S033_&lt;img&gt;"));
+    assert!(html.contains(r#"<pre class="reader-piece__text">"#));
+    assert!(!html.contains("<pre style="));
     assert!(!html.contains("<img>"));
     for path in [&chapter_path, &format!("{chapter_path}/edit")] {
         assert_eq!(

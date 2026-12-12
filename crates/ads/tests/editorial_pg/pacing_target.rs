@@ -23,18 +23,24 @@ async fn target_is_revisioned_idempotent_optional_and_only_for_upper_shelf() {
     let mut different = command.clone();
     different.details.as_mut().unwrap().daily_view_target = Some(750);
     assert_eq!(
-        service.execute(&f.admin, &key_string(7000), &different).await,
+        service
+            .execute(&f.admin, &key_string(7000), &different)
+            .await,
         Err(EditorialError::Conflict)
     );
     different.details.as_mut().unwrap().slot = PromotionSlot::HomeFeatured;
     assert_eq!(
-        service.execute(&f.admin, &key_string(7001), &different).await,
+        service
+            .execute(&f.admin, &key_string(7001), &different)
+            .await,
         Err(EditorialError::Invalid)
     );
 
     let live = f.act(&receipt, Action::Activate, 7002).await.unwrap();
     let targets = HomeShelf::new(&f.store).pacing_targets().await.unwrap();
-    assert!(targets.iter().all(|target| target.campaign_id != live.campaign_id));
+    assert!(targets
+        .iter()
+        .all(|target| target.campaign_id != live.campaign_id));
     let mut update = command.clone();
     update.action = Action::Update;
     update.campaign_id = Some(live.campaign_id);
@@ -51,7 +57,11 @@ async fn target_is_revisioned_idempotent_optional_and_only_for_upper_shelf() {
         .await
         .unwrap();
     let list = service.campaigns(None).await.unwrap();
-    let item = list.items.iter().find(|item| item.id == updated.campaign_id).unwrap();
+    let item = list
+        .items
+        .iter()
+        .find(|item| item.id == updated.campaign_id)
+        .unwrap();
     assert_eq!(item.daily_view_target, Some(750));
     assert_eq!(item.revision, updated.revision);
     update.expected_revision = updated.revision;

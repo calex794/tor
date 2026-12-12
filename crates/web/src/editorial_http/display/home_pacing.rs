@@ -84,11 +84,7 @@ impl HomePacingCache {
             .iter()
             .map(|target| (target.campaign_id, target.book_id))
             .collect::<Vec<_>>();
-        let observed = self
-            .exposure
-            .home_observation_snapshot(&pairs)
-            .await
-            .ok()?;
+        let observed = self.exposure.home_observation_snapshot(&pairs).await.ok()?;
         if !observed.healthy || observed.rows.len() != targets.len() {
             return None;
         }

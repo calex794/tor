@@ -6,6 +6,7 @@ pub(super) async fn grant(
     Path(raw_chapter): Path<String>,
     headers: HeaderMap,
     source: Option<axum::Extension<super::paid_source::PaidVerifiedSource>>,
+    assets: Option<axum::Extension<super::paid_source::asset::PaidVerifiedAssetSource>>,
     Json(body): Json<GrantBody>,
 ) -> Response {
     let (session, actor) = match super::request_auth::authenticate_grant(&state, &headers).await {
@@ -80,6 +81,11 @@ pub(super) async fn grant(
                     purchase: purchase_id,
                     layer: matches!(body.source, Some(GrantSource::Layer)),
                 },
+                assets.is_some()
+                    && headers.get_all("x-tor-paid-assets").iter().count() == 1
+                    && headers
+                        .get("x-tor-paid-assets")
+                        .is_some_and(|v| v == "same-origin-v1"),
             )
             .await;
     }

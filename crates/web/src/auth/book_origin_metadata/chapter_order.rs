@@ -15,6 +15,7 @@ mod bulk_publish_form;
 mod bulk_schedule_change_form;
 mod bulk_schedule_form;
 mod group_form;
+mod preview_recovery;
 mod withdrawal_preview_form;
 use tor_accounts::services::security::session_token_digest;
 use tor_books::{
@@ -413,7 +414,7 @@ fn form(
         let group = group_form::controls(book, csrf, selected);
         format!(r#"{sections}<section id="chapter-order">{html}{group}</section>"#)
             + &bulk_publish_form::controls(book, csrf, selected)
-            + &bulk_schedule_form::controls(book, csrf, selected)
+            + &bulk_schedule_form::controls(book, csrf, selected, "")
             + &bulk_schedule_change_form::controls(book, csrf, selected)
             + &withdrawal_preview_form::controls(book, csrf, selected)
             + history

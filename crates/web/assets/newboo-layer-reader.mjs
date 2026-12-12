@@ -1,7 +1,8 @@
 // D-05/H: Layer CURRENT edition, using the same verified ciphertext +
 // browser WebCrypto implementation as pinned direct purchases. No purchase
 // progress, entitlement cache, signed URL or DEK is persisted.
-import { decryptPaidGrant, loadSelectedPaidText, readerBlocks } from "/assets/newboo-paid-reader.mjs";
+import * as paidReader from "/assets/newboo-paid-reader.mjs";
+const { decryptPaidGrant, loadSelectedPaidText, readerBlocks } = paidReader;
 
 function requireValue(ok) {
   if (!ok) throw new Error("Не удалось безопасно открыть главу Layer.");
@@ -27,6 +28,19 @@ export async function startLayerReader(root) {
   // Render text nodes only: never interpret decrypted Markdown as HTML.
   // Purchased progress/completion APIs require a purchase_id and MUST NOT
   // be reused for a Layer-only subscription.
+  if (root.dataset.paidVerifiedAssets === "same-origin-v1") {
+    const loadImage = paidReader.privateImageLoader(root, chapter, versionId, null, csrf, s3Origin);
+    paidReader.renderPaidBlocks(article, text, null, loadImage);
+    window.addEventListener("pagehide", () => {
+      article.replaceChildren();
+      status.textContent = "Защищённая глава закрыта.";
+    }, { once: true });
+    window.addEventListener("pageshow", event => {
+      if (event.persisted) window.location.reload();
+    });
+    status.textContent = "Текущая редакция " + versionId + " · Защищённая загрузка завершена";
+    return;
+  }
   const sections = document.createDocumentFragment();
   readerBlocks(text).forEach((block, index) => {
     const section = document.createElement("section");

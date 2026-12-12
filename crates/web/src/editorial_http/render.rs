@@ -27,13 +27,7 @@ fn security(csrf: &str) -> String {
         hidden("command_key", &generate_session_token())
     )
 }
-fn dates(
-    start: &str,
-    end: &str,
-    priority: i16,
-    target: Option<i64>,
-    show_target: bool,
-) -> String {
+fn dates(start: &str, end: &str, priority: i16, target: Option<i64>, show_target: bool) -> String {
     let target_input = if show_target {
         format!(
             r#"<label>Цель наблюдений за 24 часа<input class="ui-input" type="text" inputmode="numeric" pattern="[1-9][0-9]*" name="daily_view_target" value="{}"></label><p class="promotion-hint">Только верхняя витрина. Пустое поле оставляет обычный вес. Цель не является гарантией показов или платным лимитом; корректировка возможна после полного подтверждённого окна.</p>"#,
@@ -87,7 +81,11 @@ fn campaign(c: &Campaign, csrf: &str) -> String {
             .daily_view_target
             .map(|value| value.to_string())
             .unwrap_or_else(|| "Не задана".into());
-        write!(body, "<p data-home-daily-target>Цель наблюдений за 24 часа: {target}</p>").unwrap();
+        write!(
+            body,
+            "<p data-home-daily-target>Цель наблюдений за 24 часа: {target}</p>"
+        )
+        .unwrap();
     }
     if c.status != "ended" {
         let options = if c.status == "active" {

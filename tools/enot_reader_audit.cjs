@@ -95,6 +95,60 @@ const readerTargets = [
   ]
 ];
 
+const requiredLayouts = new Map([
+  ['private-reader-fixture /personal-books/{id}/chapters/{chapter_id}', 'chapter'],
+  ['existing-author /me/books/{id}/recommendations', 'recommendations'],
+  ['existing-author /books/{id}/stats', 'stats'],
+  ['existing-author /me/teams/{id}/analytics', 'analytics'],
+]);
+
+async function checkLayout(page, kind, layout, width) {
+  assert.equal(layout.viewport, width, kind + ': unexpected viewport');
+  assert.ok(layout.scroll_width <= layout.viewport + 1,
+    kind + ': page overflows ' + JSON.stringify(layout));
+  if (kind === 'chapter') {
+    const wrap = await page.locator('pre.reader-piece__text').evaluate(node => {
+      const style = getComputedStyle(node);
+      return [style.whiteSpace, style.overflowWrap];
+    });
+    assert.deepEqual(wrap, ['pre-wrap', 'anywhere']);
+  } else if (kind === 'recommendations') {
+    const controls = page.locator('#rec-audience, #rec-related');
+    assert.equal(await controls.count(), 2);
+    for (const control of await controls.all()) {
+      const rect = await control.boundingBox();
+      assert.ok(rect && rect.width > 0 && rect.x >= 0 && rect.x + rect.width <= width + 1);
+    }
+  } else {
+    const regions = page.locator('.audience-hours-scroll[role="region"][tabindex="0"][aria-label]');
+    assert.equal(await regions.count(), kind === 'stats' ? 2 : 1);
+    if (kind === 'analytics') {
+      assert.deepEqual(await page.locator('select[name="period"] option').allTextContents(),
+        ['7 дней', '30 дней', '90 дней']);
+    }
+    for (const region of await regions.all()) {
+      if (width === 390) assert.ok(await page.locator('#report-scroll-help').isVisible());
+      assert.ok(await region.evaluate(node => {
+        node.focus({preventScroll:true});
+        if (document.activeElement !== node || !node.querySelector('table th[scope="col"]')) return false;
+        const label = node.querySelector('tbody th[scope="row"]');
+        if (!label || getComputedStyle(label).position !== 'sticky') return false;
+        if (node.scrollWidth <= node.clientWidth) return true;
+        const left = label.getBoundingClientRect().left;
+        node.scrollLeft = node.scrollWidth;
+        const pinned = label.getBoundingClientRect();
+        const final = label.parentElement.lastElementChild.getBoundingClientRect();
+        const accessible = node.scrollLeft > 0 && getComputedStyle(node).overflowX === 'auto' &&
+          Math.abs(pinned.left - left) <= 1 && final.left >= pinned.right - 1 &&
+          final.right <= node.getBoundingClientRect().right + 1;
+        node.scrollLeft = 0;
+        return accessible;
+      }), kind + ': inaccessible table');
+    }
+  }
+  console.log('ENOT00_LAYOUT_OK', kind, width, layout.scroll_width);
+}
+
 module.exports = async function captureAudit(context, base, out, name, width, height,
     targets = readerTargets, fixture = 'existing-reader') {
   if (process.env.GITHUB_ACTIONS !== 'true') return;
@@ -128,10 +182,12 @@ module.exports = async function captureAudit(context, base, out, name, width, he
     await page.setViewportSize({width,height});
     await page.emulateMedia({colorScheme:'light'});
     for (const [id, route] of targets) {
+      const required = requiredLayouts.get(fixture + ' ' + id);
       const record = {screen_id:'GET ' + id, width, height,
         fixture, preferred_theme:'light'};
       if (Date.now() > deadline) {
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,result:'budget_exhausted'}));
+        if (required) assert.fail('Required layout timed out: ' + id);
         continue;
       }
       try {
@@ -140,6 +196,7 @@ module.exports = async function captureAudit(context, base, out, name, width, he
         const exact = page.url() === base + route && !response?.request().redirectedFrom();
         if (http !== 200 || !exact || !response.headers()['content-type']?.includes('text/html')) {
           console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:exact?'not_html_200':'redirected'}));
+          if (required) assert.fail('Required layout unavailable: ' + id);
           continue;
         }
         await page.evaluate(() => window.scrollTo(0,0));
@@ -156,8 +213,10 @@ module.exports = async function captureAudit(context, base, out, name, width, he
         await page.screenshot({path:path.join(out,filename),fullPage:false,
           animations:'disabled',timeout:5000});
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,http,result:'captured',filename,...layout}));
+        if (required) await checkLayout(page, required, layout, width);
       } catch (error) {
         console.log('ENOT_UI_CAPTURE ' + JSON.stringify({...record,result:'browser_error',error_type:error.name}));
+        if (required) throw error;
       }
     }
   } finally { await page.close(); }

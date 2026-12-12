@@ -157,6 +157,10 @@ async function device(browser, label, width, height) {
       path: path.join(shots, 's039-internal-post-' + label + '.png'),
     });
     await authorPage.goto(base + '/me/finance?tab=payouts');
+    assert.equal(await authorPage.locator('.account-main a[aria-current="page"]').getAttribute('href'),
+      '/me/finance?tab=payouts');
+    assert.equal(await authorPage.locator('form[action="/me/finance"]').count(), 0);
+    assert.ok(await authorPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     assert((await authorPage.locator('main').innerText()).includes('банковский перевод не подтверждён'));
     pg("UPDATE account_roles SET is_active=false WHERE user_id=" + admin + " AND role='administrator'");
     assert.equal((await post(data)).status(), 404, 'revoked administrator must lose access');

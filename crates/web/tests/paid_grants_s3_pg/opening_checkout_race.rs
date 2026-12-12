@@ -5,10 +5,10 @@ use std::process::Child;
 use tokio::time::{sleep, timeout, Duration};
 use tor_contracts::paid_delivery::ChapterVersionPort;
 
-struct RowGate(Child);
+pub(super) struct RowGate(Child);
 
 impl RowGate {
-    fn hold(url: &str, sql: &str, expected: &str) -> (Self, i32) {
+    pub(super) fn hold(url: &str, sql: &str, expected: &str) -> (Self, i32) {
         let mut gate = Self(
             Command::new("stdbuf")
                 .args([
@@ -44,7 +44,7 @@ impl RowGate {
         (gate, pid)
     }
 
-    fn release(mut self) {
+    pub(super) fn release(mut self) {
         let mut input = self.0.stdin.take().unwrap();
         input.write_all(b"COMMIT;\n\\q\n").unwrap();
         drop(input);
@@ -61,7 +61,7 @@ impl Drop for RowGate {
     }
 }
 
-async fn waiting_for(url: &str, blocker: i32, prefix: &str) -> i32 {
+pub(super) async fn waiting_for(url: &str, blocker: i32, prefix: &str) -> i32 {
     timeout(Duration::from_secs(10), async {
         loop {
             let pid = pg(

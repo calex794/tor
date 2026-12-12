@@ -30,7 +30,50 @@ async function creation(page) {
   await panel.locator('[name="opening_cap"]').fill('-1');
 }
 
+async function guestConflict(page, settings) {
+  const other = await page.context().newPage();
+  const field = '#book-guest-cutoff';
+  const save = tab => tab.getByRole('button', { name: 'Сохранить параметры гостевого чтения' });
+  try {
+    await other.goto(settings);
+    assert.equal(await other.locator('#book-guest-mode').inputValue(), 'open');
+    assert(await other.locator('#book-guest-mode option[value="login_preview"]').isDisabled());
+    await other.locator(field).fill('27');
+    await other.locator('#book-guest-percent').selectOption('30');
+    await page.locator(field).fill('15');
+    await save(page).click();
+    await page.waitForURL(settings);
+    const [conflict] = await Promise.all([
+      other.waitForResponse(r => r.url() === settings + '/guest-reading' && r.request().method() === 'POST'),
+      save(other).press('Enter'),
+    ]);
+    assert.equal(conflict.status(), 409);
+    assert.equal(conflict.headers()['cache-control'], 'no-store');
+    await other.locator('#guest-reading-current').waitFor();
+    assert((await other.locator('#guest-reading-current').innerText()).includes('№15'));
+    assert.equal(await other.locator(field).inputValue(), '27');
+    assert.equal(await other.locator('#book-guest-percent').inputValue(), '30');
+    const review = other.getByRole('checkbox', { name: /сравнил настройки/ });
+    assert.equal(await review.isChecked(), false);
+    assert.equal(await review.evaluate(el => el.form.checkValidity()), false);
+    assert(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await page.reload();
+    assert.equal(await page.locator(field).inputValue(), '15');
+    await review.press('Space');
+    await save(other).press('Enter');
+    await other.waitForURL(settings);
+    await page.reload();
+    assert.equal(await page.locator(field).inputValue(), '27');
+    assert.equal(await page.locator('#book-guest-percent').inputValue(), '30');
+    assert.equal(await page.locator('#book-guest-mode').inputValue(), 'open');
+    console.log('ENOT_GUEST_CONFLICT_OK width=' + page.viewportSize().width);
+  } finally {
+    await other.close();
+  }
+}
+
 async function book(page, settings, id) {
+  await guestConflict(page, settings);
   const form = page.locator('form[action="/me/books/' + id + '/settings/paid-opening"]');
   const mode = form.locator('[name="mode"]');
   const save = form.getByRole('button', { name: 'Сохранить автооткрытие книги' });
