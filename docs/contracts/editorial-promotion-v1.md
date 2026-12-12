@@ -274,3 +274,28 @@ suppressing checks. The aggregate-only cache remains shared per process,
 never per reader; its refresh cost and coverage still require HTTP
 measurement. Integration and REC acceptance on the exact new head are
 required; do not merge before parent acceptance.
+
+### HOME-03A fixture retirement and main retarget
+
+HOME-02A #1759 exact dd25e131 passed 25/25, repository rules and
+PERF-STATIC, squash merged at 798a850c. All six accepted path blobs
+match that merge. Retarget this child to main and require fresh full CI.
+The 6674e740 CI passed 23/25, including S3/CDN and browser acceptance;
+the three editorial PG tests again failed only in cleanup, now because
+revenue_share_assignments references book_members. Replace hard
+deletion of owned synthetic books with admin_hold and assert zero
+materializable fixture books. Keep financial and membership history
+intact, revoke and verify fixture extra-owner/viewer sessions, and
+retain those isolated identities until disposable database reset.
+Unowned synthetic books retain their original deletion path. No
+production migration, permission bypass, disabled constraint or
+weakened allocation assertion. Test-only cleanup correction.
+
+### HOME-04 CI repair
+
+Exact 380f8abe passed formatting; the REC acceptance and reading
+analytics failures were the same owned fixture cleanup FK, repaired
+in HOME-03A above. Collapse the nested refresh completion condition
+as required by Clippy; preserve reservation identity, stale/failed
+snapshot clearing and the existing lock lifetime. No runtime policy
+or migration changes. Repeat exact-head CI after parent synchronization.

@@ -76,19 +76,30 @@ impl Fixture {
         self.act(&draft, Action::Activate, key + 1).await.unwrap()
     }
     async fn clean(self) {
-        sqlx::query(
-            "DELETE FROM book_members m USING books b
-             WHERE m.book_id=b.id AND b.source_identity LIKE $1",
-        )
-        .bind(format!("ci:editorial:{}:%", self.stamp))
-        .execute(&self.pool)
-        .await
-        .unwrap();
-        sqlx::query("DELETE FROM books WHERE source_identity LIKE $1")
-            .bind(format!("ci:editorial:{}:%", self.stamp))
+        let prefix = format!("ci:editorial:{}:%", self.stamp);
+        // Owner membership and revenue assignments are canonical financial
+        // history. Do not delete them merely to tear down a discovery test.
+        // Retire owned synthetic books in this disposable database instead.
+        sqlx::query("UPDATE books SET admin_hold=true WHERE source_identity LIKE $1 AND owner_user_id IS NOT NULL")
+            .bind(&prefix)
             .execute(&self.pool)
             .await
             .unwrap();
+        sqlx::query("DELETE FROM books WHERE source_identity LIKE $1 AND owner_user_id IS NULL")
+            .bind(&prefix)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        let visible: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM rec_materializable_books v JOIN books b ON b.id=v.id
+             WHERE b.source_identity LIKE $1",
+        )
+        .bind(&prefix)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        assert_eq!(visible, 0, "retired fixtures must leave discovery");
+
         // Administrative receipts remain immutable even after source deletion.
         sqlx::query("DELETE FROM account_roles WHERE user_id=$1")
             .bind(self.admin.user_id)
@@ -100,11 +111,25 @@ impl Fixture {
             .execute(&self.pool)
             .await
             .unwrap();
-        sqlx::query("DELETE FROM users WHERE id=ANY($1::bigint[])")
-            .bind(&self.extra_owners)
-            .execute(&self.pool)
-            .await
-            .unwrap();
+        // Keep only these synthetic owner/viewer identities until DB reset,
+        // with no live session; do not sever financial/member references.
+        sqlx::query(
+            "UPDATE sessions SET revoked_at=now()
+             WHERE user_id=ANY($1::bigint[]) AND revoked_at IS NULL",
+        )
+        .bind(&self.extra_owners)
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        let live_sessions: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM sessions
+             WHERE user_id=ANY($1::bigint[]) AND revoked_at IS NULL AND expires_at>now()",
+        )
+        .bind(&self.extra_owners)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        assert_eq!(live_sessions, 0);
         self.pool.close().await;
     }
 }

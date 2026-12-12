@@ -64,12 +64,12 @@ impl HomePacingCache {
                 .ok()
                 .flatten()
                 .map(Arc::new);
-            if let Ok(mut state) = cache.state.lock() {
-                if state.next_refresh == Some(reservation) {
-                    // A failed refresh removes the previous snapshot. Even
-                    // before this, serving checks the live revision and age.
-                    state.snapshot = next;
-                }
+            if let Ok(mut state) = cache.state.lock()
+                && state.next_refresh == Some(reservation)
+            {
+                // A failed refresh removes the previous snapshot. Even
+                // before this, serving checks the live revision and age.
+                state.snapshot = next;
             }
         }));
         existing
