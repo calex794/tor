@@ -998,6 +998,13 @@
     },
     {
       "method": "POST",
+      "template": "/me/recommendations/topics",
+      "handler": "topics::submit",
+      "policy": "scoped",
+      "source": "crates/web/src/recommendation_http/mod.rs"
+    },
+    {
+      "method": "POST",
       "template": "/odmen/recommendations/manage",
       "handler": "admin::form_control",
       "policy": "administrator",

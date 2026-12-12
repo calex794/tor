@@ -400,6 +400,7 @@ POST	/me/rankings/resume	crates/web/src/auth.rs	rankings::browser_resume	action_
 POST	/me/recommendations/consent	crates/web/src/recommendation_http/mod.rs	pages::consent	action_review	
 POST	/me/recommendations/feedback	crates/web/src/recommendation_http/mod.rs	pages::feedback	action_review	
 POST	/me/recommendations/flow-consent	crates/web/src/recommendation_http/mod.rs	pages::consent	action_review	
+POST	/me/recommendations/topics	crates/web/src/recommendation_http/mod.rs	topics::submit	action_review	
 POST	/me/referrals	crates/web/src/auth/referral_routes.rs	referral_dashboard::create	action_review	
 POST	/me/referrals/alias	crates/web/src/auth/referral_routes.rs	referral_alias::browser_create	action_review	
 POST	/me/refunds/swap	crates/web/src/auth.rs	direct_swap_browser::submit	action_review	

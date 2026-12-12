@@ -335,3 +335,56 @@ async fn preferences_keep_origin_csrf_live_acl_and_work_with_operator_collection
     h.assert_no_analytics_subject(&h.other);
     h.cleanup();
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
+    if !fixtures::isolated_ready(
+        "explicit_topic_form_is_private_and_exclusions_are_account_scoped",
+        true,
+    ) {
+        return;
+    }
+    let h = Harness::new(true).await;
+    let actor = &h.actor;
+    h.sql(&format!(
+        "UPDATE books SET tags=ARRAY['home-blocked-topic'] WHERE id={}",
+        h.book
+    ));
+    let settings = h.get(actor, "/me/recommendations").await;
+    private(&settings, StatusCode::OK);
+    let html = text(settings).await;
+    assert!(html.contains("action=\"/me/recommendations/topics\""));
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT count(*) FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        "0"
+    );
+    assert!(contains_book(&feed(&h, actor).await, h.book));
+    let form = format!(
+        "expected_revision=0&csrf_token={}&preferred_genres=Fantasy&preferred_tags=System&preferred_fandoms=Marvel&excluded_genres=&excluded_tags=home-blocked-topic&excluded_fandoms=",
+        actor.csrf
+    );
+    let endpoint = "/me/recommendations/topics";
+    private(
+        &h.form(actor, endpoint, &form.replace(&actor.csrf, "invalid"))
+            .await,
+        StatusCode::FORBIDDEN,
+    );
+    private(&h.form(actor, endpoint, &form).await, StatusCode::SEE_OTHER);
+    private(&h.form(actor, endpoint, &form).await, StatusCode::CONFLICT);
+    assert!(!contains_book(&feed(&h, actor).await, h.book));
+    assert!(contains_book(&feed(&h, &h.other).await, h.book));
+    let saved = h.get(actor, "/me/recommendations").await;
+    private(&saved, StatusCode::OK);
+    let html = text(saved).await;
+    assert!(html.contains(">Marvel</textarea>"));
+    assert!(html.contains(">home-blocked-topic</textarea>"));
+    assert!(!text(h.get(&h.other, "/me/recommendations").await)
+        .await
+        .contains(">home-blocked-topic</textarea>"));
+    h.assert_no_analytics_subject(actor);
+    h.cleanup();
+}

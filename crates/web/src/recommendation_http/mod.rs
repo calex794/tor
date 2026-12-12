@@ -19,6 +19,7 @@ mod decorate;
 mod organic;
 mod pages;
 pub(crate) mod shelf_card;
+mod topics;
 pub(crate) use api::retired;
 pub(crate) mod visits;
 
@@ -64,6 +65,7 @@ pub(crate) fn routes(state: Runtime) -> Router {
             get(admin::shares_page).post(admin::shares_submit),
         )
         .route("/me/recommendations", get(pages::page))
+        .route("/me/recommendations/topics", post(topics::submit))
         .route(
             "/odmen/recommendations/shelf-preview",
             get(admin::shelf::page),

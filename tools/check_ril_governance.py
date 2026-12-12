@@ -2697,6 +2697,28 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
                 )) and "session_token_digest(&token)" in body
             else:
                 scoped = False
+        elif (entry["source"] == "crates/web/src/recommendation_http/mod.rs"
+              and entry["template"] == "/me/recommendations/topics"):
+            repo = _production((root / "crates/recommendations/src/repositories/feedback/topic_preferences.rs")
+                               .read_text(encoding="utf-8"))
+            scoped = (
+                entry["method"] == "POST"
+                and entry["handler"] == "topics::submit"
+                and policy == "scoped"
+                and _contains_scoped_call(body, {"save_topic_preferences"})
+                and all(marker in body for marker in (
+                    "api::csrf(&state, &headers, &form.csrf_token)",
+                    "api::actor(&state, &headers).await",
+                    "Err(status) => return deny(status)",
+                ))
+                and all(marker in repo for marker in (
+                    "WHERE id=$1 AND account_state='active' FOR UPDATE",
+                    "WHERE user_id=$1 AND token_hash=$2",
+                    "revoked_at IS NULL AND expires_at>now() FOR SHARE",
+                    "current.unwrap_or(0) != settings.revision",
+                    "ON CONFLICT(user_id) DO UPDATE",
+                ))
+            )
         elif retired_policy:
             # No actor-bound mutation is permitted after retirement. The exact
             # route must instead prove guarded terminal 410 and no analytics IO.
@@ -3360,6 +3382,19 @@ def check(root: Path = ROOT) -> list[str]:
                 source_cache[path]["actor"] = parent.get("actor", "") if imported else ""
             except OSError:
                 source_cache[path]["actor"] = ""
+        if (entry.get("source") == "crates/web/src/recommendation_http/mod.rs"
+                and entry.get("handler") == "topics::submit"
+                and entry.get("template") == "/me/recommendations/topics"):
+            try:
+                child = _production(path.read_text(encoding="utf-8"))
+                api = _functions((root / "crates/web/src/recommendation_http/api.rs")
+                                 .read_text(encoding="utf-8"))
+                imported = re.search(r"use\s+super::\{\s*api,\s*Runtime\s*\}", child)
+                for helper in ("actor", "csrf"):
+                    source_cache[path][helper] = api.get(helper, "") if imported else ""
+            except OSError:
+                source_cache[path]["actor"] = ""
+                source_cache[path]["csrf"] = ""
         if _retired_policy(entry):
             try:
                 api = _functions((root / "crates/web/src/recommendation_http/api.rs")

@@ -59,7 +59,7 @@ impl HomeShelfStore for PgEditorial {
              active AS MATERIALIZED (
                SELECT DISTINCT ON(c.book_id) c.book_id,b.title,b.owner_user_id,
                       c.id AS campaign_id,c.revision,c.priority,c.daily_view_target,
-                      (b.genres && $6::text[] OR b.tags && $7::text[]) IS TRUE AS relevant,
+                      (b.genres && $6::text[] OR b.tags && $7::text[] OR b.fandoms && $8::text[]) IS TRUE AS relevant,
                       c.starts_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
                       AND c.updated_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
                         AS pacing_eligible
@@ -94,7 +94,7 @@ impl HomeShelfStore for PgEditorial {
                SELECT $4::bigint-count(*) AS slots FROM editorial_pool
              ), eligible_organic AS NOT MATERIALIZED (
                SELECT b.id,b.title,b.owner_user_id,b.created_at,
-                      (b.genres && $6::text[] OR b.tags && $7::text[]) IS TRUE AS relevant
+                      (b.genres && $6::text[] OR b.tags && $7::text[] OR b.fandoms && $8::text[]) IS TRUE AS relevant
                FROM visible b
                WHERE b.id>0 AND NOT EXISTS(SELECT 1 FROM active a WHERE a.book_id=b.id)
              ), bounds AS (
@@ -111,12 +111,12 @@ impl HomeShelfStore for PgEditorial {
                FROM bounds WHERE lo IS NOT NULL AND hi>=lo
              ), matched_after AS MATERIALIZED (
                SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
-               WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0)
+               WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0 OR cardinality($8::text[])>0)
                  AND b.relevant AND b.id>=(SELECT id FROM pivot)
                ORDER BY b.id LIMIT (SELECT slots/2 FROM budget)
              ), matched_before AS (
                SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
-               WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0)
+               WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0 OR cardinality($8::text[])>0)
                  AND b.relevant AND b.id<(SELECT id FROM pivot)
                ORDER BY b.id
                LIMIT (SELECT slots/2-(SELECT count(*) FROM matched_after) FROM budget)
@@ -163,6 +163,7 @@ impl HomeShelfStore for PgEditorial {
             .bind(WALK_STRIDE)
             .bind(interests.genres())
             .bind(interests.tags())
+            .bind(interests.fandoms())
             .fetch_all(&mut *tx)
             .await?;
         if rows.len() > MAX_CANDIDATES {
