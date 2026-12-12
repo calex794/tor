@@ -1,6 +1,6 @@
 """HOME-PERF-03. Isolated PostgreSQL comparison, never production.
 
-R0 exact current release SQL; R1 narrow grouping; R2 ordered release-fact
+R0 exact current release SQL; R1 narrow grouping; R3 ordered release-fact
 projection and live authority before top-K. Retain every measured failure.
 """
 import concurrent.futures
@@ -112,7 +112,7 @@ def parity(cap=12):
     expected=fetch("r0",cap)
     require(len(expected)<=cap and len({row.split("|")[0] for row in expected})==len(expected),
             "bad reference shape")
-    for v in ("r1","r2"):
+    for v in ("r1","r3"):
         require(fetch(v,cap)==expected,f"{v} ordered mismatch")
     return expected
 
@@ -231,7 +231,24 @@ def plans(stage):
         raw=psql("BEGIN READ ONLY;\nSET LOCAL statement_timeout='15s';\n"
                  f"PREPARE shelf(bigint) AS {q};\n"
                  "EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON,TIMING OFF) EXECUTE shelf(12);\nCOMMIT;")
-        save(f"{stage}-{name}-plan.json",json.loads(raw))
+        plan=json.loads(raw)
+        save(f"{stage}-{name}-plan.json",plan)
+        def walk(node):
+            yield node
+            for child in node.get("Plans",[]):
+                yield from walk(child)
+        nodes=list(walk(plan[0]["Plan"]))
+        evidence=[{k:n[k] for k in ("Node Type","Relation Name","Index Name",
+                  "Actual Rows","Actual Loops","Shared Hit Blocks","Shared Read Blocks",
+                  "Rows Removed by Filter","Rows Removed by Join Filter") if k in n}
+                  for n in nodes]
+        save(f"{stage}-{name}-plan-nodes.json",evidence)
+        print("HOME_RELEASE_PLAN",json.dumps({"stage":stage,"variant":name,
+              "execution_ms":plan[0].get("Execution Time"),"nodes":evidence}),flush=True)
+        if name=="r3":
+            indexed=[n for n in nodes if n.get("Relation Name")=="facts"
+                     and n.get("Index Name")=="release_probe_order_idx"]
+            require(len(indexed)>=2,"R3 did not use both ordered index paths")
 
 
 def stage(name, rows):
@@ -242,7 +259,7 @@ def stage(name, rows):
     plans(name)
     for round_no in (1,2):
         for workers in (3,12):
-            names=("r0","r1","r2") if round_no==1 else ("r2","r1","r0")
+            names=("r0","r1","r3") if round_no==1 else ("r3","r1","r0")
             for variant in names:
                 rows.append(measure(name,variant,workers,expected,round_no))
                 save("summary.json",rows)
@@ -253,7 +270,14 @@ def main():
     ROOT.mkdir(parents=True,exist_ok=True)
     save("manifest.json",MANIFEST)
     (ROOT/"commit.txt").write_text(subprocess.check_output(["git","rev-parse","HEAD"],text=True))
-    (ROOT/"pg-config.txt").write_text(psql("SELECT version(); SHOW shared_buffers; SHOW max_connections;")+"\n")
+    (ROOT/"pg-config.txt").write_text(psql("SELECT version(); SHOW shared_buffers; SHOW max_connections; SHOW max_parallel_workers; SHOW max_parallel_workers_per_gather; SHOW work_mem;")+"\n")
+    # Keep the entire comparison on one shared-memory configuration.
+    # Record actual container size before the dense profiles.
+    service=os.environ["TOR_HOME_RELEASE_PG_CONTAINER"]
+    require(re.fullmatch(r"[0-9a-f]{12,64}",service),"invalid isolated service ID")
+    shm=int(subprocess.check_output(["docker","inspect","--format","{{.HostConfig.ShmSize}}",service],text=True).strip())
+    require(shm>=512*1024*1024,"insufficient shared memory for comparison")
+    (ROOT/"container-shm-bytes.txt").write_text(str(shm)+"\n")
     started=time.monotonic()
     psql(Path("tests/load/home_release_projection.sql").read_text(),True)
     init_ms=(time.monotonic()-started)*1000

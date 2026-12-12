@@ -34,3 +34,23 @@ A6 mass evidence #1802 run 49006530389: all 10368 logical reads correct,
 at 0/1/10/100% dirty. A6 not a universal win; retain A4 main.
 Future benchmark for mixed HOME allocator must use its own exact
 product policy (<=10 promoted out of 40), not the legacy 40-ad oracle.
+
+## Round 2 — reject R2, constrain ordered authority lookup
+
+First run 49007743620, exact head c9e03559, job 150739220555,
+artifact 16631539179: sparse 30k R2 960/960 statement timeouts;
+R0 and R1 all 960/960 successful, R1 not faster. At 12 clients
+round 2, R0/R1 36.88/35.75 successful req/s, p95 354.516/370.260ms.
+Dense control failed before measurements: Docker PostgreSQL could
+not resize a shared memory segment to 16 MiB (ENOSPC). Preserve
+original evidence. No inference about dense capacity from that run.
+
+R3 retains R2's exact keyset and live predicates, but uses a correlated
+LATERAL OFFSET 0 authority probe keyed to each fact (prevents flattening).
+This is a planner hypothesis, not a measured improvement. Log the
+actual EXPLAIN node evidence for every shape/profile and require both
+R3 fact paths to use release_probe_order_idx. Compare R0/R1/R3 in
+the same matrix. R2 stays in immutable prior commit/artifact, not
+repeated. Diagnostic Docker --shm-size=512m, verify actual size,
+record PG config; no change to statement timeout, ACL, runtime or
+production PG. Rebenchmark all variants because environment changed.
