@@ -6,7 +6,8 @@ const SITE = "http://127.0.0.1:3098";
 const f = JSON.parse(fs.readFileSync(0, "utf8"));
 assert.equal(process.env.GITHUB_ACTIONS, "true");
 for (const value of [f.chapter, f.version, f.purchase]) assert.match(value, /^[1-9]\d*$/);
-for (const value of [f.buyer, f.layer]) assert.match(value, /^[A-Za-z0-9_-]{43}$/);
+assert.match(f.buyer, /^[A-Za-z0-9_-]{43}$/);
+if (f.layer !== null) assert.match(f.layer, /^[A-Za-z0-9_-]{43}$/);
 const path = "/api/v1/reader/chapters/" + f.chapter + "/delivery-grants";
 const witness = "PACK catalog member 2 😀";
 
@@ -73,8 +74,10 @@ async function run() {
     await open(browser, false, { width: 1440, height: 900 });
     if (!f.failure) {
       await open(browser, false, { width: 390, height: 844 });
-      await open(browser, true, { width: 1440, height: 900 });
-      await open(browser, true, { width: 390, height: 844 });
+      if (f.layer !== null) {
+        await open(browser, true, { width: 1440, height: 900 });
+        await open(browser, true, { width: 390, height: 844 });
+      }
     }
     console.log(f.failure ? "DROP_U_PAID_SOURCE_BROWSER_DENIED" : "DROP_U_PAID_SOURCE_BROWSER_FULL");
   } finally { await browser.close(); }

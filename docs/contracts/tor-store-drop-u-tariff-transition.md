@@ -261,3 +261,36 @@ after reopening, absence of purchased facts, session revocation and
 independent unbookmark-before-reopen denial. The redundant untested
 DROP_U_TARIFF_SAVED_FREE_SINGLE_PACK_OK fixture is superseded by the
 single canonical saved-text marker; the original branch commit is retained.
+
+## DROP-U2d3a: purchased browser history through actual tariff transitions
+
+The existing real PG/MinIO/Chromium paid source harness exercises actual
+PAID -> FREE -> PAID commands. The direct purchase reads the original
+selected PACK text after opening, including desktop/mobile and unavailable
+provider denial, then the original text in explicit SINGLE after closing.
+A foreign actor cannot read that purchase in either tariff. The illustrated
+direct-purchase fixture performs both actual changes, retaining the exact
+text/asset snapshot and repeating same-origin PNG browser checks on
+desktop/mobile, including the corrupt-image path. Existing Layer, first
+exposure and revocation tests remain. Mandatory
+DROP_U_TARIFF_PURCHASED_TEXT_BROWSER_OK and
+DROP_U_TARIFF_PURCHASED_IMAGE_BROWSER_OK. No new reader entitlement, schema,
+production route or tariff activation. Earlier superseded-edition proof and
+actual financial refund parity remain separate tests; scheduler/stress follow.
+
+## DROP-U2d3b: actual superseded edition and support-linked financial refund
+
+The existing illustrated paid fixture buys V1 with creator posting enabled,
+then publishes V2 using the real bodyless author edit. A second reader
+buys V2. Opening V2 via the verified tariff CAS must preserve the purchased
+V1 text and PNG, exact original object and purchased browser edition, and
+deny cross-version and foreign image requests. Exactly two editions remain.
+The existing support-linked D refund preparation and atomic approval
+reverse V1's real payment, credit 175, reverse platform 35 and creator 140,
+and deny purchased text and PNG; an identical retry cannot double-credit.
+The administrator's bound step-up proof is created by disposable test
+setup, not an HTTP password reauthentication test. V2's separate purchase
+and balance remain intact. Reclosing V2 must not restore the refunded
+purchase. Mandatory DROP_U_TARIFF_SUPERSEDED_PURCHASE_OK and
+DROP_U_TARIFF_FINANCIAL_REFUND_OK. No new financial policy, migration,
+production route or deployment. Scheduled opening and stress remain.
