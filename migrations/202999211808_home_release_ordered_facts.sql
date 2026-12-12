@@ -72,6 +72,7 @@ REVOKE ALL ON TABLE public.home_release_facts FROM PUBLIC;
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='tor_app') THEN
+        REVOKE ALL ON FUNCTION public.sync_home_release_fact() FROM tor_app;
         REVOKE ALL ON TABLE public.home_release_facts FROM tor_app;
         GRANT SELECT ON TABLE public.home_release_facts TO tor_app;
     END IF;

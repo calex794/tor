@@ -1,8 +1,7 @@
 use super::{limits, PgEditorial};
 use crate::domain::editorial::*;
-use crate::domain::home_allocation::{
-    weighted_order, WeightedCandidate, MAX_CANDIDATES, MAX_SLOTS,
-};
+use crate::domain::home_allocation::MAX_CANDIDATES;
+use crate::domain::home_mix::{allocate, Candidate, Policy, Source};
 use async_trait::async_trait;
 use sqlx::Row;
 use tor_contracts::exposure::{
@@ -76,6 +75,7 @@ const STRICT_LIVE_SQL: &str = concat!(
           LIMIT (CASE WHEN $2='home_promo_strip' THEN 40 ELSE 4 END)"
 );
 const WEIGHTED_HOME_SQL: &str = concat!(
+    "SELECT pool.*, source_book.owner_user_id FROM (",
     live_choices_sql!(),
     "), eligible AS (
           SELECT id,revision,book_id,title,priority,
@@ -88,7 +88,8 @@ const WEIGHTED_HOME_SQL: &str = concat!(
             CASE WHEN $2='home_promo_strip' THEN
               mod(position+pool_size-mod(bucket*$5::bigint,pool_size),pool_size)
             ELSE id END,id
-          LIMIT (CASE WHEN $2='home_promo_strip' THEN $5::bigint ELSE 4 END)"
+          LIMIT (CASE WHEN $2='home_promo_strip' THEN $5::bigint ELSE 4 END)",
+    ") pool JOIN books source_book ON source_book.id=pool.book_id"
 );
 
 impl PgEditorial {
@@ -170,14 +171,17 @@ impl PgEditorial {
                     let priority: i16 = row.try_get("priority")?;
                     let weight =
                         u32::try_from(priority).map_err(|_| EditorialError::Unavailable)?;
-                    Ok(WeightedCandidate {
+                    Ok(Candidate {
                         book_id: row.try_get("book_id")?,
+                        owner_user_id: row.try_get("owner_user_id")?,
+                        source: Source::Editorial,
                         weight: weight + 1,
                     })
                 })
                 .collect::<Result<Vec<_>, EditorialError>>()?;
-            weighted_order(&candidates, MAX_SLOTS, bucket)
+            allocate(&candidates, Policy::editorial_only(), bucket)
                 .map_err(|_| EditorialError::Unavailable)?
+                .indices
         } else {
             (0..rows.len()).collect()
         };

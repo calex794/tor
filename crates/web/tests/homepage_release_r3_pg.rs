@@ -6,9 +6,7 @@ use tor_books::{
     services::authoring::{save_chapter, SaveChapterRequest},
 };
 use tor_search::{
-    repositories::showcases::PgShowcases,
-    services::showcases::ReleaseShowcases,
-    SearchError,
+    repositories::showcases::PgShowcases, services::showcases::ReleaseShowcases, SearchError,
 };
 
 // Match the existing tor-web isolated fixture helpers; no direct SQLx
@@ -205,6 +203,58 @@ async fn release_projection_preserves_order_caps_and_live_authority() {
         &format!("UPDATE chapters SET admin_hold=false WHERE id={last}"),
     );
     assert_eq!(check(&pg, &url, 24).await, all);
+    // Concurrent real publications on distinct books must commit both
+    // canonical facts and their ordered projection, without shared refresh.
+    let key_a = generate_session_token();
+    let key_b = generate_session_token();
+    let request_a = save_chapter(SaveChapterRequest {
+        book_id: u64::try_from(books[0]).unwrap(),
+        chapter_id: None,
+        number: 3,
+        expected_revision: 0,
+        title: "Concurrent A",
+        body: "Concurrent first release A",
+        access: "free",
+        price_amount: 0,
+        command_key: &key_a,
+    })
+    .unwrap();
+    let request_b = save_chapter(SaveChapterRequest {
+        book_id: u64::try_from(books[1]).unwrap(),
+        chapter_id: None,
+        number: 3,
+        expected_revision: 0,
+        title: "Concurrent B",
+        body: "Concurrent first release B",
+        access: "free",
+        price_amount: 0,
+        command_key: &key_b,
+    })
+    .unwrap();
+    let (a, b) = tokio::join!(
+        author.create_published_free_chapter(owner, &request_a),
+        author.create_published_free_chapter(owner, &request_b),
+    );
+    let a = a.unwrap();
+    let b = b.unwrap();
+    assert_ne!(a.chapter_id, b.chapter_id);
+    for (saved, id) in [(a, books[0]), (b, books[1])] {
+        assert_eq!(
+            pg_sql(
+                &url,
+                &format!(
+                    "SELECT count(*) FROM chapter_first_release_events e
+                     JOIN public.home_release_facts f USING(chapter_id)
+                     WHERE e.chapter_id={} AND e.version_id={}
+                       AND f.book_id={id} AND f.released_at=e.created_at",
+                    saved.chapter_id, saved.version_id
+                )
+            ),
+            "1"
+        );
+    }
+    check(&pg, &url, 24).await;
+
     // Fact identity stays immutable across authority changes.
     assert_eq!(
         pg_sql(

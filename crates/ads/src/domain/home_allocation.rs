@@ -72,7 +72,7 @@ pub fn weighted_order(
     Ok(selected)
 }
 
-fn draw_ticket(seed: i64, draw: u32, total: u64) -> u64 {
+pub(super) fn draw_ticket(seed: i64, draw: u32, total: u64) -> u64 {
     let mut hasher = Sha256::new();
     hasher.update(b"TOR-HOME-WEIGHTED-V1");
     hasher.update(seed.to_be_bytes());

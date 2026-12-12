@@ -43,3 +43,22 @@ and concurrent insert/identity change/delete checks, dense write and
 read cost including new FK index, all-hidden and empty shelf skew,
 statement/maintenance deadline, exact mixed-home HTTP and safe rollback.
 Do not merge until these are evidenced. No VPS changes.
+
+## Installed-upgrade and concurrent publications
+
+First functional CI 49019425798 stopped at one rustfmt import hunk,
+before running migration or PG acceptance. Apply that exact hunk.
+Rebase onto accepted mixed home main d7ceae8d (no overlapping paths).
+Extend the existing migration smoke with a strict R3 boundary:
+four pre-migration first-release facts including a held book,
+two publication pointers without release facts, full canonical snapshot,
+exact backfill comparison, intentional subtransaction rollback,
+then a real source insert observed committed in a separate statement.
+The migration fixture uses synthetic source rows, not an author workflow.
+Runtime acceptance additionally performs concurrent real owner Save
+requests on two books and checks both committed facts, then ordered
+R0 parity. Explicitly revoke app EXECUTE on the trigger function as
+well as direct write privileges. No runtime query change.
+Still required: read/write overlap and identity-mutation race tests,
+write/index cost, pathological ineligible prefix and mixed HTTP evidence.
+No migration applied outside CI.
