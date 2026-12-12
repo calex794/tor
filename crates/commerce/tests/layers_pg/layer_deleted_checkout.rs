@@ -157,9 +157,9 @@ async fn d_05_new_layer_sale_waits_for_clean_offer_after_ordinary_deletion() {
     .fetch_all(&pool)
     .await
     .unwrap();
-    old_renewed_books.sort();
+    old_renewed_books.sort_unstable();
     let mut inherited_expected = vec![book, sibling];
-    inherited_expected.sort();
+    inherited_expected.sort_unstable();
     assert_eq!(
         old_renewed_books, inherited_expected,
         "renewing an old term must retain archived Book economics"
@@ -174,6 +174,6 @@ async fn d_05_new_layer_sale_waits_for_clean_offer_after_ordinary_deletion() {
     .await
     .unwrap();
     let mut expected = vec![book, sibling];
-    expected.sort();
+    expected.sort_unstable();
     assert_eq!(original_members, expected, "old paid contract is immutable");
 }

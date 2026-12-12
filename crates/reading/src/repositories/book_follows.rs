@@ -23,6 +23,7 @@ impl PgBookFollows {
         }
     }
 
+    #[must_use]
     pub fn with_flow_collection(mut self, enabled: bool) -> Self {
         self.flow_collection = enabled;
         self

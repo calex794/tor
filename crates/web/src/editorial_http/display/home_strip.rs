@@ -1,61 +1,79 @@
-//! Full-width, nonfinancial editorial cover shelf for the home surface.
+//! Full-width, nonfinancial mixed cover shelf. Preserve allocator order.
 use crate::pages;
-use std::{collections::HashSet, fmt::Write as _};
-use tor_ads::domain::editorial::EditorialCard;
+use std::collections::HashSet;
+use tor_ads::domain::editorial::{EditorialCard, HomeCard};
 use tor_contracts::exposure::{
     CardObservation, EditorialPlacement, ExposureSurface, ObservationIssuer,
 };
 
 pub(super) fn render(
-    cards: &[EditorialCard],
-    organic: &[(i64, String)],
+    cards: &[HomeCard],
     covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
 ) -> String {
-    if cards.is_empty() {
-        return String::new();
-    }
     let mut items = String::new();
     let mut used = HashSet::new();
-    for card in cards.iter().take(40) {
-        if !used.insert(card.book_id) {
-            continue;
-        }
-        let title = pages::escape_html(&card.title);
-        let id = card.book_id;
-        let has_cover = u64::try_from(id).is_ok_and(|id| covers.contains(&id));
-        let cover = pages::book_card_parts::mini_cover(id, has_cover);
-        let proof = issuer
-            .and_then(|issuer| {
-                issuer.issue(CardObservation {
-                    book_id: id,
-                    surface: card.slot.surface(),
-                    editorial: Some(EditorialPlacement {
-                        campaign_id: card.campaign_id,
-                        revision: card.revision,
-                        slot: card.slot,
-                    }),
-                })
-            })
-            .map(|proof| format!(" data-flow-proof=\"{}\"", pages::escape_html(&proof)))
-            .unwrap_or_default();
-        write!(
-            items,
-            r#"<article class="book-mini-card tor-promo-strip__card editorial-card" data-editorial-campaign="{}" data-editorial-book="{id}"{proof}><a data-flow-link class="book-mini-card__link" href="/books/{id}" aria-label="{title}">{cover}<div class="book-mini-card__body"><h3 class="book-mini-card__title">{title}</h3><span class="book-mini-card__meta">Выбор редакции</span></div></a></article>"#,
-            card.campaign_id,
-        )
-        .expect("String");
-    }
-    for (id, title) in organic {
+    let mut promoted = false;
+    for card in cards {
         if used.len() >= 40 {
             break;
         }
-        if *id > 0 && used.insert(*id) {
-            items.push_str(&organic_card(*id, title, covers, issuer));
+        if card.book_id() <= 0 || !used.insert(card.book_id()) {
+            continue;
+        }
+        match card {
+            HomeCard::Editorial(card) => {
+                promoted = true;
+                items.push_str(&editorial_card(card, covers, issuer));
+            }
+            HomeCard::Organic { book_id, title } => {
+                items.push_str(&organic_card(*book_id, title, covers, issuer));
+            }
         }
     }
+    if items.is_empty() {
+        return items;
+    }
+    let (class, flag, label) = if promoted {
+        (
+            " editorial-promotion",
+            " data-home-editorial",
+            "Специальное предложение",
+        )
+    } else {
+        ("", "", "Книжная витрина")
+    };
     format!(
-        r#"<section class="tor-promo-strip editorial-promotion" data-promo-strip aria-label="Специальное предложение"><h2 class="tor-promo-strip__heading">Книжная витрина</h2><div class="tor-promo-strip__track" tabindex="0" role="region" aria-label="Выбор редакции и книги из каталога">{items}</div></section>"#
+        r#"<section class="tor-promo-strip{class}" data-promo-strip{flag} aria-label="{label}"><h2 class="tor-promo-strip__heading">Книжная витрина</h2><div class="tor-promo-strip__track" tabindex="0" role="region" aria-label="Книги витрины">{items}</div></section>"#
+    )
+}
+
+fn editorial_card(
+    card: &EditorialCard,
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+) -> String {
+    let title = pages::escape_html(&card.title);
+    let id = card.book_id;
+    let has_cover = u64::try_from(id).is_ok_and(|id| covers.contains(&id));
+    let cover = pages::book_card_parts::mini_cover(id, has_cover);
+    let proof = issuer
+        .and_then(|issuer| {
+            issuer.issue(CardObservation {
+                book_id: id,
+                surface: card.slot.surface(),
+                editorial: Some(EditorialPlacement {
+                    campaign_id: card.campaign_id,
+                    revision: card.revision,
+                    slot: card.slot,
+                }),
+            })
+        })
+        .map(|proof| format!(" data-flow-proof=\"{}\"", pages::escape_html(&proof)))
+        .unwrap_or_default();
+    format!(
+        r#"<article class="book-mini-card tor-promo-strip__card editorial-card" data-editorial-campaign="{}" data-editorial-book="{id}"{proof}><a data-flow-link class="book-mini-card__link" href="/books/{id}" aria-label="{title}">{cover}<div class="book-mini-card__body"><h3 class="book-mini-card__title">{title}</h3><span class="book-mini-card__meta">Выбор редакции</span></div></a></article>"#,
+        card.campaign_id,
     )
 }
 
@@ -86,6 +104,7 @@ fn organic_card(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tor_ads::domain::editorial::EditorialCard;
     use tor_contracts::exposure::PromotionSlot;
 
     #[test]
@@ -106,7 +125,11 @@ mod tests {
                 slot: PromotionSlot::HomePromoStrip,
             },
         ];
-        let markup = render(&cards, &[], &HashSet::from([20]), None);
+        let row = cards
+            .into_iter()
+            .map(HomeCard::Editorial)
+            .collect::<Vec<_>>();
+        let markup = render(&row, &HashSet::from([20]), None);
         assert!(markup.contains("data-promo-strip"));
         assert!(markup.contains("aria-label=\"Специальное предложение\""));
         assert_eq!(markup.matches("data-editorial-campaign=").count(), 2);
@@ -137,16 +160,29 @@ mod tests {
             title: "Featured".into(),
             slot: PromotionSlot::HomePromoStrip,
         }];
-        let organic = (1..=42)
-            .map(|id| (id, format!("Organic {id}")))
-            .collect::<Vec<_>>();
-        let markup = render(&cards, &organic, &HashSet::new(), Some(&MixedIssuer));
+        let mut row = vec![HomeCard::Organic {
+            book_id: 2,
+            title: "Organic first".into(),
+        }];
+        row.extend(cards.into_iter().map(HomeCard::Editorial));
+        row.extend((1..=42).map(|book_id| HomeCard::Organic {
+            book_id,
+            title: format!("Organic {book_id}"),
+        }));
+        let markup = render(&row, &HashSet::new(), Some(&MixedIssuer));
         assert_eq!(markup.matches("data-editorial-campaign=").count(), 1);
         assert_eq!(markup.matches("data-home-organic-book=").count(), 39);
         assert_eq!(markup.matches("data-flow-proof=").count(), 40);
         assert!(!markup.contains("data-home-organic-book=\"1\""));
         assert!(!markup.contains("data-home-organic-book=\"41\""));
-        assert!(render(&[], &organic, &HashSet::new(), None).is_empty());
+        assert!(
+            markup.find("data-home-organic-book=\"2\"").unwrap()
+                < markup.find("data-editorial-campaign=\"7\"").unwrap()
+        );
+        let only_organic = render(&row[..1], &HashSet::new(), None);
+        assert!(only_organic.contains("data-promo-strip"));
+        assert!(!only_organic.contains("data-home-editorial"));
+        assert!(!only_organic.contains("editorial-promotion"));
     }
 
     #[test]
@@ -169,12 +205,16 @@ mod tests {
                 slot: PromotionSlot::HomePromoStrip,
             })
             .collect::<Vec<_>>();
-        let markup = render(&cards, &[], &HashSet::new(), Some(&HomeIssuer));
+        let row = cards
+            .into_iter()
+            .map(HomeCard::Editorial)
+            .collect::<Vec<_>>();
+        let markup = render(&row, &HashSet::new(), Some(&HomeIssuer));
         assert_eq!(markup.matches("data-promo-strip ").count(), 1);
         assert_eq!(markup.matches("data-editorial-campaign=").count(), 40);
         assert_eq!(markup.matches("data-flow-proof=").count(), 40);
         assert!(markup.contains("data-flow-proof=\"proof-40\""));
         assert!(!markup.contains("data-flow-proof=\"proof-41\""));
-        assert!(render(&[], &[], &HashSet::new(), None).is_empty());
+        assert!(render(&[], &HashSet::new(), None).is_empty());
     }
 }

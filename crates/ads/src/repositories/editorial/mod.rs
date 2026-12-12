@@ -1,7 +1,10 @@
 //! Atomic editorial state. B-owned discovery views remain the metadata authority.
 mod commands;
+mod home;
+mod pacing;
 mod report;
 mod serving;
+mod visibility;
 use crate::domain::editorial::EditorialError;
 use sqlx::{PgPool, Postgres, Transaction};
 

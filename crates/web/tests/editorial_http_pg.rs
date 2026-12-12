@@ -321,6 +321,7 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         ("starts_at", start.into()),
         ("ends_at", end.into()),
         ("priority", "90".into()),
+        ("daily_view_target", "500".into()),
     ]);
     let created = call(&app, "POST", PAGE, &cookie, ORIGIN, &strip_body).await;
     assert_eq!(created.status(), StatusCode::SEE_OTHER);
@@ -332,6 +333,8 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         .unwrap()
         .parse()
         .unwrap();
+    let management = html(call(&app, "GET", PAGE, &cookie, ORIGIN, "").await).await;
+    assert!(management.contains("Цель наблюдений за 24 часа: 500"));
     let enabled = call(
         &app,
         "POST",
@@ -371,7 +374,8 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     .await;
     assert_eq!(paused_strip.status(), StatusCode::SEE_OTHER);
     let home_fallback = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
-    assert!(!home_fallback.contains("data-promo-strip"));
+    assert!(home_fallback.contains("data-promo-strip"));
+    assert!(!home_fallback.contains("data-home-editorial"));
     assert!(home_fallback.contains("editorial-promotion"));
 
     for route in [
