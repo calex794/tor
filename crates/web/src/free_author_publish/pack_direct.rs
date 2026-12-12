@@ -23,12 +23,14 @@ impl<S: FreeChapterStore> PgFreeAuthorPublisher<S> {
     /// Configure only the leased importer. Author saves and synchronous
     /// previews keep their SINGLE contract. Startup separately requires the
     /// accepted PACK reader; this builder is also used by disposable tests.
+    #[must_use]
     pub fn with_direct_pack_import(self, client: aws_sdk_s3::Client) -> Self {
         self.with_pack_import_policy(client, true)
     }
 
     /// The preference affects only unstarted jobs. Already selected PACK
     /// jobs retain their client and complete safely after rollout is disabled.
+    #[must_use]
     pub fn with_pack_import_policy(
         mut self,
         client: aws_sdk_s3::Client,

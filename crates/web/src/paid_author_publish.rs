@@ -68,6 +68,7 @@ impl<S: PrivateObjectStore> PgPaidAuthorPublisher<S> {
 
     /// FND-00: explicit isolated S3-only paid HTTP mode. No default flip
     /// until owner-source, illustrated and scheduled browser tests are accepted.
+    #[must_use]
     pub fn with_bodyless_http(mut self) -> Self {
         self.bodyless_http = true;
         self
