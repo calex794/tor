@@ -1,0 +1,167 @@
+// Real homepage SSR, not SQL-only throughput. All traffic stays on loopback.
+import http from 'k6/http';
+import { check } from 'k6';
+import exec from 'k6/execution';
+import { Counter, Trend } from 'k6/metrics';
+import { SharedArray } from 'k6/data';
+
+const BASE = 'http://127.0.0.1:3097';
+const eligibility = new SharedArray('static mixed eligibility', () =>
+  JSON.parse(open(__ENV.HOME_MIXED_ORACLE)));
+const releaseOracle = JSON.parse(open(__ENV.HOME_RELEASE_ORACLE));
+if (eligibility.length !== 100000 || releaseOracle.length !== 12) {
+  throw new Error('incomplete mixed fixture oracle');
+}
+const organicCount = new Trend('home_organic_count');
+const editorialCount = new Trend('home_editorial_count');
+const badRelease = new Counter('home_release_oracle_error');
+const mode = __ENV.HOME_LOAD_MODE || 'control';
+const rate = Number(__ENV.HOME_LOAD_RATE || '25');
+if (!['control', 'steady', 'burst'].includes(mode) ||
+    ![25, 100, 250, 500, 1000].includes(rate) ||
+    (mode === 'burst' && rate !== 1000) ||
+    (mode === 'steady' && rate === 1000)) {
+  throw new Error('Unsupported isolated home load profile');
+}
+
+const attempts = new Counter('home_attempts');
+const delivered = new Counter('home_complete');
+const missing = new Counter('home_missing_strip');
+const invalid = new Counter('home_incomplete_strip');
+const authority = new Counter('home_acl_or_duplicate_error');
+const status = new Counter('home_http_or_cache_error');
+const guests = new Counter('home_guest_requests');
+const members = new Counter('home_member_requests');
+const guestLatency = new Trend('home_guest_ms', true);
+const memberLatency = new Trend('home_member_ms', true);
+const completeLatency = new Trend('home_complete_ms', true);
+
+const sqlxRequired = __ENV.HOME_SQLX_REQUIRED === '1';
+const measured = new Counter('home_sqlx_measured');
+const noEvidence = new Counter('home_sqlx_missing');
+const queryCount = new Trend('home_sqlx_queries');
+const queryTime = new Trend('home_sqlx_client_ms', true);
+const acquireCount = new Trend('home_sqlx_acquires');
+const acquireTime = new Trend('home_sqlx_acquire_total_ms', true);
+const acquireMax = new Trend('home_sqlx_acquire_max_ms', true);
+function recordSqlx(res, page) {
+  if (!sqlxRequired) return;
+  const raw = String(res.headers['X-Tor-Ci-Home-Sqlx'] || '');
+  const match = /^queries=(\d+),query_us=(\d+),acquires=(\d+),acquire_us=(\d+),max_acquire_us=(\d+)$/.exec(raw);
+  const values = match ? match.slice(1).map(Number) : [];
+  const valid = values.length === 5 && values.every(Number.isSafeInteger) &&
+    values[0] > 0 && values[2] > 0 && values[3] >= values[4];
+  measured.add(page && valid ? 1 : 0);
+  noEvidence.add(page && !valid ? 1 : 0);
+  if (!page || !valid) return;
+  queryCount.add(values[0]);
+  queryTime.add(values[1]/1000);
+  acquireCount.add(values[2]);
+  acquireTime.add(values[3]/1000);
+  acquireMax.add(values[4]/1000);
+}
+
+export const options = {
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
+  scenarios: {
+    homepage: mode === 'control' ? {
+      executor: 'shared-iterations', vus: 1, iterations: 4, maxDuration: '30s',
+    } : {
+      executor: 'constant-arrival-rate', rate, timeUnit: '1s',
+      duration: mode === 'burst' ? '1s' : '15s',
+      preAllocatedVUs: Math.max(20, Math.min(300, Math.ceil(rate * 0.4))),
+      maxVUs: Math.max(50, Math.min(1000, rate * 2)), gracefulStop: '10s',
+    },
+  },
+  thresholds: {
+    checks: ['rate==1'],
+    http_req_failed: ['rate<0.01'],
+    http_req_duration: ['p(95)<500'],
+    dropped_iterations: ['count==0'],
+    home_missing_strip: ['count==0'],
+    home_incomplete_strip: ['count==0'],
+    home_acl_or_duplicate_error: ['count==0'],
+    home_release_oracle_error: ['count==0'],
+    home_http_or_cache_error: ['count==0'],
+    ...(sqlxRequired ? { home_sqlx_missing: ['count==0'] } : {}),
+  },
+};
+
+function inspect(body, hidden) {
+  const match = /<section\b[^>]*\bdata-promo-strip(?:\s|>)[\s\S]*?<\/section>/.exec(body);
+  const scope = match ? match[0] : '';
+  const tags = scope.match(/<article\b[^>]*>/g) || [];
+  const seen = new Set();
+  let organic = 0, editorial = 0, invalid = false;
+  for (const tag of tags) {
+    const org = /\bdata-home-organic-book="(\d+)"/.exec(tag);
+    const ad = /\bdata-editorial-book="(\d+)"/.exec(tag);
+    const campaign = /\bdata-editorial-campaign="(\d+)"/.exec(tag);
+    if (Boolean(org) === Boolean(ad) || Boolean(ad) !== Boolean(campaign)) {
+      invalid = true; continue;
+    }
+    const id = Number((org || ad)[1]);
+    if (!Number.isSafeInteger(id) || id<1 || id>eligibility.length ||
+        seen.has(id) || hidden.includes(id)) {
+      invalid = true; continue;
+    }
+    seen.add(id);
+    const expected = eligibility[id-1];
+    if (org) {
+      organic++;
+      if (expected !== 0) invalid = true;
+    } else {
+      editorial++;
+      if (expected <= 0 || expected !== Number(campaign[1])) invalid = true;
+    }
+  }
+  if (editorial > 10 || tags.length > 40) invalid = true;
+  return {strip:Boolean(match), organic, editorial, invalid,
+          full:tags.length===40 && seen.size===40 && organic>=30 && editorial<=10};
+}
+function releaseParity(body) {
+  const match = /<section\b[^>]*\bhome-release-section\b[^>]*>[\s\S]*?<\/section>/.exec(body);
+  if (!match) return false;
+  // A card can contain multiple links to the same book; ordered unique
+  // canonical hrefs identify actual rendered book membership.
+  const ids = [...new Set(Array.from(match[0].matchAll(/\bhref="\/books\/(\d+)"/g),
+                                     m => Number(m[1])))];
+  return ids.length===releaseOracle.length && ids.every((id,i)=>id===releaseOracle[i]);
+}
+
+export default function () {
+  // At 1000 arrivals: 500 separate guest requests, 500 different members.
+  // Steady stages cycle over that population, not a single account or cookie.
+  const index = exec.scenario.iterationInTest % 1000;
+  const member = index % 2 === 1;
+  const reader = Math.floor(index / 2) + 1;
+  const hidden = member ? [4051 + ((reader - 1) % 40), 99961 + ((reader - 1) % 40)] : [];
+  const token = member ? String(reader).padStart(43, '0') : null;
+  // No cookies from a preceding VU request; no redirects to other hosts.
+  http.cookieJar().clear(BASE);
+  const res = http.get(BASE + '/', {
+    headers: member ? { Cookie: 'tor-dev-session=' + token } : {},
+    redirects: 0, timeout: '10s', responseType: 'text',
+    tags: { name: member ? 'home_member' : 'home_guest' },
+  });
+  const body = typeof res.body === 'string' ? res.body : '';
+  const page = res.status === 200 && /no-store/i.test(String(res.headers['Cache-Control'] || ''));
+  recordSqlx(res, page);
+  const shelf = inspect(body, hidden);
+  const releaseOk = page && releaseParity(body);
+  const complete = page && shelf.strip && shelf.full && !shelf.invalid && releaseOk;
+  organicCount.add(shelf.organic);
+  editorialCount.add(shelf.editorial);
+  badRelease.add(page && !releaseOk ? 1 : 0);
+  attempts.add(1);
+  guests.add(member ? 0 : 1);
+  members.add(member ? 1 : 0);
+  (member ? memberLatency : guestLatency).add(res.timings.duration);
+  delivered.add(complete ? 1 : 0);
+  missing.add(page && !shelf.strip ? 1 : 0);
+  invalid.add(page && shelf.strip && !shelf.full ? 1 : 0);
+  authority.add(shelf.invalid ? 1 : 0);
+  status.add(page ? 0 : 1);
+  if (complete) completeLatency.add(res.timings.duration);
+  check(res, { 'complete authorized mixed home and exact release shelf': () => complete });
+}

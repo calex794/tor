@@ -1,0 +1,32 @@
+# HOME-PERF-07 — exact mixed homepage baseline
+
+Diagnostic only, do not merge. Base 8114b2f1 contains HOME-02/03/04
+and A4. R3 and batching not included. Reuse existing HTTP runner,
+release binary and disposable PG18 dense100k seed. One new branch-gated
+step, 45-minute diagnostic job cap; no second workflow. Existing
+pool=3, mixed selection 250ms deadline, outer 400ms budget unchanged.
+Only numeric SQLx telemetry added to exact isolated branch; no production
+behavior or output change. No cache or additional storage dependency.
+
+Seed 100k books, 10000 active assignments / 3000 distinct books, 500
+synthetic member sessions, two different hidden books per reader,
+40 held books and 30k synthetic canonical first-release facts.
+No observation events or purchased/age-elevated accounts. No
+browser/assets/CDN/post-render activity. This is baseline HTTP SSR,
+not a real traffic estimate. Owner quota is soft and the existing
+dense catalogue is largely unowned; keep owner-diversity acceptance
+in the real PG suite, not a new ungrounded hard cap in this test.
+
+Four sequential guest/member controls; 25/100/250/500 arrivals/s for
+15s and 1000 arrivals in 1s, not 1000 exactly simultaneous connections.
+Every 200 must render the exact 12 release IDs in current canonical
+order. Within the top mixed strip: 40 distinct eligible cards,
+<=10 editorial and >=30 organic, no hidden book, no misclassified
+active campaign, exact winning campaign receipt. Static compact SQL
+oracle independently exports eligible basic IDs and winner ID before
+traffic; compare to each rendered article. Zero ACL/receipt/release
+errors and complete numeric SQLx evidence required. Correct incomplete
+responses, timeouts, drops and latency all retained; high-load failure
+is a capacity observation, not a successful load target. Require
+control success. No production config changes. Future R3 A/B must
+reuse this exact fixture and policy; first prove 100 complete pages/s.
