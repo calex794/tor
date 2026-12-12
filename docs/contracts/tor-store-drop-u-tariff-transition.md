@@ -261,3 +261,23 @@ after reopening, absence of purchased facts, session revocation and
 independent unbookmark-before-reopen denial. The redundant untested
 DROP_U_TARIFF_SAVED_FREE_SINGLE_PACK_OK fixture is superseded by the
 single canonical saved-text marker; the original branch commit is retained.
+
+## DROP-U2d3b: actual D-06 refund after tariff opening
+
+After all prior selected-source cases, use isolated approved finance terms,
+real D-08 checkout and A administrator password step-up. In each selected
+PACK and explicitly restored SINGLE, two buyers acquire the same exact
+encrypted edition while PAID, then the real B/G command opens it. Request
+refunds after opening. The protected historical read plus the actual C-06
+first-exposure commit blocks one approval; the unopened purchase receives
+one internal wallet credit with exact platform and creator reversals
+(175 = 35 + 140 minor RUB). Exact approval replay cannot credit twice.
+The real D-06 revocation denies historical access and protected exposure,
+but does not deny independently authorized current FREE reading. Closing
+again does not resurrect the refunded right; the unrefunded purchase stays
+readable. Reopen, preserve version/object/digests/selector and recheck all
+money facts. Test-only policy and admin role, scope restricted to disposable
+local PG/MinIO; deactivate the admin on scope exit. No external settlement,
+HTTP mounting, synthetic revocation insert, policy rollout, or production
+activation. Mandatory DROP_U_TARIFF_REFUND_SINGLE_PACK_OK. The paid HTTP
+first-exposure tests remain independent.
