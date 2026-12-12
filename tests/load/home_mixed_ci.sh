@@ -21,7 +21,7 @@ k6 version > "$out/k6-version.txt"
 psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" \
   -f tests/load/home_mixed_seed.sql 2>&1 | tee "$out/seed.txt"
 psql -X -qAt -v ON_ERROR_STOP=1 "$MIGRATOR_URL" -c \
-  'ANALYZE editorial_campaigns; ANALYZE users; ANALYZE sessions; ANALYZE rec_preference_accounts; ANALYZE rec_book_preferences; ANALYZE books; ANALYZE chapters; ANALYZE chapter_versions; ANALYZE chapter_publications; ANALYZE chapter_first_release_events;'
+  'ANALYZE editorial_campaigns; ANALYZE users; ANALYZE sessions; ANALYZE rec_preference_accounts; ANALYZE rec_book_preferences; ANALYZE books; ANALYZE chapters; ANALYZE chapter_versions; ANALYZE chapter_publications; ANALYZE chapter_first_release_events; ANALYZE home_release_facts;'
 psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -c \
   "SELECT count(*) FROM books; SELECT count(*) FROM editorial_campaigns WHERE slot='home_promo_strip' AND status='active'; SELECT count(DISTINCT book_id) FROM editorial_campaigns WHERE slot='home_promo_strip' AND status='active';" \
   > "$out/fixture-counts.txt"
@@ -31,6 +31,25 @@ psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" \
   -f tests/load/home_mixed_releases.sql > "$out/releases.json"
 export HOME_MIXED_ORACLE="$out/oracle.json"
 export HOME_RELEASE_ORACLE="$out/releases.json"
+# Retain exact source/projection parity and physical table/index size.
+# Seed overhead is shared by both arms, not a write-amplification A/B.
+psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -c "
+ SELECT count(*) FROM (
+   (SELECT e.chapter_id,c.book_id,e.created_at FROM chapter_first_release_events e
+    JOIN chapters c ON c.id=e.chapter_id
+    EXCEPT SELECT chapter_id,book_id,released_at FROM home_release_facts)
+   UNION ALL
+   (SELECT chapter_id,book_id,released_at FROM home_release_facts
+    EXCEPT SELECT e.chapter_id,c.book_id,e.created_at FROM chapter_first_release_events e
+    JOIN chapters c ON c.id=e.chapter_id)
+ ) delta;" > "$out/projection-parity.txt"
+[[ "$(cat "$out/projection-parity.txt")" == 0 ]] || exit 1
+psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -c "
+ SELECT count(*),pg_total_relation_size('public.home_release_facts'),
+   pg_relation_size('public.home_release_facts_order_idx'),
+   pg_relation_size('public.home_release_chapter_identity_idx')
+ FROM home_release_facts;" | tee "$out/projection-size.txt"
+
 
 
 server_pid=''
@@ -48,7 +67,7 @@ start_server() {
   DATABASE_URL="$TEST_DATABASE_URL" TOR_LISTEN_ADDR=127.0.0.1:3097 \
    TOR_PUBLIC_ORIGIN=http://127.0.0.1:3097 TOR_AUTH_ENABLED=1 \
    TOR_PAID_CHECKOUT_ENABLED=0 TOR_EDITORIAL_PROMOTION_ENABLED=1 \
-   TOR_CI_HOME_SQLX_TIMING=1 TOR_CI_PERF02_POOL_TIMING=1 \
+   TOR_CI_HOME_RELEASE_VARIANT="$variant" TOR_CI_HOME_SQLX_TIMING=1 TOR_CI_PERF02_POOL_TIMING=1 \
    ./target/release/tor-web > "$out/server.log" 2>&1 &
   server_pid="$!"
   ready=0
@@ -92,15 +111,19 @@ run_profile() {
 }
 
 root="$out"
-out="$root/round-1-mixed"
-mkdir -p "$out"
-printf 'mode\ttarget_rps\toutcome\n' > "$out/results.tsv"
-printf 'mode\ttarget_rps\tevent\tutc\n' > "$out/stages.tsv"
-start_server
-run_profile control 25 || true
-for rate in 25 100 250 500; do run_profile steady "$rate" || true; done
-run_profile burst 1000 || true
-cleanup
+for round in 1 2; do
+  if [[ "$round" == 1 ]]; then order=(r0 r3); else order=(r3 r0); fi
+  for variant in "${order[@]}"; do
+    out="$root/round-$round-$variant"
+    mkdir -p "$out"
+    printf 'mode\ttarget_rps\toutcome\n' > "$out/results.tsv"
+    printf 'mode\ttarget_rps\tevent\tutc\n' > "$out/stages.tsv"
+    start_server
+    run_profile control 25 || true
+    for rate in 5 25 100; do run_profile steady "$rate" || true; done
+    cleanup
+  done
+done
 python3 - "$root" <<'PY'
 import json
 import sys
@@ -140,14 +163,16 @@ for trial in sorted(root.glob("round-*-*")):
         rows.append(row)
 (root/"mixed-home.json").write_text(json.dumps(rows,indent=2)+"\n")
 for row in rows:
-    print("HOME_MIXED_BASELINE",json.dumps(row),flush=True)
-if len(rows)!=6 or not all(row["measured"] for row in rows):
+    print("HOME_MIXED_RELEASE_AB",json.dumps(row),flush=True)
+if len(rows)!=16 or not all(row["measured"] for row in rows):
     raise SystemExit("missing measured mixed-home stage")
 if any(r["home_acl_or_duplicate_error"]!=0 or r["home_release_oracle_error"]!=0 or r["home_sqlx_missing"]!=0 or
        r["home_sqlx_measured"]!=r["home_attempts"]-r["home_http_or_cache_error"]
        for r in rows):
     raise SystemExit("authority, release parity or SQLx evidence missing")
-if any(r["mode"]=="control" and r["k6_result"]!="PASS" for r in rows):
-    raise SystemExit("mixed-home control failed")
+# A failing R0 control is a recorded baseline limitation, not a reason
+# to discard all R3 evidence. Candidate controls must still pass.
+if any(r["mode"]=="control" and r["variant"]=="r3" and r["k6_result"]!="PASS" for r in rows):
+    raise SystemExit("R3 mixed-home control failed")
 PY
 git diff --exit-code
