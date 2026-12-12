@@ -113,8 +113,25 @@ impl PgCatalog {
     }
 
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
+        // Evidence branch only: compare pool sizes on the exact disposable
+        // HTTP-load database. The production/default limit remains three.
+        let max_connections = if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("calex794/tor")
+            && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-pool-profile-01")
+            && url == "postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci"
+        {
+            match std::env::var("TOR_CI_HOME_POOL_SIZE").as_deref() {
+                Ok("3") => 3,
+                Ok("6") => 6,
+                Ok("12") => 12,
+                Err(_) => 3,
+                Ok(_) => return Err(sqlx::Error::Protocol("invalid isolated home pool size".into())),
+            }
+        } else {
+            3
+        };
         let mut options = PgPoolOptions::new()
-            .max_connections(3)
+            .max_connections(max_connections)
             .acquire_timeout(Duration::from_secs(5));
         // PERF-02g: successful SQLx pool acquisitions emit *numeric* timings
         // only on the disposable GitHub CI database. The normal runtime,

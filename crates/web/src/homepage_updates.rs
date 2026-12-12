@@ -13,16 +13,44 @@ use tor_search::{
     SearchError,
 };
 
+
+#[derive(Default)]
+struct HomeTiming {
+    latest: std::time::Duration,
+    releases: std::time::Duration,
+    rising: std::time::Duration,
+    covers: std::time::Duration,
+    render: std::time::Duration,
+}
+
+fn isolated_timing_enabled() -> bool {
+    std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+        && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("calex794/tor")
+        && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-pool-profile-01")
+        && std::env::var("DATABASE_URL").as_deref()
+            == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
+        && std::env::var("TOR_CI_HOME_PHASE_TIMING").as_deref() == Ok("1")
+}
+
+fn ms(value: std::time::Duration) -> f64 {
+    value.as_secs_f64() * 1000.0
+}
+
 pub(super) async fn page(
     axum::extract::State(state): axum::extract::State<AppState>,
     headers: axum::http::HeaderMap,
     observation: crate::editorial_http::display::Issuer,
 ) -> Result<Response, StatusCode> {
+    let started = std::time::Instant::now();
+    let mut timing = HomeTiming::default();
     let html = homepage(
         state.clone(),
         observation.as_ref().map(|value| value.0.clone()),
+        &mut timing,
     )
     .await?;
+    let public_elapsed = started.elapsed();
+    let promo_started = std::time::Instant::now();
     let html = if let Some(editorial) = &state.editorial {
         let editorial = editorial.clone().with_home_covers(state.covers.clone());
         // Both alternative positions share one 400 ms budget, rather than
@@ -63,11 +91,23 @@ pub(super) async fn page(
     } else {
         html
     };
+    let promo_elapsed = promo_started.elapsed();
     // Age and explicit Hide are response-specific, even if observation is unavailable.
     let mut response = html.into_response();
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if isolated_timing_enabled() {
+        let header = format!(
+            "latest={:.3},releases={:.3},rising={:.3},covers={:.3},render={:.3},public={:.3},promo={:.3},total={:.3}",
+            ms(timing.latest), ms(timing.releases), ms(timing.rising),
+            ms(timing.covers), ms(timing.render), ms(public_elapsed),
+            ms(promo_elapsed), ms(started.elapsed())
+        );
+        if let Ok(value) = HeaderValue::from_str(&header) {
+            response.headers_mut().insert("x-tor-ci-home-phase-ms", value);
+        }
+    }
     Ok(response)
 }
 
@@ -88,14 +128,16 @@ fn card(book: SearchBook) -> pages::PublicBookCard {
     }
 }
 
-pub(super) async fn homepage(
+async fn homepage(
     state: AppState,
     issuer: Option<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>,
+    timing: &mut HomeTiming,
 ) -> Result<Html<String>, StatusCode> {
     let Some(catalog) = state.postgres.as_ref() else {
         return Ok(pages::home(&public_cards(state.books.as_ref(), 6).await?));
     };
     let repository = PgShowcases::new(catalog.pool());
+    let phase = std::time::Instant::now();
     let latest = RecentShowcases::new(&repository)
         .latest_added(None, 12)
         .await
@@ -103,6 +145,8 @@ pub(super) async fn homepage(
         .into_iter()
         .map(card)
         .collect::<Vec<_>>();
+    timing.latest = phase.elapsed();
+    let phase = std::time::Instant::now();
     let releases = ReleaseShowcases::new(&repository)
         .recent_free_releases(12)
         .await
@@ -111,6 +155,8 @@ pub(super) async fn homepage(
         .map(card)
         .collect::<Vec<_>>();
 
+    timing.releases = phase.elapsed();
+    let phase = std::time::Instant::now();
     // Opt in only after a real-data PostgreSQL timing and abuse review.
     let rising = if std::env::var("TOR_RISING_SHELF_ENABLED").as_deref() == Ok("1") {
         RisingShowcases::new(&repository)
@@ -124,6 +170,8 @@ pub(super) async fn homepage(
         Vec::new()
     };
 
+    timing.rising = phase.elapsed();
+    let phase = std::time::Instant::now();
     let mut cover_candidates = latest.clone();
     let mut ids = cover_candidates
         .iter()
@@ -140,6 +188,8 @@ pub(super) async fn homepage(
         }
     }
     let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates).await?;
+    timing.covers = phase.elapsed();
+    let phase = std::time::Instant::now();
     let html = cover_http::homepage_with_cdn(
         &state,
         &latest,
@@ -149,6 +199,7 @@ pub(super) async fn homepage(
         issuer.as_deref(),
     )
     .await?;
+    timing.render = phase.elapsed();
     Ok(html)
 }
 

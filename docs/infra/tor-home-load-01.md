@@ -53,3 +53,26 @@ settings, or 400ms budget between the A0 and A4 experiments. The
 workflow checkout synthetic merge should contain that same source.
 Separate CI runs are not identical hardware; compare delivery rates and
 latencies, not an absolute production QPS claim. Keep A0 artifact.
+
+## Round 3 — isolate phase and connection-pool sensitivity
+
+Separate draft branch, not for merge. Start from the accepted A4 SQL and
+the exact same 100k fixture and existing k6 workflow. Do not modify the
+ongoing round-2 comparison. Instrument successful SSR responses with
+numeric durations only (latest additions, free releases, rising shelf,
+covers, rendering, all public content, promotion selection, handler total).
+Durations include pool acquisition and scheduling; they are not pure SQL
+execution times. Header is emitted only in the exact isolated CI branch
+and loopback database with an explicit flag. No identity, campaign data,
+token, SQL text or internal path in the header.
+
+Compare 3, 6, 12 connections on the same runner, two rounds with reversed
+order; each server instance runs a four-request control and 25, 100, 250
+scheduled arrivals/s, each for 15 seconds. The 400ms budget, ACL, 40-card
+contract, production default three connections, same fixture and A4
+query remain unchanged. Preserve all failed capacity stages and numeric
+phase distributions; no retry-away, no real VPS. The diagnostic workflow
+timeout is 45 minutes on this evidence-only branch to accommodate the
+extra 18 steady stages. Four controls per pool/round yield 24 total
+summary files. Do not accept a new production pool size until repeated
+delivery and tail latency improve without resource exhaustion or leaks.

@@ -26,6 +26,28 @@ const guestLatency = new Trend('home_guest_ms', true);
 const memberLatency = new Trend('home_member_ms', true);
 const completeLatency = new Trend('home_complete_ms', true);
 
+const phaseRequired = __ENV.HOME_PHASE_REQUIRED === '1';
+const phaseNames = ['latest','releases','rising','covers','render','public','promo','total'];
+const phaseTrends = {};
+for (const name of phaseNames) phaseTrends[name] = new Trend('home_phase_' + name + '_ms', true);
+const phaseMissing = new Counter('home_phase_missing');
+const phaseSamples = new Counter('home_phase_samples');
+
+function recordPhases(res, page) {
+  if (!phaseRequired) return;
+  const raw = String(res.headers['X-Tor-Ci-Home-Phase-Ms'] || '');
+  const parsed = {};
+  for (const piece of raw.split(',')) {
+    const fields = piece.split('=');
+    if (fields.length === 2 && phaseNames.includes(fields[0]) &&
+        /^[0-9]+\.[0-9]{3}$/.test(fields[1])) parsed[fields[0]] = Number(fields[1]);
+  }
+  const valid = page && phaseNames.every(name => Number.isFinite(parsed[name]));
+  phaseMissing.add(page && !valid ? 1 : 0);
+  phaseSamples.add(valid ? 1 : 0);
+  if (valid) for (const name of phaseNames) phaseTrends[name].add(parsed[name]);
+}
+
 export const options = {
   summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
   scenarios: {
@@ -47,6 +69,7 @@ export const options = {
     home_incomplete_strip: ['count==0'],
     home_acl_or_duplicate_error: ['count==0'],
     home_http_or_cache_error: ['count==0'],
+    ...(phaseRequired ? { home_phase_missing: ['count==0'] } : {}),
   },
 };
 
@@ -75,6 +98,7 @@ export default function () {
   });
   const body = typeof res.body === 'string' ? res.body : '';
   const page = res.status === 200 && /no-store/i.test(String(res.headers['Cache-Control'] || ''));
+  recordPhases(res, page);
   const strip = body.includes('data-promo-strip');
   const ids = offeredBooks(body);
   const unique = new Set(ids);
