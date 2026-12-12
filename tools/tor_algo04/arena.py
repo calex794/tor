@@ -61,7 +61,7 @@ def verify_source():
     require(actual == MANIFEST["baseline_blob"], "baseline source drift")
     sql = re.search(r'let rows=sqlx::query\("(WITH [\s\S]*?)"\)\s*\.bind\(viewer', source.read_text())
     require(sql is not None and sql.group(1) == QUERIES["a0"], "not exact baseline")
-    require(NAMES == ("a0", "a1", "a2", "a4", "a5", "a5b"), "unexpected variants")
+    require(NAMES == ("a0", "a1", "a2", "a4", "a5", "a5b", "a6"), "unexpected variants")
     for q in QUERIES.values():
         require(q.count("LIMIT (CASE WHEN") == 1 and q.count("cohort_size") >= 3, "lost rotation or limit")
 

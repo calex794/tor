@@ -110,3 +110,34 @@ must perform zero rebuilds; the one-invalidation run exactly one. A
 fallback miss is valid during an invalidation, but timeout or any
 incorrect ordered result is not. Keep A4/A5B SQL unchanged. No production
 scheduler, new cache storage, migrations, role change or VPS load.
+
+## ALGO-06 — per-key winner projection (A6)
+
+ALGO-05 demand-only run 48996085968: stable polling 46 checks, 0 rebuilds,
+1152/1152 correct, 117.28 req/s vs 134.55 no worker. One non-winning
+mutation produced 192 global misses and 15 reader timeouts. Reject A5B
+production rollout. A6 removes the global invalidation dependency.
+Epochs and winner snapshots are keyed by (slot,book_id). Changes record
+only affected key generations in the same mutation transaction. Snapshot
+rows hold generation, exact validity window and one winner or empty
+sentinel, never title/access/reader data. On a read, valid keys use their
+snapshot, stale/new/expired keys select the current winner from live
+campaigns through a per-key LATERAL LIMIT 1. The rest of exact A4 (ACL,
+host guard, rotation, receipt, limits) is unchanged. Scheduled starts
+and ends do not require a global rebuild. Bounded refresh transactions
+write only dirty keys under a single-flight lock. An old generation
+cannot authorize stale cached rows.
+
+Diagnostic-only partial index on active (slot,book_id,priority DESC,id)
+supports dirty lookup. A4 is measured on the same index to avoid
+attributing index improvements to caching. Test unbuilt, rollback, new
+key, pause, independent slots, two writes around old refresh publish,
+worker exclusion, exact time boundaries, held book and revoked session.
+Use independent fixture oracle for 100k and 1M comparisons (1/8/24 clients);
+keep one hot duplicate key dirty for entire 24-client and forced-generic
+8-client runs, then repair exactly one key and repeat. Require zero A6
+timeouts/errors/mismatches and EXPLAIN fallback loops limited to dirty keys.
+Record build costs. No runtime/migration/role or VPS changes. This is a
+new candidate, not an accepted optimization. Key retention/garbage
+collection, multi-key writer contention, production permission model,
+initial rollout and sustained mixed writes still need separate evidence.
