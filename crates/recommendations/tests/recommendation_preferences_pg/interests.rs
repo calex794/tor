@@ -98,7 +98,9 @@ async fn reader_interests_use_only_top_five_live_ranked_books_and_valid_session(
 #[tokio::test]
 #[ignore = "requires disposable tor_ci PostgreSQL"]
 async fn explicit_topics_are_private_revisioned_and_feed_interests() {
-    use tor_recommendations::domain::{feedback::FeedbackError, topic_preferences::TopicPreferences};
+    use tor_recommendations::domain::{
+        feedback::FeedbackError, topic_preferences::TopicPreferences,
+    };
 
     let (pool, store, actor, _) = fixture("explicit-topic-settings").await;
     let digest: [u8; 32] = sha2::Sha256::digest(format!("topics:{actor}")).into();
@@ -122,7 +124,10 @@ async fn explicit_topics_are_private_revisioned_and_feed_interests() {
         ..Default::default()
     };
     assert_eq!(
-        store.save_topic_preferences(actor, &digest, settings.clone()).await.unwrap(),
+        store
+            .save_topic_preferences(actor, &digest, settings.clone())
+            .await
+            .unwrap(),
         1
     );
     assert_eq!(

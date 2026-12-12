@@ -496,6 +496,7 @@ pub fn classify(matched_template: Option<&str>, method: &str) -> RoutePassport {
         (Some("/api/v1/reader/layer/free/{id}/assets/{version}/{asset}"), "POST") => Some(481),
         (Some("/me/settings/paid-opening"), "POST") => Some(482),
         (Some("/me/books/{id}/settings/paid-opening"), "POST") => Some(483),
+        (Some("/me/recommendations/topics"), "POST") => Some(484),
         _ => None,
     };
     index.map_or_else(RoutePassport::unknown, |i| {

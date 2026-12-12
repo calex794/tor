@@ -356,7 +356,10 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     let html = text(settings).await;
     assert!(html.contains("action=\"/me/recommendations/topics\""));
     assert_eq!(
-        h.sql(&format!("SELECT count(*) FROM rec_topic_preferences WHERE user_id={}", actor.id)),
+        h.sql(&format!(
+            "SELECT count(*) FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
         "0"
     );
     assert!(contains_book(&feed(&h, actor).await, h.book));
@@ -366,7 +369,8 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     );
     let endpoint = "/me/recommendations/topics";
     private(
-        &h.form(actor, endpoint, &form.replace(&actor.csrf, "invalid")).await,
+        &h.form(actor, endpoint, &form.replace(&actor.csrf, "invalid"))
+            .await,
         StatusCode::FORBIDDEN,
     );
     private(&h.form(actor, endpoint, &form).await, StatusCode::SEE_OTHER);
@@ -378,7 +382,9 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     let html = text(saved).await;
     assert!(html.contains(">Marvel</textarea>"));
     assert!(html.contains(">home-blocked-topic</textarea>"));
-    assert!(!text(h.get(&h.other, "/me/recommendations").await).await.contains(">home-blocked-topic</textarea>"));
+    assert!(!text(h.get(&h.other, "/me/recommendations").await)
+        .await
+        .contains(">home-blocked-topic</textarea>"));
     h.assert_no_analytics_subject(actor);
     h.cleanup();
 }

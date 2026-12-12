@@ -278,9 +278,7 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
         .await
         .unwrap();
     assert_eq!(cards.len(), 40);
-    assert!(cards
-        .iter()
-        .all(|card| !matched.contains(&card.book_id())));
+    assert!(cards.iter().all(|card| !matched.contains(&card.book_id())));
     assert!(Editorial::new(&fixture.store)
         .cards(Some(&viewer), PromotionSlot::HomePromoStrip, None)
         .await

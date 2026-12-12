@@ -38,11 +38,7 @@ pub(super) fn form(settings: &TopicPreferences, csrf: &str) -> String {
             "Любимые жанры",
             &settings.preferred_genres,
         ),
-        (
-            "preferred_tags",
-            "Любимые теги",
-            &settings.preferred_tags,
-        ),
+        ("preferred_tags", "Любимые теги", &settings.preferred_tags),
         (
             "preferred_fandoms",
             "Любимые фэндомы",
@@ -53,11 +49,7 @@ pub(super) fn form(settings: &TopicPreferences, csrf: &str) -> String {
             "Исключённые жанры",
             &settings.excluded_genres,
         ),
-        (
-            "excluded_tags",
-            "Исключённые теги",
-            &settings.excluded_tags,
-        ),
+        ("excluded_tags", "Исключённые теги", &settings.excluded_tags),
         (
             "excluded_fandoms",
             "Исключённые фэндомы",
@@ -96,7 +88,11 @@ pub(super) async fn submit(
         excluded_tags: lines(&form.excluded_tags),
         excluded_fandoms: lines(&form.excluded_fandoms),
     };
-    match state.store.save_topic_preferences(actor, &digest, preferences).await {
+    match state
+        .store
+        .save_topic_preferences(actor, &digest, preferences)
+        .await
+    {
         Ok(_) => private_response(Redirect::to("/me/recommendations"), &[]),
         Err(error) => api::error(error),
     }

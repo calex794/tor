@@ -18,8 +18,8 @@ mod author;
 mod decorate;
 mod organic;
 mod pages;
-mod topics;
 pub(crate) mod shelf_card;
+mod topics;
 pub(crate) use api::retired;
 pub(crate) mod visits;
 

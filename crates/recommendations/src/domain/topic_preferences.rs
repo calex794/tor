@@ -46,7 +46,10 @@ impl TopicPreferences {
             (&self.preferred_tags, &self.excluded_tags),
             (&self.preferred_fandoms, &self.excluded_fandoms),
         ] {
-            if preferred.iter().any(|term| excluded.binary_search(term).is_ok()) {
+            if preferred
+                .iter()
+                .any(|term| excluded.binary_search(term).is_ok())
+            {
                 return Err(FeedbackError::Invalid);
             }
         }
