@@ -253,11 +253,9 @@ fn matching_interests_precede_unrelated_high_weights_without_breaking_caps() {
         assert_eq!(result.indices.len(), 40);
         assert!(result.indices.iter().filter(|&&i| relevant[i]).count() >= 32);
         assert!(result.indices.iter().take(4).all(|&i| relevant[i]));
-        assert!(
-            owner_counts(&candidates, &result.indices)
-                .values()
-                .all(|&n| n <= 12)
-        );
+        assert!(owner_counts(&candidates, &result.indices)
+            .values()
+            .all(|&n| n <= 12));
         assert!(
             result
                 .indices

@@ -1,5 +1,5 @@
 //! Shared explicit-ranking interest extraction for chapter and home shelves.
-use super::{PgRecommendations, discovery::ACTOR_DISCOVERY_CTE};
+use super::{discovery::ACTOR_DISCOVERY_CTE, PgRecommendations};
 use crate::domain::feedback::FeedbackError;
 use tor_contracts::recommendation::ReaderInterests;
 

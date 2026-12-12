@@ -168,10 +168,7 @@ mod tests {
                 campaign_id: 18,
                 ..good
             },
-            Evidence {
-                book_id: 4,
-                ..good
-            },
+            Evidence { book_id: 4, ..good },
             Evidence {
                 until_epoch: UNTIL - 3600,
                 ..good

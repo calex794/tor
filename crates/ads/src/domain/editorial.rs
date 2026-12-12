@@ -87,9 +87,9 @@ impl CampaignSpec {
         let ends_at = date(&self.ends_at)?;
         if self.book_id <= 0
             || !(0..=100).contains(&self.priority)
-            || self.daily_view_target.is_some_and(|target| {
-                target <= 0 || self.slot != PromotionSlot::HomePromoStrip
-            })
+            || self
+                .daily_view_target
+                .is_some_and(|target| target <= 0 || self.slot != PromotionSlot::HomePromoStrip)
             || starts_at < 0
             || ends_at > 32_503_680_000
             || !(1..=366 * 86_400).contains(&(ends_at - starts_at))

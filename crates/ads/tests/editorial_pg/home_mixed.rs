@@ -220,7 +220,10 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
         .await
         .unwrap();
     assert_eq!(cards.len(), 40);
-    assert!(cards.iter().take(4).all(|card| matched.contains(&card.book_id())));
+    assert!(cards
+        .iter()
+        .take(4)
+        .all(|card| matched.contains(&card.book_id())));
     assert!(
         cards
             .iter()
@@ -229,7 +232,11 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
             >= 32
     );
     assert_eq!(
-        cards.iter().map(HomeCard::book_id).collect::<HashSet<_>>().len(),
+        cards
+            .iter()
+            .map(HomeCard::book_id)
+            .collect::<HashSet<_>>()
+            .len(),
         40
     );
     fixture.clean().await;

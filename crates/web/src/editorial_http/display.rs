@@ -36,9 +36,9 @@ pub(crate) fn configured(
             PgRecommendations::new(catalog.pool()),
             authority,
         )
-        .with_home_pacing(tor_recommendations::repositories::exposure::PgExposure::new(
-            catalog.pool(),
-        )),
+        .with_home_pacing(
+            tor_recommendations::repositories::exposure::PgExposure::new(catalog.pool()),
+        ),
     )
 }
 
@@ -93,7 +93,10 @@ impl DisplayRuntime {
         mut self,
         exposure: tor_recommendations::repositories::exposure::PgExposure,
     ) -> Self {
-        self.home_pacing = Some(home_pacing::HomePacingCache::new(self.store.clone(), exposure));
+        self.home_pacing = Some(home_pacing::HomePacingCache::new(
+            self.store.clone(),
+            exposure,
+        ));
         self
     }
 
@@ -120,15 +123,15 @@ impl DisplayRuntime {
     }
 
     async fn viewer(&self, headers: &HeaderMap) -> Option<Option<Viewer>> {
-        if let Some((accounts, cookies)) = &self.authority {
-            if let Some(token) = cookies.session_token(headers) {
-                let session_digest = session_token_digest(&token);
-                let actor = accounts.session_actor(&session_digest).await.ok()??;
-                return Some(Some(Viewer {
-                    user_id: actor.actor.user_id.get(),
-                    session_digest,
-                }));
-            }
+        if let Some((accounts, cookies)) = &self.authority
+            && let Some(token) = cookies.session_token(headers)
+        {
+            let session_digest = session_token_digest(&token);
+            let actor = accounts.session_actor(&session_digest).await.ok()??;
+            return Some(Some(Viewer {
+                user_id: actor.actor.user_id.get(),
+                session_digest,
+            }));
         }
         Some(None)
     }

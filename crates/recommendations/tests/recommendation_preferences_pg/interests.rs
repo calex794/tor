@@ -13,14 +13,12 @@ async fn reader_interests_use_only_top_five_live_ranked_books_and_valid_session(
     .execute(&pool)
     .await
     .unwrap();
-    assert!(
-        store
-            .reader_interests(actor, &digest)
-            .await
-            .unwrap()
-            .genres()
-            .is_empty()
-    );
+    assert!(store
+        .reader_interests(actor, &digest)
+        .await
+        .unwrap()
+        .genres()
+        .is_empty());
     assert!(store.reader_interests(actor, &[0; 32]).await.is_err());
     sqlx::query("INSERT INTO user_book_ranking_head(user_id) VALUES($1)")
         .bind(actor)
@@ -78,7 +76,13 @@ async fn reader_interests_use_only_top_five_live_ranked_books_and_valid_session(
         .await
         .unwrap();
     store
-        .set_feedback(actor, book, Choice::NotInterested, 0, &new_ticket().unwrap())
+        .set_feedback(
+            actor,
+            book,
+            Choice::NotInterested,
+            0,
+            &new_ticket().unwrap(),
+        )
         .await
         .unwrap();
     let profile = store.reader_interests(actor, &digest).await.unwrap();
