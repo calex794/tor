@@ -175,6 +175,25 @@ pub struct EditorialCard {
     pub slot: PromotionSlot,
 }
 
+#[derive(Clone, Debug)]
+pub enum HomeCard {
+    Editorial(EditorialCard),
+    Organic { book_id: i64, title: String },
+}
+
+impl HomeCard {
+    pub fn book_id(&self) -> i64 {
+        match self {
+            Self::Editorial(card) => card.book_id,
+            Self::Organic { book_id, .. } => *book_id,
+        }
+    }
+
+    pub fn is_editorial(&self) -> bool {
+        matches!(self, Self::Editorial(_))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
