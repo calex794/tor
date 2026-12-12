@@ -261,3 +261,124 @@ after reopening, absence of purchased facts, session revocation and
 independent unbookmark-before-reopen denial. The redundant untested
 DROP_U_TARIFF_SAVED_FREE_SINGLE_PACK_OK fixture is superseded by the
 single canonical saved-text marker; the original branch commit is retained.
+
+## DROP-U2d3a: purchased browser history through actual tariff transitions
+
+The existing real PG/MinIO/Chromium paid source harness exercises actual
+PAID -> FREE -> PAID commands. The direct purchase reads the original
+selected PACK text after opening, including desktop/mobile and unavailable
+provider denial, then the original text in explicit SINGLE after closing.
+A foreign actor cannot read that purchase in either tariff. The illustrated
+direct-purchase fixture performs both actual changes, retaining the exact
+text/asset snapshot and repeating same-origin PNG browser checks on
+desktop/mobile, including the corrupt-image path. Existing Layer, first
+exposure and revocation tests remain. Mandatory
+DROP_U_TARIFF_PURCHASED_TEXT_BROWSER_OK and
+DROP_U_TARIFF_PURCHASED_IMAGE_BROWSER_OK. No new reader entitlement, schema,
+production route or tariff activation. Earlier superseded-edition proof and
+actual financial refund parity remain separate tests; scheduler/stress follow.
+
+## DROP-U2d3b: actual superseded edition and support-linked financial refund
+
+The existing illustrated paid fixture buys V1 with creator posting enabled,
+then publishes V2 using the real bodyless author edit. A second reader
+buys V2. Opening V2 via the verified tariff CAS must preserve the purchased
+V1 text and PNG, exact original object and purchased browser edition, and
+deny cross-version and foreign image requests. Exactly two editions remain.
+The existing support-linked D refund preparation and atomic approval
+reverse V1's real payment, credit 175, reverse platform 35 and creator 140,
+and deny purchased text and PNG; an identical retry cannot double-credit.
+The administrator uses the actual A password verification and bound
+step-up issuance service, not an HTTP password reauthentication test. V2's separate purchase
+and balance remain intact. Reclosing V2 must not restore the refunded
+purchase. Mandatory DROP_U_TARIFF_SUPERSEDED_PURCHASE_OK and
+DROP_U_TARIFF_FINANCIAL_REFUND_OK. No new financial policy, migration,
+production route or deployment. Scheduled opening and stress remain.
+
+## DROP-U2d3b: actual D-06 refund after tariff opening
+
+After all prior selected-source cases, use isolated approved finance terms,
+real D-08 checkout and A administrator password step-up. In each selected
+PACK and explicitly restored SINGLE, two buyers acquire the same exact
+encrypted edition while PAID, then the real B/G command opens it. Request
+refunds after opening. The protected historical read plus the actual C-06
+first-exposure commit blocks one approval; the unopened purchase receives
+one internal wallet credit with exact platform and creator reversals
+(175 = 35 + 140 minor RUB). Exact approval replay cannot credit twice.
+The real D-06 revocation denies historical access and protected exposure,
+but does not deny independently authorized current FREE reading. Closing
+again does not resurrect the refunded right; the unrefunded purchase stays
+readable. Reopen, preserve version/object/digests/selector and recheck all
+money facts. Test-only policy and admin role, scope restricted to disposable
+local PG/MinIO; deactivate the admin on scope exit. No external settlement,
+HTTP mounting, synthetic revocation insert, policy rollout, or production
+activation. Mandatory DROP_U_TARIFF_REFUND_SINGLE_PACK_OK. The paid HTTP
+first-exposure tests remain independent.
+
+## DROP-U2d3c: live Layer terms across the actual manual tariff writer
+
+Exercise two real prepaid D-05 terms on one exact encrypted edition and
+a non-member. In selected PACK, buy while PAID, verify exact C/D/G text,
+reject direct-purchase identifiers in Layer mode and reject a selected
+provider outage without fallback. A Book hold independently denies the
+active term. Append a legal revocation to one fixture term, then open the
+chapter with the actual B/G command: independent FREE reading succeeds
+and the paid Layer endpoint authority does not grant FREE bytes. Close
+again: the active term regains the exact paid edition and the revoked term
+and outsider remain denied. Restore SINGLE explicitly and repeat the
+opening/closing cycle with the unused PACK provider unavailable. Assert
+immutable term snapshots, one debit per term, no direct purchase, exact
+tariff replay, six tariff revisions and two placement generations with
+one unchanged edition and canonical ciphertext identity. Leave SINGLE
+and FREE for the subsequent independent refund fixture. Mandatory
+DROP_U_TARIFF_LAYER_SINGLE_PACK_OK. The fixture's legal revocation is
+not a financial Layer refund; browser/session and expiry behavior retain
+their separate pre-existing evidence. No new terms semantics, route,
+migration, source activation, deployment or GC.
+
+## DROP-U2e1: exact bound scheduled text opening (inactive)
+
+Reuse the existing immutable scheduled receipt identity, with no synthetic
+manual command key, version allocation or legacy FREE upload. Preflight
+locks Book -> live authorization -> Slot -> Cap -> edition and validates
+the supplied exact current text candidate, then releases all locks for G.
+After selected source verification, the same locks and full CAS are taken
+again. In one transaction write price/access/revision, scheduled receipt,
+debit finite cap (leave unlimited at -1), advance and close the slot, and
+publish the verified guest prefix where required. Exact replay returns
+the original receipt before G even after slot closure; stale lease/count
+or changed snapshot fail closed. Legacy preparations and scheduled
+receipts cannot be mixed in the same occurrence. Mandatory
+DROP_U_TARIFF_SCHEDULED_ATOMIC_OK: a real bound two-chapter SINGLE fixture
+tests stale epoch/count, unavailable provider without debit, two exact
+same-edition openings, legacy reservation denial, closed-slot replay and
+exact read count with a provider forbidding PUT/HEAD/signing.
+No timer, production worker or selection rule; illustrated/PACK scheduled
+proof, policy/draft/lease races, recovery and 1000-switch acceptance remain.
+
+## DROP-U2e2a: scheduled text opening from selected PACK
+
+Reuse the independently accepted SINGLE fixture and the same atomic
+scheduled writer. Publish two separate encrypted chapters, prepare and
+independently verify one immutable two-member PACK and select each exact
+edition before claiming the scheduled occurrence. Keep the prior SINGLE
+case and marker. The selected case rejects the stale pre-selection snapshot
+without provider I/O; uses two actual bounded Range reads for two committed
+openings, one intentionally failed Range call without any cap/slot/receipt
+change, and exact replay without further I/O. The read-only SINGLE wrapper
+panics on any attempted GET while PACK is selected, and on PUT/HEAD/sign
+in either case. Preserve the existing stale epoch/count, receipt and
+legacy-reservation fences, unchanged edition/object/digests/placement and
+closed-slot replay checks. PACK construction is fixture setup, not an
+opening-side PUT. Mandatory DROP_U_TARIFF_SCHEDULED_PACK_OK in addition
+to the existing SINGLE marker. No production source changes, worker
+activation or rollout in this increment. Illustrated scheduled proof,
+live policy/lease races, candidate/recovery and stress remain separate gates.
+
+## Consolidated historical and scheduled acceptance
+
+Keep the two independent D-06 refund fixtures: the unopened/opened purchase
+SINGLE/PACK matrix and the support-linked superseded-edition/image/browser
+case. The latter helper uses a distinct file name; neither accepted money
+proof is overwritten. All prior required markers remain mandatory. No
+new runtime changes in this consolidation.

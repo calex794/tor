@@ -24,7 +24,7 @@ pub use opening_reservation::BoundPaidOpeningReservation;
 pub use owner::OwnedPaidBodylessMetadata;
 pub use tariff_candidate::TariffCandidate;
 pub use tariff_illustrated::{IllustratedTariffCandidate, TariffAssetSnapshot};
-pub use tariff_manual::ManualTariffChange;
+pub use tariff_manual::{ManualTariffChange, ScheduledTariffOpening};
 pub(crate) mod scheduled;
 pub use admin_delivery::PgAdminPaidStorage;
 pub use edit::PreparedPaidEdit;
