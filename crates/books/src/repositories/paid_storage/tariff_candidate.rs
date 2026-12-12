@@ -50,6 +50,16 @@ pub(super) async fn inspect_tariff_candidate<'e>(
     book: i64,
     pinned: ChapterVersionRef,
 ) -> Result<Option<TariffCandidate>, AuthorError> {
+    inspect_tariff_candidate_mode(executor, actor, book, pinned, false).await
+}
+
+pub(super) async fn inspect_tariff_candidate_mode<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    actor: i64,
+    book: i64,
+    pinned: ChapterVersionRef,
+    illustrated: bool,
+) -> Result<Option<TariffCandidate>, AuthorError> {
     if actor <= 0 || book <= 0 {
         return Ok(None);
     }
@@ -96,7 +106,7 @@ pub(super) async fn inspect_tariff_candidate<'e>(
              WHERE f.chapter_id=c.id AND f.version_id=v.id)
            AND NOT EXISTS (SELECT 1 FROM free_edition_active_storage a
              WHERE a.chapter_id=c.id AND a.version_id=v.id)
-           AND NOT EXISTS (SELECT 1 FROM chapter_version_assets a
+           AND $5::boolean=EXISTS (SELECT 1 FROM chapter_version_assets a
              WHERE a.chapter_id=c.id AND a.version_id=v.id)
            AND (s.generation IS NULL OR (s.object_id=o.id AND
              (s.pack_id IS NULL OR EXISTS (
@@ -111,6 +121,7 @@ pub(super) async fn inspect_tariff_candidate<'e>(
     .bind(actor)
     .bind(pinned.chapter_id.get())
     .bind(pinned.version_id.get())
+    .bind(illustrated)
     .fetch_optional(executor)
     .await
     .map_err(|_| AuthorError::Unavailable)?;

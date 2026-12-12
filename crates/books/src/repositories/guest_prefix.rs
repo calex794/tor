@@ -105,12 +105,8 @@ impl PgGuestPrefix {
         {
             return Err(AuthorError::Invalid);
         }
-        let projection = match GuestPrefix::from_source(verified_source) {
-            Ok(prefix) => Some(prefix),
-            Err(GuestPrefixError::UnsupportedLiteralMarkup) => None,
-            Err(_) => return Err(AuthorError::Invalid),
-        };
-        let source_hash: [u8; 32] = Sha256::digest(verified_source.as_bytes()).into();
+        let prepared = PreparedGuestPrefix::from_source(verified_source)?;
+        let source_hash = &prepared.source_hash;
 
         let mut tx = self
             .pool
@@ -151,13 +147,51 @@ impl PgGuestPrefix {
         // Book/chapter/publication locks precede the outbox lock. The
         // successor cannot claim this row while we commit the exact result.
         if let Some(job) = job {
-            queue::lock_live_claim(&mut tx, job, &source_hash).await?;
+            queue::lock_live_claim(&mut tx, job, source_hash).await?;
         }
 
+        let outcome = prepared.store(&mut tx, target).await?;
+        if let Some(job) = job {
+            queue::lock_live_claim(&mut tx, job, source_hash).await?;
+        }
+        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
+        Ok(outcome)
+    }
+}
+
+/// Shared bounded derivation, computed before taking publication locks.
+/// Only the prefix, its source digest and visible count survive construction.
+pub(crate) struct PreparedGuestPrefix {
+    source_hash: [u8; 32],
+    projection: Option<GuestPrefix>,
+}
+
+impl PreparedGuestPrefix {
+    pub(crate) fn from_source(verified_source: &str) -> Result<Self, AuthorError> {
+        if verified_source.len() > 200_000 || verified_source.contains('\0') {
+            return Err(AuthorError::Invalid);
+        }
+        let projection = match GuestPrefix::from_source(verified_source) {
+            Ok(prefix) => Some(prefix),
+            Err(GuestPrefixError::UnsupportedLiteralMarkup) => None,
+            Err(_) => return Err(AuthorError::Invalid),
+        };
+        let source_hash: [u8; 32] = Sha256::digest(verified_source.as_bytes()).into();
+        Ok(Self {
+            source_hash,
+            projection,
+        })
+    }
+
+    async fn store(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        target: GuestPrefixTarget,
+    ) -> Result<GuestPrefixPreparation, AuthorError> {
         // Unsupported literal markup is a terminal derivative result, not a
         // missing row. Persist only its source identity and an empty prefix.
         // A ready but tiny chapter may also have an empty prefix.
-        let (status, count, prefix) = match &projection {
+        let (status, count, prefix) = match &self.projection {
             Some(projection) => (
                 "ready",
                 i32::try_from(projection.visible_scalar_count())
@@ -177,12 +211,12 @@ impl PgGuestPrefix {
         .bind(target.chapter_id)
         .bind(target.version_id)
         .bind(GUEST_PREFIX_ALGORITHM)
-        .bind(source_hash.as_slice())
+        .bind(self.source_hash.as_slice())
         .bind(count)
         .bind(prefix)
         .bind(prefix_hash.as_slice())
         .bind(status)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
         let outcome = if result.rows_affected() == 1 {
@@ -199,12 +233,12 @@ impl PgGuestPrefix {
             .bind(target.chapter_id)
             .bind(target.version_id)
             .bind(GUEST_PREFIX_ALGORITHM)
-            .bind(source_hash.as_slice())
+            .bind(self.source_hash.as_slice())
             .bind(count)
             .bind(prefix)
             .bind(prefix_hash.as_slice())
             .bind(status)
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(|_| AuthorError::Unavailable)?;
             if !identical {
@@ -212,14 +246,51 @@ impl PgGuestPrefix {
             }
             GuestPrefixPreparation::AlreadyStored
         };
-        if let Some(job) = job {
-            queue::lock_live_claim(&mut tx, job, &source_hash).await?;
-        }
-        tx.commit().await.map_err(|_| AuthorError::Unavailable)?;
-        if projection.is_none() {
+        if self.projection.is_none() {
             Ok(GuestPrefixPreparation::NoExcerpt)
         } else {
             Ok(outcome)
         }
     }
+}
+
+/// Internal tariff CAS only: the caller holds the Book, chapter/publication
+/// and exact selected-source fences and has just updated the tariff to FREE.
+/// Reuse the same derivative writer, never reset or replay an outbox event.
+/// A non-eligible book/chapter needs no prefix; normal sweeps remain available.
+pub(crate) async fn store_tariff_guest_prefix(
+    tx: &mut Transaction<'_, Postgres>,
+    target: GuestPrefixTarget,
+    prepared: &PreparedGuestPrefix,
+) -> Result<(), AuthorError> {
+    let eligible: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+            SELECT 1 FROM books b
+            JOIN chapters c ON c.book_id=b.id
+            JOIN chapter_publications p ON p.chapter_id=c.id
+            JOIN chapter_versions v ON v.chapter_id=c.id AND v.id=p.version_id
+            WHERE b.id=$1 AND c.id=$2 AND v.id=$3 AND b.guest_policy_revision=$4
+              AND b.guest_policy_revision>0 AND b.visibility='public'
+              AND b.visibility_status='active' AND b.access_level='basic'
+              AND NOT b.admin_hold AND NOT b.is_deleted
+              AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+              AND c.chapter_no>b.guest_open_through_chapter_no
+              AND c.visibility='public' AND c.access_level='free' AND c.price_amount=0
+              AND NOT c.admin_hold AND NOT c.is_deleted
+              AND (c.reader_released_at IS NULL OR c.reader_released_at<=clock_timestamp())
+              AND v.body_markdown IS NULL AND v.content_sha256=$5
+         )",
+    )
+    .bind(target.book_id)
+    .bind(target.chapter_id)
+    .bind(target.version_id)
+    .bind(target.policy_revision)
+    .bind(prepared.source_hash.as_slice())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(|_| AuthorError::Unavailable)?;
+    if eligible {
+        prepared.store(tx, target).await?;
+    }
+    Ok(())
 }

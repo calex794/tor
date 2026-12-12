@@ -2,10 +2,13 @@
 //! Trusted G caller must obtain fresh exact selected bytes before invoking
 //! this kernel. No route, reader grant, scheduler or production caller.
 use super::{
-    map_write, tariff_candidate::inspect_tariff_candidate, PgPaidStorage, TariffCandidate,
+    map_write, tariff_candidate::inspect_tariff_candidate, tariff_illustrated::inspect_illustrated,
+    IllustratedTariffCandidate, PgPaidStorage, TariffCandidate,
 };
 use crate::{
-    repositories::guest_prefix::enqueue_published_guest_prefix,
+    repositories::guest_prefix::{
+        store_tariff_guest_prefix, GuestPrefixTarget, PreparedGuestPrefix,
+    },
     services::{
         authoring::{valid_command_key, AuthorError},
         paid_asset_markers::referenced_private_image_ids,
@@ -30,10 +33,27 @@ impl PgPaidStorage {
         &self,
         command: ManualTariffChange<'_>,
     ) -> Result<Option<i64>, AuthorError> {
-        validate_command(command)?;
+        self.replay_tariff_mode(command, None).await
+    }
+
+    /// Exact illustrated command replay; the immutable image set must match.
+    pub async fn replay_illustrated_manual_tariff(
+        &self,
+        command: ManualTariffChange<'_>,
+        snapshot: &IllustratedTariffCandidate,
+    ) -> Result<Option<i64>, AuthorError> {
+        self.replay_tariff_mode(command, Some(snapshot)).await
+    }
+
+    async fn replay_tariff_mode(
+        &self,
+        command: ManualTariffChange<'_>,
+        illustrated: Option<&IllustratedTariffCandidate>,
+    ) -> Result<Option<i64>, AuthorError> {
+        validate_mode(command, illustrated)?;
         let mut tx = self.pool.begin().await.map_err(map_write)?;
         lock_book(&mut tx, command).await?;
-        let prior = replay(&mut tx, command).await?;
+        let prior = replay(&mut tx, command, receipt_assets(illustrated)).await?;
         tx.commit().await.map_err(map_write)?;
         Ok(prior)
     }
@@ -47,9 +67,39 @@ impl PgPaidStorage {
         command: ManualTariffChange<'_>,
         verified_markdown: &str,
     ) -> Result<i64, AuthorError> {
-        validate(command, verified_markdown)?;
+        self.commit_tariff_mode(command, verified_markdown, None)
+            .await
+    }
+
+    /// Inactive internal kernel, only after trusted G verifies every image.
+    /// The caller must not substitute request-provided text or asset evidence.
+    #[doc(hidden)]
+    pub async fn commit_illustrated_tariff_after_verified_read(
+        &self,
+        command: ManualTariffChange<'_>,
+        snapshot: &IllustratedTariffCandidate,
+        verified_markdown: &str,
+    ) -> Result<i64, AuthorError> {
+        self.commit_tariff_mode(command, verified_markdown, Some(snapshot))
+            .await
+    }
+
+    async fn commit_tariff_mode(
+        &self,
+        command: ManualTariffChange<'_>,
+        verified_markdown: &str,
+        illustrated: Option<&IllustratedTariffCandidate>,
+    ) -> Result<i64, AuthorError> {
+        validate(command, verified_markdown, illustrated)?;
+        // Reuse the verified body already obtained by G. No additional read,
+        // queue generation or full-text storage is needed for an opening.
+        let prefix = if command.new_price == 0 && command.expected.guest_policy_revision > 0 {
+            Some(PreparedGuestPrefix::from_source(verified_markdown)?)
+        } else {
+            None
+        };
         let mut tx = self.pool.begin().await.map_err(map_write)?;
-        let result = apply(&mut tx, command).await;
+        let result = apply(&mut tx, command, illustrated, prefix.as_ref()).await;
         match result {
             Ok(id) => {
                 tx.commit().await.map_err(map_write)?;
@@ -80,8 +130,29 @@ fn validate_command(command: ManualTariffChange<'_>) -> Result<(), AuthorError> 
     Ok(())
 }
 
-fn validate(command: ManualTariffChange<'_>, body: &str) -> Result<(), AuthorError> {
+fn receipt_assets(illustrated: Option<&IllustratedTariffCandidate>) -> &str {
+    illustrated.map_or("[]", IllustratedTariffCandidate::receipt_assets)
+}
+
+fn validate_mode(
+    command: ManualTariffChange<'_>,
+    illustrated: Option<&IllustratedTariffCandidate>,
+) -> Result<(), AuthorError> {
     validate_command(command)?;
+    if let Some(snapshot) = illustrated
+        && (snapshot.body != *command.expected || snapshot.assets().is_empty())
+    {
+        return Err(AuthorError::Conflict);
+    }
+    Ok(())
+}
+
+fn validate(
+    command: ManualTariffChange<'_>,
+    body: &str,
+    illustrated: Option<&IllustratedTariffCandidate>,
+) -> Result<(), AuthorError> {
+    validate_mode(command, illustrated)?;
     let old = command.expected;
     let digest: [u8; 32] = Sha256::digest(body.as_bytes()).into();
     if body.is_empty()
@@ -90,10 +161,21 @@ fn validate(command: ManualTariffChange<'_>, body: &str) -> Result<(), AuthorErr
         || body.contains('\0')
         || body.contains('\r')
         || digest != old.plaintext_sha256
-        || !referenced_private_image_ids(body)
-            .map_err(|_| AuthorError::Conflict)?
-            .is_empty()
     {
+        return Err(AuthorError::Conflict);
+    }
+    let referenced = referenced_private_image_ids(body).map_err(|_| AuthorError::Conflict)?;
+    let mut attached = Vec::new();
+    if let Some(snapshot) = illustrated {
+        attached.extend(
+            snapshot
+                .assets()
+                .iter()
+                .map(|asset| asset.encrypted.object.object_id.as_str().to_owned()),
+        );
+        attached.sort_unstable();
+    }
+    if referenced != attached {
         return Err(AuthorError::Conflict);
     }
     Ok(())
@@ -102,19 +184,16 @@ fn validate(command: ManualTariffChange<'_>, body: &str) -> Result<(), AuthorErr
 async fn apply(
     tx: &mut Transaction<'_, Postgres>,
     command: ManualTariffChange<'_>,
+    illustrated: Option<&IllustratedTariffCandidate>,
+    prefix: Option<&PreparedGuestPrefix>,
 ) -> Result<i64, AuthorError> {
     lock_book(tx, command).await?;
-    if let Some(id) = replay(tx, command).await? {
+    if let Some(id) = replay(tx, command, receipt_assets(illustrated)).await? {
         return Ok(id);
     }
     lock_edition(tx, command).await?;
     let old = command.expected;
-    let live = inspect_tariff_candidate(&mut **tx, command.actor, command.book, old.pinned)
-        .await?
-        .ok_or(AuthorError::Conflict)?;
-    if live != *old {
-        return Err(AuthorError::Conflict);
-    }
+    recheck(tx, command, illustrated).await?;
     let affected = sqlx::query(
         "UPDATE chapters SET access_level=CASE WHEN $3::bigint=0 THEN 'free' ELSE 'paid' END,
             price_amount=$3,edit_revision=edit_revision+1
@@ -131,17 +210,47 @@ async fn apply(
     if affected.rows_affected() != 1 {
         return Err(AuthorError::Conflict);
     }
-    let id = insert_receipt(tx, command).await?;
-    if command.new_price == 0 {
-        enqueue_published_guest_prefix(
+    let id = insert_receipt(tx, command, receipt_assets(illustrated)).await?;
+    if let Some(prefix) = prefix {
+        store_tariff_guest_prefix(
             tx,
-            command.book,
-            old.pinned.chapter_id.get(),
-            old.pinned.version_id.get(),
+            GuestPrefixTarget {
+                book_id: command.book,
+                chapter_id: old.pinned.chapter_id.get(),
+                version_id: old.pinned.version_id.get(),
+                policy_revision: old.guest_policy_revision,
+            },
+            prefix,
         )
         .await?;
     }
     Ok(id)
+}
+
+async fn recheck(
+    tx: &mut Transaction<'_, Postgres>,
+    command: ManualTariffChange<'_>,
+    illustrated: Option<&IllustratedTariffCandidate>,
+) -> Result<(), AuthorError> {
+    let old = command.expected;
+    if let Some(snapshot) = illustrated {
+        // Released membership and attached object metadata are immutable.
+        // Book/version/selector locks also fence all B publication writers.
+        let live = inspect_illustrated(tx, command.actor, command.book, old.pinned)
+            .await?
+            .ok_or(AuthorError::Conflict)?;
+        if live != *snapshot {
+            return Err(AuthorError::Conflict);
+        }
+    } else {
+        let live = inspect_tariff_candidate(&mut **tx, command.actor, command.book, old.pinned)
+            .await?
+            .ok_or(AuthorError::Conflict)?;
+        if live != *old {
+            return Err(AuthorError::Conflict);
+        }
+    }
+    Ok(())
 }
 
 async fn lock_book(
@@ -215,6 +324,7 @@ async fn lock_edition(
 async fn replay(
     tx: &mut Transaction<'_, Postgres>,
     command: ManualTariffChange<'_>,
+    assets: &str,
 ) -> Result<Option<i64>, AuthorError> {
     let old = command.expected;
     let prior: Option<(i64, bool)> = sqlx::query_as(
@@ -222,7 +332,8 @@ async fn replay(
             AND version_id=$6 AND object_id=$7::uuid AND expected_revision=$8
             AND old_price_amount=$9 AND new_price_amount=$10 AND plaintext_sha256=$11
             AND ciphertext_sha256=$12 AND ciphertext_bytes=$13 AND placement_generation=$14
-            AND pack_id IS NOT DISTINCT FROM $15::uuid)
+            AND pack_id IS NOT DISTINCT FROM $15::uuid
+            AND asset_snapshot=$16::text::jsonb)
          FROM chapter_tariff_transition_receipts WHERE owner_user_id=$1 AND command_key=$2",
     )
     .bind(command.actor)
@@ -240,6 +351,7 @@ async fn replay(
     .bind(old.ciphertext_bytes)
     .bind(old.placement_generation)
     .bind(old.pack_id.as_ref().map(|id| id.as_str()))
+    .bind(assets)
     .fetch_optional(&mut **tx)
     .await
     .map_err(map_write)?;
@@ -253,14 +365,16 @@ async fn replay(
 async fn insert_receipt(
     tx: &mut Transaction<'_, Postgres>,
     command: ManualTariffChange<'_>,
+    assets: &str,
 ) -> Result<i64, AuthorError> {
     let old = command.expected;
     sqlx::query_scalar(
         "INSERT INTO chapter_tariff_transition_receipts
          (book_id,owner_user_id,ownership_revision,chapter_id,version_id,object_id,
           expected_revision,committed_revision,old_price_amount,new_price_amount,
-          plaintext_sha256,ciphertext_sha256,ciphertext_bytes,placement_generation,pack_id,command_key)
-         VALUES($1,$2,$3,$4,$5,$6::uuid,$7,$7+1,$8,$9,$10,$11,$12,$13,$14::uuid,$15)
+          plaintext_sha256,ciphertext_sha256,ciphertext_bytes,placement_generation,pack_id,command_key,
+          asset_snapshot)
+         VALUES($1,$2,$3,$4,$5,$6::uuid,$7,$7+1,$8,$9,$10,$11,$12,$13,$14::uuid,$15,$16::text::jsonb)
          RETURNING id",
     )
     .bind(command.book)
@@ -278,6 +392,7 @@ async fn insert_receipt(
     .bind(old.placement_generation)
     .bind(old.pack_id.as_ref().map(|id| id.as_str()))
     .bind(command.command_key)
+    .bind(assets)
     .fetch_one(&mut **tx)
     .await
     .map_err(map_write)

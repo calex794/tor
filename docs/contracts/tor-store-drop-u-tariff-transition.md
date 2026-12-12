@@ -127,3 +127,113 @@ with illustrations remain ineligible until asset parity is independently
 proved. Mandatory DROP_U_TARIFF_SINGLE_PACK_RACES_OK and
 DROP_U_TARIFF_ILLUSTRATED_DENIAL_OK. This is not a checkout-race, illustrated
 transition, 1000-switch benchmark or production activation proof.
+
+## DROP-U2c3b: checkout versus same-edition opening
+
+The existing D checkout Book SHARE fence is tested against B's Book UPDATE
+fence in both forced orders, for selected PACK and restored SINGLE. A live
+Chapter blocker stops the opening only after it owns Book UPDATE; D must
+wait behind it and then reject the now-free offer without a wallet debit,
+purchase fact, ledger entry or command receipt. In the reverse order a live
+Wallet blocker keeps the paid checkout holding Book SHARE; the opening
+must wait, then change only tariff metadata. Exactly one purchase/ledger
+entry is retained against the original edition; replay returns the same
+purchase without another debit. The B receipt count advances once and the
+edition/physical snapshot remains unchanged in either order. Mandatory
+DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK. This does not yet prove historical
+D/G reader delivery after the tariff changes; that remains DROP-U2d.
+No checkout runtime, schema, entitlement or production routing change.
+
+## DROP-U2c3c1: read-only illustrated preflight
+
+A separate owner-scoped repeatable-read snapshot binds the selected body,
+all exact immutable image ordinals, UUIDs, MIME types, hashes and encrypted
+object metadata. Reject invalid membership rather than silently filtering it.
+The existing text-only candidate and receipt still exclude illustrated
+editions. The explicit G composition verifies selected text and each
+referenced image through the same configured private source, with exact
+marker-to-membership equality, bounded sequential image memory and a 60s
+overall proof budget. It returns metadata only after a fresh coherent B
+snapshot matches, and never writes, signs or grants reader access.
+Real PG/MinIO proof runs for both paid and free tariffs, rejects another
+owner, missing image reads and corrupted ciphertext, and confirms no receipt
+or metadata change. Mandatory DROP_U_TARIFF_ILLUSTRATED_PREFLIGHT_OK.
+The next slice must bind the image snapshot to immutable receipt/replay
+and the post-I/O transaction before allowing an illustrated tariff change.
+
+## DROP-U2c3c2: inactive atomic illustrated tariff CAS
+
+Migration 903 preserves the earlier receipt and adds canonical JSONB image
+identity (empty array for text). The SQL guard independently requires the
+complete valid immutable image set, including ordinals, UUIDs, MIME, both
+digests, size, nonce/AAD and KEK identifier. It fails closed for invalid
+membership; the existing body/placement/owner/scheduled-slot checks and
+immutability triggers remain. A separate internal illustrated command uses
+the verified G preflight, then the shared Book/edition/selector CAS repeats
+the full B snapshot before changing price and inserting the exact receipt
+in one transaction. Text-only and illustrated replay are not interchangeable.
+No provider locks held across I/O; no new object or revision, no re-encryption,
+no signing, no route or worker. The real PG/MinIO fixture exercises both
+directions, bad/missing image denial, identical image/edition snapshot,
+one receipt per change, and replay with all provider reads forbidden.
+Mandatory DROP_U_TARIFF_ILLUSTRATED_ATOMIC_OK. Historical D delivery, guest
+repair, scheduled opening and production acceptance remain separate gates.
+
+## DROP-U2d1: direct-purchase historical physical binding
+
+Migration 904 extends the existing B/G historical metadata predicate, keeping
+the old automatic-conversion branch unchanged. A real paid-to-free tariff
+receipt binds only exact already released editions (release at or before the
+receipt). For the receipt's own version the object, digests and size must
+also match. The predicate grants no reader right, bypasses no D purchase
+revocation, and does not change A, D, C authorization or expose routes.
+Existing selected PACK/SINGLE checkout races now additionally exercise actual
+D/B/G text retrieval after opening, verify the original edition/text and deny
+a foreign actor and a revoked purchase. The illustrated SINGLE fixture buys
+the exact version before opening and verifies its original text and PNG after
+opening, including the legacy B image reference, then checks outsider and
+revoked denial. Mandatory DROP_U_TARIFF_PURCHASED_SINGLE_PACK_OK and
+DROP_U_TARIFF_PURCHASED_ILLUSTRATED_OK. These are service-level direct-purchase
+checks, not a financial refund settlement, historical HTTP/Chromium parity,
+older superseded edition race proof, or saved-free transition acceptance.
+Those and scheduled opening/guest repair/stress remain separate gates.
+
+## DROP-U2d2a: synchronous bounded derivative on manual opening
+
+The inactive manual CAS already receives the verified exact markdown from G.
+Derive the existing GUEST-PREFIX-1 projection before taking locks. After
+the normal Book/current edition/selector/policy recheck and tariff receipt,
+store the same immutable bounded projection in the same transaction, only
+for a live eligible basic FREE chapter outside the guest-open cutoff.
+Use the same writer and exact-source trigger as the ordinary worker; an
+identical derivative is reused, an incompatible existing row fails closed.
+Unsupported markup remains an empty terminal projection. No new read,
+publication event, queue key, reset, delivery receipt, worker or access
+policy; prior terminal outbox history remains unchanged. PAID excludes
+the derivative at read time and exact command replay does not write again.
+Existing publication/sweep producers remain unchanged. The real selected
+PACK and restored SINGLE fixture checks a pre-existing dead event, immediate
+bounded guest text after opening, denial while PAID, immutable edition,
+projection reuse and exact replay. Mandatory
+DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK. Illustrated derivative and
+guest HTTP/SEO integration, scheduler and production activation are separate
+acceptance gates; no full activation or GC.
+
+## DROP-U2d2b: exact selected source and tariff SEO evidence
+
+The encrypted F evidence fingerprint previously bound chapter edit_revision
+but not the physical encrypted selector. Append generation, canonical
+object and nullable PACK identity only when the exact edition has a selector.
+Legacy and generation-zero SINGLE fingerprints remain unchanged; the extra
+indexed lookup is confined to encrypted editions. The same fingerprint
+guards SSR preparation, evidence persistence, refresh and live sitemap
+membership. It is not content authority or proof of a provider read.
+
+The existing disposable PG/MinIO selected-source fixture exercises real
+SINGLE proof, PACK selection, stale evidence denial, fresh PACK proof,
+actual manual FREE -> PAID -> FREE with unchanged version/object/selection,
+stale evidence rejection and fresh reproof, then SINGLE -> same PACK ABA
+and explicit final SINGLE restoration. Mandatory
+DROP_U_TARIFF_SEO_SELECTION_OK. No new SEO route or production source
+activation; the explicit selected G source in the fixture supplies the
+bytes. Guest HTTP and illustrated projection parity remain distinct gates.
