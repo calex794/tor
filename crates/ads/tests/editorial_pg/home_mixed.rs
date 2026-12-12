@@ -253,5 +253,39 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
             .len(),
         40
     );
+
+    // A hard exclusion wins over an already calculated positive profile,
+    // the promotion weight and the exploratory branch.
+    let campaign = fixture
+        .active(matched[0], PromotionSlot::HomePromoStrip, 7100)
+        .await;
+    assert!(Editorial::new(&fixture.store)
+        .cards(None, PromotionSlot::HomePromoStrip, None)
+        .await
+        .unwrap()
+        .iter()
+        .any(|card| card.campaign_id == campaign.campaign_id));
+    sqlx::query(
+        "INSERT INTO rec_topic_preferences(user_id,revision,excluded_tags) VALUES($1,1,$2)",
+    )
+    .bind(viewer.user_id)
+    .bind(interests.tags())
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let cards = HomeShelf::new(&fixture.store)
+        .cards_with_interests(Some(&viewer), None, Some(&interests))
+        .await
+        .unwrap();
+    assert_eq!(cards.len(), 40);
+    assert!(cards
+        .iter()
+        .all(|card| !matched.contains(&card.book_id())));
+    assert!(Editorial::new(&fixture.store)
+        .cards(Some(&viewer), PromotionSlot::HomePromoStrip, None)
+        .await
+        .unwrap()
+        .iter()
+        .all(|card| card.campaign_id != campaign.campaign_id));
     fixture.clean().await;
 }

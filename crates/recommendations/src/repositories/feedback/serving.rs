@@ -1,5 +1,5 @@
 //! Safe catalogue fallback plus a separately versioned optional metadata/manual model.
-use super::discovery::ACTOR_DISCOVERY_CTE;
+use super::discovery::{ACTOR_DISCOVERY_CTE, REC_CANDIDATES_CTE};
 use super::*;
 use crate::domain::feedback::{Feed, FeedItem, MAX_ITEMS};
 use sqlx::Row;
@@ -23,8 +23,8 @@ impl PgRecommendations {
             return Ok(Vec::new());
         }
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}
-             SELECT b.id,b.title FROM rec_actor_books b
+            "{ACTOR_DISCOVERY_CTE}, {REC_CANDIDATES_CTE}
+             SELECT b.id,b.title FROM rec_actor_candidates b
              WHERE NOT(b.id=ANY($2::bigint[]))
                AND ($1::bigint IS NULL OR EXISTS(
                    SELECT 1 FROM sessions s WHERE s.user_id=$1 AND s.token_hash=$4
@@ -85,10 +85,10 @@ impl PgRecommendations {
         // The actor is used only for current discovery rights and explicit
         // exclusions. Their absence does not create a preference or REC scope.
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}
+            "{ACTOR_DISCOVERY_CTE}, {REC_CANDIDATES_CTE}
              SELECT b.id,b.title,
                (COALESCE(p.feedback_epoch,0)*$4+COALESCE(f.revision,0)) AS revision
-             FROM rec_actor_books b
+             FROM rec_actor_candidates b
              LEFT JOIN rec_preference_accounts p ON p.user_id=$1
              LEFT JOIN rec_book_preferences f ON f.user_id=p.user_id AND f.book_id=b.id
              WHERE ($2::bigint IS NULL OR b.id<>$2)

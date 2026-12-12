@@ -1,7 +1,7 @@
 //! Reader-end 50/40/10 shelf: owner/team/other owners (legacy `site`), read-only.
 //! Unlike paid advertising, the shelf has no financial transaction or
 //! individual impressions. Every candidate passes live Book discovery ACL.
-use super::discovery::ACTOR_DISCOVERY_CTE;
+use super::discovery::{ACTOR_DISCOVERY_CTE, REC_CANDIDATES_CTE};
 use super::interests::RANKED_INTERESTS_CTE;
 use super::*;
 use crate::domain::feedback::{Feed, FeedItem};
@@ -53,7 +53,7 @@ impl PgRecommendations {
         // The three independently bounded branches protect the owner and team
         // pools from being crowded out by the much larger other-owner catalogue.
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE},
+            "{ACTOR_DISCOVERY_CTE}, {REC_CANDIDATES_CTE},
             origin AS (
               SELECT b.id,b.owner_user_id,b.genres,b.tags,b.target_language
               FROM books b JOIN rec_actor_books access ON access.id=b.id
@@ -77,8 +77,9 @@ impl PgRecommendations {
                       +CASE WHEN candidate.tags && o.tags THEN 300 ELSE 0 END
                       +CASE WHEN candidate.target_language=o.target_language THEN 100 ELSE 0 END)::bigint AS relevance,
                      (CASE WHEN candidate.genres && prefs.genres THEN 120 ELSE 0 END
-                      +CASE WHEN candidate.tags && prefs.tags THEN 80 ELSE 0 END)::bigint AS preference_boost
-              FROM rec_actor_books visible
+                      +CASE WHEN candidate.tags && prefs.tags THEN 80 ELSE 0 END
+                      +CASE WHEN candidate.fandoms && prefs.fandoms THEN 80 ELSE 0 END)::bigint AS preference_boost
+              FROM rec_actor_candidates visible
               JOIN books candidate ON candidate.id=visible.id
               CROSS JOIN origin o CROSS JOIN interests prefs
               WHERE visible.id<>o.id AND NOT (visible.id=ANY($4::bigint[])) AND candidate.owner_user_id=o.owner_user_id
@@ -90,8 +91,9 @@ impl PgRecommendations {
                       +CASE WHEN candidate.tags && o.tags THEN 300 ELSE 0 END
                       +CASE WHEN candidate.target_language=o.target_language THEN 100 ELSE 0 END)::bigint AS relevance,
                      (CASE WHEN candidate.genres && prefs.genres THEN 120 ELSE 0 END
-                      +CASE WHEN candidate.tags && prefs.tags THEN 80 ELSE 0 END)::bigint AS preference_boost
-              FROM rec_actor_books visible
+                      +CASE WHEN candidate.tags && prefs.tags THEN 80 ELSE 0 END
+                      +CASE WHEN candidate.fandoms && prefs.fandoms THEN 80 ELSE 0 END)::bigint AS preference_boost
+              FROM rec_actor_candidates visible
               JOIN books candidate ON candidate.id=visible.id
               CROSS JOIN origin o CROSS JOIN interests prefs
               WHERE visible.id<>o.id AND NOT (visible.id=ANY($4::bigint[])) AND (o.owner_user_id IS NULL OR candidate.owner_user_id IS DISTINCT FROM o.owner_user_id)
@@ -114,8 +116,9 @@ impl PgRecommendations {
                       +CASE WHEN candidate.tags && o.tags THEN 300 ELSE 0 END
                       +CASE WHEN candidate.target_language=o.target_language THEN 100 ELSE 0 END)::bigint AS relevance,
                      (CASE WHEN candidate.genres && prefs.genres THEN 120 ELSE 0 END
-                      +CASE WHEN candidate.tags && prefs.tags THEN 80 ELSE 0 END)::bigint AS preference_boost
-              FROM rec_actor_books visible
+                      +CASE WHEN candidate.tags && prefs.tags THEN 80 ELSE 0 END
+                      +CASE WHEN candidate.fandoms && prefs.fandoms THEN 80 ELSE 0 END)::bigint AS preference_boost
+              FROM rec_actor_candidates visible
               JOIN books candidate ON candidate.id=visible.id
               CROSS JOIN origin o CROSS JOIN interests prefs
               WHERE visible.id<>o.id AND NOT (visible.id=ANY($4::bigint[])) AND candidate.owner_user_id IS NOT NULL

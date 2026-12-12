@@ -5,17 +5,30 @@ pub const MAX_INTEREST_TERMS: usize = 128;
 pub struct ReaderInterests {
     genres: Vec<String>,
     tags: Vec<String>,
+    fandoms: Vec<String>,
 }
 
 impl ReaderInterests {
-    pub fn new(mut genres: Vec<String>, mut tags: Vec<String>) -> Self {
-        for terms in [&mut genres, &mut tags] {
+    pub fn new(genres: Vec<String>, tags: Vec<String>) -> Self {
+        Self::with_fandoms(genres, tags, Vec::new())
+    }
+
+    pub fn with_fandoms(
+        mut genres: Vec<String>,
+        mut tags: Vec<String>,
+        mut fandoms: Vec<String>,
+    ) -> Self {
+        for terms in [&mut genres, &mut tags, &mut fandoms] {
             terms.retain(|term| !term.is_empty());
             terms.sort_unstable();
             terms.dedup();
             terms.truncate(MAX_INTEREST_TERMS);
         }
-        Self { genres, tags }
+        Self {
+            genres,
+            tags,
+            fandoms,
+        }
     }
 
     pub fn genres(&self) -> &[String] {
@@ -24,6 +37,10 @@ impl ReaderInterests {
 
     pub fn tags(&self) -> &[String] {
         &self.tags
+    }
+
+    pub fn fandoms(&self) -> &[String] {
+        &self.fandoms
     }
 }
 
