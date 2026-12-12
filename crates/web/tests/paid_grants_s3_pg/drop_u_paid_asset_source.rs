@@ -351,19 +351,52 @@ async fn direct(fixture: &Fixture<'_>) {
     assert_eq!(legacy.status(), StatusCode::OK);
     assert_eq!(decode(legacy).await["schema"], "tor.paid_asset_delivery.v1");
     Box::pin(browser::verify(fixture, &token, Some(id))).await;
+    let (historical, historical_token) = user(
+        &accounts,
+        "drop-u-paid-image-historical@tor-ci.example",
+    )
+    .await;
+    pg(
+        fixture.url,
+        &format!(
+            "INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency)
+             VALUES({historical},600,'RUB')"
+        ),
+    );
+    let historical_id = PgCheckout::new(catalog.pool().clone())
+        .checkout_once(
+            &PurchaseCommand::new(
+                PositiveId::new(historical).unwrap(),
+                WalletId::new(historical).unwrap(),
+                pinned,
+                MoneyMinor::new(175).unwrap(),
+                IdempotencyKey::parse(&generate_session_token()).unwrap(),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap()
+        .purchase_id
+        .get();
+    let historical_body = json!({"purchase_id": historical_id.to_string()}).to_string();
     for price in [0, 175] {
         fixture.switch_tariff(price).await;
         exact(
-            request(&app, pinned, &token, &body, ACCEPT, IMAGE).await,
+            request(&app, pinned, &historical_token, &historical_body, ACCEPT, IMAGE).await,
             pinned,
         )
         .await;
         denied(
-            request(&app, pinned, &outsider, &body, ACCEPT, IMAGE).await,
+            request(&app, pinned, &outsider, &historical_body, ACCEPT, IMAGE).await,
             StatusCode::FORBIDDEN,
         )
         .await;
-        Box::pin(browser::verify(fixture, &token, Some(id))).await;
+        Box::pin(browser::verify(
+            fixture,
+            &historical_token,
+            Some(historical_id),
+        ))
+        .await;
     }
     race(fixture, &token, &body, Revoke::Purchase(id)).await;
     assert_eq!(exposure(), 1);

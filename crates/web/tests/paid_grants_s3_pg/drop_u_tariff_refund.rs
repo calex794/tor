@@ -86,12 +86,7 @@ async fn step_up(
     token
 }
 
-pub(super) async fn verify(
-    fixture: &Fixture<'_>,
-    pool: &sqlx::PgPool,
-    old: &Buyer,
-    new: &Buyer,
-) {
+pub(super) async fn verify(fixture: &Fixture<'_>, pool: &sqlx::PgPool, old: &Buyer, new: &Buyer) {
     let (moderator, token) = user(
         &PgAccounts::from_pool(pool.clone()),
         "drop-u-history-refund-admin@tor-ci.example",
@@ -139,9 +134,7 @@ fn assert_finance(fixture: &Fixture<'_>, old: &Buyer, new: &Buyer) {
     assert_eq!(
         pg(
             fixture.url,
-            &format!(
-                "SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}"
-            ),
+            &format!("SELECT balance_minor FROM reader_wallet_accounts WHERE user_id={buyer}"),
         ),
         "600"
     );

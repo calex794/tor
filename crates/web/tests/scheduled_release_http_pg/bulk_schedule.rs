@@ -52,6 +52,34 @@ pub(super) async fn verify(
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = send(app, "POST", &path, &body, cookie, "http://127.0.0.1:9999").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
+    for action in [
+        "bulk_schedule_preview",
+        "bulk_move_preview",
+        "bulk_cancel_preview",
+        "bulk_publish_preview",
+        "bulk_archive_preview",
+        "bulk_restore_preview",
+        "published_withdrawal_preview",
+    ] {
+        let mut bad = format!("action={action}&bulk_numbers=6-5&csrf_token={csrf}");
+        let has_date = matches!(action, "bulk_schedule_preview" | "bulk_move_preview");
+        if has_date {
+            bad.push_str("&bulk_utc=");
+            bad.push_str(&percent_encode(utc));
+        }
+        let (status, hidden) = send(app, "POST", &path, &bad, outsider, ORIGIN).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert!(!hidden.contains("bulk_numbers"));
+        let (status, retry) = send(app, "POST", &path, &bad, cookie, ORIGIN).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(retry.contains(&format!(r#"name="action" value="{action}""#)));
+        assert!(retry.contains(r#"value="6-5" name="bulk_numbers""#));
+        assert_eq!(retry.matches(r#"name="bulk_numbers""#).count(), 1);
+        assert!(!retry.contains("bulk_plan"));
+        if has_date {
+            assert!(retry.contains(&format!(r#"value="{utc}""#)));
+        }
+    }
     let (status, html) = send(app, "POST", &path, &body, cookie, ORIGIN).await;
     assert_eq!(status, StatusCode::OK);
     assert!(html.contains("Главы: 5, 6."));

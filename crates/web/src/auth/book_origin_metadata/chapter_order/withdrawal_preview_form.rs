@@ -1,4 +1,5 @@
 //! Preview only. No submit-to-withdraw action or change to reader rights.
+use super::preview_recovery::retry_preview;
 use super::{
     bulk_schedule_form::chapter_numbers_with_min, deny, error, layout, pages, private_response,
     session_token_digest, AuthState, OrderForm,
@@ -41,7 +42,9 @@ pub(super) async fn submit(
     };
     let numbers = match chapter_numbers_with_min(raw, 1) {
         Ok(numbers) => numbers,
-        Err(err) => return error(err),
+        Err(err) => {
+            return retry_preview(state, headers, actor, book, &input, err).await;
+        }
     };
     let Some(token) = state.cookies.session_token(headers) else {
         return deny(StatusCode::UNAUTHORIZED);
@@ -52,7 +55,9 @@ pub(super) async fn submit(
         .await
     {
         Ok(preview) => preview,
-        Err(err) => return error(err),
+        Err(err) => {
+            return retry_preview(state, headers, actor, book, &input, err).await;
+        }
     };
     let mut list = String::new();
     for row in preview.chapters {

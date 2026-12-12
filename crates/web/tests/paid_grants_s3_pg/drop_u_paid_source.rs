@@ -107,6 +107,8 @@ pub(super) async fn verify(
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
     let (buyer, token) = user(&accounts, "drop-u-paid-pack-buyer@tor-ci.example").await;
+    let (historical, historical_token) =
+        user(&accounts, "drop-u-paid-pack-historical@tor-ci.example").await;
     let (subscriber, layer_token) = user(&accounts, "drop-u-paid-pack-layer@tor-ci.example").await;
     let (_, outsider) = user(&accounts, "drop-u-paid-pack-outsider@tor-ci.example").await;
     let chapter = member.pinned.chapter_id.get();
@@ -115,7 +117,7 @@ pub(super) async fn verify(
         url,
         &format!(
             "INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency)
-                  VALUES({buyer},600,'RUB'),({subscriber},300,'RUB')"
+                  VALUES({buyer},600,'RUB'),({subscriber},300,'RUB'),({historical},600,'RUB')"
         ),
     );
     let delivery = Arc::new(
@@ -270,14 +272,32 @@ pub(super) async fn verify(
         .await
         .unwrap()
         .unwrap();
+    // Keep the original rate-limit/race witness independent of the extra
+    // browser reads; both purchases are genuine and pinned to the same edition.
+    let historical_id = PgCheckout::new(pool.clone())
+        .checkout_once(
+            &PurchaseCommand::new(
+                PositiveId::new(historical).unwrap(),
+                WalletId::new(historical).unwrap(),
+                member.pinned,
+                MoneyMinor::new(175).unwrap(),
+                IdempotencyKey::parse(&generate_session_token()).unwrap(),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap()
+        .purchase_id
+        .get();
+    let historical_body = json!({"purchase_id": historical_id.to_string()}).to_string();
     let opened = switch_tariff(&books, &selected, owner, book, &paid, 0).await;
     exact(
-        request(&app, chapter, &token, &csrf, &body).await,
+        request(&app, chapter, &historical_token, &csrf, &historical_body).await,
         member.pinned.version_id,
     )
     .await;
     assert_eq!(
-        request(&app, chapter, &outsider, &csrf, &body)
+        request(&app, chapter, &outsider, &csrf, &historical_body)
             .await
             .status(),
         StatusCode::FORBIDDEN
@@ -286,18 +306,18 @@ pub(super) async fn verify(
         &app,
         Some(&failing),
         member.pinned,
-        (purchase_id, &token),
+        (historical_id, &historical_token),
         None,
     )
     .await;
     switch_tariff(&books, &selected, owner, book, &opened, 175).await;
     exact(
-        request(&app, chapter, &token, &csrf, &body).await,
+        request(&app, chapter, &historical_token, &csrf, &historical_body).await,
         member.pinned.version_id,
     )
     .await;
     assert_eq!(
-        request(&app, chapter, &outsider, &csrf, &body)
+        request(&app, chapter, &outsider, &csrf, &historical_body)
             .await
             .status(),
         StatusCode::FORBIDDEN
@@ -306,13 +326,21 @@ pub(super) async fn verify(
         .compare_and_select(member, STORE, 1, None)
         .await
         .unwrap());
+    // Preserve the original buyer's explicit SINGLE check, too.
     exact(
         request(&app, chapter, &token, &csrf, &body).await,
         member.pinned.version_id,
     )
     .await;
     assert_eq!(exposure(), 1);
-    browser::verify(&app, None, member.pinned, (purchase_id, &token), None).await;
+    browser::verify(
+        &app,
+        None,
+        member.pinned,
+        (historical_id, &historical_token),
+        None,
+    )
+    .await;
     assert!(selections
         .compare_and_select(member, STORE, 2, Some(pack))
         .await

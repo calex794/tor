@@ -60,12 +60,7 @@ async fn buy(
     }
 }
 
-async fn assert_text(
-    fixture: &Fixture<'_>,
-    pool: &sqlx::PgPool,
-    buyer: &Buyer,
-    expected: &str,
-) {
+async fn assert_text(fixture: &Fixture<'_>, pool: &sqlx::PgPool, buyer: &Buyer, expected: &str) {
     let actual = read_paid_encrypted_chapter_source(
         &PgDirectEntitlements::new(pool.clone()),
         &PgPaidStorage::new(pool.clone()),
@@ -222,7 +217,12 @@ pub(super) async fn verify(fixture: &Fixture<'_>, store: &S3PrivateStore, kek: &
     assert_text(fixture, pool, &old, MARKDOWN).await;
     assert_text(fixture, pool, &new, V2).await;
     assert_images(fixture, &old, &new).await;
-    Box::pin(browser::verify(fixture, &old.token, Some(old.purchase.get()))).await;
+    Box::pin(browser::verify(
+        fixture,
+        &old.token,
+        Some(old.purchase.get()),
+    ))
+    .await;
     let chapter = old.pinned.chapter_id.get();
     assert_eq!(
         scalar(
@@ -234,7 +234,10 @@ pub(super) async fn verify(fixture: &Fixture<'_>, store: &S3PrivateStore, kek: &
     println!("DROP_U_TARIFF_SUPERSEDED_PURCHASE_OK");
     refund::verify(fixture, pool, &old, &new).await;
     change(fixture, &books, &free, 175).await;
-    assert_eq!(books.encrypted_chapter(old.pinned).await.unwrap(), Some(original));
+    assert_eq!(
+        books.encrypted_chapter(old.pinned).await.unwrap(),
+        Some(original)
+    );
     assert_text(fixture, pool, &new, V2).await;
     refund::assert_revoked(fixture, pool, &old).await;
     println!("DROP_U_TARIFF_FINANCIAL_REFUND_OK");
