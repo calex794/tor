@@ -55,7 +55,7 @@ pub(super) fn page(status: Option<&Status>, csrf: &str, enabled: bool) -> String
             ("validated", false, _) => "Готова к активации",
             _ => "Отклонена",
         };
-        write!(out,r#"<article class="book-section-card audience-book-row" data-testid="contextual-generation" data-generation="{}" data-status="{}"><h3>{}</h3><p>{}</p><p>{}</p>"#,escape_html(&g.id),escape_html(&g.status),escape_html(&g.id).replace("-", "-<wbr>"),label,escape_html(&g.created_at)).expect("String");
+        write!(out,r#"<article class="book-section-card audience-book-row" data-testid="contextual-generation" data-generation="{}" data-status="{}"><h3>{}</h3><p>{}</p><p>{}</p>"#,escape_html(&g.id),escape_html(&g.status),escape_html(&g.id).replace('-', "-<wbr>"),label,escape_html(&g.created_at)).expect("String");
         if g.status == "validated" && (!is_active || s.held) {
             form(
                 &mut out,
