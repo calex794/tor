@@ -237,3 +237,19 @@ and explicit final SINGLE restoration. Mandatory
 DROP_U_TARIFF_SEO_SELECTION_OK. No new SEO route or production source
 activation; the explicit selected G source in the fixture supplies the
 bytes. Guest HTTP and illustrated projection parity remain distinct gates.
+
+## DROP-U2d3a: C-08 retained free pin through the real tariff command
+
+The existing C-08 selected-source and live pin authority stay unchanged.
+Exercise the actual verified manual CAS in both physical placements:
+bookmark without pin, verified exact FREE delivery and C-08 confirmation,
+FREE -> PAID, historical source read without a new purchase, denial of a
+late confirmation while PAID, outsider/wrong-edition denial, hold/session
+and removal fences, PAID -> FREE and stable original pin. A selected PACK
+provider failure must not downgrade to canonical SINGLE; the explicit
+SINGLE selection must work with a failing unused PACK provider. Verify
+that the tariff command leaves the edition/object/placement and all pins
+intact. No entitlement, migration, route or production activation change.
+Mandatory DROP_U_TARIFF_SAVED_FREE_SINGLE_PACK_OK. The fixture uses the
+existing trusted C-08 issuance/confirmation port, not fabricated pin rows;
+earlier browser/HTTP evidence remains required separately.
