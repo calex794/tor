@@ -3,6 +3,7 @@ use super::feedback::FeedbackError;
 
 pub const MAX_TOPICS: usize = 16;
 pub const MAX_TOPIC_BYTES: usize = 96;
+pub const MAX_EXCLUDED_OWNERS: usize = 16;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TopicPreferences {
@@ -13,12 +14,21 @@ pub struct TopicPreferences {
     pub excluded_genres: Vec<String>,
     pub excluded_tags: Vec<String>,
     pub excluded_fandoms: Vec<String>,
+    pub excluded_owner_ids: Vec<i64>,
 }
 
 impl TopicPreferences {
     pub fn normalize(&mut self) -> Result<(), FeedbackError> {
         if self.revision < 0 || self.revision == i64::MAX {
             return Err(FeedbackError::Invalid);
+        }
+        if self.excluded_owner_ids.iter().any(|id| *id <= 0) {
+            return Err(FeedbackError::Invalid);
+        }
+        self.excluded_owner_ids.sort_unstable();
+        self.excluded_owner_ids.dedup();
+        if self.excluded_owner_ids.len() > MAX_EXCLUDED_OWNERS {
+            return Err(FeedbackError::Limited);
         }
         for terms in [
             &mut self.preferred_genres,
@@ -75,6 +85,20 @@ mod tests {
         settings.excluded_tags = vec!["x".repeat(MAX_TOPIC_BYTES + 1)];
         assert_eq!(settings.normalize(), Err(FeedbackError::Invalid));
         settings.excluded_tags = (0..=MAX_TOPICS).map(|n| n.to_string()).collect();
+        assert_eq!(settings.normalize(), Err(FeedbackError::Limited));
+    }
+
+    #[test]
+    fn owner_exclusions_use_bounded_positive_canonical_ids() {
+        let mut settings = TopicPreferences {
+            excluded_owner_ids: vec![30, 2, 30],
+            ..Default::default()
+        };
+        settings.normalize().unwrap();
+        assert_eq!(settings.excluded_owner_ids, vec![2, 30]);
+        settings.excluded_owner_ids.push(0);
+        assert_eq!(settings.normalize(), Err(FeedbackError::Invalid));
+        settings.excluded_owner_ids = (1..=17).collect();
         assert_eq!(settings.normalize(), Err(FeedbackError::Limited));
     }
 }

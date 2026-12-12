@@ -155,3 +155,66 @@ async fn explicit_topics_are_private_revisioned_and_feed_interests() {
         Err(FeedbackError::Forbidden)
     );
 }
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn explicit_owner_exclusion_applies_before_rec_limit_not_to_direct_seed() {
+    use tor_recommendations::domain::topic_preferences::TopicPreferences;
+
+    let (pool, store, actor, _) = fixture("owner-settings").await;
+    let digest: [u8; 32] = sha2::Sha256::digest(format!("owner-settings:{actor}")).into();
+    sqlx::query(
+        "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')",
+    )
+    .bind(digest.as_slice())
+    .bind(actor)
+    .execute(&pool)
+    .await
+    .unwrap();
+    // Fresh owner with immutable economics; retire the book rather than delete
+    // owned accounting history when the disposable fixture is finished.
+    let owner: i64 = sqlx::query_scalar(
+        "INSERT INTO users(email_normalized,display_name,password_hash)
+         VALUES(gen_random_uuid()::text||'@tor-ci.example','Excluded author','$argon2id$test')
+         RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let blocked: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         VALUES('ci:owner-pref:'||gen_random_uuid()::text,'ru','Excluded owner book','public','basic',$1)
+         RETURNING id",
+    )
+    .bind(owner)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let key = blocked.to_string();
+    let before = store.feed(Some(actor), None, 20).await.unwrap();
+    assert!(before.items.iter().any(|item| item.book_id == key));
+    let settings = TopicPreferences {
+        excluded_owner_ids: vec![owner],
+        ..Default::default()
+    };
+    assert_eq!(
+        store
+            .save_topic_preferences(actor, &digest, settings)
+            .await
+            .unwrap(),
+        1
+    );
+    let read = store.topic_preferences(actor, &digest).await.unwrap();
+    assert_eq!(read.excluded_owner_ids, vec![owner]);
+    let filtered = store.feed(Some(actor), None, 20).await.unwrap();
+    assert!(filtered.items.iter().all(|item| item.book_id != key));
+    let guest = store.feed(None, None, 20).await.unwrap();
+    assert!(guest.items.iter().any(|item| item.book_id == key));
+    assert!(store.feed(Some(actor), Some(blocked), 20).await.is_ok());
+    assert_eq!(counts(&pool, actor).await, (0, 0, 0, 0));
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(blocked)
+        .execute(&pool)
+        .await
+        .unwrap();
+}

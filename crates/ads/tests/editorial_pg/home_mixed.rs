@@ -287,3 +287,67 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
         .all(|card| card.campaign_id != campaign.campaign_id));
     fixture.clean().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn owner_exclusion_blocks_all_of_an_owners_campaigns_and_organic_books() {
+    let mut fixture = Fixture::new().await;
+    let owner = user(
+        &fixture.pool,
+        &format!("home-block-owner-{}", fixture.stamp),
+        false,
+    )
+    .await;
+    let viewer = user(
+        &fixture.pool,
+        &format!("home-block-viewer-{}", fixture.stamp),
+        false,
+    )
+    .await;
+    fixture.extra_owners.extend([owner.user_id, viewer.user_id]);
+    let first = fixture
+        .owned_book("owner-one", "basic", Some(owner.user_id))
+        .await;
+    let second = fixture
+        .owned_book("owner-two", "basic", Some(owner.user_id))
+        .await;
+    let campaign = fixture
+        .active(first, PromotionSlot::HomePromoStrip, 8300)
+        .await;
+    assert!(Editorial::new(&fixture.store)
+        .cards(Some(&viewer), PromotionSlot::HomePromoStrip, None)
+        .await
+        .unwrap()
+        .iter()
+        .any(|card| card.campaign_id == campaign.campaign_id));
+    sqlx::query(
+        "INSERT INTO rec_topic_preferences(user_id,revision,excluded_owner_ids)
+         VALUES($1,1,ARRAY[$2::bigint])",
+    )
+    .bind(viewer.user_id)
+    .bind(owner.user_id)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let cards = HomeShelf::new(&fixture.store)
+        .cards(Some(&viewer))
+        .await
+        .unwrap();
+    assert_eq!(cards.len(), 40);
+    assert!(cards
+        .iter()
+        .all(|card| ![first, second].contains(&card.book_id())));
+    assert!(Editorial::new(&fixture.store)
+        .cards(Some(&viewer), PromotionSlot::HomePromoStrip, None)
+        .await
+        .unwrap()
+        .iter()
+        .all(|card| card.campaign_id != campaign.campaign_id));
+    assert!(Editorial::new(&fixture.store)
+        .cards(None, PromotionSlot::HomePromoStrip, None)
+        .await
+        .unwrap()
+        .iter()
+        .any(|card| card.campaign_id == campaign.campaign_id));
+    fixture.clean().await;
+}
