@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+use tor_ads::domain::home_allocation::{weighted_order, WeightedCandidate, MAX_SLOTS};
 use tor_ads::{
     domain::editorial::*, repositories::editorial::PgEditorial, services::editorial::Editorial,
 };
@@ -679,29 +680,6 @@ async fn chapter_end_editorial_skips_disjoint_genres_but_preserves_other_slots()
     f.clean().await;
 }
 
-fn matches_home_rotation(eligible: &[i64], actual: &[i64], before: i64, after: i64) -> bool {
-    [before, after].into_iter().any(|bucket| {
-        let start = bucket.rem_euclid(eligible.len() as i64) as usize;
-        eligible
-            .iter()
-            .cycle()
-            .skip(start)
-            .take(actual.len())
-            .copied()
-            .eq(actual.iter().copied())
-    })
-}
-
-#[test]
-fn home_rotation_covers_every_position_with_a_stable_candidate_set() {
-    let ids = [11, 12, 13, 14];
-    assert!(matches_home_rotation(&ids, &[11, 12], 0, 0));
-    assert!(matches_home_rotation(&ids, &[12, 13], 1, 1));
-    assert!(matches_home_rotation(&ids, &[13, 14], 2, 2));
-    assert!(matches_home_rotation(&ids, &[14, 11], 3, 3));
-    assert!(!matches_home_rotation(&ids, &[11, 12], 2, 2));
-}
-
 #[tokio::test]
 #[ignore]
 async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
@@ -739,16 +717,28 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
     let mut books = Vec::new();
     for index in 0..42_u32 {
         let id = fixture.book(&format!("promo-row-{index}"), "basic").await;
+        let mut command = create(id, PromotionSlot::HomePromoStrip);
+        let priority = (index % 5) * 20;
+        command.details.as_mut().unwrap().priority = i16::try_from(priority).unwrap();
+        let key = 1000 + index * 2;
+        let draft = editorial
+            .execute(&fixture.admin, &key_string(key), &command)
+            .await
+            .unwrap();
         fixture
-            .active(id, PromotionSlot::HomePromoStrip, 1000 + index * 2)
-            .await;
-        books.push(id);
+            .act(&draft, Action::Activate, key + 1)
+            .await
+            .unwrap();
+        books.push(WeightedCandidate {
+            book_id: id,
+            weight: priority + 1,
+        });
     }
     fixture
-        .active(books[1], PromotionSlot::HomePromoStrip, 2000)
+        .active(books[1].book_id, PromotionSlot::HomePromoStrip, 2000)
         .await;
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
-        .bind(books[0])
+        .bind(books[0].book_id)
         .execute(&fixture.pool)
         .await
         .unwrap();
@@ -766,7 +756,14 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
         .unwrap();
     assert_eq!(row.len(), 40);
     let ids = row.iter().map(|card| card.book_id).collect::<Vec<_>>();
-    assert!(matches_home_rotation(&books[1..], &ids, before, after));
+    let eligible = &books[1..];
+    assert!([before, after].into_iter().any(|bucket| {
+        weighted_order(eligible, MAX_SLOTS, bucket)
+            .unwrap()
+            .into_iter()
+            .map(|index| eligible[index].book_id)
+            .eq(ids.iter().copied())
+    }));
     assert_eq!(
         ids.iter().collect::<std::collections::HashSet<_>>().len(),
         40
