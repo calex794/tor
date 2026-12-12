@@ -21,7 +21,7 @@ pub(super) const RANKED_INTERESTS_CTE: &str = r#"
     ),
     explicit_topics AS (
       SELECT preferred_genres AS genres,preferred_tags AS tags,preferred_fandoms AS fandoms
-      FROM rec_topic_preferences WHERE user_id=$1
+      FROM rec_topic_scope
     ),
     topic_sources AS (
       SELECT * FROM favored UNION ALL SELECT * FROM explicit_topics
@@ -50,8 +50,9 @@ impl PgRecommendations {
         if actor <= 0 {
             return Err(FeedbackError::Invalid);
         }
+        let topic_scope = self.topic_scope_cte().await?;
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}, {REC_CANDIDATES_CTE}, {RANKED_INTERESTS_CTE}
+            "{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}, {RANKED_INTERESTS_CTE}
              SELECT genres,tags,fandoms FROM interests
              WHERE EXISTS(SELECT 1 FROM sessions s JOIN users u ON u.id=s.user_id
                WHERE s.user_id=$1 AND s.token_hash=$2 AND u.account_state='active'

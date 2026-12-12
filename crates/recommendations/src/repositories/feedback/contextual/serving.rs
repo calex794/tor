@@ -23,6 +23,7 @@ impl PgRecommendations {
         if !candidate {
             return Ok(None);
         }
+        let topic_scope = self.topic_scope_cte().await?;
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET TRANSACTION READ ONLY")
             .execute(&mut *tx)
@@ -33,7 +34,7 @@ impl PgRecommendations {
         sqlx::query("SET LOCAL statement_timeout='300ms'")
             .execute(&mut *tx)
             .await?;
-        let sql=format!("{ACTOR_DISCOVERY_CTE}, {REC_CANDIDATES_CTE}, active AS (
+        let sql=format!("{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}, active AS (
           SELECT g.id FROM rec_runtime_policy p JOIN rec_generations g ON g.id=p.active_generation
           WHERE p.singleton AND NOT p.hold AND p.rollout_percent=100 AND g.model_version=$5
             AND g.status='validated' AND g.finished_at IS NOT NULL AND octet_length(g.manifest_hash)=32

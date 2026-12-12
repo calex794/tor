@@ -22,8 +22,9 @@ impl PgRecommendations {
         if occupied.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
+        let topic_scope = self.topic_scope_cte().await?;
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}, {REC_CANDIDATES_CTE}
+            "{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}
              SELECT b.id,b.title FROM rec_actor_candidates b
              WHERE NOT(b.id=ANY($2::bigint[]))
                AND ($1::bigint IS NULL OR EXISTS(
@@ -84,8 +85,9 @@ impl PgRecommendations {
         }
         // The actor is used only for current discovery rights and explicit
         // exclusions. Their absence does not create a preference or REC scope.
+        let topic_scope = self.topic_scope_cte().await?;
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}, {REC_CANDIDATES_CTE}
+            "{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}
              SELECT b.id,b.title,
                (COALESCE(p.feedback_epoch,0)*$4+COALESCE(f.revision,0)) AS revision
              FROM rec_actor_candidates b

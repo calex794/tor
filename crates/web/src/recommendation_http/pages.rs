@@ -188,11 +188,17 @@ pub(super) async fn page(
          Вернуть книгу можно в списке ниже. Это явный выбор в вашей учётной записи; \
          он не включает учёт посещений и чтения.</p>",
     );
-    let preferences = match state.store.topic_preferences(user_id, &digest).await {
-        Ok(value) => value,
+    match state.store.topic_preferences_available().await {
+        Ok(true) => {
+            let preferences = match state.store.topic_preferences(user_id, &digest).await {
+                Ok(value) => value,
+                Err(error) => return api::error(error),
+            };
+            body.push_str(&super::topics::form(&preferences, &csrf));
+        }
+        Ok(false) => {}
         Err(error) => return api::error(error),
-    };
-    body.push_str(&super::topics::form(&preferences, &csrf));
+    }
     body.push_str("<h2>Скрытые книги</h2>");
     for book in &hidden {
         let _ = write!(

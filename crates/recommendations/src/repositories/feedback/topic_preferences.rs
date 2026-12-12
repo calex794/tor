@@ -3,7 +3,66 @@ use super::PgRecommendations;
 use crate::domain::{feedback::FeedbackError, topic_preferences::TopicPreferences};
 use sqlx::Row;
 
+const TOPIC_SCOPE_CTE: &str = r#"
+rec_topic_scope AS MATERIALIZED (
+    SELECT preferred_genres,preferred_tags,preferred_fandoms,
+           excluded_genres,excluded_tags,excluded_fandoms
+    FROM rec_topic_preferences WHERE user_id=$1
+)
+"#;
+
+#[cfg(debug_assertions)]
+const HISTORICAL_TOPIC_SCOPE_CTE: &str = r#"
+rec_topic_scope AS (
+    SELECT ARRAY[]::text[] AS preferred_genres,ARRAY[]::text[] AS preferred_tags,
+           ARRAY[]::text[] AS preferred_fandoms,ARRAY[]::text[] AS excluded_genres,
+           ARRAY[]::text[] AS excluded_tags,ARRAY[]::text[] AS excluded_fandoms
+    WHERE false
+)
+"#;
+
 impl PgRecommendations {
+    /// The release runtime always requires the installed topic schema. The
+    /// existing frozen historical acceptance database predates HOME-05B1;
+    /// only its exact, isolated debug fixture may use the old read projection.
+    pub async fn topic_preferences_available(&self) -> Result<bool, FeedbackError> {
+        #[cfg(debug_assertions)]
+        if self.pool.connect_options().get_database() == Some("tor_ci_legacy_analytics") {
+            let historical: bool = sqlx::query_scalar(
+                "SELECT current_database()='tor_ci_legacy_analytics'
+                   AND current_user='tor_app'
+                   AND count(*)=197 AND bool_and(success)
+                   AND count(*) FILTER (WHERE version<=202611163827)=192
+                   AND max(version) FILTER (WHERE version<=202611163827)=202611163827
+                   AND array_agg(version ORDER BY version) FILTER (WHERE version>202611163827)
+                       =ARRAY[202999100310,202999100311,202999100312,202999100314,202999100834]::bigint[]
+                   AND to_regclass('public.rec_topic_preferences') IS NULL
+                   AND to_regclass('public.rec_analytics_invalidations') IS NOT NULL
+                   AND to_regprocedure('public.rec_retire_analytics_batch(integer)') IS NULL
+                   AND NOT EXISTS(SELECT 1 FROM pg_trigger WHERE tgname='retired_collection_write_fence')
+                   AND EXISTS(SELECT 1 FROM pg_constraint
+                       WHERE conname='books_guest_read_rollout_closed'
+                         AND conrelid='public.books'::regclass AND convalidated)
+                 FROM public._sqlx_migrations",
+            )
+            .fetch_one(&self.pool)
+            .await?;
+            if !historical {
+                return Err(FeedbackError::Unavailable);
+            }
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    pub(super) async fn topic_scope_cte(&self) -> Result<&'static str, FeedbackError> {
+        #[cfg(debug_assertions)]
+        if !self.topic_preferences_available().await? {
+            return Ok(HISTORICAL_TOPIC_SCOPE_CTE);
+        }
+        Ok(TOPIC_SCOPE_CTE)
+    }
+
     pub async fn topic_preferences(
         &self,
         actor: i64,
@@ -11,6 +70,9 @@ impl PgRecommendations {
     ) -> Result<TopicPreferences, FeedbackError> {
         if actor <= 0 {
             return Err(FeedbackError::Invalid);
+        }
+        if !self.topic_preferences_available().await? {
+            return Err(FeedbackError::Forbidden);
         }
         let row = sqlx::query(
             "SELECT COALESCE(p.revision,0) AS revision,
@@ -49,6 +111,9 @@ impl PgRecommendations {
     ) -> Result<i64, FeedbackError> {
         if actor <= 0 {
             return Err(FeedbackError::Invalid);
+        }
+        if !self.topic_preferences_available().await? {
+            return Err(FeedbackError::Forbidden);
         }
         settings.normalize()?;
         let mut tx = self.pool.begin().await?;

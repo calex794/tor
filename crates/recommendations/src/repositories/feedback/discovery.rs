@@ -33,8 +33,8 @@ pub(crate) const REC_CANDIDATES_CTE: &str = r#"
 rec_actor_candidates AS NOT MATERIALIZED (
     SELECT b.id,b.title,b.created_at FROM rec_actor_books b
     JOIN books meta ON meta.id=b.id
-    WHERE NOT EXISTS(SELECT 1 FROM rec_topic_preferences p
-        WHERE p.user_id=$1 AND (meta.genres && p.excluded_genres
-            OR meta.tags && p.excluded_tags OR meta.fandoms && p.excluded_fandoms))
+    WHERE NOT EXISTS(SELECT 1 FROM rec_topic_scope p
+        WHERE meta.genres && p.excluded_genres
+            OR meta.tags && p.excluded_tags OR meta.fandoms && p.excluded_fandoms)
 )
 "#;

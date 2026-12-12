@@ -208,9 +208,26 @@ async function observedCard(page,card,campaign,before,response,events){
   await orderPicker.locator('summary').click();
   await orderPicker.locator('[data-tor-home-reset]').click();
   assert((await homeOrder()).indexOf('editorial')>(await homeOrder()).indexOf('latest'));
-  await publicPage.goto(base+'/');await publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"] a`).click();await publicPage.waitForURL(base+`/books/${promoted}`);
+  const beforeClick=expectObservations?sums(campaigns[0]):[0,0,0,0];
+  const clickPage=await publicPage.goto(base+'/');
+  const clickCard=publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"]`);
+  if(expectObservations){
+   await publicPage.bringToFront();
+   await clickCard.scrollIntoViewIfNeeded();
+   await observedCard(publicPage,clickCard,campaigns[0],beforeClick[2],clickPage,publicEvents);
+  }
+  const clickProof=await clickCard.getAttribute('data-flow-proof');
+  await clickCard.locator('a').click();await publicPage.waitForURL(base+`/books/${promoted}`);
   assert.equal(await publicPage.locator('.editorial-promotion').count(),0);
-  if(expectObservations){await poll(()=>{const [opportunities,rendered,views,clicks]=sums(campaigns[0]);assert.ok(opportunities>=1&&rendered>=1&&views>=1&&clicks>=1);});await privateResponse(await page.goto(base+`/odmen/audience/exposure?source=editorial&campaign=${campaigns[0]}&days=7`));}
+  if(expectObservations){
+   try{
+    await poll(()=>{const [opportunities,rendered,views,clicks]=sums(campaigns[0]);assert.ok(opportunities>=1&&rendered>=1&&views>beforeClick[2]&&clicks>beforeClick[3]);});
+   }catch(error){
+    const callbacks=publicEvents.filter(event=>event.proof===clickProof).map(({kind,status})=>({kind,status}));
+    throw new Error(`Editorial click diagnostics: ${JSON.stringify({before:beforeClick,after:sums(campaigns[0]),callbacks})}`,{cause:error});
+   }
+   await privateResponse(await page.goto(base+`/odmen/audience/exposure?source=editorial&campaign=${campaigns[0]}&days=7`));
+  }
   await publicPage.goto(base+'/catalog');assert.equal(await publicPage.locator('.editorial-promotion').count(),0);
   await action(page,campaigns[0],'pause');await publicPage.goto(base+'/');assert.equal(await publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"]`).count(),0);
   await page.goto(base+PAGE);const editable=page.locator(`[data-editorial-management="${campaigns[0]}"]`);await editable.getByText('Изменить расписание и приоритет',{exact:true}).click();

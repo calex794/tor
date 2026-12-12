@@ -52,8 +52,9 @@ impl PgRecommendations {
         // existing REC serving path. No private title/metadata is selected.
         // The three independently bounded branches protect the owner and team
         // pools from being crowded out by the much larger other-owner catalogue.
+        let topic_scope = self.topic_scope_cte().await?;
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}, {REC_CANDIDATES_CTE},
+            "{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE},
             origin AS (
               SELECT b.id,b.owner_user_id,b.genres,b.tags,b.target_language
               FROM books b JOIN rec_actor_books access ON access.id=b.id
