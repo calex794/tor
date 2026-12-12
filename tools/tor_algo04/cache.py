@@ -91,22 +91,22 @@ def refresh():
 
 
 def compare(expect_hit, role="guest", slot="home_featured", user="NULL", digest="NULL"):
-    # The mutation checks use exact A4 as an additional reference, and assert
-    # specific changed campaign/book identities. Stable load uses fixture oracle.
+    # Compare exact A4, original A5 and the real split branch in one snapshot.
     args = f"{user},'{slot}',NULL,{digest}"
     result = arena.psql(
         "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n"
         "SET LOCAL statement_timeout='750ms'; SET LOCAL lock_timeout='75ms';\n"
-        + HIT + ";\n"
+        + HIT + " AS cache_hit \\gset\n\\echo :cache_hit\n"
         + "\n".join(f"PREPARE {name}(bigint,text,bigint,bytea) AS {arena.QUERIES[name]};"
-                    for name in ("a4","a5"))
-        + f"\n\\echo A4\nEXECUTE a4({args});\n\\echo A5\nEXECUTE a5({args});\nCOMMIT;"
+                    for name in ("a4","a5","a5b"))
+        + f"\n\\echo A4\nEXECUTE a4({args});\n\\echo A5\nEXECUTE a5({args});"
+        + f"\n\\echo A5B\n\\if :cache_hit\nEXECUTE a5b({args});\n\\else\nEXECUTE a4({args});\n\\endif\nCOMMIT;"
     ).splitlines()
     arena.require(result[0] == ("t" if expect_hit else "f"), f"unexpected cache validity: {role}")
-    idx4, idx5 = result.index("A4"), result.index("A5")
-    rows4, rows5 = result[idx4+1:idx5], result[idx5+1:]
-    arena.require(rows4 == rows5, f"A4/A5 changed-state mismatch: {role}")
-    return rows5
+    idx4, idx5, idxb = (result.index(label) for label in ("A4","A5","A5B"))
+    rows4, rows5, rowsb = result[idx4+1:idx5], result[idx5+1:idxb], result[idxb+1:]
+    arena.require(rows4 == rows5 == rowsb, f"A4/A5/A5B changed-state mismatch: {role}")
+    return rowsb
 
 
 def assert_hit_plan():
@@ -125,6 +125,31 @@ def assert_hit_plan():
     arena.require(fallback and all(n.get("Actual Loops", -1)==0 for n in fallback),
                   "warm cache still scans editorial_campaigns")
     return plan
+
+
+def split_plans():
+    # Compare the real generic/custom shapes on the same warm fixture.
+    plans = {}
+    for mode in ("force_custom_plan", "force_generic_plan"):
+        for name in ("a4", "a5", "a5b"):
+            raw = arena.psql(
+                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n"
+                "SET LOCAL statement_timeout='750ms'; SET LOCAL lock_timeout='75ms';\n"
+                f"SET LOCAL plan_cache_mode='{mode}';\n"
+                f"PREPARE {name}(bigint,text,bigint,bytea) AS {arena.QUERIES[name]};\n"
+                f"EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON,TIMING OFF) EXECUTE {name}(NULL,'home_promo_strip',NULL,NULL);\nCOMMIT;"
+            )
+            plan = json.loads(raw)[0]
+            if name == "a5b":
+                def nodes(node):
+                    yield node
+                    for child in node.get("Plans", []):
+                        yield from nodes(child)
+                arena.require(not any(n.get("Relation Name") == "editorial_campaigns"
+                                      for n in nodes(plan["Plan"])),
+                              "split warm plan touches live campaign table")
+            plans[f"{mode}-{name}"] = plan
+    return plans
 
 
 def admin_write(sql, rollback=False):

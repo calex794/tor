@@ -61,7 +61,7 @@ def verify_source():
     require(actual == MANIFEST["baseline_blob"], "baseline source drift")
     sql = re.search(r'let rows=sqlx::query\("(WITH [\s\S]*?)"\)\s*\.bind\(viewer', source.read_text())
     require(sql is not None and sql.group(1) == QUERIES["a0"], "not exact baseline")
-    require(NAMES == ("a0", "a1", "a2", "a4", "a5"), "unexpected variants")
+    require(NAMES == ("a0", "a1", "a2", "a4", "a5", "a5b"), "unexpected variants")
     for q in QUERIES.values():
         require(q.count("LIMIT (CASE WHEN") == 1 and q.count("cohort_size") >= 3, "lost rotation or limit")
 
@@ -212,7 +212,9 @@ def decode_output(raw):
             _, name, phase, trial = line.split()
             current = {"variant":name,"phase":phase,"trial":int(trial),"rows":[]}
         elif current is not None:
-            if line.startswith("RESULT "):
+            if line.startswith("CACHE_HIT "):
+                current["cache_hit"] = line.split()[1] == "t"
+            elif line.startswith("RESULT "):
                 _, current["status"], current["sqlstate"] = line.split()
             elif line == "END":
                 require("status" in current, "missing status")
@@ -225,7 +227,7 @@ def decode_output(raw):
             elif line.startswith("Time:"):
                 m = re.match(r"Time:\s+([\d.]+)\s+ms",line)
                 require(m is not None, "unexpected timing format")
-                current["client_ms"] = float(m.group(1))
+                current["client_ms"] = current.get("client_ms", 0.0) + float(m.group(1))
             elif line not in ("Timing is on.","Timing is off."):
                 current["rows"].append(line)
     require(bucket is not None and current is None, "incomplete transcript")

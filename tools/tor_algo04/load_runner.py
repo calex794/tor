@@ -13,7 +13,7 @@ from pathlib import Path
 import arena
 import cache
 
-VARIANTS = ("a4", "a5")
+VARIANTS = ("a4", "a5", "a5b")
 PROFILES = (
     ("dense100k", 100000, 129, 2),
     ("mixed100k", 100000, 1000, 300),
@@ -44,6 +44,26 @@ def sql_args(role, slot, host, users, hosts):
     return f"{uid},'{slot}',{hosts[host] if host else 'NULL'},{digest}"
 
 
+def emit_split(lines, trial, args):
+    # The cache gate and the selected SQL statement run in one RR snapshot.
+    # Include both measured statements; gate failure is not a cache hit.
+    lines.extend([
+        "SAVEPOINT bench;", f"\\echo BEGIN a5b timing {trial}",
+        "\\set ON_ERROR_STOP off", "\\timing on",
+        cache.HIT + " AS cache_hit \\gset",
+        "\\if :ERROR",
+        "\\timing off", "\\echo RESULT error :SQLSTATE", "ROLLBACK TO SAVEPOINT bench;",
+        "\\else",
+        "\\echo CACHE_HIT :cache_hit",
+        "\\if :cache_hit", f"EXECUTE a5b({args});",
+        "\\else", f"EXECUTE a4fallback({args});", "\\endif",
+        "\\timing off",
+        "\\if :ERROR", "\\echo RESULT error :SQLSTATE", "ROLLBACK TO SAVEPOINT bench;",
+        "\\else", "\\echo RESULT ok 00000", "\\endif", "\\endif",
+        "\\set ON_ERROR_STOP on", "\\echo END", "RELEASE SAVEPOINT bench;",
+    ])
+
+
 def run_client(worker, name, n, users, hosts, campaigns, barrier, mode="auto"):
     # Prepare a persistent connection before the simultaneous start. Each
     # request gets a fresh transaction; all bind combinations reuse its query.
@@ -65,18 +85,25 @@ def run_client(worker, name, n, users, hosts, campaigns, barrier, mode="auto"):
             "SELECT floor(extract(epoch FROM now())/300)::bigint AS bucket \\gset",
             "\\echo BUCKET :bucket",
         ])
-        arena.emit(lines, name, "timing", trial, sql_args(role, slot, host, users, hosts))
+        binds = sql_args(role, slot, host, users, hosts)
+        if name == "a5b":
+            emit_split(lines, trial, binds)
+        else:
+            arena.emit(lines, name, "timing", trial, binds)
         lines.append("COMMIT;")
     lines.extend([
         "SELECT 'PLAN_COUNTS '||generic_plans||' '||custom_plans "
-        f"FROM pg_prepared_statements WHERE name='{name}';",
+        f"FROM (SELECT sum(generic_plans) AS generic_plans,sum(custom_plans) AS custom_plans "
+        f"FROM pg_prepared_statements WHERE name IN ('{name}','a4fallback')) counts;",
         "\\q",
     ])
     try:
+        fallback = (f"PREPARE a4fallback(bigint,text,bigint,bytea) AS {arena.QUERIES['a4']};\n"
+                    if name == "a5b" else "")
         proc.stdin.write(
             f"SET plan_cache_mode='{mode}';\n"
             f"PREPARE {name}(bigint,text,bigint,bytea) AS {arena.QUERIES[name]};\n"
-            "\\echo READY\n"
+            + fallback + "\\echo READY\n"
         )
         proc.stdin.flush()
         arena.require(proc.stdout.readline().strip() == "READY", "client did not prepare")
@@ -103,7 +130,9 @@ def run_client(worker, name, n, users, hosts, campaigns, barrier, mode="auto"):
         match = re.search(r"(?m)^PLAN_COUNTS (\d+) (\d+)$", raw)
         arena.require(match is not None, "missing prepare counters")
         counts = {"generic": int(match[1]), "custom": int(match[2])}
-        arena.require(sum(counts.values()) == REQUESTS, "missing prepared executions")
+        # An unsuccessful gate never reaches the prepared card statement.
+        gate_errors = sum(s["status"] != "ok" and "cache_hit" not in s for s in samples) if name == "a5b" else 0
+        arena.require(sum(counts.values()) == REQUESTS - gate_errors, "missing prepared executions")
         return {"worker": worker, "finished": finished, "samples": samples, "plans": counts}
     except BaseException:
         barrier.abort()
@@ -122,6 +151,8 @@ def stats(samples):
     ok = [s["client_ms"] for s in samples if s["status"] == "ok"]
     return {
         "attempts": len(samples), "successes": len(ok),
+        "cache_hits": sum(s.get("cache_hit") is True for s in samples),
+        "cache_misses": sum(s.get("cache_hit") is False for s in samples),
         "timeouts": sum(s["status"] != "ok" and s["sqlstate"] in ("57014", "55P03") for s in samples),
         "unexpected_errors": sum(s["status"] != "ok" and s["sqlstate"] not in ("57014", "55P03") for s in samples),
         "mismatches": sum(s.get("equivalent") is False for s in samples),
@@ -180,19 +211,21 @@ def main():
         campaigns, users, hosts = arena.seed(n, c, u)
         cache.install()
         refresh_ms = cache.refresh()
-        (out/f"{profile}-cache.json").write_text(json.dumps({"refresh_ms":refresh_ms,"plan":cache.assert_hit_plan()},indent=2)+"\n")
+        (out/f"{profile}-cache.json").write_text(json.dumps({"refresh_ms":refresh_ms,"plan":cache.assert_hit_plan(), "split_plans": cache.split_plans()},indent=2)+"\n")
         groups = [(clients, "auto", VARIANTS) for clients in CLIENTS]
         if profile == "mixed1m":
             # Additional explicit generic-plan sensitivity, not production GUC.
-            groups.append((8, "force_generic_plan", ("a4","a5")))
+            groups.append((8, "force_generic_plan", VARIANTS))
         for gi,(clients,mode,variants) in enumerate(groups):
             offset = (pi+gi)%len(variants)
             for name in variants[offset:]+variants[:offset]:
                 report = run_group(name,n,clients,campaigns,users,hosts,mode)
                 report["profile"] = profile
                 s = report["stats"]
+                # A5 was rejected in round one; preserve its failures as evidence.
                 rejected |= bool(s["mismatches"] or s["unexpected_errors"]
-                                 or s["timeouts"])
+                                 or (name != "a5" and s["timeouts"])
+                                 or (name == "a5b" and s["cache_hits"] != s["attempts"]))
                 (out/f"{profile}-{clients}-{mode}-{name}.json").write_text(
                     json.dumps(report,indent=2)+"\n")
                 summary.append({k:v for k,v in report.items() if k != "workers"})

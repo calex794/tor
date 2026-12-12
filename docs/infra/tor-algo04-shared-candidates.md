@@ -30,3 +30,26 @@ count every error/mismatch, record p95/p99 only with enough samples.
 Measure cache rebuild time and plan loops. A5 must match A4/oracle and
 improve meaningful throughput/tail latency to justify its added complexity.
 Never merge this diagnostic branch; keep #1799 and #1800 independent.
+
+## Round two: split warm/cold execution (A5B)
+
+First run #1802 / 48983759435, job 150662394866: all mutation assertions
+completed; zero incorrect results. A5 rejected: 1M / 24 clients, A4 vs A5
+132.34 vs 120.17 successful SQL requests/s, p95 239.834 vs 540.990 ms,
+p99 305.939 vs 663.831 ms, A5 one timeout. At 1M / 8 forced generic
+141.21 vs 52.81 req/s. Do not deploy A5. The no-scan assertion alone
+does not establish performance; combined fallback branches may alter the
+planner estimates, a hypothesis requiring further evidence.
+
+A5B removes the fallback branch entirely from the prepared warm query.
+The epoch/time gate is read in the same REPEATABLE READ transaction as
+the selected prepared statement. On miss use unchanged A4; gate failure
+is a recorded failure, not an authorized hit. Sum gate and card SQL
+client times, include all transaction/branch overhead in wall throughput.
+Compare three variants across the existing matrix (14,256 auto-plan +
+1,152 forced generic executions). Record exact cache hits/misses and
+generic/custom EXPLAIN plans. Reject A5B timeouts, errors, mismatches or
+unexpected misses in stable warm workload. Retain A5 timeouts as evidence,
+not as an A5B failure. Mutation checks now compare all three in one snapshot.
+No change to the original runtime or CI gates. No concurrent refresh
+or production rollout until a meaningful repeatable win is demonstrated.
