@@ -34,7 +34,7 @@ concurrency:
 jobs:
   local-http-load:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     services:
       postgres:
         image: postgres:18
@@ -547,6 +547,11 @@ jobs:
           # Test script refuses any database other than the disposable tor_ci,
           # and the k6 harness hardcodes a localhost-only HTTP target.
           bash tests/load/catalog_dense_100k_ci.sh
+      - name: HOME-PERF-03 release shelf SQL comparison
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'i/tor-home-release-arena-01' }}
+        run: |
+          python3 -m py_compile tests/load/home_release_arena.py
+          python3 tests/load/home_release_arena.py
       - name: PERF-01 normalize existing k6 evidence
         if: always()
         run: |
