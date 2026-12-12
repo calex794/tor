@@ -197,7 +197,13 @@ async fn explicit_owner_exclusion_applies_before_rec_limit_not_to_direct_seed() 
         excluded_owner_ids: vec![owner],
         ..Default::default()
     };
-    assert_eq!(store.save_topic_preferences(actor, &digest, settings).await.unwrap(), 1);
+    assert_eq!(
+        store
+            .save_topic_preferences(actor, &digest, settings)
+            .await
+            .unwrap(),
+        1
+    );
     let read = store.topic_preferences(actor, &digest).await.unwrap();
     assert_eq!(read.excluded_owner_ids, vec![owner]);
     let filtered = store.feed(Some(actor), None, 20).await.unwrap();

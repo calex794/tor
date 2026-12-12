@@ -305,9 +305,15 @@ async fn owner_exclusion_blocks_all_of_an_owners_campaigns_and_organic_books() {
     )
     .await;
     fixture.extra_owners.extend([owner.user_id, viewer.user_id]);
-    let first = fixture.owned_book("owner-one", "basic", Some(owner.user_id)).await;
-    let second = fixture.owned_book("owner-two", "basic", Some(owner.user_id)).await;
-    let campaign = fixture.active(first, PromotionSlot::HomePromoStrip, 8300).await;
+    let first = fixture
+        .owned_book("owner-one", "basic", Some(owner.user_id))
+        .await;
+    let second = fixture
+        .owned_book("owner-two", "basic", Some(owner.user_id))
+        .await;
+    let campaign = fixture
+        .active(first, PromotionSlot::HomePromoStrip, 8300)
+        .await;
     assert!(Editorial::new(&fixture.store)
         .cards(Some(&viewer), PromotionSlot::HomePromoStrip, None)
         .await
@@ -323,9 +329,14 @@ async fn owner_exclusion_blocks_all_of_an_owners_campaigns_and_organic_books() {
     .execute(&fixture.pool)
     .await
     .unwrap();
-    let cards = HomeShelf::new(&fixture.store).cards(Some(&viewer)).await.unwrap();
+    let cards = HomeShelf::new(&fixture.store)
+        .cards(Some(&viewer))
+        .await
+        .unwrap();
     assert_eq!(cards.len(), 40);
-    assert!(cards.iter().all(|card| ![first, second].contains(&card.book_id())));
+    assert!(cards
+        .iter()
+        .all(|card| ![first, second].contains(&card.book_id())));
     assert!(Editorial::new(&fixture.store)
         .cards(Some(&viewer), PromotionSlot::HomePromoStrip, None)
         .await

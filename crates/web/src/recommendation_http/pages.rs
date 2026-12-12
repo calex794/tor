@@ -194,9 +194,11 @@ pub(super) async fn page(
                 Ok(value) => value,
                 Err(error) => return api::error(error),
             };
-            let labels =
-                super::topics::owner_labels(&state, &preferences.excluded_owner_ids).await;
-            body.push_str(&super::topics::form(&preferences, &csrf, &labels));
+            let (labels, taxonomy) = tokio::join!(
+                super::topics::owner_labels(&state, &preferences.excluded_owner_ids),
+                super::topics::catalogue_topics(&state),
+            );
+            body.push_str(&super::topics::form(&preferences, &csrf, &labels, &taxonomy));
         }
         Ok(false) => {}
         Err(error) => return api::error(error),
