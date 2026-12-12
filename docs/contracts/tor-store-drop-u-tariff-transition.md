@@ -341,3 +341,19 @@ and expiry, not a production moderation or policy endpoint.
 Mandatory DROP_U_TARIFF_SCHEDULED_MID_READ_FENCES_OK. Policy replacement,
 owner transfer, working draft and illustrated/PACK concurrency, empty and
 reclosed-only edge cases, worker integration and stress remain separate gates.
+
+## DROP-U2e3c: live author mutations after provider I/O (inactive)
+
+Pause the real selected SINGLE provider after reading bytes; a second
+barrier releases it only after the actual author service commits. Bound the
+rendezvous by a timeout. Three isolated books exercise a published bodyless
+revision, disabling the current opening policy through authenticated CAS,
+and canonical owner transfer through A-issued password-bound step-up and B.
+Each stale opening must fail without a tariff receipt or cap debit, retain
+PAID access and the exact live edition. Reuse the still-valid claim after
+an edit only if the occurrence is still live; the witness instead disables
+its policy after verifying stale denial. The edit's legitimate new edition
+is counted separately from the rejected tariff operation. No production
+source changes, timer, route, schema or dependencies. Mandatory
+DROP_U_TARIFF_SCHEDULED_AUTHOR_RACES_OK. Working-draft, selector and
+illustrated PACK races, empty/reclosed-only cases and stress remain gates.

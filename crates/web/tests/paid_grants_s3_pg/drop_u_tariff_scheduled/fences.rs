@@ -2,12 +2,13 @@
 use super::*;
 use tokio::sync::Barrier;
 
-enum Fence {
+pub(super) enum Fence {
     Both(Barrier),
+    Pause(Arc<Barrier>, Arc<Barrier>),
     Mutate { url: String, sql: String },
 }
 
-struct FencedStore {
+pub(super) struct FencedStore {
     inner: ReadOnlyStore,
     fence: Fence,
 }
@@ -28,6 +29,10 @@ impl PrivateObjectStore for FencedStore {
             Fence::Both(barrier) => {
                 barrier.wait().await;
             }
+            Fence::Pause(arrived, resume) => {
+                arrived.wait().await;
+                resume.wait().await;
+            }
             Fence::Mutate { url, sql } => {
                 pg(url, sql);
             }
@@ -44,7 +49,7 @@ impl PrivateObjectStore for FencedStore {
     }
 }
 
-fn fenced_source(
+pub(super) fn fenced_source(
     fixture: &Fixture<'_>,
     store: &S3PrivateStore,
     kek: &Arc<ContentKek>,
