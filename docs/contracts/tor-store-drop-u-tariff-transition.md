@@ -237,3 +237,27 @@ and explicit final SINGLE restoration. Mandatory
 DROP_U_TARIFF_SEO_SELECTION_OK. No new SEO route or production source
 activation; the explicit selected G source in the fixture supplies the
 bytes. Guest HTTP and illustrated projection parity remain distinct gates.
+
+## DROP-U2d2: saved FREE rights across the actual manual tariff writer
+
+The existing C saved-encrypted authority is deliberately independent of the
+current tariff. No new entitlement, migration or production route is needed.
+Exercise the actual writer in both selected PACK and explicit SINGLE after a
+real verified open intent, confirmation and library pin. A bookmarked reader
+with an unconfirmed intent cannot gain a saved right after the chapter is
+paid; ordinary current access is denied even to the saved reader, whose
+exact saved-mode text remains readable. Check foreign and wrong-edition
+denial, selected PACK outage without fallback, moderation hold, unbookmark
+removal, and one unchanged edition after reopening. The illustrated fixture
+now uses the real verified illustrated writer rather than a direct SQL
+price update before the existing saved-text, PNG, HTTP and Chromium checks.
+It retains the existing no-pin, hold and revoked-session denial tests.
+Mandatory DROP_U_TARIFF_SAVED_SINGLE_PACK_OK and
+DROP_U_TARIFF_SAVED_ILLUSTRATED_BROWSER_OK. These are additional acceptance
+tests, not activation of manual tariff routes or scheduled opening.
+
+The consolidated text fixture also checks exact replay, retained pin equality
+after reopening, absence of purchased facts, session revocation and
+independent unbookmark-before-reopen denial. The redundant untested
+DROP_U_TARIFF_SAVED_FREE_SINGLE_PACK_OK fixture is superseded by the
+single canonical saved-text marker; the original branch commit is retained.
