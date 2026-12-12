@@ -351,11 +351,8 @@ async fn direct(fixture: &Fixture<'_>) {
     assert_eq!(legacy.status(), StatusCode::OK);
     assert_eq!(decode(legacy).await["schema"], "tor.paid_asset_delivery.v1");
     Box::pin(browser::verify(fixture, &token, Some(id))).await;
-    let (historical, historical_token) = user(
-        &accounts,
-        "drop-u-paid-image-historical@tor-ci.example",
-    )
-    .await;
+    let (historical, historical_token) =
+        user(&accounts, "drop-u-paid-image-historical@tor-ci.example").await;
     pg(
         fixture.url,
         &format!(
@@ -382,7 +379,15 @@ async fn direct(fixture: &Fixture<'_>) {
     for price in [0, 175] {
         fixture.switch_tariff(price).await;
         exact(
-            request(&app, pinned, &historical_token, &historical_body, ACCEPT, IMAGE).await,
+            request(
+                &app,
+                pinned,
+                &historical_token,
+                &historical_body,
+                ACCEPT,
+                IMAGE,
+            )
+            .await,
             pinned,
         )
         .await;
