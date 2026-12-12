@@ -56,8 +56,16 @@ impl PgEditorial {
         }
         let mut tx = self.pool.begin().await?;
         limits(&mut tx, true).await?;
-        let rows=sqlx::query("WITH visible AS NOT MATERIALIZED (
-          SELECT b.id,b.title FROM rec_materializable_books b
+        let rows=sqlx::query("WITH candidate_ids AS MATERIALIZED (
+          SELECT c.book_id AS id FROM editorial_campaigns c
+          WHERE c.slot=$2 AND c.status='active' AND c.starts_at<=now() AND c.ends_at>now()
+          UNION SELECT $3::bigint WHERE $3::bigint IS NOT NULL
+        ), visible AS MATERIALIZED (
+          SELECT b.id,b.title FROM candidate_ids ids
+          JOIN LATERAL (
+            SELECT v.id,v.title,v.access_level FROM rec_materializable_books v
+            WHERE v.id=ids.id OFFSET 0
+          ) b ON true
           WHERE ($1::bigint IS NULL OR EXISTS(SELECT 1 FROM users u JOIN sessions s ON s.user_id=u.id
               WHERE u.id=$1 AND u.account_state='active' AND s.token_hash=$4 AND s.revoked_at IS NULL AND s.expires_at>now()))
             AND (b.access_level='basic'
