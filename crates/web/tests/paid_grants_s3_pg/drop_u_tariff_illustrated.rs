@@ -453,3 +453,37 @@ async fn verify_purchased_images(
         Err(DeliveryError::Denied)
     ));
 }
+
+/// Exercise the actual illustrated command after a reader has saved FREE.
+/// Keep the existing browser/HTTP fixture on the same immutable edition.
+pub(super) async fn close_after_save(
+    url: &str,
+    owner: i64,
+    book: i64,
+    pinned: ChapterVersionRef,
+    store: &S3PrivateStore,
+    kek: &Arc<ContentKek>,
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let books = PgPaidStorage::new(catalog.pool().clone());
+    let verified = source(&catalog, store, kek, ReadMode::Normal);
+    let before = candidate(&books, owner, book, pinned).await;
+    assert_eq!(before.body.price_amount, 0);
+    let count = count_receipts(url, pinned);
+    let key = generate_session_token();
+    let command = ManualTariffChange {
+        actor: owner,
+        book,
+        expected: &before.body,
+        new_price: 175,
+        command_key: &key,
+    };
+    switch_verified_illustrated_tariff(&books, &verified, command, &before)
+        .await
+        .unwrap();
+    let mut expected = before;
+    expected.body.price_amount = 175;
+    expected.body.chapter_revision += 1;
+    assert_eq!(candidate(&books, owner, book, pinned).await, expected);
+    assert_eq!(count_receipts(url, pinned), count + 1);
+}
