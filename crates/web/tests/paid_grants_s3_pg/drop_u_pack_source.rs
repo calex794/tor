@@ -6,10 +6,10 @@ use super::*;
 mod tariff_candidate;
 #[path = "drop_u_tariff_checkout.rs"]
 mod tariff_checkout;
-#[path = "drop_u_tariff_saved.rs"]
-mod tariff_saved;
 #[path = "drop_u_tariff_guest_prefix.rs"]
 mod tariff_guest_prefix;
+#[path = "drop_u_tariff_saved.rs"]
+mod tariff_saved;
 #[path = "drop_u_tariff_seo.rs"]
 mod tariff_seo;
 use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
