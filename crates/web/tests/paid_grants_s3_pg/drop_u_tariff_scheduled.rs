@@ -1,6 +1,9 @@
 //! Real bound occurrence, verified SINGLE bytes, two atomic openings.
 //! No scheduler timer or automatic chapter selection is enabled.
 use super::*;
+
+mod recovery;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tor_books::{
     repositories::{
@@ -267,6 +270,7 @@ pub(super) async fn verify(
     let claim = prepare_book(url, &fixture.catalog, book, session, 2).await;
     verify_occurrence(&fixture, &claim, &first, &second).await;
     println!("DROP_U_TARIFF_SCHEDULED_ATOMIC_OK");
+    recovery::verify(url, (owner, session), (store, kek)).await;
 }
 
 async fn verify_occurrence(

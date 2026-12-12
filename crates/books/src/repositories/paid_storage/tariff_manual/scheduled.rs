@@ -3,6 +3,9 @@
 use super::*;
 use crate::repositories::postgres::{PaidOpeningSlotClaim, PgAuthoring};
 
+mod selection;
+pub use selection::{ScheduledTariffCandidate, ScheduledTariffPlan, ScheduledTariffWork};
+
 #[derive(Clone, Copy)]
 pub struct ScheduledTariffOpening<'a> {
     pub owner: i64,
@@ -66,7 +69,8 @@ impl PgPaidStorage {
         lock_book(&mut tx, change).await?;
         let prior = replay_scheduled(&mut tx, opening, receipt_assets(illustrated)).await?;
         if prior.is_none() {
-            lock_bound_slot(&mut tx, opening).await?;
+            lock_bound_slot(&mut tx, opening.claim).await?;
+            selection::require_next(&mut tx, opening).await?;
             lock_edition(&mut tx, change).await?;
             recheck(&mut tx, change, illustrated).await?;
         }
@@ -147,7 +151,8 @@ async fn apply_scheduled(
     if let Some(id) = replay_scheduled(tx, opening, receipt_assets(illustrated)).await? {
         return Ok(id);
     }
-    lock_bound_slot(tx, opening).await?;
+    lock_bound_slot(tx, opening.claim).await?;
+    selection::require_next(tx, opening).await?;
     apply_price(tx, change, illustrated).await?;
     let receipt = insert_scheduled(tx, opening, receipt_assets(illustrated)).await?;
     debit_slot(tx, opening.claim).await?;
@@ -157,9 +162,8 @@ async fn apply_scheduled(
 
 async fn lock_bound_slot(
     tx: &mut Transaction<'_, Postgres>,
-    opening: ScheduledTariffOpening<'_>,
+    claim: &PaidOpeningSlotClaim,
 ) -> Result<(), AuthorError> {
-    let claim = opening.claim;
     PgAuthoring::require_live_paid_opening_authorization(tx, claim.book_id, claim.policy_revision)
         .await?;
     PgAuthoring::lock_paid_opening_slot_for_commit(tx, claim).await?;

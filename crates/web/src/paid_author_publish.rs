@@ -4,11 +4,13 @@
 use crate::author_chapter_http::PaidChapterPublisher;
 mod illustrated;
 mod tariff_illustrated;
+mod tariff_scheduled_step;
 mod tariff_transition;
 pub use tariff_illustrated::{
     open_verified_scheduled_illustrated_tariff, switch_verified_illustrated_tariff,
     verify_illustrated_tariff_candidate,
 };
+pub use tariff_scheduled_step::{run_verified_scheduled_tariff_step, ScheduledTariffStep};
 pub use tariff_transition::{open_verified_scheduled_tariff, switch_verified_manual_tariff};
 #[cfg(feature = "s3-free")]
 mod opening_source;

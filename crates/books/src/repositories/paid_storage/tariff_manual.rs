@@ -18,7 +18,9 @@ use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 
 mod scheduled;
-pub use scheduled::ScheduledTariffOpening;
+pub use scheduled::{
+    ScheduledTariffCandidate, ScheduledTariffOpening, ScheduledTariffPlan, ScheduledTariffWork,
+};
 
 #[derive(Clone, Copy)]
 pub struct ManualTariffChange<'a> {

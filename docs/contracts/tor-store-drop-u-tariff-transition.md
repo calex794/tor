@@ -298,3 +298,30 @@ Mandatory DROP_U_TARIFF_SCHEDULED_PACK_OK and
 DROP_U_TARIFF_SCHEDULED_ILLUSTRATED_OK. No new schema, policy, timer, route,
 or production activation. Combined illustrated PACK and policy/lease/draft
 race proof, ordered selection/recovery and stress remain separate gates.
+
+## DROP-U2e3a: ordered selection and lease recovery (inactive)
+
+One explicit step recovers the live committed count under the existing
+claim, resolves the owner from bound authorization, and chooses the first
+unopened PAID chapter ordered by chapter_no and id. Already receipted
+chapters in this occurrence cannot be charged again, even if reclosed.
+Held, hidden, draft, unsupported or missing editions are not silently
+skipped; a failed selected source stops the step. No paid chapters at all
+allows the existing empty-close operation; if all remaining paid chapters
+were already opened and reclosed, return a distinct non-mutating
+AlreadyOpenedOnly status, not false exhaustion. The scheduled writer
+requires the same next chapter before and after G I/O under the Book
+fence. The one-step dispatcher handles text and illustrated snapshots,
+never claims a new lease or falls back to the legacy copy writer.
+Real PG/MinIO fixture publishes chapters out of insertion order, rejects
+a later chapter, held head and source failure, then opens the first
+chapter, recovers its committed count, expires the disposable lease and
+reclaims the same occurrence through the real claim API. The old command
+returns its original receipt and the new epoch opens only the second
+chapter. Exact two successful reads, two receipts, two editions, no extra
+debit or write. Mandatory DROP_U_TARIFF_SCHEDULED_ORDER_RECOVERY_OK.
+This is one inactive step, not a production polling loop. Mid-I/O policy,
+owner, draft and lease fences, reclosed-only/empty edge cases, combined
+illustrated PACK and bounded worker integration/stress remain acceptance
+work. The strict chapter-number ordering and no-skip policy are explicit
+conservative choices until production review.
