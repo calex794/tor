@@ -32,7 +32,45 @@ fn source(input: &[u8], id: i64) -> (EncryptedPackMember, Vec<u8>) {
     )
 }
 
+fn check_member_boundary(spec: &[u8]) {
+    let count = 4_095 + usize::from(spec.first().copied().unwrap_or_default() % 3);
+    let sources: Vec<_> = (1..=count)
+        .map(|index| {
+            let id = i64::try_from(index).unwrap();
+            source(&id.to_le_bytes(), id)
+        })
+        .collect();
+    let pack_id = ObjectId::parse("a0000000-0000-4000-8000-00000000ffff").unwrap();
+    let result = prepare_encrypted_pack("tor-private-ci", &pack_id, &sources);
+    if count > 4_096 {
+        assert!(result.is_err());
+    } else {
+        let pack = result.expect("valid member-count boundary");
+        let expected: Vec<_> = sources.iter().flat_map(|(_, bytes)| bytes.iter().copied()).collect();
+        assert_eq!(pack.bytes(), expected.as_slice());
+        assert_eq!(pack.target().size(), (count * 17) as u64);
+        assert_eq!(pack.target().sha256(), &sha256_bytes(&expected));
+        let verified = pack.verify_download(&expected).unwrap();
+        // Full downloaded bytes are verified above. Only inspect the
+        // endpoints here, avoiding quadratic lookup work at 4096 members.
+        for index in [0, count - 1] {
+            let (member, bytes) = &sources[index];
+            let frame = verified.frame(member).unwrap();
+            let start = 17 * index;
+            assert_eq!(frame.gateway_range(), format!("bytes={start}-{}", start + 16));
+            assert_eq!(frame.content_range(),
+                       format!("bytes {start}-{}/{}", start + 16, expected.len()));
+            assert_eq!(frame.member(), member);
+            frame.verify_ciphertext(bytes).unwrap();
+        }
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
+    if let Some(spec) = data.strip_prefix(b"FZP:") {
+        check_member_boundary(spec);
+        return;
+    }
     let count = 2 + usize::from(data.first().copied().unwrap_or_default() % 7);
     let sources: Vec<_> = (0..count)
         .map(|index| {

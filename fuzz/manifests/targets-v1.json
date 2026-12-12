@@ -1,7 +1,7 @@
 {
   "schema": "tor_fuzz_target_passports_v1",
   "reviewed_against": "e235deca1966ee2d0a57305b2cacddda9c6de502",
-  "scope": "Thirteen proposed targets after FUZZ-11A; integrated FUZZ-10B and FUZZ-CAL-02. Exact-head results pending.",
+  "scope": "Thirteen targets after FUZZ-10B/11A and FUZZ-12 storage boundary improvements; exact-head CI pending.",
   "engine": {
     "name": "libFuzzer",
     "driver": "cargo-fuzz",
@@ -265,8 +265,8 @@
       "owner": "tor-storage",
       "priority": "P0",
       "origin": "Internal B/G inventory of encrypted chapters and bytes; pack readback/ranges are influenced by stored and remote object data, not directly by browser member selection.",
-      "seed_count": 5,
-      "corpus_schema": "encrypted_pack-bytes-v1",
+      "seed_count": 8,
+      "corpus_schema": "encrypted_pack-bytes-v2",
       "harness": "fuzz/fuzz_targets/encrypted_pack.rs",
       "production": [
         {
@@ -304,17 +304,19 @@
         "1–4096 members, pack <=16 MiB, each ciphertext >=17 bytes and <=16 MiB, nonzero digest, unique version/object IDs, valid private bucket and Chapter kind.",
         "Range endpoints inclusive; checked offset/length and digest are essential."
       ],
-      "generation": "Split bytes among 2–8 members; fixed valid bucket and distinct object IDs.",
+      "generation": "Split bytes among 2–8 members; fixed valid bucket and distinct object IDs. Compact FZP: descriptors synthesize 4095/4096/4097 distinct 17-byte members; verify complete download and endpoint range facts without quadratic lookups.",
       "oracles": [
         "Pack concatenation/size/digest equals independently assembled bytes; frame range strings and exact edition match.",
         "Modified/truncated download and modified frame rejected; duplicate version/object, asset kind, extreme declared size or altered hash rejected.",
-        "Exact target id, namespace key and bucket; verified target/member identity and per-frame length; rejection of invalid bucket, zero digest and truncated frame."
+        "Exact target id, namespace key and bucket; verified target/member identity and per-frame length; rejection of invalid bucket, zero digest and truncated frame.",
+        "Exact member count accepts up to 4096; denies 4097, preserves byte concatenation, digest and first/last range identity."
       ],
       "controls": [
         "Every input builds valid two-member pack; every input tests corruption, truncation and wrong edition.",
         "Seeds include short and longer arbitrary bytes; five selected metadata invalidations.",
         "Variable 2–8 members per mutation, exact 0/1/4096/4097 member controls and invalid bucket.",
-        "Accessor checks are semantic identity comparisons, not execution-only coverage padding."
+        "Accessor checks are semantic identity comparisons, not execution-only coverage padding.",
+        "Three compact member-count boundary seeds in actual libFuzzer corpus."
       ],
       "gaps": [
         "Exact total pack bytes, catalog construction and S3 metadata/stream behavior remain untested.",
@@ -322,7 +324,7 @@
         "Digest oracle uses same SHA helper (integrity consistency, not independent hash implementation).",
         "Original four-file coverage scope retained for comparison. FREE PACK proof and placement now have an independent target; do not sum overlapping coverage."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "FUZZ-12: verify member-boundary calibration and existing PG/S3 range evidence; exact 16 MiB total geometry remains separate.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/encrypted_pack.rs",
@@ -334,7 +336,10 @@
             "frame.verify_ciphertext(",
             "u64::MAX",
             "assert_eq!(verified.target(), prepared.target())",
-            "assert_eq!(frame.member(), member)"
+            "assert_eq!(frame.member(), member)",
+            "fn check_member_boundary(",
+            "4_095 +",
+            "data.strip_prefix(b\"FZP:\")"
           ]
         },
         {
@@ -601,8 +606,8 @@
       "owner": "tor-storage",
       "priority": "P0",
       "origin": "Synthetic Markdown and untrusted wrapped-key bytes; actual seal and V1-to-V2 rotation API, not registered reader opener.",
-      "seed_count": 6,
-      "corpus_schema": "crypto_envelope-bytes-v1",
+      "seed_count": 12,
+      "corpus_schema": "crypto_envelope-bytes-v2",
       "harness": "fuzz/fuzz_targets/crypto_envelope.rs",
       "production": [
         {
@@ -621,23 +626,25 @@
       "limits": [
         "Nonempty normalized plaintext <=200000 UTF-8 bytes and <=50000 scalars; AES-256-GCM DEK 32 bytes, nonce 12 bytes, wrapped DEK 48 bytes; distinct V1/V2 KEKs."
       ],
-      "generation": "Arbitrary wrapper bytes against fixed synthetic nonce/key/object; lossily decoded text sealed with production OS randomness; decrypt using AES-GCM library and bounded GZIP decoder in test, compare plaintext.",
+      "generation": "Arbitrary wrapper bytes against fixed synthetic nonce/key/object; lossily decoded text sealed with production OS randomness; decrypt using AES-GCM library and bounded GZIP decoder in test, compare plaintext. Compact FZC: descriptors synthesize exact 49999/50000/50001 scalar inputs in ASCII, three-byte and four-byte Unicode. Normalized byte and scalar thresholds are independently fixed.",
       "oracles": [
         "Wrapper acceptance matches authenticated AES-GCM decode for 48-byte input; valid rotation preserves DEK and changes KEK identity.",
-        "Seal preserves normalized plaintext digest and AAD; tampered ciphertext, wrong AAD, wrong object/key, equal KEKs and damaged wrapper rejected."
+        "Seal preserves normalized plaintext digest and AAD; tampered ciphertext, wrong AAD, wrong object/key, equal KEKs and damaged wrapper rejected.",
+        "Reject empty or oversized normalized plaintext with InvalidMaterial; at exact accepted bounds, verify authenticated decode, digest, AAD and rotation using the normal envelope checks."
       ],
       "controls": [
         "Short, all-FF and arbitrary 48-byte wrapper seeds; text, Unicode, newline, 4096-byte synthetic payload.",
         "Every nonempty input builds valid sealed envelope and valid rotation; tests negative authenticated paths.",
-        "Independent serialized chapter/wrap AAD comparison, varying version IDs, exact plaintext scalar and UTF-8 byte limit controls."
+        "Independent serialized chapter/wrap AAD comparison, varying version IDs, exact plaintext scalar and UTF-8 byte limit controls.",
+        "Six compact ASCII/four-byte boundary seeds plus generated three-byte Unicode."
       ],
       "gaps": [
         "Private registered chapter/asset opener, keyring selection and authenticated malformed GZIP remain.",
         "Uses same crypto library and production AAD/hash helpers; not a cryptographic implementation certification or independent AAD format reference.",
-        "No private registered chapter/asset opener, keyring selection, malformed authenticated GZIP or production-size boundaries.",
-        "No real secrets, production key access, S3 or entitlement coverage."
+        "No real secrets, production key access, S3 or entitlement coverage.",
+        "PG-gated private registered chapter/asset opener, keyring selection and authenticated malformed GZIP need existing registered-source integration evidence; not covered by this isolated target."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "FUZZ-12: exact-head coverage and boundary calibration; use registered-source PG/S3 integration for private openers.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/crypto_envelope.rs",
@@ -647,7 +654,10 @@
             "rewrap_registered_v1_to_v2(",
             "verify_ciphertext(",
             "GzDecoder::new(",
-            "wrong synthetic AAD"
+            "wrong synthetic AAD",
+            "data.strip_prefix(b\"FZC:\")",
+            "49_999 +",
+            "normalized.chars().count() > 50_000"
           ]
         },
         {
@@ -726,7 +736,8 @@
       "oracles": [
         "Successful exact proof yields ordered edition/range/receipt identity and exact decoded bytes from independently generated body.",
         "Single-only direct plan and PACK-only range plan, wrong authoritative identity rejected.",
-        "Changed structure, digest-consistent altered sidecar/table/edition and invalid geometry rejected; arbitrary decoded result must equal known authoritative body."
+        "Changed structure, digest-consistent altered sidecar/table/edition and invalid geometry rejected; arbitrary decoded result must equal known authoritative body.",
+        "Independent unchanged valid sidecar/pack rejected when authoritative digest alone is wrong, in addition to structural checks with recomputed hashes."
       ],
       "controls": [
         "Positive valid proof on every input, ten deterministic selected invalidations and six selected metadata invalidations; exact truncation check for every frame."
@@ -735,7 +746,7 @@
         "Raw-block-only positive frames; compressed blocks, broader UTF-8/size/table/decoded budget boundaries and malformed raw sidecar input remain follow-up.",
         "No SQL/S3, remote metadata or async reauthorization per mutation; integration remains separate."
       ],
-      "next": "Review actual coverage and CI; add valid compressed corpus and exact resource bounds as needed, and retain integration for real read authorization.",
+      "next": "FUZZ-12: confirm digest calibration and inspect real S3/PG read paths; compressed-frame and resource-limit coverage remain explicit gaps.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/free_pack_proof.rs",
@@ -746,7 +757,9 @@
             "decode_exact_frame(",
             "plan_after_acl(",
             "placement_receipt()",
-            "fn check_corrupt("
+            "fn check_corrupt(",
+            "wrong_authority.manifest_sha256[0] ^= 1",
+            "wrong_pack.pack_sha256[0] ^= 1"
           ]
         }
       ],

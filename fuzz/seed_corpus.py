@@ -55,6 +55,7 @@ def seed(root: Path) -> None:
             bytes(range(256)),
             b"two synthetic frames",
             b"\x01" * 1024,
+            b"FZP:\x00", b"FZP:\x01", b"FZP:\x02",
         ],
         "import_text": [
             first, first + b"\r\n" + second,
@@ -118,6 +119,8 @@ def seed(root: Path) -> None:
         "crypto_envelope": [
             b"\x00", b"\xff" * 48, bytes(range(48)),
             b"synthetic\r\nchapter", "Глава 😀".encode(), b"x" * 4096,
+            b"FZC:\x00\x00", b"FZC:\x01\x00", b"FZC:\x02\x00",
+            b"FZC:\x00\x02", b"FZC:\x01\x02", b"FZC:\x02\x02",
         ],
     }
     for target, samples in inputs.items():
