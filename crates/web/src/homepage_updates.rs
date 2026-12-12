@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use tor_search::{
     domain::SearchBook,
     repositories::showcases::PgShowcases,
-    services::showcases::{RecentShowcases, ReleaseShowcases, RisingShowcases},
+    services::showcases::{HomeShowcases, RisingShowcases},
     SearchError,
 };
 
@@ -96,20 +96,12 @@ pub(super) async fn homepage(
         return Ok(pages::home(&public_cards(state.books.as_ref(), 6).await?));
     };
     let repository = PgShowcases::new(catalog.pool());
-    let latest = RecentShowcases::new(&repository)
-        .latest_added(None, 12)
+    let shelves = HomeShowcases::new(&repository)
+        .public_shelves(12)
         .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
-    let releases = ReleaseShowcases::new(&repository)
-        .recent_free_releases(12)
-        .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
+        .map_err(status)?;
+    let latest = shelves.latest.into_iter().map(card).collect::<Vec<_>>();
+    let releases = shelves.releases.into_iter().map(card).collect::<Vec<_>>();
 
     // Opt in only after a real-data PostgreSQL timing and abuse review.
     let rising = if std::env::var("TOR_RISING_SHELF_ENABLED").as_deref() == Ok("1") {

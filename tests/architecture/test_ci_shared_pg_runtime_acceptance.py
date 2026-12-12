@@ -67,7 +67,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
 
     def test_all_three_shards_keep_counts_order_timing_and_feature_flags(self):
         cases = (
-            ("foundation", 60, 60, "ril_rollups_pg", "paid_assets_pg",
+            ("foundation", 61, 61, "ril_rollups_pg", "paid_assets_pg",
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 57, 57, "postgres_reading", "book_comments_http_pg",
              ("reading_library", "referrals_recommendations_social")),
@@ -93,7 +93,12 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 self.assertEqual(tuple(re.findall(r"CI_PG_PHASE_SECONDS phase=(\w+)", result.stdout)), phases)
                 timing = re.findall(r"CI_PG_CARGO_MS seq=(\d+) .* status=(\d+)", result.stdout)
                 self.assertEqual(timing, [(str(n), "0") for n in range(1, timed + 1)])
+                batch = "test -p tor-web --test homepage_batch_pg -- --ignored --test-threads=1"
+                self.assertEqual(sum(row[0] == batch for row in rows), int(shard == "foundation"))
                 if shard == "foundation":
+                    position = next(i for i, row in enumerate(rows) if row[0] == batch)
+                    self.assertIn("--test search_pg -- --ignored", rows[position - 1][0])
+                    self.assertIn("--test f04_rising_pg", rows[position + 1][0])
                     self.assertEqual(
                         sum("--test admin_s3_step_up_pg " in row[0] for row in rows), 1
                     )
@@ -150,7 +155,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(tuple(actual[-len(commands):]), commands)
                     self.assertIn("test -p tor-discussions --test text_issues_pg", actual[-len(commands) - 1])
         self.assertEqual(sum(len(self.invoke(shard)[1])
-                             for shard in ("foundation", "reading", "commerce")), 175)
+                             for shard in ("foundation", "reading", "commerce")), 176)
 
     def test_failed_command_stops_each_path_and_invalid_shard_runs_nothing(self):
         for shard, match in (("foundation", "ril_rollups_pg"),

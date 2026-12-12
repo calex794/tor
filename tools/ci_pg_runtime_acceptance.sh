@@ -67,6 +67,7 @@ if [[ "$CI_PG_SHARD" == "foundation" ]]; then
 fi
 if [[ "$CI_PG_SHARD" == "foundation" ]]; then
   cargo test -p tor-search --test search_pg -- --ignored
+  cargo test -p tor-web --test homepage_batch_pg -- --ignored --test-threads=1
   cargo test -p tor-search --test f04_rising_pg -- --ignored --test-threads=1
   cargo test -p tor-search --test catalog_window_pg -- --ignored --test-threads=1
   cargo test -p tor-search --test actor_catalog_age_pg -- --ignored --test-threads=1
