@@ -430,16 +430,14 @@ async fn retire_fixture_slot(pool: &PgPool, slot: PreparedPaidOpeningSlot) {
         .execute(&mut *tx)
         .await
         .unwrap();
-    assert!(
-        PgAuthoring::invalidate_paid_opening_slot(
-            &mut tx,
-            slot.book_id,
-            slot.policy_revision,
-            slot.target_unix,
-        )
-        .await
-        .unwrap()
-    );
+    assert!(PgAuthoring::invalidate_paid_opening_slot(
+        &mut tx,
+        slot.book_id,
+        slot.policy_revision,
+        slot.target_unix,
+    )
+    .await
+    .unwrap());
     tx.commit().await.unwrap();
 }
 
