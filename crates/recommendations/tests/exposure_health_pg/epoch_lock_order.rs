@@ -25,19 +25,43 @@ async fn slow_hourly_update(f: &Fixture) {
     .unwrap();
 }
 
+// Warm the complete four-connection fixture pool before measuring the
+// checkpoint, and identify its backends rather than unrelated test sessions.
+async fn fixture_backend_pids(f: &Fixture) -> Vec<i32> {
+    let mut connections = Vec::with_capacity(4);
+    for _ in 0..4 {
+        connections.push(f.pool.acquire().await.unwrap());
+    }
+    let mut pids = Vec::with_capacity(4);
+    for connection in &mut connections {
+        pids.push(
+            sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut **connection)
+                .await
+                .unwrap(),
+        );
+    }
+    pids.sort_unstable();
+    pids.dedup();
+    assert_eq!(pids.len(), 4);
+    pids
+}
+
 // PostgreSQL exposes the currently executing SQL while the trigger is in
 // pg_sleep. Observe it instead of guessing how long a CI runner takes to start.
-async fn during_aggregate_update(f: &Fixture) {
+async fn during_aggregate_update(f: &Fixture, pids: &[i32]) {
     let started = Instant::now();
     loop {
         let sleeping: bool = sqlx::query_scalar(
             "SELECT EXISTS(
                 SELECT 1 FROM pg_stat_activity
                 WHERE datname=current_database()
+                  AND pid=ANY($1)
                   AND state='active' AND wait_event='PgSleep'
                   AND query LIKE 'UPDATE flow_observation_hourly h SET%'
             )",
         )
+        .bind(pids)
         .fetch_one(&f.pool)
         .await
         .unwrap();
@@ -93,6 +117,7 @@ async fn aggregate_wait_cannot_starve_checkpoint_or_commit_after_epoch_handoff()
     let (proof, issued) = issue(card).unwrap();
     assert_eq!(store.register_in_epoch(&[issued], epoch).await.unwrap(), 1);
     let context = store.describe(&proof).await.unwrap();
+    let backend_pids = fixture_backend_pids(&f).await;
     slow_hourly_update(&f).await;
 
     // The callback is already editing a real aggregate row for 300ms. The
@@ -116,9 +141,17 @@ async fn aggregate_wait_cannot_starve_checkpoint_or_commit_after_epoch_handoff()
             )
             .await
     });
-    during_aggregate_update(&f).await;
-    let cut = tokio::time::timeout(Duration::from_millis(150), health.begin_checkpoint(epoch))
-        .await
+    during_aggregate_update(&f, &backend_pids).await;
+    let started = Instant::now();
+    let checkpoint =
+        tokio::time::timeout(Duration::from_millis(150), health.begin_checkpoint(epoch)).await;
+    println!(
+        "TOR_EXPOSURE_EPOCH_CHECKPOINT elapsed_ms={} callback_finished={} timed_out={}",
+        started.elapsed().as_millis(),
+        first.is_finished(),
+        checkpoint.is_err()
+    );
+    let cut = checkpoint
         .expect("checkpoint blocked behind an unrelated hourly aggregate")
         .expect("a live checkpoint must keep its lease");
     assert_eq!(first.await.unwrap(), Ok(ObservationReceipt::Recorded));
@@ -148,7 +181,7 @@ async fn aggregate_wait_cannot_starve_checkpoint_or_commit_after_epoch_handoff()
             )
             .await
     });
-    during_aggregate_update(&f).await;
+    during_aggregate_update(&f, &backend_pids).await;
     let successor = health
         .start_epoch(
             &worker_registration_key().unwrap(),
