@@ -703,7 +703,7 @@ fn home_rotation_covers_every_position_with_a_stable_candidate_set() {
 }
 
 #[tokio::test]
-#[ignore]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
     let fixture = Fixture::new().await;
     let book = fixture.book("promo-home-strip", "basic").await;
