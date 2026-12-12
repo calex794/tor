@@ -119,8 +119,8 @@ impl ShowcaseRepository for PgShowcases {
         };
         let rows = query
             .fetch_all(&self.pool)
-        .await
-        .map_err(|_| SearchError::Unavailable)?;
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         rows.into_iter().map(decode_book).collect()
     }
 }
