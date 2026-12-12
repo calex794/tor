@@ -35,6 +35,41 @@ async function messageDirection(page, marker, own) {
   },own),'support message direction is not aligned');
 }
 
+async function checkTraffic(admin, other, base, out, name, width) {
+  const route = '/odmen/security/traffic';
+  const page = await admin.newPage();
+  try {
+    assert.equal((await other.request.get(base + route)).status(), 403);
+    await page.goto(base + '/odmen/support');
+    const link = page.locator('.admin-shell__nav a[href="' + route + '"]');
+    if (!await link.isVisible()) await page.locator('#admin-workspace-nav-toggle').press('Space');
+    await link.waitFor({state:'visible'});
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url() === base + route && r.request().isNavigationRequest()),
+      link.press('Enter'),
+    ]);
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()['cache-control'], /no-store/);
+    assert.equal(response.headers()['x-robots-tag'], 'noindex, nofollow');
+    await page.waitForURL(base + route);
+    assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'), route);
+    const panel = page.locator('.admin-shell__content');
+    assert.equal(await panel.locator('h1').innerText(), 'Безопасность: активность запросов');
+    assert.match(await panel.innerText(), /с момента запуска сервера/);
+    const cells = await panel.locator('table tbody td').allTextContents();
+    assert.equal(cells.length, 9);
+    for (const value of cells) assert.match(value, /^\d+$/);
+    for (const colorScheme of ['light','dark']) {
+      await page.emulateMedia({colorScheme});
+      const size = await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth]);
+      assert.equal(size[0], width);
+      assert.ok(size[1] <= width + 1, 'traffic page overflows: ' + size);
+      await page.screenshot({path:path.join(out,`admin-traffic-${name}-${colorScheme}.png`),fullPage:true});
+    }
+    console.log('ENOT00_TRAFFIC_OK', name, width, 'light dark', cells.length);
+  } finally { await page.close(); }
+}
+
 module.exports = async (browser, base, out) => {
   for (const [name,width] of [['desktop',1440],['mobile',390]]) {
     const guest = await browser.newContext({viewport:{width,height:900}});
@@ -42,6 +77,7 @@ module.exports = async (browser, base, out) => {
     const other = await browser.newContext({viewport:{width,height:900}});
     try {
       const page = await guest.newPage();
+      assert.equal((await guest.request.get(base + '/odmen/security/traffic')).status(), 401);
       await page.goto(base + '/');
       await page.getByRole('button',{name:'Поддержка',exact:true}).click();
       await page.locator('[data-support-input]').fill('Виджет ' + name);
@@ -78,6 +114,7 @@ module.exports = async (browser, base, out) => {
       await operator.goto(base + '/odmen/support');
       assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/support');
       await operator.screenshot({path:path.join(out,`support-admin-index-${name}.png`),fullPage:true});
+      await checkTraffic(admin, other, base, out, name, width);
       await operator.getByRole('link',{name:'Поддержка читатель ' + name,exact:true}).click();
       assert((await operator.locator('#support-messages').innerText()).includes(marker));
       assert.equal(await operator.locator('.admin-shell__nav [aria-current]').getAttribute('href'),'/odmen/support');

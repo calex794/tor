@@ -10,7 +10,7 @@ let stage = 'configuration';
   const site = new URL(config.origin);
   assert.equal(site.protocol, 'http:');
   assert.equal(site.hostname, '127.0.0.1');
-  for (const id of [config.open, config.restricted, config.paid]) {
+  for (const id of [config.book, config.open, config.restricted, config.paid]) {
     assert.ok(Number.isSafeInteger(id) && id > 0);
   }
   const base = site.origin;
@@ -19,7 +19,7 @@ let stage = 'configuration';
   const marker = 'FREE_TAIL_0011_END';
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const [width, javascript] of [[1440, true], [390, true], [390, false]]) {
+    for (const [width, javascript] of [[1440, true], [390, true], [390, false], [1440, false]]) {
       const mode = width + '/' + (javascript ? 'js' : 'native');
       const context = await browser.newContext({
         viewport: { width, height: 900 },
@@ -39,6 +39,28 @@ let stage = 'configuration';
       try {
         const page = await context.newPage();
         page.setDefaultTimeout(15000);
+        const loginFrom = async (cta, next) => {
+          await cta.press('Enter');
+          const form = javascript
+            ? page.locator('#tor-auth-dialog form[action="/login"]')
+            : page.locator('form[action="/login"]');
+          await form.waitFor({ state: 'visible' });
+          if (javascript) {
+            assert.equal(page.url(), base + next);
+          } else {
+            assert.equal(new URL(page.url()).searchParams.get('next'),
+              next);
+          }
+          await form.locator('[name="email"]').fill('auth-read-matrix-reader@example.test');
+          await form.locator('[name="password"]').fill('AuthReadMatrix2026');
+          const [login] = await Promise.all([
+            page.waitForResponse(r => r.request().method() === 'POST'
+              && new URL(r.url()).pathname === '/login'),
+            form.locator('button[type="submit"]').click(),
+          ]);
+          assert.equal(login.status(), javascript ? 204 : 303);
+          await page.waitForURL(base + next);
+        };
         const assertPreview = async () => {
           const response = await page.goto(target);
           assert.equal(response.status(), 200);
@@ -55,7 +77,23 @@ let stage = 'configuration';
         };
 
         stage = mode + ' canonical open chapter';
-        const opened = await page.goto(base + '/reader/' + config.open);
+        const book = '/books/' + config.book;
+        const canonical = 'https://pandaolate.ru' + book;
+        const sitemap = await context.request.get(base + '/sitemaps/books/0');
+        assert.equal(sitemap.status(), 200);
+        const locations = [...(await sitemap.text()).matchAll(/<loc>([^<]+)<\/loc>/g)];
+        assert.deepEqual(locations.map(match => match[1]), [canonical]);
+        const card = await page.goto(base + book);
+        assert.equal(card.status(), 200);
+        assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), canonical);
+        assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'), 'index,follow');
+        const openURL = base + '/reader/' + config.open;
+        const first = page.locator('a[href="/reader/' + config.open + '"]').first();
+        const [opened] = await Promise.all([
+          page.waitForResponse(r => r.url() === openURL && r.request().isNavigationRequest()),
+          first.press('Enter'),
+        ]);
+        await page.waitForURL(openURL);
         assert.equal(opened.status(), 200);
         assert.equal(opened.headers()['x-robots-tag'], 'index,follow');
         assert.ok((await opened.text()).includes('FREE_TAIL_0001_END'));
@@ -76,26 +114,7 @@ let stage = 'configuration';
         assert.ok(box && box.x >= 0 && box.x + box.width <= width + 1);
 
         stage = mode + ' real login from preview';
-        await cta.click();
-        const form = javascript
-          ? page.locator('#tor-auth-dialog form[action="/login"]')
-          : page.locator('form[action="/login"]');
-        await form.waitFor({ state: 'visible' });
-        if (javascript) {
-          assert.equal(page.url(), target);
-        } else {
-          assert.equal(new URL(page.url()).searchParams.get('next'),
-            '/reader/' + config.restricted);
-        }
-        await form.locator('[name="email"]').fill('auth-read-matrix-reader@example.test');
-        await form.locator('[name="password"]').fill('AuthReadMatrix2026');
-        const [login] = await Promise.all([
-          page.waitForResponse(r => r.request().method() === 'POST'
-            && new URL(r.url()).pathname === '/login'),
-          form.locator('button[type="submit"]').click(),
-        ]);
-        assert.equal(login.status(), javascript ? 204 : 303);
-        await page.waitForURL(target);
+        await loginFrom(cta, '/reader/' + config.restricted);
         await page.locator('#chapter-text[data-free-same-origin="1"]').waitFor();
         assert.equal(await page.locator('#tor-auth-dialog').count(), 0);
         const shell = await context.request.get(target);
@@ -139,6 +158,30 @@ let stage = 'configuration';
         assert.ok(!(await context.cookies(base)).some(c => c.name === 'tor-dev-session'));
         stage = mode + ' preview after logout';
         await assertPreview();
+        stage = mode + ' guest book follow';
+        await page.goto(base + book);
+        const entry = page.getByRole('link', {name:'Следить за книгой', exact:true});
+        assert.equal(await entry.getAttribute('href'), '/login?next=' + book);
+        await loginFrom(entry, book);
+        stage = mode + ' explicit follow after return';
+        const follow = page.getByRole('button', {name:'Следить за книгой', exact:true});
+        const undo = page.getByRole('button', {name:'Отписаться от книги', exact:true});
+        await follow.waitFor({state:'visible'});
+        assert.equal(page.url(), base + book);
+        assert.equal(await undo.count(), 0);
+        for (const [action, control, result] of [['follow',follow,undo], ['unfollow',undo,follow]]) {
+          stage = mode + ' ' + action;
+          const [saved] = await Promise.all([
+            page.waitForResponse(r => r.request().method() === 'POST'
+              && r.url() === base + '/me' + book + '/' + action),
+            control.press('Enter'),
+          ]);
+          assert.equal(saved.status(), 303);
+          await result.waitFor({state:'visible'});
+          await page.reload();
+          assert.ok(await result.isVisible());
+          assert.equal(page.url(), base + book);
+        }
         assert.deepEqual(external, [], 'no external source or other request permitted');
       } finally {
         await context.close();

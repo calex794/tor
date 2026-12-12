@@ -106,7 +106,7 @@ async function submitPublication(owner, book) {
 
 // Exercise the real rejection, owner repair form and repeat submission on a
 // separate book from the 84-chapter happy path. Only fixture role setup uses SQL writes.
-async function rejectAndResubmitRegistration(owner, reviewer, book) {
+async function rejectAndResubmitRegistration(owner, reviewer, book, afterRejection) {
   const review = base + '/moderation/books/' + book + '/registration';
   const status = base + '/me/books/' + book + '/registration-status';
   const reason = 'Пожалуйста, уточните состояние работы над книгой.';
@@ -130,6 +130,11 @@ async function rejectAndResubmitRegistration(owner, reviewer, book) {
   assert.equal((await owner.goto(status)).status(), 200);
   assert(await owner.getByRole('heading', { name: 'Регистрация отклонена', exact: true }).isVisible());
   assert(await owner.getByText(reason, { exact: true }).isVisible());
+  if (afterRejection) {
+    await afterRejection();
+    assert.equal((await owner.goto(status)).status(), 200);
+    assert(await owner.getByText(reason, { exact: true }).isVisible());
+  }
   await owner.getByRole('link', { name: 'Открыть настройки книги', exact: true }).click();
   const settings = base + '/me/books/' + book + '/settings';
   await owner.waitForURL(settings);
@@ -399,7 +404,20 @@ async function checkViewport(page, screen) {
   }
 }
 
-(async () => {
+// A role is the only database fixture needed by the author-to-reader journey.
+// The site decides the registration and writes the associated audit trail.
+async function registerStaff(page, role) {
+  assert(['moderator', 'administrator'].includes(role));
+  const email = address(role + '-' + page.viewportSize().width);
+  assert.match(email, /^br060\.[a-z]+-\d+\.[a-z0-9]+-\d+@example\.invalid$/);
+  await register(page, email, 'Енот ' + role + ' ' + page.viewportSize().width);
+  const user = id(pg("SELECT id FROM users WHERE email_normalized='" + email + "'"));
+  pg("INSERT INTO account_roles(user_id,role,is_active) VALUES(" + user + ",'" + role + "',TRUE)");
+}
+
+module.exports = { registerStaff, rejectAndResubmitRegistration };
+
+async function main() {
   const browser = await chromium.launch({ headless: true });
   const ownerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const readerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -670,7 +688,11 @@ async function checkViewport(page, screen) {
     if (freshContext) await freshContext.close();
     await browser.close();
   }
-})().catch(error => {
-  console.error(error);
-  process.exitCode = 1;
-});
+}
+
+if (require.main === module) {
+  main().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
