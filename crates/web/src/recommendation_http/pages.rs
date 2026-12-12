@@ -198,7 +198,12 @@ pub(super) async fn page(
                 super::topics::owner_labels(&state, &preferences.excluded_owner_ids),
                 super::topics::catalogue_topics(&state),
             );
-            body.push_str(&super::topics::form(&preferences, &csrf, &labels, &taxonomy));
+            body.push_str(&super::topics::form(
+                &preferences,
+                &csrf,
+                &labels,
+                &taxonomy,
+            ));
         }
         Ok(false) => {}
         Err(error) => return api::error(error),
