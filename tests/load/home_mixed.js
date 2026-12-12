@@ -124,8 +124,14 @@ function releaseParity(body) {
   if (!match) return false;
   // A card can contain multiple links to the same book; ordered unique
   // canonical hrefs identify actual rendered book membership.
-  const ids = [...new Set(Array.from(match[0].matchAll(/\bhref="\/books\/(\d+)"/g),
-                                     m => Number(m[1])))];
+  const ids = [];
+  const seen = new Set();
+  const links = /\bhref="\/books\/(\d+)"/g;
+  let link;
+  while ((link = links.exec(match[0])) !== null) {
+    const id = Number(link[1]);
+    if (!seen.has(id)) { seen.add(id); ids.push(id); }
+  }
   return ids.length===releaseOracle.length && ids.every((id,i)=>id===releaseOracle[i]);
 }
 

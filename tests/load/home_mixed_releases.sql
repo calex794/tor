@@ -1,5 +1,5 @@
 -- Exact current release shelf oracle, independent of the allocator.
-SELECT json_agg(id) FROM (SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+SELECT json_agg(id ORDER BY released_at DESC,id DESC) FROM (SELECT b.id,MAX(e.created_at) AS released_at
              FROM books b
              JOIN chapters c ON c.book_id=b.id
              JOIN chapter_first_release_events e ON e.chapter_id=c.id

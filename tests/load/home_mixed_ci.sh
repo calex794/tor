@@ -131,16 +131,18 @@ for trial in sorted(root.glob("round-*-*")):
                          "home_organic_count","home_editorial_count"):
                 row[name]={q:get(name,q) for q in ("med","p(95)","p(99)")}
             row["http_rps"]=get("http_reqs","rate")
+            row["complete_rps"]=get("home_complete","rate")
             attempts=row["home_attempts"]
             row["measured"]=isinstance(attempts,(int,float)) and attempts>0
             if row["measured"]:
                 row["complete_fraction"]=row["home_complete"]/attempts
+                row["complete_over_scheduled"]=row["home_complete"]/(attempts+(row["dropped_iterations"] or 0))
         rows.append(row)
 (root/"mixed-home.json").write_text(json.dumps(rows,indent=2)+"\n")
 for row in rows:
     print("HOME_MIXED_BASELINE",json.dumps(row),flush=True)
 if len(rows)!=6 or not all(row["measured"] for row in rows):
-    raise SystemExit("missing measured A/B stage")
+    raise SystemExit("missing measured mixed-home stage")
 if any(r["home_acl_or_duplicate_error"]!=0 or r["home_release_oracle_error"]!=0 or r["home_sqlx_missing"]!=0 or
        r["home_sqlx_measured"]!=r["home_attempts"]-r["home_http_or_cache_error"]
        for r in rows):

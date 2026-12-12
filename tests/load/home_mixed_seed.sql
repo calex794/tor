@@ -74,9 +74,11 @@ FROM generate_series(1,30000) g CROSS JOIN users u
 WHERE u.email_normalized='home-load-admin@example.invalid';
 COMMIT;
 
-DO $
+DO $$
 BEGIN
-    IF (SELECT count(*) FROM editorial_campaigns WHERE slot='home_promo_strip'
+    IF EXISTS (SELECT 1 FROM rec_materializable_books WHERE access_level='basic' AND (id<1 OR id>100000))
+        OR (SELECT count(*) FROM books WHERE admin_hold AND (id BETWEEN 4001 AND 4020 OR id BETWEEN 99901 AND 99920)) <> 40
+        OR (SELECT count(*) FROM editorial_campaigns WHERE slot='home_promo_strip'
         AND status='active' AND starts_at<=now() AND ends_at>now()) <> 10000
         OR (SELECT count(DISTINCT book_id) FROM editorial_campaigns
             WHERE slot='home_promo_strip' AND status='active'

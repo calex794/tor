@@ -30,3 +30,7 @@ responses, timeouts, drops and latency all retained; high-load failure
 is a capacity observation, not a successful load target. Require
 control success. No production config changes. Future R3 A/B must
 reuse this exact fixture and policy; first prove 100 complete pages/s.
+
+Record complete-response counter rate and completeness over attempts plus
+k6 dropped iterations. Assert all eligible fixture IDs fit the compact
+oracle, exactly 40 held books, explicit release aggregate ordering.
