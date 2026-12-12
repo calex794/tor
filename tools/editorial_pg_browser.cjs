@@ -285,7 +285,10 @@ async function observedCard(page,card,campaign,before,response,events){
     assert.equal(geometry.horizontal,'auto');
     assert.ok(geometry.row.every(top=>Math.abs(top-geometry.row[0])<1));
     if(width===390)assert.ok(geometry.scrollWidth>geometry.width,'mobile shelf must scroll horizontally');
-    if(expectObservations)await observedCard(publicPage,first,stripCampaign,beforeView,response,publicEvents);
+    if(expectObservations){
+      await first.scrollIntoViewIfNeeded();
+      await observedCard(publicPage,first,stripCampaign,beforeView,response,publicEvents);
+    }
     await strip.screenshot({path:path.join(shots,`editorial-home-strip-${width}.png`)});
   }
   await publicPage.locator(`[data-promo-strip] [data-editorial-campaign="${stripCampaign}"] a[data-flow-link]`).click();
