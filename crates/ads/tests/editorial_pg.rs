@@ -89,9 +89,7 @@ impl Fixture {
         .execute(&mut *tx)
         .await
         .unwrap();
-        sqlx::query(
-            "DELETE FROM books WHERE source_identity LIKE $1 AND owner_user_id IS NULL",
-        )
+        sqlx::query("DELETE FROM books WHERE source_identity LIKE $1 AND owner_user_id IS NULL")
             .bind(&pattern)
             .execute(&mut *tx)
             .await
@@ -129,7 +127,10 @@ impl Fixture {
         .fetch_one(&self.pool)
         .await
         .unwrap();
-        assert!(!still_visible, "retired fixtures must not pollute later shelves");
+        assert!(
+            !still_visible,
+            "retired fixtures must not pollute later shelves"
+        );
         self.pool.close().await;
     }
 }
