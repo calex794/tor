@@ -341,3 +341,21 @@ and expiry, not a production moderation or policy endpoint.
 Mandatory DROP_U_TARIFF_SCHEDULED_MID_READ_FENCES_OK. Policy replacement,
 owner transfer, working draft and illustrated/PACK concurrency, empty and
 reclosed-only edge cases, worker integration and stress remain separate gates.
+
+## DROP-U2e3d: empty, reclosed and working-draft slot edges (inactive)
+
+Independent of the pending live-author-race checkpoint, three real isolated
+PG/MinIO fixtures exercise the exact scheduled step. A genuinely empty book
+closes its due slot without spending the cap or reading a provider. A paid
+chapter opened by the occurrence and subsequently reclosed by the real
+manual tariff service yields AlreadyOpenedOnly, not ClosedEmpty and not
+another debit; after a separate manual opening the slot can close empty.
+A prepared bodyless edit supplies an actual new version; a test-only SQL
+working-draft row deliberately makes the first paid chapter ineligible.
+The planner must return Blocked without provider I/O or skipping the later
+chapter. Removing that controlled fixture restores the normal ordered path.
+Version counts distinguish the prepared edit from tariff operations. The
+working-draft row is a defensive DB-state witness, not a production author
+workflow. Mandatory DROP_U_TARIFF_SCHEDULED_SLOT_EDGES_OK. No new runtime
+path, schema, dependencies or policy. Illustrated PACK, selected-placement
+races, worker integration and stress remain gates.
