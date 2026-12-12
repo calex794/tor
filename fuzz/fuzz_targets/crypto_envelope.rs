@@ -6,7 +6,7 @@ use libfuzzer_sys::fuzz_target;
 use std::io::Read;
 use tor_contracts::paid_delivery::{ChapterVersionRef, ObjectId, PositiveId};
 use tor_storage::services::crypto::{
-    ContentKek, chapter_aad, rewrap_registered_v1_to_v2, seal_chapter,
+    ContentKek, CryptoError, chapter_aad, rewrap_registered_v1_to_v2, seal_chapter,
     sha256_bytes, verify_ciphertext, wrap_aad,
 };
 
@@ -42,14 +42,29 @@ fuzz_target!(|data: &[u8]| {
         assert!(arbitrary.is_err());
     }
 
-    let text = String::from_utf8_lossy(data);
+    // Compact synthetic descriptors reach production thresholds while
+    // retaining the existing 16 KiB raw input cap and offline wrapper test.
+    let text = if let Some(spec) = data.strip_prefix(b"FZC:") {
+        let count = 49_999 + usize::from(spec.first().copied().unwrap_or_default() % 3);
+        let scalar = match spec.get(1).copied().unwrap_or_default() % 3 {
+            0 => "x",
+            1 => "界",
+            _ => "😀",
+        };
+        scalar.repeat(count)
+    } else {
+        String::from_utf8_lossy(data).into_owned()
+    };
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     let result = seal_chapter(version, object.clone(), &text, &key1);
-    if text.is_empty() {
-        assert!(result.is_err());
+    // Independent contract constants: do not inherit an erroneous limit
+    // from the implementation being checked.
+    if normalized.is_empty() || normalized.len() > 200_000
+        || normalized.chars().count() > 50_000 {
+        assert!(matches!(result, Err(CryptoError::InvalidMaterial)));
         return;
     }
-    let sealed = result.expect("bounded synthetic chapter");
-    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let sealed = result.expect("valid normalized synthetic chapter");
     assert_eq!(sealed.plaintext_sha256, sha256_bytes(normalized.as_bytes()));
     assert_eq!(sealed.aad, chapter_aad(version, &object, &sealed.plaintext_sha256));
     let hex: String = sealed.plaintext_sha256.iter().map(|byte| format!("{byte:02x}")).collect();
