@@ -1,7 +1,7 @@
 //! Real D financial support refund against the historical V1 purchase.
-//! Only the disposable administrator step-up proof is fixture setup.
+//! Actual A-owned password-bound administrator step-up in the disposable fixture.
 use super::*;
-use sha2::{Digest, Sha256};
+use tor_accounts::services::security::verify_password_for_step_up;
 use tor_commerce::repositories::{
     admin_support_refunds::PgSupportRefunds,
     refund_approvals::{approval_step_up_payload_digest, PgDirectRefundApprovals},
@@ -23,7 +23,7 @@ pub(super) fn terms(fixture: &Fixture<'_>) {
 
 async fn prepare(
     fixture: &Fixture<'_>,
-    pool: &sqlx::PgPool,
+    catalog: &PgCatalog,
     buyer: &Buyer,
     digest: &[u8; 32],
 ) -> i64 {
@@ -43,7 +43,7 @@ async fn prepare(
              VALUES({conversation},'user','user:{user_id}',{user_id},'Historical purchase refund')"
         ),
     );
-    PgSupportRefunds::new(pool.clone())
+    PgSupportRefunds::new(catalog.pool())
         .prepare_once(
             digest,
             user_id,
@@ -57,38 +57,54 @@ async fn prepare(
 }
 
 async fn step_up(
-    pool: &sqlx::PgPool,
+    fixture: &Fixture<'_>,
+    catalog: &PgCatalog,
     moderator: i64,
     digest: &[u8; 32],
     request_id: i64,
     reason: &str,
 ) -> String {
-    let token = generate_session_token();
-    let hash: [u8; 32] = Sha256::digest(token.as_bytes()).into();
+    let hash = pg(
+        fixture.url,
+        &format!("SELECT password_hash FROM users WHERE id={moderator}"),
+    );
+    let password =
+        verify_password_for_step_up("S034RealStorageE2EPassword2026", &hash).unwrap();
     let payload = approval_step_up_payload_digest(moderator, request_id, 1, reason);
-    let updated = sqlx::query(
-        "UPDATE sessions SET step_up_proof_hash=$3,
-           step_up_scope='finance.refund.approve.v1',step_up_resource_id=$4,
-           step_up_revision=1,step_up_payload_digest=$5,
-           step_up_issued_at=statement_timestamp(),
-           step_up_expires_at=statement_timestamp()+INTERVAL '5 minutes'
-         WHERE user_id=$1 AND token_hash=$2 AND revoked_at IS NULL",
-    )
-    .bind(moderator)
-    .bind(digest.as_slice())
-    .bind(hash.as_slice())
-    .bind(request_id)
-    .bind(payload.as_slice())
-    .execute(pool)
-    .await
-    .unwrap();
-    assert_eq!(updated.rows_affected(), 1);
-    token
+    PgAccounts::from_pool(catalog.pool())
+        .issue_administrator_refund_step_up(
+            moderator,
+            digest,
+            &password,
+            request_id,
+            1,
+            &payload,
+        )
+        .await
+        .unwrap()
 }
 
-pub(super) async fn verify(fixture: &Fixture<'_>, pool: &sqlx::PgPool, old: &Buyer, new: &Buyer) {
+struct AdminCleanup<'a> {
+    url: &'a str,
+    actor: i64,
+}
+
+impl Drop for AdminCleanup<'_> {
+    fn drop(&mut self) {
+        pg(
+            self.url,
+            &format!(
+                "UPDATE account_roles SET is_active=FALSE
+                 WHERE user_id={} AND role='administrator'",
+                self.actor
+            ),
+        );
+    }
+}
+
+pub(super) async fn verify(fixture: &Fixture<'_>, catalog: &PgCatalog, old: &Buyer, new: &Buyer) {
     let (moderator, token) = user(
-        &PgAccounts::from_pool(pool.clone()),
+        &PgAccounts::from_pool(catalog.pool()),
         "drop-u-history-refund-admin@tor-ci.example",
     )
     .await;
@@ -100,10 +116,14 @@ pub(super) async fn verify(fixture: &Fixture<'_>, pool: &sqlx::PgPool, old: &Buy
              VALUES({moderator},'administrator',true)"
         ),
     );
-    let request_id = prepare(fixture, pool, old, &digest).await;
+    let _cleanup = AdminCleanup {
+        url: fixture.url,
+        actor: moderator,
+    };
+    let request_id = prepare(fixture, catalog, old, &digest).await;
     let reason = "Approved historical support refund";
-    let proof = step_up(pool, moderator, &digest, request_id, reason).await;
-    let refunds = PgDirectRefundApprovals::new(pool.clone());
+    let proof = step_up(fixture, catalog, moderator, &digest, request_id, reason).await;
+    let refunds = PgDirectRefundApprovals::new(catalog.pool());
     let result = refunds
         .approve_once(moderator, &digest, &proof, request_id, 1, reason)
         .await
@@ -119,12 +139,8 @@ pub(super) async fn verify(fixture: &Fixture<'_>, pool: &sqlx::PgPool, old: &Buy
     assert_eq!(replay.purchase_id, result.purchase_id);
     assert_eq!(replay.credited_minor, result.credited_minor);
     assert_finance(fixture, old, new);
-    assert_revoked(fixture, pool, old).await;
-    assert_text(fixture, pool, new, V2).await;
-    pg(
-        fixture.url,
-        &format!("UPDATE account_roles SET is_active=false WHERE user_id={moderator} AND role='administrator'"),
-    );
+    assert_revoked(fixture, catalog, old).await;
+    assert_text(fixture, catalog, new, V2).await;
 }
 
 fn assert_finance(fixture: &Fixture<'_>, old: &Buyer, new: &Buyer) {
@@ -167,11 +183,11 @@ fn assert_finance(fixture: &Fixture<'_>, old: &Buyer, new: &Buyer) {
     );
 }
 
-pub(super) async fn assert_revoked(fixture: &Fixture<'_>, pool: &sqlx::PgPool, buyer: &Buyer) {
+pub(super) async fn assert_revoked(fixture: &Fixture<'_>, catalog: &PgCatalog, buyer: &Buyer) {
     assert!(matches!(
         read_paid_encrypted_chapter_source(
-            &PgDirectEntitlements::new(pool.clone()),
-            &PgPaidStorage::new(pool.clone()),
+            &PgDirectEntitlements::new(catalog.pool()),
+            &PgPaidStorage::new(catalog.pool()),
             &fixture.tariff_source,
             buyer.actor,
             buyer.pinned.chapter_id,

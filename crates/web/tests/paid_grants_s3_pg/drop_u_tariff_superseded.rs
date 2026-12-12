@@ -20,12 +20,12 @@ struct Buyer {
 
 async fn buy(
     url: &str,
-    pool: &sqlx::PgPool,
+    catalog: &PgCatalog,
     email: &str,
     pinned: ChapterVersionRef,
     finance: bool,
 ) -> Buyer {
-    let (id, token) = user(&PgAccounts::from_pool(pool.clone()), email).await;
+    let (id, token) = user(&PgAccounts::from_pool(catalog.pool()), email).await;
     pg(
         url,
         &format!(
@@ -36,7 +36,7 @@ async fn buy(
     let actor = Actor {
         user_id: PositiveId::new(id).unwrap(),
     };
-    let receipt = PgCheckout::new(pool.clone())
+    let receipt = PgCheckout::new(catalog.pool())
         .with_creator_posting(finance)
         .checkout_once(
             &PurchaseCommand::new(
@@ -55,15 +55,15 @@ async fn buy(
     Buyer {
         actor,
         token,
-        purchase: receipt.purchase_id,
+        purchase: PositiveId::new(receipt.purchase_id.get()).unwrap(),
         pinned,
     }
 }
 
-async fn assert_text(fixture: &Fixture<'_>, pool: &sqlx::PgPool, buyer: &Buyer, expected: &str) {
+async fn assert_text(fixture: &Fixture<'_>, catalog: &PgCatalog, buyer: &Buyer, expected: &str) {
     let actual = read_paid_encrypted_chapter_source(
-        &PgDirectEntitlements::new(pool.clone()),
-        &PgPaidStorage::new(pool.clone()),
+        &PgDirectEntitlements::new(catalog.pool()),
+        &PgPaidStorage::new(catalog.pool()),
         &fixture.tariff_source,
         buyer.actor,
         buyer.pinned.chapter_id,
@@ -187,23 +187,22 @@ async fn assert_images(fixture: &Fixture<'_>, old: &Buyer, new: &Buyer) {
 
 pub(super) async fn verify(fixture: &Fixture<'_>, store: &S3PrivateStore, kek: &Arc<ContentKek>) {
     let catalog = PgCatalog::connect(fixture.url).await.unwrap();
-    let pool = &catalog.pool();
-    let books = PgPaidStorage::new(pool.clone());
+    let books = PgPaidStorage::new(catalog.pool());
     refund::terms(fixture);
     let old = buy(
         fixture.url,
-        pool,
+        &catalog,
         "drop-u-superseded-v1@tor-ci.example",
         fixture.pinned,
         true,
     )
     .await;
     let original = books.encrypted_chapter(old.pinned).await.unwrap().unwrap();
-    assert_text(fixture, pool, &old, MARKDOWN).await;
+    assert_text(fixture, &catalog, &old, MARKDOWN).await;
     let latest = edit(fixture, store, kek, &books).await;
     let new = buy(
         fixture.url,
-        pool,
+        &catalog,
         "drop-u-superseded-v2@tor-ci.example",
         latest.pinned,
         false,
@@ -214,8 +213,8 @@ pub(super) async fn verify(fixture: &Fixture<'_>, store: &S3PrivateStore, kek: &
         books.encrypted_chapter(old.pinned).await.unwrap(),
         Some(original.clone())
     );
-    assert_text(fixture, pool, &old, MARKDOWN).await;
-    assert_text(fixture, pool, &new, V2).await;
+    assert_text(fixture, &catalog, &old, MARKDOWN).await;
+    assert_text(fixture, &catalog, &new, V2).await;
     assert_images(fixture, &old, &new).await;
     Box::pin(browser::verify(
         fixture,
@@ -232,13 +231,13 @@ pub(super) async fn verify(fixture: &Fixture<'_>, store: &S3PrivateStore, kek: &
         2
     );
     println!("DROP_U_TARIFF_SUPERSEDED_PURCHASE_OK");
-    refund::verify(fixture, pool, &old, &new).await;
+    refund::verify(fixture, &catalog, &old, &new).await;
     change(fixture, &books, &free, 175).await;
     assert_eq!(
         books.encrypted_chapter(old.pinned).await.unwrap(),
         Some(original)
     );
-    assert_text(fixture, pool, &new, V2).await;
-    refund::assert_revoked(fixture, pool, &old).await;
+    assert_text(fixture, &catalog, &new, V2).await;
+    refund::assert_revoked(fixture, &catalog, &old).await;
     println!("DROP_U_TARIFF_FINANCIAL_REFUND_OK");
 }
