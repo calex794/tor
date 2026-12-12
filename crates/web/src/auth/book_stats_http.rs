@@ -76,8 +76,9 @@ pub(super) async fn page(
          <p>Закладок: {} · Отметок «Нравится»: {} · Оценка произведения: {} (голосов: {}) · Оценка перевода: {} (голосов: {})</p>\
          <p>Открытие страницы не доказывает прочтение. Авторские выплаты и комиссия здесь не рассчитаны.</p>\
          <p>Скачивание CSV соответствует выбранной странице глав.</p>\
-         <h2>Главы</h2><div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Статистика по главам\">\
-         <table class=\"audience-hours-table\"><thead><tr><th scope=\"col\">Глава</th><th scope=\"col\">Открытия</th>\
+         <p class=\"author-report-help\" id=\"report-scroll-help\">Прокрутите таблицу вправо, чтобы увидеть остальные показатели. Можно использовать клавиши со стрелками.</p>\
+         <h2>Главы</h2><div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Статистика по главам\" aria-describedby=\"report-scroll-help\">\
+         <table class=\"audience-hours-table author-report-table\"><thead><tr><th scope=\"col\">Глава</th><th scope=\"col\">Открытия</th>\
          <th scope=\"col\">Уникальные зарегистрированные</th><th scope=\"col\">Повторы</th><th scope=\"col\">Покупки</th>\
          <th scope=\"col\">Оборот, ₽</th><th scope=\"col\">Завершения</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
         pages::escape_html(&data.title), data.opens, data.anonymous_opens,
@@ -97,7 +98,7 @@ pub(super) async fn page(
     for row in &data.chapters {
         let _ = write!(
             body,
-            "<tr><td>{}. {}</td><td>{}</td><td>{}</td>\
+            "<tr><th scope=\"row\">{}. {}</th><td>{}</td><td>{}</td>\
             <td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
             row.number,
             pages::escape_html(&row.title),
@@ -128,15 +129,15 @@ pub(super) async fn page(
         );
     }
     body.push_str(
-        "<h2>Динамика за 30 дней</h2><div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Динамика за 30 дней\">\
-         <table class=\"audience-hours-table\"><thead><tr><th scope=\"col\">День (UTC)</th>\
+        "<h2>Динамика за 30 дней</h2><div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Динамика за 30 дней\" aria-describedby=\"report-scroll-help\">\
+         <table class=\"audience-hours-table author-report-table\"><thead><tr><th scope=\"col\">День (UTC)</th>\
         <th scope=\"col\">Открытия</th><th scope=\"col\">Первые открытия глав</th><th scope=\"col\">Покупки</th>\
         <th scope=\"col\">Оборот, ₽</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
     );
     for row in &data.daily {
         let _ = write!(
             body,
-            "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
+            "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td><td>{}</td>\
             <td>{}</td><td>{}</td></tr>",
             row.day,
             row.opens,

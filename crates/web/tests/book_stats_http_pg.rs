@@ -230,6 +230,8 @@ async fn book_stats_page_csv_owner_foreign_guest_and_csv_formulas() {
     assert_eq!(html.matches(region).count(), 2);
     assert!(html.contains(r#"aria-label="Статистика по главам""#));
     assert!(html.contains(r#"aria-label="Динамика за 30 дней""#));
+    assert!(html.contains(r#"id="report-scroll-help""#));
+    assert!(html.contains(r#"<th scope="row">"#));
     assert!(html.contains("Топ 5 глав по благодарностям"));
     assert!(html.contains("«Спасибо»: 1"));
     assert!(html.contains("=2+3 Stats"));

@@ -122,13 +122,25 @@ async function checkLayout(page, kind, layout, width) {
   } else {
     const regions = page.locator('.audience-hours-scroll[role="region"][tabindex="0"][aria-label]');
     assert.equal(await regions.count(), kind === 'stats' ? 2 : 1);
+    if (kind === 'analytics') {
+      assert.deepEqual(await page.locator('select[name="period"] option').allTextContents(),
+        ['7 дней', '30 дней', '90 дней']);
+    }
     for (const region of await regions.all()) {
+      if (width === 390) assert.ok(await page.locator('#report-scroll-help').isVisible());
       assert.ok(await region.evaluate(node => {
         node.focus({preventScroll:true});
         if (document.activeElement !== node || !node.querySelector('table th[scope="col"]')) return false;
+        const label = node.querySelector('tbody th[scope="row"]');
+        if (!label || getComputedStyle(label).position !== 'sticky') return false;
         if (node.scrollWidth <= node.clientWidth) return true;
+        const left = label.getBoundingClientRect().left;
         node.scrollLeft = node.scrollWidth;
-        const accessible = node.scrollLeft > 0 && getComputedStyle(node).overflowX === 'auto';
+        const pinned = label.getBoundingClientRect();
+        const final = label.parentElement.lastElementChild.getBoundingClientRect();
+        const accessible = node.scrollLeft > 0 && getComputedStyle(node).overflowX === 'auto' &&
+          Math.abs(pinned.left - left) <= 1 && final.left >= pinned.right - 1 &&
+          final.right <= node.getBoundingClientRect().right + 1;
         node.scrollLeft = 0;
         return accessible;
       }), kind + ': inaccessible table');

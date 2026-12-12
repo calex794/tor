@@ -106,7 +106,7 @@ pub(super) async fn page(
         report.date_to,
         report.period.days(),
     );
-    for period in ["7d", "30d", "90d"] {
+    for (period, label) in [("7d", "7 дней"), ("30d", "30 дней"), ("90d", "90 дней")] {
         let selected = if period == report.period.code() {
             " selected"
         } else {
@@ -114,7 +114,7 @@ pub(super) async fn page(
         };
         let _ = write!(
             body,
-            "<option value=\"{period}\"{selected}>{period}</option>"
+            "<option value=\"{period}\"{selected}>{label}</option>"
         );
     }
     body.push_str(
@@ -154,8 +154,9 @@ pub(super) async fn page(
         escape_html(&csv_url)
     );
     body.push_str(
-        "<div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Показатели по книгам\">\
-         <table class=\"audience-hours-table\"><thead><tr><th scope=\"col\">Книга</th><th scope=\"col\">Открытия</th><th scope=\"col\">Анонимные открытия</th>\
+        "<p class=\"author-report-help\" id=\"report-scroll-help\">Прокрутите таблицу вправо, чтобы увидеть остальные показатели. Можно использовать клавиши со стрелками.</p>\
+         <div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Показатели по книгам\" aria-describedby=\"report-scroll-help\">\
+         <table class=\"audience-hours-table author-report-table\"><thead><tr><th scope=\"col\">Книга</th><th scope=\"col\">Открытия</th><th scope=\"col\">Анонимные открытия</th>\
          <th scope=\"col\">Первые открытия глав</th><th scope=\"col\">Новые зарегистрированные читатели</th>\
          <th scope=\"col\">Покупки</th><th scope=\"col\">Валовые суммы по валютам (мин. ед.)</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
     );
@@ -174,7 +175,7 @@ fn write_row(
 ) {
     let _ = write!(
         body,
-        "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
+        "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td>\
          <td>{}</td><td>{}</td><td>{}</td></tr>",
         escape_html(title),
         numbers.opens,

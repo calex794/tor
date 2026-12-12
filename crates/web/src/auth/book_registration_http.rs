@@ -257,7 +257,7 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
     } else {
         None
     };
-    let guest_reading = guest_policy(
+    let guest_reading = creation_guest_policy(
         form.guest_read_mode.as_deref(),
         form.guest_open_through_chapter_no.as_deref(),
         form.guest_preview_percent.as_deref(),
@@ -278,6 +278,20 @@ fn creation_settings(form: &NewBookForm) -> Result<CreationSettings, AuthorError
     };
     settings.validate()?;
     Ok(settings)
+}
+
+// A cleared, optional field on a new open book uses the legacy default.
+// An edit must provide a value so it cannot silently reset an existing policy.
+fn creation_guest_policy(
+    mode: Option<&str>,
+    open_through: Option<&str>,
+    percent: Option<&str>,
+) -> Result<GuestReadingPolicy, AuthorError> {
+    let count = match (mode, open_through) {
+        (None | Some("open"), Some("")) => None,
+        _ => open_through,
+    };
+    guest_policy(mode, count, percent)
 }
 
 pub(super) fn guest_policy(
@@ -307,6 +321,12 @@ mod tests {
             guest_policy(None, None, None),
             Ok(GuestReadingPolicy::default())
         );
+        assert_eq!(
+            creation_guest_policy(Some("open"), Some(""), Some("20")),
+            Ok(GuestReadingPolicy::default())
+        );
+        assert!(creation_guest_policy(Some("login_preview"), Some(""), None).is_err());
+        assert!(guest_policy(Some("open"), Some(""), None).is_err());
         let configured = guest_policy(Some("login_preview"), Some("10"), Some("30")).unwrap();
         assert_eq!(configured.mode(), "login_preview");
         assert_eq!(configured.open_through(), 10);

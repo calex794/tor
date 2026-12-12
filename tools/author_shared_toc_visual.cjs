@@ -35,11 +35,26 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   await verifyPublishedSelection(page, viewport);
   await page.goto(publicUrl);
 
-  await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).click();
+  await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).press('Enter');
+  await page.waitForURL(base + '/me/books/' + book + '/settings/chapter-order');
   const chapterActions = page.getByRole('navigation', { name: 'Разделы работы с главами' });
   assert(await chapterActions.getByRole('link', { name: 'Архив черновиков', exact: true }).isVisible(),
     viewport + ': author must be able to find the draft archive from the shared book');
-  await chapterActions.getByRole('link', { name: 'Порядок', exact: true }).click();
+  assert(!(await page.content()).includes('PRIVATE S058 browser content'),
+    viewport + ': chapter actions contain private chapter body');
+  const sections = ['chapter-order', 'bulk-free-publish', 'bulk-free-schedule',
+    'bulk-schedule-change', 'bulk-draft-archive', 'published-withdrawal-preview'];
+  for (const id of sections) {
+    assert(await chapterActions.locator('a[href="#' + id + '"]').isVisible() &&
+      await page.locator('section#' + id).isVisible(), viewport + ': missing chapter action ' + id);
+  }
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await inspect(page, viewport, 'chapter-actions-' + colorScheme);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  console.log('ENOT00_CHAPTER_ACTIONS_OK', viewport, 'light dark', sections.length);
+  await chapterActions.getByRole('link', { name: 'Порядок', exact: true }).press('Enter');
   await page.waitForURL(base + '/me/books/' + book + '/settings/chapter-order#chapter-order');
   await page.getByLabel('Номер главы, которую нужно переместить').fill('3');
   await page.getByLabel('Перед главой с номером', { exact: true }).fill('1');
