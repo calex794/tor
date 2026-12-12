@@ -34,3 +34,8 @@ coverage-guided engine, dependency, production source, workflow or
 deployment changes. This is a bounded model-based integration campaign,
 not libFuzzer coverage. Continue FUZZ-12 after acceptance; leave broader
 operation sequences to FUZZ-14 rather than duplicate all existing cases.
+
+The lifecycle module is nested under the existing d06_repurchase test
+module to leave the 1000-line slices_pg root unchanged. Initial CI
+rejected the root-size expansion (1002 > 1000); actual execution has
+not been established yet. Resynchronized against main 7461045436f9edfe12c3d9fcc2836a157dc790cb.

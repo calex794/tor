@@ -1,9 +1,9 @@
 //! FUZZ-11B: bounded generated finance lifecycle against real PostgreSQL.
 //! No external payout, bank, live wallet or production database.
-use super::d06_refund_approval::{
+use super::super::d06_refund_approval::{
     RefundFixture, d06_approval_cleanup, d06_approval_fixture, issue_refund_step_up,
 };
-use super::{chapter_with_offer, command};
+use super::super::{chapter_with_offer, command};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tor_commerce::{

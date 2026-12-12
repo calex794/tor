@@ -270,3 +270,6 @@ async fn d_06_batch_can_buy_refunded_and_new_chapter_atomically() {
     );
     d06_approval_cleanup(f).await;
 }
+
+#[path = "d06_finance_lifecycle.rs"]
+mod d06_finance_lifecycle;
