@@ -58,6 +58,9 @@ module.exports = async function fixtureAudit(context, base, out, name, width, he
         [personalScreens[2],book+'/chapters/new'],[personalScreens[3],chapter],
         [personalScreens[4],chapter+'/edit'],['/personal-books','/personal-books'],
       ],'private-reader-fixture');
-    } catch (error) { missed(personalScreens,name,width,error); }
+    } catch (error) {
+      missed(personalScreens,name,width,error);
+      throw error;
+    }
   } finally { await page.close(); }
 };

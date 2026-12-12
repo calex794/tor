@@ -11,7 +11,6 @@ use axum::{
 };
 use serde::Deserialize;
 use std::fmt::Write;
-use tor_accounts::services::security::generate_session_token;
 use tor_commerce::{
     domain::money::IdempotencyKey,
     repositories::creator_finance::{
@@ -103,19 +102,7 @@ fn noindex(mut response: Response) -> Response {
     response
 }
 
-fn shell(content: &str) -> Html<String> {
-    pages::layout(
-        "Финансы автора",
-        "Личный учёт подтверждённых авторских начислений.",
-        &format!(
-            "<section class=\"section auth-section\"><div class=\"container\">\
-             <div class=\"auth-card\"><p class=\"eyebrow\">Личные финансы</p>\
-             <h1>Финансы автора</h1>{content}\
-             <p><a href=\"/me\">Личный кабинет</a> ·\
-             <a href=\"/me/books\">Книги автора</a></p></div></div></section>"
-        ),
-    )
-}
+mod statement;
 
 fn render(
     totals: &CreatorFinanceTotals,
@@ -136,7 +123,7 @@ fn render(
         };
         write!(
             rows,
-            "<li>Заявка №{} от {} UTC: {} — {state}</li>",
+            "<li class=\"book-section-card\">Заявка №{} от {} UTC: {} — {state}</li>",
             row.id,
             pages::escape_html(&row.created_utc),
             rub(row.amount_minor)
@@ -146,32 +133,20 @@ fn render(
     if rows.is_empty() {
         rows.push_str("<li>Заявок пока нет.</li>");
     }
-    let form = if allow_requests && totals.available_minor > 0 {
-        let key = generate_session_token();
-        format!(
-            "<form method=\"post\" action=\"/me/finance\">\
-             <input type=\"hidden\" name=\"csrf_token\" value=\"{}\">\
-             <input type=\"hidden\" name=\"intent_key\" value=\"{}\">\
-             <label for=\"payout-rub\">Сумма резерва, RUB (например, 100.50)</label>\
-             <input id=\"payout-rub\" name=\"amount_rub\" type=\"text\"\
-               inputmode=\"decimal\" maxlength=\"16\" required>\
-             <button type=\"submit\">Создать заявку на резерв</button></form>",
-            pages::escape_html(csrf),
-            pages::escape_html(&key)
-        )
-    } else {
-        "<p>Приём заявок на резервирование сейчас выключен.\
-         Это не блокирует просмотр уже начисленного дохода.</p>"
-            .to_owned()
-    };
     // In NEwBOO the finance area has three tabs. Render only the actor-bound,
     // bounded read model selected by the visitor. Neither a book title nor
     // another user's share or any buyer identity is projected.
     let mut details = String::new();
     match tab {
         FinanceTab::Stats => {
-            write!(details, "<h2>Резервирование</h2>{form}").expect("String");
-            details.push_str("<h2>Последние начисления</h2><ul>");
+            let form = statement::reservation(totals, csrf, allow_requests);
+            write!(
+                details,
+                "<section class=\"book-section-card\" aria-label=\"Резервирование\">\
+                 <h2>Резервирование</h2>{form}</section>"
+            )
+            .expect("String");
+            details.push_str("<h2>Последние начисления</h2><ul class=\"me-block-grid\">");
             for line in earnings {
                 let status = match line.status.as_str() {
                     "mature" => "Созрело",
@@ -183,7 +158,7 @@ fn render(
                 };
                 write!(
                     details,
-                    "<li>Покупка №{} · доля {}% · начислено {} · возвращено {} \
+                    "<li class=\"book-section-card\">Покупка №{} · доля {}% · начислено {} · возвращено {} \
                      · {} UTC · {status}</li>",
                     line.purchase_id,
                     line.share_percent,
@@ -199,11 +174,11 @@ fn render(
             details.push_str("</ul><p>Показаны последние 50 начислений.</p>");
         }
         FinanceTab::Refunds => {
-            details.push_str("<h2>Возвраты авторских начислений</h2><ul>");
+            details.push_str("<h2>Возвраты авторских начислений</h2><ul class=\"me-block-grid\">");
             for line in refunds {
                 write!(
                     details,
-                    "<li>Покупка №{} · удержано {} · {} UTC</li>",
+                    "<li class=\"book-section-card\">Покупка №{} · удержано {} · {} UTC</li>",
                     line.purchase_id,
                     rub(line.amount_minor),
                     pages::escape_html(&line.reversed_utc)
@@ -218,46 +193,13 @@ fn render(
         FinanceTab::Payouts => {
             write!(
                 details,
-                "<h2>История заявок на резерв</h2><ul>{rows}</ul>\
-                 <p>Показаны последние 30 заявок. Ни одна заявка не является\
-                 подтверждением банковской выплаты.</p>"
+                "<h2>История заявок на резерв</h2><ul class=\"me-block-grid\">{rows}</ul>\
+                 <p>Показаны последние 30 заявок. Банковский перевод требует отдельного подтверждения.</p>"
             )
             .expect("String");
         }
     }
-    shell(&format!(
-        "<p>Единый расчёт по модели NEwBOO: баланс кошелька и авторские\
-         начисления учитываются вместе, независимо от источника пополнения.\
-         Незрелые начисления, открытые возвраты и заявки удерживаются.</p>\
-         <dl class=\"finance-breakdown\">\
-         <dt>Баланс кошелька</dt><dd>{}</dd>\
-         <dt>Общий расчётный баланс</dt><dd>{}</dd>\
-         <dt>Начислено до возвратов</dt><dd>{}</dd>\
-         <dt>Подтверждённые возвраты</dt><dd>{}</dd>\
-         <dt>Ещё не созрело</dt><dd>{}</dd>\
-         <dt>Созревшие начисления</dt><dd>{}</dd>\
-         <dt>Удержано под незавершённые возвраты</dt><dd>{}</dd>\
-         <dt>Зарезервировано под заявки</dt><dd>{}</dd>\
-         <dt>Потенциально доступно к резерву</dt><dd><strong>{}</strong></dd>\
-         </dl>\
-         <p>Потенциально доступная сумма — внутренний расчёт, не обещание выплаты.\
-         До подтверждения договорных условий и платёжного провайдера\
-         реальные перечисления отключены.</p>\
-         <nav aria-label=\"Разделы финансов\">\
-         <a href=\"/me/finance?tab=stats\">Начисления</a> · \
-         <a href=\"/me/finance?tab=refunds\">Возвраты</a> · \
-         <a href=\"/me/finance?tab=payouts\">Заявки</a></nav>\
-         {details}",
-        rub(totals.wallet_balance_minor),
-        rub(totals.combined_balance_minor),
-        rub(totals.gross_minor),
-        rub(totals.reversed_minor),
-        rub(totals.immature_minor),
-        rub(totals.mature_minor),
-        rub(totals.open_refund_hold_minor),
-        rub(totals.reserved_minor),
-        rub(totals.available_minor),
-    ))
+    statement::page(totals, csrf, tab, &details)
 }
 
 fn request_error(error: CreatorFinanceError) -> StatusCode {
@@ -433,7 +375,12 @@ mod tests {
         )
         .0;
         assert!(swap_html.contains("Начисление отменено обменом главы"));
-        assert!(stats.contains("Единый расчёт по модели NEwBOO"));
+        assert!(stats.contains("Баланс кошелька"));
+        assert!(stats.contains(r#"href="/me/finance?tab=stats" aria-current="page""#));
+        assert!(stats.contains("Приём заявок на резервирование сейчас выключен"));
+        let enabled = render(&totals, &[], &[], &[], "csrf", true, FinanceTab::Stats).0;
+        assert!(enabled.contains(r#"name="intent_key""#));
+        assert!(enabled.contains(r#"id="payout-rub""#));
         assert!(stats.contains("Общий расчётный баланс"));
         assert!(stats.contains("href=\"/me/finance?tab=refunds\""));
         assert!(!stats.contains("username"));
@@ -471,6 +418,10 @@ mod tests {
         assert!(!html.contains("name=\"intent_key\""));
         assert!(html.contains("0.00 RUB"));
         assert!(!html.contains("выплата выполнена"));
+        let empty = render(&totals, &[], &[], &[], "csrf", true, FinanceTab::Stats).0;
+        assert!(empty.contains("Сейчас нет доступной суммы для резерва"));
+        assert!(!empty.contains("Приём заявок на резервирование сейчас выключен"));
+        assert!(!empty.contains(r#"name="intent_key""#));
         let posted = CreatorPayoutRequest {
             id: 77,
             amount_minor: 200,

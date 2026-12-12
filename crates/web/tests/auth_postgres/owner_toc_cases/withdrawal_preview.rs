@@ -43,8 +43,20 @@ pub(super) async fn verify_preview(
     );
     let rejected = send(app, request("POST", &route, &mixed, &cookies, ORIGIN)).await;
     assert_eq!(rejected.status(), StatusCode::CONFLICT);
-    assert!(!body_of(rejected)
-        .await
-        .contains(&format!("Глава №{published}:")));
+    assert_eq!(rejected.headers()[header::CACHE_CONTROL], "no-store");
+    let retry = body_of(rejected).await;
+    assert!(!retry.contains(&format!("Глава №{published}:")));
+    assert!(retry.contains(&format!(r#"value="{published},{draft}""#)));
+    assert!(retry.contains(r#"role="alert""#));
+    assert!(!retry.contains("published_withdrawal_apply"));
+    let malformed = format!(
+        "action=published_withdrawal_preview&bulk_numbers=1%22%3E%3Cbad%3E&csrf_token={csrf}"
+    );
+    let bad = send(app, request("POST", &route, &malformed, &cookies, ORIGIN)).await;
+    assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    let html = body_of(bad).await;
+    assert!(html.contains(r#"value="1&quot;&gt;&lt;bad&gt;""#));
+    assert!(!html.contains("<bad>"));
+    assert!(!html.contains("bulk_plan"));
     println!("BOOK_07_PUBLISHED_WITHDRAWAL_PREVIEW_HTTP_READ_ONLY_OK");
 }

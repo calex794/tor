@@ -117,6 +117,8 @@ class SelectionTests(unittest.TestCase):
         cases = {
             "tools/visual-smoke.cjs": {"visual"},
             "tools/author_chapter_visual_smoke.cjs": {"reader_browser"},
+            "tools/enot_registration_review.cjs": {"reader_browser"},
+            "tools/enot_restart_browser.cjs": {"reader_browser"},
             "tools/author_cover_pg_visual_smoke.cjs": {"cover_browser"},
             "crates/storage/tests/crypto_webcrypto.mjs": {"crypto"},
             "crates/search/tests/f02_load_pg.rs": {"rust", "search_load"},

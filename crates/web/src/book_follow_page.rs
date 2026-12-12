@@ -63,8 +63,9 @@ impl FollowBookControl {
     ) -> Result<(String, Vec<String>, Option<i64>), StatusCode> {
         let login = || {
             (
-                "<a class=\"ui-button ui-button--ghost\" href=\"/login\">Следить за книгой</a>"
-                    .to_owned(),
+                format!(
+                    "<a class=\"ui-button ui-button--ghost\" href=\"/login?next=/books/{book_id}\">Следить за книгой</a>"
+                ),
                 Vec::new(),
                 None,
             )

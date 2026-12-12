@@ -162,7 +162,10 @@ pub(super) async fn verify(
         .add_book(owner_id, layer, PositiveId::new(book).unwrap())
         .await
         .unwrap();
-    let offer = layers.publish_offer(owner_id, layer, 90, false).await.unwrap();
+    let offer = layers
+        .publish_offer(owner_id, layer, 90, false)
+        .await
+        .unwrap();
     let (active, _) = user(&accounts, "drop-u-tariff-layer-active@tor-ci.example").await;
     let (revoked, _) = user(&accounts, "drop-u-tariff-layer-revoked@tor-ci.example").await;
     let (outsider, _) = user(&accounts, "drop-u-tariff-layer-outsider@tor-ci.example").await;

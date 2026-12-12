@@ -202,6 +202,14 @@ control flags as JSON `true`, and nonsecret redacted identifiers for every
 python3 tools/i11_dr_evidence_gate.py --report /secure/operator/redacted-dr-review.json
 ```
 
+If the command exits with code 2, inspect the named schema fields against
+the evidence in the operator vault. A missing control requires an independent
+observation. Leave it unconfirmed until that observation exists. Use the
+nonzero commit ID of the recovered source. A timing mismatch requires checking
+the four UTC witnesses and the arithmetic. If a target was missed, retain the
+failed result, address the cause and repeat the drill. The refusal output
+omits submitted values, unrecognized field names and file paths.
+
 Schema 2 is intentionally incompatible with the old V1-only report. Existing schema 1 records remain historical evidence; never migrate them by filling new flags with invented `true` values. The operator must collect independent evidence for each new control. The gate does not implement startup or authenticate that evidence.
 
 The gate **refuses** missing/extra/duplicate fields; missing isolated PostgreSQL startup review, exclusive paused PITR before promotion, historical key inventory, actual V1/V2 decryption or V2 missing/replaced denial; any absent saved FREE V1,

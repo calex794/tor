@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs');
 const path = require('node:path');
 const { performance } = require('node:perf_hooks');
-const { approvePendingBookForIsolatedCi } = require('./site_moderation_ci.cjs');
+const { reviewWithSupport } = require('./enot_registration_review.cjs');
 
 const { inspectChapterRelease } = require('./author_release_visual.cjs');
 const openingSettings = require('./author_opening_settings_visual.cjs');
@@ -593,7 +593,7 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
       const awaitingApproval = await page.goto(base + '/books/' + bookId);
       assert(awaitingApproval && awaitingApproval.status() === 404,
         viewport + ': new book bypassed pending site review');
-      approvePendingBookForIsolatedCi(bookId);
+      const staff = await reviewWithSupport(browser, page, bookId, viewport);
       const newlyApproved = await page.goto(base + '/books/' + bookId);
       assert(newlyApproved && newlyApproved.status() === 200,
         viewport + ': site-approved book is not publicly visible');
@@ -786,6 +786,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         await reader.goto(base + '/me/library?view=saved');
         assert(await reader.locator('.library-shelf-card a[href="/books/' + bookId + '"]').isVisible(),
           viewport + ': new reader bookmark is missing');
+        assert((await reader.request.get(base + '/me/books/' + bookId + '/registration-status')).status() === 404,
+          viewport + ': reader must not see the author review');
+        assert((await reader.request.get(base + '/odmen/support')).status() === 403,
+          viewport + ': reader must not see the support queue');
+        console.log('ENOT09_FOUR_ROLES_OK ' + viewport + ': independent review, support, publication, discovery and bookmark');
 
         // S010: real reader UI -> server-side book like -> public counter.
         await reader.goto(base + '/books/' + bookId);
@@ -950,8 +955,11 @@ async function inspectBookWorkspace(page, viewport, width, height, state, count)
         assert(await resume.isVisible(),
           viewport + ': re-adding bookmark changed saved reading position');
         await inspect(reader, viewport, 'bookmark-restored');
-
         phaseStarted = reportPhase('creator_follow_and_reading_progress', viewport, phaseStarted);
+        await require('./enot_restart_browser.cjs').verifyRestart(browser, {
+          viewport, staff, owner: page, reader, bookId, chapterId, scheduledDraftId,
+        });
+        phaseStarted = reportPhase('four_role_restart', viewport, phaseStarted);
         // E-12/S047-S048: a real reader selection becomes a version-pinned
         // issue. The author edits the chapter separately and closes the task.
         const issueReader = await reader.goto(base + '/read/' + chapterId);
