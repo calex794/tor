@@ -468,13 +468,7 @@ pub(super) async fn verify(
         issue(FreeAssetAccess::Saved(&foreign)).await.unwrap_err(),
         DeliveryError::Hidden
     );
-    pg(
-        url,
-        &format!(
-            "UPDATE chapters SET access_level='paid',price_amount=175,edit_revision=edit_revision+1
-             WHERE id={chapter}"
-        ),
-    );
+    tariff_illustrated::close_after_save(url, owner, book, pinned, store, kek).await;
     assert_eq!(
         issue(FreeAssetAccess::Current(None)).await.unwrap_err(),
         DeliveryError::Hidden
@@ -594,6 +588,7 @@ pub(super) async fn verify(
         StatusCode::NOT_FOUND
     );
     println!("DROP_U_FREE_ASSET_SAME_ORIGIN_HTTP_OK");
+    println!("DROP_U_TARIFF_SAVED_ILLUSTRATED_BROWSER_OK");
 }
 
 async fn http_get(app: &Router, path: &str, token: Option<&str>, range: bool) -> Response {

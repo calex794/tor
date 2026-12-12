@@ -6,6 +6,8 @@ use super::*;
 mod tariff_candidate;
 #[path = "drop_u_tariff_checkout.rs"]
 mod tariff_checkout;
+#[path = "drop_u_tariff_saved.rs"]
+mod tariff_saved;
 #[path = "drop_u_tariff_guest_prefix.rs"]
 mod tariff_guest_prefix;
 #[path = "drop_u_tariff_seo.rs"]
@@ -105,6 +107,7 @@ pub(super) async fn verify(
     tariff_candidate::concurrent_switches(url, member, &source).await;
     tariff_checkout::verify(url, member, &source).await;
     tariff_guest_prefix::verify(url, member, &source, true).await;
+    tariff_saved::verify(url, member, &source, Some(&failed)).await;
 
     // Selected PACK failure must not silently return the old SINGLE.
     assert_eq!(
@@ -150,6 +153,8 @@ pub(super) async fn verify(
     tariff_candidate::concurrent_switches(url, member, &failed).await;
     tariff_checkout::verify(url, member, &failed).await;
     tariff_guest_prefix::verify(url, member, &failed, false).await;
+    tariff_saved::verify(url, member, &failed, None).await;
+    println!("DROP_U_TARIFF_SAVED_SINGLE_PACK_OK");
     tariff_seo::verify(url, member, pack_id, &source, &selections).await;
     println!("DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK");
     println!("DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK");
