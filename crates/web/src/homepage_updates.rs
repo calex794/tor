@@ -43,7 +43,7 @@ pub(super) async fn page(
                 )
                 .await;
             // At most one prominent editorial home promotion.
-            if html.0.contains("data-promo-strip") {
+            if html.0.contains("data-home-editorial") {
                 Html(html.0.replace(crate::editorial_http::display::MARKER, ""))
             } else {
                 editorial

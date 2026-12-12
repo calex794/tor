@@ -1,0 +1,76 @@
+//! HOME-03B: read-only, nonfinancial mixed shelf use case.
+use crate::domain::{
+    editorial::{EditorialError, HomeCard, Viewer},
+    home_pacing::{CampaignTarget, PacingSnapshot},
+};
+use async_trait::async_trait;
+use tor_contracts::recommendation::ReaderInterests;
+
+#[async_trait]
+pub trait HomeShelfStore: Send + Sync {
+    async fn home_cards(&self, viewer: Option<&Viewer>) -> Result<Vec<HomeCard>, EditorialError>;
+
+    async fn home_cards_with_pacing(
+        &self,
+        viewer: Option<&Viewer>,
+        _pacing: Option<&PacingSnapshot>,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        self.home_cards(viewer).await
+    }
+
+    async fn home_cards_with_interests(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        _interests: Option<&ReaderInterests>,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        self.home_cards_with_pacing(viewer, pacing).await
+    }
+
+    async fn home_pacing_targets(&self) -> Result<Vec<CampaignTarget>, EditorialError> {
+        Err(EditorialError::Unavailable)
+    }
+}
+
+pub struct HomeShelf<'a> {
+    store: &'a dyn HomeShelfStore,
+}
+
+impl<'a> HomeShelf<'a> {
+    pub fn new(store: &'a dyn HomeShelfStore) -> Self {
+        Self { store }
+    }
+
+    pub async fn cards(&self, viewer: Option<&Viewer>) -> Result<Vec<HomeCard>, EditorialError> {
+        self.cards_with_pacing(viewer, None).await
+    }
+
+    pub async fn cards_with_pacing(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
+            return Err(EditorialError::Invalid);
+        }
+        self.cards_with_interests(viewer, pacing, None).await
+    }
+
+    pub async fn cards_with_interests(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        interests: Option<&ReaderInterests>,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
+            return Err(EditorialError::Invalid);
+        }
+        self.store
+            .home_cards_with_interests(viewer, pacing, interests)
+            .await
+    }
+
+    pub async fn pacing_targets(&self) -> Result<Vec<CampaignTarget>, EditorialError> {
+        self.store.home_pacing_targets().await
+    }
+}

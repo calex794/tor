@@ -457,3 +457,6 @@ mod concurrency;
 
 #[path = "recommendation_preferences_pg/compatibility.rs"]
 mod compatibility;
+
+#[path = "recommendation_preferences_pg/interests.rs"]
+mod interests;

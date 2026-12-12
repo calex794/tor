@@ -9,6 +9,7 @@ mod conversions;
 pub(crate) mod discovery;
 mod flow_consent;
 mod generations;
+mod interests;
 mod maintenance;
 mod observations;
 mod organic;

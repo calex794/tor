@@ -56,6 +56,8 @@ pub struct CampaignSpec {
     pub starts_at: String,
     pub ends_at: String,
     pub priority: i16,
+    /// Optional nonfinancial target for a closed 24-hour observation window.
+    pub daily_view_target: Option<i64>,
 }
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct NormalizedSpec {
@@ -64,6 +66,9 @@ pub struct NormalizedSpec {
     pub(crate) starts_at: i64,
     pub(crate) ends_at: i64,
     pub(crate) priority: i16,
+    // Preserve the serialized legacy command and its idempotency hash when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) daily_view_target: Option<i64>,
 }
 impl CampaignSpec {
     fn normalize(&self) -> Result<NormalizedSpec, EditorialError> {
@@ -82,6 +87,9 @@ impl CampaignSpec {
         let ends_at = date(&self.ends_at)?;
         if self.book_id <= 0
             || !(0..=100).contains(&self.priority)
+            || self
+                .daily_view_target
+                .is_some_and(|target| target <= 0 || self.slot != PromotionSlot::HomePromoStrip)
             || starts_at < 0
             || ends_at > 32_503_680_000
             || !(1..=366 * 86_400).contains(&(ends_at - starts_at))
@@ -94,6 +102,7 @@ impl CampaignSpec {
             starts_at,
             ends_at,
             priority: self.priority,
+            daily_view_target: self.daily_view_target,
         })
     }
 }
@@ -158,6 +167,7 @@ pub struct Campaign {
     pub starts_at: String,
     pub ends_at: String,
     pub priority: i16,
+    pub daily_view_target: Option<i64>,
     pub revision: i64,
     pub discoverable: bool,
 }
@@ -175,6 +185,25 @@ pub struct EditorialCard {
     pub slot: PromotionSlot,
 }
 
+#[derive(Clone, Debug)]
+pub enum HomeCard {
+    Editorial(EditorialCard),
+    Organic { book_id: i64, title: String },
+}
+
+impl HomeCard {
+    pub fn book_id(&self) -> i64 {
+        match self {
+            Self::Editorial(card) => card.book_id,
+            Self::Organic { book_id, .. } => *book_id,
+        }
+    }
+
+    pub fn is_editorial(&self) -> bool {
+        matches!(self, Self::Editorial(_))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,6 +214,7 @@ mod tests {
             starts_at: "2026-11-11T00:00:00Z".into(),
             ends_at: "2026-11-12T00:00:00Z".into(),
             priority: 1,
+            daily_view_target: None,
         }
     }
     #[test]
@@ -216,6 +246,25 @@ mod tests {
         equivalent.ends_at = "2028-01-01T00:00:00Z".into();
         assert_eq!(equivalent.normalize(), Err(EditorialError::Invalid));
     }
+    #[test]
+    fn optional_target_preserves_legacy_hash_shape_and_is_top_slot_only() {
+        let mut original = spec();
+        let normalized = original.normalize().unwrap();
+        let legacy = format!(
+            r#"{{"book_id":4,"slot":"home_featured","starts_at":{},"ends_at":{},"priority":1}}"#,
+            normalized.starts_at, normalized.ends_at
+        );
+        assert_eq!(serde_json::to_string(&normalized).unwrap(), legacy);
+        original.daily_view_target = Some(500);
+        assert_eq!(original.normalize(), Err(EditorialError::Invalid));
+        original.slot = PromotionSlot::HomePromoStrip;
+        assert_eq!(original.normalize().unwrap().daily_view_target, Some(500));
+        original.daily_view_target = Some(0);
+        assert_eq!(original.normalize(), Err(EditorialError::Invalid));
+        original.daily_view_target = Some(-1);
+        assert_eq!(original.normalize(), Err(EditorialError::Invalid));
+    }
+
     #[test]
     fn commands_are_typed_and_do_not_accept_money_or_paid_slots() {
         let create = Command {
