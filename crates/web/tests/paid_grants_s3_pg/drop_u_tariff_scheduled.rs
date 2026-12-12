@@ -64,7 +64,7 @@ struct Fixture<'a> {
     url: &'a str,
     book: i64,
     owner: i64,
-    pool: sqlx::PgPool,
+    catalog: PgCatalog,
     books: PgPaidStorage,
     source: PgSelectedChapterSource<ReadOnlyStore>,
     failed: PgSelectedChapterSource<ReadOnlyStore>,
@@ -73,7 +73,7 @@ struct Fixture<'a> {
 }
 
 fn source(
-    pool: &sqlx::PgPool,
+    catalog: &PgCatalog,
     store: &S3PrivateStore,
     kek: &Arc<ContentKek>,
     unavailable: bool,
@@ -82,7 +82,7 @@ fn source(
     PgSelectedChapterSource::new(
         Arc::new(
             PgPrivateDelivery::new(
-                pool.clone(),
+                catalog.pool(),
                 ReadOnlyStore {
                     inner: store.clone(),
                     reads,
@@ -147,7 +147,7 @@ async fn prepare(
         moscow_minute: i32::try_from((target / 60 + 180).rem_euclid(1440)).unwrap(),
         configured_cap: 2,
     };
-    let schedule = PgAuthoring::new(fixture.pool.clone());
+    let schedule = PgAuthoring::new(fixture.catalog.pool());
     let digest = session_token_digest(session);
     schedule
         .save_paid_opening_book_settings(
@@ -163,7 +163,7 @@ async fn prepare(
         .await
         .unwrap()
         .unwrap();
-    let mut tx = fixture.pool.begin().await.unwrap();
+    let mut tx = fixture.catalog.pool().begin().await.unwrap();
     let planned = PgAuthoring::prepare_paid_opening_due_slot_at(&mut tx, view, target)
         .await
         .unwrap()
@@ -212,16 +212,17 @@ async fn publish(
         .publish_bodyless(fixture.owner, &request)
         .await
         .unwrap();
-    let (chapter, version): (i64, i64) = sqlx::query_as(
-        "SELECT c.id,p.version_id FROM chapters c
-         JOIN chapter_publications p ON p.chapter_id=c.id
-         WHERE c.book_id=$1 AND c.chapter_no=$2",
-    )
-    .bind(fixture.book)
-    .bind(number)
-    .fetch_one(&fixture.pool)
-    .await
-    .unwrap();
+    let chapter = scalar(
+        fixture.url,
+        &format!(
+            "SELECT id FROM chapters WHERE book_id={} AND chapter_no={number}",
+            fixture.book
+        ),
+    );
+    let version = scalar(
+        fixture.url,
+        &format!("SELECT version_id FROM chapter_publications WHERE chapter_id={chapter}"),
+    );
     fixture
         .candidate(ChapterVersionRef {
             chapter_id: PositiveId::new(chapter).unwrap(),
@@ -250,10 +251,10 @@ pub(super) async fn verify(
         url,
         book,
         owner,
-        pool: pool.clone(),
-        books: PgPaidStorage::new(pool.clone()),
-        source: source(&pool, store, kek, false, reads.clone()),
-        failed: source(&pool, store, kek, true, failed_reads.clone()),
+        books: PgPaidStorage::new(pool),
+        source: source(&catalog, store, kek, false, reads.clone()),
+        failed: source(&catalog, store, kek, true, failed_reads.clone()),
+        catalog,
         reads,
         failed_reads,
     };
@@ -312,12 +313,12 @@ async fn verify_occurrence(
         open_verified_scheduled_tariff(&fixture.books, &fixture.source, old_second).await,
         Err(AuthorError::Conflict)
     );
-    let resumed = PgAuthoring::new(fixture.pool.clone())
+    let resumed = PgAuthoring::new(fixture.catalog.pool())
         .resume_paid_opening_claim(claim)
         .await
         .unwrap()
         .unwrap();
-    let mut tx = fixture.pool.begin().await.unwrap();
+    let mut tx = fixture.catalog.pool().begin().await.unwrap();
     assert_eq!(
         PgPaidStorage::reserve_bound_paid_opening_free_version(&mut tx, &resumed, second.pinned)
             .await,
