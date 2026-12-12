@@ -212,6 +212,8 @@ async fn s029_analytics_csv_matches_ui_book_period_scope_without_foreign_book_da
     assert!(html.contains(&format!("A Book {stamp}")));
     assert!(!html.contains(&format!("Z Book {stamp}")));
     assert!(html.contains("7 дней"));
+    assert!(html.contains(r#"role="region" tabindex="0" aria-label="Показатели по книгам""#));
+    assert!(html.contains(r#"<th scope="col">Книга</th>"#));
     let csv_path = format!("{team}/analytics.csv?period=7d&book_id={own_book_id}");
     let csv_response = send(&app, "GET", &csv_path, &owner, "").await;
     assert_eq!(csv_response.status(), StatusCode::OK);

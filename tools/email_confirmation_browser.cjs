@@ -90,6 +90,7 @@ async function linkFromMail(page,base,proof,expected) {
       assert(await form.isHidden(),'successful automatic form is hidden');
       assert.equal(await page.locator('#email-proof').inputValue(),'');
       assert(await page.locator('#email-confirm-next').isVisible());
+      assert(await page.locator('#email-confirm-help').isHidden());
     } else {
       assert(await form.isVisible(),'manual fallback remains available');
       assert((await page.locator('#email-proof').inputValue())===proof,'proof available only in the form');
@@ -147,3 +148,5 @@ module.exports=async function emailConfirmationBrowser(browser,base,alice,bob,al
     await Promise.all([alice.page.goto(base+'/me'),bob.page.goto(base+'/me')]);
   }
 };
+
+module.exports.linkFromMail = linkFromMail;

@@ -99,8 +99,8 @@ pub(super) async fn page(
          уникальные за период. Сумма по книгам может учитывать человека несколько раз. \
          Покупки — исторические валовые суммы в минимальных единицах \
          исходной валюты, без вычета возвратов; валюты никогда не складываются.</p>\
-         <form method=\"get\" action=\"/me/teams/{team_id}/analytics\">\
-         <label>Период <select name=\"period\">",
+         <form class=\"auth-form author-width\" method=\"get\" action=\"/me/teams/{team_id}/analytics\">\
+         <label>Период <select class=\"ui-select\" name=\"period\">",
         escape_html(&report.team_name),
         report.date_from,
         report.date_to,
@@ -118,7 +118,7 @@ pub(super) async fn page(
         );
     }
     body.push_str(
-        "</select></label><label>Книга <select name=\"book_id\"><option value=\"\">Все</option>",
+        "</select></label><label>Книга <select class=\"ui-select\" name=\"book_id\"><option value=\"\">Все</option>",
     );
     let view = match state.books.view(actor_id, team_id).await {
         Ok(view) => view,
@@ -138,7 +138,9 @@ pub(super) async fn page(
             escape_html(&book.title)
         );
     }
-    body.push_str("</select></label><button type=\"submit\">Показать</button></form>");
+    body.push_str(
+        "</select></label><button class=\"ui-button\" type=\"submit\">Показать</button></form>",
+    );
     let mut csv_url = format!(
         "/me/teams/{team_id}/analytics.csv?period={}",
         report.period.code()
@@ -152,15 +154,16 @@ pub(super) async fn page(
         escape_html(&csv_url)
     );
     body.push_str(
-        "<table><thead><tr><th>Книга</th><th>Открытия</th><th>Анонимные открытия</th>\
-         <th>Первые открытия глав</th><th>Новые зарегистрированные читатели</th>\
-         <th>Покупки</th><th>Валовые суммы по валютам (мин. ед.)</th><th>Спасибо</th></tr></thead><tbody>",
+        "<div class=\"audience-hours-scroll\" role=\"region\" tabindex=\"0\" aria-label=\"Показатели по книгам\">\
+         <table class=\"audience-hours-table\"><thead><tr><th scope=\"col\">Книга</th><th scope=\"col\">Открытия</th><th scope=\"col\">Анонимные открытия</th>\
+         <th scope=\"col\">Первые открытия глав</th><th scope=\"col\">Новые зарегистрированные читатели</th>\
+         <th scope=\"col\">Покупки</th><th scope=\"col\">Валовые суммы по валютам (мин. ед.)</th><th scope=\"col\">Спасибо</th></tr></thead><tbody>",
     );
     write_row(&mut body, "Итого", &report.totals);
     for book in &report.rows {
         write_row(&mut body, &book.title, &book.numbers);
     }
-    body.push_str("</tbody></table></div></section>");
+    body.push_str("</tbody></table></div></div></section>");
     render_team_page("Аналитика команды", &body, &[])
 }
 

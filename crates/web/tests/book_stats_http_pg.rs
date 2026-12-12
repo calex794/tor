@@ -225,7 +225,11 @@ async fn book_stats_page_csv_owner_foreign_guest_and_csv_formulas() {
     assert!(html.contains("Отметок «Нравится»: 1"));
     assert!(html.contains("Оценка произведения: 4.00 (голосов: 1)"));
     assert!(html.contains("Оценка перевода: 5.00 (голосов: 1)"));
-    assert!(html.contains("<th>Спасибо</th>"));
+    assert!(html.contains(r#"<th scope="col">Спасибо</th>"#));
+    let region = r#"role="region" tabindex="0" aria-label="#;
+    assert_eq!(html.matches(region).count(), 2);
+    assert!(html.contains(r#"aria-label="Статистика по главам""#));
+    assert!(html.contains(r#"aria-label="Динамика за 30 дней""#));
     assert!(html.contains("Топ 5 глав по благодарностям"));
     assert!(html.contains("«Спасибо»: 1"));
     assert!(html.contains("=2+3 Stats"));
