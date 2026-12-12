@@ -142,8 +142,21 @@ impl DisplayRuntime {
         let operation = async {
             let viewer = self.viewer(headers).await?;
             let pacing = self.home_pacing.as_ref().and_then(|cache| cache.snapshot());
+            // Optional explicit-ranking read, not a behavioral collector.
+            let interests = if let Some(viewer) = &viewer {
+                tokio::time::timeout(
+                    Duration::from_millis(40),
+                    self.previews
+                        .reader_interests(viewer.user_id, &viewer.session_digest),
+                )
+                .await
+                .ok()
+                .and_then(Result::ok)
+            } else {
+                None
+            };
             HomeShelf::new(&self.store)
-                .cards_with_pacing(viewer.as_ref(), pacing.as_deref())
+                .cards_with_interests(viewer.as_ref(), pacing.as_deref(), interests.as_ref())
                 .await
                 .ok()
         };

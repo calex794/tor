@@ -2,6 +2,7 @@
 //! Unlike paid advertising, the shelf has no financial transaction or
 //! individual impressions. Every candidate passes live Book discovery ACL.
 use super::discovery::ACTOR_DISCOVERY_CTE;
+use super::interests::RANKED_INTERESTS_CTE;
 use super::*;
 use crate::domain::feedback::{Feed, FeedItem};
 use crate::services::reader_end_shelf::{select_shelf_with_policy, ShelfCandidate};
@@ -69,23 +70,7 @@ impl PgRecommendations {
                   WHERE m.team_id=t.id AND m.user_id=o.owner_user_id
                 ))
             ),
-            favored AS (
-              SELECT book.genres,book.tags
-              FROM user_book_rank r
-              JOIN rec_actor_books visible ON visible.id=r.book_id
-              JOIN books book ON book.id=visible.id
-              WHERE r.user_id=$1
-              ORDER BY r.tier ASC,book.id ASC LIMIT 5
-            ),
-            interests AS (
-              SELECT
-                COALESCE((SELECT array_agg(DISTINCT g.genre)
-                          FROM favored f CROSS JOIN LATERAL unnest(f.genres) AS g(genre)),
-                         ARRAY[]::text[]) AS genres,
-                COALESCE((SELECT array_agg(DISTINCT t.tag)
-                          FROM favored f CROSS JOIN LATERAL unnest(f.tags) AS t(tag)),
-                         ARRAY[]::text[]) AS tags
-            ),
+            {RANKED_INTERESTS_CTE},
             author_pool AS (
               SELECT visible.id,visible.title,0::integer AS kind,
                      (CASE WHEN candidate.genres && o.genres THEN 400 ELSE 0 END

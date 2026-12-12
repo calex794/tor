@@ -166,3 +166,71 @@ async fn mixed_home_reaches_old_books_beyond_the_newest_pool() {
 
     fixture.clean().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
+    use tor_contracts::recommendation::ReaderInterests;
+
+    let mut fixture = Fixture::new().await;
+    for index in 0..4 {
+        let owner = user(
+            &fixture.pool,
+            &format!("home-rec-owner-{}-{index}", fixture.stamp),
+            false,
+        )
+        .await;
+        fixture.extra_owners.push(owner.user_id);
+    }
+    let viewer = user(
+        &fixture.pool,
+        &format!("home-rec-viewer-{}", fixture.stamp),
+        false,
+    )
+    .await;
+    fixture.extra_owners.push(viewer.user_id);
+    let tag = format!("home-rec-{}", fixture.stamp);
+    let matched: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,
+                           owner_user_id,created_at,tags)
+         SELECT $1||g::text,'ru','Relevant old book','public','basic',
+                ($2::bigint[])[1+mod(g,4)],TIMESTAMPTZ '2020-01-01',ARRAY[$3::text]
+         FROM generate_series(0,79) g RETURNING id",
+    )
+    .bind(format!("ci:editorial:{}:relevant-", fixture.stamp))
+    .bind(&fixture.extra_owners[..4])
+    .bind(&tag)
+    .fetch_all(&fixture.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
+         SELECT $1||g::text,'ru','Unrelated newer book','public','basic',
+                ($2::bigint[])[1+mod(g,4)]
+         FROM generate_series(0,799) g",
+    )
+    .bind(format!("ci:editorial:{}:unrelated-", fixture.stamp))
+    .bind(&fixture.extra_owners[..4])
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+    let interests = ReaderInterests::new(vec![], vec![tag]);
+    let cards = HomeShelf::new(&fixture.store)
+        .cards_with_interests(Some(&viewer), None, Some(&interests))
+        .await
+        .unwrap();
+    assert_eq!(cards.len(), 40);
+    assert!(cards.iter().take(4).all(|card| matched.contains(&card.book_id())));
+    assert!(
+        cards
+            .iter()
+            .filter(|card| matched.contains(&card.book_id()))
+            .count()
+            >= 32
+    );
+    assert_eq!(
+        cards.iter().map(HomeCard::book_id).collect::<HashSet<_>>().len(),
+        40
+    );
+    fixture.clean().await;
+}
