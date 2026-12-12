@@ -58,12 +58,30 @@ impl PgEditorial {
         }
         let mut tx = self.pool.begin().await?;
         limits(&mut tx, true).await?;
-        let sql = format!("{VISIBLE_CTE}, choices AS (
-          SELECT c.id,c.revision,c.book_id,b.title,c.priority,b.owner_user_id,
-            row_number() OVER(PARTITION BY c.book_id ORDER BY c.priority DESC,c.id) AS duplicate_rank
-          FROM editorial_campaigns c JOIN visible b ON b.id=c.book_id
+        let sql = format!("{VISIBLE_CTE}, live_campaigns AS MATERIALIZED (
+          SELECT DISTINCT ON (c.book_id) c.* FROM editorial_campaigns c
           WHERE c.slot=$3 AND c.status='active' AND c.starts_at<=now() AND c.ends_at>now()
-            AND ($4::bigint IS NULL OR (c.book_id<>$4 AND EXISTS(SELECT 1 FROM visible WHERE id=$4)))
+          ORDER BY c.book_id,c.priority DESC,c.id
+        ), candidate_rows AS MATERIALIZED (
+          SELECT c.id,c.revision,c.book_id,c.priority,c.slot,false AS is_host
+          FROM live_campaigns c
+          WHERE ($4::bigint IS NULL OR c.book_id<>$4)
+          UNION ALL
+          SELECT NULL::bigint,NULL::bigint,$4::bigint,NULL::smallint,$3::text,true
+          WHERE $4::bigint IS NOT NULL
+        ), candidate_visible AS MATERIALIZED (
+          SELECT c.id,c.revision,c.book_id,c.priority,c.slot,c.is_host,b.title,b.owner_user_id
+          FROM candidate_rows c
+          JOIN LATERAL (
+            SELECT v.id,v.title,v.owner_user_id FROM visible v
+            WHERE v.id=c.book_id OFFSET 0
+          ) b ON true
+        ), choices AS (
+          SELECT c.id,c.revision,c.book_id,c.title,c.priority,c.owner_user_id,
+            1::bigint AS duplicate_rank
+          FROM candidate_visible c
+          WHERE NOT c.is_host
+            AND ($4::bigint IS NULL OR EXISTS(SELECT 1 FROM candidate_visible WHERE is_host))
             -- Only the free-chapter shelf has an editorial genre guard.
             -- With complete, explicitly disjoint genres and no shared tags,
             -- an administrator's priority cannot displace relevant organic books.
