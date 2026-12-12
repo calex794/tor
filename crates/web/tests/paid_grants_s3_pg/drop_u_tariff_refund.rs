@@ -129,7 +129,7 @@ impl Fixture<'_> {
             ),
             "175|35|140"
         );
-        (actor, purchase.purchase_id)
+        (actor, PositiveId::new(id).unwrap())
     }
 
     async fn request(&self, buyer: PositiveId, purchase: PositiveId) -> i64 {
