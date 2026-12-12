@@ -36,9 +36,8 @@ async fn page(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let actor = match PositiveId::new(actor) {
-        Ok(actor) => actor,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(actor) = PositiveId::new(actor) else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     let after = match query.after {
         Some(raw) => match checkout::positive(&raw) {

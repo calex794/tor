@@ -1,6 +1,15 @@
 //! Actual C -> G selected source against disposable PG18 and MinIO.
 //! The injected race changes real PG generations during real Range I/O.
 use super::*;
+
+#[path = "drop_u_tariff_candidate.rs"]
+mod tariff_candidate;
+#[path = "drop_u_tariff_checkout.rs"]
+mod tariff_checkout;
+#[path = "drop_u_tariff_guest_prefix.rs"]
+mod tariff_guest_prefix;
+#[path = "drop_u_tariff_seo.rs"]
+mod tariff_seo;
 use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
@@ -83,6 +92,7 @@ pub(super) async fn verify(
     let before = selections.selection(member, STORE).await.unwrap();
     assert_eq!(before.generation, 4);
     assert!(before.pack.is_none());
+    let tariff = tariff_candidate::single(url, member).await;
     let expected = Some("PACK catalog member 1 😀".to_owned());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
     assert!(selections
@@ -90,6 +100,11 @@ pub(super) async fn verify(
         .await
         .unwrap());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
+    tariff_candidate::selected(url, member, pack_id, tariff).await;
+    tariff_candidate::atomic(url, member, &source, &failed).await;
+    tariff_candidate::concurrent_switches(url, member, &source).await;
+    tariff_checkout::verify(url, member, &source).await;
+    tariff_guest_prefix::verify(url, member, &source, true).await;
 
     // Selected PACK failure must not silently return the old SINGLE.
     assert_eq!(
@@ -101,10 +116,10 @@ pub(super) async fn verify(
         expected
     );
     let moving = PgSelectedChapterSource::new(
-        delivery,
+        delivery.clone(),
         Arc::new(MovingRange {
             packs: packs.clone(),
-            catalog: PgEncryptedPackCatalog::new(pool),
+            catalog: PgEncryptedPackCatalog::new(pool.clone()),
             generation: 5,
         }),
     );
@@ -116,11 +131,29 @@ pub(super) async fn verify(
     assert_eq!(after.generation, 7);
     assert_eq!(after.pack.as_ref().unwrap().target().id(), pack_id);
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
+    let moving = PgSelectedChapterSource::new(
+        delivery,
+        Arc::new(MovingRange {
+            packs: packs.clone(),
+            catalog: PgEncryptedPackCatalog::new(pool),
+            generation: 7,
+        }),
+    );
+    tariff_candidate::reject_moving(url, member, &moving).await;
     assert!(selections
-        .compare_and_select(member, STORE, 7, None)
+        .compare_and_select(member, STORE, 9, None)
         .await
         .unwrap());
     // Explicit rollback is different from automatic fallback.
     assert_eq!(read(&authority, &failed, member).await.unwrap(), expected);
+    // SINGLE must work even when the unused PACK provider is unavailable.
+    tariff_candidate::concurrent_switches(url, member, &failed).await;
+    tariff_checkout::verify(url, member, &failed).await;
+    tariff_guest_prefix::verify(url, member, &failed, false).await;
+    tariff_seo::verify(url, member, pack_id, &source, &selections).await;
+    println!("DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK");
+    println!("DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK");
+    println!("DROP_U_TARIFF_PURCHASED_SINGLE_PACK_OK");
+    println!("DROP_U_TARIFF_SINGLE_PACK_RACES_OK");
     println!("DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK");
 }

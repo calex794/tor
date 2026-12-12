@@ -155,7 +155,7 @@ async fn old_capture_switches_keep_free_and_manual_progress_canonical_and_replay
         .with_book_return_collection(true)
         .with_flow_collection(true);
     assert!(PgReader::new(pool.clone())
-        .public_chapter(one.chapter as u64)
+        .public_chapter(u64::try_from(one.chapter).unwrap())
         .await
         .unwrap()
         .is_some());

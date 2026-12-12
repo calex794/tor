@@ -22,8 +22,7 @@ impl Fixture {
         let migrator = std::env::var("MIGRATOR_URL").expect("explicit disposable migration URL");
         let port = std::env::var("FLOW_TEST_PG_PORT")
             .ok()
-            .map(|s| s.parse::<u16>().unwrap())
-            .unwrap_or(5432);
+            .map_or(5432, |s| s.parse::<u16>().unwrap());
         for (url, role) in [(&app_url, "tor_app"), (&migrator, "tor_migrator")] {
             let o = PgConnectOptions::from_str(url).unwrap();
             assert_eq!(o.get_host(), "127.0.0.1");

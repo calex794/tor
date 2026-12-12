@@ -156,8 +156,8 @@ async fn check_candidate_roundtrip(
         Ok("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
     );
     let catalog = PgCatalog::connect(db).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
-    let profiles = PgAdminS3Profiles::new(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
+    let profiles = PgAdminS3Profiles::new(catalog.pool());
     let digest = session_token_digest(admin_session);
     let bucket = "ci-s3-candidate";
     let access = "CI_TEST_ACCESS_0000";

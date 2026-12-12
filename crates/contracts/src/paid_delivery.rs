@@ -21,14 +21,14 @@ pub enum ContractError {
 pub struct PositiveId(i64);
 
 impl PositiveId {
-    pub fn new(value: i64) -> Result<Self, ContractError> {
+    pub const fn new(value: i64) -> Result<Self, ContractError> {
         if value <= 0 {
             return Err(ContractError::InvalidId);
         }
         Ok(Self(value))
     }
 
-    pub fn get(self) -> i64 {
+    pub const fn get(self) -> i64 {
         self.0
     }
 
@@ -122,7 +122,7 @@ pub enum ContentCodec {
 }
 
 impl ContentCodec {
-    pub fn wire(self) -> &'static str {
+    pub const fn wire(self) -> &'static str {
         match self {
             Self::Gzip => "gzip",
             Self::None => "none",
@@ -371,4 +371,31 @@ pub trait VerifiedAssetSourcePort: Send + Sync {
         body: &ObjectId,
         encrypted: &EncryptedObjectRef,
     ) -> Result<VerifiedAssetSource, DeliveryError>;
+}
+
+#[cfg(test)]
+mod const_tests {
+    use super::*;
+
+    #[test]
+    fn positive_id_and_codec_const_contracts() {
+        const FIRST: PositiveId = match PositiveId::new(1) {
+            Ok(id) => id,
+            Err(_) => panic!("positive id"),
+        };
+        const LAST: PositiveId = match PositiveId::new(i64::MAX) {
+            Ok(id) => id,
+            Err(_) => panic!("positive id"),
+        };
+        const VALUES: [i64; 2] = [FIRST.get(), LAST.get()];
+        const INVALID: [Result<PositiveId, ContractError>; 3] = [
+            PositiveId::new(0),
+            PositiveId::new(-1),
+            PositiveId::new(i64::MIN),
+        ];
+        const CODECS: [&str; 2] = [ContentCodec::Gzip.wire(), ContentCodec::None.wire()];
+        assert_eq!(VALUES, [1, i64::MAX]);
+        assert_eq!(INVALID, [Err(ContractError::InvalidId); 3]);
+        assert_eq!(CODECS, ["gzip", "none"]);
+    }
 }

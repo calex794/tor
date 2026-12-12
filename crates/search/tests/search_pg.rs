@@ -24,14 +24,14 @@ async fn f_03_public_books_only_and_stable_cursor() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    let second: i64 = row.try_get("id").unwrap();
+    let second = u64::try_from(row.try_get::<i64, _>("id").unwrap()).unwrap();
     let search = PgSearch::new(pool);
     let first = search.search("TOR", None, 1).await.unwrap();
     assert_eq!(first.items.len(), 1);
     assert_eq!(first.items[0].id, 1);
     assert_eq!(first.next_cursor.as_deref(), Some("1"));
     let following = search.search("TOR", Some("1"), 50).await.unwrap();
-    assert!(following.items.iter().any(|item| item.id == second as u64));
+    assert!(following.items.iter().any(|item| item.id == second));
     assert!(!following
         .items
         .iter()
@@ -200,6 +200,7 @@ async fn f_03_revocation_removes_author_genre_and_title_from_public_search() {
     .unwrap();
     let search = PgSearch::new(pool.clone());
 
+    let expected_id = u64::try_from(id).ok().filter(|id| *id > 0).unwrap();
     // Check three independent discovery dimensions. None may reveal a draft.
     for (term, genre) in [
         ("Отзывная", None),
@@ -210,7 +211,7 @@ async fn f_03_revocation_removes_author_genre_and_title_from_public_search() {
             .search_faceted(term, Some("ru"), genre, None, 100)
             .await
             .unwrap();
-        assert!(!found.items.iter().any(|book| book.id == id as u64));
+        assert!(!found.items.iter().any(|book| book.id == expected_id));
     }
 
     sqlx::query("UPDATE books SET visibility='public' WHERE id=$1")
@@ -222,7 +223,7 @@ async fn f_03_revocation_removes_author_genre_and_title_from_public_search() {
         .search_faceted("", Some("ru"), Some("уникальныйжанр"), None, 100)
         .await
         .unwrap();
-    assert!(published.items.iter().any(|book| book.id == id as u64));
+    assert!(published.items.iter().any(|book| book.id == expected_id));
 
     // A hold must revoke existing search results immediately, with no stale
     // index-only result leaking author metadata or even the book identity.
@@ -235,7 +236,7 @@ async fn f_03_revocation_removes_author_genre_and_title_from_public_search() {
         .search_faceted("Уникальныйавтор", None, None, None, 100)
         .await
         .unwrap();
-    assert!(!held.items.iter().any(|book| book.id == id as u64));
+    assert!(!held.items.iter().any(|book| book.id == expected_id));
 
     sqlx::query("UPDATE books SET admin_hold=FALSE,visibility='draft' WHERE id=$1")
         .bind(id)
@@ -246,7 +247,7 @@ async fn f_03_revocation_removes_author_genre_and_title_from_public_search() {
         .search_faceted("Отзывная", None, None, None, 100)
         .await
         .unwrap();
-    assert!(!withdrawn.items.iter().any(|book| book.id == id as u64));
+    assert!(!withdrawn.items.iter().any(|book| book.id == expected_id));
 
     sqlx::query("UPDATE books SET visibility='public',is_deleted=TRUE WHERE id=$1")
         .bind(id)
@@ -257,7 +258,7 @@ async fn f_03_revocation_removes_author_genre_and_title_from_public_search() {
         .search_faceted("", None, Some("уникальныйжанр"), None, 100)
         .await
         .unwrap();
-    assert!(!deleted.items.iter().any(|book| book.id == id as u64));
+    assert!(!deleted.items.iter().any(|book| book.id == expected_id));
 }
 
 #[tokio::test]
@@ -310,7 +311,7 @@ async fn f_04_live_genre_showcase_revokes_private_books_before_limit() {
         .await
         .unwrap();
     assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].id, visible_id as u64);
+    assert_eq!(listed[0].id, u64::try_from(visible_id).unwrap());
     assert_eq!(listed[0].author_name, "Автор F04");
     assert_eq!(listed[0].genres, vec!["f04-test-genre".to_owned()]);
 
@@ -908,7 +909,7 @@ async fn f_02_taxonomy_combination_revocation_and_public_options() {
         .await
         .unwrap();
     assert_eq!(remaining.items.len(), 1);
-    assert_ne!(remaining.items[0].id, revocable as u64);
+    assert_ne!(remaining.items[0].id, u64::try_from(revocable).unwrap());
 }
 
 #[tokio::test]

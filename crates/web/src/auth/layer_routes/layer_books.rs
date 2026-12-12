@@ -300,16 +300,14 @@ pub(super) async fn page(
     let (Ok(actor), Ok(layer)) = (PositiveId::new(actor), PositiveId::new(raw_layer)) else {
         return deny(StatusCode::NOT_FOUND);
     };
-    let after = match query.after.map(PositiveId::new).transpose() {
-        Ok(after) => after,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    let Ok(after) = query.after.map(PositiveId::new).transpose() else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
     let search = query.q.as_deref().unwrap_or("").trim();
     let filter = query.filter.as_deref().unwrap_or("all");
-    let history = match history_ids(query.history.as_deref()) {
-        Some(history) => history,
-        None => return deny(StatusCode::BAD_REQUEST),
+    let Some(history) = history_ids(query.history.as_deref()) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     if !valid_filter(filter) {
         return deny(StatusCode::BAD_REQUEST);
@@ -337,9 +335,8 @@ pub(super) async fn page(
             next_after: None,
         }
     };
-    let current_after = match query.current_after.map(PositiveId::new).transpose() {
-        Ok(after) => after,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    let Ok(current_after) = query.current_after.map(PositiveId::new).transpose() else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let current = match service
         .current_books(actor, layer, current_after, PAGE_SIZE)

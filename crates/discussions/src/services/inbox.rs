@@ -21,7 +21,7 @@ impl InboxFilter {
         }
     }
 
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::All => "all",
             Self::Unread => "unread",
@@ -29,7 +29,7 @@ impl InboxFilter {
         }
     }
 
-    fn read_predicate(self) -> Option<bool> {
+    const fn read_predicate(self) -> Option<bool> {
         match self {
             Self::All => None,
             Self::Unread => Some(false),
@@ -92,6 +92,22 @@ pub fn comment_url(book_id: i64, comment_id: i64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn inbox_filter_mappings_are_const_and_exact() {
+        const LABELS: [&str; 3] = [
+            InboxFilter::All.as_str(),
+            InboxFilter::Unread.as_str(),
+            InboxFilter::Read.as_str(),
+        ];
+        const PREDICATES: [Option<bool>; 3] = [
+            InboxFilter::All.read_predicate(),
+            InboxFilter::Unread.read_predicate(),
+            InboxFilter::Read.read_predicate(),
+        ];
+        assert_eq!(LABELS, ["all", "unread", "read"]);
+        assert_eq!(PREDICATES, [None, Some(false), Some(true)]);
+    }
+
     #[test]
     fn e_03_inbox_filters_and_canonical_urls_are_bounded() {
         assert_eq!(InboxFilter::parse(None), Ok(InboxFilter::All));

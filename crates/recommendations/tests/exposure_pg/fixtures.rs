@@ -82,7 +82,8 @@ impl Fixture {
                 .execute(&mut *tx)
                 .await
                 .unwrap()
-                .rows_affected() as i64;
+                .rows_affected();
+        let deleted = i64::try_from(deleted).unwrap();
         sqlx::query("UPDATE flow_observation_state SET live_proofs=live_proofs-$1 WHERE singleton")
             .bind(deleted)
             .execute(&mut *tx)

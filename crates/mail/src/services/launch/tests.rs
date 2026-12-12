@@ -290,7 +290,7 @@ fn dispatch_grant_is_exact_counter_bound_and_local_stop_wins() {
     );
     let start = DispatchStart {
         prepared,
-        current: snapshot.clone(),
+        current: snapshot,
     };
     gate.stop().unwrap();
     assert_eq!(
@@ -480,7 +480,7 @@ fn operator_test_witness_is_process_bound_fresh_and_single_use() {
     use crate::domain::launch::{OperatorTestGrant, OperatorTestStart};
     let (gate, current) = armed(LaunchScope::OperatorTest(7));
     let grant = gate.authorize_operator_test(&current, 7, &SESSION).unwrap();
-    let mut charged = current.clone();
+    let mut charged = current;
     charged.reserved_attempts += 1;
     let witness = |observed| OperatorTestStart {
         grant: OperatorTestGrant {

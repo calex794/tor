@@ -96,7 +96,7 @@ fn hidden(markup: &str, name: &str) -> String {
 }
 
 fn app(accounts: PgAccounts, catalog: PgCatalog) -> Router {
-    let reader = PgReader::new(catalog.pool().clone());
+    let reader = PgReader::new(catalog.pool());
     tor_web::router_with_postgres_reading_auth(catalog, reader, accounts, false, ORIGIN.to_owned())
 }
 
@@ -106,7 +106,7 @@ async fn s036_refunds_not_routed_to_buyer() {
     let url = std::env::var("TEST_DATABASE_URL").unwrap();
     assert!(url.ends_with("/tor_ci"));
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let site = app(accounts, catalog);
     assert_eq!(
         request(

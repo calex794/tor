@@ -34,17 +34,15 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let query = match query {
-        Ok(Query(query)) => query,
-        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    let Ok(Query(query)) = query else {
+        return secure(StatusCode::BAD_REQUEST);
     };
     let days = match query.days.unwrap_or(90) {
         days @ (1 | 7 | 30 | 90) => days,
         _ => return secure(StatusCode::BAD_REQUEST),
     };
-    let group_query = match selected_group(&query, days) {
-        Ok(group_query) => group_query,
-        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    let Ok(group_query) = selected_group(&query, days) else {
+        return secure(StatusCode::BAD_REQUEST);
     };
     if let Some(group_query) = group_query {
         let report = match timeout_at(

@@ -162,7 +162,7 @@ async fn all_groups(
         after = page.next_after;
         pages += 1;
     }
-    assert_eq!(rows.len() as i64, first.matched_groups);
+    assert_eq!(i64::try_from(rows.len()).unwrap(), first.matched_groups);
     let unique: BTreeSet<_> = rows.iter().map(|row| row.label.clone()).collect();
     assert_eq!(unique.len(), rows.len());
     assert_eq!(

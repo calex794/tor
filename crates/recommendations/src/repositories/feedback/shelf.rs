@@ -40,8 +40,10 @@ impl PgRecommendations {
         }
         // Salt is independent of reader identity and never persisted.
         // Rotate the SQL candidate window and Rust quota wheel together.
-        let rotation = (chapter as u64) ^ rand::random::<u64>();
-        let tie_seed = (rotation & i64::MAX as u64) as i64;
+        let chapter_bits = u64::try_from(chapter).map_err(|_| FeedbackError::Invalid)?;
+        let rotation = chapter_bits ^ rand::random::<u64>();
+        let tie_seed =
+            i64::try_from(rotation & 0x7fff_ffff_ffff_ffff).map_err(|_| FeedbackError::Invalid)?;
         // Read one committed administrator revision per request. Keep the
         // SQL candidate rotation from #859 and the live quota policy from #864.
         let share_policy = self.shelf_share_policy().await?;

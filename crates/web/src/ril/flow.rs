@@ -112,7 +112,7 @@ pub(crate) fn referrer_hint(headers: &HeaderMap) -> AcquisitionChannel {
         .and_then(|value| value.to_str().ok())
         .filter(|value| value.len() <= 512)
         .and_then(|value| value.parse::<Uri>().ok())
-        .and_then(|uri| uri.host().map(|host| host.to_ascii_lowercase()))
+        .and_then(|uri| uri.host().map(str::to_ascii_lowercase))
     else {
         return AcquisitionChannel::DirectOrUnknown;
     };

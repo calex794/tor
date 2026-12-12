@@ -92,7 +92,7 @@ async fn g09_http_guest_member_csrf_origin_and_revoked_admin_are_denied() {
     let url = env::var("TEST_DATABASE_URL").expect("disposable PG URL");
     assert!(url.ends_with("/tor_ci"), "never touch durable PostgreSQL");
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let pool = catalog.pool().clone();
+    let pool = catalog.pool();
     // This fixture sends no requests to S3. A dummy client is sufficient to
     // prove the auth boundary without creating an object or needing credentials.
     let config = aws_sdk_s3::Config::builder()

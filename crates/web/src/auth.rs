@@ -42,6 +42,7 @@ mod admin_traffic;
 mod audience_http;
 pub(crate) mod auth_observation;
 mod author_book_page;
+mod author_opening_settings;
 mod author_price_defaults;
 mod batch_checkout_browser;
 pub(crate) mod behavior_consent;
@@ -220,7 +221,7 @@ fn router_inner(
         reset_delivery,
         reset_queue,
         notification_proof_delivery,
-        notification_preferences: PgNotificationPreferences::new(pool.clone()),
+        notification_preferences: PgNotificationPreferences::new(pool),
         accounts,
         checkout,
         paid_checkout_enabled,
@@ -291,6 +292,7 @@ fn router_inner(
         .merge(book_ordinary_deletion::router())
         .merge(book_ownership_finance::router())
         .merge(author_price_defaults::router())
+        .merge(author_opening_settings::router())
         .merge(book_related::router().merge(book_origin_metadata::router()))
         .merge(admin_mail_routes::member_routes())
         .route(
@@ -464,9 +466,8 @@ async fn create_book(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(status) => return deny(status),
     };
-    let request = match book_registration_http::request(actor, &form) {
-        Ok(request) => request,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    let Ok(request) = book_registration_http::request(actor, &form) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let created = book_registration_http::submit(&state, &headers, actor, &form, &request).await;
     match created {
@@ -559,9 +560,9 @@ async fn save_place(
         block_index: form.block_index,
         char_offset: form.char_offset,
     };
-    let (chapter_id, version_id) = match (i64::try_from(id), i64::try_from(form.version_id)) {
-        (Ok(chapter_id), Ok(version_id)) => (chapter_id, version_id),
-        _ => return deny(StatusCode::NOT_FOUND),
+    let (Ok(chapter_id), Ok(version_id)) = (i64::try_from(id), i64::try_from(form.version_id))
+    else {
+        return deny(StatusCode::NOT_FOUND);
     };
     match state
         .sync

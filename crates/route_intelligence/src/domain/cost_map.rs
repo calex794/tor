@@ -119,7 +119,7 @@ pub fn rank_route_costs(
             return Err(CostMapError::DuplicateBucket);
         }
         seen[index] = true;
-        let count = row.request_count as u64;
+        let count = u64::try_from(row.request_count).map_err(|_| CostMapError::InvalidBucket)?;
         let value = &mut totals[route];
         value.requests = value.requests.saturating_add(count);
         value.histogram[latency] = value.histogram[latency].saturating_add(count);
@@ -140,7 +140,8 @@ pub fn rank_route_costs(
         .enumerate()
         .filter(|(_, total)| total.requests > 0)
         .map(|(route, total)| {
-            let target = (total.requests as u128 * 95).div_ceil(100) as u64;
+            // ceil(95 * n / 100) = n - floor(n / 20), without multiplication.
+            let target = total.requests - total.requests / 20;
             let mut collected = 0_u64;
             let mut p95 = 3;
             for (bucket, count) in total.histogram.iter().enumerate() {
@@ -150,8 +151,8 @@ pub fn rank_route_costs(
                     break;
                 }
             }
-            RouteCostRanking {
-                route_code: route as i16,
+            Ok(RouteCostRanking {
+                route_code: i16::try_from(route).map_err(|_| CostMapError::InvalidBucket)?,
                 route_family: FAMILIES[route],
                 requests: total.requests,
                 client_errors: total.client_errors,
@@ -166,9 +167,9 @@ pub fn rank_route_costs(
                 db_queries: None,
                 db_time_ms: None,
                 monetary_cost: None,
-            }
+            })
         })
-        .collect();
+        .collect::<Result<Vec<_>, CostMapError>>()?;
     ranked.sort_by(|a, b| {
         b.response_time_floor_ms
             .cmp(&a.response_time_floor_ms)
@@ -218,12 +219,18 @@ pub fn attach_sql_evidence(
             .iter_mut()
             .find(|row| row.route_code == record.route_code)
         {
-            if record.observed_requests as u64 > row.requests {
+            let requests = u64::try_from(record.observed_requests)
+                .map_err(|_| CostMapError::InvalidSqlEvidence)?;
+            let queries = u64::try_from(record.observed_queries)
+                .map_err(|_| CostMapError::InvalidSqlEvidence)?;
+            let elapsed = u64::try_from(record.sqlx_elapsed_us)
+                .map_err(|_| CostMapError::InvalidSqlEvidence)?;
+            if requests > row.requests {
                 return Err(CostMapError::InvalidSqlEvidence);
             }
-            row.sqlx_observed_requests = Some(record.observed_requests as u64);
-            row.sqlx_observed_queries = Some(record.observed_queries as u64);
-            row.sqlx_elapsed_us = Some(record.sqlx_elapsed_us as u64);
+            row.sqlx_observed_requests = Some(requests);
+            row.sqlx_observed_queries = Some(queries);
+            row.sqlx_elapsed_us = Some(elapsed);
         }
     }
     Ok(())
@@ -277,6 +284,58 @@ mod tests {
         assert_eq!(result[0].db_queries, None);
         assert_eq!(result[0].db_time_ms, None);
         assert_eq!(result[0].monetary_cost, None);
+    }
+
+    #[test]
+    fn p95_integer_target_preserves_thresholds_at_extreme_counts() {
+        for total in (1_u64..=1000).chain([u64::MAX - 1, u64::MAX]) {
+            assert_eq!(
+                u128::from(total - total / 20),
+                (u128::from(total) * 95).div_ceil(100)
+            );
+        }
+        let result =
+            rank_route_costs(&[bucket(1, 1, 0, i64::MAX), bucket(1, 1, 3, i64::MAX)], 1).unwrap();
+        assert_eq!(result[0].requests, u64::MAX - 1);
+        assert_eq!(result[0].p95_lower_ms, 1000);
+        assert_eq!(result[0].p95_upper_exclusive_ms, None);
+    }
+
+    #[test]
+    fn sql_evidence_preserves_exact_maximum_and_refuses_negative_counts() {
+        let mut rows = rank_route_costs(&[bucket(2, 1, 0, i64::MAX)], 1).unwrap();
+        let valid = RouteSqlEvidence {
+            route_code: 2,
+            observed_requests: i64::MAX,
+            observed_queries: i64::MAX,
+            sqlx_elapsed_us: i64::MAX,
+        };
+        attach_sql_evidence(&mut rows, &[valid]).unwrap();
+        assert_eq!(rows[0].sqlx_observed_requests, Some(rows[0].requests));
+        assert_eq!(rows[0].sqlx_observed_queries, Some(rows[0].requests));
+        assert_eq!(rows[0].sqlx_elapsed_us, Some(rows[0].requests));
+        assert_eq!(rows[0].monetary_cost, None);
+        let before = rows.clone();
+        for bad in [
+            RouteSqlEvidence {
+                observed_requests: -1,
+                ..valid
+            },
+            RouteSqlEvidence {
+                observed_queries: i64::MIN,
+                ..valid
+            },
+            RouteSqlEvidence {
+                sqlx_elapsed_us: -1,
+                ..valid
+            },
+        ] {
+            assert_eq!(
+                attach_sql_evidence(&mut rows, &[bad]),
+                Err(CostMapError::InvalidSqlEvidence)
+            );
+            assert_eq!(rows, before);
+        }
     }
 
     #[test]

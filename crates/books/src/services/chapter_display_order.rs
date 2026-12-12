@@ -23,10 +23,9 @@ pub fn append_order_ceiling(highest_chapter_no: i32) -> Result<i64, DisplayOrder
     if highest_chapter_no < 0 {
         return Err(DisplayOrderError::InvalidBounds);
     }
-    match highest_chapter_no.checked_add(1) {
-        Some(next) => canonical_order_key(next),
-        None => Ok(i64::MAX),
-    }
+    highest_chapter_no
+        .checked_add(1)
+        .map_or(Ok(i64::MAX), canonical_order_key)
 }
 
 /// Assign keys in the given selection order between two stable neighbors.
@@ -160,6 +159,9 @@ mod tests {
             Err(DisplayOrderError::InvalidBounds)
         );
         let last = canonical_order_key(i32::MAX).unwrap();
+        assert_eq!(append_order_ceiling(0), canonical_order_key(1));
+        assert_eq!(append_order_ceiling(i32::MAX - 1), Ok(last));
+        assert_eq!(append_order_ceiling(i32::MAX), Ok(i64::MAX));
         assert!(last < append_order_ceiling(i32::MAX).unwrap());
         assert_eq!(
             ranks_between(Some(last), None, i64::MAX, 1).unwrap().len(),

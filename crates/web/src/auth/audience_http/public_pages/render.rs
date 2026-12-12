@@ -35,7 +35,7 @@ pub(super) fn page(report: Option<&PublicPageReport>) -> Html<String> {
     }
     for slot in PageSlot::ALL {
         let row = report.and_then(|report| report.rows.iter().find(|row| row.slot == slot));
-        let state = row.map(|row| row.state).unwrap_or(PageState::Unknown);
+        let state = row.map_or(PageState::Unknown, |row| row.state);
         let (code, label) = match state {
             PageState::Healthy => ("healthy", "Доступна в последней проверке"),
             PageState::Lost => ("lost", "Подтверждена потеря доступности"),

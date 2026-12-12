@@ -48,7 +48,7 @@ pub(super) fn master_key() -> Result<ProfileMasterKey, StatusCode> {
 
 pub(super) fn secure_origin(state: &AuthState) -> bool {
     state.cookies.secure
-        || state.cookies.origin.parse::<Uri>().ok().is_some_and(|uri| {
+        || state.cookies.origin.parse::<Uri>().is_ok_and(|uri| {
             uri.scheme_str() == Some("http")
                 && matches!(uri.host(), Some("127.0.0.1" | "localhost"))
         })

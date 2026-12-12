@@ -8,8 +8,7 @@ pub fn url(variable: &str, role: &str) -> String {
     assert_eq!(options.get_host(), "127.0.0.1");
     let port = std::env::var("FLOW_TEST_PG_PORT")
         .ok()
-        .map(|v| v.parse::<u16>().expect("disposable port"))
-        .unwrap_or(5432);
+        .map_or(5432, |v| v.parse::<u16>().expect("disposable port"));
     assert_eq!(options.get_port(), port);
     assert_eq!(options.get_database(), Some("tor_ci"));
     assert_eq!(options.get_username(), role);

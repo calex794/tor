@@ -24,16 +24,18 @@ async fn seo02_public_book_returns_real_metadata_but_never_hidden_description() 
     .fetch_one(&pool)
     .await
     .unwrap();
+    let visible_id = u64::try_from(visible).ok().filter(|id| *id > 0).unwrap();
+    let hidden_id = u64::try_from(hidden).ok().filter(|id| *id > 0).unwrap();
     let reader = PgReader::new(pool.clone());
-    let book = reader.public_book(visible as u64).await.unwrap().unwrap();
+    let book = reader.public_book(visible_id).await.unwrap().unwrap();
     assert_eq!(book.author_name, "Настоящий автор");
     assert_eq!(book.genres, vec!["фэнтези"]);
     assert_eq!(book.description, "<script>опасно</script>");
-    assert!(reader.public_book(hidden as u64).await.unwrap().is_none());
+    assert!(reader.public_book(hidden_id).await.unwrap().is_none());
     sqlx::query("UPDATE books SET admin_hold=TRUE WHERE id=$1")
         .bind(visible)
         .execute(&pool)
         .await
         .unwrap();
-    assert!(reader.public_book(visible as u64).await.unwrap().is_none());
+    assert!(reader.public_book(visible_id).await.unwrap().is_none());
 }

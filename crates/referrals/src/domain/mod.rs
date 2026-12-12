@@ -42,7 +42,7 @@ pub enum Program {
 }
 
 impl Program {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::ReaderSpend => "reader_spend",
             Self::CreatorIncome => "creator_income",
@@ -78,6 +78,15 @@ mod tests {
         ] {
             assert!(!valid_alias(invalid), "invalid alias accepted: {invalid}");
         }
+    }
+
+    #[test]
+    fn program_wire_labels_are_const_and_stable() {
+        const LABELS: [&str; 2] = [
+            Program::ReaderSpend.as_str(),
+            Program::CreatorIncome.as_str(),
+        ];
+        assert_eq!(LABELS, ["reader_spend", "creator_income"]);
     }
 
     #[test]

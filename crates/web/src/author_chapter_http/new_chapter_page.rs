@@ -7,7 +7,7 @@ use axum::{
     response::Response,
 };
 use tor_accounts::services::security::generate_session_token;
-use tor_books::services::authoring::AuthorError;
+use tor_books::services::{authoring::AuthorError, chapter_price_defaults::BookChapterPrice};
 
 pub(super) async fn render_authenticated(
     state: AuthorChapterState,
@@ -28,7 +28,7 @@ pub(super) async fn render_authenticated(
     };
     let default_price = if paid_enabled {
         match state.authoring.owned_chapter_price_default(actor, id).await {
-            Ok(price) => price.map_or(0, |value| value.effective_minor()),
+            Ok(price) => price.map_or(0, BookChapterPrice::effective_minor),
             Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
         }
     } else {

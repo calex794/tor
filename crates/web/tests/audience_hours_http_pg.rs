@@ -212,9 +212,7 @@ fn period_summary(html: &str, key: &str, period: &FlowHourlyPeriod) {
             .unwrap();
         assert_eq!(
             metric(card, "saved-views"),
-            period.saved_views[index]
-                .map(|v| v.to_string())
-                .unwrap_or_else(|| "Нет данных".into())
+            period.saved_views[index].map_or_else(|| "Нет данных".into(), |v| v.to_string())
         );
         assert_eq!(
             metric(card, "recorded-hours"),
@@ -260,9 +258,7 @@ fn report_matches(html: &str, report: &FlowHourlyReport) {
                     .trim();
                 assert_eq!(
                     value,
-                    hour.views[index]
-                        .map(|v| v.to_string())
-                        .unwrap_or_else(|| "—".into())
+                    hour.views[index].map_or_else(|| "—".into(), |v| v.to_string())
                 );
             }
         }

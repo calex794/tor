@@ -124,10 +124,13 @@ fn date(seconds: i64) -> String {
         .unwrap()
 }
 fn create(book_id: i64, slot: PromotionSlot) -> Command {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
+    let now = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap();
     Command {
         action: Action::Create,
         campaign_id: None,
@@ -414,10 +417,13 @@ async fn serving_rechecks_book_age_session_explicit_hide_schedule_and_each_slot(
         service.execute(&f.admin, &key_string(999), &denied).await,
         Err(EditorialError::NotFound)
     );
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs() as i64;
+    let now = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs(),
+    )
+    .unwrap();
     denied.details = Some(CampaignSpec {
         book_id: host,
         slot: PromotionSlot::HomeFeatured,
@@ -673,6 +679,29 @@ async fn chapter_end_editorial_skips_disjoint_genres_but_preserves_other_slots()
     f.clean().await;
 }
 
+fn matches_home_rotation(eligible: &[i64], actual: &[i64], before: i64, after: i64) -> bool {
+    [before, after].into_iter().any(|bucket| {
+        let start = bucket.rem_euclid(eligible.len() as i64) as usize;
+        eligible
+            .iter()
+            .cycle()
+            .skip(start)
+            .take(actual.len())
+            .copied()
+            .eq(actual.iter().copied())
+    })
+}
+
+#[test]
+fn home_rotation_covers_every_position_with_a_stable_candidate_set() {
+    let ids = [11, 12, 13, 14];
+    assert!(matches_home_rotation(&ids, &[11, 12], 0, 0));
+    assert!(matches_home_rotation(&ids, &[12, 13], 1, 1));
+    assert!(matches_home_rotation(&ids, &[13, 14], 2, 2));
+    assert!(matches_home_rotation(&ids, &[14, 11], 3, 3));
+    assert!(!matches_home_rotation(&ids, &[11, 12], 2, 2));
+}
+
 #[tokio::test]
 #[ignore]
 async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
@@ -706,5 +735,46 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
     assert!(!paused
         .iter()
         .any(|card| card.campaign_id == active.campaign_id));
+
+    let mut books = Vec::new();
+    for index in 0..42_u32 {
+        let id = fixture.book(&format!("promo-row-{index}"), "basic").await;
+        fixture
+            .active(id, PromotionSlot::HomePromoStrip, 1000 + index * 2)
+            .await;
+        books.push(id);
+    }
+    fixture
+        .active(books[1], PromotionSlot::HomePromoStrip, 2000)
+        .await;
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(books[0])
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    let before: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now())/300)::bigint")
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    let row = editorial
+        .cards(None, PromotionSlot::HomePromoStrip, None)
+        .await
+        .unwrap();
+    let after: i64 = sqlx::query_scalar("SELECT floor(extract(epoch FROM now())/300)::bigint")
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+    assert_eq!(row.len(), 40);
+    let ids = row.iter().map(|card| card.book_id).collect::<Vec<_>>();
+    assert!(matches_home_rotation(&books[1..], &ids, before, after));
+    assert_eq!(
+        ids.iter().collect::<std::collections::HashSet<_>>().len(),
+        40
+    );
+    let fallback = editorial
+        .cards(None, PromotionSlot::HomeFeatured, None)
+        .await
+        .unwrap();
+    assert!(fallback.len() <= 4);
     fixture.clean().await;
 }

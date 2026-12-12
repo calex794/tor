@@ -239,7 +239,7 @@ pub enum ChapterAccess {
     Paid,
 }
 impl ChapterAccess {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Free => "free",
             Self::Paid => "paid",
@@ -581,6 +581,9 @@ mod tests {
 
     #[test]
     fn paid_chapter_requires_a_positive_price() {
+        const FREE: &str = ChapterAccess::Free.as_str();
+        const PAID: &str = ChapterAccess::Paid.as_str();
+        assert_eq!((FREE, PAID), ("free", "paid"));
         let base = SaveChapterRequest {
             book_id: 1,
             chapter_id: Some(1),
@@ -588,7 +591,7 @@ mod tests {
             expected_revision: 1,
             title: "Глава",
             body: "Текст",
-            access: "paid",
+            access: PAID,
             price_amount: 0,
             command_key: KEY,
         };

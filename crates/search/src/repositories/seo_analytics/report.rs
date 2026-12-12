@@ -54,8 +54,7 @@ impl PgSeoAnalytics {
         let id = sources
             .iter()
             .find(|s| s.source.key.provider == provider)
-            .map(|s| s.source.id)
-            .unwrap_or(0);
+            .map_or(0, |s| s.source.id);
         let current = period(&mut tx, id, &anchor, days, 0).await?;
         let previous = period(&mut tx, id, &anchor, days, 1).await?;
         let rows = sqlx::query(include_str!("pages.sql"))

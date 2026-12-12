@@ -79,7 +79,7 @@ impl Fixture {
                 && url.ends_with("/tor_ci")
         );
         let catalog = PgCatalog::connect(&url).await.unwrap();
-        let accounts = PgAccounts::from_pool(catalog.pool().clone());
+        let accounts = PgAccounts::from_pool(catalog.pool());
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
@@ -96,10 +96,10 @@ impl Fixture {
             .await
             .unwrap();
         let book=sql(&url,&format!("INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:exposure-http:{stamp}','ru','Observation <script>safe</script>','public','basic') RETURNING id")).parse().unwrap();
-        let store = PgExposure::new(catalog.pool().clone());
+        let store = PgExposure::new(catalog.pool());
         let app = tor_web::router_with_postgres_reading_auth(
             catalog.clone(),
-            PgReader::new(catalog.pool().clone()),
+            PgReader::new(catalog.pool()),
             accounts.clone(),
             false,
             ORIGIN.into(),
@@ -463,7 +463,7 @@ async fn administrator_report_uses_fresh_roles_and_ssr_proofs_are_from_trusted_r
 async fn editorial_guard_receives_only_issued_context_and_registration_queue_never_waits_for_sql() {
     let f = Fixture::new().await;
     let catalog = PgCatalog::connect(&f.url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let mut card = f.card();
     card.surface = ExposureSurface::Home;
     card.editorial = Some(EditorialPlacement {

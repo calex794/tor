@@ -92,10 +92,8 @@ pub(super) async fn resolve(
     ) else {
         return SourceDecision::Unavailable;
     };
-    match ResolvedSupport::new(claim.intent, address.to_owned(), keys) {
-        Some(source) => SourceDecision::SupportReply(source),
-        None => SourceDecision::Unavailable,
-    }
+    ResolvedSupport::new(claim.intent, address.to_owned(), keys)
+        .map_or(SourceDecision::Unavailable, SourceDecision::SupportReply)
 }
 
 #[cfg(test)]

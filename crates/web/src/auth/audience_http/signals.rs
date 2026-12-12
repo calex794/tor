@@ -30,9 +30,8 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let q = match query {
-        Ok(Query(q)) => q,
-        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    let Ok(Query(q)) = query else {
+        return secure(StatusCode::BAD_REQUEST);
     };
     let days = q.days.unwrap_or(7);
     let store = PgFlowSignals::new(state.accounts.pool().clone());

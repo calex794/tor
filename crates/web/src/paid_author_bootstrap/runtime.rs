@@ -71,7 +71,7 @@ pub(crate) fn configure_delivery(
         None
     };
     let signer = PgPrivateDelivery::with_keyring(
-        catalog.pool().clone(),
+        catalog.pool(),
         snapshot.store(),
         keyring,
         snapshot.bucket.clone(),

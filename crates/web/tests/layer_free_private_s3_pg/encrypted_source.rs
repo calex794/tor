@@ -122,7 +122,7 @@ async fn drop_u_layer_archive_reads_selected_encrypted_pack() {
     let mut sources = Vec::new();
     for (number, body) in [(1, FROZEN), (2, "Unrelated PAID neighbor")] {
         let entry = save_chapter(SaveChapterRequest {
-            book_id: book as u64,
+            book_id: u64::try_from(book).expect("nonnegative fixture book ID"),
             chapter_id: None,
             number,
             expected_revision: 0,

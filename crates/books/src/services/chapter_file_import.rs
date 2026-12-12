@@ -89,10 +89,7 @@ fn heading(line: &str) -> Result<Option<(i32, String)>, ImportError> {
         return Ok(None);
     }
     let rest = rest.trim_start();
-    let digits = rest
-        .bytes()
-        .take_while(|byte| byte.is_ascii_digit())
-        .count();
+    let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
     if digits == 0 {
         return Ok(None);
     }
@@ -324,7 +321,7 @@ mod tests {
         assert!(!is_append_after(900, &chapters));
         assert!(!is_append_after(-1, &chapters));
         assert!(!is_append_after(850, &[]));
-        let mut reversed = chapters.clone();
+        let mut reversed = chapters;
         reversed.reverse();
         assert!(!is_append_after(850, &reversed));
         reversed[0].number = reversed[1].number;

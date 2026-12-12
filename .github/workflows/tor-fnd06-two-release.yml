@@ -10,6 +10,12 @@ on:
       - '.github/workflows/tor-fnd06-two-release.yml'
       - 'tools/s061_*'
   workflow_dispatch:
+    inputs:
+      upgrade_profile:
+        description: Isolated migration pair to exercise
+        type: choice
+        options: [bound-opening, legacy-bodyless]
+        default: bound-opening
 permissions:
   contents: read
 concurrency:
@@ -33,9 +39,9 @@ jobs:
           --health-timeout 5s
           --health-retries 12
     env:
-      # An accepted main ancestor before the FND-00 bodyless SQLx migration.
-      # Test the actual additive installed-schema upgrade while old TOR is live.
-      TOR_S061_PREVIOUS_SHA: 'e71f4c2faab07ec7101ebf12ba4dc4524657d0b8'
+      TOR_S061_PROFILE: ${{ inputs.upgrade_profile || 'bound-opening' }}
+      TOR_S061_PREVIOUS_SHA: ${{ inputs.upgrade_profile == 'legacy-bodyless' && 'e71f4c2faab07ec7101ebf12ba4dc4524657d0b8' || '114a8d4595b1ad4e3628c5fd86773b7d6dff3ffb' }}
+      TOR_S061_REQUIRED_MIGRATIONS: ${{ inputs.upgrade_profile == 'legacy-bodyless' && '202998431705' || '202999100851 202999100852' }}
       TOR_S061_S3_ENDPOINT: http://127.0.0.1:9012
       PGHOST: 127.0.0.1
       PGUSER: postgres
@@ -93,8 +99,15 @@ jobs:
           test "$TOR_S061_PREVIOUS_SHA" != "$(git rev-parse HEAD)"
           git merge-base --is-ancestor "$TOR_S061_PREVIOUS_SHA" HEAD
           git worktree add --detach "$RUNNER_TEMP/s061-previous-source" "$TOR_S061_PREVIOUS_SHA"
+          previous_lock=()
+          if git cat-file -e "$TOR_S061_PREVIOUS_SHA:Cargo.lock"; then
+            previous_lock+=(--locked)
+          else
+            # The named historical checkout predates the committed lockfile.
+            test "$TOR_S061_PROFILE" = legacy-bodyless
+          fi
           CARGO_TARGET_DIR="$RUNNER_TEMP/s061-previous-target" \
-            cargo build --manifest-path "$RUNNER_TEMP/s061-previous-source/Cargo.toml" \
+            cargo build "${previous_lock[@]}" --manifest-path "$RUNNER_TEMP/s061-previous-source/Cargo.toml" \
               -p tor-web --bin tor-web --features 's3-free,s3-paid' \
               -p tor-migrations --bin tor-migrate
           install -m 700 "$RUNNER_TEMP/s061-previous-target/debug/tor-web" \
@@ -105,7 +118,7 @@ jobs:
       - name: Build the actual candidate server and migrator
         run: |
           set -euo pipefail
-          cargo build -p tor-web --bin tor-web --features 's3-free,s3-paid' \
+          cargo build --locked -p tor-web --bin tor-web --features 's3-free,s3-paid' \
             -p tor-migrations --bin tor-migrate
           test -x target/debug/tor-web
           test -x target/debug/tor-migrate
@@ -119,6 +132,7 @@ jobs:
           set -euo pipefail
           python3 tools/s061_cutover_pg_smoke.py
           python3 - <<'PY'
+          import hashlib
           import json
           import os
           from pathlib import Path
@@ -126,7 +140,12 @@ jobs:
                                "s061-real-cutover/report.json").read_text())
           assert report["distinct_binary_validation"] is True
           assert report["same_binary_both_slots"] is False
-          assert 202998431705 in report["added_migrations"], report["added_migrations"]
+          required = {int(value) for value in os.environ["TOR_S061_REQUIRED_MIGRATIONS"].split()}
+          assert required and required.issubset(report["added_migrations"]), report["added_migrations"]
+          if os.environ["TOR_S061_PROFILE"] == "legacy-bodyless":
+              assert 202998431705 in report["added_migrations"]
+          candidate_sha = os.environ["GITHUB_SHA"]
+          assert report["checked_out_sha"] == candidate_sha, report["checked_out_sha"]
           assert report["populated_catalog_verified"] is True
           assert report["previous_source_sha"] == os.environ["TOR_S061_PREVIOUS_SHA"]
           assert report["saved_v1_s3_read_stages"] == [
@@ -145,6 +164,30 @@ jobs:
           ], report["session_continuity_stages"]
           assert report["postcutover_rollback"] is True
           assert "catalog_survived_on_upgraded_schema" in report["events"]
+          def digest(path):
+              with path.open("rb") as artifact:
+                  return hashlib.file_digest(artifact, "sha256").hexdigest()
+
+          runner = Path(os.environ["RUNNER_TEMP"])
+          candidate_lock = Path("Cargo.lock")
+          previous_lock = runner / "s061-previous-source/Cargo.lock"
+          report["build_provenance"] = {
+              "profile": os.environ["TOR_S061_PROFILE"],
+              "candidate_source_sha": candidate_sha,
+              "candidate_binary_sha256": digest(Path("target/debug/tor-web")),
+              "candidate_cargo_lock_sha256": digest(candidate_lock),
+              "previous_source_sha": os.environ["TOR_S061_PREVIOUS_SHA"],
+              "previous_binary_sha256": digest(runner / "s061-previous-tor-web"),
+              "previous_cargo_lock_sha256": digest(previous_lock),
+              "previous_lock_was_committed": os.environ["TOR_S061_PROFILE"] == "bound-opening",
+              "required_migrations": sorted(required),
+          }
+          assert (report["build_provenance"]["previous_binary_sha256"] !=
+                  report["build_provenance"]["candidate_binary_sha256"])
+          (runner / "s061-real-cutover/report.json").write_text(
+              json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+          )
+          print(json.dumps(report, ensure_ascii=False))
           print("FND06_TWO_BINARY_PRIVATE_S3_ROLLBACK_OK")
           PY
       - name: Save isolated rollback evidence

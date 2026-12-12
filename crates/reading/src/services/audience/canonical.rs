@@ -21,7 +21,7 @@ impl CanonicalDimension {
             _ => Err(AudienceError::Invalid),
         }
     }
-    pub fn key(self) -> &'static str {
+    pub const fn key(self) -> &'static str {
         match self {
             Self::Books => "books",
             Self::Genres => "genres",
@@ -136,6 +136,16 @@ pub struct CanonicalRankReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn canonical_dimension_keys_are_const_and_exact() {
+        const KEYS: [&str; 3] = [
+            CanonicalDimension::Books.key(),
+            CanonicalDimension::Genres.key(),
+            CanonicalDimension::Tags.key(),
+        ];
+        assert_eq!(KEYS, ["books", "genres", "tags"]);
+    }
+
     #[test]
     fn exact_cursors_filters_periods_and_small_samples_are_bounded() {
         for days in [1, 7, 30, 90] {

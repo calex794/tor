@@ -22,7 +22,7 @@ impl PgRecommendations {
                 .fetch_one(&mut *tx)
                 .await?;
         let erased_rows = u64::try_from(erased_rows).map_err(|_| FeedbackError::Unavailable)?;
-        if erased_rows > limit as u64 {
+        if erased_rows > u64::try_from(limit).map_err(|_| FeedbackError::Invalid)? {
             return Err(FeedbackError::Unavailable);
         }
         tx.commit().await?;

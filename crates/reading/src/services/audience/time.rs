@@ -62,7 +62,10 @@ impl ReadingTimeCell {
                 .map(|(a, b)| a.checked_add(b))
                 .transpose()?
         };
-        self.utc_hours += 1;
+        self.utc_hours = self
+            .utc_hours
+            .checked_add(1)
+            .ok_or(AudienceError::Unavailable)?;
         Ok(())
     }
 }
@@ -84,7 +87,12 @@ impl ReadingTimePeriod {
     pub(crate) fn summarize(&mut self) -> Result<(), AudienceError> {
         let mut total = ReadingTimeCell::default();
         for (index, hour) in self.hours.iter().enumerate() {
-            if hour.epoch != self.from_epoch + index as i64 * 3600
+            let expected_epoch = i64::try_from(index)
+                .ok()
+                .and_then(|index| index.checked_mul(3600))
+                .and_then(|offset| self.from_epoch.checked_add(offset))
+                .ok_or(AudienceError::Unavailable)?;
+            if hour.epoch != expected_epoch
                 || hour.weekday >= 7
                 || hour.local_hour >= 24
                 || hour
@@ -97,7 +105,11 @@ impl ReadingTimePeriod {
             self.by_hour[hour.local_hour].include(hour.counts)?;
             self.by_weekday[hour.weekday].include(hour.counts)?;
         }
-        if self.from_epoch + i64::from(total.utc_hours) * 3600 != self.until_epoch {
+        let expected_end = self
+            .from_epoch
+            .checked_add(i64::from(total.utc_hours) * 3600)
+            .ok_or(AudienceError::Unavailable)?;
+        if expected_end != self.until_epoch {
             return Err(AudienceError::Unavailable);
         }
         self.totals = total.counts;
@@ -145,6 +157,39 @@ mod tests {
         .unwrap();
         assert_eq!(cell.utc_hours, 3);
         assert_eq!(cell.counts, None);
+    }
+
+    #[test]
+    fn report_rejects_overflowing_epoch_boundaries() {
+        let start = i64::MAX - 3600;
+        let mut period = ReadingTimePeriod {
+            from_epoch: start,
+            until_epoch: i64::MAX,
+            from_utc: String::new(),
+            until_utc: String::new(),
+            totals: None,
+            hours: vec![ReadingTimeHour {
+                epoch: start,
+                local_label: String::new(),
+                offset_minutes: 0,
+                weekday: 0,
+                local_hour: 0,
+                counts: Some(ReadingTimeCounts::default()),
+            }],
+            by_hour: [ReadingTimeCell::default(); 24],
+            by_weekday: [ReadingTimeCell::default(); 7],
+        };
+        period.summarize().unwrap();
+        assert_eq!(period.totals, Some(ReadingTimeCounts::default()));
+
+        let mut invalid = period.clone();
+        invalid.from_epoch += 1;
+        invalid.hours[0].epoch = invalid.from_epoch;
+        invalid.by_hour = [ReadingTimeCell::default(); 24];
+        invalid.by_weekday = [ReadingTimeCell::default(); 7];
+        assert_eq!(invalid.summarize(), Err(AudienceError::Unavailable));
+        invalid.hours.push(invalid.hours[0].clone());
+        assert_eq!(invalid.summarize(), Err(AudienceError::Unavailable));
     }
 
     #[test]

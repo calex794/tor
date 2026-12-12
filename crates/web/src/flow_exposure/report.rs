@@ -122,12 +122,11 @@ pub(super) async fn page(
         Ok(Err(status)) => return secure(status),
         Err(_) => return secure(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let (filter, window) = match query
+    let Ok((filter, window)) = query
         .map_err(|_| ExposureError::Invalid)
         .and_then(|Query(q)| q.filter())
-    {
-        Ok(filter) => filter,
-        Err(_) => return secure(StatusCode::BAD_REQUEST),
+    else {
+        return secure(StatusCode::BAD_REQUEST);
     };
     let campaign_book = if let Some(campaign) = filter.campaign {
         let Some(guard) = state.guard.as_ref() else {

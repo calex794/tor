@@ -1,6 +1,6 @@
 //! Child attempts have their own bounded retention; a sampled-out, delayed or
 //! expired HTTP root must not make genuine background evidence disappear.
-use super::{StoreError, StoreResult, TraceStore};
+use super::{nonnegative, StoreError, StoreResult, TraceStore};
 use crate::services::trace::background::{
     lookup::{BackgroundPage, LIMIT},
     BackgroundTrace,
@@ -89,7 +89,8 @@ impl TraceStore {
             "SELECT observed_at_unix,frame FROM background_traces
              WHERE parent_trace_id=?1 ORDER BY observed_at_unix DESC,trace_id DESC LIMIT ?2",
         )?;
-        let rows = statement.query_map(params![id, LIMIT as i64], |row| {
+        let limit = i64::try_from(LIMIT).map_err(|_| StoreError::Invalid)?;
+        let rows = statement.query_map(params![id, limit], |row| {
             Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
         })?;
         let mut items = Vec::new();
@@ -102,7 +103,7 @@ impl TraceStore {
             items.push((at, trace));
         }
         Ok(BackgroundPage {
-            matches: matches as u64,
+            matches: nonnegative(matches)?,
             items,
         })
     }

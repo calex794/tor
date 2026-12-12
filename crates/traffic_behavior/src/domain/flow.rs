@@ -39,7 +39,7 @@ pub struct FlowHourlyCount {
 }
 
 /// Only the five known HTML surfaces can become audience measurements.
-pub fn surface_index(surface: RouteSurface) -> Option<usize> {
+pub const fn surface_index(surface: RouteSurface) -> Option<usize> {
     match surface {
         RouteSurface::Home => Some(0),
         RouteSurface::Catalogue => Some(1),
@@ -53,7 +53,7 @@ pub fn surface_index(surface: RouteSurface) -> Option<usize> {
     }
 }
 
-pub fn acquisition_index(source: AcquisitionChannel) -> usize {
+pub const fn acquisition_index(source: AcquisitionChannel) -> usize {
     match source {
         AcquisitionChannel::ExternalOrganicSearch => 0,
         AcquisitionChannel::ExternalReferral => 1,
@@ -219,6 +219,44 @@ mod tests {
         assert!(!after_restart.observe(id, VISIT_IDLE_MS - 1));
         assert!(after_restart.observe(id, 2 * VISIT_IDLE_MS + 1));
         assert_eq!(after_restart.active_subjects(), 1);
+    }
+
+    #[test]
+    fn flow_indices_are_const_and_preserve_bounded_dimensions() {
+        const SURFACES: [Option<usize>; 9] = [
+            surface_index(RouteSurface::Home),
+            surface_index(RouteSurface::Catalogue),
+            surface_index(RouteSurface::BookDetail),
+            surface_index(RouteSurface::ChapterReader),
+            surface_index(RouteSurface::AuthenticatedPage),
+            surface_index(RouteSurface::StaticAsset),
+            surface_index(RouteSurface::Api),
+            surface_index(RouteSurface::Ops),
+            surface_index(RouteSurface::Unknown),
+        ];
+        const SOURCES: [usize; 4] = [
+            acquisition_index(AcquisitionChannel::ExternalOrganicSearch),
+            acquisition_index(AcquisitionChannel::ExternalReferral),
+            acquisition_index(AcquisitionChannel::ExternalPaid),
+            acquisition_index(AcquisitionChannel::DirectOrUnknown),
+        ];
+        assert_eq!(
+            SURFACES,
+            [
+                Some(0),
+                Some(1),
+                Some(2),
+                Some(3),
+                Some(4),
+                None,
+                None,
+                None,
+                None
+            ]
+        );
+        assert_eq!(SOURCES, [0, 1, 2, 3]);
+        assert_eq!(FLOW_SURFACES, 5);
+        assert_eq!(FLOW_SOURCES, 4);
     }
 
     #[test]

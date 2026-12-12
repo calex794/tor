@@ -17,7 +17,7 @@ pub enum PageSlot {
 }
 impl PageSlot {
     pub const ALL: [Self; 4] = [Self::Home, Self::Catalog, Self::Book, Self::FreeChapter];
-    pub fn code(self) -> i16 {
+    pub const fn code(self) -> i16 {
         match self {
             Self::Home => 1,
             Self::Catalog => 2,
@@ -112,5 +112,26 @@ impl PublicPageReport {
             .iter()
             .filter(|row| row.state == PageState::Lost)
             .count() as i64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn public_page_slot_codes_are_const_and_stable() {
+        const CODES: [i16; 4] = [
+            PageSlot::Home.code(),
+            PageSlot::Catalog.code(),
+            PageSlot::Book.code(),
+            PageSlot::FreeChapter.code(),
+        ];
+        assert_eq!(CODES, [1, 2, 3, 4]);
+        for (code, slot) in CODES.into_iter().zip(PageSlot::ALL) {
+            assert_eq!(PageSlot::parse(code), Ok(slot));
+        }
+        assert_eq!(PageSlot::parse(0), Err(PageProbeError::Invalid));
+        assert_eq!(PageSlot::parse(5), Err(PageProbeError::Invalid));
     }
 }

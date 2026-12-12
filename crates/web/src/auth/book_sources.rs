@@ -19,8 +19,8 @@ pub(super) struct EditSourcesForm {
 }
 
 fn render(book_id: i64, book: &ManagedBookSourceLinks, csrf: &str) -> Html<String> {
-    let extra1 = book.extra.first().map(String::as_str).unwrap_or("");
-    let extra2 = book.extra.get(1).map(String::as_str).unwrap_or("");
+    let extra1 = book.extra.first().map_or("", String::as_str);
+    let extra2 = book.extra.get(1).map_or("", String::as_str);
     let content = format!(
         r#"<section class="section auth-section"><div class="container"><div class="auth-card author-card">
         <p class="eyebrow">Кабинет автора</p>

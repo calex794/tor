@@ -115,11 +115,11 @@ impl Fixture {
     }
 
     pub fn jobs(&self) -> PgImportJobs {
-        PgImportJobs::new(self.catalog.pool().clone())
+        PgImportJobs::new(self.catalog.pool())
     }
     pub fn author(&self) -> S3FreeAuthor {
         PgFreeAuthorPublisher::new(
-            PgFreeS3Publication::new(self.catalog.pool().clone()),
+            PgFreeS3Publication::new(self.catalog.pool()),
             S3FreeChapterStore::new(self.client.clone(), self.bucket.clone()).unwrap(),
             self.bucket.clone(),
         )

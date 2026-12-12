@@ -326,12 +326,12 @@ pub(super) async fn reader_page(
     // edition. Querying the canonical E tables never inherits book-level or
     // purchased chapter visibility, and keyset reading stays bounded.
     let discussion = if let Some(catalog) = state.postgres.as_ref() {
-        let (chapter_id, version_id) = match (i64::try_from(id), i64::try_from(chapter.version_id))
-        {
-            (Ok(chapter_id), Ok(version_id)) => (chapter_id, version_id),
-            _ => return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]),
+        let (Ok(chapter_id), Ok(version_id)) =
+            (i64::try_from(id), i64::try_from(chapter.version_id))
+        else {
+            return auth_cookies::private_response(StatusCode::NOT_FOUND, &[]);
         };
-        let store = PgPublicChapterComments::new(catalog.pool().clone());
+        let store = PgPublicChapterComments::new(catalog.pool());
         let listed = store
             .list_free_for_session(
                 chapter_id,

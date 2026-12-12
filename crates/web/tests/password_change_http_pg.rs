@@ -101,9 +101,9 @@ async fn password_rotation_impl() {
     let url = std::env::var("TEST_DATABASE_URL").expect("isolated TEST_DATABASE_URL");
     assert!(url.ends_with("/tor_ci"), "Never use production database");
     let catalog = PgCatalog::connect(&url).await.expect("PostgreSQL schema");
-    let audit_lookup = PgAccounts::from_pool(catalog.pool().clone());
-    let reader = PgReader::new(catalog.pool().clone());
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let audit_lookup = PgAccounts::from_pool(catalog.pool());
+    let reader = PgReader::new(catalog.pool());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     accounts.probe().await.expect("accounts schema");
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,

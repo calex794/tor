@@ -206,7 +206,7 @@ WHERE visibility='public' AND visibility_status='active' AND access_level='basic
   AND ($8::text IS NULL OR fandoms @> ARRAY[$8::text])
 ORDER BY lower(author_name) ASC,id ASC LIMIT $4";
 
-fn hex_nibble(byte: u8) -> Result<u8, SearchError> {
+const fn hex_nibble(byte: u8) -> Result<u8, SearchError> {
     match byte {
         b'0'..=b'9' => Ok(byte - b'0'),
         b'a'..=b'f' => Ok(byte - b'a' + 10),
@@ -260,6 +260,10 @@ pub(super) fn decode_lexical_cursor(
     let mut decoded = Vec::with_capacity(hex.len() / 2);
     for digits in hex.as_bytes().as_chunks::<2>().0 {
         decoded.push((hex_nibble(digits[0])? << 4) | hex_nibble(digits[1])?);
+    }
+    // PostgreSQL text cannot represent an embedded NUL, even in valid UTF-8.
+    if decoded.contains(&0) {
+        return Err(SearchError::Invalid);
     }
     let key = String::from_utf8(decoded).map_err(|_| SearchError::Invalid)?;
     Ok((Some(key), id))
@@ -385,4 +389,47 @@ pub(super) async fn taxonomy_options(pool: &PgPool) -> Result<TaxonomyOptions, S
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lexical_cursor_rejects_nul_and_preserves_valid_keys() {
+        for sort in [CatalogSort::Title, CatalogSort::Author] {
+            for key in ["\0", "\0a", "a\0", "a\0b", "я\0书"] {
+                let cursor = encode_lexical_cursor(sort, key, 1);
+                assert_eq!(
+                    decode_lexical_cursor(Some(&cursor), sort),
+                    Err(SearchError::Invalid)
+                );
+            }
+            for key in ["", "a", "Жюль", "书", "a\tb", "é"] {
+                let cursor = encode_lexical_cursor(sort, key, 1);
+                assert_eq!(
+                    decode_lexical_cursor(Some(&cursor), sort),
+                    Ok((Some(key.to_owned()), 1))
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cursor_hex_is_const_and_lowercase_only() {
+        const VALUES: [Result<u8, SearchError>; 4] = [
+            hex_nibble(b'0'),
+            hex_nibble(b'9'),
+            hex_nibble(b'a'),
+            hex_nibble(b'f'),
+        ];
+        const INVALID: [Result<u8, SearchError>; 4] = [
+            hex_nibble(b'A'),
+            hex_nibble(b'g'),
+            hex_nibble(b'/'),
+            hex_nibble(255),
+        ];
+        assert_eq!(VALUES, [Ok(0), Ok(9), Ok(10), Ok(15)]);
+        assert_eq!(INVALID, [Err(SearchError::Invalid); 4]);
+    }
 }

@@ -51,9 +51,8 @@ pub(super) async fn page(
     if !state.layer_pages_enabled {
         return deny(StatusCode::NOT_FOUND);
     }
-    let layer = match layer_checkout_api::positive(&layer_id) {
-        Ok(layer) => layer,
-        Err(_) => return deny(StatusCode::NOT_FOUND),
+    let Ok(layer) = layer_checkout_api::positive(&layer_id) else {
+        return deny(StatusCode::NOT_FOUND);
     };
     let actor = match session_user(&state, &headers).await {
         Ok(actor) => actor,
@@ -167,9 +166,8 @@ pub(super) async fn buy_form(
     if !state.layer_pages_enabled || !state.layer_checkout_enabled {
         return deny(StatusCode::NOT_FOUND);
     }
-    let layer = match layer_checkout_api::positive(&layer_id) {
-        Ok(layer) => layer,
-        Err(_) => return deny(StatusCode::NOT_FOUND),
+    let Ok(layer) = layer_checkout_api::positive(&layer_id) else {
+        return deny(StatusCode::NOT_FOUND);
     };
     let actor = match session_user(&state, &headers).await {
         Ok(Some(actor)) => actor,
@@ -184,9 +182,8 @@ pub(super) async fn buy_form(
     {
         return deny(StatusCode::FORBIDDEN);
     }
-    let form = match form {
-        Ok(Form(form)) => form,
-        Err(_) => return failure(LayerError::Invalid, layer.get()),
+    let Ok(Form(form)) = form else {
+        return failure(LayerError::Invalid, layer.get());
     };
     if !state.cookies.valid_csrf(&headers, &form.csrf_token) {
         return deny(StatusCode::FORBIDDEN);

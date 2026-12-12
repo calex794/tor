@@ -195,15 +195,14 @@ async fn create_chapter(
         Some("1") => 0,
         _ => return deny(StatusCode::BAD_REQUEST),
     };
-    let (access, price_amount) = match tor_books::services::chapter_price_defaults::selected_price(
+    let Ok((access, price_amount)) = tor_books::services::chapter_price_defaults::selected_price(
         form.access.as_deref().unwrap_or("free"),
         form.price_amount,
         form.default_price_amount,
-    ) {
-        Ok(value) => value,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    ) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
-    let request = match save_chapter(SaveChapterRequest {
+    let Ok(request) = save_chapter(SaveChapterRequest {
         book_id: id,
         chapter_id: None,
         number,
@@ -213,9 +212,8 @@ async fn create_chapter(
         access,
         price_amount,
         command_key: &form.command_key,
-    }) {
-        Ok(request) => request,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    }) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     if request.access == ChapterAccess::Paid {
         let Some(publisher) = &state.paid_author else {
@@ -452,7 +450,7 @@ async fn update_chapter(
     if cfg!(feature = "s3-free") {
         return deny(StatusCode::SERVICE_UNAVAILABLE);
     }
-    let input = match save_chapter(SaveChapterRequest {
+    let Ok(input) = save_chapter(SaveChapterRequest {
         book_id: book,
         chapter_id: Some(chapter),
         number: form.number,
@@ -462,9 +460,8 @@ async fn update_chapter(
         access: "free",
         price_amount: 0,
         command_key: &form.command_key,
-    }) {
-        Ok(input) => input,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    }) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     // Route by trusted PG state, not by a browser-controlled "published"
     // field. B repeats ownership, state and expected-revision checks under

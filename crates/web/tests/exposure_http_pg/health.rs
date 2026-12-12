@@ -3,7 +3,7 @@ use super::*;
 
 async fn accounts(f: &Fixture) -> PgAccounts {
     let catalog = PgCatalog::connect(&f.url).await.unwrap();
-    let pool = catalog.pool().clone();
+    let pool = catalog.pool();
     PgAccounts::from_pool(pool)
 }
 fn latest(f: &Fixture) -> i64 {

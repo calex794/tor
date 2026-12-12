@@ -16,7 +16,7 @@ async fn positive_progress_only_independent_of_old_return_markers_and_scope_rota
         .await
         .unwrap();
     assert!(PgReader::new(pool.clone())
-        .public_chapter(one.chapter as u64)
+        .public_chapter(u64::try_from(one.chapter).unwrap())
         .await
         .unwrap()
         .is_some());

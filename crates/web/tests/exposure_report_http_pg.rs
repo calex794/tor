@@ -79,7 +79,7 @@ impl Fixture {
                 && url.ends_with(&format!("@127.0.0.1:{port}/tor_ci"))
         );
         let catalog = PgCatalog::connect(&url).await.unwrap();
-        let accounts = PgAccounts::from_pool(catalog.pool().clone());
+        let accounts = PgAccounts::from_pool(catalog.pool());
         let stamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()

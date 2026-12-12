@@ -20,7 +20,9 @@ pub use free_assets::{
     issue_free_edition_asset_grant, read_free_edition_asset_source, AssetBearingFreePort,
     FreeAssetAccess,
 };
-pub use paid_source::{read_paid_encrypted_chapter_source, VerifiedPaidChapter};
+pub use paid_source::{
+    read_paid_encrypted_asset_source, read_paid_encrypted_chapter_source, VerifiedPaidChapter,
+};
 pub use saved_free::{
     issue_saved_encrypted_free_grant, SavedEncryptedFreeGrant, SavedEncryptedFreePort,
     SavedEncryptedFreeRef,
@@ -41,8 +43,10 @@ use tor_contracts::paid_delivery::{
 // Preserve the existing whole-second UTC wire format, rounding expiry down.
 // An unrepresentable date fails closed rather than extending a signed URL.
 fn grant_expiry(issued_at: OffsetDateTime) -> Result<String, DeliveryError> {
+    let ttl =
+        i64::try_from(DEFAULT_SIGNED_GET_TTL.as_secs()).map_err(|_| DeliveryError::Unavailable)?;
     issued_at
-        .checked_add(Duration::seconds(DEFAULT_SIGNED_GET_TTL.as_secs() as i64))
+        .checked_add(Duration::seconds(ttl))
         .ok_or(DeliveryError::Unavailable)?
         .replace_nanosecond(0)
         .map_err(|_| DeliveryError::Unavailable)?

@@ -70,9 +70,9 @@ impl PgSearch {
                     return Err(SearchError::Unavailable);
                 }
                 Ok(SeoChapterCandidate {
-                    chapter_id: chapter as u64,
-                    book_id: book as u64,
-                    version_id: version as u64,
+                    chapter_id: u64::try_from(chapter).map_err(|_| SearchError::Unavailable)?,
+                    book_id: u64::try_from(book).map_err(|_| SearchError::Unavailable)?,
+                    version_id: u64::try_from(version).map_err(|_| SearchError::Unavailable)?,
                     policy_revision: revision,
                 })
             })

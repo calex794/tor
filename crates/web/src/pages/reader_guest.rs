@@ -7,12 +7,17 @@ pub(crate) fn guest_chapter(excerpt: &GuestChapterExcerpt) -> Html<String> {
     let text = if excerpt.text.trim().is_empty() {
         "<p>Полный текст доступен после входа.</p>".to_owned()
     } else {
-        excerpt
+        let mut text = String::new();
+        for paragraph in excerpt
             .text
             .split("\n\n")
             .filter(|paragraph| !paragraph.trim().is_empty())
-            .map(|paragraph| format!("<p>{}</p>", escape_html(paragraph).replace('\n', "<br>")))
-            .collect::<String>()
+        {
+            text.push_str("<p>");
+            text.push_str(&escape_html(paragraph).replace('\n', "<br>"));
+            text.push_str("</p>");
+        }
+        text
     };
     let html = include_str!("../../templates/reader_guest.html")
         .replace("<!--BOOK_ID-->", &excerpt.book_id.to_string())
@@ -71,6 +76,12 @@ mod tests {
         ] {
             assert!(!html.contains(forbidden), "guest page leaked {forbidden}");
         }
+    }
+
+    #[test]
+    fn guest_paragraphs_preserve_newlines_and_skip_blank_paragraphs() {
+        let html = page("A\nB\n\n  \n\nC & <D>");
+        assert!(html.contains("<p>A<br>B</p><p>C &amp; &lt;D&gt;</p>"));
     }
 
     #[test]

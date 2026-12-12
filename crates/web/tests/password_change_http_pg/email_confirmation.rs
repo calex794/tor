@@ -30,10 +30,10 @@ async fn a_07_email_confirmation_http_automatic_and_manual_one_use_proof() {
         Some("127.0.0.1:5432/tor_ci")
     );
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let app = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
-        PgReader::new(catalog.pool().clone()),
+        PgReader::new(catalog.pool()),
         accounts.clone(),
         false,
         ORIGIN.to_owned(),
@@ -320,10 +320,10 @@ async fn a_07_email_resend_http_is_bounded_and_disappears_after_confirmation() {
         Some("127.0.0.1:5432/tor_ci")
     );
     let catalog = PgCatalog::connect(&url).await.unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let app = tor_web::router_with_postgres_reading_auth(
         catalog.clone(),
-        PgReader::new(catalog.pool().clone()),
+        PgReader::new(catalog.pool()),
         accounts.clone(),
         false,
         ORIGIN.to_owned(),

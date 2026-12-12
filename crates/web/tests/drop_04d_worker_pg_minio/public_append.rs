@@ -22,7 +22,7 @@ pub(super) async fn verify(packed: bool) {
         worker.run_one().await.unwrap(),
         ChapterImportWorkerResult::Completed
     );
-    let authoring = PgAuthoring::new(f.catalog.pool().clone());
+    let authoring = PgAuthoring::new(f.catalog.pool());
     authoring.release_book(f.actor, f.book).await.unwrap();
     let before = pg(
         &f.url,
@@ -99,9 +99,8 @@ pub(super) async fn verify(packed: bool) {
     ))
     .unwrap();
     assert_eq!(rows.len(), 2);
-    let store = PgFreeS3Publication::new(f.catalog.pool().clone());
-    let reading =
-        tor_reading::repositories::free_s3_ref::PgFreeS3Ref::new(f.catalog.pool().clone());
+    let store = PgFreeS3Publication::new(f.catalog.pool());
+    let reading = tor_reading::repositories::free_s3_ref::PgFreeS3Ref::new(f.catalog.pool());
     for (row, input) in rows.iter().zip(&chapters) {
         assert!(reading.for_session(row.0, None).await.unwrap().is_none());
         assert!(reading

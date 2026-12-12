@@ -529,6 +529,10 @@ async fn d001_inventory_reports_installed_chapter_version_fk_obligations() {
         ("reader_free_opened_editions", "verified-first-open"),
         ("reader_free_open_intents", "delivery-intent"),
         ("chapter_purchase_commands", "checkout-replay"),
+        (
+            "chapter_tariff_transition_receipts",
+            "tariff-history-anchor",
+        ),
     ] {
         assert!(
             rows.iter().any(|(_, table, _, _, _, _, _, class)| {

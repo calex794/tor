@@ -36,15 +36,15 @@ const BASE: &str = r#"WITH bounds AS (
 )
 "#;
 
-fn bind<'q>(
+fn bind(
     sql: sqlx::AssertSqlSafe<String>,
-    f: &'q ExposureFilter,
+    f: &ExposureFilter,
     closed: bool,
     book: Option<i64>,
-) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
+) -> sqlx::query::Query<'_, sqlx::Postgres, sqlx::postgres::PgArguments> {
     sqlx::query(sql)
         .bind(f.days)
-        .bind(f.surface.map(|s| s.as_str()))
+        .bind(f.surface.map(ExposureSurface::as_str))
         .bind(f.group.as_ref().map(|g| g.0.as_str()))
         .bind(f.group.as_ref().map(|g| g.1.as_str()))
         .bind(f.campaign)
@@ -181,7 +181,7 @@ async fn report_in(
     let detail=format!("{BASE} SELECT * FROM classified WHERE id>$9 AND ($10::text IS NULL OR class=$10) ORDER BY id LIMIT 51");
     let rows = bind(sqlx::AssertSqlSafe(detail), filter, closed, book)
         .bind(filter.after)
-        .bind(filter.class.map(|c| c.as_str()))
+        .bind(filter.class.map(ObservationClass::as_str))
         .fetch_all(&mut **tx)
         .await?;
     let more = rows.len() > 50;

@@ -74,12 +74,13 @@ async fn s020_actor_catalog_age_is_live_scoped_and_cursors_remain_exact() {
         .fetch_one(&pool)
         .await
         .unwrap();
-        ids.push((suffix, id as u64));
+        assert!(id > 0);
+        ids.push((suffix, u64::try_from(id).unwrap()));
     }
     let id = |name: &str| ids.iter().find(|(n, _)| *n == name).unwrap().1;
     for label in ["pending_basic", "pending_adult", "pending_pro"] {
         sqlx::query("UPDATE books SET lifecycle_status=\'pending_deletion\' WHERE id=$1")
-            .bind(id(label) as i64)
+            .bind(i64::try_from(id(label)).unwrap())
             .execute(&pool)
             .await
             .unwrap();

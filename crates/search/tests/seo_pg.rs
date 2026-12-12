@@ -38,7 +38,7 @@ async fn actual_book_facts(tx: &mut Transaction<'_, Postgres>, book_id: i64) -> 
         SeoVisibility::Draft
     };
     SeoBookFacts {
-        book_id: book_id as u64,
+        book_id: u64::try_from(book_id).unwrap(),
         visibility,
         has_public_content: row.try_get("has_public_content").unwrap(),
         index_owner: SeoSite::Pandaolate,
@@ -181,9 +181,10 @@ async fn seo_06_sitemap_publication_acl_is_live() {
     .fetch_one(&pool)
     .await
     .unwrap();
+    let book_id = u64::try_from(book).ok().filter(|id| *id > 0).unwrap();
     let search = PgSearch::new(pool.clone());
     assert!(
-        !search.seo_public_book_indexable(book as u64).await.unwrap(),
+        !search.seo_public_book_indexable(book_id).await.unwrap(),
         "a book without a released free chapter is never indexable"
     );
 
@@ -203,8 +204,10 @@ async fn seo_06_sitemap_publication_acl_is_live() {
     .fetch_one(&pool)
     .await
     .unwrap();
+    let chapter_id = u64::try_from(chapter).ok().filter(|id| *id > 0).unwrap();
+    let version_id = u64::try_from(version).ok().filter(|id| *id > 0).unwrap();
     assert!(search
-        .seo_guest_full_chapter_candidate(chapter as u64)
+        .seo_guest_full_chapter_candidate(chapter_id)
         .await
         .unwrap()
         .is_none());
@@ -217,14 +220,14 @@ async fn seo_06_sitemap_publication_acl_is_live() {
 
     let chapter_bucket = u32::try_from((chapter - 1) / 10_000).unwrap();
     let candidate = SeoChapterCandidate {
-        chapter_id: chapter as u64,
-        book_id: book as u64,
-        version_id: version as u64,
+        chapter_id,
+        book_id,
+        version_id,
         policy_revision: 0,
     };
     assert_eq!(
         search
-            .seo_guest_full_chapter_candidate(chapter as u64)
+            .seo_guest_full_chapter_candidate(chapter_id)
             .await
             .unwrap(),
         Some(candidate)
@@ -245,7 +248,7 @@ async fn seo_06_sitemap_publication_acl_is_live() {
     };
     assert_eq!(
         search
-            .seo_guest_full_chapter_candidate(chapter as u64)
+            .seo_guest_full_chapter_candidate(chapter_id)
             .await
             .unwrap(),
         Some(revised)
@@ -257,25 +260,25 @@ async fn seo_06_sitemap_publication_acl_is_live() {
         .contains(&candidate));
 
     let bucket = u32::try_from((book - 1) / 10_000).unwrap();
-    assert!(search.seo_public_book_indexable(book as u64).await.unwrap());
-    assert!(search.seo_max_public_book_id().await.unwrap() >= book as u64);
+    assert!(search.seo_public_book_indexable(book_id).await.unwrap());
+    assert!(search.seo_max_public_book_id().await.unwrap() >= book_id);
     assert!(
         search
             .seo_public_book_ids_in_bucket(bucket)
             .await
             .unwrap()
-            .contains(&(book as u64)),
+            .contains(&book_id),
         "published free chapter must be represented in its bounded sitemap bucket"
     );
     let session_search = search.with_session_digest(Some([7_u8; 32]));
     assert!(matches!(
-        session_search.seo_public_book_indexable(book as u64).await,
+        session_search.seo_public_book_indexable(book_id).await,
         Err(tor_search::domain::SearchError::Invalid)
     ));
 
     assert!(matches!(
         session_search
-            .seo_guest_full_chapter_candidate(chapter as u64)
+            .seo_guest_full_chapter_candidate(chapter_id)
             .await,
         Err(tor_search::domain::SearchError::Invalid)
     ));
@@ -291,9 +294,9 @@ async fn seo_06_sitemap_publication_acl_is_live() {
         .execute(&pool)
         .await
         .unwrap();
-    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(!search.seo_public_book_indexable(book_id).await.unwrap());
     assert!(search
-        .seo_guest_full_chapter_candidate(chapter as u64)
+        .seo_guest_full_chapter_candidate(chapter_id)
         .await
         .unwrap()
         .is_none());
@@ -302,15 +305,15 @@ async fn seo_06_sitemap_publication_acl_is_live() {
         .await
         .unwrap()
         .iter()
-        .any(|candidate| candidate.chapter_id == chapter as u64));
+        .any(|candidate| candidate.chapter_id == chapter_id));
     sqlx::query("UPDATE books SET visibility_status='active', access_level='adult' WHERE id=$1")
         .bind(book)
         .execute(&pool)
         .await
         .unwrap();
-    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(!search.seo_public_book_indexable(book_id).await.unwrap());
     assert!(search
-        .seo_guest_full_chapter_candidate(chapter as u64)
+        .seo_guest_full_chapter_candidate(chapter_id)
         .await
         .unwrap()
         .is_none());
@@ -319,15 +322,15 @@ async fn seo_06_sitemap_publication_acl_is_live() {
         .await
         .unwrap()
         .iter()
-        .any(|candidate| candidate.chapter_id == chapter as u64));
+        .any(|candidate| candidate.chapter_id == chapter_id));
     sqlx::query("UPDATE books SET access_level='basic',admin_hold=TRUE WHERE id=$1")
         .bind(book)
         .execute(&pool)
         .await
         .unwrap();
-    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(!search.seo_public_book_indexable(book_id).await.unwrap());
     assert!(search
-        .seo_guest_full_chapter_candidate(chapter as u64)
+        .seo_guest_full_chapter_candidate(chapter_id)
         .await
         .unwrap()
         .is_none());
@@ -336,7 +339,7 @@ async fn seo_06_sitemap_publication_acl_is_live() {
         .await
         .unwrap()
         .iter()
-        .any(|candidate| candidate.chapter_id == chapter as u64));
+        .any(|candidate| candidate.chapter_id == chapter_id));
 
     sqlx::query("UPDATE books SET admin_hold=FALSE WHERE id=$1")
         .bind(book)
@@ -348,9 +351,9 @@ async fn seo_06_sitemap_publication_acl_is_live() {
         .execute(&pool)
         .await
         .unwrap();
-    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(!search.seo_public_book_indexable(book_id).await.unwrap());
     assert!(search
-        .seo_guest_full_chapter_candidate(chapter as u64)
+        .seo_guest_full_chapter_candidate(chapter_id)
         .await
         .unwrap()
         .is_none());
@@ -359,7 +362,7 @@ async fn seo_06_sitemap_publication_acl_is_live() {
         .await
         .unwrap()
         .iter()
-        .any(|candidate| candidate.chapter_id == chapter as u64));
+        .any(|candidate| candidate.chapter_id == chapter_id));
 
     sqlx::query("UPDATE chapters SET reader_released_at=NULL WHERE id=$1")
         .bind(chapter)
@@ -371,9 +374,9 @@ async fn seo_06_sitemap_publication_acl_is_live() {
         .execute(&pool)
         .await
         .unwrap();
-    assert!(!search.seo_public_book_indexable(book as u64).await.unwrap());
+    assert!(!search.seo_public_book_indexable(book_id).await.unwrap());
     assert!(search
-        .seo_guest_full_chapter_candidate(chapter as u64)
+        .seo_guest_full_chapter_candidate(chapter_id)
         .await
         .unwrap()
         .is_none());
@@ -382,7 +385,7 @@ async fn seo_06_sitemap_publication_acl_is_live() {
         .await
         .unwrap()
         .iter()
-        .any(|candidate| candidate.chapter_id == chapter as u64));
+        .any(|candidate| candidate.chapter_id == chapter_id));
 
     // The disposable database must not retain the fixture for later test targets.
     sqlx::query("DELETE FROM chapter_publications WHERE chapter_id=$1")

@@ -1037,6 +1037,18 @@ class WorkflowWiringTests(unittest.TestCase):
             "python3 tools/s061_cutover_pg_smoke.py",
             'assert report["distinct_binary_validation"] is True',
             'assert 202998431705 in report["added_migrations"]',
+            "options: [bound-opening, legacy-bodyless]",
+            "'202999100851 202999100852'",
+            'required.issubset(report["added_migrations"])',
+            'assert report["checked_out_sha"] == candidate_sha',
+            "previous_lock+=(--locked)",
+            "cargo build --locked",
+            '"candidate_binary_sha256"',
+            '"previous_binary_sha256"',
+            '"candidate_cargo_lock_sha256"',
+            '"previous_cargo_lock_sha256"',
+            'assert report["session_continuity_stages"] ==',
+            'assert report["saved_v1_s3_read_stages"] ==',
             'assert report["same_binary_both_slots"] is False',
             'assert report["populated_catalog_verified"] is True',
             'assert report["postcutover_rollback"] is True',
@@ -1198,11 +1210,25 @@ class WorkflowWiringTests(unittest.TestCase):
         self.assertNotIn("rust-modernization-audit.yml",
                          (WORKFLOWS / CI_WORKFLOW).read_text())
 
+    def test_mutation_calibration_is_isolated_and_retains_replay(self):
+        text = (WORKFLOWS / "tor-fuzz-mutation.yml").read_text()
+        for value in ("contents: read", "persist-credentials: false",
+                      "group: [contracts, imports, storage]", "fail-fast: false",
+                      "CARGO_NET_OFFLINE: 'true'", "metadata --locked",
+                      "fetch --locked", "git diff --exit-code",
+                      "fuzz/tools/mutation_calibration.py", "runner.temp",
+                      "retention-days: 14"):
+            self.assertIn(value, text)
+        for value in ("pull_request_target:", "secrets.", "actions/cache",
+                      "environment:", "contents: write"):
+            self.assertNotIn(value, text)
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
                     "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
-                    "perf-static-pack-cpu.yml", "rust-modernization-audit.yml"}
+                    "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
+                    "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

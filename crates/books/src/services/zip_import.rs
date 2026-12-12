@@ -174,7 +174,7 @@ pub fn extract_zip_text(source: &[u8], encoding: &str) -> Result<String, ImportE
             || !(lowercase.ends_with(".txt")
                 || lowercase.ends_with(".md")
                 || lowercase.ends_with(".docx"))
-            || !filenames.insert(lowercase.clone())
+            || !filenames.insert(lowercase)
         {
             return Err(ImportError::InvalidArchive);
         }
@@ -334,6 +334,18 @@ mod tests {
         assert_eq!(
             extract_zip_text(&headerless, "utf-8"),
             Err(ImportError::UnexpectedPreamble)
+        );
+    }
+
+    #[test]
+    fn case_insensitive_member_collision_is_rejected() {
+        let zip = build_zip(&[
+            ("chapter1.txt", "Глава 1: Первая\nТекст".as_bytes()),
+            ("CHAPTER1.TXT", "Глава 2: Вторая\nТекст".as_bytes()),
+        ]);
+        assert_eq!(
+            extract_zip_text(&zip, "utf-8"),
+            Err(ImportError::InvalidArchive)
         );
     }
 

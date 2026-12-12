@@ -14,7 +14,7 @@ pub enum InventoryDirection {
 }
 
 impl InventoryDirection {
-    fn as_db(self) -> &'static str {
+    const fn as_db(self) -> &'static str {
         match self {
             Self::ExpectedToS3 => "pg_to_s3",
             Self::ObservedToPg => "s3_to_pg",
@@ -53,7 +53,7 @@ impl InventoryPageCounts {
             self.unverifiable,
         ]
         .into_iter()
-        .try_fold(0_u32, |a, b| a.checked_add(b));
+        .try_fold(0_u32, u32::checked_add);
         self.inspected <= 128 && total == Some(self.inspected)
     }
 }
@@ -386,6 +386,13 @@ impl PgFreeInventoryCheckpoints {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inventory_direction_labels_are_const_and_exact() {
+        const EXPECTED: &str = InventoryDirection::ExpectedToS3.as_db();
+        const OBSERVED: &str = InventoryDirection::ObservedToPg.as_db();
+        assert_eq!((EXPECTED, OBSERVED), ("pg_to_s3", "s3_to_pg"));
+    }
 
     #[test]
     fn no_public_cursor_or_invalid_page_can_be_checkpointed() {

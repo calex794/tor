@@ -155,7 +155,7 @@ async fn f_02_public_projection_exact_on_bulk_visibility_and_rollback() {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(total, database_total as u64);
+    assert_eq!(total, u64::try_from(database_total).unwrap());
 
     // A delete is a real SQL DELETE, not merely a soft-delete flag.
     sqlx::query("DELETE FROM books WHERE source_identity='ci:perf233:count:b'")
@@ -270,7 +270,7 @@ async fn s020_anonymous_catalog_excludes_restricted_books_and_exact_counts() {
             .unwrap();
         assert_eq!(
             page.items.iter().map(|book| book.id).collect::<Vec<_>>(),
-            vec![ids[0] as u64],
+            vec![u64::try_from(ids[0]).unwrap()],
             "{sort} must not leak restricted titles"
         );
         let before_page = search
@@ -286,7 +286,7 @@ async fn s020_anonymous_catalog_excludes_restricted_books_and_exact_counts() {
         .unwrap();
     assert_eq!(
         spotlight.iter().map(|book| book.id).collect::<Vec<_>>(),
-        vec![ids[0] as u64],
+        vec![u64::try_from(ids[0]).unwrap()],
         "anonymous homepage must not leak restricted books"
     );
 

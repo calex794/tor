@@ -38,7 +38,7 @@ pub(super) async fn prepare(
     let books = PgPaidStorage::new(pool.clone());
     let registry = PgStorageRegistry::new(pool.clone());
     let entry = save_chapter(SaveChapterRequest {
-        book_id: book as u64,
+        book_id: u64::try_from(book).expect("nonnegative fixture book ID"),
         chapter_id: None,
         number: 3,
         expected_revision: 0,

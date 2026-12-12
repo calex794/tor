@@ -61,6 +61,21 @@ if name == "cargo" and "paid_grants_s3_pg" in args:
                    "DROP_U_ENCRYPTED_PACK_CATALOG_OK",
                    "DROP_U_ENCRYPTED_PACK_SELECTION_OK",
                    "DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK",
+                   "DROP_U_TARIFF_CANDIDATE_OK",
+                   "DROP_U_TARIFF_RECEIPT_OK",
+                   "DROP_U_MANUAL_TARIFF_CAS_OK",
+                   "DROP_U_VERIFIED_TARIFF_COMMAND_OK",
+                   "DROP_U_TARIFF_SINGLE_PACK_RACES_OK",
+                   "DROP_U_TARIFF_ILLUSTRATED_DENIAL_OK",
+                   "DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK",
+                   "DROP_U_TARIFF_ILLUSTRATED_PREFLIGHT_OK",
+                   "DROP_U_TARIFF_ILLUSTRATED_ATOMIC_OK",
+                   "DROP_U_TARIFF_PURCHASED_SINGLE_PACK_OK",
+                   "DROP_U_TARIFF_PURCHASED_ILLUSTRATED_OK",
+                   "DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK",
+                   "DROP_U_TARIFF_SEO_SELECTION_OK",
+                   "DROP_U_PAID_ASSET_VERIFIED_HTTP_OK",
+                   "DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK",
                    "DROP_U_PAID_SELECTED_SOURCE_HTTP_OK",
                    "DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK"):
         if os.environ.get("OMIT_EVIDENCE") != marker:
@@ -154,7 +169,28 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
                 for lane in ("paid", "free", "import"):
                     self.assertIn(f"{lane}_evidence: ", job)
                 self.assertIn("format('tor-paid-e2e-{0}-visual', matrix.lane)", job)
-                self.assertIn("    timeout-minutes: 35", job)
+                # Coverage is explicitly opted in; ordinary CI retains the
+                # original hard limit, including on push and unrelated PRs.
+                coverage_gate = (
+                    "((github.event_name == 'workflow_dispatch' && inputs.collect_coverage) || "
+                    "(github.event_name == 'pull_request' && "
+                    "contains(format('-{0}-', github.head_ref), '-test-coverage-')))"
+                )
+                timeout = "    timeout-minutes: ${{ " + coverage_gate + " && 75 || 35 }}"
+                self.assertEqual(
+                    re.findall(r"^    timeout-minutes:.*$", job, re.MULTILINE),
+                    [timeout],
+                )
+                self.assertIn(
+                    "      - name: Opt in to coverage before any Rust build\n"
+                    "        if: ${{ " + coverage_gate + " }}\n",
+                    job,
+                )
+                self.assertIn(
+                    "      - uses: Swatinem/rust-cache@v2\n"
+                    "        if: ${{ !" + coverage_gate + " }}\n",
+                    job,
+                )
                 self.assertIn("persist-credentials: false", job)
                 for path in PAID_E2E_SCRIPTS:
                     self.assertEqual(job.count(f"        run: bash {path}\n"), 1)
@@ -331,6 +367,21 @@ class SharedPaidE2EAcceptanceTests(unittest.TestCase):
             "DROP_U_ENCRYPTED_PACK_CATALOG_OK",
             "DROP_U_ENCRYPTED_PACK_SELECTION_OK",
             "DROP_U_ENCRYPTED_PACK_VERIFIED_SOURCE_OK",
+            "DROP_U_TARIFF_CANDIDATE_OK",
+            "DROP_U_TARIFF_RECEIPT_OK",
+            "DROP_U_MANUAL_TARIFF_CAS_OK",
+            "DROP_U_VERIFIED_TARIFF_COMMAND_OK",
+            "DROP_U_TARIFF_SINGLE_PACK_RACES_OK",
+            "DROP_U_TARIFF_ILLUSTRATED_DENIAL_OK",
+            "DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK",
+            "DROP_U_TARIFF_ILLUSTRATED_PREFLIGHT_OK",
+            "DROP_U_TARIFF_ILLUSTRATED_ATOMIC_OK",
+            "DROP_U_TARIFF_PURCHASED_SINGLE_PACK_OK",
+            "DROP_U_TARIFF_PURCHASED_ILLUSTRATED_OK",
+            "DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK",
+            "DROP_U_TARIFF_SEO_SELECTION_OK",
+            "DROP_U_PAID_ASSET_VERIFIED_HTTP_OK",
+            "DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK",
             "DROP_U_PAID_SELECTED_SOURCE_HTTP_OK",
             "DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK",
         ):

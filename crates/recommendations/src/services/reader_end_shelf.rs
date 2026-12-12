@@ -76,7 +76,7 @@ fn next_source(weights: [i64; 3], debt: &mut [i64; 3]) -> Option<usize> {
     }
     let selected = (0..3)
         .filter(|&i| weights[i] != 0)
-        .max_by_key(|&i| (debt[i], -(i as i64)))?;
+        .max_by_key(|&i| (debt[i], std::cmp::Reverse(i)))?;
     debt[selected] -= sum;
     Some(selected)
 }
@@ -88,8 +88,11 @@ fn order_pool(pool: &mut [ShelfCandidate], rotation: u64) {
             // A stable variation among *equally scored* Books avoids the
             // same tie ordering on every chapter without weakening relevance.
             .then_with(|| {
-                let ka = (a.book_id as u64 ^ rotation).wrapping_mul(0x9e3779b97f4a7c15);
-                let kb = (b.book_id as u64 ^ rotation).wrapping_mul(0x9e3779b97f4a7c15);
+                // Hash the full ID bit pattern; invalid IDs are removed before emission.
+                let ka = (u64::from_be_bytes(a.book_id.to_be_bytes()) ^ rotation)
+                    .wrapping_mul(0x9e3779b97f4a7c15);
+                let kb = (u64::from_be_bytes(b.book_id.to_be_bytes()) ^ rotation)
+                    .wrapping_mul(0x9e3779b97f4a7c15);
                 ka.cmp(&kb)
             })
             .then(a.book_id.cmp(&b.book_id))
@@ -189,6 +192,28 @@ mod tests {
             }
         }
         counts
+    }
+
+    #[test]
+    fn extreme_identifiers_and_rotation_keep_only_valid_distinct_books() {
+        let candidate = |id| ShelfCandidate {
+            book_id: id,
+            relevance: i64::MAX,
+            preference_boost: i64::MIN,
+        };
+        let cards = select_shelf(
+            1,
+            [
+                vec![candidate(i64::MIN), candidate(i64::MAX), candidate(0)],
+                vec![candidate(i64::MAX), candidate(2)],
+                vec![candidate(3)],
+            ],
+            5,
+            u64::MAX,
+        );
+        let ids: BTreeSet<_> = cards.iter().map(|card| card.book_id).collect();
+        assert_eq!(ids, BTreeSet::from([2, 3, i64::MAX]));
+        assert_eq!(cards.len(), ids.len());
     }
 
     #[test]

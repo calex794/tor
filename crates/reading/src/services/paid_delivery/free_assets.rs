@@ -6,6 +6,7 @@ use super::{
     CurrentEncryptedFreeRef, CurrentFreeAccess, SavedEncryptedFreeRef,
 };
 use async_trait::async_trait;
+use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 use tor_contracts::paid_delivery::{
     AssetDeliveryGrant, ChapterVersionRef, ContentCodec, DeliveryError, EncryptedObjectKind,
@@ -166,6 +167,19 @@ pub async fn read_free_edition_asset_source(
         || image.bytes.len() as u64 + 16 != encrypted.object.size_bytes
         || !matches!(image.media_type, "image/png" | "image/jpeg" | "image/webp")
     {
+        return Err(DeliveryError::Unavailable);
+    }
+    // Verify the identity of the bytes at C's own trust boundary as well as
+    // G's authenticated decrypt. A different same-sized raster cannot pass.
+    let hash: [u8; 32] = Sha256::digest(&image.bytes).into();
+    let expected_aad = format!(
+        "tor.encrypted.asset.v1\n{}\n{}\n{}\n{}\n",
+        pinned.chapter_id.get(),
+        pinned.version_id.get(),
+        asset_id.as_str(),
+        hex::encode(hash),
+    );
+    if encrypted.aad != expected_aad.as_bytes() {
         return Err(DeliveryError::Unavailable);
     }
     if assets

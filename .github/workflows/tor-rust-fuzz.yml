@@ -1,0 +1,190 @@
+name: TOR Rust fuzz smoke
+on:
+  pull_request:
+    paths:
+      - 'fuzz/**'
+      - 'crates/contracts/**'
+      - 'crates/storage/**'
+      - 'crates/books/**'
+      - 'crates/commerce/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/tor-rust-fuzz.yml'
+      - 'tests/architecture/test_rust_fuzz_wiring.py'
+      - 'tests/architecture/test_fuzz_coverage_report.py'
+      - 'tests/architecture/test_fuzz_corpus_state.py'
+  push:
+    branches: [main]
+    paths:
+      - 'fuzz/**'
+      - 'crates/contracts/**'
+      - 'crates/storage/**'
+      - 'crates/books/**'
+      - 'crates/commerce/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/tor-rust-fuzz.yml'
+      - 'tests/architecture/test_rust_fuzz_wiring.py'
+      - 'tests/architecture/test_fuzz_coverage_report.py'
+      - 'tests/architecture/test_fuzz_corpus_state.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main-corpus') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-12-01
+      CARGO_FUZZ_VERSION: '0.13.2'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install isolated fuzz toolchain
+        run: |
+          rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+          cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+          rustc +"$FUZZ_TOOLCHAIN" --version --verbose
+          cargo +"$FUZZ_TOOLCHAIN" fuzz --version
+      - name: Build ten instrumented targets
+        run: |
+          git ls-files --error-unmatch fuzz/Cargo.lock
+          test -s fuzz/Cargo.lock
+          cargo +"$FUZZ_TOOLCHAIN" metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+          cargo +"$FUZZ_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
+          CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" test --release --locked --manifest-path fuzz/Cargo.toml --lib
+          CARGO_NET_OFFLINE=true cargo +"$FUZZ_TOOLCHAIN" fuzz build --sanitizer address
+          git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock
+          sha256sum fuzz/Cargo.lock
+          python3 fuzz/seed_corpus.py
+      - name: Compute compatible corpus cache identity
+        id: corpus-key
+        run: echo "identity=$(python3 fuzz/tools/corpus_state.py identity)" >> "$GITHUB_OUTPUT"
+      - name: Restore trusted main corpus
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/tor-fuzz-state
+          key: tor-fuzz-corpus-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.corpus-key.outputs.identity }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            tor-fuzz-corpus-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.corpus-key.outputs.identity }}-
+      - name: Validate and merge restored synthetic corpus
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          python3 fuzz/tools/corpus_state.py restore --snapshot "$RUNNER_TEMP/tor-fuzz-state" --destination fuzz/corpus
+      - name: Bounded local-only synthetic campaigns
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p fuzz/logs
+          status=0
+          for target in delivery_contracts reader_manifest reader_preview encrypted_pack import_text import_zip import_docx crypto_envelope free_pack_proof direct_entitlement; do
+            echo "FUZZ-03A/B: $target, source $(git rev-parse HEAD), seed 1414484550"
+            if ! timeout 180s cargo +"$FUZZ_TOOLCHAIN" fuzz run "$target" --sanitizer address -- \
+              -seed=1414484550 -runs=10000 -max_total_time=30 -timeout=5 \
+              -max_len=16384 -rss_limit_mb=1024 2>&1 | tee "fuzz/logs/$target.log"; then
+              status=1
+            fi
+          done
+          git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock
+          exit "$status"
+      - name: Retain synthetic corpus, failures, logs and resolved dependencies
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-rust-fuzz-${{ github.sha }}
+          path: |
+            fuzz/Cargo.lock
+            fuzz/corpus/
+            fuzz/artifacts/
+            fuzz/logs/
+          if-no-files-found: warn
+          retention-days: 14
+
+  coverage:
+    needs: fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FUZZ_TOOLCHAIN: nightly-2026-12-01
+      CARGO_FUZZ_VERSION: '0.13.2'
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install matching source coverage tools
+        run: |
+          set -euo pipefail
+          rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal --component llvm-tools-preview
+          cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
+          cargo +"$FUZZ_TOOLCHAIN" metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
+          cargo +"$FUZZ_TOOLCHAIN" fetch --locked --manifest-path fuzz/Cargo.toml
+      - name: Download successful synthetic corpus from this run only
+        uses: actions/download-artifact@v4
+        with:
+          name: tor-rust-fuzz-${{ github.sha }}
+          path: ${{ runner.temp }}/tor-fuzz-replay
+      - name: Replay corpus and export scoped source coverage
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          python3 fuzz/tools/coverage_report.py \
+            --artifact "$RUNNER_TEMP/tor-fuzz-replay" \
+            --output fuzz/coverage-report \
+            --build "$RUNNER_TEMP/tor-coverage-build"
+      - name: Minimize a copy of the successful corpus
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          python3 fuzz/tools/corpus_state.py minimize \
+            --artifact "$RUNNER_TEMP/tor-fuzz-replay" \
+            --candidate "$RUNNER_TEMP/tor-fuzz-minimized"
+      - name: Replay minimized corpus and compare source coverage
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: |
+          set -euo pipefail
+          python3 fuzz/tools/coverage_report.py \
+            --artifact "$RUNNER_TEMP/tor-fuzz-minimized" \
+            --output fuzz/coverage-report/minimized \
+            --build "$RUNNER_TEMP/tor-coverage-build"
+          python3 fuzz/tools/corpus_state.py snapshot \
+            --artifact "$RUNNER_TEMP/tor-fuzz-replay" \
+            --candidate "$RUNNER_TEMP/tor-fuzz-minimized" \
+            --baseline fuzz/coverage-report \
+            --replay fuzz/coverage-report/minimized \
+            --snapshot "$RUNNER_TEMP/tor-fuzz-state"
+      - name: Compute compatible corpus cache identity
+        id: corpus-key
+        run: echo "identity=$(python3 fuzz/tools/corpus_state.py identity)" >> "$GITHUB_OUTPUT"
+      - name: Save verified corpus only from trusted main
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/tor-fuzz-state
+          key: tor-fuzz-corpus-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.corpus-key.outputs.identity }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Retain verified corpus snapshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-fuzz-corpus-verified-${{ github.sha }}
+          path: ${{ runner.temp }}/tor-fuzz-state/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Retain source coverage evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-rust-coverage-${{ github.sha }}
+          path: fuzz/coverage-report/
+          if-no-files-found: warn
+          retention-days: 14

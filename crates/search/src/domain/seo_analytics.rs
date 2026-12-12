@@ -18,7 +18,7 @@ impl Provider {
             _ => None,
         }
     }
-    pub fn key(self) -> &'static str {
+    pub const fn key(self) -> &'static str {
         match self {
             Self::Google => "google",
             Self::Yandex => "yandex",
@@ -41,7 +41,7 @@ pub enum SeoAnalyticsError {
     InvalidResponse,
 }
 impl SeoAnalyticsError {
-    pub fn code(self) -> &'static str {
+    pub const fn code(self) -> &'static str {
         match self {
             Self::Invalid => "invalid",
             Self::Unavailable => "unavailable",
@@ -82,11 +82,13 @@ pub struct Snapshot {
 }
 impl Snapshot {
     pub fn validate(&self, origin: &str) -> Result<(), SeoAnalyticsError> {
+        let page_count =
+            u64::try_from(self.pages.len()).map_err(|_| SeoAnalyticsError::InvalidResponse)?;
         if self.pages.len() > MAX_PAGES
             || self.totals.as_ref().is_some_and(|m| !m.valid())
             || self.provider_rows > MAX_PAGES as u64
-            || self.pages.len() as u64 + self.omitted_rows > self.provider_rows
             || self.omitted_rows > self.provider_rows
+            || page_count > self.provider_rows - self.omitted_rows
         {
             return Err(SeoAnalyticsError::InvalidResponse);
         }
@@ -237,4 +239,34 @@ pub fn valid_day(day: &str) -> bool {
         31,
     ];
     date > 0 && date <= days[month - 1]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_and_error_codes_are_const_and_stable() {
+        const PROVIDERS: [&str; 2] = [Provider::Google.key(), Provider::Yandex.key()];
+        const ERRORS: [&str; 6] = [
+            SeoAnalyticsError::Invalid.code(),
+            SeoAnalyticsError::Unavailable.code(),
+            SeoAnalyticsError::Unauthorized.code(),
+            SeoAnalyticsError::RateLimited.code(),
+            SeoAnalyticsError::Stale.code(),
+            SeoAnalyticsError::InvalidResponse.code(),
+        ];
+        assert_eq!(PROVIDERS, ["google", "yandex"]);
+        assert_eq!(
+            ERRORS,
+            [
+                "invalid",
+                "unavailable",
+                "authorization",
+                "rate_limited",
+                "stale",
+                "invalid_response"
+            ]
+        );
+    }
 }

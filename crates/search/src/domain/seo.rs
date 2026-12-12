@@ -102,7 +102,7 @@ pub enum SeoRobots {
 }
 
 impl SeoRobots {
-    pub fn meta(self) -> &'static str {
+    pub const fn meta(self) -> &'static str {
         match self {
             Self::IndexFollow => "index,follow",
             Self::NoIndexFollow => "noindex,follow",
@@ -162,5 +162,23 @@ pub fn seo_route_class(method: &str, template: &str) -> SeoRouteClass {
         ("GET", "/books/{id}") => SeoRouteClass::Book,
         ("GET", "/reader/{id}") => SeoRouteClass::Chapter,
         _ => SeoRouteClass::Excluded,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn robots_labels_are_const_and_exact() {
+        const LABELS: [&str; 3] = [
+            SeoRobots::IndexFollow.meta(),
+            SeoRobots::NoIndexFollow.meta(),
+            SeoRobots::NoIndexNoFollow.meta(),
+        ];
+        assert_eq!(
+            LABELS,
+            ["index,follow", "noindex,follow", "noindex,nofollow"]
+        );
     }
 }

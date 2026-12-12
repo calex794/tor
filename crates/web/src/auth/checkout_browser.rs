@@ -174,7 +174,7 @@ pub(super) async fn browser_buy(
             "Цена или редакция изменились, либо защищённый файл ещё не готов. Откройте предложение заново.",
         );
     }
-    let command = match PurchaseCommand::new(
+    let Ok(command) = PurchaseCommand::new(
         actor_id,
         wallet,
         ChapterVersionRef {
@@ -183,9 +183,8 @@ pub(super) async fn browser_buy(
         },
         price,
         key,
-    ) {
-        Ok(command) => command,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    ) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     match state.checkout.checkout_once(&command).await {
         Ok(receipt) => noindex(private_response(

@@ -53,9 +53,8 @@ pub(super) async fn index(State(state): State<AuthState>, headers: HeaderMap) ->
         Ok(None) => return private_response(Redirect::to("/login"), &[]),
         Err(error) => return deny(error),
     };
-    let actor = match PositiveId::new(actor) {
-        Ok(actor) => actor,
-        Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+    let Ok(actor) = PositiveId::new(actor) else {
+        return deny(StatusCode::SERVICE_UNAVAILABLE);
     };
     let service = LayerService::new(PgLayers::new(state.accounts.pool().clone()));
     let owned = service.owned_layers(actor, 100).await;

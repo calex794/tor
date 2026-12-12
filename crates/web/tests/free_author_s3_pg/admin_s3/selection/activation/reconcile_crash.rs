@@ -47,7 +47,7 @@ async fn recover_in_child() {
     let db = env::var("TEST_DATABASE_URL").unwrap();
     isolated(&db);
     let catalog = PgCatalog::connect(&db).await.unwrap();
-    let profiles = PgAdminS3Profiles::new(catalog.pool().clone());
+    let profiles = PgAdminS3Profiles::new(catalog.pool());
     let receipt = profiles.recorded_free_activation().await.unwrap().unwrap();
     let reconciler = StoppedFreeS3Reconciler::new(BUCKET).unwrap();
     let (observed, prepared) = reconciler

@@ -198,13 +198,11 @@ pub(super) async fn submit(
         Ok(auth) => auth,
         Err(status) => return deny(status),
     };
-    let body = match CommentBody::new(input.body.clone()) {
-        Ok(body) => body,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(body) = CommentBody::new(input.body.clone()) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
-    let key = match CommentIntentKey::new(input.command_key.clone()) {
-        Ok(key) => key,
-        Err(_) => return deny(StatusCode::UNPROCESSABLE_ENTITY),
+    let Ok(key) = CommentIntentKey::new(input.command_key.clone()) else {
+        return deny(StatusCode::UNPROCESSABLE_ENTITY);
     };
     let anchor = match parsed_anchor(&input) {
         Ok(anchor) => anchor,

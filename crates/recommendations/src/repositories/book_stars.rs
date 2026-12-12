@@ -19,7 +19,7 @@ impl StarKind {
         }
     }
 
-    fn wire(self) -> &'static str {
+    const fn wire(self) -> &'static str {
         match self {
             Self::Work => "work",
             Self::Translation => "translation",
@@ -347,6 +347,12 @@ impl PgBookStars {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn star_kind_wire_labels_are_const_and_exact() {
+        const LABELS: [&str; 2] = [StarKind::Work.wire(), StarKind::Translation.wire()];
+        assert_eq!(LABELS, ["work", "translation"]);
+    }
 
     #[test]
     fn f_05_work_and_translation_are_distinct_bounded_scores() {

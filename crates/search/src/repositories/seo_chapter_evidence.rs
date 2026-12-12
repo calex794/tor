@@ -59,17 +59,27 @@ const ENCRYPTED_FACT_ARRAY: &str = "jsonb_build_array('drop-u-encrypted-single-v
         EXISTS(SELECT 1 FROM chapter_version_assets image
                 WHERE image.chapter_id=c.id AND image.version_id=v.id))";
 
-// Preserve byte-for-byte legacy fingerprints and the encrypted U1f array.
-// CASE short-circuits the encrypted registry/release/manifest/asset lookup
-// for legacy rows. A one-row seed preserves the original LEFT JOIN null
-// semantics, including missing encrypted facts. Multiple matches fail closed.
+// Append selection facts only for a registered selector. Generation-zero
+// canonical SINGLE and legacy fingerprints remain byte-for-byte unchanged.
+// The selector PK bounds this lookup to one exact edition; no PACK body or
+// catalog scan is necessary, and ABA reselecting the same PACK changes it.
+const ENCRYPTED_SELECTION_FACT_ARRAY: &str = "COALESCE((
+    SELECT jsonb_build_array('drop-u-encrypted-selection-v1',
+        selection.generation,selection.object_id,selection.pack_id)
+    FROM encrypted_edition_placement_selection selection
+    WHERE selection.chapter_id=c.id AND selection.version_id=v.id
+),'[]'::jsonb)";
+
+// CASE short-circuits encrypted registry/release/manifest/asset/selector
+// lookups for legacy rows. A one-row seed preserves the original LEFT JOIN
+// null semantics, including missing encrypted facts. Multiple matches fail closed.
 fn fact_hash() -> String {
     format!(
         "sha256(convert_to((CASE WHEN v.body_markdown IS NULL
               AND a.generation IS NULL AND s3.chapter_id IS NULL
               AND v.storage_object_id IS NOT NULL
             THEN {LEGACY_FACT_ARRAY} || (
-                SELECT {ENCRYPTED_FACT_ARRAY}
+                SELECT {ENCRYPTED_FACT_ARRAY} || {ENCRYPTED_SELECTION_FACT_ARRAY}
                 FROM (VALUES (1)) AS seed(dummy)
                 {ENCRYPTED_SOURCE_JOINS}
             ) ELSE {LEGACY_FACT_ARRAY} END)::text,'UTF8'))"
@@ -117,9 +127,9 @@ fn decode(row: IdentityRow) -> Result<SeoDeliveryIdentity, SearchError> {
     }
     Ok(SeoDeliveryIdentity {
         candidate: SeoChapterCandidate {
-            chapter_id: chapter as u64,
-            book_id: book as u64,
-            version_id: version as u64,
+            chapter_id: u64::try_from(chapter).map_err(|_| SearchError::Unavailable)?,
+            book_id: u64::try_from(book).map_err(|_| SearchError::Unavailable)?,
+            version_id: u64::try_from(version).map_err(|_| SearchError::Unavailable)?,
             policy_revision: revision,
         },
         fact_sha256: facts.try_into().map_err(|_| SearchError::Unavailable)?,

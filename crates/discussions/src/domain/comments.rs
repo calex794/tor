@@ -18,7 +18,7 @@ impl CommentId {
         (id > 0).then_some(Self(id)).ok_or(CommentError::InvalidId)
     }
 
-    pub fn get(self) -> i64 {
+    pub const fn get(self) -> i64 {
         self.0
     }
 }
@@ -38,7 +38,7 @@ pub struct CommentTarget {
 }
 
 impl CommentTarget {
-    pub fn book(book_id: i64) -> Result<Self, CommentError> {
+    pub const fn book(book_id: i64) -> Result<Self, CommentError> {
         if book_id <= 0 {
             return Err(CommentError::InvalidId);
         }
@@ -50,7 +50,7 @@ impl CommentTarget {
         })
     }
 
-    pub fn chapter(chapter_id: i64, version_id: i64) -> Result<Self, CommentError> {
+    pub const fn chapter(chapter_id: i64, version_id: i64) -> Result<Self, CommentError> {
         if chapter_id <= 0 || version_id <= 0 {
             return Err(CommentError::InvalidId);
         }
@@ -62,11 +62,11 @@ impl CommentTarget {
         })
     }
 
-    pub fn kind(self) -> TargetKind {
+    pub const fn kind(self) -> TargetKind {
         self.kind
     }
 
-    pub fn book_id(self) -> Option<i64> {
+    pub const fn book_id(self) -> Option<i64> {
         self.book_id
     }
 
@@ -276,6 +276,32 @@ pub enum ModeratorScope {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comment_targets_are_const_and_validate_exact_ids() {
+        const BOOK: CommentTarget = match CommentTarget::book(1) {
+            Ok(target) => target,
+            Err(_) => panic!("positive book"),
+        };
+        const CHAPTER: CommentTarget = match CommentTarget::chapter(2, 3) {
+            Ok(target) => target,
+            Err(_) => panic!("positive edition"),
+        };
+        const KINDS: [TargetKind; 2] = [BOOK.kind(), CHAPTER.kind()];
+        const BOOK_IDS: [Option<i64>; 2] = [BOOK.book_id(), CHAPTER.book_id()];
+        const COMMENT_ID: i64 = CommentId(1).get();
+        const INVALID: [Result<CommentTarget, CommentError>; 4] = [
+            CommentTarget::book(0),
+            CommentTarget::book(-1),
+            CommentTarget::chapter(0, 3),
+            CommentTarget::chapter(2, -1),
+        ];
+        assert_eq!(KINDS, [TargetKind::Book, TargetKind::Chapter]);
+        assert_eq!(BOOK_IDS, [Some(1), None]);
+        assert_eq!(CHAPTER.chapter_version(), Some((2, 3)));
+        assert_eq!(COMMENT_ID, 1);
+        assert_eq!(INVALID, [Err(CommentError::InvalidId); 4]);
+    }
 
     #[test]
     fn e_01_id_and_body_limits() {

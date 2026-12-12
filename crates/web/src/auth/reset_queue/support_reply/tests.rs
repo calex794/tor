@@ -110,9 +110,9 @@ async fn mail_06_support_handoff_pg() {
     let catalog = tor_books::repositories::PgCatalog::connect(&url)
         .await
         .unwrap();
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
-    let support = PgSupport::new(catalog.pool().clone());
-    let queue = PgMailQueue::new(catalog.pool().clone());
+    let accounts = PgAccounts::from_pool(catalog.pool());
+    let support = PgSupport::new(catalog.pool());
+    let queue = PgMailQueue::new(catalog.pool());
     let service = SupportService::new(support.clone());
     let requester = Requester::User {
         id: user,

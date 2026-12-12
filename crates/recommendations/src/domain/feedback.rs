@@ -28,7 +28,7 @@ pub enum Surface {
     Library,
 }
 impl Surface {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Home => "home",
             Self::BookDetail => "book_detail",
@@ -144,7 +144,7 @@ pub enum OrganicSource {
     Catalog,
 }
 impl OrganicSource {
-    pub fn as_str(self) -> &'static str {
+    pub const fn as_str(self) -> &'static str {
         match self {
             Self::Search => "search",
             Self::Catalog => "catalog",
@@ -219,12 +219,62 @@ pub fn rollout_allowed(subject: &str, percent: i16) -> bool {
     }
     let digest = Sha256::digest(format!("rec13-rollout-v1:{subject}").as_bytes());
     let bucket = u16::from_be_bytes([digest[0], digest[1]]) % 100;
-    bucket < percent as u16
+    i32::from(bucket) < i32::from(percent)
+}
+
+/// Shared daily admission bound for recommendation and organic assignments.
+pub(crate) fn check_daily_assignment_budget(
+    used: i64,
+    requested: usize,
+) -> Result<(), FeedbackError> {
+    let count = i64::try_from(requested).map_err(|_| FeedbackError::Limited)?;
+    if used < 0 || used.checked_add(count).is_none_or(|total| total > 1000) {
+        return Err(FeedbackError::Limited);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn feedback_surface_and_source_labels_are_const_and_exact() {
+        const SURFACES: [&str; 5] = [
+            Surface::Home.as_str(),
+            Surface::BookDetail.as_str(),
+            Surface::ReaderEnd.as_str(),
+            Surface::Catalog.as_str(),
+            Surface::Library.as_str(),
+        ];
+        const SOURCES: [&str; 2] = [
+            OrganicSource::Search.as_str(),
+            OrganicSource::Catalog.as_str(),
+        ];
+        assert_eq!(
+            SURFACES,
+            ["home", "book_detail", "reader_end", "catalog", "library"]
+        );
+        assert_eq!(SOURCES, ["search", "catalog"]);
+    }
+
+    #[test]
+    fn assignment_budget_never_wraps_or_accepts_invalid_counts() {
+        assert_eq!(check_daily_assignment_budget(980, 20), Ok(()));
+        assert_eq!(check_daily_assignment_budget(1000, 0), Ok(()));
+        for (used, requested) in [
+            (981, 20),
+            (1000, 1),
+            (-1, 1),
+            (i64::MAX, 1),
+            (0, usize::MAX),
+        ] {
+            assert_eq!(
+                check_daily_assignment_budget(used, requested),
+                Err(FeedbackError::Limited)
+            );
+        }
+    }
+
     #[test]
     fn absence_never_becomes_dislike() {
         assert_eq!(

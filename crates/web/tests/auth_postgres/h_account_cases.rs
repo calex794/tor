@@ -125,7 +125,7 @@ pub(super) async fn invalid_registration(app: &Router, csrf: &str, csrf_cookie: 
     let catalog = PgCatalog::connect(&url)
         .await
         .expect("disposable PostgreSQL");
-    let audit = PgAccounts::from_pool(catalog.pool().clone());
+    let audit = PgAccounts::from_pool(catalog.pool());
     assert!(audit
         .find_user("tor_ci_honeypot@example.invalid")
         .await
@@ -173,8 +173,8 @@ async fn f_09_http_invite_validation_and_consumed_guest_cookie() {
         "do not modify a production database"
     );
     let catalog = PgCatalog::connect(&url).await.expect("migrated PostgreSQL");
-    let reader = PgReader::new(catalog.pool().clone());
-    let accounts = PgAccounts::from_pool(catalog.pool().clone());
+    let reader = PgReader::new(catalog.pool());
+    let accounts = PgAccounts::from_pool(catalog.pool());
     let app = tor_web::router_with_postgres_reading_auth(
         catalog,
         reader,

@@ -52,6 +52,19 @@ pub(in crate::auth) fn format_decision_time(timestamp: i64) -> String {
         )
 }
 
+fn reviewed_filter_options(options: &[(&str, &str)], selected_value: &str) -> String {
+    let mut html = String::new();
+    for &(value, label) in options {
+        let selected = if selected_value == value {
+            " selected"
+        } else {
+            ""
+        };
+        write!(html, "<option value=\"{value}\"{selected}>{label}</option>").expect("String");
+    }
+    html
+}
+
 fn render_reviewed(
     page: &ReviewedModerationPage,
     kind: Option<&str>,
@@ -99,37 +112,23 @@ fn render_reviewed(
             cursor.token()
         )
     });
-    let kind_options = [
-        ("all", "Все типы"),
-        ("registration", "Регистрация"),
-        ("cover", "Обложки"),
-        ("deletion", "Удаление"),
-    ]
-    .into_iter()
-    .map(|(value, label)| {
-        let selected = if selected_kind == value {
-            " selected"
-        } else {
-            ""
-        };
-        format!("<option value=\"{value}\"{selected}>{label}</option>")
-    })
-    .collect::<String>();
-    let outcome_options = [
-        ("all", "Все решения"),
-        ("approved", "Одобрено"),
-        ("rejected", "Отклонено"),
-    ]
-    .into_iter()
-    .map(|(value, label)| {
-        let selected = if selected_outcome == value {
-            " selected"
-        } else {
-            ""
-        };
-        format!("<option value=\"{value}\"{selected}>{label}</option>")
-    })
-    .collect::<String>();
+    let kind_options = reviewed_filter_options(
+        &[
+            ("all", "Все типы"),
+            ("registration", "Регистрация"),
+            ("cover", "Обложки"),
+            ("deletion", "Удаление"),
+        ],
+        selected_kind,
+    );
+    let outcome_options = reviewed_filter_options(
+        &[
+            ("all", "Все решения"),
+            ("approved", "Одобрено"),
+            ("rejected", "Отклонено"),
+        ],
+        selected_outcome,
+    );
     pages::layout(
         "Рассмотренные заявки модерации",
         "Закрытая история решений по регистрации, обложкам и удалению.",
@@ -172,25 +171,22 @@ pub(super) async fn reviewed_index(
         Ok(None) => return deny(StatusCode::UNAUTHORIZED),
         Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
     }
-    let kind = match read_filter(
+    let Ok(kind) = read_filter(
         query.kind.as_deref(),
         &["registration", "cover", "deletion"],
-    ) {
-        Ok(kind) => kind,
-        Err(()) => return deny(StatusCode::BAD_REQUEST),
+    ) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
-    let outcome = match read_filter(query.outcome.as_deref(), &["approved", "rejected"]) {
-        Ok(outcome) => outcome,
-        Err(()) => return deny(StatusCode::BAD_REQUEST),
+    let Ok(outcome) = read_filter(query.outcome.as_deref(), &["approved", "rejected"]) else {
+        return deny(StatusCode::BAD_REQUEST);
     };
-    let before = match query
+    let Ok(before) = query
         .before
         .as_deref()
         .map(ReviewedCursor::parse)
         .transpose()
-    {
-        Ok(value) => value,
-        Err(_) => return deny(StatusCode::BAD_REQUEST),
+    else {
+        return deny(StatusCode::BAD_REQUEST);
     };
     let rows = match state
         .accounts
@@ -326,6 +322,10 @@ mod moderation_history_tests {
         };
         let html = render_reviewed(&page, Some("cover"), Some("rejected"));
         assert!(html.contains("Обложка: Отклонено"));
+        assert!(html.contains("<option value=\"cover\" selected>Обложки</option>"));
+        assert!(html.contains("<option value=\"rejected\" selected>Отклонено</option>"));
+        assert!(html.contains("<option value=\"all\">Все типы</option>"));
+        assert!(html.contains("<option value=\"all\">Все решения</option>"));
         assert!(html.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
         assert!(html.contains("&lt;img src=x&gt;"));
         assert!(html.contains("&lt;svg/onload=alert(1)&gt;"));

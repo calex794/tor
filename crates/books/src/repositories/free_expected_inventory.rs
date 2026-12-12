@@ -45,14 +45,14 @@ pub enum InventoryNamespace {
 }
 
 impl InventoryNamespace {
-    pub(super) fn as_db(self) -> &'static str {
+    pub(super) const fn as_db(self) -> &'static str {
         match self {
             Self::Single => "single",
             Self::Pack => "pack",
         }
     }
 
-    pub(super) fn prefix(self) -> &'static str {
+    pub(super) const fn prefix(self) -> &'static str {
         match self {
             Self::Single => "private/free-chapters/",
             Self::Pack => "private/free-packs/",
@@ -231,6 +231,17 @@ impl PgFreeExpectedInventory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inventory_namespace_labels_are_const_and_exact() {
+        const SINGLE: &str = InventoryNamespace::Single.as_db();
+        const PACK: &str = InventoryNamespace::Pack.as_db();
+        const SINGLE_PREFIX: &str = InventoryNamespace::Single.prefix();
+        const PACK_PREFIX: &str = InventoryNamespace::Pack.prefix();
+        assert_eq!((SINGLE, PACK), ("single", "pack"));
+        assert_eq!(SINGLE_PREFIX, "private/free-chapters/");
+        assert_eq!(PACK_PREFIX, "private/free-packs/");
+    }
 
     #[test]
     fn fail_closed_bucket_cursor_and_boundaries() {

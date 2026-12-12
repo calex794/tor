@@ -29,8 +29,9 @@ pub(super) fn page(days: i32, report: Option<&SignalReport>) -> Html<String> {
         let saved = report.and_then(|report| report.states.iter().find(|state| state.rule == rule));
         let status = saved
             .zip(report)
-            .map(|(state, report)| state.effective_result(report.checked_at_ms).status)
-            .unwrap_or(Status::Unknown);
+            .map_or(Status::Unknown, |(state, report)| {
+                state.effective_result(report.checked_at_ms).status
+            });
         write!(body, r#"<section class="book-section-card" data-testid="signal-state" data-rule="{}" data-state="{}"><h2>{}</h2><p><strong>{}</strong></p>"#,
             rule.code(), status.code(), title(rule), status_label(status)).expect("String");
         if let Some(state) = saved {
@@ -103,9 +104,7 @@ pub(super) fn page(days: i32, report: Option<&SignalReport>) -> Html<String> {
     )
 }
 fn number(value: Option<i64>) -> String {
-    value
-        .map(|value| value.to_string())
-        .unwrap_or_else(|| "неизвестно".into())
+    value.map_or_else(|| "неизвестно".into(), |value| value.to_string())
 }
 fn evidence(body: &mut String, state: &SignalState) {
     let e = state.evidence;

@@ -51,7 +51,7 @@ fn key(n: u64) -> String {
 async fn e_07_private_collection_owner_cas_and_public_projection() {
     let (pool, owner, other, public_book, draft_book, adult_book) = fixture().await;
     let collections = PgBookCollections::new(pool.clone());
-    let idempotency = key(public_book as u64);
+    let idempotency = key(u64::try_from(public_book).unwrap());
     let private = collections
         .create(owner, "My shelf", "private", &idempotency)
         .await
@@ -198,7 +198,7 @@ async fn e_07_private_collection_owner_cas_and_public_projection() {
 async fn e_07_racing_owner_mutations_have_one_winner_and_no_entitlements() {
     let (pool, owner, _other, public_book, _draft, _adult) = fixture().await;
     let service = PgBookCollections::new(pool.clone());
-    let key = key(owner as u64);
+    let key = key(u64::try_from(owner).unwrap());
     let col = service
         .create(owner, "Racing", "public", &key)
         .await

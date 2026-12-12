@@ -45,7 +45,7 @@ pub(super) async fn seed(url: &str, actor: i64, expired_book: i64) -> Probe {
     .parse()
     .unwrap();
     let catalog = PgCatalog::connect(url).await.unwrap();
-    let preferences = PgRecommendations::new(catalog.pool().clone());
+    let preferences = PgRecommendations::new(catalog.pool());
     let expired_key = generate_session_token();
     preferences
         .set_feedback(actor, expired_book, Choice::NotInterested, 0, &expired_key)

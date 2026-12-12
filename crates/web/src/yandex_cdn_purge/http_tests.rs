@@ -62,15 +62,14 @@ async fn local_api(exact_path: String) -> (String, tokio::task::JoinHandle<()>) 
                     let length = head
                         .lines()
                         .find(|v| v.to_ascii_lowercase().starts_with("content-length:"))
-                        .map(|v| {
+                        .map_or(0, |v| {
                             v.split_once(':')
                                 .unwrap()
                                 .1
                                 .trim()
                                 .parse::<usize>()
                                 .unwrap()
-                        })
-                        .unwrap_or(0);
+                        });
                     if request.len() >= index + 4 + length {
                         break index;
                     }

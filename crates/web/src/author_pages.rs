@@ -211,10 +211,15 @@ pub fn layers_index_for_owner(
 }
 
 pub fn new_book(csrf: &str, command_key: &str, teams: &[(i64, String)]) -> Html<String> {
-    let options = teams
-        .iter()
-        .map(|(id, name)| format!("<option value=\"{id}\">{}</option>", escape_html(name)))
-        .collect::<String>();
+    let mut options = String::new();
+    for (id, name) in teams {
+        write!(
+            options,
+            "<option value=\"{id}\">{}</option>",
+            escape_html(name)
+        )
+        .expect("String");
+    }
     let content = include_str!("../templates/author_new_book.html")
         .replace(
             "<!--ACCOUNT_NAVIGATION-->",
@@ -363,6 +368,12 @@ mod tests {
             "fandoms",
             "chapter_price_override_minor",
             "team_id",
+            "opening_mode",
+            "opening_enabled",
+            "opening_count",
+            "opening_days",
+            "opening_time",
+            "opening_cap",
             "schedule_enabled",
             "schedule_count",
             "schedule_days",
@@ -390,6 +401,12 @@ mod tests {
             "project_telegram_url",
             "project_comment",
             "related_book_ids",
+            "opening_mode",
+            "opening_enabled",
+            "opening_count",
+            "opening_days",
+            "opening_time",
+            "opening_cap",
             "schedule_enabled",
             "schedule_count",
             "schedule_days",

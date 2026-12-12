@@ -23,7 +23,7 @@ fn read<const N: usize>(data: &[u8], cursor: &mut usize) -> Result<[u8; N], Wire
     part.try_into().map_err(|_| WireError::InvalidFrame)
 }
 
-fn group(code: u8) -> Result<RouteGroup, WireError> {
+const fn group(code: u8) -> Result<RouteGroup, WireError> {
     match code {
         0 => Ok(RouteGroup::Home),
         1 => Ok(RouteGroup::Catalog),
@@ -34,7 +34,7 @@ fn group(code: u8) -> Result<RouteGroup, WireError> {
     }
 }
 
-fn status(code: u8) -> Result<StatusGroup, WireError> {
+const fn status(code: u8) -> Result<StatusGroup, WireError> {
     match code {
         0 => Ok(StatusGroup::Success),
         1 => Ok(StatusGroup::Redirect),
@@ -75,7 +75,7 @@ pub fn encode(trace: &RequestTrace) -> Result<Vec<u8>, WireError> {
             out.extend_from_slice(&sql.observed_queries.to_be_bytes());
             out.extend_from_slice(&sql.observed_elapsed_us.to_be_bytes());
             out.extend_from_slice(&sql.uncaptured_spans.to_be_bytes());
-            out.push(sql.spans.len() as u8);
+            out.push(u8::try_from(sql.spans.len()).map_err(|_| WireError::InvalidValue)?);
             for span in &sql.spans {
                 if span.completed_at_us > trace.duration_us || span.elapsed_us > MAX_DURATION_US {
                     return Err(WireError::InvalidValue);
@@ -180,6 +180,52 @@ mod tests {
     }
 
     #[test]
+    fn wire_discriminants_are_const_and_reject_unknown_values() {
+        const GROUPS: [Result<RouteGroup, WireError>; 7] = [
+            group(0),
+            group(1),
+            group(2),
+            group(3),
+            group(4),
+            group(5),
+            group(u8::MAX),
+        ];
+        const STATUSES: [Result<StatusGroup, WireError>; 7] = [
+            status(0),
+            status(1),
+            status(2),
+            status(3),
+            status(4),
+            status(5),
+            status(u8::MAX),
+        ];
+        assert_eq!(
+            GROUPS,
+            [
+                Ok(RouteGroup::Home),
+                Ok(RouteGroup::Catalog),
+                Ok(RouteGroup::Books),
+                Ok(RouteGroup::Reader),
+                Ok(RouteGroup::Other),
+                Err(WireError::InvalidValue),
+                Err(WireError::InvalidValue),
+            ]
+        );
+        assert_eq!(
+            STATUSES,
+            [
+                Ok(StatusGroup::Success),
+                Ok(StatusGroup::Redirect),
+                Ok(StatusGroup::ClientError),
+                Ok(StatusGroup::ServerError),
+                Ok(StatusGroup::Other),
+                Err(WireError::InvalidValue),
+                Err(WireError::InvalidValue),
+            ]
+        );
+    }
+
+    #[test]
     fn complete_trace_roundtrip_and_unknown_sql_state() {
         let trace = sample();
         assert_eq!(decode(&encode(&trace).unwrap()), Ok(trace.clone()));
@@ -203,6 +249,22 @@ mod tests {
         let mut wrong = bytes;
         wrong.extend_from_slice(b"raw path /private?token=secret");
         assert!(decode(&wrong).is_err());
+    }
+
+    #[test]
+    fn exact_maximum_span_count_roundtrips_and_excess_is_rejected() {
+        let mut trace = sample();
+        let sql = trace.sqlx.as_mut().unwrap();
+        sql.observed_queries = u64::try_from(MAX_SQL_SPANS).unwrap();
+        sql.spans = vec![SqlSpan::default(); MAX_SQL_SPANS];
+        sql.uncaptured_spans = 0;
+        let frame = encode(&trace).unwrap();
+        assert!(frame.len() <= MAX_FRAME_BYTES);
+        assert_eq!(decode(&frame), Ok(trace.clone()));
+        let sql = trace.sqlx.as_mut().unwrap();
+        sql.spans.push(SqlSpan::default());
+        sql.observed_queries += 1;
+        assert_eq!(encode(&trace), Err(WireError::InvalidValue));
     }
 
     #[test]

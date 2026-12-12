@@ -2,6 +2,7 @@
 //! Do not enable a CDN publisher until it reserves an identity before S3 COPY,
 //! and a separate worker processes removals plus Yandex CDN purge.
 use sqlx::{PgPool, Row};
+use std::fmt::Write as _;
 
 use super::cover_slots::PublicCoverKind;
 
@@ -24,11 +25,16 @@ pub struct PublicCoverPublication {
 
 impl PublicCoverPublication {
     pub fn object_key(&self) -> String {
-        let digest: String = self.sha256.iter().map(|b| format!("{b:02x}")).collect();
-        format!(
-            "public/covers/{}/{}/{}-{digest}.webp",
+        let mut key = format!(
+            "public/covers/{}/{}/{}-",
             self.book_id, self.slot_revision, self.variant_name
-        )
+        );
+        key.reserve(64 + ".webp".len());
+        for byte in self.sha256 {
+            write!(key, "{byte:02x}").expect("String");
+        }
+        key.push_str(".webp");
+        key
     }
 
     /// A suffix wildcard also invalidates segmented and Vary-dependent CDN copies.
@@ -50,7 +56,7 @@ impl PgPublicCoverPublications {
         Self { pool }
     }
 
-    fn kind_name(kind: PublicCoverKind) -> &'static str {
+    const fn kind_name(kind: PublicCoverKind) -> &'static str {
         match kind {
             PublicCoverKind::Card => "card",
             PublicCoverKind::Main => "main",
@@ -576,24 +582,4 @@ impl PgPublicCoverPublications {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::PublicCoverPublication;
-
-    #[test]
-    fn exact_immutable_key_and_segment_safe_yandex_purge_path() {
-        let value = PublicCoverPublication {
-            id: 1,
-            book_id: 950,
-            job_id: 20,
-            slot_revision: 7,
-            variant_name: "card".into(),
-            sha256: [0xab; 32],
-            size_bytes: 100,
-            lease_epoch: 0,
-        };
-        let expected = format!("public/covers/950/7/card-{}.webp", "ab".repeat(32));
-        assert_eq!(value.object_key(), expected);
-        assert_eq!(value.purge_path(), format!("/{expected}*"));
-        assert!(!value.purge_path().contains(".."));
-    }
-}
+mod tests;
