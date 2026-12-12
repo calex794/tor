@@ -261,3 +261,23 @@ after reopening, absence of purchased facts, session revocation and
 independent unbookmark-before-reopen denial. The redundant untested
 DROP_U_TARIFF_SAVED_FREE_SINGLE_PACK_OK fixture is superseded by the
 single canonical saved-text marker; the original branch commit is retained.
+
+## DROP-U2e1: exact bound scheduled text opening (inactive)
+
+Reuse the existing immutable scheduled receipt identity, with no synthetic
+manual command key, version allocation or legacy FREE upload. Preflight
+locks Book -> live authorization -> Slot -> Cap -> edition and validates
+the supplied exact current text candidate, then releases all locks for G.
+After selected source verification, the same locks and full CAS are taken
+again. In one transaction write price/access/revision, scheduled receipt,
+debit finite cap (leave unlimited at -1), advance and close the slot, and
+publish the verified guest prefix where required. Exact replay returns
+the original receipt before G even after slot closure; stale lease/count
+or changed snapshot fail closed. Legacy preparations and scheduled
+receipts cannot be mixed in the same occurrence. Mandatory
+DROP_U_TARIFF_SCHEDULED_ATOMIC_OK: a real bound two-chapter SINGLE fixture
+tests stale epoch/count, unavailable provider without debit, two exact
+same-edition openings, legacy reservation denial, closed-slot replay and
+exact read count with a provider forbidding PUT/HEAD/signing.
+No timer, production worker or selection rule; illustrated/PACK scheduled
+proof, policy/draft/lease races, recovery and 1000-switch acceptance remain.

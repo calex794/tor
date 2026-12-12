@@ -1,0 +1,347 @@
+//! Real bound occurrence, verified SINGLE bytes, two atomic openings.
+//! No scheduler timer or automatic chapter selection is enabled.
+use super::*;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tor_books::{
+    repositories::{
+        paid_storage::{ScheduledTariffOpening, TariffCandidate},
+        postgres::{PaidOpeningCadence, PaidOpeningWrite},
+    },
+    services::authoring::{save_chapter, AuthorError, SaveChapterRequest},
+};
+use tor_contracts::paid_delivery::{ObjectRef, SecretValue};
+use tor_storage::{
+    domain::provider::StorageError,
+    repositories::paid_delivery::PgSelectedChapterSource,
+    services::encrypted_pack::{EncryptedPackFrame, EncryptedPackFrameStore},
+};
+use tor_web::{paid_author_publish::open_verified_scheduled_tariff, PgPaidAuthorPublisher};
+
+struct NoRange;
+
+#[async_trait::async_trait]
+impl EncryptedPackFrameStore for NoRange {
+    async fn fetch_encrypted_frame(&self, _: &EncryptedPackFrame) -> Result<Vec<u8>, StorageError> {
+        panic!("explicit SINGLE may not fetch PACK")
+    }
+}
+
+struct ReadOnlyStore {
+    inner: S3PrivateStore,
+    reads: Arc<AtomicUsize>,
+    unavailable: bool,
+}
+
+#[async_trait::async_trait]
+impl PrivateObjectStore for ReadOnlyStore {
+    async fn put_immutable(&self, _: &ObjectRef, _: &[u8]) -> Result<(), StorageError> {
+        panic!("scheduled tariff opening must not PUT")
+    }
+
+    async fn head_verified(&self, _: &ObjectRef) -> Result<bool, StorageError> {
+        panic!("actual bytes required")
+    }
+
+    async fn get_verified(&self, object: &ObjectRef) -> Result<Vec<u8>, StorageError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        if self.unavailable {
+            Err(StorageError::Unavailable)
+        } else {
+            self.inner.get_verified(object).await
+        }
+    }
+
+    async fn presign_verified(
+        &self,
+        _: &ObjectRef,
+        _: Duration,
+    ) -> Result<SecretValue, StorageError> {
+        panic!("opening must not sign")
+    }
+}
+
+struct Fixture<'a> {
+    url: &'a str,
+    book: i64,
+    owner: i64,
+    pool: sqlx::PgPool,
+    books: PgPaidStorage,
+    source: PgSelectedChapterSource<ReadOnlyStore>,
+    failed: PgSelectedChapterSource<ReadOnlyStore>,
+    reads: Arc<AtomicUsize>,
+    failed_reads: Arc<AtomicUsize>,
+}
+
+fn source(
+    pool: &sqlx::PgPool,
+    store: &S3PrivateStore,
+    kek: &Arc<ContentKek>,
+    unavailable: bool,
+    reads: Arc<AtomicUsize>,
+) -> PgSelectedChapterSource<ReadOnlyStore> {
+    PgSelectedChapterSource::new(
+        Arc::new(
+            PgPrivateDelivery::new(
+                pool.clone(),
+                ReadOnlyStore {
+                    inner: store.clone(),
+                    reads,
+                    unavailable,
+                },
+                kek.clone(),
+                STORE.to_owned(),
+            )
+            .unwrap(),
+        ),
+        Arc::new(NoRange),
+    )
+}
+
+impl Fixture<'_> {
+    fn counters(&self) -> String {
+        let book = self.book;
+        pg(
+            self.url,
+            &format!(
+                "SELECT cap.remaining_openings,s.verified_chapters,s.closed_at IS NOT NULL,
+                   (SELECT count(*) FROM chapter_tariff_transition_receipts WHERE book_id={book}),
+                   (SELECT count(*) FROM book_paid_opening_preparations WHERE book_id={book}),
+                   (SELECT count(*) FROM chapter_versions v JOIN chapters c ON c.id=v.chapter_id
+                    WHERE c.book_id={book})
+                 FROM book_paid_opening_execution_caps cap
+                 JOIN book_paid_free_opening_slots s USING(book_id,policy_revision)
+                 WHERE cap.book_id={book}"
+            ),
+        )
+    }
+
+    async fn candidate(&self, pinned: ChapterVersionRef) -> TariffCandidate {
+        self.books
+            .inspect_owned_tariff_candidate(self.owner, self.book, pinned)
+            .await
+            .unwrap()
+            .unwrap()
+    }
+
+    async fn assert_opened(&self, old: &TariffCandidate) {
+        let mut expected = old.clone();
+        expected.price_amount = 0;
+        expected.chapter_revision += 1;
+        assert_eq!(self.candidate(old.pinned).await, expected);
+    }
+}
+
+async fn prepare(
+    fixture: &Fixture<'_>,
+    session: &str,
+) -> tor_books::repositories::postgres::PaidOpeningSlotClaim {
+    let now = scalar(
+        fixture.url,
+        "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint",
+    );
+    let target = now / 60 * 60 - 60;
+    let cadence = PaidOpeningCadence {
+        enabled: true,
+        chapters_per_slot: 2,
+        interval_days: 1,
+        moscow_minute: i32::try_from((target / 60 + 180).rem_euclid(1440)).unwrap(),
+        configured_cap: 2,
+    };
+    let schedule = PgAuthoring::new(fixture.pool.clone());
+    let digest = session_token_digest(session);
+    schedule
+        .save_paid_opening_book_settings(
+            &digest,
+            fixture.book,
+            (1, 0),
+            PaidOpeningWrite::Override(cadence),
+        )
+        .await
+        .unwrap();
+    let view = schedule
+        .owned_paid_opening_settings(&digest, fixture.book)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = fixture.pool.begin().await.unwrap();
+    let planned = PgAuthoring::prepare_paid_opening_due_slot_at(&mut tx, view, target)
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    let claim = schedule
+        .claim_bound_paid_opening_slot_at(now)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (claim.book_id, claim.policy_revision, claim.target_unix),
+        (fixture.book, planned.policy_revision, target)
+    );
+    assert_eq!(claim.planned_chapters, 2);
+    assert_eq!(claim.verified_chapters, 0);
+    claim
+}
+
+async fn publish(
+    fixture: &Fixture<'_>,
+    store: &S3PrivateStore,
+    kek: &Arc<ContentKek>,
+    number: i32,
+) -> TariffCandidate {
+    let publisher = PgPaidAuthorPublisher::new(
+        PgCatalog::connect(fixture.url).await.unwrap(),
+        store.clone(),
+        Arc::new(ContentKeyring::v1_only(kek.clone())),
+        STORE.to_owned(),
+    )
+    .unwrap();
+    let request = save_chapter(SaveChapterRequest {
+        book_id: fixture.book as u64,
+        chapter_id: None,
+        number,
+        expected_revision: 0,
+        title: "Same edition scheduled opening",
+        body: "Exact scheduled encrypted text",
+        access: "paid",
+        price_amount: 175,
+        command_key: &generate_session_token(),
+    })
+    .unwrap();
+    publisher
+        .publish_bodyless(fixture.owner, &request)
+        .await
+        .unwrap();
+    let (chapter, version): (i64, i64) = sqlx::query_as(
+        "SELECT c.id,p.version_id FROM chapters c
+         JOIN chapter_publications p ON p.chapter_id=c.id
+         WHERE c.book_id=$1 AND c.chapter_no=$2",
+    )
+    .bind(fixture.book)
+    .bind(i32::try_from(number).unwrap())
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    fixture
+        .candidate(ChapterVersionRef {
+            chapter_id: PositiveId::new(chapter).unwrap(),
+            version_id: PositiveId::new(version).unwrap(),
+        })
+        .await
+}
+
+pub(super) async fn verify(
+    url: &str,
+    (owner, session): (i64, &str),
+    (store, kek): (&S3PrivateStore, &Arc<ContentKek>),
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let pool = catalog.pool();
+    let book = scalar(
+        url,
+        &format!(
+            "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id,access_level)
+             VALUES('ci:drop-u-scheduled-tariff','ru','Scheduled tariff witness','public',{owner},'basic') RETURNING id"
+        ),
+    );
+    let reads = Arc::new(AtomicUsize::new(0));
+    let failed_reads = Arc::new(AtomicUsize::new(0));
+    let fixture = Fixture {
+        url,
+        book,
+        owner,
+        pool: pool.clone(),
+        books: PgPaidStorage::new(pool.clone()),
+        source: source(pool, store, kek, false, reads.clone()),
+        failed: source(pool, store, kek, true, failed_reads.clone()),
+        reads,
+        failed_reads,
+    };
+    let first = publish(&fixture, store, kek, 1).await;
+    let second = publish(&fixture, store, kek, 2).await;
+    let claim = prepare(&fixture, session).await;
+    verify_occurrence(&fixture, &claim, &first, &second).await;
+    println!("DROP_U_TARIFF_SCHEDULED_ATOMIC_OK");
+}
+
+async fn verify_occurrence(
+    fixture: &Fixture<'_>,
+    claim: &tor_books::repositories::postgres::PaidOpeningSlotClaim,
+    first: &TariffCandidate,
+    second: &TariffCandidate,
+) {
+    let open = ScheduledTariffOpening {
+        owner: fixture.owner,
+        claim,
+        expected: first,
+    };
+    assert_eq!(fixture.counters(), "2|0|f|0|0|2");
+    let mut stale = claim.clone();
+    stale.claim_epoch += 1;
+    let stale_open = ScheduledTariffOpening {
+        claim: &stale,
+        ..open
+    };
+    assert_eq!(
+        open_verified_scheduled_tariff(&fixture.books, &fixture.source, stale_open).await,
+        Err(AuthorError::Conflict)
+    );
+    assert_eq!(fixture.reads.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        open_verified_scheduled_tariff(&fixture.books, &fixture.failed, open).await,
+        Err(AuthorError::Unavailable)
+    );
+    assert_eq!(fixture.counters(), "2|0|f|0|0|2");
+    assert_eq!(fixture.candidate(first.pinned).await, *first);
+    let id = open_verified_scheduled_tariff(&fixture.books, &fixture.source, open)
+        .await
+        .unwrap();
+    fixture.assert_opened(first).await;
+    assert_eq!(fixture.counters(), "1|1|f|1|0|2");
+    assert_eq!(
+        open_verified_scheduled_tariff(&fixture.books, &fixture.failed, open)
+            .await
+            .unwrap(),
+        id
+    );
+    let old_second = ScheduledTariffOpening {
+        expected: second,
+        ..open
+    };
+    assert_eq!(
+        open_verified_scheduled_tariff(&fixture.books, &fixture.source, old_second).await,
+        Err(AuthorError::Conflict)
+    );
+    let resumed = PgAuthoring::new(fixture.pool.clone())
+        .resume_paid_opening_claim(claim)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut tx = fixture.pool.begin().await.unwrap();
+    assert_eq!(
+        PgPaidStorage::reserve_bound_paid_opening_free_version(&mut tx, &resumed, second.pinned)
+            .await,
+        Err(AuthorError::Conflict)
+    );
+    tx.rollback().await.unwrap();
+    let next = ScheduledTariffOpening {
+        claim: &resumed,
+        expected: second,
+        ..open
+    };
+    let second_id = open_verified_scheduled_tariff(&fixture.books, &fixture.source, next)
+        .await
+        .unwrap();
+    assert_ne!(id, second_id);
+    fixture.assert_opened(second).await;
+    assert_eq!(fixture.counters(), "0|2|t|2|0|2");
+    assert_eq!(
+        open_verified_scheduled_tariff(&fixture.books, &fixture.failed, next)
+            .await
+            .unwrap(),
+        second_id
+    );
+    assert_eq!(fixture.reads.load(Ordering::SeqCst), 2);
+    assert_eq!(fixture.failed_reads.load(Ordering::SeqCst), 1);
+    assert_eq!(fixture.counters(), "0|2|t|2|0|2");
+}
