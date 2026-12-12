@@ -1,7 +1,7 @@
 //! FUZZ-11B: bounded generated finance lifecycle against real PostgreSQL.
 //! No external payout, bank, live wallet or production database.
 use super::super::d06_refund_approval::{
-    RefundFixture, d06_approval_cleanup, d06_approval_fixture, issue_refund_step_up,
+    d06_approval_cleanup, d06_approval_fixture, issue_refund_step_up, RefundFixture,
 };
 use super::super::{chapter_with_offer, command};
 use sha2::{Digest, Sha256};
@@ -11,7 +11,7 @@ use tor_commerce::{
     repositories::{
         checkout::PgCheckout,
         creator_finance::{CreatorFinanceError, PgCreatorFinance},
-        creator_payout_posting::{PgCreatorPayoutPosting, payout_step_up_payload_digest},
+        creator_payout_posting::{payout_step_up_payload_digest, PgCreatorPayoutPosting},
         refund_approvals::PgDirectRefundApprovals,
     },
 };
