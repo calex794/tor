@@ -218,7 +218,7 @@ async fn publish(
          WHERE c.book_id=$1 AND c.chapter_no=$2",
     )
     .bind(fixture.book)
-    .bind(i32::try_from(number).unwrap())
+    .bind(number)
     .fetch_one(&fixture.pool)
     .await
     .unwrap();
@@ -252,8 +252,8 @@ pub(super) async fn verify(
         owner,
         pool: pool.clone(),
         books: PgPaidStorage::new(pool.clone()),
-        source: source(pool, store, kek, false, reads.clone()),
-        failed: source(pool, store, kek, true, failed_reads.clone()),
+        source: source(&pool, store, kek, false, reads.clone()),
+        failed: source(&pool, store, kek, true, failed_reads.clone()),
         reads,
         failed_reads,
     };
