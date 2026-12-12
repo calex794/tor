@@ -281,3 +281,24 @@ local PG/MinIO; deactivate the admin on scope exit. No external settlement,
 HTTP mounting, synthetic revocation insert, policy rollout, or production
 activation. Mandatory DROP_U_TARIFF_REFUND_SINGLE_PACK_OK. The paid HTTP
 first-exposure tests remain independent.
+
+## DROP-U2d3c: live Layer terms across the actual manual tariff writer
+
+Exercise two real prepaid D-05 terms on one exact encrypted edition and
+a non-member. In selected PACK, buy while PAID, verify exact C/D/G text,
+reject direct-purchase identifiers in Layer mode and reject a selected
+provider outage without fallback. A Book hold independently denies the
+active term. Append a legal revocation to one fixture term, then open the
+chapter with the actual B/G command: independent FREE reading succeeds
+and the paid Layer endpoint authority does not grant FREE bytes. Close
+again: the active term regains the exact paid edition and the revoked term
+and outsider remain denied. Restore SINGLE explicitly and repeat the
+opening/closing cycle with the unused PACK provider unavailable. Assert
+immutable term snapshots, one debit per term, no direct purchase, exact
+tariff replay, six tariff revisions and two placement generations with
+one unchanged edition and canonical ciphertext identity. Leave SINGLE
+and FREE for the subsequent independent refund fixture. Mandatory
+DROP_U_TARIFF_LAYER_SINGLE_PACK_OK. The fixture's legal revocation is
+not a financial Layer refund; browser/session and expiry behavior retain
+their separate pre-existing evidence. No new terms semantics, route,
+migration, source activation, deployment or GC.
