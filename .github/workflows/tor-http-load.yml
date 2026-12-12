@@ -547,6 +547,12 @@ jobs:
           # Test script refuses any database other than the disposable tor_ci,
           # and the k6 harness hardcodes a localhost-only HTTP target.
           bash tests/load/catalog_dense_100k_ci.sh
+      - name: TOR-HOME-LOAD-01 editorial homepage capacity
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'i/tor-home-load-01' }}
+        run: |
+          # Reuse the already migrated 100k disposable fixture, release binary
+          # and k6 installation. No second load-test workflow or live endpoint.
+          bash tests/load/home_editorial_ci.sh
       - name: PERF-01 normalize existing k6 evidence
         if: always()
         run: |
