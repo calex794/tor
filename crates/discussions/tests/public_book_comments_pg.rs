@@ -411,7 +411,7 @@ async fn e_02_e03_received_replies_are_private_live_references() {
         .unwrap();
     assert_eq!(all.items.len(), 1);
     assert_eq!(all.items[0].reply.comment_id, second);
-    assert!(all.items[0].created_at.ends_with("Z"));
+    assert!(all.items[0].created_at.ends_with('Z'));
     assert_eq!(
         inbox
             .list(users[1], InboxFilter::All, None, 25)

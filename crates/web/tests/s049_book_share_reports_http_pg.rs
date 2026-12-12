@@ -270,7 +270,7 @@ async fn s049_admin_only_receives_share_reports_and_decision_is_once_with_audit(
         send(&app, "POST", &decide_path, &admin_cookies, &choice)
     );
     let mut results = [left.status().as_u16(), right.status().as_u16()];
-    results.sort();
+    results.sort_unstable();
     assert_eq!(
         results,
         [
