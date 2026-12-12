@@ -81,22 +81,18 @@ async fn reject_after(
 
 // Keep later legacy global-claim witnesses independent of these abandoned
 // bound occurrences. Retire only the exact disposable slot after assertions.
-async fn retire(fixture: &Fixture<'_>, claim: &PaidOpeningSlotClaim) {
-    let mut tx = fixture.catalog.pool().begin().await.unwrap();
-    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
-        .bind(fixture.book)
-        .fetch_one(&mut *tx)
-        .await
-        .unwrap();
-    PgAuthoring::invalidate_paid_opening_slot(
-        &mut tx,
-        fixture.book,
-        claim.policy_revision,
-        claim.target_unix,
-    )
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+fn retire(fixture: &Fixture<'_>, claim: &PaidOpeningSlotClaim) {
+    pg(
+        fixture.url,
+        &format!(
+            "BEGIN; SELECT id FROM books WHERE id={} FOR UPDATE;
+             UPDATE book_paid_free_opening_slots SET policy_invalidated_at=clock_timestamp()
+             WHERE book_id={} AND policy_revision={}
+               AND target_at=to_timestamp({}::double precision)
+               AND closed_at IS NULL AND policy_invalidated_at IS NULL; COMMIT",
+            fixture.book, fixture.book, claim.policy_revision, claim.target_unix
+        ),
+    );
 }
 
 async fn disable(fixture: &Fixture<'_>, session: &str) {
@@ -176,7 +172,7 @@ async fn edit(url: &str, actor: (i64, &str), storage: (&S3PrivateStore, &Arc<Con
     assert_eq!(live.price_amount, old.price_amount);
     assert_eq!(fixture.counters(), "1|0|f|0|0|2");
     disable(&fixture, actor.1).await;
-    retire(&fixture, &claim).await;
+    retire(&fixture, &claim);
 }
 
 async fn policy(url: &str, actor: (i64, &str), storage: (&S3PrivateStore, &Arc<ContentKek>)) {
@@ -189,7 +185,7 @@ async fn policy(url: &str, actor: (i64, &str), storage: (&S3PrivateStore, &Arc<C
     reject_after(&fixture, storage, opening, disable(&fixture, actor.1)).await;
     assert_eq!(fixture.candidate(old.pinned).await, old);
     assert_eq!(fixture.counters(), "1|0|f|0|0|1");
-    retire(&fixture, &claim).await;
+    retire(&fixture, &claim);
 }
 
 async fn transfer(url: &str, storage: (&S3PrivateStore, &Arc<ContentKek>)) {
@@ -277,7 +273,7 @@ async fn transfer(url: &str, storage: (&S3PrivateStore, &Arc<ContentKek>)) {
     expected.ownership_revision = live.ownership_revision;
     assert_eq!(live, expected);
     assert_eq!(fixture.counters(), "1|0|f|0|0|1");
-    retire(&fixture, &claim).await;
+    retire(&fixture, &claim);
 }
 
 pub(super) async fn verify(
