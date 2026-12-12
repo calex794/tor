@@ -47,6 +47,7 @@ impl HomeShelfStore for PgEditorial {
         } else {
             &empty
         };
+        let [strong_genres, strong_tags, strong_fandoms] = interests.strong_topics();
         let mut tx = self.pool.begin().await?;
         limits(&mut tx, true).await?;
         // Active assignments are classified exclusively as editorial before
@@ -54,6 +55,8 @@ impl HomeShelfStore for PgEditorial {
         // Return at most MAX_CANDIDATES total. The unused editorial budget
         // goes to organic candidates; reserve at most one quarter for recent
         // books and sweep the full positive ID range with a rotating cursor.
+        // Reserve half the preferred organic budget for strongest terms using
+        // predicates eligible for the existing partial taxonomy GIN indexes.
         let sql = format!(
             "{VISIBLE_CTE},
              active AS MATERIALIZED (
@@ -109,18 +112,42 @@ impl HomeShelfStore for PgEditorial {
                SELECT lo+mod(floor(extract(epoch FROM now())/300)*$5::bigint,
                              hi::numeric-lo+1)::bigint AS id
                FROM bounds WHERE lo IS NOT NULL AND hi>=lo
+             ), strong_metadata AS NOT MATERIALIZED (
+               SELECT id FROM books
+               WHERE visibility='public' AND NOT admin_hold AND NOT is_deleted
+                 AND (genres && $9::text[] OR tags && $10::text[] OR fandoms && $11::text[])
+             ), strong_after AS MATERIALIZED (
+               SELECT b.id,b.title,b.owner_user_id,b.relevant
+               FROM eligible_organic b JOIN strong_metadata m ON m.id=b.id
+               WHERE (cardinality($9::text[])>0 OR cardinality($10::text[])>0 OR cardinality($11::text[])>0)
+                 AND b.id>=(SELECT id FROM pivot)
+               ORDER BY b.id LIMIT (SELECT slots/4 FROM budget)
+             ), strong_before AS (
+               SELECT b.id,b.title,b.owner_user_id,b.relevant
+               FROM eligible_organic b JOIN strong_metadata m ON m.id=b.id
+               WHERE (cardinality($9::text[])>0 OR cardinality($10::text[])>0 OR cardinality($11::text[])>0)
+                 AND b.id<(SELECT id FROM pivot)
+               ORDER BY b.id
+               LIMIT (SELECT slots/4-(SELECT count(*) FROM strong_after) FROM budget)
+             ), strong_pool AS MATERIALIZED (
+               SELECT * FROM strong_after UNION ALL SELECT * FROM strong_before
              ), matched_after AS MATERIALIZED (
                SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
                WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0 OR cardinality($8::text[])>0)
                  AND b.relevant AND b.id>=(SELECT id FROM pivot)
-               ORDER BY b.id LIMIT (SELECT slots/2 FROM budget)
+                 AND NOT EXISTS(SELECT 1 FROM strong_pool s WHERE s.id=b.id)
+               ORDER BY b.id
+               LIMIT (SELECT slots/2-(SELECT count(*) FROM strong_pool) FROM budget)
              ), matched_before AS (
                SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
                WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0 OR cardinality($8::text[])>0)
                  AND b.relevant AND b.id<(SELECT id FROM pivot)
+                 AND NOT EXISTS(SELECT 1 FROM strong_pool s WHERE s.id=b.id)
                ORDER BY b.id
-               LIMIT (SELECT slots/2-(SELECT count(*) FROM matched_after) FROM budget)
+               LIMIT (SELECT slots/2-(SELECT count(*) FROM strong_pool)
+                       -(SELECT count(*) FROM matched_after) FROM budget)
              ), preferred AS MATERIALIZED (
+               SELECT * FROM strong_pool UNION ALL
                SELECT * FROM matched_after UNION ALL SELECT * FROM matched_before
              ), recent AS MATERIALIZED (
                SELECT id,title,owner_user_id,relevant FROM eligible_organic b
@@ -168,6 +195,9 @@ impl HomeShelfStore for PgEditorial {
             .bind(interests.genres())
             .bind(interests.tags())
             .bind(interests.fandoms())
+            .bind(&strong_genres)
+            .bind(&strong_tags)
+            .bind(&strong_fandoms)
             .fetch_all(&mut *tx)
             .await?;
         if rows.len() > MAX_CANDIDATES {

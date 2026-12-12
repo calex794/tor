@@ -204,6 +204,7 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
     .await;
     fixture.extra_owners.push(viewer.user_id);
     let tag = format!("home-rec-{}", fixture.stamp);
+    let weak_tag = format!("home-rec-weak-{}", fixture.stamp);
     let matched: Vec<i64> = sqlx::query_scalar(
         "INSERT INTO books(source_identity,target_language,title,visibility,access_level,
                            owner_user_id,created_at,tags)
@@ -218,17 +219,23 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
     .await
     .unwrap();
     sqlx::query(
-        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id)
-         SELECT $1||g::text,'ru','Unrelated newer book','public','basic',
-                ($2::bigint[])[1+mod(g,4)]
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,
+                           owner_user_id,tags)
+         SELECT $1||g::text,'ru','Weakly relevant newer book','public','basic',
+                ($2::bigint[])[1+mod(g,4)],ARRAY[$3::text]
          FROM generate_series(0,799) g",
     )
     .bind(format!("ci:editorial:{}:unrelated-", fixture.stamp))
     .bind(&fixture.extra_owners[..4])
+    .bind(&weak_tag)
     .execute(&fixture.pool)
     .await
     .unwrap();
-    let interests = ReaderInterests::new(vec![], vec![tag]);
+    let interests = ReaderInterests::with_weighted_topics(
+        vec![],
+        vec![(tag.clone(), 8), (weak_tag, 1)],
+        vec![],
+    );
     let cards = HomeShelf::new(&fixture.store)
         .cards_with_interests(Some(&viewer), None, Some(&interests))
         .await
@@ -269,7 +276,7 @@ async fn mixed_home_prioritizes_interests_beyond_recent_pool() {
         "INSERT INTO rec_topic_preferences(user_id,revision,excluded_tags) VALUES($1,1,$2)",
     )
     .bind(viewer.user_id)
-    .bind(interests.tags())
+    .bind(std::slice::from_ref(&tag))
     .execute(&fixture.pool)
     .await
     .unwrap();

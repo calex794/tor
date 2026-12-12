@@ -25,6 +25,21 @@ impl WeightedTopics {
         Self { terms, weights }
     }
 
+    // Reserve indexed retrieval for the strongest non-unit signals only.
+    // The unit-only compatibility profile keeps its previous selection path.
+    fn strong_terms(&self) -> Vec<String> {
+        let strongest = self.weights.iter().copied().max().unwrap_or(0);
+        if strongest <= 1 {
+            return Vec::new();
+        }
+        self.terms
+            .iter()
+            .zip(&self.weights)
+            .filter(|&(_, &weight)| weight == strongest)
+            .map(|(term, _)| term.clone())
+            .collect()
+    }
+
     fn strongest(&self, book_terms: &[String]) -> u8 {
         book_terms
             .iter()
@@ -76,6 +91,16 @@ impl ReaderInterests {
         &self.fandoms.terms
     }
 
+    /// Per-dimension strongest topics, for a bounded indexed retrieval reserve.
+    /// Empty when no signal exceeds the ordinary unit weight.
+    pub fn strong_topics(&self) -> [Vec<String>; 3] {
+        [
+            self.genres.strong_terms(),
+            self.tags.strong_terms(),
+            self.fandoms.strong_terms(),
+        ]
+    }
+
     /// Maximum match per dimension, not the number of labels on a book.
     /// The sum is bounded by 3 * MAX_TOPIC_WEIGHT; zero means unknown.
     pub fn score(&self, genres: &[String], tags: &[String], fandoms: &[String]) -> u8 {
@@ -95,6 +120,7 @@ mod tests {
         );
         assert_eq!(interests.genres().len(), MAX_INTEREST_TERMS);
         assert_eq!(interests.genres()[0], "000");
+        assert!(interests.strong_topics().iter().all(Vec::is_empty));
         assert_eq!(interests.tags(), &["tag".to_owned()]);
     }
 
@@ -116,6 +142,14 @@ mod tests {
                 &["Marvel".into()]
             ),
             21
+        );
+        assert_eq!(
+            interests.strong_topics(),
+            [
+                vec!["favorite".to_owned()],
+                vec!["magic".to_owned()],
+                vec!["Marvel".to_owned()]
+            ]
         );
         assert_eq!(interests.score(&[], &[], &["ignored".into()]), 0);
         assert_eq!(ReaderInterests::default().score(&[], &[], &[]), 0);

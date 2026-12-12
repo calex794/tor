@@ -41,16 +41,35 @@ pub(super) const RANKED_INTERESTS_CTE: &str = r#"
 "#;
 
 // A ranked book contributes at most one vote for each of its distinct terms.
-// Explicit choices have weight eight; five ranked seeds can contribute at most
-// five. Keep the highest weights before truncation, not alphabetical winners.
+// Explicit choices have weight eight; five ranked seeds contribute at most
+// five. The latest 20 explicit bookmarks contribute at most two per term.
+// Keep the highest weights before truncation, not alphabetical winners.
 const WEIGHTED_TERMS_CTE: &str = r#"
+    recent_bookmarks AS MATERIALIZED (
+      SELECT book_id FROM reader_library_items
+      WHERE user_id=$1 ORDER BY id DESC LIMIT 20
+    ),
+    bookmark_sources AS (
+      SELECT book.genres,book.tags,book.fandoms
+      FROM recent_bookmarks l
+      JOIN rec_actor_candidates visible ON visible.id=l.book_id
+      JOIN books book ON book.id=visible.id
+      WHERE NOT EXISTS(SELECT 1 FROM user_book_rank r
+          WHERE r.user_id=$1 AND r.book_id=l.book_id)
+        AND NOT EXISTS(SELECT 1 FROM rec_book_preferences p
+          WHERE p.user_id=$1 AND p.book_id=l.book_id AND p.hidden AND p.expires_at>now())
+    ),
     weighted_sources AS (
-      SELECT genres,tags,fandoms,1 AS weight FROM favored
+      SELECT genres,tags,fandoms,1 AS weight,false AS bookmark FROM favored
       UNION ALL
-      SELECT genres,tags,fandoms,8 AS weight FROM explicit_topics
+      SELECT genres,tags,fandoms,8,false FROM explicit_topics
+      UNION ALL
+      SELECT genres,tags,fandoms,1,true FROM bookmark_sources
     ),
     weighted_terms AS (
-      SELECT item.kind,item.term,LEAST(8,SUM(s.weight))::integer AS weight
+      SELECT item.kind,item.term,LEAST(8,
+        COALESCE(SUM(s.weight) FILTER(WHERE NOT s.bookmark),0)
+        +LEAST(2,COUNT(*) FILTER(WHERE s.bookmark)))::integer AS weight
       FROM weighted_sources s
       CROSS JOIN LATERAL (
         SELECT 'genre' AS kind,term FROM unnest(s.genres) AS g(term)
@@ -68,7 +87,7 @@ const WEIGHTED_TERMS_CTE: &str = r#"
 "#;
 
 impl PgRecommendations {
-    /// Explicit choices and ranking only: no history, subject, ticket or new row.
+    /// Explicit choices, ranking and bookmarks; no history, subject, ticket or new row.
     pub async fn reader_interests(
         &self,
         actor: i64,

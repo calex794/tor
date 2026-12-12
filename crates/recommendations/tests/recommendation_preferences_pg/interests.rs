@@ -228,3 +228,93 @@ async fn explicit_owner_exclusion_applies_before_rec_limit_not_to_direct_seed() 
         .await
         .unwrap();
 }
+
+#[tokio::test]
+#[ignore = "requires disposable tor_ci PostgreSQL"]
+async fn reader_interests_bound_bookmark_votes_and_do_not_double_count_ranked_books() {
+    let (pool, store, actor, book) = fixture("bookmark-interests").await;
+    let digest: [u8; 32] = sha2::Sha256::digest(format!("bookmarks:{actor}")).into();
+    sqlx::query(
+        "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')",
+    )
+    .bind(digest.as_slice())
+    .bind(actor)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let tag = "bookmark-interest".to_owned();
+    sqlx::query("UPDATE books SET tags=ARRAY[$1::text] WHERE id=$2")
+        .bind(&tag)
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO reader_library_items(user_id,book_id) VALUES($1,$2)")
+        .bind(actor)
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let profile = store.reader_interests(actor, &digest).await.unwrap();
+    assert_eq!(profile.score(&[], std::slice::from_ref(&tag), &[]), 1);
+
+    sqlx::query("INSERT INTO user_book_ranking_head(user_id) VALUES($1)")
+        .bind(actor)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO user_book_rank(user_id,book_id,tier) VALUES($1,$2,0)")
+        .bind(actor)
+        .bind(book)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let profile = store.reader_interests(actor, &digest).await.unwrap();
+    assert_eq!(profile.score(&[], std::slice::from_ref(&tag), &[]), 1);
+
+    let saved: Vec<i64> = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,tags)
+         SELECT $1||g::text,'ru','Bookmark signal','public','basic',ARRAY[$2::text]
+         FROM generate_series(1,3) g RETURNING id",
+    )
+    .bind(format!("ci:bookmark-interest:{actor}:"))
+    .bind(&tag)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO reader_library_items(user_id,book_id)
+         SELECT $1,unnest($2::bigint[])",
+    )
+    .bind(actor)
+    .bind(&saved)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let profile = store.reader_interests(actor, &digest).await.unwrap();
+    assert_eq!(profile.score(&[], std::slice::from_ref(&tag), &[]), 3);
+    assert_eq!(counts(&pool, actor).await, (0, 0, 0, 0));
+    assert!(store.reader_interests(actor, &[0; 32]).await.is_err());
+
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=ANY($1)")
+        .bind(&saved[1..])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let profile = store.reader_interests(actor, &digest).await.unwrap();
+    assert_eq!(profile.score(&[], std::slice::from_ref(&tag), &[]), 2);
+    sqlx::query("DELETE FROM reader_library_items WHERE user_id=$1 AND book_id=$2")
+        .bind(actor)
+        .bind(saved[0])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let profile = store.reader_interests(actor, &digest).await.unwrap();
+    assert_eq!(profile.score(&[], std::slice::from_ref(&tag), &[]), 1);
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1 OR id=ANY($2)")
+        .bind(book)
+        .bind(&saved)
+        .execute(&pool)
+        .await
+        .unwrap();
+}
