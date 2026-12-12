@@ -470,3 +470,41 @@ async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
     h.assert_no_analytics_subject(actor);
     h.cleanup();
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn home_latest_respects_reader_exclusions_without_changing_public_access() {
+    if !fixtures::isolated_ready(
+        "home_latest_respects_reader_exclusions_without_changing_public_access",
+        false,
+    ) {
+        return;
+    }
+    let h = Harness::new(false).await;
+    let title = "Preference &amp; &lt;script&gt;fixture&lt;/script&gt;";
+    let before = h.get(&h.actor, "/").await;
+    assert_eq!(before.status(), StatusCode::OK);
+    assert_eq!(before.headers()["cache-control"], "no-store");
+    assert!(text(before).await.contains(title));
+    h.sql(&format!(
+        "UPDATE books SET fandoms=ARRAY['home-private-fixture'] WHERE id={};
+         INSERT INTO rec_topic_preferences(user_id,revision,excluded_fandoms)
+         VALUES({},1,ARRAY['home-private-fixture'])",
+        h.book, h.actor.id
+    ));
+    let excluded = h.get(&h.actor, "/").await;
+    assert_eq!(excluded.status(), StatusCode::OK);
+    assert_eq!(excluded.headers()["cache-control"], "no-store");
+    assert!(!text(excluded).await.contains(title));
+    assert!(text(h.get(&h.other, "/").await).await.contains(title));
+    let guest = h.send("GET", "/", "", (ORIGIN, ""), "", None).await;
+    assert!(text(guest).await.contains(title));
+    assert_eq!(
+        h.get(&h.actor, &format!("/books/{}", h.book))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    h.assert_no_analytics_subject(&h.actor);
+    h.cleanup();
+}

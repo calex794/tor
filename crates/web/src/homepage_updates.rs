@@ -18,11 +18,17 @@ pub(super) async fn page(
     headers: axum::http::HeaderMap,
     observation: crate::editorial_http::display::Issuer,
 ) -> Result<Response, StatusCode> {
-    let html = homepage(
-        state.clone(),
-        observation.as_ref().map(|value| value.0.clone()),
-    )
-    .await?;
+    let session_digest = state
+        .follow_control
+        .as_ref()
+        .and_then(|control| control.browser_context().1.session_token(&headers))
+        .map(|token| tor_accounts::services::security::session_token_digest(&token));
+    let issuer = observation.as_ref().map(|value| value.0.clone());
+    let html = if session_digest.is_some() {
+        homepage_with_session(state.clone(), issuer, session_digest).await?
+    } else {
+        homepage(state.clone(), issuer).await?
+    };
     let html = if let Some(editorial) = &state.editorial {
         let editorial = editorial.clone().with_home_covers(state.covers.clone());
         // Both alternative positions share one 400 ms budget, rather than
@@ -92,10 +98,18 @@ pub(super) async fn homepage(
     state: AppState,
     issuer: Option<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>,
 ) -> Result<Html<String>, StatusCode> {
+    homepage_with_session(state, issuer, None).await
+}
+
+async fn homepage_with_session(
+    state: AppState,
+    issuer: Option<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>,
+    session_digest: Option<[u8; 32]>,
+) -> Result<Html<String>, StatusCode> {
     let Some(catalog) = state.postgres.as_ref() else {
         return Ok(pages::home(&public_cards(state.books.as_ref(), 6).await?));
     };
-    let repository = PgShowcases::new(catalog.pool());
+    let repository = PgShowcases::new(catalog.pool()).with_session_digest(session_digest);
     let latest = RecentShowcases::new(&repository)
         .latest_added(None, 12)
         .await
