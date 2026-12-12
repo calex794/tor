@@ -20,3 +20,16 @@ releases, invalid limits, immediate moderation hold/restore, closed pool.
 Use serial test execution after the existing search_pg tests. No
 deployment. Functional CI and subsequent comparable HTTP evidence are
 required before production merge.
+
+## Fixture correction
+
+First CI exact head 517e4d8e: 23/25 jobs passed. The new test compared
+both read paths successfully, but failed the positive release-membership
+assertion because directly inserting chapter_publications is not a
+first-release event. Move that test to tor-web (already depends on both
+domains), use PgAuthoring::create_published_free_chapter and require one
+real immutable release fact per chapter. Retain all original assertions.
+No new dependency or change to product query. Keep the existing
+architecture guard strict: foundation 61 timed invocations, total 176,
+and assert the new serial test runs exactly once between search_pg and
+f04_rising_pg. Prior expected totals were 60 and 175. Rerun full CI.
