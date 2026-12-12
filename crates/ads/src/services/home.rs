@@ -4,6 +4,7 @@ use crate::domain::{
     home_pacing::{CampaignTarget, PacingSnapshot},
 };
 use async_trait::async_trait;
+use tor_contracts::recommendation::ReaderInterests;
 
 #[async_trait]
 pub trait HomeShelfStore: Send + Sync {
@@ -15,6 +16,15 @@ pub trait HomeShelfStore: Send + Sync {
         _pacing: Option<&PacingSnapshot>,
     ) -> Result<Vec<HomeCard>, EditorialError> {
         self.home_cards(viewer).await
+    }
+
+    async fn home_cards_with_interests(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        _interests: Option<&ReaderInterests>,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        self.home_cards_with_pacing(viewer, pacing).await
     }
 
     async fn home_pacing_targets(&self) -> Result<Vec<CampaignTarget>, EditorialError> {
@@ -43,7 +53,21 @@ impl<'a> HomeShelf<'a> {
         if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
             return Err(EditorialError::Invalid);
         }
-        self.store.home_cards_with_pacing(viewer, pacing).await
+        self.cards_with_interests(viewer, pacing, None).await
+    }
+
+    pub async fn cards_with_interests(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        interests: Option<&ReaderInterests>,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
+            return Err(EditorialError::Invalid);
+        }
+        self.store
+            .home_cards_with_interests(viewer, pacing, interests)
+            .await
     }
 
     pub async fn pacing_targets(&self) -> Result<Vec<CampaignTarget>, EditorialError> {

@@ -2,12 +2,13 @@
 use super::{limits, visibility::VISIBLE_CTE, PgEditorial};
 use crate::domain::editorial::{EditorialCard, EditorialError, HomeCard, Viewer};
 use crate::domain::home_allocation::MAX_CANDIDATES;
-use crate::domain::home_mix::{allocate, Candidate, Policy, Source};
+use crate::domain::home_mix::{allocate_relevant, Candidate, Policy, Source};
 use crate::domain::home_pacing::{CampaignTarget, PacingSnapshot};
 use crate::services::home::HomeShelfStore;
 use async_trait::async_trait;
 use sqlx::Row;
 use tor_contracts::exposure::PromotionSlot;
+use tor_contracts::recommendation::ReaderInterests;
 
 pub(super) const EDITORIAL_POOL_LIMIT: i64 = 256;
 // The minimum exploration budget is 256 - 64 = 192 candidates.
@@ -28,9 +29,24 @@ impl HomeShelfStore for PgEditorial {
         viewer: Option<&Viewer>,
         pacing: Option<&PacingSnapshot>,
     ) -> Result<Vec<HomeCard>, EditorialError> {
+        self.home_cards_with_interests(viewer, pacing, None).await
+    }
+
+    async fn home_cards_with_interests(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        interests: Option<&ReaderInterests>,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
         if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
             return Err(EditorialError::Invalid);
         }
+        let empty = ReaderInterests::default();
+        let interests = if viewer.is_some() {
+            interests.unwrap_or(&empty)
+        } else {
+            &empty
+        };
         let mut tx = self.pool.begin().await?;
         limits(&mut tx, true).await?;
         // Active assignments are classified exclusively as editorial before
@@ -43,6 +59,7 @@ impl HomeShelfStore for PgEditorial {
              active AS MATERIALIZED (
                SELECT DISTINCT ON(c.book_id) c.book_id,b.title,b.owner_user_id,
                       c.id AS campaign_id,c.revision,c.priority,c.daily_view_target,
+                      (b.genres && $6::text[] OR b.tags && $7::text[]) IS TRUE AS relevant,
                       c.starts_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
                       AND c.updated_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
                         AS pacing_eligible
@@ -54,24 +71,32 @@ impl HomeShelfStore for PgEditorial {
                SELECT active.*,row_number() OVER(ORDER BY campaign_id)-1 AS position,
                       count(*) OVER() AS pool_size
                FROM active
-             ), editorial_pool AS (
+             ), preferred_editorial AS MATERIALIZED (
                SELECT book_id,title,owner_user_id,campaign_id,revision,priority,
-                      daily_view_target,pacing_eligible
-               FROM ranked
+                      daily_view_target,pacing_eligible,relevant
+               FROM ranked WHERE relevant
                ORDER BY mod(position+pool_size-mod(
                  floor(extract(epoch FROM now())/300)::bigint*$3::bigint,pool_size),pool_size),
                  campaign_id
-               LIMIT $3
+               LIMIT $3/2
+             ), rotating_editorial AS (
+               SELECT book_id,title,owner_user_id,campaign_id,revision,priority,
+                      daily_view_target,pacing_eligible,relevant
+               FROM ranked r
+               WHERE NOT EXISTS(SELECT 1 FROM preferred_editorial p WHERE p.book_id=r.book_id)
+               ORDER BY mod(position+pool_size-mod(
+                 floor(extract(epoch FROM now())/300)::bigint*$3::bigint,pool_size),pool_size),
+                 campaign_id
+               LIMIT ($3-(SELECT count(*) FROM preferred_editorial))
+             ), editorial_pool AS MATERIALIZED (
+               SELECT * FROM preferred_editorial UNION ALL SELECT * FROM rotating_editorial
              ), budget AS (
                SELECT $4::bigint-count(*) AS slots FROM editorial_pool
              ), eligible_organic AS NOT MATERIALIZED (
-               SELECT b.id,b.title,b.owner_user_id,b.created_at
+               SELECT b.id,b.title,b.owner_user_id,b.created_at,
+                      (b.genres && $6::text[] OR b.tags && $7::text[]) IS TRUE AS relevant
                FROM visible b
                WHERE b.id>0 AND NOT EXISTS(SELECT 1 FROM active a WHERE a.book_id=b.id)
-             ), recent AS MATERIALIZED (
-               SELECT id,title,owner_user_id FROM eligible_organic
-               ORDER BY created_at DESC,id DESC
-               LIMIT (SELECT slots/4 FROM budget)
              ), bounds AS (
                SELECT
                  (SELECT id FROM books WHERE id>0 AND visibility='public'
@@ -84,25 +109,47 @@ impl HomeShelfStore for PgEditorial {
                SELECT lo+mod(floor(extract(epoch FROM now())/300)*$5::bigint,
                              hi::numeric-lo+1)::bigint AS id
                FROM bounds WHERE lo IS NOT NULL AND hi>=lo
+             ), matched_after AS MATERIALIZED (
+               SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
+               WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0)
+                 AND b.relevant AND b.id>=(SELECT id FROM pivot)
+               ORDER BY b.id LIMIT (SELECT slots/2 FROM budget)
+             ), matched_before AS (
+               SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
+               WHERE (cardinality($6::text[])>0 OR cardinality($7::text[])>0)
+                 AND b.relevant AND b.id<(SELECT id FROM pivot)
+               ORDER BY b.id
+               LIMIT (SELECT slots/2-(SELECT count(*) FROM matched_after) FROM budget)
+             ), preferred AS MATERIALIZED (
+               SELECT * FROM matched_after UNION ALL SELECT * FROM matched_before
+             ), recent AS MATERIALIZED (
+               SELECT id,title,owner_user_id,relevant FROM eligible_organic b
+               WHERE NOT EXISTS(SELECT 1 FROM preferred p WHERE p.id=b.id)
+               ORDER BY created_at DESC,id DESC
+               LIMIT (SELECT slots/4 FROM budget)
              ), after_pivot AS MATERIALIZED (
-               SELECT b.id,b.title,b.owner_user_id FROM eligible_organic b
+               SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
                WHERE b.id>=(SELECT id FROM pivot)
                  AND NOT EXISTS(SELECT 1 FROM recent r WHERE r.id=b.id)
-               ORDER BY b.id
-               LIMIT (SELECT slots-(SELECT count(*) FROM recent) FROM budget)
-             ), before_pivot AS (
-               SELECT b.id,b.title,b.owner_user_id FROM eligible_organic b
-               WHERE b.id<(SELECT id FROM pivot)
-                 AND NOT EXISTS(SELECT 1 FROM recent r WHERE r.id=b.id)
+                 AND NOT EXISTS(SELECT 1 FROM preferred p WHERE p.id=b.id)
                ORDER BY b.id
                LIMIT (SELECT slots-(SELECT count(*) FROM recent)
+                                  -(SELECT count(*) FROM preferred) FROM budget)
+             ), before_pivot AS (
+               SELECT b.id,b.title,b.owner_user_id,b.relevant FROM eligible_organic b
+               WHERE b.id<(SELECT id FROM pivot)
+                 AND NOT EXISTS(SELECT 1 FROM recent r WHERE r.id=b.id)
+                 AND NOT EXISTS(SELECT 1 FROM preferred p WHERE p.id=b.id)
+               ORDER BY b.id
+               LIMIT (SELECT slots-(SELECT count(*) FROM recent)
+                                  -(SELECT count(*) FROM preferred)
                                   -(SELECT count(*) FROM after_pivot) FROM budget)
              ), organic_pool AS (
                SELECT id AS book_id,title,owner_user_id,NULL::bigint AS campaign_id,
                       NULL::bigint AS revision,NULL::smallint AS priority,
-                      NULL::bigint AS daily_view_target,false AS pacing_eligible
-               FROM (SELECT * FROM recent UNION ALL SELECT * FROM after_pivot
-                     UNION ALL SELECT * FROM before_pivot) organic
+                      NULL::bigint AS daily_view_target,false AS pacing_eligible,relevant
+               FROM (SELECT * FROM preferred UNION ALL SELECT * FROM recent
+                     UNION ALL SELECT * FROM after_pivot UNION ALL SELECT * FROM before_pivot) organic
              )
              SELECT p.*,floor(extract(epoch FROM now())/300)::bigint AS bucket,
                     floor(extract(epoch FROM now()))::bigint AS now_epoch
@@ -114,6 +161,8 @@ impl HomeShelfStore for PgEditorial {
             .bind(EDITORIAL_POOL_LIMIT)
             .bind(i64::try_from(MAX_CANDIDATES).map_err(|_| EditorialError::Unavailable)?)
             .bind(WALK_STRIDE)
+            .bind(interests.genres())
+            .bind(interests.tags())
             .fetch_all(&mut *tx)
             .await?;
         if rows.len() > MAX_CANDIDATES {
@@ -126,6 +175,7 @@ impl HomeShelfStore for PgEditorial {
         let bucket: i64 = first.try_get("bucket")?;
         let now_epoch: i64 = first.try_get("now_epoch")?;
         let mut candidates = Vec::with_capacity(rows.len());
+        let mut relevance = Vec::with_capacity(rows.len());
         let mut cards = Vec::with_capacity(rows.len());
         for row in rows {
             let book_id: i64 = row.try_get("book_id")?;
@@ -138,7 +188,8 @@ impl HomeShelfStore for PgEditorial {
                 (Some(campaign_id), Some(revision), Some(priority))
                     if campaign_id > 0 && revision > 0 && (0..=100).contains(&priority) =>
                 {
-                    let base = u32::try_from(priority).map_err(|_| EditorialError::Unavailable)? + 1;
+                    let base =
+                        u32::try_from(priority).map_err(|_| EditorialError::Unavailable)? + 1;
                     let target: Option<i64> = row.try_get("daily_view_target")?;
                     let weight = match (pacing, target) {
                         (Some(snapshot), Some(daily_views))
@@ -173,6 +224,7 @@ impl HomeShelfStore for PgEditorial {
                 (None, None, None) => (Source::Organic, 1, HomeCard::Organic { book_id, title }),
                 _ => return Err(EditorialError::Unavailable),
             };
+            relevance.push(row.try_get::<bool, _>("relevant")?);
             candidates.push(Candidate {
                 book_id,
                 owner_user_id,
@@ -181,8 +233,9 @@ impl HomeShelfStore for PgEditorial {
             });
             cards.push(card);
         }
-        let allocation = allocate(&candidates, Policy::mixed_preview(), bucket)
-            .map_err(|_| EditorialError::Unavailable)?;
+        let allocation =
+            allocate_relevant(&candidates, &relevance, Policy::mixed_preview(), bucket)
+                .map_err(|_| EditorialError::Unavailable)?;
         let selected = allocation
             .indices
             .into_iter()

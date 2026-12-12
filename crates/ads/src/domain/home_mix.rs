@@ -142,6 +142,29 @@ pub fn allocate(
     policy: Policy,
     seed: i64,
 ) -> Result<Allocation, MixError> {
+    allocate_inner(candidates, None, policy, seed)
+}
+
+/// Prefer matches on four of every five feasible draws. The fifth is open
+/// exploration. Source ceilings, feasible owner cap and spacing come first.
+pub fn allocate_relevant(
+    candidates: &[Candidate],
+    relevant: &[bool],
+    policy: Policy,
+    seed: i64,
+) -> Result<Allocation, MixError> {
+    if relevant.len() != candidates.len() {
+        return Err(MixError::Limit);
+    }
+    allocate_inner(candidates, Some(relevant), policy, seed)
+}
+
+fn allocate_inner(
+    candidates: &[Candidate],
+    relevant: Option<&[bool]>,
+    policy: Policy,
+    seed: i64,
+) -> Result<Allocation, MixError> {
     if candidates.len() > MAX_CANDIDATES || policy.slots > MAX_SLOTS {
         return Err(MixError::Limit);
     }
@@ -249,6 +272,12 @@ pub fn allocate(
             feasible.retain(|&(_, group)| spaced(group));
         } else {
             result.spacing_relaxations += 1;
+        }
+        if draw % 5 != 4
+            && let Some(relevant) = relevant
+            && feasible.iter().any(|&(index, _)| relevant[index])
+        {
+            feasible.retain(|&(index, _)| relevant[index]);
         }
         let total: u64 = feasible
             .iter()
