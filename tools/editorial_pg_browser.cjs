@@ -226,10 +226,13 @@ async function observedCard(page,card,campaign,before,response,events){
   await stripForm.getByLabel('Начало (UTC)',{exact:true}).fill(startInput);
   await stripForm.getByLabel('Окончание (UTC)',{exact:true}).fill(endInput);
   await stripForm.getByLabel('Приоритет (0–100)',{exact:true}).fill('90');
+  await stripForm.getByLabel('Цель наблюдений за 24 часа',{exact:true}).fill('500');
   await submit(page,stripForm);
   const stripCampaign=Number(new URL(page.url()).searchParams.get('changed'));
   assert.ok(stripCampaign>0);
   const stripManagement=page.locator(`[data-editorial-management="${stripCampaign}"]`);
+  assert.equal(sql(`SELECT daily_view_target FROM editorial_campaigns WHERE id=${stripCampaign}`),'500');
+  assert.match(await stripManagement.locator('[data-home-daily-target]').innerText(),/500/);
   await stripManagement.getByText('Предпросмотр карточки',{exact:true}).click();
   assert.equal(await stripManagement.locator('[data-flow-proof]').count(),0);
   await action(page,stripCampaign,'activate');
@@ -285,7 +288,10 @@ async function observedCard(page,card,campaign,before,response,events){
     assert.equal(geometry.horizontal,'auto');
     assert.ok(geometry.row.every(top=>Math.abs(top-geometry.row[0])<1));
     if(width===390)assert.ok(geometry.scrollWidth>geometry.width,'mobile shelf must scroll horizontally');
-    if(expectObservations)await observedCard(publicPage,first,stripCampaign,beforeView,response,publicEvents);
+    if(expectObservations){
+      await first.scrollIntoViewIfNeeded();
+      await observedCard(publicPage,first,stripCampaign,beforeView,response,publicEvents);
+    }
     await strip.screenshot({path:path.join(shots,`editorial-home-strip-${width}.png`)});
   }
   await publicPage.locator(`[data-promo-strip] [data-editorial-campaign="${stripCampaign}"] a[data-flow-link]`).click();
@@ -294,7 +300,8 @@ async function observedCard(page,card,campaign,before,response,events){
   await action(page,stripCampaign,'pause');
   for(const campaign of otherStripCampaigns)await action(page,campaign,'pause');
   await publicPage.goto(base+'/');
-  assert.equal(await publicPage.locator('[data-promo-strip]').count(),0,'Paused promo strip remains visible');
+  assert.equal(await publicPage.locator('[data-promo-strip]').count(),1,'Organic shelf must remain after pause');
+  assert.equal(await publicPage.locator('[data-promo-strip] [data-editorial-campaign]').count(),0,'Paused assignments must not count as promoted');
   assert.equal(await publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"]`).count(),1,'The original home shelf should return');
   await action(page,campaigns[0],'end');
   await page.goto(base+PAGE);assert.equal(await page.locator(`[data-editorial-state="${campaigns[0]}"]`).count(),0);

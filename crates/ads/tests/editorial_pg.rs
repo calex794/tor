@@ -4,6 +4,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
+use tor_ads::domain::home_mix::{allocate, Candidate, Policy, Source};
 use tor_ads::{
     domain::editorial::*, repositories::editorial::PgEditorial, services::editorial::Editorial,
 };
@@ -14,6 +15,7 @@ struct Fixture {
     store: PgEditorial,
     admin: Administrator,
     stamp: u128,
+    extra_owners: Vec<i64>,
 }
 impl Fixture {
     async fn new() -> Self {
@@ -38,12 +40,16 @@ impl Fixture {
                 session_digest: admin.session_digest,
             },
             stamp,
+            extra_owners: Vec::new(),
         }
     }
     async fn book(&self, label: &str, access: &str) -> i64 {
-        sqlx::query_scalar("INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES($1,'ru',$2,'public',$3) RETURNING id")
+        self.owned_book(label, access, None).await
+    }
+    async fn owned_book(&self, label: &str, access: &str, owner: Option<i64>) -> i64 {
+        sqlx::query_scalar("INSERT INTO books(source_identity,target_language,title,visibility,access_level,owner_user_id) VALUES($1,'ru',$2,'public',$3,$4) RETURNING id")
             .bind(format!("ci:editorial:{}:{label}",self.stamp)).bind(format!("Editorial <safe> {label}"))
-            .bind(access).fetch_one(&self.pool).await.unwrap()
+            .bind(access).bind(owner).fetch_one(&self.pool).await.unwrap()
     }
     async fn create(&self, book: i64, slot: PromotionSlot, key: u32) -> Receipt {
         Editorial::new(&self.store)
@@ -70,11 +76,24 @@ impl Fixture {
         self.act(&draft, Action::Activate, key + 1).await.unwrap()
     }
     async fn clean(self) {
+        let pattern = format!("ci:editorial:{}:%", self.stamp);
+        let mut tx = self.pool.begin().await.unwrap();
+        // Owned fixtures get a B-09 membership automatically. Only remove
+        // memberships of this isolated fixture before deleting its books.
+        sqlx::query(
+            "DELETE FROM book_members m USING books b
+             WHERE m.book_id=b.id AND b.source_identity LIKE $1",
+        )
+        .bind(&pattern)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
         sqlx::query("DELETE FROM books WHERE source_identity LIKE $1")
-            .bind(format!("ci:editorial:{}:%", self.stamp))
-            .execute(&self.pool)
+            .bind(&pattern)
+            .execute(&mut *tx)
             .await
             .unwrap();
+        tx.commit().await.unwrap();
         // Administrative receipts remain immutable even after source deletion.
         sqlx::query("DELETE FROM account_roles WHERE user_id=$1")
             .bind(self.admin.user_id)
@@ -83,6 +102,11 @@ impl Fixture {
             .unwrap();
         sqlx::query("DELETE FROM users WHERE id=$1")
             .bind(self.admin.user_id)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        sqlx::query("DELETE FROM users WHERE id=ANY($1::bigint[])")
+            .bind(&self.extra_owners)
             .execute(&self.pool)
             .await
             .unwrap();
@@ -141,6 +165,7 @@ fn create(book_id: i64, slot: PromotionSlot) -> Command {
             starts_at: date(now - 60),
             ends_at: date(now + 3600),
             priority: 20,
+            daily_view_target: None,
         }),
     }
 }
@@ -430,6 +455,7 @@ async fn serving_rechecks_book_age_session_explicit_hide_schedule_and_each_slot(
         starts_at: date(now + 600),
         ends_at: date(now + 1200),
         priority: 100,
+        daily_view_target: None,
     });
     let future = service
         .execute(&f.admin, &key_string(998), &denied)
@@ -679,33 +705,15 @@ async fn chapter_end_editorial_skips_disjoint_genres_but_preserves_other_slots()
     f.clean().await;
 }
 
-fn matches_home_rotation(eligible: &[i64], actual: &[i64], before: i64, after: i64) -> bool {
-    [before, after].into_iter().any(|bucket| {
-        let start = bucket.rem_euclid(eligible.len() as i64) as usize;
-        eligible
-            .iter()
-            .cycle()
-            .skip(start)
-            .take(actual.len())
-            .copied()
-            .eq(actual.iter().copied())
-    })
-}
-
-#[test]
-fn home_rotation_covers_every_position_with_a_stable_candidate_set() {
-    let ids = [11, 12, 13, 14];
-    assert!(matches_home_rotation(&ids, &[11, 12], 0, 0));
-    assert!(matches_home_rotation(&ids, &[12, 13], 1, 1));
-    assert!(matches_home_rotation(&ids, &[13, 14], 2, 2));
-    assert!(matches_home_rotation(&ids, &[14, 11], 3, 3));
-    assert!(!matches_home_rotation(&ids, &[11, 12], 2, 2));
-}
+#[path = "editorial_pg/home_mixed.rs"]
+mod home_mixed;
+#[path = "editorial_pg/pacing_target.rs"]
+mod pacing_target;
 
 #[tokio::test]
 #[ignore]
 async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
-    let fixture = Fixture::new().await;
+    let mut fixture = Fixture::new().await;
     let book = fixture.book("promo-home-strip", "basic").await;
     let active = fixture
         .active(book, PromotionSlot::HomePromoStrip, 501)
@@ -736,19 +744,46 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
         .iter()
         .any(|card| card.campaign_id == active.campaign_id));
 
+    for index in 0..4 {
+        let owner = user(
+            &fixture.pool,
+            &format!("editorial-owner-{}-{index}", fixture.stamp),
+            false,
+        )
+        .await;
+        fixture.extra_owners.push(owner.user_id);
+    }
     let mut books = Vec::new();
-    for index in 0..42_u32 {
-        let id = fixture.book(&format!("promo-row-{index}"), "basic").await;
-        fixture
-            .active(id, PromotionSlot::HomePromoStrip, 1000 + index * 2)
+    for index in 0..50_u32 {
+        let group = if index < 20 { 0 } else { (index - 20) / 10 + 1 };
+        let owner = fixture.extra_owners[group as usize];
+        let id = fixture
+            .owned_book(&format!("promo-row-{index}"), "basic", Some(owner))
             .await;
-        books.push(id);
+        let mut command = create(id, PromotionSlot::HomePromoStrip);
+        let priority = (index % 5) * 20;
+        command.details.as_mut().unwrap().priority = i16::try_from(priority).unwrap();
+        let key = 1000 + index * 2;
+        let draft = editorial
+            .execute(&fixture.admin, &key_string(key), &command)
+            .await
+            .unwrap();
+        fixture
+            .act(&draft, Action::Activate, key + 1)
+            .await
+            .unwrap();
+        books.push(Candidate {
+            book_id: id,
+            owner_user_id: Some(owner),
+            source: Source::Editorial,
+            weight: priority + 1,
+        });
     }
     fixture
-        .active(books[1], PromotionSlot::HomePromoStrip, 2000)
+        .active(books[1].book_id, PromotionSlot::HomePromoStrip, 2000)
         .await;
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
-        .bind(books[0])
+        .bind(books[0].book_id)
         .execute(&fixture.pool)
         .await
         .unwrap();
@@ -766,11 +801,27 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
         .unwrap();
     assert_eq!(row.len(), 40);
     let ids = row.iter().map(|card| card.book_id).collect::<Vec<_>>();
-    assert!(matches_home_rotation(&books[1..], &ids, before, after));
+    let eligible = &books[1..];
+    assert!([before, after].into_iter().any(|bucket| {
+        allocate(eligible, Policy::editorial_only(), bucket)
+            .unwrap()
+            .indices
+            .into_iter()
+            .map(|index| eligible[index].book_id)
+            .eq(ids.iter().copied())
+    }));
     assert_eq!(
         ids.iter().collect::<std::collections::HashSet<_>>().len(),
         40
     );
+    for owner in &fixture.extra_owners {
+        let count = eligible
+            .iter()
+            .filter(|candidate| candidate.owner_user_id == Some(*owner))
+            .filter(|candidate| ids.contains(&candidate.book_id))
+            .count();
+        assert!(count <= 12);
+    }
     let fallback = editorial
         .cards(None, PromotionSlot::HomeFeatured, None)
         .await

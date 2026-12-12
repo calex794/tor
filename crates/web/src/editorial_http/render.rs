@@ -27,9 +27,17 @@ fn security(csrf: &str) -> String {
         hidden("command_key", &generate_session_token())
     )
 }
-fn dates(start: &str, end: &str, priority: i16) -> String {
+fn dates(start: &str, end: &str, priority: i16, target: Option<i64>, show_target: bool) -> String {
+    let target_input = if show_target {
+        format!(
+            r#"<label>Цель наблюдений за 24 часа<input class="ui-input" type="text" inputmode="numeric" pattern="[1-9][0-9]*" name="daily_view_target" value="{}"></label><p class="promotion-hint">Только верхняя витрина. Пустое поле оставляет обычный вес. Цель не является гарантией показов или платным лимитом; корректировка возможна после полного подтверждённого окна.</p>"#,
+            target.map(|value| value.to_string()).unwrap_or_default()
+        )
+    } else {
+        String::new()
+    };
     format!(
-        r#"<p class="promotion-hint">Все даты и время вводятся в UTC (на 3 часа раньше Москвы). Расписание действует до указанного окончания; интервал — не более 366 суток.</p><div class="promotion-form-grid"><label>Начало (UTC)<input class="ui-input" type="datetime-local" name="starts_at_utc" step="1" value="{}" required></label><label>Окончание (UTC)<input class="ui-input" type="datetime-local" name="ends_at_utc" step="1" value="{}" required></label></div><label>Приоритет (0–100)<input class="ui-input" type="number" name="priority" min="0" max="100" value="{priority}" required></label><p class="promotion-hint">Более высокий приоритет получает преимущество перед другими допустимыми назначениями.</p>"#,
+        r#"<p class="promotion-hint">Все даты и время вводятся в UTC (на 3 часа раньше Москвы). Расписание действует до указанного окончания; интервал — не более 366 суток.</p><div class="promotion-form-grid"><label>Начало (UTC)<input class="ui-input" type="datetime-local" name="starts_at_utc" step="1" value="{}" required></label><label>Окончание (UTC)<input class="ui-input" type="datetime-local" name="ends_at_utc" step="1" value="{}" required></label></div><label>Приоритет (0–100)<input class="ui-input" type="number" name="priority" min="0" max="100" value="{priority}" required></label><p class="promotion-hint">Более высокий приоритет получает преимущество перед другими допустимыми назначениями.</p>{target_input}"#,
         escape_html(start.strip_suffix('Z').unwrap_or("")),
         escape_html(end.strip_suffix('Z').unwrap_or(""))
     )
@@ -68,6 +76,17 @@ fn campaign(c: &Campaign, csrf: &str) -> String {
         c.book_id,
         c.revision
     );
+    if c.slot == PromotionSlot::HomePromoStrip {
+        let target = c
+            .daily_view_target
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "Не задана".into());
+        write!(
+            body,
+            "<p data-home-daily-target>Цель наблюдений за 24 часа: {target}</p>"
+        )
+        .unwrap();
+    }
     if c.status != "ended" {
         let options = if c.status == "active" {
             "<option value=\"pause\">Приостановить</option>"
@@ -76,7 +95,7 @@ fn campaign(c: &Campaign, csrf: &str) -> String {
         };
         write!(body,"<form class=\"admin-form promotion-form\" method=\"post\" action=\"{PATH}\" data-editorial-state=\"{}\">{}{}{}<label>Действие<select class=\"ui-select\" name=\"action\">{options}<option value=\"end\">Завершить навсегда</option></select></label><p class=\"promotion-hint\">Завершение необратимо. Для другого места или книги создайте новый черновик.</p><button class=\"ui-button ui-button--primary\" type=\"submit\">Применить</button></form>",c.id,security(csrf),hidden("campaign_id",&c.id.to_string()),hidden("expected_revision",&c.revision.to_string())).unwrap();
         if c.status != "active" {
-            write!(body,"<details class=\"promotion-details\"><summary>Изменить расписание и приоритет</summary><form class=\"admin-form promotion-form\" method=\"post\" action=\"{PATH}\">{}{}{}{}{}{}{}<button class=\"ui-button ui-button--primary\" type=\"submit\">Сохранить изменения</button></form></details>",security(csrf),hidden("action","update"),hidden("campaign_id",&c.id.to_string()),hidden("expected_revision",&c.revision.to_string()),hidden("book_id",&c.book_id.to_string()),hidden("slot",c.slot.as_str()),dates(&c.starts_at,&c.ends_at,c.priority)).unwrap();
+            write!(body,"<details class=\"promotion-details\"><summary>Изменить расписание и приоритет</summary><form class=\"admin-form promotion-form\" method=\"post\" action=\"{PATH}\">{}{}{}{}{}{}{}<button class=\"ui-button ui-button--primary\" type=\"submit\">Сохранить изменения</button></form></details>",security(csrf),hidden("action","update"),hidden("campaign_id",&c.id.to_string()),hidden("expected_revision",&c.revision.to_string()),hidden("book_id",&c.book_id.to_string()),hidden("slot",c.slot.as_str()),dates(&c.starts_at,&c.ends_at,c.priority,c.daily_view_target,c.slot==PromotionSlot::HomePromoStrip)).unwrap();
         }
     }
     if c.discoverable {
@@ -131,7 +150,7 @@ pub(super) fn page(
     write!(
         content,
         "</select></label>{}<button class=\"ui-button ui-button--primary\" type=\"submit\">Создать черновик</button></form></section>",
-        dates("", "", 0)
+        dates("", "", 0, None, true)
     )
     .unwrap();
     content.push_str(r#"<section class="promotion-records" aria-label="Назначения"><h2>Назначения</h2><p>Показы и переходы измеряются отдельно от чтения. Чтение за период не доказывает эффект конкретного размещения.</p>"#);

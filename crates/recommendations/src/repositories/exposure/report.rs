@@ -158,7 +158,7 @@ fn validate(filter: &ExposureFilter, book: Option<i64>) -> Result<(), ExposureEr
     }
     Ok(())
 }
-async fn limits(tx: &mut Transaction<'_, Postgres>) -> Result<(), ExposureError> {
+pub(super) async fn limits(tx: &mut Transaction<'_, Postgres>) -> Result<(), ExposureError> {
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         .execute(&mut **tx)
         .await?;

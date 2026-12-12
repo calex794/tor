@@ -73,6 +73,7 @@ pub(super) struct CommandForm {
     starts_at_utc: Option<String>,
     ends_at_utc: Option<String>,
     priority: Option<i16>,
+    daily_view_target: Option<String>,
 }
 // HTML datetime-local has no offset. Only the explicitly UTC-named fields
 // may use it; the existing RFC3339 representation stays accepted unchanged.
@@ -92,6 +93,15 @@ fn utc_input(value: &str) -> Result<String, StatusCode> {
     } else {
         format!("{value}Z")
     })
+}
+
+fn optional_target(value: Option<&str>) -> Result<Option<i64>, StatusCode> {
+    match value {
+        None | Some("") => Ok(None),
+        Some(value) => positive(value)
+            .map(Some)
+            .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY),
+    }
 }
 
 impl CommandForm {
@@ -126,6 +136,7 @@ impl CommandForm {
                 starts_at,
                 ends_at,
                 priority: self.priority.ok_or(StatusCode::UNPROCESSABLE_ENTITY)?,
+                daily_view_target: optional_target(self.daily_view_target.as_deref())?,
             })
         } else {
             if self.book_id.is_some()
@@ -135,6 +146,7 @@ impl CommandForm {
                 || self.starts_at_utc.is_some()
                 || self.ends_at_utc.is_some()
                 || self.priority.is_some()
+                || self.daily_view_target.is_some()
             {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
@@ -199,6 +211,19 @@ mod tests {
             "2026-11-11T12:34:56.1",
         ] {
             assert_eq!(utc_input(bad), Err(StatusCode::UNPROCESSABLE_ENTITY));
+        }
+    }
+
+    #[test]
+    fn optional_target_accepts_blank_or_positive_canonical_integer() {
+        assert_eq!(optional_target(None), Ok(None));
+        assert_eq!(optional_target(Some("")), Ok(None));
+        assert_eq!(optional_target(Some("500")), Ok(Some(500)));
+        for bad in ["0", "-1", "0500", "1.5", "1e3", "9223372036854775808"] {
+            assert_eq!(
+                optional_target(Some(bad)),
+                Err(StatusCode::UNPROCESSABLE_ENTITY)
+            );
         }
     }
 

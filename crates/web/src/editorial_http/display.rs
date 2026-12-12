@@ -1,3 +1,4 @@
+mod home_pacing;
 mod home_strip;
 
 use crate::{auth_cookies::CookiePolicy, pages};
@@ -5,9 +6,9 @@ use axum::{http::HeaderMap, response::Html};
 use std::{collections::HashSet, fmt::Write as _, sync::Arc, time::Duration};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_ads::{
-    domain::editorial::{EditorialCard, Viewer},
+    domain::editorial::{EditorialCard, HomeCard, Viewer},
     repositories::editorial::PgEditorial,
-    services::editorial::Editorial,
+    services::{editorial::Editorial, home::HomeShelf},
 };
 use tor_contracts::exposure::{
     CardObservation, EditorialPlacement, ObservationIssuer, PromotionSlot,
@@ -29,11 +30,16 @@ pub(crate) fn configured(
         let (accounts, cookies) = control.browser_context();
         (accounts.clone(), cookies.clone())
     });
-    Some(DisplayRuntime::new(
-        PgEditorial::new(catalog.pool()),
-        PgRecommendations::new(catalog.pool()),
-        authority,
-    ))
+    Some(
+        DisplayRuntime::new(
+            PgEditorial::new(catalog.pool()),
+            PgRecommendations::new(catalog.pool()),
+            authority,
+        )
+        .with_home_pacing(
+            tor_recommendations::repositories::exposure::PgExposure::new(catalog.pool()),
+        ),
+    )
 }
 
 pub(crate) async fn book(
@@ -65,6 +71,7 @@ pub(crate) struct DisplayRuntime {
     authority: Option<(PgAccounts, CookiePolicy)>,
     enabled: bool,
     home_covers: Option<crate::cover_delivery::CoverDelivery>,
+    home_pacing: Option<home_pacing::HomePacingCache>,
 }
 impl DisplayRuntime {
     pub(crate) fn new(
@@ -78,7 +85,19 @@ impl DisplayRuntime {
             authority,
             enabled: super::enabled(),
             home_covers: None,
+            home_pacing: None,
         }
+    }
+
+    fn with_home_pacing(
+        mut self,
+        exposure: tor_recommendations::repositories::exposure::PgExposure,
+    ) -> Self {
+        self.home_pacing = Some(home_pacing::HomePacingCache::new(
+            self.store.clone(),
+            exposure,
+        ));
+        self
     }
 
     pub(crate) fn with_home_covers(
@@ -103,46 +122,89 @@ impl DisplayRuntime {
             .unwrap_or_default()
     }
 
+    async fn viewer(&self, headers: &HeaderMap) -> Option<Option<Viewer>> {
+        if let Some((accounts, cookies)) = &self.authority
+            && let Some(token) = cookies.session_token(headers)
+        {
+            let session_digest = session_token_digest(&token);
+            let actor = accounts.session_actor(&session_digest).await.ok()??;
+            return Some(Some(Viewer {
+                user_id: actor.actor.user_id.get(),
+                session_digest,
+            }));
+        }
+        Some(None)
+    }
+
     async fn home_markup(
         &self,
-        cards: &[EditorialCard],
-        viewer: Option<&Viewer>,
-        remaining: Duration,
+        headers: &HeaderMap,
         issuer: Option<&dyn ObservationIssuer>,
     ) -> String {
+        let started = tokio::time::Instant::now();
+        let operation = async {
+            let viewer = self.viewer(headers).await?;
+            let pacing = self.home_pacing.as_ref().and_then(|cache| cache.snapshot());
+            // Optional explicit-ranking read, not a behavioral collector.
+            let interests = if let Some(viewer) = &viewer {
+                tokio::time::timeout(
+                    Duration::from_millis(40),
+                    self.previews
+                        .reader_interests(viewer.user_id, &viewer.session_digest),
+                )
+                .await
+                .ok()
+                .and_then(Result::ok)
+            } else {
+                None
+            };
+            HomeShelf::new(&self.store)
+                .cards_with_interests(viewer.as_ref(), pacing.as_deref(), interests.as_ref())
+                .await
+                .ok()
+        };
+        // Leave part of the shared homepage budget for optional cover metadata
+        // and the historical lower editorial fallback if the shelf is organic.
+        let cards = tokio::time::timeout(Duration::from_millis(250), operation)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         if cards.is_empty() {
             return String::new();
         }
-        let started = tokio::time::Instant::now();
-        let budget = remaining.saturating_sub(Duration::from_millis(25));
-        let occupied = cards.iter().map(|card| card.book_id).collect::<Vec<_>>();
-        let organic_budget = budget.min(Duration::from_millis(75));
-        let organic = if organic_budget.is_zero() || occupied.len() >= 40 {
-            Vec::new()
-        } else {
-            tokio::time::timeout(
-                organic_budget,
-                self.previews.home_organic_fill(
-                    viewer.map(|value| (value.user_id, &value.session_digest)),
-                    &occupied,
-                ),
-            )
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .unwrap_or_default()
-        };
-        let ids = occupied
-            .into_iter()
-            .chain(organic.iter().map(|(id, _)| *id))
-            .take(40)
+        let ids = cards
+            .iter()
+            .map(HomeCard::book_id)
             .filter_map(|id| u64::try_from(id).ok())
             .collect::<Vec<_>>();
-        let cover_budget = budget
+        let budget = Duration::from_millis(325)
             .saturating_sub(started.elapsed())
-            .min(Duration::from_millis(100));
-        let covers = self.home_cover_ids(&ids, cover_budget).await;
-        home_strip::render(cards, &organic, &covers, issuer)
+            .min(Duration::from_millis(75));
+        let covers = self.home_cover_ids(&ids, budget).await;
+        let markup = home_strip::render(&cards, &covers, issuer);
+        // This shelf is attached after the main homepage's CDN projection.
+        // Project its own approved images as well, using only existing B
+        // authority and a bounded optional budget. Keep origin proxy on error.
+        let budget = Duration::from_millis(350)
+            .saturating_sub(started.elapsed())
+            .min(Duration::from_millis(50));
+        if budget.is_zero() || covers.is_empty() {
+            return markup;
+        }
+        let projection = tokio::time::timeout(
+            budget,
+            crate::cover_http::opt_in_cdn_html(
+                self.home_covers.as_ref(),
+                Html(markup.clone()),
+                &ids,
+            ),
+        )
+        .await;
+        match projection {
+            Ok(Ok((html, _))) => html.0,
+            _ => markup,
+        }
     }
 
     pub(crate) async fn attach(
@@ -164,6 +226,10 @@ impl DisplayRuntime {
         if !html.0.contains(marker) {
             return html;
         }
+        if slot == PromotionSlot::HomePromoStrip {
+            let markup = self.home_markup(headers, observation).await;
+            return Html(html.0.replace(marker, &markup));
+        }
         let started = tokio::time::Instant::now();
         let operation = async {
             // Empty slots need neither session resolution nor a transaction.
@@ -171,20 +237,7 @@ impl DisplayRuntime {
             if !self.store.has_live_candidates(slot, host).await.ok()? {
                 return None;
             }
-            let viewer = if let Some((accounts, cookies)) = &self.authority {
-                if let Some(token) = cookies.session_token(headers) {
-                    let session_digest = session_token_digest(&token);
-                    let actor = accounts.session_actor(&session_digest).await.ok()??;
-                    Some(Viewer {
-                        user_id: actor.actor.user_id.get(),
-                        session_digest,
-                    })
-                } else {
-                    None
-                }
-            } else {
-                None
-            };
+            let viewer = self.viewer(headers).await?;
             Editorial::new(&self.store)
                 .cards(viewer.as_ref(), slot, host)
                 .await
@@ -199,12 +252,6 @@ impl DisplayRuntime {
             .flatten()
             .unwrap_or_default();
         let remaining = Duration::from_millis(400).saturating_sub(started.elapsed());
-        if slot == PromotionSlot::HomePromoStrip {
-            let markup = self
-                .home_markup(&cards, viewer.as_ref(), remaining, observation)
-                .await;
-            return Html(html.0.replace(marker, &markup));
-        }
         let preview_budget = remaining.min(Duration::from_millis(150));
         let previews = if slot == PromotionSlot::ChapterEndFree
             && !cards.is_empty()
@@ -252,7 +299,13 @@ fn render_cards_with_previews(
         .first()
         .is_some_and(|card| card.slot == PromotionSlot::HomePromoStrip)
     {
-        return home_strip::render(cards, &[], &HashSet::new(), issuer);
+        let row = cards
+            .iter()
+            .take(40)
+            .cloned()
+            .map(HomeCard::Editorial)
+            .collect::<Vec<_>>();
+        return home_strip::render(&row, &HashSet::new(), issuer);
     }
     let mut items = String::new();
     for card in cards.iter().take(4) {
