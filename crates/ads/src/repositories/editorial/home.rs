@@ -27,13 +27,20 @@ impl HomeShelfStore for PgEditorial {
         // books and sweep the full positive ID range with a rotating cursor.
         let sql = format!(
             "{VISIBLE_CTE},
-             active AS MATERIALIZED (
-               SELECT DISTINCT ON(c.book_id) c.book_id,b.title,b.owner_user_id,
-                      c.id AS campaign_id,c.revision,c.priority
-               FROM editorial_campaigns c JOIN visible b ON b.id=c.book_id
+             live_campaigns AS MATERIALIZED (
+               SELECT DISTINCT ON(c.book_id) c.book_id,c.id AS campaign_id,
+                      c.revision,c.priority
+               FROM editorial_campaigns c
                WHERE c.slot='home_promo_strip' AND c.status='active'
                  AND c.starts_at<=now() AND c.ends_at>now()
                ORDER BY c.book_id,c.priority DESC,c.id
+             ), active AS MATERIALIZED (
+               SELECT c.book_id,b.title,b.owner_user_id,c.campaign_id,c.revision,c.priority
+               FROM live_campaigns c
+               JOIN LATERAL (
+                 SELECT b.title,b.owner_user_id FROM visible b
+                 WHERE b.id=c.book_id OFFSET 0
+               ) b ON true
              ), ranked AS (
                SELECT active.*,row_number() OVER(ORDER BY campaign_id)-1 AS position,
                       count(*) OVER() AS pool_size
@@ -97,11 +104,12 @@ impl HomeShelfStore for PgEditorial {
             .bind(WALK_STRIDE)
             .fetch_all(&mut *tx)
             .await?;
+        // The entire candidate snapshot is owned; no DB checkout during allocation.
+        tx.commit().await?;
         if rows.len() > MAX_CANDIDATES {
             return Err(EditorialError::Unavailable);
         }
         let Some(first) = rows.first() else {
-            tx.commit().await?;
             return Ok(Vec::new());
         };
         let bucket: i64 = first.try_get("bucket")?;
@@ -148,7 +156,6 @@ impl HomeShelfStore for PgEditorial {
             .into_iter()
             .map(|index| cards[index].clone())
             .collect();
-        tx.commit().await?;
         Ok(selected)
     }
 }

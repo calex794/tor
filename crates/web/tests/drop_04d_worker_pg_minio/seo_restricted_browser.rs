@@ -48,6 +48,7 @@ pub(super) async fn check(f: &Fixture, open: u64, restricted: u64, paid: u64) {
     });
     let config = serde_json::json!({
         "origin": origin,
+        "book": f.book,
         "open": open,
         "restricted": restricted,
         "paid": paid,
@@ -84,4 +85,5 @@ pub(super) async fn check(f: &Fixture, open: u64, restricted: u64, paid: u64) {
         String::from_utf8_lossy(&output.stderr)
     );
     println!("AUTH_READ_RESTRICTED_CHROMIUM_PASS: desktop, mobile, native login, PACK, logout");
+    println!("ENOT07_BOOK_FOLLOW_OK: sitemap, canonical, guest read, login, follow, unfollow");
 }

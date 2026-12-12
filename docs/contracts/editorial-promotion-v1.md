@@ -206,3 +206,37 @@ Tests: real PG mixed 16 active/44 ordinary books across four owners, 40 unique, 
 The 512 limit is a working candidate/allocator bound, NOT a catalogue size limit and not a measured optimum. Supersedes the fixed 256/256 split and newest-only organic pool from HOME-03B. Up to 256 active editorial candidates retain the existing circular window. Organic receives the remaining budget (256–512), including at most one quarter for newest eligible books. The rest is a circular ID-keyset walk across the publicly classified catalogue: start at a deterministic UTC five-minute bucket pivot over the positive public Book ID span, advance by 192 ID positions per bucket, query ascending IDs at/after the pivot, then wrap to IDs below it to fill remaining slots. Exclude recent IDs and all eligible active top assignments from both parts; same live discovery/session/age/Hide gate, unique Book IDs, no new user state. The minimum exploration capacity is 192, equal to the step, so every eligible ordinary Book can enter a candidate window over a sweep of a stable ID span (subject to live eligibility; recent candidates already enter separately). ID gaps and catalogue changes affect coverage time, this is not uniform sampling or a guaranteed impression. Bounds use existing public Book index predicates; SQL plans, actual rows visited and latency remain unmeasured. No ORDER BY random() on the whole catalogue. A later policy adds popularity/deficit signals and calibrated pool limits. Existing temporary source caps, owner rules and no-paid policy unchanged.
 
 Regression: disposable PG fixture of 800 books, 400 newest by one owner and 400 older across three owners. Requires 40 unique ordinary cards, participation of older inventory and <=12 from newest owner. Exact-head tests required. No schema, deployment or new financial operations.
+
+### HOME-02A synchronization with A4
+
+The accepted A4 candidate-first CTE is shared by the strict and weighted
+paths. Only the home promo strip changes terminal ordering and cap:
+bounded rotating window of up to 512 authorized winners, then weighted
+sampling to 40. Non-home SQL is byte-for-byte A4, with the original four
+parameters; receipt/host/genre regression retained. The read-only
+transaction commits before CPU-only allocation, not while holding a
+connection for sampling. No cached rights, new visibility predicate,
+session change, timeout or pool setting. HOME-02A remains a preparatory
+allocator, not the target mixed 40-card policy or a demonstrated speedup.
+Full CI on synchronized head required; old 40-top-priority HTTP fixture
+cannot validate a weighted sampler because its membership contract differs.
+
+### HOME-03A synchronization and acceptance repair
+
+The mixed pool now deduplicates active editorial assignments before applying
+the same live visibility gate by book ID. The organic pool, source ceilings
+(10 editorial, zero paid in mixed preview), owner policy, rotating cursor
+and exact ACL remain unchanged. Other strict placements retain A4 SQL
+byte-for-byte; editorial-only owner metadata is hydrated only after the
+bounded weighted pool. Both allocation paths commit before CPU-only work.
+
+Prior CI 48869975426 showed 20/25 success. Three editorial PG assertions
+reached fixture cleanup and failed on book_members foreign keys. Cleanup
+now removes only the memberships of that test's own synthetic books before
+book deletion. The prior S3 test detected origin images in the new strip
+because it was rendered after the public homepage CDN pass. The strip
+uses the existing trusted read-only CDN resolver in the remaining
+homepage budget (up to 75ms), keeping origin fallback and all existing
+CDN/CSP assertions. Also fix the nested-if lint. The independent browser
+CSP failure remains unclassified; do not weaken that test. New exact-head
+full CI required; no speedup or acceptance claim until measured.

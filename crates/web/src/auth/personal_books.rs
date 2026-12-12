@@ -192,7 +192,7 @@ fn book_details(book: &PersonalBook, chapters: &[PersonalChapterSummary]) -> Str
 fn chapter_detail(chapter: &PersonalChapter) -> String {
     format!(
         "<section class=\"section\"><div class=\"container\"><h1>{}</h1>\
-         <pre style=\"white-space:pre-wrap;overflow-wrap:anywhere\">{}</pre>\
+         <pre class=\"reader-piece__text\">{}</pre>\
          <p><a href=\"/personal-books/{}/chapters/{}/edit\">Редактировать главу</a> · \
          <a href=\"/personal-books/{}\">Оглавление</a></p></div></section>",
         escape_html(&chapter.title),

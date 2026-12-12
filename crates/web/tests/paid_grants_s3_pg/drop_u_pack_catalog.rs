@@ -2,6 +2,8 @@
 //! identity, become partial, overlap, or alter existing SINGLE references.
 use super::*;
 
+#[path = "drop_u_paid_asset_source.rs"]
+mod paid_asset_source;
 #[path = "drop_u_paid_source.rs"]
 mod paid_source;
 #[path = "drop_u_pack_source.rs"]
@@ -37,7 +39,11 @@ fn denied(url: &str, sql: &str, message: &str) {
         .output()
         .unwrap();
     assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains(message));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains(message),
+        "expected {message:?}; got {stderr}"
+    );
 }
 
 fn copy_header(id: &str) -> String {
@@ -50,7 +56,12 @@ fn copy_header(id: &str) -> String {
     )
 }
 
-pub(super) async fn verify(url: &str, owner: i64, store: &S3PrivateStore, kek: &Arc<ContentKek>) {
+pub(super) async fn verify(
+    url: &str,
+    owner: i64,
+    (registry, store, kek): (&PgStorageRegistry, &S3PrivateStore, &Arc<ContentKek>),
+    base_app: &Router,
+) {
     assert_eq!(env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
     assert_eq!(env::var("TOR_TEST_S3_ENDPOINT").as_deref(), Ok(ENDPOINT));
     assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
@@ -227,4 +238,11 @@ pub(super) async fn verify(url: &str, owner: i64, store: &S3PrivateStore, kek: &
     selected_source::verify(url, store, kek, &packs, &sources[0].0, &id).await;
     paid_source::verify(url, owner, book, (store, kek, &packs), &sources[1].0, &id).await;
     println!("DROP_U_ENCRYPTED_PACK_CATALOG_OK");
+    Box::pin(paid_asset_source::verify(
+        url,
+        owner,
+        (registry, store, kek),
+        base_app,
+    ))
+    .await;
 }

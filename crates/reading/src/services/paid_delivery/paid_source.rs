@@ -1,6 +1,8 @@
 //! C: verified server-side text for an independently D-authorized paid edition.
 //! No route, direct exposure fact or administrator authority is created here.
+mod asset;
 use super::{current_free::validate_encrypted_free, denied, verified_source::validate_body};
+pub use asset::read_paid_encrypted_asset_source;
 use tor_contracts::paid_delivery::{
     Actor, ChapterVersionPort, ChapterVersionRef, DeliveryError, EncryptedObjectRef,
     EntitlementDecision, EntitlementPort, PositiveId, VerifiedChapterSourcePort,

@@ -1,4 +1,5 @@
 //! BOOK-06: explicit preview/confirm for scheduling unscheduled FREE drafts.
+use super::preview_recovery::{conflict, retry_preview};
 use super::{
     deny, error, layout, pages, private_response, session_token_digest, AuthState, OrderForm,
 };
@@ -49,7 +50,8 @@ pub(super) fn chapter_numbers_with_min(
     Ok(numbers)
 }
 
-pub(super) fn controls(book: i64, csrf: &str, selected: &str) -> String {
+pub(super) fn controls(book: i64, csrf: &str, selected: &str, utc: &str) -> String {
+    let utc = pages::escape_html(utc);
     let csrf = pages::escape_html(csrf);
     format!(
         r#"<section id="bulk-free-schedule"><h2>Отложить несколько глав</h2>
@@ -59,7 +61,7 @@ pub(super) fn controls(book: i64, csrf: &str, selected: &str) -> String {
 <input id="bulk-free-numbers" class="ui-input" value="{selected}" name="bulk_numbers" maxlength="1200" required aria-describedby="bulk-free-numbers-help">
 <p id="bulk-free-numbers-help">Список через запятую (2, 4, 7) или диапазон без пропущенных номеров (5-10).</p>
 <label for="bulk-free-utc">Общая дата и время (UTC)</label>
-<input id="bulk-free-utc" class="ui-input" name="bulk_utc" type="datetime-local" required>
+<input id="bulk-free-utc" class="ui-input" name="bulk_utc" type="datetime-local" value="{utc}" required>
 <input type="hidden" name="action" value="bulk_schedule_preview">
 <input type="hidden" name="csrf_token" value="{csrf}">
 <button class="ui-button" type="submit">Проверить массовую отложку</button>
@@ -118,14 +120,7 @@ fn render_preview(
     private_response(layout(book, &csrf, &content), &cookies)
 }
 
-fn conflict(state: &AuthState, headers: &HeaderMap, book: i64) -> Response {
-    let (csrf, cookies) = state.cookies.csrf_for_page(headers);
-    let content = r#"<p role="alert">Отложка не назначена. Проверьте, что книга одобрена, а все выбранные главы остаются бесплатными черновиками без расписания, и повторите предпросмотр.</p>"#;
-    private_response(
-        (StatusCode::CONFLICT, layout(book, &csrf, content)),
-        &cookies,
-    )
-}
+pub(super) const CONFLICT: &str = "Отложка не назначена. Проверьте, что книга одобрена, а все выбранные главы остаются бесплатными черновиками без расписания, и повторите предпросмотр.";
 
 pub(super) async fn submit(
     state: &AuthState,
@@ -147,7 +142,9 @@ pub(super) async fn submit(
         };
         let numbers = match chapter_numbers(raw) {
             Ok(numbers) => numbers,
-            Err(err) => return error(err),
+            Err(err) => {
+                return retry_preview(state, headers, actor, book, &input, err).await;
+            }
         };
         return match state
             .authoring
@@ -155,8 +152,7 @@ pub(super) async fn submit(
             .await
         {
             Ok(preview) => render_preview(state, headers, &preview, utc),
-            Err(AuthorError::Conflict) => conflict(state, headers, book),
-            Err(err) => error(err),
+            Err(err) => retry_preview(state, headers, actor, book, &input, err).await,
         };
     }
 
@@ -187,7 +183,7 @@ pub(super) async fn submit(
             );
             private_response(layout(book, &csrf, &content), &cookies)
         }
-        Err(AuthorError::Conflict) => conflict(state, headers, book),
+        Err(AuthorError::Conflict) => conflict(state, headers, book, CONFLICT),
         Err(err) => error(err),
     }
 }

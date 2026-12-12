@@ -225,7 +225,7 @@ impl RankingSnapshot {
             return Ok(None);
         };
         let groups = tier_groups(&self.ranks);
-        let mid = (s.low_position + s.high_position) / 2;
+        let mid = i32::midpoint(s.low_position, s.high_position);
         let mut positions = (s.low_position..=s.high_position).collect::<Vec<_>>();
         positions.sort_by_key(|n| ((i64::from(*n) - i64::from(mid)).abs(), *n));
         for position in positions {

@@ -228,7 +228,12 @@ async fn c_15_follow_is_idempotent_actor_scoped_and_not_an_entitlement() {
     let one = format!("tor-dev-session={first_token}; tor-dev-csrf={csrf}");
     let two = format!("tor-dev-session={second_token}; tor-dev-csrf={csrf}");
     let guest_page = book_page(&app, public, "").await;
-    assert!(guest_page.contains("href=\"/login\">Следить за книгой"));
+    let login = format!("href=\"/login?next=/books/{public}\">Следить за книгой");
+    assert!(guest_page.contains(&login));
+    assert!(!guest_page.contains(&format!("action=\"/me/books/{public}/follow\"")));
+    let expired = book_page(&app, public, "tor-dev-session=expired").await;
+    assert!(expired.contains(&login));
+    assert!(!expired.contains(&format!("action=\"/me/books/{public}/follow\"")));
     assert!(!guest_page.contains(&format!("/me/books/{public}/chapters/new")));
     assert!(!guest_page.contains("<!--BOOK_OWNER_"));
     let initial_page = book_page(&app, public, &one).await;

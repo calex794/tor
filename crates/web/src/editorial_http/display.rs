@@ -104,15 +104,15 @@ impl DisplayRuntime {
     }
 
     async fn viewer(&self, headers: &HeaderMap) -> Option<Option<Viewer>> {
-        if let Some((accounts, cookies)) = &self.authority {
-            if let Some(token) = cookies.session_token(headers) {
-                let session_digest = session_token_digest(&token);
-                let actor = accounts.session_actor(&session_digest).await.ok()??;
-                return Some(Some(Viewer {
-                    user_id: actor.actor.user_id.get(),
-                    session_digest,
-                }));
-            }
+        if let Some((accounts, cookies)) = &self.authority
+            && let Some(token) = cookies.session_token(headers)
+        {
+            let session_digest = session_token_digest(&token);
+            let actor = accounts.session_actor(&session_digest).await.ok()??;
+            return Some(Some(Viewer {
+                user_id: actor.actor.user_id.get(),
+                session_digest,
+            }));
         }
         Some(None)
     }
@@ -149,7 +149,28 @@ impl DisplayRuntime {
             .saturating_sub(started.elapsed())
             .min(Duration::from_millis(75));
         let covers = self.home_cover_ids(&ids, budget).await;
-        home_strip::render(&cards, &covers, issuer)
+        let markup = home_strip::render(&cards, &covers, issuer);
+        // This strip is attached after the public homepage CDN pass. Resolve
+        // its own approved URLs, preserving the existing same-origin fallback.
+        let budget = Duration::from_millis(375)
+            .saturating_sub(started.elapsed())
+            .min(Duration::from_millis(75));
+        if !budget.is_zero()
+            && !covers.is_empty()
+            && std::env::var("TOR_CDN_COVER_HTML_ENABLED").as_deref() == Ok("1")
+            && let Ok(Ok((projected, _))) = tokio::time::timeout(
+                budget,
+                crate::cover_http::opt_in_cdn_html(
+                    self.home_covers.as_ref(),
+                    Html(markup.clone()),
+                    &ids,
+                ),
+            )
+            .await
+        {
+            return projected.0;
+        }
+        markup
     }
 
     pub(crate) async fn attach(

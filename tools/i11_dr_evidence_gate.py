@@ -95,14 +95,22 @@ def parse_utc(value):
 
 
 def review_report(report):
-    if not isinstance(report, dict) or set(report) != KEYS:
-        raise Refused("incomplete or unexpected DR evidence fields")
+    if not isinstance(report, dict):
+        raise Refused("DR evidence must be one JSON object")
+    missing = KEYS.difference(report)
+    if missing:
+        # Only names from the local schema may appear in operator diagnostics.
+        raise Refused("missing DR evidence fields: " + ", ".join(sorted(missing)))
+    if set(report) != KEYS:
+        raise Refused("unexpected DR evidence fields; compare with the schema 2 template")
     if type(report["schema_version"]) is not int or report["schema_version"] != SCHEMA_VERSION:
         raise Refused("unsupported DR evidence schema")
     if report["status"] != "REVIEW_READY":
         raise Refused("report must be REVIEW_READY, not a self-declared acceptance")
-    if not isinstance(report["source_sha"], str) or not HEX_COMMIT.fullmatch(report["source_sha"]):
-        raise Refused("exact 40-character source commit required")
+    source_sha = report["source_sha"]
+    if (not isinstance(source_sha, str) or not HEX_COMMIT.fullmatch(source_sha)
+            or source_sha == "0" * 40):
+        raise Refused("source_sha requires the exact nonzero 40-character source commit")
     if (not isinstance(report["postgres_version"], str)
             or not re.fullmatch(r"18(?:\.\d+)?", report["postgres_version"])):
         raise Refused("PostgreSQL 18 version required")
@@ -112,21 +120,26 @@ def review_report(report):
     sha = report["source_inventory_manifest_sha256"]
     if not isinstance(sha, str) or not HEX_SHA.fullmatch(sha) or sha == "0" * 64:
         raise Refused("independent pre-incident manifest digest required")
-    for flag in REQUIRED_TRUE:
-        if report[flag] is not True:
-            raise Refused("required independent DR control is missing or false")
+    incomplete = [flag for flag in REQUIRED_TRUE if report[flag] is not True]
+    if incomplete:
+        raise Refused("required independent DR control lacks confirmation: " + ", ".join(incomplete))
     for field in REQUIRED_REFS:
         value = report[field]
         if (not isinstance(value, str) or not SAFE_REFERENCE.fullmatch(value)
                 or "://" in value or value.startswith(("http:", "https:"))):
-            raise Refused("redacted operator evidence reference missing or unsafe")
-    clocks = {key: parse_utc(report[key]) for key in CLOCK_FIELDS}
+            raise Refused(f"{field} requires a redacted operator evidence reference")
+    clocks = {}
+    for key in CLOCK_FIELDS:
+        try:
+            clocks[key] = parse_utc(report[key])
+        except Refused as error:
+            raise Refused(f"{key} requires a valid UTC time in YYYY-MM-DDTHH:MM:SSZ") from error
     lost = clocks["t_loss_utc"]
     source = clocks["t_latest_source_commit_utc"]
     restored = clocks["t_latest_restored_commit_utc"]
     ready = clocks["t_recovered_service_utc"]
     if not restored <= source <= lost <= ready:
-        raise Refused("DR evidence has inconsistent witness or recovery clock order")
+        raise Refused("check UTC order: restored commit <= source commit <= loss <= recovery")
     rpo = int((source - restored).total_seconds())
     rto = int((ready - lost).total_seconds())
     for field, actual, limit in (
@@ -134,8 +147,10 @@ def review_report(report):
         ("measured_rto_seconds", rto, RTO_LIMIT_SECONDS),
     ):
         recorded = report[field]
-        if type(recorded) is not int or recorded != actual or recorded > limit:
-            raise Refused("DR RPO/RTO missing, inconsistent or outside operator targets")
+        if actual > limit:
+            raise Refused(f"{field} outside operator targets ({limit}s max); repeat the drill")
+        if type(recorded) is not int or recorded != actual:
+            raise Refused(f"{field} must match the UTC witness difference in whole seconds")
     return rpo, rto
 
 
@@ -149,7 +164,9 @@ def load_report(path):
         if len(raw) > MAX_REPORT_BYTES:
             raise Refused("oversized DR report")
         obj = json.loads(raw, object_pairs_hook=unique_object_fields)
-    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+    except Refused:
+        raise
+    except (OSError, ValueError, RecursionError) as error:
         raise Refused("invalid or unreadable DR report") from error
     return obj
 

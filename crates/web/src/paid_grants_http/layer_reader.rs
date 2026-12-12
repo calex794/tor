@@ -7,6 +7,7 @@ pub(super) async fn layer_reader(
     Path(raw_chapter): Path<String>,
     headers: HeaderMap,
     source: Option<axum::Extension<paid_source::PaidVerifiedSource>>,
+    assets: Option<axum::Extension<paid_source::asset::PaidVerifiedAssetSource>>,
 ) -> Response {
     if !state.layer_reader_enabled {
         return deny(StatusCode::NOT_FOUND);
@@ -51,8 +52,13 @@ pub(super) async fn layer_reader(
         Err(status) => return deny(status),
     };
     let mut response = private_response(shell, &cookies);
+    let image_sources = if source.is_some() && assets.is_some() {
+        "'self' blob:"
+    } else {
+        "'self'"
+    };
     let csp = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; \
+        "default-src 'none'; script-src 'self'; style-src 'self'; img-src {image_sources}; \
          connect-src 'self' {s3_origin}; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
     );
     let Ok(value) = HeaderValue::from_str(&csp) else {

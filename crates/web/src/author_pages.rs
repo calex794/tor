@@ -249,13 +249,17 @@ pub(crate) fn project_details_fields(details: &ProjectDetails) -> String {
 
 /// New-book registration always remains in the open-only preparation mode.
 pub(crate) fn guest_reading_fields(policy: GuestReadingPolicy) -> String {
-    guest_reading_fields_for_policy(policy, false)
+    guest_fields(policy, false, false)
 }
 
 pub(crate) fn guest_reading_fields_for_policy(
     policy: GuestReadingPolicy,
     pilot_enabled: bool,
 ) -> String {
+    guest_fields(policy, pilot_enabled, true)
+}
+
+fn guest_fields(policy: GuestReadingPolicy, pilot_enabled: bool, editing: bool) -> String {
     debug_assert!(pilot_enabled || policy.mode() == "open");
     let (open, restricted, label, hint) = if pilot_enabled {
         let restricted = policy.mode() == "login_preview";
@@ -292,6 +296,10 @@ pub(crate) fn guest_reading_fields_for_policy(
         .replace("<!--GUEST_RESTRICTED_LABEL-->", label)
         .replace("<!--GUEST_HINT-->", hint)
         .replace("<!--GUEST_CUTOFF-->", &policy.open_through().to_string())
+        .replace(
+            "<!--GUEST_REQUIRED-->",
+            if editing { " required" } else { "" },
+        )
         .replace("<!--GUEST_PERCENTS-->", &options)
 }
 
