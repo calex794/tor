@@ -133,8 +133,8 @@ async fn snapshots_deduplicate_accounts_not_links_and_removals_are_not_history()
                 follow_accounts: followers
             }
         );
-        assert_eq!(report.previous.library_links, if days == 7 { 1 } else { 0 });
-        assert_eq!(report.previous.follow_links, if days == 7 { 1 } else { 0 });
+        assert_eq!(report.previous.library_links, i64::from(days == 7));
+        assert_eq!(report.previous.follow_links, i64::from(days == 7));
         let at = ::time::OffsetDateTime::parse(
             &report.measured_at_utc,
             &::time::format_description::well_known::Rfc3339,

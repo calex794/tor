@@ -211,6 +211,7 @@ impl SketchSnapshot {
         self.transitions[from.index()][to.index()][gap.index()]
     }
 
+    #[must_use]
     pub fn with_dropped(mut self, dropped: u64) -> Self {
         self.dropped_events = dropped;
         self
