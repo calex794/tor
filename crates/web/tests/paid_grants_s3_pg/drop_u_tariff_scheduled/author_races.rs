@@ -1,6 +1,6 @@
 //! Real author writes between selected-byte retrieval and tariff commit.
-use super::*;
 use super::fences::{fenced_source, Fence};
+use super::*;
 use std::future::Future;
 use tokio::sync::Barrier;
 use tor_accounts::{
@@ -107,11 +107,7 @@ async fn disable(fixture: &Fixture<'_>, session: &str) {
     );
 }
 
-async fn edit(
-    url: &str,
-    actor: (i64, &str),
-    storage: (&S3PrivateStore, &Arc<ContentKek>),
-) {
+async fn edit(url: &str, actor: (i64, &str), storage: (&S3PrivateStore, &Arc<ContentKek>)) {
     let (fixture, old, claim) = setup(url, actor, storage, "edit").await;
     let publisher = PgPaidAuthorPublisher::new(
         PgCatalog::connect(url).await.unwrap(),
@@ -162,11 +158,7 @@ async fn edit(
     disable(&fixture, actor.1).await;
 }
 
-async fn policy(
-    url: &str,
-    actor: (i64, &str),
-    storage: (&S3PrivateStore, &Arc<ContentKek>),
-) {
+async fn policy(url: &str, actor: (i64, &str), storage: (&S3PrivateStore, &Arc<ContentKek>)) {
     let (fixture, old, claim) = setup(url, actor, storage, "policy").await;
     let opening = ScheduledTariffOpening {
         owner: actor.0,
