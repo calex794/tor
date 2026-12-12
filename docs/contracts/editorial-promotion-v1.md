@@ -240,3 +240,19 @@ homepage budget (up to 75ms), keeping origin fallback and all existing
 CDN/CSP assertions. Also fix the nested-if lint. The independent browser
 CSP failure remains unclassified; do not weaken that test. New exact-head
 full CI required; no speedup or acceptance claim until measured.
+
+### HOME-03A fixture retirement and main retarget
+
+HOME-02A #1759 exact dd25e131 passed 25/25, repository rules and
+PERF-STATIC, squash merged at 798a850c. All six accepted path blobs
+match that merge. Retarget this child to main and require fresh full CI.
+The 6674e740 CI passed 23/25, including S3/CDN and browser acceptance;
+the three editorial PG tests again failed only in cleanup, now because
+revenue_share_assignments references book_members. Replace hard
+deletion of owned synthetic books with admin_hold and assert zero
+materializable fixture books. Keep financial and membership history
+intact, revoke and verify fixture extra-owner/viewer sessions, and
+retain those isolated identities until disposable database reset.
+Unowned synthetic books retain their original deletion path. No
+production migration, permission bypass, disabled constraint or
+weakened allocation assertion. Test-only cleanup correction.
