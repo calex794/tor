@@ -49,6 +49,8 @@ psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -c "
    pg_relation_size('public.home_release_facts_order_idx'),
    pg_relation_size('public.home_release_chapter_identity_idx')
  FROM home_release_facts;" | tee "$out/projection-size.txt"
+export HOME_ORGANIC_EVIDENCE="$out/organic-sql"
+python3 tests/load/home_organic_parity.py
 
 
 
@@ -67,7 +69,7 @@ start_server() {
   DATABASE_URL="$TEST_DATABASE_URL" TOR_LISTEN_ADDR=127.0.0.1:3097 \
    TOR_PUBLIC_ORIGIN=http://127.0.0.1:3097 TOR_AUTH_ENABLED=1 \
    TOR_PAID_CHECKOUT_ENABLED=0 TOR_EDITORIAL_PROMOTION_ENABLED=1 \
-   TOR_CI_HOME_RELEASE_VARIANT="$variant" TOR_CI_HOME_SQLX_TIMING=1 TOR_CI_PERF02_POOL_TIMING=1 \
+   TOR_CI_HOME_RELEASE_VARIANT=r3 TOR_CI_HOME_ORGANIC_VARIANT="$variant" TOR_CI_HOME_SQLX_TIMING=1 TOR_CI_PERF02_POOL_TIMING=1 \
    ./target/release/tor-web > "$out/server.log" 2>&1 &
   server_pid="$!"
   ready=0
@@ -112,7 +114,7 @@ run_profile() {
 
 root="$out"
 for round in 1 2; do
-  if [[ "$round" == 1 ]]; then order=(r0 r3); else order=(r3 r0); fi
+  if [[ "$round" == 1 ]]; then order=(m0 m1); else order=(m1 m0); fi
   for variant in "${order[@]}"; do
     out="$root/round-$round-$variant"
     mkdir -p "$out"
@@ -143,7 +145,8 @@ for trial in sorted(root.glob("round-*-*")):
             def get(name,key):
                 m=metrics.get(name,{})
                 return m.get(key,m.get("values",{}).get(key))
-            for name in ("home_attempts","home_complete","home_missing_strip",
+            for name in ("home_attempts","home_complete","home_guest_requests","home_member_requests",
+                         "home_guest_complete","home_member_complete","home_missing_strip",
                          "home_incomplete_strip","home_acl_or_duplicate_error",
                          "home_http_or_cache_error","home_sqlx_measured",
                          "home_sqlx_missing","home_release_oracle_error","dropped_iterations"):
@@ -163,16 +166,15 @@ for trial in sorted(root.glob("round-*-*")):
         rows.append(row)
 (root/"mixed-home.json").write_text(json.dumps(rows,indent=2)+"\n")
 for row in rows:
-    print("HOME_MIXED_RELEASE_AB",json.dumps(row),flush=True)
+    print("HOME_MIXED_ORGANIC_AB",json.dumps(row),flush=True)
 if len(rows)!=16 or not all(row["measured"] for row in rows):
     raise SystemExit("missing measured mixed-home stage")
 if any(r["home_acl_or_duplicate_error"]!=0 or r["home_release_oracle_error"]!=0 or r["home_sqlx_missing"]!=0 or
        r["home_sqlx_measured"]!=r["home_attempts"]-r["home_http_or_cache_error"]
        for r in rows):
     raise SystemExit("authority, release parity or SQLx evidence missing")
-# A failing R0 control is a recorded baseline limitation, not a reason
-# to discard all R3 evidence. Candidate controls must still pass.
-if any(r["mode"]=="control" and r["variant"]=="r3" and r["k6_result"]!="PASS" for r in rows):
-    raise SystemExit("R3 mixed-home control failed")
+# A failing M0 control remains baseline evidence. M1 must pass.
+if any(r["mode"]=="control" and r["variant"]=="m1" and r["k6_result"]!="PASS" for r in rows):
+    raise SystemExit("M1 mixed-home control failed")
 PY
 git diff --exit-code

@@ -13,6 +13,19 @@ pub(super) const EDITORIAL_POOL_LIMIT: i64 = 256;
 // The minimum exploration budget is 256 - 64 = 192 candidates.
 const WALK_STRIDE: i64 = 192;
 
+// Diagnostic only. The production variant stays the exact original SQL.
+fn isolated_ordered_organic() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("calex794/tor")
+            && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-mixed-load-01")
+            && std::env::var("DATABASE_URL").as_deref()
+                == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
+            && std::env::var("TOR_CI_HOME_ORGANIC_VARIANT").as_deref() == Ok("m1")
+    })
+}
+
 #[async_trait]
 impl HomeShelfStore for PgEditorial {
     async fn home_cards(&self, viewer: Option<&Viewer>) -> Result<Vec<HomeCard>, EditorialError> {
@@ -116,6 +129,11 @@ impl HomeShelfStore for PgEditorial {
                     floor(extract(epoch FROM now()))::bigint AS now_epoch
              FROM (SELECT * FROM editorial_pool UNION ALL SELECT * FROM organic_pool) p"
         );
+        let sql = if isolated_ordered_organic() {
+            format!("{VISIBLE_CTE},{}", include_str!("home_ordered_probe.sql"))
+        } else {
+            sql
+        };
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(viewer.map(|v| v.user_id))
             .bind(viewer.map(|v| v.session_digest.as_slice()))

@@ -1,0 +1,136 @@
+"""Exact same-snapshot pool parity and SQL-plan evidence, isolated CI only."""
+import hashlib
+import json
+import os
+import subprocess
+from pathlib import Path
+
+OUT = Path(os.environ["HOME_ORGANIC_EVIDENCE"])
+APP = os.environ["TEST_DATABASE_URL"]
+OWNER = os.environ["MIGRATOR_URL"]
+MANIFEST = json.loads(Path("tests/load/home_organic_queries.json").read_text())
+QUERIES = MANIFEST["variants"]
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def psql(sql, owner=False):
+    p = subprocess.run(
+        ["psql", "-X", "-qAt", "-v", "ON_ERROR_STOP=1",
+         "-d", OWNER if owner else APP],
+        input=sql, text=True, capture_output=True, timeout=90,
+        env={**os.environ, "LC_ALL": "C", "PGCONNECT_TIMEOUT": "5"},
+    )
+    require(p.returncode == 0, p.stderr[-3000:])
+    return p.stdout.strip()
+
+
+def check_guard():
+    expected = {
+        "GITHUB_ACTIONS": "true", "GITHUB_EVENT_NAME": "pull_request",
+        "GITHUB_REPOSITORY": "calex794/tor",
+        "GITHUB_HEAD_REF": "i/tor-home-mixed-load-01",
+        "PGHOST": "127.0.0.1",
+        "TEST_DATABASE_URL": "postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci",
+        "MIGRATOR_URL": "postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci",
+    }
+    require(all(os.environ.get(k) == v for k, v in expected.items()), "not isolated")
+    require(psql("SELECT current_database(),current_user;") == "tor_ci|tor_app", "wrong role")
+    require(psql("SELECT current_database(),current_user;", True) == "tor_ci|tor_migrator",
+            "wrong migration role")
+    prefix = Path("crates/ads/src/repositories/editorial/visibility.rs").read_text().split('r#"', 1)[1].split('"#;', 1)[0]
+    source = Path(MANIFEST["baseline_source"]).read_text()
+    require(QUERIES["m0"].startswith(prefix + ","), "baseline visibility drift")
+    require(QUERIES["m0"][len(prefix)+1:] in source, "baseline SQL drift")
+    candidate = prefix + "," + Path("crates/ads/src/repositories/editorial/home_ordered_probe.sql").read_text()
+    require(candidate == QUERIES["m1"], "candidate source drift")
+
+
+def prepared():
+    return "\n".join(
+        f"PREPARE {name}(bigint,bytea,bigint,bigint,bigint) AS {sql};"
+        for name, sql in QUERIES.items()
+    )
+
+
+def compare(label, actor, digest, mutation=None):
+    tx = "BEGIN ISOLATION LEVEL REPEATABLE READ" + (";" if mutation else " READ ONLY;")
+    args = f"{actor},{digest},256,512,192"
+    result = psql(
+        tx + "\nSET LOCAL statement_timeout='5s';\nSET LOCAL lock_timeout='75ms';\n"
+        + (mutation + "\n" if mutation else "") + prepared()
+        + f"\n\\echo M0\nEXECUTE m0({args});\n\\echo M1\nEXECUTE m1({args});\nROLLBACK;"
+    ).splitlines()
+    a, b = result.index("M0"), result.index("M1")
+    old, new = sorted(result[a+1:b]), sorted(result[b+1:])
+    require(old == new, f"{label}: candidate row mismatch {len(old)}/{len(new)}")
+    require(len(old) <= 512 and len({r.split("|")[0] for r in old}) == len(old),
+            f"{label}: invalid pool")
+    invalid = label in ("bad-digest", "revoked", "expired")
+    require((len(old) == 0) if invalid else (len(old) == 512),
+            f"{label}: unexpected pool size {len(old)}")
+    return {"case": label, "rows": len(old),
+            "sha256": hashlib.sha256("\n".join(old).encode()).hexdigest()}
+
+
+def explain(label, variant, actor, digest, mode):
+    args = f"{actor},{digest},256,512,192"
+    result = psql("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\n"
+                  "SET LOCAL statement_timeout='5s';\n"
+                  f"SET LOCAL plan_cache_mode='{mode}';\n"
+                  + prepared()
+                  + f"\nEXPLAIN (ANALYZE,BUFFERS,FORMAT JSON,TIMING OFF) EXECUTE {variant}({args});\nROLLBACK;")
+    plan = json.loads(result)
+    (OUT/f"{label}-{variant}-{mode}.json").write_text(json.dumps(plan, indent=2)+"\n")
+    return {"case": label, "variant": variant, "mode": mode,
+            "execution_ms": plan[0]["Execution Time"],
+            "planning_ms": plan[0]["Planning Time"],
+            "shared_hit_blocks": plan[0]["Plan"].get("Shared Hit Blocks"),
+            "shared_read_blocks": plan[0]["Plan"].get("Shared Read Blocks")}
+
+
+def main():
+    check_guard()
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT/"manifest.json").write_text(json.dumps(MANIFEST, indent=2)+"\n")
+    members = []
+    for reader in (1, 2, 40, 500):
+        uid = int(psql(f"SELECT id FROM users WHERE email_normalized='home-load-reader-{reader}@example.invalid';"))
+        digest = hashlib.sha256(str(reader).zfill(43).encode()).hexdigest()
+        members.append((reader, str(uid), f"decode('{digest}','hex')"))
+    _, uid, digest = members[0]
+    plans = [explain("before-index-guest", "m0", "NULL", "NULL", "force_custom_plan"),
+             explain("before-index-member", "m0", uid, digest, "force_custom_plan")]
+    # Same additional index in both HTTP arms. It is not a migration or
+    # a production index decision. Measure its build time and disk bytes.
+    psql("""CREATE INDEX home_organic_probe_recent_idx ON public.books(created_at DESC,id DESC)
+             WHERE visibility='public' AND visibility_status='active'
+               AND NOT admin_hold AND NOT is_deleted;
+             ANALYZE public.books;""", True)
+    size = int(psql("SELECT pg_relation_size('public.home_organic_probe_recent_idx');"))
+    cases = [compare("guest", "NULL", "NULL")]
+    for reader, actor, token in members:
+        cases.append(compare(f"member-{reader}", actor, token))
+    cases.extend([
+        compare("bad-digest", uid, "decode(repeat('00',32),'hex')"),
+        compare("revoked", uid, digest,
+                f"UPDATE sessions SET revoked_at=now() WHERE user_id={uid} AND token_hash={digest};"),
+        compare("expired", uid, digest,
+                f"UPDATE sessions SET expires_at=now()-interval '1 second' WHERE user_id={uid} AND token_hash={digest};"),
+        compare("held-newest", "NULL", "NULL",
+                "UPDATE books SET admin_hold=true WHERE id BETWEEN 99961 AND 99980;"),
+    ])
+    for label, actor, token in (("guest", "NULL", "NULL"), ("member", uid, digest)):
+        for mode in ("force_custom_plan", "force_generic_plan"):
+            for variant in QUERIES:
+                plans.append(explain(label, variant, actor, token, mode))
+    evidence = {"cases": cases, "plans": plans, "extra_index_bytes": size}
+    (OUT/"summary.json").write_text(json.dumps(evidence, indent=2)+"\n")
+    print("HOME_ORGANIC_PARITY", json.dumps(evidence), flush=True)
+
+
+if __name__ == "__main__":
+    main()

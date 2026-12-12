@@ -26,6 +26,8 @@ if (!['control', 'steady', 'burst'].includes(mode) ||
 
 const attempts = new Counter('home_attempts');
 const delivered = new Counter('home_complete');
+const guestComplete = new Counter('home_guest_complete');
+const memberComplete = new Counter('home_member_complete');
 const missing = new Counter('home_missing_strip');
 const invalid = new Counter('home_incomplete_strip');
 const authority = new Counter('home_acl_or_duplicate_error');
@@ -175,6 +177,8 @@ export default function () {
   members.add(member ? 1 : 0);
   (member ? memberLatency : guestLatency).add(res.timings.duration);
   delivered.add(complete ? 1 : 0);
+  guestComplete.add(!member && complete ? 1 : 0);
+  memberComplete.add(member && complete ? 1 : 0);
   missing.add(page && !shelf.strip ? 1 : 0);
   invalid.add(page && shelf.strip && !shelf.full ? 1 : 0);
   authority.add(shelf.invalid ? 1 : 0);

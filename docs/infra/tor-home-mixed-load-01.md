@@ -82,3 +82,46 @@ error gate. Record exact source/projection parity and total bytes
 of projection and indexes. This does not isolate write amplification,
 which needs a separate paired write experiment. No production change
 or migration execution outside disposable CI; never merge this PR.
+
+## R0/R3 paired evidence and M0/M1 organic candidate probe
+
+Run 49038490898, exact c7968818, job 150838956200, artifact
+16644199531, completed all 16 stages. Same catalogue 100000 dense,
+99963 eligible basic including 3 legitimate additional IDs.
+At 100 RPS round 1 R0/R3 actual HTTP 21.57/47.36 req/s,
+p95 10000.79/4512.14ms, 79/0 HTTP or cache failures,
+1024/585 dropped iterations; round 2 23.29/46.18 req/s,
+p95 9640.95/4695.73ms, 0/0 errors. Zero full mixed pages at 100.
+Control 2/4 for every arm. At 5 RPS over both rounds R0 4/151
+complete, R3 10/152; at 25 RPS R0 1/636, R3 2/704.
+No detected ACL, receipt, duplicate or release-order error.
+R3 improves throughput but cannot fix mixed selection alone.
+
+M0 exact current mixed SQL. M1 changes only the three organic
+candidate traversals (recent, after pivot, wrap). Drive from canonical
+books in the required order, correlated LATERAL OFFSET 0 into the
+unchanged visible gate by exact book ID, and correlated active
+campaign existence instead of scanning the materialized authorized
+campaign set for each organic candidate. For an already visible book,
+existence of a live campaign is equivalent to membership in active,
+including campaigns outside the editorial pool. Keep editorial ranking,
+budget, pivot, source caps, time snapshot, pacing and allocator unchanged.
+The canonical created_at and ID ordering matches the visible view.
+Use the diagnostic partial ordered recent index in BOTH arms; retain
+M0 pre-index plans, physical index bytes and post-index plans. This is
+not an approved production migration; index cost and plan shape matter.
+
+Before HTTP, compare every candidate row including receipt, metadata,
+pacing eligibility and bucket in the same RR transaction, sorted by
+book ID; guest, four member sessions, wrong digest, revoked/expired
+session and held newest prefix (mutations rolled back). Require
+512 unique rows for normal fixture and zero for invalid sessions.
+Preserve exact source SQL strings and custom/generic EXPLAIN JSON.
+No arbitrary early candidate limit, no stale permission or final
+shelf cache. Runtime 250/400ms and SQL 750/75ms budgets unchanged.
+Both arms use R3, same new index and existing shared fixture.
+Two reversed rounds, 4 controls + 5/25/100 arrivals/s per arm,
+16 stages. Report completeness separately for guests and members.
+Preflight plans are evidence, not proof of production speed;
+M1 control must pass and every authority/release check must pass.
+Do not merge diagnostic code/index. No production changes.
