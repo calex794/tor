@@ -187,7 +187,7 @@ async fn assert_images(fixture: &Fixture<'_>, old: &Buyer, new: &Buyer) {
 
 pub(super) async fn verify(fixture: &Fixture<'_>, store: &S3PrivateStore, kek: &Arc<ContentKek>) {
     let catalog = PgCatalog::connect(fixture.url).await.unwrap();
-    let pool = catalog.pool();
+    let pool = &catalog.pool();
     let books = PgPaidStorage::new(pool.clone());
     refund::terms(fixture);
     let old = buy(
