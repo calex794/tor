@@ -109,6 +109,19 @@ async fn homepage_with_session(
     let Some(catalog) = state.postgres.as_ref() else {
         return Ok(pages::home(&public_cards(state.books.as_ref(), 6).await?));
     };
+    // The frozen historical debug acceptance schema predates topic settings.
+    // Reuse REC's exact schema gate; never downgrade a live-schema failure.
+    #[cfg(debug_assertions)]
+    let session_digest = if session_digest.is_some()
+        && !tor_recommendations::repositories::PgRecommendations::new(catalog.pool())
+            .topic_preferences_available()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    {
+        None
+    } else {
+        session_digest
+    };
     let repository = PgShowcases::new(catalog.pool()).with_session_digest(session_digest);
     let latest = RecentShowcases::new(&repository)
         .latest_added(None, 12)
