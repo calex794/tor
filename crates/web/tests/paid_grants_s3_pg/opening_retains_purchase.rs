@@ -66,7 +66,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     );
     client.create_bucket().bucket(STORE).send().await.unwrap();
     let free_store = S3FreeChapterStore::new(client.clone(), STORE.to_owned()).unwrap();
-    let paid_store = S3PrivateStore::new(client.clone(), STORE.to_owned()).unwrap();
+    let paid_store = S3PrivateStore::new(client, STORE.to_owned()).unwrap();
     let catalog = PgCatalog::connect(&url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -391,8 +391,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
         "ENOT_OPENING_PRESERVES_PURCHASED_V1_TEXT_AND_PNG_WHILE_GUEST_GETS_V3_OK"
     )
     .unwrap();
-    drop_u_tariff_scheduled::verify(&url, (owner, &owner_session), (&paid_store, &kek, &client))
-        .await;
+    drop_u_tariff_scheduled::verify(&url, (owner, &owner_session), (&paid_store, &kek)).await;
     verify_multiple_openings(
         &url,
         (&accounts, owner),
@@ -426,7 +425,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     drop_u_current_encrypted::verify(&url, owner, (&paid_store, &kek, &legacy_store), &app).await;
     Box::pin(drop_u_encrypted_assets::verify(
         &url,
-        owner,
+        (owner, &owner_session),
         (&registry, &paid_store, &kek),
         &app,
     ))

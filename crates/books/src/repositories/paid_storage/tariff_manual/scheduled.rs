@@ -1,7 +1,10 @@
-//! DROP-U2e1: exact scheduled text opening, no chapter selection or timer.
+//! DROP-U2e1: exact scheduled text/illustrated opening, no chapter selection or timer.
 //! A committed occurrence has its own receipt identity, never a manual key.
 use super::*;
 use crate::repositories::postgres::{PaidOpeningSlotClaim, PgAuthoring};
+
+mod selection;
+pub use selection::{ScheduledTariffCandidate, ScheduledTariffPlan, ScheduledTariffWork};
 
 #[derive(Clone, Copy)]
 pub struct ScheduledTariffOpening<'a> {
@@ -44,15 +47,32 @@ impl PgPaidStorage {
         &self,
         opening: ScheduledTariffOpening<'_>,
     ) -> Result<Option<i64>, AuthorError> {
-        opening.validate()?;
+        self.preflight_scheduled_mode(opening, None).await
+    }
+
+    pub async fn preflight_scheduled_illustrated_tariff(
+        &self,
+        opening: ScheduledTariffOpening<'_>,
+        snapshot: &IllustratedTariffCandidate,
+    ) -> Result<Option<i64>, AuthorError> {
+        self.preflight_scheduled_mode(opening, Some(snapshot)).await
+    }
+
+    async fn preflight_scheduled_mode(
+        &self,
+        opening: ScheduledTariffOpening<'_>,
+        illustrated: Option<&IllustratedTariffCandidate>,
+    ) -> Result<Option<i64>, AuthorError> {
+        validate_snapshot(opening, illustrated)?;
         let change = opening.mutation();
         let mut tx = self.pool.begin().await.map_err(map_write)?;
         lock_book(&mut tx, change).await?;
-        let prior = replay_scheduled(&mut tx, opening).await?;
+        let prior = replay_scheduled(&mut tx, opening, receipt_assets(illustrated)).await?;
         if prior.is_none() {
-            lock_bound_slot(&mut tx, opening).await?;
+            lock_bound_slot(&mut tx, opening.claim).await?;
+            selection::require_next(&mut tx, opening).await?;
             lock_edition(&mut tx, change).await?;
-            recheck(&mut tx, change, None).await?;
+            recheck(&mut tx, change, illustrated).await?;
         }
         tx.commit().await.map_err(map_write)?;
         Ok(prior)
@@ -67,12 +87,33 @@ impl PgPaidStorage {
         opening: ScheduledTariffOpening<'_>,
         markdown: &str,
     ) -> Result<i64, AuthorError> {
-        opening.validate()?;
+        self.commit_scheduled_mode(opening, markdown, None).await
+    }
+
+    /// The concrete G caller must verify all selected body and asset bytes.
+    #[doc(hidden)]
+    pub async fn commit_scheduled_illustrated_after_verified_read(
+        &self,
+        opening: ScheduledTariffOpening<'_>,
+        snapshot: &IllustratedTariffCandidate,
+        markdown: &str,
+    ) -> Result<i64, AuthorError> {
+        self.commit_scheduled_mode(opening, markdown, Some(snapshot))
+            .await
+    }
+
+    async fn commit_scheduled_mode(
+        &self,
+        opening: ScheduledTariffOpening<'_>,
+        markdown: &str,
+        illustrated: Option<&IllustratedTariffCandidate>,
+    ) -> Result<i64, AuthorError> {
+        validate_snapshot(opening, illustrated)?;
         let change = opening.mutation();
-        validate_body(change, markdown, None)?;
+        validate_body(change, markdown, illustrated)?;
         let prefix = prepare_prefix(change, markdown)?;
         let mut tx = self.pool.begin().await.map_err(map_write)?;
-        let result = apply_scheduled(&mut tx, opening, prefix.as_ref()).await;
+        let result = apply_scheduled(&mut tx, opening, illustrated, prefix.as_ref()).await;
         match result {
             Ok(id) => {
                 tx.commit().await.map_err(map_write)?;
@@ -86,19 +127,34 @@ impl PgPaidStorage {
     }
 }
 
+fn validate_snapshot(
+    opening: ScheduledTariffOpening<'_>,
+    illustrated: Option<&IllustratedTariffCandidate>,
+) -> Result<(), AuthorError> {
+    opening.validate()?;
+    if let Some(snapshot) = illustrated
+        && (snapshot.body != *opening.expected || snapshot.assets().is_empty())
+    {
+        return Err(AuthorError::Conflict);
+    }
+    Ok(())
+}
+
 async fn apply_scheduled(
     tx: &mut Transaction<'_, Postgres>,
     opening: ScheduledTariffOpening<'_>,
+    illustrated: Option<&IllustratedTariffCandidate>,
     prefix: Option<&PreparedGuestPrefix>,
 ) -> Result<i64, AuthorError> {
     let change = opening.mutation();
     lock_book(tx, change).await?;
-    if let Some(id) = replay_scheduled(tx, opening).await? {
+    if let Some(id) = replay_scheduled(tx, opening, receipt_assets(illustrated)).await? {
         return Ok(id);
     }
-    lock_bound_slot(tx, opening).await?;
-    apply_price(tx, change, None).await?;
-    let receipt = insert_scheduled(tx, opening).await?;
+    lock_bound_slot(tx, opening.claim).await?;
+    selection::require_next(tx, opening).await?;
+    apply_price(tx, change, illustrated).await?;
+    let receipt = insert_scheduled(tx, opening, receipt_assets(illustrated)).await?;
     debit_slot(tx, opening.claim).await?;
     store_prefix(tx, change, prefix).await?;
     Ok(receipt)
@@ -106,9 +162,8 @@ async fn apply_scheduled(
 
 async fn lock_bound_slot(
     tx: &mut Transaction<'_, Postgres>,
-    opening: ScheduledTariffOpening<'_>,
+    claim: &PaidOpeningSlotClaim,
 ) -> Result<(), AuthorError> {
-    let claim = opening.claim;
     PgAuthoring::require_live_paid_opening_authorization(tx, claim.book_id, claim.policy_revision)
         .await?;
     PgAuthoring::lock_paid_opening_slot_for_commit(tx, claim).await?;
@@ -145,6 +200,7 @@ async fn lock_bound_slot(
 async fn replay_scheduled(
     tx: &mut Transaction<'_, Postgres>,
     opening: ScheduledTariffOpening<'_>,
+    assets: &str,
 ) -> Result<Option<i64>, AuthorError> {
     let old = opening.expected;
     let claim = opening.claim;
@@ -153,7 +209,7 @@ async fn replay_scheduled(
            AND version_id=$8 AND object_id=$9::uuid AND expected_revision=$10
            AND old_price_amount=$11 AND new_price_amount=0 AND plaintext_sha256=$12
            AND ciphertext_sha256=$13 AND ciphertext_bytes=$14 AND placement_generation=$15
-           AND pack_id IS NOT DISTINCT FROM $16::uuid AND asset_snapshot='[]'::jsonb)
+           AND pack_id IS NOT DISTINCT FROM $16::uuid AND asset_snapshot=$17::text::jsonb)
          FROM chapter_tariff_transition_receipts
          WHERE book_id=$1 AND authorization_id=$2
            AND target_at=to_timestamp($3::bigint::double precision) AND chapter_id=$4",
@@ -174,6 +230,7 @@ async fn replay_scheduled(
     .bind(old.ciphertext_bytes)
     .bind(old.placement_generation)
     .bind(old.pack_id.as_ref().map(|id| id.as_str()))
+    .bind(assets)
     .fetch_optional(&mut **tx)
     .await
     .map_err(map_write)?;
@@ -187,6 +244,7 @@ async fn replay_scheduled(
 async fn insert_scheduled(
     tx: &mut Transaction<'_, Postgres>,
     opening: ScheduledTariffOpening<'_>,
+    assets: &str,
 ) -> Result<i64, AuthorError> {
     let old = opening.expected;
     let claim = opening.claim;
@@ -197,7 +255,7 @@ async fn insert_scheduled(
           plaintext_sha256,ciphertext_sha256,ciphertext_bytes,placement_generation,pack_id,
           authorization_id,target_at,claim_epoch,asset_snapshot)
          VALUES($1,$2,$3,$4,$5,$6::uuid,$7,$7+1,$8,0,$9,$10,$11,$12,$13::uuid,
-                $14,to_timestamp($15::bigint::double precision),$16,'[]'::jsonb)
+                $14,to_timestamp($15::bigint::double precision),$16,$17::text::jsonb)
          RETURNING id",
     )
     .bind(claim.book_id)
@@ -216,6 +274,7 @@ async fn insert_scheduled(
     .bind(claim.policy_revision)
     .bind(claim.target_unix)
     .bind(claim.claim_epoch)
+    .bind(assets)
     .fetch_one(&mut **tx)
     .await
     .map_err(map_write)

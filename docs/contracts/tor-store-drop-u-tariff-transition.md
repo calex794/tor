@@ -382,3 +382,126 @@ SINGLE/PACK matrix and the support-linked superseded-edition/image/browser
 case. The latter helper uses a distinct file name; neither accepted money
 proof is overwritten. All prior required markers remain mandatory. No
 new runtime changes in this consolidation.
+
+## DROP-U2e2: scheduled PACK and illustrated opening (inactive)
+
+The scheduled CAS shares the full illustrated candidate validation and
+canonical asset_snapshot with the manual writer. Text and illustrated
+replay cannot impersonate each other. G verifies the selected body and
+every exact asset before the atomic B price/receipt/cap/slot transaction.
+The existing real PACK fixture opens a bound one-chapter occurrence with
+counted range reads, a deliberately unavailable SINGLE source and a
+failed Range attempt. No SINGLE fallback, PUT, HEAD or signing; exactly
+one successful scheduled read, no extra read on replay. The real illustrated
+fixture checks missing/corrupt image denial without a debit, exact image
+receipt, original edition and closed-slot replay with GET forbidden.
+Mandatory DROP_U_TARIFF_SCHEDULED_PACK_OK and
+DROP_U_TARIFF_SCHEDULED_ILLUSTRATED_OK. No new schema, policy, timer, route,
+or production activation. Combined illustrated PACK and policy/lease/draft
+race proof, ordered selection/recovery and stress remain separate gates.
+
+## DROP-U2e3a: ordered selection and lease recovery (inactive)
+
+One explicit step recovers the live committed count under the existing
+claim, resolves the owner from bound authorization, and chooses the first
+unopened PAID chapter ordered by chapter_no and id. Already receipted
+chapters in this occurrence cannot be charged again, even if reclosed.
+Held, hidden, draft, unsupported or missing editions are not silently
+skipped; a failed selected source stops the step. No paid chapters at all
+allows the existing empty-close operation; if all remaining paid chapters
+were already opened and reclosed, return a distinct non-mutating
+AlreadyOpenedOnly status, not false exhaustion. The scheduled writer
+requires the same next chapter before and after G I/O under the Book
+fence. The one-step dispatcher handles text and illustrated snapshots,
+never claims a new lease or falls back to the legacy copy writer.
+Real PG/MinIO fixture publishes chapters out of insertion order, rejects
+a later chapter, held head and source failure, then opens the first
+chapter, recovers its committed count, expires the disposable lease and
+reclaims the same occurrence through the real claim API. The old command
+returns its original receipt and the new epoch opens only the second
+chapter. Exact two successful reads, two receipts, two editions, no extra
+debit or write. Mandatory DROP_U_TARIFF_SCHEDULED_ORDER_RECOVERY_OK.
+This is one inactive step, not a production polling loop. Mid-I/O policy,
+owner, draft and lease fences, reclosed-only/empty edge cases, combined
+illustrated PACK and bounded worker integration/stress remain acceptance
+work. The strict chapter-number ordering and no-skip policy are explicit
+conservative choices until production review.
+
+## DROP-U2e3b: deterministic mid-read fences (inactive)
+
+Real disposable PG/MinIO tests rendezvous two verified SINGLE reads before
+returning bytes to the writer. Both exact commands must return one receipt;
+only one cap debit and one price revision may commit. A test-only provider
+wrapper also commits a chapter hold or expires the current slot lease after
+reading verified bytes but before returning them. Both stale commands must
+fail without changing the receipt, cap, slot progress or edition. Release
+the hold and reclaim the expired lease through the real claim API; only the
+new epoch can finish the remaining chapter. No PUT, HEAD, signature or PACK
+fallback during the witness. The fixture uses controlled SQL for the hold
+and expiry, not a production moderation or policy endpoint.
+Mandatory DROP_U_TARIFF_SCHEDULED_MID_READ_FENCES_OK. Policy replacement,
+owner transfer, working draft and illustrated/PACK concurrency, empty and
+reclosed-only edge cases, worker integration and stress remain separate gates.
+
+## DROP-U2e3c: live author mutations after provider I/O (inactive)
+
+Pause the real selected SINGLE provider after reading bytes; a second
+barrier releases it only after the actual author service commits. Bound the
+rendezvous by a timeout. Three isolated books exercise a published bodyless
+revision, disabling the current opening policy through authenticated CAS,
+and canonical owner transfer through A-issued password-bound step-up and B.
+Each stale opening must fail without a tariff receipt or cap debit, retain
+PAID access and the exact live edition. Reuse the still-valid claim after
+an edit only if the occurrence is still live; the witness instead disables
+its policy after verifying stale denial. The edit's legitimate new edition
+is counted separately from the rejected tariff operation. No production
+source changes, timer, route, schema or dependencies. Mandatory
+DROP_U_TARIFF_SCHEDULED_AUTHOR_RACES_OK. Working-draft, selector and
+illustrated PACK races, empty/reclosed-only cases and stress remain gates.
+
+## DROP-U2e3d: empty, reclosed and working-draft slot edges (inactive)
+
+Independent of the pending live-author-race checkpoint, three real isolated
+PG/MinIO fixtures exercise the exact scheduled step. A genuinely empty book
+closes its due slot without spending the cap or reading a provider. A paid
+chapter opened by the occurrence and subsequently reclosed by the real
+manual tariff service yields AlreadyOpenedOnly, not ClosedEmpty and not
+another debit; after a separate manual opening the slot can close empty.
+A prepared bodyless edit supplies an actual new version; a test-only SQL
+working-draft row deliberately makes the first paid chapter ineligible.
+The planner must return Blocked without provider I/O or skipping the later
+chapter. Removing that controlled fixture restores the normal ordered path.
+Version counts distinguish the prepared edit from tariff operations. The
+working-draft row is a defensive DB-state witness, not a production author
+workflow. Mandatory DROP_U_TARIFF_SCHEDULED_SLOT_EDGES_OK. No new runtime
+path, schema, dependencies or policy. Illustrated PACK, selected-placement
+races, worker integration and stress remain gates.
+
+## DROP-U2e4: illustrated selected PACK and placement fence (inactive)
+
+Real disposable PG/MinIO fixture: one bodyless paid chapter references two
+immutable PNGs, a second paid chapter supplies a neighboring frame. Upload
+and independently verify both existing ciphertexts as one PACK; select only
+the illustrated member. The exact scheduled opening must read the selected
+range and both individual image objects. A failed range, missing second image
+or corrupt second image preserves price, cap, slot and receipt count. Changing
+selection to SINGLE during the second image read must reject the old snapshot;
+reselect the same PACK at a newer generation and reject stale retries without
+I/O. The ordered step then opens only the first chapter. Exact receipt binds
+both assets, PACK identity and generation; replay needs no provider traffic.
+No writes, HEAD, signing or SINGLE body fallback in the read witness. Images
+remain separate encrypted assets; this is not a new image PACK format.
+Mandatory DROP_U_TARIFF_SCHEDULED_ILLUSTRATED_PACK_OK. No runtime activation,
+new schema, policy or dependency. Reconcile independently accepted author
+and slot-edge checkpoints before worker integration; full CI remains required.
+
+## Consolidated ordered and illustrated acceptance
+
+The two-chapter selected PACK witness remains independent of the existing
+one-chapter PACK catalog witness. Both must execute and retain their exact
+receipt, read-count, edition and cap assertions. Mandatory
+DROP_U_TARIFF_SCHEDULED_TWO_CHAPTER_PACK_OK additionally confirms the older
+two-chapter coverage. Retire only exact abandoned author-race fixture slots
+after assertions; the separate main #1816 fix isolates foundation lease
+checks without changing or deleting unrelated history. Retain all financial,
+historical, browser and new scheduled gates. No activation or deployment.
