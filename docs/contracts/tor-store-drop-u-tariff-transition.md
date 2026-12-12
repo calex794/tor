@@ -261,3 +261,67 @@ after reopening, absence of purchased facts, session revocation and
 independent unbookmark-before-reopen denial. The redundant untested
 DROP_U_TARIFF_SAVED_FREE_SINGLE_PACK_OK fixture is superseded by the
 single canonical saved-text marker; the original branch commit is retained.
+
+## DROP-U2e1: exact bound scheduled text opening (inactive)
+
+Reuse the existing immutable scheduled receipt identity, with no synthetic
+manual command key, version allocation or legacy FREE upload. Preflight
+locks Book -> live authorization -> Slot -> Cap -> edition and validates
+the supplied exact current text candidate, then releases all locks for G.
+After selected source verification, the same locks and full CAS are taken
+again. In one transaction write price/access/revision, scheduled receipt,
+debit finite cap (leave unlimited at -1), advance and close the slot, and
+publish the verified guest prefix where required. Exact replay returns
+the original receipt before G even after slot closure; stale lease/count
+or changed snapshot fail closed. Legacy preparations and scheduled
+receipts cannot be mixed in the same occurrence. Mandatory
+DROP_U_TARIFF_SCHEDULED_ATOMIC_OK: a real bound two-chapter SINGLE fixture
+tests stale epoch/count, unavailable provider without debit, two exact
+same-edition openings, legacy reservation denial, closed-slot replay and
+exact read count with a provider forbidding PUT/HEAD/signing.
+No timer, production worker or selection rule; illustrated/PACK scheduled
+proof, policy/draft/lease races, recovery and 1000-switch acceptance remain.
+
+## DROP-U2e2: scheduled PACK and illustrated opening (inactive)
+
+The scheduled CAS shares the full illustrated candidate validation and
+canonical asset_snapshot with the manual writer. Text and illustrated
+replay cannot impersonate each other. G verifies the selected body and
+every exact asset before the atomic B price/receipt/cap/slot transaction.
+The existing real PACK fixture opens a bound one-chapter occurrence with
+counted range reads, a deliberately unavailable SINGLE source and a
+failed Range attempt. No SINGLE fallback, PUT, HEAD or signing; exactly
+one successful scheduled read, no extra read on replay. The real illustrated
+fixture checks missing/corrupt image denial without a debit, exact image
+receipt, original edition and closed-slot replay with GET forbidden.
+Mandatory DROP_U_TARIFF_SCHEDULED_PACK_OK and
+DROP_U_TARIFF_SCHEDULED_ILLUSTRATED_OK. No new schema, policy, timer, route,
+or production activation. Combined illustrated PACK and policy/lease/draft
+race proof, ordered selection/recovery and stress remain separate gates.
+
+## DROP-U2e3a: ordered selection and lease recovery (inactive)
+
+One explicit step recovers the live committed count under the existing
+claim, resolves the owner from bound authorization, and chooses the first
+unopened PAID chapter ordered by chapter_no and id. Already receipted
+chapters in this occurrence cannot be charged again, even if reclosed.
+Held, hidden, draft, unsupported or missing editions are not silently
+skipped; a failed selected source stops the step. No paid chapters at all
+allows the existing empty-close operation; if all remaining paid chapters
+were already opened and reclosed, return a distinct non-mutating
+AlreadyOpenedOnly status, not false exhaustion. The scheduled writer
+requires the same next chapter before and after G I/O under the Book
+fence. The one-step dispatcher handles text and illustrated snapshots,
+never claims a new lease or falls back to the legacy copy writer.
+Real PG/MinIO fixture publishes chapters out of insertion order, rejects
+a later chapter, held head and source failure, then opens the first
+chapter, recovers its committed count, expires the disposable lease and
+reclaims the same occurrence through the real claim API. The old command
+returns its original receipt and the new epoch opens only the second
+chapter. Exact two successful reads, two receipts, two editions, no extra
+debit or write. Mandatory DROP_U_TARIFF_SCHEDULED_ORDER_RECOVERY_OK.
+This is one inactive step, not a production polling loop. Mid-I/O policy,
+owner, draft and lease fences, reclosed-only/empty edge cases, combined
+illustrated PACK and bounded worker integration/stress remain acceptance
+work. The strict chapter-number ordering and no-skip policy are explicit
+conservative choices until production review.
