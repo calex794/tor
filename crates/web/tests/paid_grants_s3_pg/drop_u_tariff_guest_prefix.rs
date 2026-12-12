@@ -34,8 +34,14 @@ pub(super) async fn verify(
 ) {
     let chapter = member.pinned.chapter_id.get();
     let version = member.pinned.version_id.get();
-    let book = scalar(url, &format!("SELECT book_id FROM chapters WHERE id={chapter}"));
-    let owner = scalar(url, &format!("SELECT owner_user_id FROM books WHERE id={book}"));
+    let book = scalar(
+        url,
+        &format!("SELECT book_id FROM chapters WHERE id={chapter}"),
+    );
+    let owner = scalar(
+        url,
+        &format!("SELECT owner_user_id FROM books WHERE id={book}"),
+    );
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool();
     let books = PgPaidStorage::new(pool.clone());
