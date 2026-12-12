@@ -4,6 +4,7 @@ use super::*;
 #[path = "drop_u_paid_source_browser.rs"]
 mod browser;
 
+use tor_books::repositories::paid_storage::{ManualTariffChange, TariffCandidate};
 use tor_commerce::{
     domain::{
         layers::LayerCheckoutCommand,
@@ -16,7 +17,7 @@ use tor_storage::{
     services::encrypted_pack::{EncryptedPackFrame, EncryptedPackFrameStore},
 };
 
-struct FailingRange;
+pub(super) struct FailingRange;
 
 #[async_trait::async_trait]
 impl EncryptedPackFrameStore for FailingRange {
@@ -130,13 +131,11 @@ pub(super) async fn verify(
         None,
     )
     .unwrap();
-    let app = tor_web::with_paid_verified_source(
-        base.clone(),
-        Arc::new(PgSelectedChapterSource::new(
-            delivery.clone(),
-            Arc::new(packs.clone()),
-        )),
-    );
+    let selected = Arc::new(PgSelectedChapterSource::new(
+        delivery.clone(),
+        Arc::new(packs.clone()),
+    ));
+    let app = tor_web::with_paid_verified_source(base.clone(), selected.clone());
     let failing = tor_web::with_paid_verified_source(
         base.clone(),
         Arc::new(PgSelectedChapterSource::new(
@@ -244,10 +243,10 @@ pub(super) async fn verify(
     );
     browser::verify(
         &app,
-        &failing,
+        Some(&failing),
         member.pinned,
         (purchase_id, &token),
-        &layer_token,
+        Some(&layer_token),
     )
     .await;
     pg(
@@ -265,6 +264,44 @@ pub(super) async fn verify(
         StatusCode::FORBIDDEN
     );
 
+    let books = PgPaidStorage::new(pool.clone());
+    let paid = books
+        .inspect_owned_tariff_candidate(owner, book, member.pinned)
+        .await
+        .unwrap()
+        .unwrap();
+    let opened = switch_tariff(&books, &selected, owner, book, &paid, 0).await;
+    exact(
+        request(&app, chapter, &token, &csrf, &body).await,
+        member.pinned.version_id,
+    )
+    .await;
+    assert_eq!(
+        request(&app, chapter, &outsider, &csrf, &body)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    browser::verify(
+        &app,
+        Some(&failing),
+        member.pinned,
+        (purchase_id, &token),
+        None,
+    )
+    .await;
+    switch_tariff(&books, &selected, owner, book, &opened, 175).await;
+    exact(
+        request(&app, chapter, &token, &csrf, &body).await,
+        member.pinned.version_id,
+    )
+    .await;
+    assert_eq!(
+        request(&app, chapter, &outsider, &csrf, &body)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
     assert!(selections
         .compare_and_select(member, STORE, 1, None)
         .await
@@ -275,6 +312,7 @@ pub(super) async fn verify(
     )
     .await;
     assert_eq!(exposure(), 1);
+    browser::verify(&app, None, member.pinned, (purchase_id, &token), None).await;
     assert!(selections
         .compare_and_select(member, STORE, 2, Some(pack))
         .await
@@ -299,4 +337,39 @@ pub(super) async fn verify(
         .await
         .unwrap());
     println!("DROP_U_PAID_SELECTED_SOURCE_HTTP_OK");
+    println!("DROP_U_TARIFF_PURCHASED_TEXT_BROWSER_OK");
+}
+
+async fn switch_tariff(
+    books: &PgPaidStorage,
+    source: &PgSelectedChapterSource<S3PrivateStore>,
+    owner: i64,
+    book: i64,
+    expected: &TariffCandidate,
+    price: i64,
+) -> TariffCandidate {
+    let key = generate_session_token();
+    tor_web::paid_author_publish::switch_verified_manual_tariff(
+        books,
+        source,
+        ManualTariffChange {
+            actor: owner,
+            book,
+            expected,
+            new_price: price,
+            command_key: &key,
+        },
+    )
+    .await
+    .unwrap();
+    let mut next = expected.clone();
+    next.price_amount = price;
+    next.chapter_revision += 1;
+    let actual = books
+        .inspect_owned_tariff_candidate(owner, book, expected.pinned)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(actual, next);
+    actual
 }
