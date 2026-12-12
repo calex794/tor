@@ -8,6 +8,8 @@ mod tariff_candidate;
 mod tariff_checkout;
 #[path = "drop_u_tariff_guest_prefix.rs"]
 mod tariff_guest_prefix;
+#[path = "drop_u_tariff_seo.rs"]
+mod tariff_seo;
 use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
 use tor_reading::{
     repositories::free_s3_ref::PgFreeS3Ref,
@@ -148,6 +150,7 @@ pub(super) async fn verify(
     tariff_candidate::concurrent_switches(url, member, &failed).await;
     tariff_checkout::verify(url, member, &failed).await;
     tariff_guest_prefix::verify(url, member, &failed, false).await;
+    tariff_seo::verify(url, member, pack_id, &source, &selections).await;
     println!("DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK");
     println!("DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK");
     println!("DROP_U_TARIFF_PURCHASED_SINGLE_PACK_OK");

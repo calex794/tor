@@ -218,3 +218,22 @@ projection reuse and exact replay. Mandatory
 DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK. Illustrated derivative and
 guest HTTP/SEO integration, scheduler and production activation are separate
 acceptance gates; no full activation or GC.
+
+## DROP-U2d2b: exact selected source and tariff SEO evidence
+
+The encrypted F evidence fingerprint previously bound chapter edit_revision
+but not the physical encrypted selector. Append generation, canonical
+object and nullable PACK identity only when the exact edition has a selector.
+Legacy and generation-zero SINGLE fingerprints remain unchanged; the extra
+indexed lookup is confined to encrypted editions. The same fingerprint
+guards SSR preparation, evidence persistence, refresh and live sitemap
+membership. It is not content authority or proof of a provider read.
+
+The existing disposable PG/MinIO selected-source fixture exercises real
+SINGLE proof, PACK selection, stale evidence denial, fresh PACK proof,
+actual manual FREE -> PAID -> FREE with unchanged version/object/selection,
+stale evidence rejection and fresh reproof, then SINGLE -> same PACK ABA
+and explicit final SINGLE restoration. Mandatory
+DROP_U_TARIFF_SEO_SELECTION_OK. No new SEO route or production source
+activation; the explicit selected G source in the fixture supplies the
+bytes. Guest HTTP and illustrated projection parity remain distinct gates.
