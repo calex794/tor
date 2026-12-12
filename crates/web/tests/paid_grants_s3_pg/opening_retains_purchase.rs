@@ -425,7 +425,7 @@ async fn enot_opening_retains_purchased_text_and_png_from_prior_version() {
     drop_u_current_encrypted::verify(&url, owner, (&paid_store, &kek, &legacy_store), &app).await;
     Box::pin(drop_u_encrypted_assets::verify(
         &url,
-        owner,
+        (owner, &owner_session),
         (&registry, &paid_store, &kek),
         &app,
     ))

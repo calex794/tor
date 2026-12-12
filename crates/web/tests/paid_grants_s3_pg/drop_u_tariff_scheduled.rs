@@ -4,18 +4,24 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tor_books::{
     repositories::{
-        paid_storage::{ScheduledTariffOpening, TariffCandidate},
-        postgres::{PaidOpeningCadence, PaidOpeningWrite},
+        paid_storage::{ManualTariffChange, ScheduledTariffOpening, TariffCandidate},
+        postgres::{PaidOpeningCadence, PaidOpeningSlotClaim, PaidOpeningWrite},
     },
     services::authoring::{save_chapter, AuthorError, SaveChapterRequest},
 };
 use tor_contracts::paid_delivery::{ObjectRef, SecretValue};
 use tor_storage::{
     domain::provider::StorageError,
-    repositories::paid_delivery::PgSelectedChapterSource,
-    services::encrypted_pack::{EncryptedPackFrame, EncryptedPackFrameStore},
+    repositories::{
+        encrypted_pack_catalog::PgEncryptedPackCatalog, encrypted_pack_s3::S3EncryptedPackStore,
+        paid_delivery::PgSelectedChapterSource,
+    },
+    services::encrypted_pack::{EncryptedPackFrame, EncryptedPackFrameStore, EncryptedPackMember},
 };
-use tor_web::{paid_author_publish::open_verified_scheduled_tariff, PgPaidAuthorPublisher};
+use tor_web::{
+    paid_author_publish::{open_verified_scheduled_tariff, switch_verified_manual_tariff},
+    PgPaidAuthorPublisher,
+};
 
 struct NoRange;
 
@@ -131,39 +137,42 @@ impl Fixture<'_> {
     }
 }
 
-async fn prepare(
-    fixture: &Fixture<'_>,
+pub(super) async fn prepare_book(
+    url: &str,
+    catalog: &PgCatalog,
+    book: i64,
     session: &str,
-) -> tor_books::repositories::postgres::PaidOpeningSlotClaim {
+    count: i32,
+) -> PaidOpeningSlotClaim {
     let now = scalar(
-        fixture.url,
+        url,
         "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint",
     );
     let target = now / 60 * 60 - 60;
     let cadence = PaidOpeningCadence {
         enabled: true,
-        chapters_per_slot: 2,
+        chapters_per_slot: count,
         interval_days: 1,
         moscow_minute: i32::try_from((target / 60 + 180).rem_euclid(1440)).unwrap(),
-        configured_cap: 2,
+        configured_cap: count,
     };
-    let schedule = PgAuthoring::new(fixture.catalog.pool());
+    let schedule = PgAuthoring::new(catalog.pool());
     let digest = session_token_digest(session);
     schedule
         .save_paid_opening_book_settings(
             &digest,
-            fixture.book,
+            book,
             (1, 0),
             PaidOpeningWrite::Override(cadence),
         )
         .await
         .unwrap();
     let view = schedule
-        .owned_paid_opening_settings(&digest, fixture.book)
+        .owned_paid_opening_settings(&digest, book)
         .await
         .unwrap()
         .unwrap();
-    let mut tx = fixture.catalog.pool().begin().await.unwrap();
+    let mut tx = catalog.pool().begin().await.unwrap();
     let planned = PgAuthoring::prepare_paid_opening_due_slot_at(&mut tx, view, target)
         .await
         .unwrap()
@@ -176,9 +185,9 @@ async fn prepare(
         .unwrap();
     assert_eq!(
         (claim.book_id, claim.policy_revision, claim.target_unix),
-        (fixture.book, planned.policy_revision, target)
+        (book, planned.policy_revision, target)
     );
-    assert_eq!(claim.planned_chapters, 2);
+    assert_eq!(claim.planned_chapters, count);
     assert_eq!(claim.verified_chapters, 0);
     claim
 }
@@ -260,14 +269,14 @@ pub(super) async fn verify(
     };
     let first = publish(&fixture, store, kek, 1).await;
     let second = publish(&fixture, store, kek, 2).await;
-    let claim = prepare(&fixture, session).await;
+    let claim = prepare_book(url, &fixture.catalog, book, session, 2).await;
     verify_occurrence(&fixture, &claim, &first, &second).await;
     println!("DROP_U_TARIFF_SCHEDULED_ATOMIC_OK");
 }
 
 async fn verify_occurrence(
     fixture: &Fixture<'_>,
-    claim: &tor_books::repositories::postgres::PaidOpeningSlotClaim,
+    claim: &PaidOpeningSlotClaim,
     first: &TariffCandidate,
     second: &TariffCandidate,
 ) {
@@ -345,4 +354,165 @@ async fn verify_occurrence(
     assert_eq!(fixture.reads.load(Ordering::SeqCst), 2);
     assert_eq!(fixture.failed_reads.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.counters(), "0|2|t|2|0|2");
+}
+
+struct CountRange {
+    packs: S3EncryptedPackStore,
+    reads: Arc<AtomicUsize>,
+    unavailable: bool,
+}
+
+#[async_trait::async_trait]
+impl EncryptedPackFrameStore for CountRange {
+    async fn fetch_encrypted_frame(
+        &self,
+        frame: &EncryptedPackFrame,
+    ) -> Result<Vec<u8>, StorageError> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        if self.unavailable {
+            Err(StorageError::Unavailable)
+        } else {
+            self.packs.fetch_frame(frame).await
+        }
+    }
+}
+
+fn pack_source(
+    catalog: &PgCatalog,
+    (store, kek, packs): (&S3PrivateStore, &Arc<ContentKek>, &S3EncryptedPackStore),
+    reads: &Arc<AtomicUsize>,
+    single_reads: &Arc<AtomicUsize>,
+    unavailable: bool,
+) -> PgSelectedChapterSource<ReadOnlyStore> {
+    PgSelectedChapterSource::new(
+        Arc::new(
+            PgPrivateDelivery::new(
+                catalog.pool(),
+                ReadOnlyStore {
+                    inner: store.clone(),
+                    reads: single_reads.clone(),
+                    unavailable: true,
+                },
+                kek.clone(),
+                STORE.to_owned(),
+            )
+            .unwrap(),
+        ),
+        Arc::new(CountRange {
+            packs: packs.clone(),
+            reads: reads.clone(),
+            unavailable,
+        }),
+    )
+}
+
+/// Reuse the already uploaded real PACK, without another write or edition.
+pub(super) async fn verify_pack(
+    url: &str,
+    (owner, session): (i64, &str),
+    book: i64,
+    storage: (&S3PrivateStore, &Arc<ContentKek>, &S3EncryptedPackStore),
+    member: &EncryptedPackMember,
+    pack: &ObjectId,
+) {
+    let catalog = PgCatalog::connect(url).await.unwrap();
+    let books = PgPaidStorage::new(catalog.pool());
+    let selections = PgEncryptedPackCatalog::new(catalog.pool());
+    let old = selections.selection(member, STORE).await.unwrap();
+    assert!(old.pack.is_none());
+    assert!(selections
+        .compare_and_select(member, STORE, old.generation, Some(pack))
+        .await
+        .unwrap());
+    let range = Arc::new(AtomicUsize::new(0));
+    let single = Arc::new(AtomicUsize::new(0));
+    let good = pack_source(&catalog, storage, &range, &single, false);
+    let broken = pack_source(&catalog, storage, &range, &single, true);
+    let initial = books
+        .inspect_owned_tariff_candidate(owner, book, member.pinned)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(initial.price_amount, 0);
+    switch_verified_manual_tariff(
+        &books,
+        &good,
+        ManualTariffChange {
+            actor: owner,
+            book,
+            expected: &initial,
+            new_price: 175,
+            command_key: &generate_session_token(),
+        },
+    )
+    .await
+    .unwrap();
+    let paid = books
+        .inspect_owned_tariff_candidate(owner, book, member.pinned)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(paid.pack_id.as_ref(), Some(pack));
+    let claim = prepare_book(url, &catalog, book, session, 1).await;
+    let opening = ScheduledTariffOpening {
+        owner,
+        claim: &claim,
+        expected: &paid,
+    };
+    assert_eq!(slot_state(url, book), "1|0|f|0");
+    assert_eq!(
+        open_verified_scheduled_tariff(&books, &broken, opening).await,
+        Err(AuthorError::Unavailable)
+    );
+    assert_eq!(slot_state(url, book), "1|0|f|0");
+    assert_eq!(
+        books
+            .inspect_owned_tariff_candidate(owner, book, member.pinned)
+            .await
+            .unwrap(),
+        Some(paid.clone())
+    );
+    let id = open_verified_scheduled_tariff(&books, &good, opening)
+        .await
+        .unwrap();
+    assert_eq!(
+        open_verified_scheduled_tariff(&books, &broken, opening)
+            .await
+            .unwrap(),
+        id
+    );
+    assert_eq!(slot_state(url, book), "0|1|t|1");
+    assert_eq!(range.load(Ordering::SeqCst), 3);
+    assert_eq!(single.load(Ordering::SeqCst), 0);
+    let mut expected = paid;
+    expected.price_amount = 0;
+    expected.chapter_revision += 1;
+    assert_eq!(
+        books
+            .inspect_owned_tariff_candidate(owner, book, member.pinned)
+            .await
+            .unwrap(),
+        Some(expected)
+    );
+    let current = selections.selection(member, STORE).await.unwrap();
+    assert_eq!(current.generation, old.generation + 1);
+    assert!(selections
+        .compare_and_select(member, STORE, current.generation, None)
+        .await
+        .unwrap());
+    println!("DROP_U_TARIFF_SCHEDULED_PACK_OK");
+}
+
+pub(super) fn slot_state(url: &str, book: i64) -> String {
+    pg(
+        url,
+        &format!(
+            "SELECT cap.remaining_openings,s.verified_chapters,s.closed_at IS NOT NULL,
+               (SELECT count(*) FROM chapter_tariff_transition_receipts r
+                WHERE r.book_id=cap.book_id AND r.authorization_id=cap.policy_revision)
+             FROM book_paid_opening_execution_caps cap
+             JOIN book_paid_free_opening_slots s USING(book_id,policy_revision)
+             WHERE cap.book_id={book}"
+        ),
+    )
 }
