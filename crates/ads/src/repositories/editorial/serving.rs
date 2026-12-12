@@ -58,7 +58,8 @@ impl PgEditorial {
         }
         let mut tx = self.pool.begin().await?;
         limits(&mut tx, true).await?;
-        let sql = format!("{VISIBLE_CTE}, live_campaigns AS MATERIALIZED (
+        let sql = format!(
+            "{VISIBLE_CTE}, live_campaigns AS MATERIALIZED (
           SELECT DISTINCT ON (c.book_id) c.* FROM editorial_campaigns c
           WHERE c.slot=$3 AND c.status='active' AND c.starts_at<=now() AND c.ends_at>now()
           ORDER BY c.book_id,c.priority DESC,c.id
@@ -107,7 +108,8 @@ impl PgEditorial {
             CASE WHEN $3='home_promo_strip' THEN
               mod(position+pool_size-mod(bucket*$5::bigint,pool_size),pool_size)
             ELSE id END,id
-          LIMIT (CASE WHEN $3='home_promo_strip' THEN $5::bigint ELSE 4 END)");
+          LIMIT (CASE WHEN $3='home_promo_strip' THEN $5::bigint ELSE 4 END)"
+        );
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(viewer.map(|v| v.user_id))
             .bind(viewer.map(|v| v.session_digest.as_slice()))
