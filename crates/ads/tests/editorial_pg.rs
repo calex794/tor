@@ -850,3 +850,82 @@ async fn home_promo_strip_uses_live_acl_and_does_not_require_a_host() {
     assert!(fallback.len() <= 4);
     fixture.clean().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn serving_keeps_winning_campaign_receipt_and_host_authority() {
+    let f = Fixture::new().await;
+    let service = Editorial::new(&f.store);
+    let slot = PromotionSlot::ChapterEndFree;
+    let host = f.book("winner-host", "basic").await;
+    let repeated = f.book("winner-repeated", "basic").await;
+    let next = f.book("winner-next", "basic").await;
+    let unrelated = f.book("winner-unrelated", "basic").await;
+    for (book, genres) in [
+        (host, vec!["fantasy"]),
+        (repeated, vec!["fantasy"]),
+        (next, vec!["fantasy"]),
+        (unrelated, vec!["sci-fi"]),
+    ] {
+        sqlx::query("UPDATE books SET genres=$2 WHERE id=$1")
+            .bind(book)
+            .bind(genres)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+    }
+    let mut receipts = Vec::new();
+    for (index, (book, priority)) in [
+        (repeated, 10),
+        (host, 100),
+        (repeated, 90),
+        (repeated, 90),
+        (next, 80),
+        (unrelated, 100),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let key = 9000 + index as u32 * 2;
+        let mut command = create(book, slot);
+        command.details.as_mut().unwrap().priority = priority;
+        let draft = service
+            .execute(&f.admin, &key_string(key), &command)
+            .await
+            .unwrap();
+        receipts.push(f.act(&draft, Action::Activate, key + 1).await.unwrap());
+    }
+    let expected = |first: &Receipt| {
+        vec![
+            (first.campaign_id, first.revision, repeated),
+            (receipts[4].campaign_id, receipts[4].revision, next),
+        ]
+    };
+    let cards = service.cards(None, slot, Some(host)).await.unwrap();
+    let identities = |cards: Vec<EditorialCard>| {
+        cards
+            .into_iter()
+            .map(|c| (c.campaign_id, c.revision, c.book_id))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(identities(cards), expected(&receipts[2]));
+    f.act(&receipts[2], Action::Pause, 9100).await.unwrap();
+    let cards = service.cards(None, slot, Some(host)).await.unwrap();
+    assert_eq!(identities(cards), expected(&receipts[3]));
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(host)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    assert!(service
+        .cards(None, slot, Some(host))
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(service
+        .cards(None, slot, Some(i64::MAX))
+        .await
+        .unwrap()
+        .is_empty());
+    f.clean().await;
+}
