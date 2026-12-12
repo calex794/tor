@@ -320,6 +320,50 @@ async fn owner_exclusion_blocks_all_of_an_owners_campaigns_and_organic_books() {
         .unwrap()
         .iter()
         .any(|card| card.campaign_id == campaign.campaign_id));
+    // Make the organic book observable before the exclusion, independently
+    // of the catalogue already present in the disposable database.
+    let tag = format!("home-block-{}", fixture.stamp);
+    sqlx::query("UPDATE books SET tags=ARRAY[$1::text] WHERE id=ANY($2::bigint[])")
+        .bind(&tag)
+        .bind([first, second].as_slice())
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    let interests = tor_contracts::recommendation::ReaderInterests::new(vec![], vec![tag.clone()]);
+    let shelf = HomeShelf::new(&fixture.store);
+    let before = shelf
+        .cards_with_interests(Some(&viewer), None, Some(&interests))
+        .await
+        .unwrap();
+    assert!(before.iter().any(|card| card.book_id() == second));
+
+    // Guarantee enough eligible candidates and independent owners for the
+    // requested 40-card shelf, rather than relying on unrelated fixtures.
+    let mut allowed_owners = Vec::new();
+    for index in 0..4 {
+        let allowed = user(
+            &fixture.pool,
+            &format!("home-block-allowed-{}-{index}", fixture.stamp),
+            false,
+        )
+        .await;
+        allowed_owners.push(allowed.user_id);
+        fixture.extra_owners.push(allowed.user_id);
+    }
+    sqlx::query(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,
+                           owner_user_id,tags)
+         SELECT $1||g::text,'ru','Allowed book','public','basic',
+                ($2::bigint[])[1+mod(g,4)],ARRAY[$3::text]
+         FROM generate_series(0,47) g",
+    )
+    .bind(format!("ci:editorial:{}:allowed-", fixture.stamp))
+    .bind(&allowed_owners)
+    .bind(&tag)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
+
     sqlx::query(
         "INSERT INTO rec_topic_preferences(user_id,revision,excluded_owner_ids)
          VALUES($1,1,ARRAY[$2::bigint])",
@@ -329,8 +373,8 @@ async fn owner_exclusion_blocks_all_of_an_owners_campaigns_and_organic_books() {
     .execute(&fixture.pool)
     .await
     .unwrap();
-    let cards = HomeShelf::new(&fixture.store)
-        .cards(Some(&viewer))
+    let cards = shelf
+        .cards_with_interests(Some(&viewer), None, Some(&interests))
         .await
         .unwrap();
     assert_eq!(cards.len(), 40);
