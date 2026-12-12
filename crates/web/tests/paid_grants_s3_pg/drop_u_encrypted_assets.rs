@@ -16,6 +16,8 @@ use tor_reading::{
 
 #[path = "drop_u_asset_browser.rs"]
 mod browser;
+#[path = "drop_u_tariff_illustrated_pack.rs"]
+mod illustrated_pack;
 #[path = "drop_u_pack_catalog.rs"]
 mod pack_catalog;
 #[path = "drop_u_tariff_illustrated.rs"]

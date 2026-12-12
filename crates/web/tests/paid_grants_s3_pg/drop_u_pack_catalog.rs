@@ -246,6 +246,12 @@ pub(super) async fn verify(
     )
     .await;
     paid_source::verify(url, owner, book, (store, kek, &packs), &sources[1].0, &id).await;
+    Box::pin(super::illustrated_pack::verify(
+        url,
+        (owner, session),
+        (registry, store, kek, &packs),
+    ))
+    .await;
     println!("DROP_U_ENCRYPTED_PACK_CATALOG_OK");
     Box::pin(paid_asset_source::verify(
         url,

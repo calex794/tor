@@ -359,3 +359,21 @@ working-draft row is a defensive DB-state witness, not a production author
 workflow. Mandatory DROP_U_TARIFF_SCHEDULED_SLOT_EDGES_OK. No new runtime
 path, schema, dependencies or policy. Illustrated PACK, selected-placement
 races, worker integration and stress remain gates.
+
+## DROP-U2e4: illustrated selected PACK and placement fence (inactive)
+
+Real disposable PG/MinIO fixture: one bodyless paid chapter references two
+immutable PNGs, a second paid chapter supplies a neighboring frame. Upload
+and independently verify both existing ciphertexts as one PACK; select only
+the illustrated member. The exact scheduled opening must read the selected
+range and both individual image objects. A failed range, missing second image
+or corrupt second image preserves price, cap, slot and receipt count. Changing
+selection to SINGLE during the second image read must reject the old snapshot;
+reselect the same PACK at a newer generation and reject stale retries without
+I/O. The ordered step then opens only the first chapter. Exact receipt binds
+both assets, PACK identity and generation; replay needs no provider traffic.
+No writes, HEAD, signing or SINGLE body fallback in the read witness. Images
+remain separate encrypted assets; this is not a new image PACK format.
+Mandatory DROP_U_TARIFF_SCHEDULED_ILLUSTRATED_PACK_OK. No runtime activation,
+new schema, policy or dependency. Reconcile independently accepted author
+and slot-edge checkpoints before worker integration; full CI remains required.
