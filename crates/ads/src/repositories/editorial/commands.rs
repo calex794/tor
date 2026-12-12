@@ -42,10 +42,10 @@ pub(super) async fn apply(
     let receipt = if command.action == Action::Create {
         let spec = command.details.as_ref().ok_or(EditorialError::Invalid)?;
         eligible(&mut tx, spec.book_id).await?;
-        let id=sqlx::query_scalar("INSERT INTO editorial_campaigns(book_id,slot,starts_at,ends_at,priority,created_by)
-          VALUES($1,$2,to_timestamp($3::bigint::double precision),to_timestamp($4::bigint::double precision),$5,$6) RETURNING id")
+        let id=sqlx::query_scalar("INSERT INTO editorial_campaigns(book_id,slot,starts_at,ends_at,priority,created_by,daily_view_target)
+          VALUES($1,$2,to_timestamp($3::bigint::double precision),to_timestamp($4::bigint::double precision),$5,$6,$7) RETURNING id")
             .bind(spec.book_id).bind(spec.slot.as_str()).bind(spec.starts_at).bind(spec.ends_at)
-            .bind(spec.priority).bind(actor).fetch_one(&mut *tx).await?;
+            .bind(spec.priority).bind(actor).bind(spec.daily_view_target).fetch_one(&mut *tx).await?;
         Receipt {
             campaign_id: id,
             revision: 1,
@@ -107,8 +107,8 @@ async fn update(
                 return Err(EditorialError::Conflict);
             }
             eligible(tx, book).await?;
-            sqlx::query("UPDATE editorial_campaigns SET starts_at=to_timestamp($2::bigint::double precision),ends_at=to_timestamp($3::bigint::double precision),priority=$4,revision=revision+1,updated_at=clock_timestamp() WHERE id=$1")
-                .bind(id).bind(spec.starts_at).bind(spec.ends_at).bind(spec.priority).execute(&mut **tx).await?;
+            sqlx::query("UPDATE editorial_campaigns SET starts_at=to_timestamp($2::bigint::double precision),ends_at=to_timestamp($3::bigint::double precision),priority=$4,daily_view_target=$5,revision=revision+1,updated_at=clock_timestamp() WHERE id=$1")
+                .bind(id).bind(spec.starts_at).bind(spec.ends_at).bind(spec.priority).bind(spec.daily_view_target).execute(&mut **tx).await?;
         }
         action => {
             let new_status = match action {

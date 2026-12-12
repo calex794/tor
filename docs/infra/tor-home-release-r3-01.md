@@ -62,3 +62,23 @@ well as direct write privileges. No runtime query change.
 Still required: read/write overlap and identity-mutation race tests,
 write/index cost, pathological ineligible prefix and mixed HTTP evidence.
 No migration applied outside CI.
+
+## Historical schema compatibility
+
+Exact c277fef2 CI 49024883185: migration job emitted
+HOME_RELEASE_R3_UPGRADE_ROLLBACK_PASS; real runtime
+release_projection_preserves_order_caps_and_live_authority passed
+including concurrent owner Save and live hold checks. Two separate
+jobs failed: historical REC13 browser on the legacy192 database
+returned 503 navigating to a home recommendation; this schema is
+intentionally pre-projection. Preserve that historical runtime
+contract by retrying the exact original R0 only after SQLSTATE 42P01
+AND a separate to_regclass confirmation that home_release_facts is
+absent. No fallback on timeouts, permission errors, other missing
+relations, or a present projection. No normal-path extra query.
+The legacy browser acceptance remains unchanged and is the regression
+test. A second failure in book_delayed_schedule_pg expected book
+1075 but claimed 1224. Its global scheduling/fixture cause is not
+established; do not modify that test or production scheduler to hide
+it. Re-run the full suite. Sync to HOME-04 accepted main 8114b2f1,
+no overlapping files. Not approved for production deployment.

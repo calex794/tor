@@ -241,6 +241,40 @@ CDN/CSP assertions. Also fix the nested-if lint. The independent browser
 CSP failure remains unclassified; do not weaken that test. New exact-head
 full CI required; no speedup or acceptance claim until measured.
 
+## HOME-04A — qualified observation evidence and neutral-safe pacing (12.12.2026)
+
+FLOW already owns anonymous observations and registered-worker health. Do not query that owner's tables from tor-ads or run one full admin report per candidate. A narrow `PgExposure::home_observation_snapshot` internal batch reads at most 256 trusted campaign/book scopes, exact `home` / `home_promo_strip`, one completed 24-hour UTC window after the 900s proof grace, and current canonical materializability. Counts and `PgExposureHealth::report_in` share one repeatable-read snapshot. Require all 24 hours acknowledged through the 902-second settlement tail, no known loss/error, >=20 rendered and >=80% registered proof acknowledgement. Missing counts, incomplete health, withheld/invalid scope, and invalid counts never qualify as measured zero. A qualified zero means zero accepted callbacks, not zero human attention. Whole operation <=950ms deadline, not a per-home-request budget; do not invoke the full health read on every GET /. No new identity, storage, schema or financial authority.
+
+`domain/home_pacing.rs` defines deterministic integer per-mille multiplier, historical 0.3..2.0 clamp on target/observed ratio, neutral 1.0 without a positive explicit target or qualified evidence. Match campaign/book and exact latest closed 24h window; checked_at must be recent <=300 seconds, not future, and after the 902-second tail. No invented 1000/day target; no assumption that campaign duration starts before this whole window. Weight zero remains disabled, positive weight never silently becomes zero, extreme counts and weights cannot overflow. The FLOW aggregate has no revision dimension; caller must verify that the target applies to the whole window and account for changes. The new port and pure computation are NOT wired into public serving or enabled by default. Need target policy, revision/schedule alignment, bounded cache/refresh, stale and error fallback, and load calibration before live application. Client-reported observations are not billable impressions and cannot authorize settlement or guarantee SLA. Organic deficit and popularity sources remain separate.
+
+Tests: exact closed-window/slot/campaign/book scoping, incomplete health and missing/small sample, bounded batch, stale and mismatched evidence, neutral unknown, measured zero, integer extremes. Real disposable PG health fixture plus unit tests. Do not count as passed before exact-head CI. No production changes.
+
+
+## HOME-04B — optional targets and aggregate-only serving integration (12.12.2026)
+
+NEwBOO parity reference: [pacing.py](https://github.com/HeisLuka/newboo/blob/17125ef758a791e9630505c14d24f7fe65aed228/backend/app/advertising/algorithms/pacing.py), [feed API](https://github.com/HeisLuka/newboo/blob/17125ef758a791e9630505c14d24f7fe65aed228/backend/app/advertising/api/v1/feed.py), [cache](https://github.com/HeisLuka/newboo/blob/17125ef758a791e9630505c14d24f7fe65aed228/backend/app/advertising/services/feed_cache_service.py). Python assumed 1000 per UTC day, absent record=0, scaled target by day progress, computed clamp 0.3..2.0 and held a subject-keyed 5s feed cache. Preserve weight correction but avoid these assumptions and personal cache. Initial TOR policy deliberately uses a rolling closed 24h window rather than partial calendar day. A just-created or changed campaign can remain neutral for about one day plus close/refresh delay; this is a conservative departure, not full parity of intraday pacing. No fixed impressions promise.
+
+Additive F+I migration `202999211462_editorial_observed_view_target.sql`: nullable positive bigint, only `home_promo_strip`. Existing rows stay NULL; the existing admin role, CSRF, revision, receipt and audit guards are unchanged. Target absent is skipped in normalized JSON, preserving legacy idempotency payload; target present participates in payload hash. Draft/paused campaign can set or clear target through existing native form; active update still denied. No target on other slots, no monetary fields. Administrative report displays target, not achieved impressions. Migration/wiring require integrator review before release.
+
+Public serving reads the current campaign revision, target, schedule and updated_at in its existing authorized repeatable-read transaction. Use a cached weight only for the same campaign/book/revision/target if the current active schedule and unchanged revision cover the entire closed 24h window. Otherwise neutral. The ads-owned target port returns a rotating global active window <=256, then eligible targets; current viewer filtering still happens in the normal serving query. Targets are joined to owner-qualified FLOW evidence by campaign/book; no direct ads read of observation tables. Cache is one process-local aggregate snapshot (not per viewer), at most 256 target records, on-demand refresh at most once per 60s reservation, read-only outer 2s deadline, not awaited by GET /. A failed refresh clears snapshot; stale (>300s), future, mismatched and unavailable evidence leave base weight. A cold/missing cache or viewer-specific pool mismatch is neutral. Rotating target scope, 60s interval, closed-window choice and size are provisional engineering decisions; load/coverage and position distribution require measurement. No new worker persistence, personal state, billing, paid serving or ACL changes. Existing source/owner caps remain in force; no target or weight guarantees actual visibility. Phase may require better intraday pacing after evidence and policy calibration.
+
+Unit: canonical optional input, legacy normalized hash shape, non-home rejection, exact target/revision matching and stale fallback, single refresh reservation. PG: target persisted, same command replay, different payload conflict, active update denied, pause/update/clear, newly activated target excluded until full window. Native HTTP and Chromium use target field and check report/storage. Existing HOME-04A unit/PG evidence tests still apply. Need exact-head CI, actual migration replay, cache/PG performance and complete runtime pacing proof; no deployment.
+
+### HOME-04 synchronization with A4 and HOME-03A
+
+The current campaign winner, target, revision and complete-window predicate
+travel through the accepted candidate-first selection. Keep the 256/512
+pool bounds, live ACL, source and owner caps, organic cursor and early
+transaction release from the synchronized parent. Preserve the A4 receipt
+and host regression, fixture cleanup and late-cover projection. No changes
+to existing strict placement SQL, observation qualification, optional
+target semantics or migration bytes. Apply the 13 rustfmt hunks observed
+in previous preflight/REC acceptance to the synchronized source, without
+suppressing checks. The aggregate-only cache remains shared per process,
+never per reader; its refresh cost and coverage still require HTTP
+measurement. Integration and REC acceptance on the exact new head are
+required; do not merge before parent acceptance.
+
 ### HOME-03A fixture retirement and main retarget
 
 HOME-02A #1759 exact dd25e131 passed 25/25, repository rules and
@@ -256,3 +290,12 @@ retain those isolated identities until disposable database reset.
 Unowned synthetic books retain their original deletion path. No
 production migration, permission bypass, disabled constraint or
 weakened allocation assertion. Test-only cleanup correction.
+
+### HOME-04 CI repair
+
+Exact 380f8abe passed formatting; the REC acceptance and reading
+analytics failures were the same owned fixture cleanup FK, repaired
+in HOME-03A above. Collapse the nested refresh completion condition
+as required by Clippy; preserve reservation identity, stale/failed
+snapshot clearing and the existing lock lifetime. No runtime policy
+or migration changes. Repeat exact-head CI after parent synchronization.

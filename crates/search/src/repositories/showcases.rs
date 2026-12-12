@@ -64,6 +64,26 @@ impl ShowcaseRepository for PgShowcases {
     }
 }
 
+// Compatibility for the explicitly supported installed historical schema.
+// The exact original live authority query is used only if the new relation
+// is absent, never as a retry after a timeout or permissions failure.
+const LEGACY_RECENT_FREE_RELEASES_SQL: &str = "SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+             FROM books b
+             JOIN chapters c ON c.book_id=b.id
+             JOIN chapter_first_release_events e ON e.chapter_id=c.id
+             JOIN chapter_publications p ON p.chapter_id=c.id
+             JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+             WHERE b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND NOT b.admin_hold AND NOT b.is_deleted
+               AND c.visibility='public' AND c.access_level='free'
+               AND NOT c.admin_hold AND NOT c.is_deleted
+               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+             GROUP BY b.id
+             ORDER BY MAX(e.created_at) DESC,b.id DESC
+             LIMIT $1";
+
 // R3: ordered immutable release facts, then live authority before top-K.
 const RECENT_FREE_RELEASES_SQL: &str = r#"WITH RECURSIVE chosen AS (
  (SELECT f.book_id,f.chapter_id,f.released_at,ARRAY[f.book_id] AS seen,1 AS n
@@ -128,11 +148,34 @@ impl ReleaseShowcaseRepository for PgShowcases {
         // B owns immutable chapter_first_release_events. Editing an existing
         // chapter does not promote it, and a revoked publication disappears.
         // This is not a notification queue, popularity score or insertion order.
-        let rows = sqlx::query(RECENT_FREE_RELEASES_SQL)
-            .bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?)
+        let limit = i64::try_from(limit).map_err(|_| SearchError::Invalid)?;
+        let rows = match sqlx::query(RECENT_FREE_RELEASES_SQL)
+            .bind(limit)
             .fetch_all(&self.pool)
             .await
-            .map_err(|_| SearchError::Unavailable)?;
+        {
+            Ok(rows) => rows,
+            Err(error)
+                if error
+                    .as_database_error()
+                    .is_some_and(|db| db.code().as_deref() == Some("42P01")) =>
+            {
+                let absent: bool =
+                    sqlx::query_scalar("SELECT to_regclass('public.home_release_facts') IS NULL")
+                        .fetch_one(&self.pool)
+                        .await
+                        .map_err(|_| SearchError::Unavailable)?;
+                if !absent {
+                    return Err(SearchError::Unavailable);
+                }
+                sqlx::query(LEGACY_RECENT_FREE_RELEASES_SQL)
+                    .bind(limit)
+                    .fetch_all(&self.pool)
+                    .await
+                    .map_err(|_| SearchError::Unavailable)?
+            }
+            Err(_) => return Err(SearchError::Unavailable),
+        };
         rows.into_iter().map(decode_book).collect()
     }
 }
