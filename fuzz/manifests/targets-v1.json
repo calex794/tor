@@ -362,8 +362,8 @@
       "owner": "tor-books",
       "priority": "P0",
       "origin": "Author TXT/Markdown content and filename supplied to preview and queued import; pure parser precedes ownership and commit.",
-      "seed_count": 7,
-      "corpus_schema": "import_text-bytes-v1",
+      "seed_count": 13,
+      "corpus_schema": "import_text-bytes-v2",
       "harness": "fuzz/fuzz_targets/import_text.rs",
       "production": [
         {
@@ -380,24 +380,26 @@
       "limits": [
         "Input <=700000 bytes, filename 1–128 bytes with TXT/MD suffix and no control/path separators; 1–500 chapters, chapter numbers 1–1000000, title <=200 scalars, body <=50000 scalars, no NUL/U+FFFD."
       ],
-      "generation": "Lossy UTF-8 arbitrary source under fixed TXT/MD names, newline normalization comparison, independent known-valid chapter under arbitrary filename; accepted chapters passed to shared helper.",
+      "generation": "Lossy UTF-8 arbitrary source under fixed TXT/MD names, newline normalization comparison, independent known-valid chapter under arbitrary filename; accepted chapters passed to shared helper. Rare FZB: compact descriptors expand to 49999/50000/50001 Unicode scalars or 699999/700000/700001 UTF-8 bytes with valid chapter geometry, bypassing neither production limit nor the raw fuzz input cap.",
       "oracles": [
         "TXT/MD and newline normalization equivalence within smoke size.",
         "Accepted chapter uniqueness, bounds and body validity; append ordering predicate.",
-        "Fingerprints distinguish book and mode and reverse-resolve matching mode only."
+        "Fingerprints distinguish book and mode and reverse-resolve matching mode only.",
+        "Exact fixed production limits: acceptance below/at the boundary with preserved body and chapter identity; TooLarge just above. Independent numeric thresholds, not imported production constants."
       ],
       "controls": [
         "Valid single/multiple chapters, duplicate number, huge/zero number, malformed bytes and decorative heading seeds.",
         "Known-valid chapter exercises filename acceptance on every input.",
-        "Always-valid generated two-chapter fixture with exact chapter fields; 500/501 chapters, 50000/50001 body scalars, 700000/700001 bytes, filename 128/129 bytes."
+        "Always-valid generated two-chapter fixture with exact chapter fields; 500/501 chapters, 50000/50001 body scalars, 700000/700001 bytes, filename 128/129 bytes.",
+        "Six compact boundary seeds; body scalar generator varies ASCII, three-byte and four-byte Unicode; full aggregate import uses 15 nonblank chapters."
       ],
       "gaps": [
         "More grammar diversity, independent filename acceptance and transactional no-overwrite remain.",
         "No independent full heading/title/body parse oracle; helper compares filename API with same parser policy.",
-        "700000-byte/500-chapter/50000-scalar boundaries need explicit valid/invalid tests; newline equality is not unconditional when raw input exceeds size limit.",
-        "No JSON/base64 dispatch, authorization, write/queue or no-overwrite transactional proof."
+        "No JSON/base64 dispatch, authorization, write/queue or no-overwrite transactional proof.",
+        "500-chapter boundary remains a deterministic release test; the compact boundary generator tests size thresholds only. Long campaign throughput and coverage preservation still require CI evidence."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "FUZZ-CAL-02: repeat the same two previously surviving mutants and retain baseline/kill/replay evidence; then broader long campaigns.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/import_text.rs",
@@ -405,7 +407,11 @@
             "parse_text(\"synthetic.txt\", &text)",
             "parse_text(\"synthetic.MD\", &text)",
             "check_chapters(&chapters)",
-            "valid_filename(&text)"
+            "valid_filename(&text)",
+            "fn check_import_boundary(",
+            "data.strip_prefix(b\"FZB:\")",
+            "49_999 + delta",
+            "699_999 + delta"
           ]
         },
         {
