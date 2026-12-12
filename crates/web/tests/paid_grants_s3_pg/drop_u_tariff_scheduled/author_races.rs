@@ -122,7 +122,7 @@ async fn edit(url: &str, actor: (i64, &str), storage: (&S3PrivateStore, &Arc<Con
         chapter_id: Some(chapter as u64),
         number: 1,
         expected_revision: old.chapter_revision,
-        title: "Author published another edition",
+        title: "Same edition scheduled opening",
         body: "New paid chapter text after verified read",
         access: "paid",
         price_amount: 175,
