@@ -543,16 +543,14 @@ async fn enot_opening_due_plan_preserves_overdue_occurrence_and_never_reuses_tar
         .execute(&mut *tx)
         .await
         .unwrap();
-    assert!(
-        PgAuthoring::invalidate_paid_opening_slot(
-            &mut tx,
-            book,
-            scheduled.policy_revision,
-            scheduled.target_unix,
-        )
-        .await
-        .unwrap()
-    );
+    assert!(PgAuthoring::invalidate_paid_opening_slot(
+        &mut tx,
+        book,
+        scheduled.policy_revision,
+        scheduled.target_unix,
+    )
+    .await
+    .unwrap());
     tx.commit().await.unwrap();
     let remaining: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM book_paid_free_opening_slots
