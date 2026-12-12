@@ -8,6 +8,8 @@ mod tariff_candidate;
 mod tariff_checkout;
 #[path = "drop_u_tariff_guest_prefix.rs"]
 mod tariff_guest_prefix;
+#[path = "drop_u_tariff_saved.rs"]
+mod tariff_saved;
 #[path = "drop_u_tariff_seo.rs"]
 mod tariff_seo;
 use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
@@ -105,6 +107,7 @@ pub(super) async fn verify(
     tariff_candidate::concurrent_switches(url, member, &source).await;
     tariff_checkout::verify(url, member, &source).await;
     tariff_guest_prefix::verify(url, member, &source, true).await;
+    tariff_saved::verify(url, member, &source, Some(&failed)).await;
 
     // Selected PACK failure must not silently return the old SINGLE.
     assert_eq!(
@@ -151,6 +154,8 @@ pub(super) async fn verify(
     tariff_checkout::verify(url, member, &failed).await;
     tariff_guest_prefix::verify(url, member, &failed, false).await;
     tariff_seo::verify(url, member, pack_id, &source, &selections).await;
+    tariff_saved::verify(url, member, &failed, None).await;
+    println!("DROP_U_TARIFF_SAVED_SINGLE_PACK_OK");
     println!("DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK");
     println!("DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK");
     println!("DROP_U_TARIFF_PURCHASED_SINGLE_PACK_OK");
