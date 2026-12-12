@@ -66,9 +66,25 @@ function maxima() {
   return {html:number('SELECT coalesce(max(epoch),0) FROM ril_flow_health_epochs'),
     cards:number('SELECT coalesce(max(epoch),0) FROM flow_observation_epochs')};
 }
+// Track even a server that fails during startup. The name is generated here,
+// never derived from a reader or arbitrary database session.
+const ownedApplications=new Set();
+async function awaitOwnedBackends() {
+  const names=[...ownedApplications].map(name=>{
+    assert.match(name,/^flow_lifecycle_(drained|aborted)_\d+$/);
+    return "'"+name+"'";
+  });
+  if(!names.length)return;
+  // A local child's exit is not proof PostgreSQL has released its sessions.
+  // Read-only observation, bounded; never terminate a backend or retry DELETE.
+  await until(()=>number("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND application_name IN ("+names.join(",")+")")===0,
+    'owned lifecycle PostgreSQL sessions disconnected',10000);
+  console.log('FLOW_LIFECYCLE_PG_DRAINED '+JSON.stringify({ownedApplications:ownedApplications.size,remaining:0}));
+}
 async function start(kind,before) {
   const listen=await port(),base='http://127.0.0.1:'+listen;
   const name='flow_lifecycle_'+kind+'_'+Date.now();
+  ownedApplications.add(name);
   const url=new URL(db);url.searchParams.set('application_name',name);
   const log=fs.openSync(path.join(logs,kind+'.log'),'w');
   const env={...process.env,DATABASE_URL:url.toString(),
@@ -134,7 +150,7 @@ function selected(snapshot,live) {
   return snapshot;
 }
 (async()=>{
-  let server,lock,book,normalBefore,abortedBefore;
+  let server,lock,book,normalBefore,abortedBefore,primaryError;
   try {
     assert.equal(sql("SELECT to_regclass('ril_flow_health_epochs') IS NOT NULL AND to_regclass('flow_observation_epochs') IS NOT NULL"),'t');
     book=number("INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:flow:lifecycle:"+
@@ -209,17 +225,39 @@ function selected(snapshot,live) {
       htmlRetired:unresolved.html.map(x=>x.retired),cardsRetired:unresolved.cards.map(x=>x.retired)}));
     server=null;
     console.log('FLOW lifecycle PASS: actual main, SIGTERM listener close before drain, H/F wait for HTTP, final HTML/card preserved once, normal retirement, SIGKILL unresolved');
+  } catch(error) {
+    primaryError=error;
+    console.error('FLOW_LIFECYCLE_PRIMARY_FAILURE',error);
+    throw error;
   } finally {
-    if(lock)await lock.release().catch(()=>{});
-    if(server){server.child.kill('SIGKILL');await server.done;}
+    const cleanupErrors=[];
+    if(lock) {
+      try { await lock.release(); } catch(error) { cleanupErrors.push(error); }
+    }
+    if(server) {
+      try {
+        server.child.kill('SIGKILL');
+        await deadline(server.done,10000,'owned fixture process did not exit');
+      } catch(error) { cleanupErrors.push(error); }
+    }
     // Only this fixture's disposable rows are removed AFTER the assertions.
     // Production never deletes an unresolved epoch to invent completeness.
-    const first=normalBefore||abortedBefore;
-    if(first)sql("BEGIN; DELETE FROM ril_flow_health_hourly WHERE epoch>"+first.html+
-      "; DELETE FROM ril_flow_health_epochs WHERE epoch>"+first.html+
-      "; DELETE FROM flow_observation_health_hourly WHERE epoch>"+first.cards+
-      "; DELETE FROM flow_observation_epochs WHERE epoch>"+first.cards+"; COMMIT");
-    if(book)sql("BEGIN; DELETE FROM flow_observation_proofs WHERE book_id="+book+
-      "; DELETE FROM flow_observation_hourly WHERE book_id="+book+"; DELETE FROM books WHERE id="+book+"; COMMIT");
+    try {
+      if(cleanupErrors.length)throw new Error('fixture resource shutdown failed; refuse row cleanup');
+      await awaitOwnedBackends();
+      const first=normalBefore||abortedBefore;
+      if(first)sql("BEGIN; DELETE FROM ril_flow_health_hourly WHERE epoch>"+first.html+
+        "; DELETE FROM ril_flow_health_epochs WHERE epoch>"+first.html+
+        "; DELETE FROM flow_observation_health_hourly WHERE epoch>"+first.cards+
+        "; DELETE FROM flow_observation_epochs WHERE epoch>"+first.cards+"; COMMIT");
+      if(book)sql("BEGIN; DELETE FROM flow_observation_proofs WHERE book_id="+book+
+        "; DELETE FROM flow_observation_hourly WHERE book_id="+book+"; DELETE FROM books WHERE id="+book+"; COMMIT");
+    } catch(error) { cleanupErrors.push(error); }
+    if(cleanupErrors.length) {
+      for(const error of cleanupErrors)console.error('FLOW_LIFECYCLE_CLEANUP_FAILURE',error);
+      // A failing cleanup must still fail CI, but must never hide a primary
+      // assertion failure (the historical finally block could replace it).
+      if(!primaryError)throw new AggregateError(cleanupErrors,'FLOW lifecycle cleanup failed');
+    }
   }
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -73,12 +73,20 @@ SELECT 'FLOW_PG_LOCK_WAIT at='||to_char(clock_timestamp(),'HH24:MI:SS.MS')
  ||' blocker_state='||coalesce(b.state,'gone')
  ||' blocker_age_ms='||coalesce((extract(epoch FROM clock_timestamp()-b.xact_start)*1000)::bigint::text,'none')
  ||' waiter_sql='||CASE
+   WHEN w.query ILIKE '%ril_flow_health_epochs%' THEN 'ril_health_epochs'
+   WHEN w.query ILIKE '%ril_flow_health_hourly%' THEN 'ril_health_hourly'
+   WHEN w.query ILIKE '%LOCK TABLE books%' THEN 'fixture_books_lock'
+   WHEN w.query ILIKE '%flow_observation_health_hourly%' THEN 'observation_health_hourly'
    WHEN w.query ILIKE '%flow_observation_hourly%' THEN 'observation_hourly'
    WHEN w.query ILIKE '%flow_observation_epochs%' THEN 'observation_epochs'
    WHEN w.query ILIKE '%flow_observation_proofs%' THEN 'observation_proofs'
    WHEN w.query ILIKE '%flow_observation_state%' THEN 'observation_state'
    ELSE 'other' END
  ||' blocker_sql='||CASE
+   WHEN b.query ILIKE '%ril_flow_health_epochs%' THEN 'ril_health_epochs'
+   WHEN b.query ILIKE '%ril_flow_health_hourly%' THEN 'ril_health_hourly'
+   WHEN b.query ILIKE '%LOCK TABLE books%' THEN 'fixture_books_lock'
+   WHEN b.query ILIKE '%flow_observation_health_hourly%' THEN 'observation_health_hourly'
    WHEN b.query ILIKE '%flow_observation_hourly%' THEN 'observation_hourly'
    WHEN b.query ILIKE '%flow_observation_epochs%' THEN 'observation_epochs'
    WHEN b.query ILIKE '%flow_observation_proofs%' THEN 'observation_proofs'
@@ -145,12 +153,13 @@ start_server() {
   fi
 }
 if [[ "$rec_lane" != historical ]]; then
+# Start the existing redacted observer before the lifecycle proof, not after it.
+start_pg_lock_probe
 # No other fixture server is running while the actual process lifecycle is proved.
 APP_URL="$TEST_DATABASE_URL" TOR_FLOW_LIFECYCLE_LOGS="$root/lifecycle" node tools/flow_lifecycle_pg.cjs
 ci_rec_step_done "flow_process_lifecycle"
 # Current business behavior is always exercised behind the installed SQL barrier.
 start_server "$TEST_DATABASE_URL" current
-start_pg_lock_probe
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_REC_BASE=http://127.0.0.1:3108 TOR_REC_SHOTS="$root/shots" node tools/rec13_browser.cjs
 ci_rec_step_done "browser_acceptance"
