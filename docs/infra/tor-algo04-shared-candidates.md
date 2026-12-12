@@ -141,3 +141,35 @@ Record build costs. No runtime/migration/role or VPS changes. This is a
 new candidate, not an accepted optimization. Key retention/garbage
 collection, multi-key writer contention, production permission model,
 initial rollout and sustained mixed writes still need separate evidence.
+
+## ALGO-07 — mass invalidation and retired-key retention
+
+ALGO-06 exact head ae8caa91, run 48998344291 passed 11 contract checks
+and 5,856/5,856 A6 requests, no wrong rows or timeouts. At 1M books/24
+clients A4 84.10 req/s vs A6 104.99, dirty key 99.31. Exact A6
+reader query remains unchanged. This round adds a new balanced
+duplicate fixture (10k assignments/3k keys per slot) to exercise
+real winning-campaign pauses. Use four concurrent writers in batches
+of at most 32 disjoint keys, 750/75ms limits, no retry. Increase
+dirty keys from 30 to 300 to 3000 in one slot; preserve all other
+slots, hold keys dirty throughout 1,152 requests per variant/profile,
+measure A4 with the same fixture/index and A6, compare each result
+with the independent oracle updated only from committed mutations.
+Warm/30/300/3000 paired profiles plus repaired A6: 10,368 logical
+requests. Restore at most 128 keys per maintenance transaction;
+require exactly 3000 repaired and unchanged logical row counts.
+
+Add a bounded retired-key janitor (at most 512 keys) for keys without
+any active present/future campaign. It takes the same maintenance
+advisory lock as refresh, locks epochs with SKIP LOCKED, rechecks
+active future/live campaigns in a separate READ COMMITTED statement,
+then deletes snapshot and epoch together. It never deletes campaigns,
+command/audit history or user data. Use a non-reused sequence for
+generations so recreation after retirement cannot alias an old epoch.
+Test future-only keys retained, exact results after retirement, real
+reactivation, concurrent writer lock skipped, committed activation and
+mutual exclusion with refresh. Prior A6 small-fixture checks rerun.
+Logical row count stability is not a physical table-bloat measurement.
+Bulk scheduled boundaries, GC-first concurrent activation, prolonged
+mixed writes, vacuum/storage and production grants still require
+separate evidence. No production SQL/migrations or deployment.

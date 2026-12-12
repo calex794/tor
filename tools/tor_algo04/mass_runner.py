@@ -1,0 +1,228 @@
+"""ALGO-07: A6 mass invalidation, bounded repair and retired-key safety.
+
+Only the existing isolated PG18 workflow. Exact A6 reader SQL is unchanged.
+"""
+import concurrent.futures
+import json
+import os
+import time
+from pathlib import Path
+
+import arena
+import cache
+import key_cache as kc
+import load_runner as load
+from concurrency_runner import Session, pause
+from key_runner import check_contract
+
+
+def write_json(out, name, value):
+    (out/name).write_text(json.dumps(value,indent=2)+"\n")
+
+
+def key_counts():
+    raw=arena.psql("""SELECT
+ (SELECT count(*) FROM tor_algo06_cache.epochs),
+ (SELECT count(*) FROM tor_algo06_cache.snapshots),
+ (SELECT count(*) FROM editorial_campaigns),
+ (SELECT count(*) FROM tor_algo06_cache.snapshots s
+  WHERE NOT EXISTS(SELECT 1 FROM tor_algo06_cache.epochs e
+                   WHERE (e.slot,e.book_id)=(s.slot,s.book_id)));""")
+    return dict(zip(("epochs","snapshots","campaign_history","orphans"),map(int,raw.split("|"))))
+
+
+def current_generation(slot,book):
+    arena.require(slot in arena.SLOTS,"invalid slot")
+    return arena.psql(f"SELECT generation FROM tor_algo06_cache.epochs WHERE slot='{slot}' AND book_id={int(book)};")
+
+
+def retirement_contract():
+    arena.reset()
+    arena.seed(1000,129,2)
+    kc.install()
+    kc.initialize()
+    initial=key_counts()
+    before=kc.compare()
+    new=int(arena.psql("""BEGIN;
+SELECT set_config('tor.editorial_session',repeat('11',32),true);
+INSERT INTO editorial_campaigns(book_id,slot,status,starts_at,ends_at,priority,revision,created_by)
+SELECT b.id,'home_featured','active',now()-interval '1 hour',now()+interval '1 day',100,2,u.id
+FROM books b,users u WHERE b.source_identity='ci:algo:12'
+AND u.email_normalized='algo-admin@example.invalid' RETURNING id;
+COMMIT;""").splitlines()[-1])
+    book=int(arena.psql(f"SELECT book_id FROM editorial_campaigns WHERE id={new};"))
+    arena.require(kc.refresh()["rows"]==1,"new key not materialized")
+    old_generation=current_generation("home_featured",book)
+    arena.require(old_generation.isdigit(),"new key missing")
+    arena.require(any(r.split("|")[0]==str(new) for r in kc.compare()),"new campaign not offered")
+    pause(new)
+    arena.require(kc.compare()==before,"paused campaign leaked")
+    # Future-only keys in the initial fixture must survive cleanup.
+    arena.require(kc.retire()["rows"]==1,"retirement did not remove exactly one key")
+    arena.require(key_counts()=={**initial,"campaign_history":initial["campaign_history"]+1},
+                  "retirement lost scheduled keys, history or snapshot consistency")
+    arena.require(not current_generation("home_featured",book),"retired epoch survived")
+    arena.require(kc.compare()==before,"retirement changed ordered result")
+
+    # A committed activation recreates a fresh generation even though the
+    # campaign's history row was retained. No stale empty sentinel survives.
+    activate=f"UPDATE editorial_campaigns SET status='active',revision=revision+1,updated_at=clock_timestamp() WHERE id={new}"
+    cache.admin_write(activate)
+    generation=current_generation("home_featured",book)
+    arena.require(generation.isdigit() and generation!=old_generation,"generation reused")
+    arena.require(len(kc.dirty())==1 and any(r.split("|")[0]==str(new) for r in kc.compare()),
+                  "reactivated campaign lost before rebuild")
+    arena.require(kc.refresh()["rows"]==1,"reactivation repair")
+    pause(new)
+    arena.require(kc.refresh()["rows"]==1,"paused sentinel repair")
+
+    # A writer holding the affected epoch lock must not be blocked by GC
+    # waiting on it. The janitor skips the key; before commit readers still
+    # see the old paused state, after commit the new live state.
+    with Session(arena.APP) as writer:
+        writer.execute("BEGIN; SELECT set_config('tor.editorial_session',repeat('11',32),true);\n"+activate+";")
+        arena.require(kc.retire()["rows"]==0,"retirement deleted a locked key")
+        arena.require(kc.compare()==before,"uncommitted activation leaked")
+        writer.execute("COMMIT;")
+    arena.require(any(r.split("|")[0]==str(new) for r in kc.compare()),"committed activation lost")
+    arena.require(kc.refresh()["rows"]==1,"locked-key repair")
+    # A refresh owner excludes retirement as well as a competing refresh.
+    with Session("tor_ci") as writer:
+        arena.require(writer.execute(kc.REFRESH_BEGIN+"\n"+kc.REFRESH_LOCK+";")==["t"],"maintenance lock")
+        arena.require(kc.retire()["rows"] is None,"retirement ignored maintenance lock")
+        writer.execute("ROLLBACK;")
+    arena.require(key_counts()["orphans"]==0,"orphan snapshot")
+    return {"retired_keys":1,"retained_campaign_history":True,"future_keys_retained":True,
+            "fresh_generation_after_reactivation":True,"locked_key_skipped":True,
+            "no_uncommitted_activation":True,"shared_maintenance_lock":True}
+
+
+def pause_batch(ids):
+    # All interpolated identifiers are generated by the isolated fixture.
+    arena.require(0<len(ids)<=32 and all(isinstance(i,int) and i>0 for i in ids),"bad mutation batch")
+    started=time.monotonic()
+    result=arena.psql("""BEGIN;
+SET LOCAL statement_timeout='750ms'; SET LOCAL lock_timeout='75ms';
+SELECT set_config('tor.editorial_session',repeat('11',32),true);
+UPDATE editorial_campaigns SET status='paused',revision=revision+1,updated_at=clock_timestamp()
+WHERE status='active' AND id IN ("""+",".join(map(str,ids))+""") RETURNING id;
+COMMIT;""").splitlines()
+    actual=sorted(map(int,result[1:]))
+    arena.require(actual==sorted(ids),"mutation count mismatch")
+    return {"ids":actual,"ms":(time.monotonic()-started)*1000}
+
+
+def pause_many(ids):
+    started=time.monotonic()
+    batches=[ids[i:i+32] for i in range(0,len(ids),32)]
+    reports=[]
+    # Distinct key batches, four concurrent DB sessions; no retries.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
+        futures=[pool.submit(pause_batch,batch) for batch in batches]
+        for f in futures:
+            reports.append(f.result())
+    return {"batches":reports,"updated":sum(len(r["ids"]) for r in reports),
+            "wall_ms":(time.monotonic()-started)*1000}
+
+
+def require_plan(plan,count):
+    # If multiple fallback scan nodes occur under a plan, each may run at
+    # most once per dirty key; kc.plan also rejects a missing live lookup.
+    arena.require(count>=0 and "Plan" in plan,"missing plan")
+    return plan
+
+
+def run_mass(out):
+    n,c,u=1000000,10000,3000
+    arena.reset()
+    campaigns,users,hosts=arena.seed(n,c,u,spread_duplicates=True)
+    kc.install()
+    write_json(out,"mass-initialize.json",kc.initialize())
+    before=key_counts()
+    write_json(out,"mass-initial-counts.json",before)
+    # Independent winner set, derived from seed tuples, not an SQL query
+    # against the cache. Exactly one winner per book will be paused.
+    best={}
+    for row in campaigns:
+        if row[5]!="home_featured" or row[7]!="active" or not row[8]:
+            continue
+        if row[2] not in best or (-row[4],row[0])<(-best[row[2]][4],best[row[2]][0]):
+            best[row[2]]=row
+    arena.require(len(best)==3000,"missing independent winner set")
+    winners=[best[k][0] for k in sorted(best)]
+    paused=set()
+    summaries=[]
+    def measure(stage,variant):
+        r=load.run_group(variant,n,24,campaigns,users,hosts,"auto")
+        write_json(out,f"{stage}-{variant}.json",r)
+        row={"stage":stage,"variant":variant,**r["stats"]}
+        summaries.append(row)
+        print("ALGO07",json.dumps(row),flush=True)
+        write_json(out,"mass-summary.json",summaries)
+    measure("warm","a4")
+    measure("warm","a6")
+    # Keep dirty keys unresolved throughout each full mixed-role read group,
+    # then increase the dirty fraction without rebuilding the earlier keys.
+    for count in (30,300,3000):
+        batch=[i for i in winners[:count] if i not in paused]
+        report=pause_many(batch)
+        paused.update(batch)
+        write_json(out,f"mutate-{count}.json",report)
+        # Recompute the fixture oracle from committed mutations only.
+        changed=set(batch)
+        campaigns=[(r[0],r[1]+1,*r[2:7],"paused",r[8]) if r[0] in changed else r
+                   for r in campaigns]
+        dirty=kc.dirty()
+        arena.require(len(dirty)==count and all(x[0]=="home_featured" for x in dirty),
+                      "mass invalidation scope mismatch")
+        write_json(out,f"dirty-{count}-plan.json",require_plan(kc.plan(expect_dirty=count),count))
+        kc.plan("home_promo_strip",expect_dirty=0)
+        kc.compare()
+        measure(f"dirty-{count}","a4")
+        measure(f"dirty-{count}","a6")
+    repairs=[]
+    while True:
+        r=kc.refresh(128)
+        arena.require(r["rows"] is not None and r["rows"]<=128,"repair batch overflow")
+        repairs.append(r)
+        if r["rows"]==0:
+            break
+        arena.require(len(repairs)<=25,"repair did not converge")
+    arena.require(sum(r["rows"] for r in repairs)==3000 and not kc.dirty(),
+                  "repair touched wrong number of keys")
+    write_json(out,"mass-repair.json",repairs)
+    measure("repaired","a6")
+    after=key_counts()
+    write_json(out,"mass-final-counts.json",after)
+    arena.require(after==before,"updates grew logical cache or lost history")
+    # Gate candidate correctness separately from measured throughput.
+    bad=[r for r in summaries if r["variant"]=="a6" and
+         (r["successes"]!=r["attempts"] or r["timeouts"] or r["mismatches"] or r["unexpected_errors"])]
+    return {"profiles":len(summaries),"candidate_failures":bad,
+            "repaired_keys":sum(r["rows"] for r in repairs),
+            "repair_ms":sum(r["ms"] for r in repairs),
+            "counts_before":before,"counts_after":after}
+
+
+def main():
+    arena.guard()
+    arena.verify_source()
+    out=Path(os.environ["RUNNER_TEMP"])/"tor-algo04"
+    out.mkdir(exist_ok=True)
+    write_json(out,"manifest.json",arena.MANIFEST)
+    arena.psql("CREATE DATABASE tor_ci_algo_empty TEMPLATE tor_ci OWNER tor_migrator;","postgres")
+    arena.reset()
+    _,users,_=arena.seed(1000,129,2)
+    original=check_contract(users)
+    write_json(out,"key-contract.json",original)
+    retired=retirement_contract()
+    write_json(out,"retirement-contract.json",retired)
+    print("ALGO07_RETIREMENT",json.dumps(retired),flush=True)
+    result=run_mass(out)
+    write_json(out,"mass-verdict.json",result)
+    print("ALGO07_VERDICT",json.dumps(result),flush=True)
+    arena.require(not result["candidate_failures"],"A6 mass invalidation timeout/error/mismatch")
+
+
+if __name__=="__main__":
+    main()

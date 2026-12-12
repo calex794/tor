@@ -18,6 +18,7 @@ CREATE INDEX algo06_live_key_winner_idx
 ON public.editorial_campaigns(slot,book_id,priority DESC,id)
 WHERE status='active';
 
+CREATE SEQUENCE tor_algo06_cache.generation_seq AS bigint;
 CREATE TABLE tor_algo06_cache.epochs (
     slot text NOT NULL,
     book_id bigint NOT NULL,
@@ -43,8 +44,8 @@ CREATE TABLE tor_algo06_cache.snapshots (
 CREATE FUNCTION tor_algo06_cache.touch(p_slot text,p_book bigint)
 RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog AS $$
     INSERT INTO tor_algo06_cache.epochs(slot,book_id,generation)
-    VALUES(p_slot,p_book,1)
-    ON CONFLICT(slot,book_id) DO UPDATE SET generation=epochs.generation+1
+    VALUES(p_slot,p_book,nextval('tor_algo06_cache.generation_seq'))
+    ON CONFLICT(slot,book_id) DO UPDATE SET generation=excluded.generation
 $$;
 REVOKE ALL ON FUNCTION tor_algo06_cache.touch(text,bigint) FROM PUBLIC;
 
@@ -52,7 +53,7 @@ CREATE FUNCTION tor_algo06_cache.invalidate()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
     IF TG_OP='TRUNCATE' THEN
-        UPDATE tor_algo06_cache.epochs SET generation=generation+1;
+        UPDATE tor_algo06_cache.epochs SET generation=nextval('tor_algo06_cache.generation_seq');
     ELSIF TG_OP='INSERT' THEN
         PERFORM tor_algo06_cache.touch(NEW.slot,NEW.book_id);
     ELSIF TG_OP='DELETE' THEN
@@ -76,7 +77,8 @@ CREATE TRIGGER algo06_dirty_truncate
 AFTER TRUNCATE ON public.editorial_campaigns
 FOR EACH STATEMENT EXECUTE FUNCTION tor_algo06_cache.invalidate();
 INSERT INTO tor_algo06_cache.epochs(slot,book_id,generation)
-SELECT DISTINCT slot,book_id,1 FROM public.editorial_campaigns;
+SELECT slot,book_id,nextval('tor_algo06_cache.generation_seq')
+FROM (SELECT DISTINCT slot,book_id FROM public.editorial_campaigns) keys;
 GRANT USAGE ON SCHEMA tor_algo06_cache TO tor_app;
 GRANT SELECT ON ALL TABLES IN SCHEMA tor_algo06_cache TO tor_app;
 """
@@ -152,6 +154,60 @@ ROLLBACK;
 \endif
 """, "tor_ci")
     arena.require(value=="skipped" or value.isdigit(),"unexpected refresh result")
+    return {"rows":None if value=="skipped" else int(value),
+            "ms":(time.monotonic()-started)*1000}
+
+
+
+def retire(batch=128):
+    """Prune keys with no active present/future campaign, never history.
+
+    Same maintenance lock as refresh. Lock epochs first and recheck in a
+    separate READ COMMITTED statement, so a concurrent activation cannot
+    disappear. A blocked touch recreates the key after retirement commits.
+    No uncommitted rows or half-deleted key/snapshot pairs reach readers.
+    """
+    arena.guard()
+    arena.require(isinstance(batch,int) and 1<=batch<=512,"invalid retirement batch")
+    started=time.monotonic()
+    value=arena.psql(
+        "BEGIN ISOLATION LEVEL READ COMMITTED;\n"
+        "SET LOCAL statement_timeout='5s'; SET LOCAL lock_timeout='75ms';\n"
+        + REFRESH_LOCK + r""" AS owner \gset
+\if :owner
+CREATE TEMP TABLE retire_keys(slot text,book_id bigint,PRIMARY KEY(slot,book_id)) ON COMMIT DROP;
+""" + f"""
+INSERT INTO retire_keys
+SELECT e.slot,e.book_id FROM tor_algo06_cache.epochs e
+WHERE NOT EXISTS (
+    SELECT 1 FROM public.editorial_campaigns c
+    WHERE c.slot=e.slot AND c.book_id=e.book_id
+      AND c.status='active' AND c.ends_at>now()
+)
+ORDER BY e.slot,e.book_id LIMIT {batch}
+FOR UPDATE OF e SKIP LOCKED;
+
+-- Fresh statement snapshot after epoch locks. Keep future-only keys.
+DELETE FROM retire_keys k WHERE EXISTS (
+    SELECT 1 FROM public.editorial_campaigns c
+    WHERE c.slot=k.slot AND c.book_id=k.book_id
+      AND c.status='active' AND c.ends_at>now()
+);
+DELETE FROM tor_algo06_cache.snapshots s USING retire_keys k
+WHERE (s.slot,s.book_id)=(k.slot,k.book_id);
+WITH deleted AS (
+    DELETE FROM tor_algo06_cache.epochs e USING retire_keys k
+    WHERE (e.slot,e.book_id)=(k.slot,k.book_id)
+    RETURNING 1
+) SELECT count(*) FROM deleted;
+""" + r"""
+COMMIT;
+\else
+ROLLBACK;
+\echo skipped
+\endif
+""", "tor_ci")
+    arena.require(value=="skipped" or value.isdigit(),"unexpected retirement result")
     return {"rows":None if value=="skipped" else int(value),
             "ms":(time.monotonic()-started)*1000}
 

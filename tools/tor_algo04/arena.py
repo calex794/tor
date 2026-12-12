@@ -72,10 +72,12 @@ def reset():
     require(psql("SELECT current_database(),current_user;") == "tor_ci|tor_app", "wrong database")
 
 
-def seed(n, c, u):
+def seed(n, c, u, spread_duplicates=False):
     require(12 <= n and 1 <= u <= c and u < n - 2, "invalid fixture size")
     mapping = f"CASE WHEN g<={u} THEN g ELSE 1 END"
-    if (c, u) == (129, 2):
+    if spread_duplicates:
+        mapping = f"1+((g-1)%{u})"
+    elif (c, u) == (129, 2):
         mapping = "CASE WHEN g=129 THEN 2 ELSE 1 END"
     values = ",".join(f"('{role}','{code}')" for role, code in CODES.items())
     slots = ",".join(f"('{s}')" for s in SLOTS)

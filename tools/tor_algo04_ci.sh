@@ -16,9 +16,9 @@ mkdir -p "$out"
 git rev-parse HEAD > "$out/commit.txt"
 docker inspect --format '{{.Config.Image}} {{.HostConfig.ShmSize}} {{.Image}}' "$TOR_EDITORIAL_PG_CONTAINER" > "$out/postgres-container.txt"
 nproc > "$out/cpu-count.txt"
-python3 -m py_compile tools/tor_algo04/arena.py tools/tor_algo04/load_runner.py tools/tor_algo04/cache.py tools/tor_algo04/concurrency_runner.py tools/tor_algo04/key_cache.py tools/tor_algo04/key_runner.py
+python3 -m py_compile tools/tor_algo04/arena.py tools/tor_algo04/load_runner.py tools/tor_algo04/cache.py tools/tor_algo04/concurrency_runner.py tools/tor_algo04/key_cache.py tools/tor_algo04/key_runner.py tools/tor_algo04/mass_runner.py
 bash tools/ci_prepare_isolated_pg.sh
 DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
 DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
-python3 tools/tor_algo04/key_runner.py
+python3 tools/tor_algo04/mass_runner.py
 git diff --exit-code
