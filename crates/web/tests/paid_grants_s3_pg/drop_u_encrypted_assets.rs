@@ -18,6 +18,8 @@ use tor_reading::{
 mod browser;
 #[path = "drop_u_pack_catalog.rs"]
 mod pack_catalog;
+#[path = "drop_u_tariff_illustrated.rs"]
+mod tariff_illustrated;
 
 // Separate UUID range from opening checkout-race and cap fixtures.
 const ASSET: &str = "a18bf0c4-2026-4050-8354-00000000a003";
@@ -65,7 +67,7 @@ pub(super) async fn verify(
     (registry, store, kek): (&PgStorageRegistry, &S3PrivateStore, &Arc<ContentKek>),
     base_app: &Router,
 ) {
-    pack_catalog::verify(url, owner, store, kek).await;
+    pack_catalog::verify(url, owner, (registry, store, kek), base_app).await;
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -165,6 +167,12 @@ pub(super) async fn verify(
         ),
         "t"
     );
+    assert!(books
+        .inspect_owned_tariff_candidate(owner, book, pinned)
+        .await
+        .unwrap()
+        .is_none());
+    tariff_illustrated::verify(url, owner, book, pinned, store, kek, 175).await;
     let before = books.encrypted_chapter(pinned).await.unwrap().unwrap();
     let image_before = assets
         .encrypted_asset(pinned, &asset)
@@ -190,6 +198,19 @@ pub(super) async fn verify(
         .await
         .unwrap()
         .is_none());
+    assert!(books
+        .inspect_owned_tariff_candidate(owner, book, pinned)
+        .await
+        .unwrap()
+        .is_none());
+    tariff_illustrated::verify(url, owner, book, pinned, store, kek, 0).await;
+    println!("DROP_U_TARIFF_ILLUSTRATED_PREFLIGHT_OK");
+    println!("DROP_U_TARIFF_ILLUSTRATED_DENIAL_OK");
+    assert!(signer
+        .grant_verified_object(&image_before, std::time::Duration::from_secs(90))
+        .await
+        .is_err());
+    tariff_illustrated::verify_switches(url, owner, book, pinned, store, kek).await;
     let current = authority
         .current_with_assets(pinned.chapter_id, None)
         .await
@@ -222,10 +243,6 @@ pub(super) async fn verify(
         .await
         .unwrap()
         .is_none());
-    assert!(signer
-        .grant_verified_object(&image_before, std::time::Duration::from_secs(90))
-        .await
-        .is_err());
     assert!(signer
         .grant_verified_free_edition_asset(
             pinned,

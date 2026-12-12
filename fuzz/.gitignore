@@ -3,3 +3,6 @@
 /artifacts/
 /logs/
 /__pycache__/
+/coverage/
+/coverage-report/
+/tools/__pycache__/

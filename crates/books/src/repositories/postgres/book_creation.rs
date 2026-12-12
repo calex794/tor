@@ -1,7 +1,8 @@
 //! B-owned S019/S028/S058 atomic creation, including optional initial settings.
 use super::{
     author_delayed_template, book_delayed_schedule, book_guest_reading, book_related,
-    legacy_title_guard, owned_book_hash, registration_links, ManagedGuestReading, PgAuthoring,
+    legacy_title_guard, owned_book_hash, paid_opening_settings, registration_links,
+    ManagedGuestReading, PaidOpeningWrite, PgAuthoring,
 };
 use crate::{
     repositories::{translation_team_books::PgTeamBooks, translation_teams::TeamError},
@@ -30,7 +31,7 @@ impl PgAuthoring {
         user_id: i64,
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
-        self.create_owned_book_inner(user_id, None, book, None, None)
+        self.create_owned_book_inner(user_id, None, book, None, None, PaidOpeningWrite::Off)
             .await
     }
 
@@ -42,8 +43,15 @@ impl PgAuthoring {
         digest: &[u8; 32],
         book: &NewBook,
     ) -> Result<i64, AuthorError> {
-        self.create_owned_book_inner(user_id, Some(digest), book, None, None)
-            .await
+        self.create_owned_book_inner(
+            user_id,
+            Some(digest),
+            book,
+            None,
+            None,
+            PaidOpeningWrite::Off,
+        )
+        .await
     }
 
     /// Pin the reviewed template revision in the command input. The first
@@ -65,6 +73,7 @@ impl PgAuthoring {
             book,
             Some((template_revision, enabled)),
             None,
+            PaidOpeningWrite::Off,
         )
         .await
     }
@@ -86,7 +95,37 @@ impl PgAuthoring {
         {
             return Err(AuthorError::Invalid);
         }
-        self.create_owned_book_inner(user_id, Some(digest), book, template, Some(percent))
+        self.create_owned_book_inner(
+            user_id,
+            Some(digest),
+            book,
+            template,
+            Some(percent),
+            PaidOpeningWrite::Off,
+        )
+        .await
+    }
+
+    /// The chosen opening policy is persisted with the one create command.
+    /// No slot, execution cap or publication is materialized by this operation.
+    pub async fn create_owned_book_with_opening_settings(
+        &self,
+        user_id: i64,
+        digest: &[u8; 32],
+        book: &NewBook,
+        template: Option<(i64, bool)>,
+        volume: Option<i16>,
+        opening: PaidOpeningWrite,
+    ) -> Result<i64, AuthorError> {
+        if volume.is_some_and(|percent| !(0..=99).contains(&percent))
+            || template.is_some_and(|(revision, _)| {
+                revision < 1 || book.creation_settings.schedule.is_some()
+            })
+        {
+            return Err(AuthorError::Invalid);
+        }
+        opening.validate()?;
+        self.create_owned_book_inner(user_id, Some(digest), book, template, volume, opening)
             .await
     }
 
@@ -97,6 +136,7 @@ impl PgAuthoring {
         book: &NewBook,
         template: Option<(i64, bool)>,
         volume_override: Option<i16>,
+        opening: PaidOpeningWrite,
     ) -> Result<i64, AuthorError> {
         if user_id <= 0 {
             return Err(AuthorError::Forbidden);
@@ -108,7 +148,9 @@ impl PgAuthoring {
         if guest.mode() != "open" {
             return Err(AuthorError::Forbidden);
         }
-        if guest != GuestReadingPolicy::default() && session_digest.is_none() {
+        if (guest != GuestReadingPolicy::default() || opening != PaidOpeningWrite::Off)
+            && session_digest.is_none()
+        {
             return Err(AuthorError::Forbidden);
         }
         let digest = owned_book_hash::payload_hash(book);
@@ -122,6 +164,7 @@ impl PgAuthoring {
             Some(percent) => owned_book_hash::with_volume_discount(digest, percent),
             None => digest,
         };
+        let digest = owned_book_hash::with_paid_opening(digest, opening);
         let title_claims = registration_titles(book)?;
         let mut tx = self
             .pool
@@ -279,6 +322,7 @@ impl PgAuthoring {
             )
             .await?;
         }
+        paid_opening_settings::insert_creation_settings(&mut tx, user_id, book_id, opening).await?;
         sqlx::query(
             "UPDATE book_create_commands SET book_id=$3 WHERE user_id=$1 AND command_key=$2",
         )
