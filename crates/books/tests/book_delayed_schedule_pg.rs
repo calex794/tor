@@ -198,6 +198,22 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
     let url = std::env::var("TEST_DATABASE_URL").expect("TEST_DATABASE_URL");
     assert!(url.ends_with("/tor_ci"), "never run on production");
     let pool = PgPool::connect(&url).await.unwrap();
+    // The foundation shard shares a database with preceding opening
+    // scenarios. Some of their planned slots become due as wall time
+    // advances. This test asserts one fixture's exact lease progression,
+    // not the ordering of unrelated fixtures in the global queue.
+    // Hold those preexisting rows on a separate connection. The real
+    // claim query must skip them; never delete or rewrite their history.
+    let mut unrelated_slots = pool.begin().await.unwrap();
+    let _locked: Vec<i64> = sqlx::query_scalar(
+        "SELECT book_id FROM book_paid_free_opening_slots
+         WHERE closed_at IS NULL AND policy_invalidated_at IS NULL
+           AND verified_chapters<planned_chapters
+         ORDER BY book_id,policy_revision,target_at FOR UPDATE",
+    )
+    .fetch_all(&mut *unrelated_slots)
+    .await
+    .unwrap();
     let owner: i64 = sqlx::query_scalar(
         "INSERT INTO users(email_normalized,display_name,password_hash)
          VALUES('enot-opening-slot@tor-ci.example','Slot Owner','$argon2id$test')
@@ -403,4 +419,5 @@ async fn enot_opening_pg_late_poll_and_restart_keep_exact_due_slot_and_budget() 
         .execute(&pool)
         .await
         .unwrap();
+    unrelated_slots.rollback().await.unwrap();
 }
