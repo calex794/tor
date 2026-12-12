@@ -1,0 +1,129 @@
+# DROP-U2: metadata-only tariff transition (#1613 / #1467)
+
+## First slice: inspect only (DROP-U2a)
+
+B selects owner-scoped current published bodyless encrypted text, exact
+registry + release + manifest + canonical AAD; rejects holds, deletion,
+working drafts, stale version, legacy or mixed FREE placement and images.
+Physical selection is captured with generation, exact object, digest, size
+and optional PACK identity. This is a read-only candidate, not an entitlement,
+authorization, reservation, provider proof or tariff change. No caller in
+production; G must still verify the selected bytes and B must recheck after I/O.
+Real PG/MinIO fixture exercises SINGLE and PACK candidate snapshots and a
+disposable raw tariff toggle; it does not certify the future transition.
+
+## Transaction contract for subsequent implementation
+
+- Keep the immutable version, body object, image references, reader manifest,
+  release event, placement and saved/direct/Layer pins unchanged. Update only
+  the tariff, price and optimistic revision. Never insert a new version,
+  reserve a replacement version ID, PUT a body, or swap publication.
+- Separate command identity and immutable tariff receipt from the old opening
+  receipt (its schema requires two different version IDs and a staged FREE
+  object). Do not alter historical migrations or retrofit fake FREE versions.
+  Scheduled receipt keys bind book, authorization, occurrence, chapter, exact
+  version, claim epoch and prior tariff revision. Manual receipt keys bind
+  owner, command and expected revision. Replays return the original result
+  without another debit, even after later tariff changes.
+- Keep Book -> Slot -> Cap / checkout lock order; validate live owner,
+  lease, policy and cap, expected revision/current pointer, and no working
+  draft. Capture before provider I/O, acquire the write fences, recheck
+  exact identities, policy, selected generation and source after I/O.
+  No provider I/O under transaction locks. A changed selector or stale
+  policy must conflict. A missing or unreadable ciphertext fails closed.
+- Preserve D's canonical purchase/revoke/age/hold/Layer authorities.
+  Audit B/G's paid_opening_exact_historical_body callers; current old receipt
+  predicates are incompatible with same-version opening. Replace only with
+  separately verified historical release proof and never grant entitlement
+  merely because a storage row exists. Legacy signer and conversion remain.
+- Reconcile guest-prefix producer/worker dedupe on re-opening the same version
+  (especially a completed/dead event while PAID); do not emit ChapterPublished
+  again. Ensure catalog/SEO/cache/guest derivative observe live tariff.
+- Preserve prior C-08 and historical Layer rights; new purchases require current
+  paid tariff under the same Book fence. Exercise both checkout orders, refund,
+  hold, deletion, old signed grants, drafts, repeated switches and failures.
+- Accept both directions, illustrated and selected PACK parity, then 1,000
+  committed switches with zero new versions/PUT and immutable identities.
+  Do not enable a worker, route, GC or production wiring until full acceptance.
+
+## DROP-U2b: inactive immutable receipt
+
+One new additive migration: chapter_tariff_transition_receipts. A receipt
+retains a single exact version/object and physical snapshot, two prices,
+expected/result edit revisions, owner and ownership epoch. Unique chapter
+revision, owner command key and scheduled occurrence/chapter prevent duplicate
+receipt creation even across lease epochs. Scheduled fields are mutually
+exclusive with manual commands. The insertion guard checks the current
+committed-side metadata, no draft/hold/mixed source, exact manifest/AAD and
+selected placement; scheduled metadata must match a live bound slot/cap.
+Rows cannot be updated, deleted or truncated. No old receipt or ACL changes.
+
+This is NOT proof of a prior price, provider read, cap debit or authority:
+only the future B-owned atomic CAS can create a trustworthy transition.
+No runtime code consumes these receipts or changes tariff. Disposable
+PG/MinIO fixture exercises manual receipt identity in both directions,
+wrong current metadata/generation, rollback on command reuse and immutability.
+Mandatory DROP_U_TARIFF_RECEIPT_OK. Positive scheduled execution, G proof,
+atomic application writer, replay API and historical entitlement integration
+remain unimplemented. FK retention is deliberate but must be reconciled with
+the hard-deletion contract before activation. D-001 inventory classifies the
+validated composite version FK as `tariff-history-anchor` with RESTRICT.
+This is schema evidence only, not a reader entitlement or deletion gate.
+A persisted receipt prevents physical deletion of its referenced edition;
+book, object, PACK, authorization and slot references also restrict deletion.
+Do not enable receipt writers, retirement or hard-deletion changes until
+those obligations and the receipt lifetime have been explicitly reconciled.
+
+Runtime TRUNCATE is denied by ACL before any trigger runs; the fixture also
+checks the installed enabled BEFORE TRUNCATE guard. No privilege is widened.
+
+## DROP-U2c1: inactive manual B CAS
+
+The manual post-G kernel captures ownership epoch and guest policy with the
+candidate. After trusted selected-source G verification, it checks the exact
+plaintext digest, locks Book, current chapter/publication/version and existing
+selector, rereads the entire candidate in the transaction, then atomically
+updates price/access/revision and inserts the receipt. The version FK fence
+covers first selector insertion; the selector row fence covers generation CAS.
+A same-key exact receipt returns its original ID without a new write, even
+after another tariff transition; a different payload or stale ownership epoch
+conflicts. The ordinary FREE guest-prefix producer participates in the same
+transaction; terminal-event repair/reopening semantics remain a separate gate.
+The real selected PACK fixture invokes the inactive kernel after actual G reads
+in both directions, checks stale generation, wrong plaintext, command mismatch,
+exact replay, receipt identity and one retained version. Mandatory
+DROP_U_MANUAL_TARIFF_CAS_OK. The digest is not evidence that a caller used G;
+no HTTP/worker caller is added. Trusted G command orchestration, historical
+rights, scheduler, deletion retention and full activation remain unimplemented.
+
+## DROP-U2c2: explicit verified manual command
+
+The owner-scoped B snapshot now includes canonical G metadata (nonce/AAD/KEK
+identifier, never a DEK). The web composition accepts only the concrete
+selected G source, not a caller-supplied plaintext body or legacy SINGLE port.
+It checks a live owner/epoch and exact committed command before network I/O,
+then compares the live B snapshot, verifies/decrypts the selected bytes and
+passes transient plaintext to B's atomic CAS. Replay returns the old receipt
+without G I/O; mismatched command reuse fails. The post-I/O CAS still fences
+owner, policy, version, revision and selected placement. No route or runtime
+activation. The real PG/MinIO selected PACK fixture proves both tariff
+directions, fail-closed missing Range source, non-owner and stale generation,
+and successful replay even when the selected provider is unavailable.
+Mandatory DROP_U_VERIFIED_TARIFF_COMMAND_OK. Separate SINGLE and checkout race
+proof, illustrated parity, historical rights, guest repair, scheduled cap/slot,
+retention and production activation remain acceptance gates.
+
+## DROP-U2c3a: concurrent commands and selected SINGLE/PACK proof
+
+The real PG/MinIO fixture exercises two simultaneous identical command keys
+(one receipt ID), then two competing keys against the same paid revision
+(one committed opening and one conflict). It repeats the checks in selected
+PACK and restored SINGLE, counts new receipts and retains exact edition
+identity and placement metadata. A live Range read moves PACK -> SINGLE ->
+PACK while keeping the ciphertext identical; the stale tariff command must
+conflict, with no price/revision/receipt mutation. An unavailable PACK source
+must not affect explicit SINGLE. Both current paid and current free versions
+with illustrations remain ineligible until asset parity is independently
+proved. Mandatory DROP_U_TARIFF_SINGLE_PACK_RACES_OK and
+DROP_U_TARIFF_ILLUSTRATED_DENIAL_OK. This is not a checkout-race, illustrated
+transition, 1000-switch benchmark or production activation proof.

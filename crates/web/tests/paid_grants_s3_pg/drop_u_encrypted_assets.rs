@@ -65,7 +65,7 @@ pub(super) async fn verify(
     (registry, store, kek): (&PgStorageRegistry, &S3PrivateStore, &Arc<ContentKek>),
     base_app: &Router,
 ) {
-    pack_catalog::verify(url, owner, store, kek).await;
+    pack_catalog::verify(url, owner, (registry, store, kek), base_app).await;
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -165,6 +165,11 @@ pub(super) async fn verify(
         ),
         "t"
     );
+    assert!(books
+        .inspect_owned_tariff_candidate(owner, book, pinned)
+        .await
+        .unwrap()
+        .is_none());
     let before = books.encrypted_chapter(pinned).await.unwrap().unwrap();
     let image_before = assets
         .encrypted_asset(pinned, &asset)
@@ -190,6 +195,12 @@ pub(super) async fn verify(
         .await
         .unwrap()
         .is_none());
+    assert!(books
+        .inspect_owned_tariff_candidate(owner, book, pinned)
+        .await
+        .unwrap()
+        .is_none());
+    println!("DROP_U_TARIFF_ILLUSTRATED_DENIAL_OK");
     let current = authority
         .current_with_assets(pinned.chapter_id, None)
         .await
