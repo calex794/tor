@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     env,
-    io::Read,
+    io::{Read, Write},
     net::TcpListener,
     num::NonZeroU32,
     process::{Child, Command, Stdio},
@@ -123,6 +123,34 @@ async fn assert_live_import_diagnostics(client: &Client, origin: &str, password:
     })
     .await
     .expect("operator must see a fresh successful cycle and the old waiting import together");
+}
+
+fn inspect_import_in_browser(origin: &str, password: &str, waiting: bool) {
+    let script = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/enot_import_overview.cjs"
+    );
+    let mut child = Command::new("timeout")
+        .args(["-k", "5s", "45s", "node", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("operator Chromium");
+    let config = json!({"origin":origin, "password":password, "waiting":waiting});
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(config.to_string().as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "operator browser failed");
+    let markers = String::from_utf8(output.stdout).unwrap();
+    for width in [1440, 390] {
+        let expected = format!("ENOT05_IMPORT_BROWSER_OK {width} waiting={waiting}");
+        assert!(markers.lines().any(|line| line == expected));
+        println!("{expected}");
+    }
 }
 
 async fn post(client: &Client, origin: &str, route: &str, cookie: &str, input: Value) -> Value {
@@ -314,6 +342,7 @@ async fn fnd00_free_candidate_runtime_uses_bodyless_s023() {
     assert_eq!(actual.as_ref(), BODY.as_bytes());
 
     assert_live_import_diagnostics(&client, &origin, &operator_password).await;
+    inspect_import_in_browser(&origin, &operator_password, true);
     assert_eq!(
         pg(
             &fixture.url,
@@ -330,6 +359,7 @@ async fn fnd00_free_candidate_runtime_uses_bodyless_s023() {
         .unwrap()
         .unwrap();
     assert_eq!(cancelled_key, waiting_key);
+    inspect_import_in_browser(&origin, &operator_password, false);
     waiting
         .client
         .delete_object()

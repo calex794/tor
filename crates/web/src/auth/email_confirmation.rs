@@ -60,7 +60,10 @@ fn form_page(csrf: &str) -> Html<String> {
 <label for="email-proof">Код из письма</label>
 <input id="email-proof" name="token" type="password" autocomplete="off" minlength="43" maxlength="43" required>
 <button class="button" type="submit">Подтвердить почту</button></form>
-<p id="email-confirm-help">На другом устройстве нажмите «Подтвердить почту». Это не выполнит вход в аккаунт.</p>
+<div id="email-confirm-help">
+<p>На другом устройстве нажмите «Подтвердить почту». Это не выполнит вход в аккаунт.</p>
+<p>Ссылка устарела? Войдите в свой аккаунт и <a href="/me#account-email-status">проверьте, можно ли запросить новое письмо</a>.</p>
+</div>
 <p id="email-confirm-next" hidden><a href="/me">Личный кабинет</a> · <a href="/login">Войти</a></p>
 <script src="/assets/account-email-confirm.js" defer></script>"#,
         escape_html(csrf)
@@ -107,7 +110,11 @@ fn invalid_proof() -> Response {
     response(
         (
             StatusCode::UNPROCESSABLE_ENTITY,
-            document("<p>Ссылка недействительна, уже использована или устарела. Если вы вошли в аккаунт, проверьте, что он соответствует письму.</p><p><a href=\"/me\">Личный кабинет</a></p>"),
+            document(
+                r#"<p>Ссылка недействительна, уже использована или устарела. Проверьте, что вы вошли в нужный аккаунт.</p>
+<p><a href="/me#account-email-status">Проверить адрес и возможность повторной отправки</a></p>
+<p><a href="/confirm-email">Ввести другой код</a></p>"#,
+            ),
         ),
         &[],
     )
