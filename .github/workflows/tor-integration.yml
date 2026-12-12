@@ -1575,6 +1575,56 @@ jobs:
       - name: MinIO health only on failure
         if: failure()
         run: curl -fsS --max-time 3 http://127.0.0.1:9000/minio/health/ready || true
+
+  # Evidence-only branch. Do not merge this diagnostic job into main.
+  tor-algo02:
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'i/tor-algo02-editorial-arena'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated-ci-only
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: isolated-ci-only
+      TEST_DATABASE_URL: postgresql://tor_app:isolated-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:isolated-migrate@127.0.0.1:5432/tor_ci
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - uses: Swatinem/rust-cache@v2
+      - name: Run second-round exact SQL arena on disposable PG18
+        env:
+          TOR_EDITORIAL_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash tools/tor_algo02_ci.sh
+      - name: Verify unchanged source
+        if: always()
+        run: git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tor-algo02
+          path: ${{ runner.temp }}/tor-algo02/
+          if-no-files-found: error
+          retention-days: 14
   ci-required:
     needs:
       - select
