@@ -78,11 +78,15 @@ def deterministic():
     cache.install()
     cache.refresh()
     initial = cache.compare(True)
+    built = arena.psql("SELECT built_at FROM tor_algo04_cache.state;", "tor_ci")
+    arena.require(cache.try_refresh_if_due()["outcome"]=="current", "valid cache was rebuilt")
+    arena.require(arena.psql("SELECT built_at FROM tor_algo04_cache.state;", "tor_ci")==built,
+                  "no-op changed cache build time")
     arena.require(len(initial)==2, "wrong interleaving fixture")
     old_winner = initial[0].split("|")[0]
     with Session("tor_ci") as writer:
         acquire(writer)
-        skipped = cache.try_refresh()
+        skipped = cache.try_refresh_if_due()
         arena.require(skipped["outcome"]=="skipped", "duplicate builder did not skip")
         # Populate the cache without committing; old committed readers must
         # still see a complete old snapshot, never a partial replacement.
@@ -96,7 +100,7 @@ def deterministic():
                       "fallback missed committed pause")
         writer.execute("COMMIT;")
     arena.require(cache.compare(False)==changed, "stale refresh was accepted")
-    cache.refresh()
+    arena.require(cache.try_refresh_if_due()["outcome"]=="built", "invalidated cache not rebuilt")
     arena.require(cache.compare(True)==changed, "next refresh not current")
 
     # A rolled-back replacement leaves the old committed rows intact and its
@@ -130,77 +134,114 @@ def deterministic():
     new = cache.compare(False)
     arena.require(all(row.split("|")[0]!=next_winner for row in new),
                   "subsequent read used stale gate")
-    cache.refresh()
+    arena.require(cache.try_refresh_if_due()["outcome"]=="built", "new generation not rebuilt")
     arena.require(cache.compare(True)==new, "post-race refresh incorrect")
-    return {"single_flight": True, "skipped_writer_ms": skipped["ms"],
+    arena.require(cache.try_refresh_if_due()["outcome"]=="current", "fresh cache rebuilt twice")
+    return {"single_flight": True, "current_snapshot_noop": True, "invalidated_snapshot_rebuilt": True, "skipped_writer_ms": skipped["ms"],
             "uncommitted_rows_hidden": True, "mutation_during_rebuild": True,
             "stale_refresh_rejected": True, "rollback": True,
             "split_gate_snapshot": True, "new_request_fresh": True}
 
 
+def validate_readers(report, allow_miss=False):
+    s = report["stats"]
+    arena.require(s["attempts"]==1152 and s["successes"]==1152
+                  and s["cache_hits"]+s["cache_misses"]==1152
+                  and (allow_miss or s["cache_misses"]==0)
+                  and s["mismatches"]==0 and s["timeouts"]==0 and s["unexpected_errors"]==0,
+                  "refresh/read contract or latency budget failure")
+
+
+def poll_during_reads(n, campaigns, users, hosts):
+    stop = threading.Event()
+    entered = threading.Event()
+    reports = []
+
+    def refresh_loop():
+        if not entered.wait(45):
+            reports.append({"outcome":"error","error_type":"reader barrier timeout"})
+            return
+        while not stop.is_set():
+            started = time.monotonic()
+            try:
+                entry = cache.try_refresh_if_due()
+            except Exception as error:
+                entry = {"outcome":"error","error_type":type(error).__name__}
+            entry["started"] = started
+            entry["finished"] = time.monotonic()
+            reports.append(entry)
+            # Deliberately aggressive checking to distinguish polling cost
+            # from the earlier destructive rebuild-every-100ms experiment.
+            stop.wait(0.10)
+
+    thread = threading.Thread(target=refresh_loop, name="algo05-due-refresh")
+    thread.start()
+    try:
+        report = load_runner.run_group("a5b", n, 24, campaigns, users, hosts, "auto",
+                                       on_start=entered.set)
+    finally:
+        stop.set()
+        entered.set()
+        thread.join(timeout=20)
+    arena.require(not thread.is_alive(), "refresh thread did not stop")
+    summary = {"attempts":len(reports),
+               "built":sum(r["outcome"]=="built" for r in reports),
+               "current":sum(r["outcome"]=="current" for r in reports),
+               "skipped":sum(r["outcome"]=="skipped" for r in reports),
+               "errors":sum(r["outcome"]=="error" for r in reports),
+               "records":reports}
+    return report, summary
+
+
 def overlap(out):
-    # A fixed fixture means the previous independent oracle still applies
-    # while the background repeatedly replaces the same current winners.
     n, c, u = 1000000, 10000, 3000
     arena.reset()
     campaigns, users, hosts = arena.seed(n, c, u)
     cache.install()
     initial_refresh_ms = cache.refresh()
-    (out/"overlap-plans.json").write_text(json.dumps(cache.split_plans(),indent=2)+"\n")
     baseline = load_runner.run_group("a5b", n, 24, campaigns, users, hosts, "auto")
     (out/"steady-no-refresh.json").write_text(json.dumps(baseline,indent=2)+"\n")
-    stop = threading.Event()
-    entered = threading.Event()
-    reports = []
-    errors = []
 
-    def refresh_loop():
-        entered.set()
-        while not stop.is_set():
-            started = time.monotonic()
-            try:
-                entry = cache.try_refresh()
-            except Exception as error:
-                # A failed background build must not be hidden or retried
-                # inside the same attempt. Reader validity is independent.
-                entry = {"outcome":"error","error_type":type(error).__name__}
-                errors.append(entry)
-            entry["started"] = started
-            entry["finished"] = time.monotonic()
-            reports.append(entry)
-            stop.wait(0.10)
+    stable, stable_refresh = poll_during_reads(n, campaigns, users, hosts)
+    (out/"steady-due-poll.json").write_text(json.dumps(stable,indent=2)+"\n")
+    (out/"steady-due-poll-refreshes.json").write_text(json.dumps(stable_refresh,indent=2)+"\n")
 
-    thread = threading.Thread(target=refresh_loop, name="algo05-refresh")
-    started = time.monotonic()
-    thread.start()
-    try:
-        arena.require(entered.wait(5), "refresh thread did not start")
-        loaded = load_runner.run_group("a5b", n, 24, campaigns, users, hosts, "auto")
-    finally:
-        stop.set()
-        thread.join(timeout=20)
-    ended = time.monotonic()
-    arena.require(not thread.is_alive(), "refresh thread did not stop")
-    (out/"steady-with-refresh.json").write_text(json.dumps(loaded,indent=2)+"\n")
-    completed = [r for r in reports if r["outcome"]=="built"]
-    s0, s1 = baseline["stats"], loaded["stats"]
-    # Independent oracle is checked for every completed card request.
+    # Invalidate precisely one non-winning duplicate; the exact independent
+    # fixture oracle remains valid because the winning assignments don't
+    # change. Commit before the next reader group, start one rebuilding
+    # writer at its barrier, and verify fallback while the cache is stale.
+    before = cache.compare(True)
+    duplicate = arena.psql("""
+SELECT id FROM (
+    SELECT id,row_number() OVER(PARTITION BY book_id ORDER BY priority DESC,id) AS pos
+    FROM editorial_campaigns
+    WHERE slot='home_featured' AND status='active' AND starts_at<=now() AND ends_at>now()
+) ranked WHERE pos>1 ORDER BY id DESC LIMIT 1;
+""")
+    arena.require(duplicate.isdigit(), "missing non-winning campaign")
+    pause(duplicate)
+    arena.require(cache.compare(False)==before, "duplicate mutation changed the oracle")
+    changed, changed_refresh = poll_during_reads(n, campaigns, users, hosts)
+    (out/"one-invalidation.json").write_text(json.dumps(changed,indent=2)+"\n")
+    (out/"one-invalidation-refreshes.json").write_text(json.dumps(changed_refresh,indent=2)+"\n")
+    arena.require(cache.compare(True)==before, "one invalidation not repaired")
+
     result = {"initial_refresh_ms":initial_refresh_ms,
-              "read_window_seconds":ended-started,
-              "refresh_attempts":len(reports),"refresh_built":len(completed),
-              "refresh_errors":len(errors),
-              "refresh_skipped":sum(r["outcome"]=="skipped" for r in reports),
-              "refresh_median_ms":statistics.median([r["ms"] for r in completed]) if completed else None,
-              "without_refresh":s0,"with_refresh":s1,"refreshes":reports}
+              "without_refresh":baseline["stats"],
+              "current_only_poll":stable["stats"],
+              "one_invalidation":changed["stats"],
+              "stable_refresh":{k:v for k,v in stable_refresh.items() if k!="records"},
+              "changed_refresh":{k:v for k,v in changed_refresh.items() if k!="records"}}
     (out/"overlap-summary.json").write_text(json.dumps(result,indent=2)+"\n")
-    print("ALGO05_OVERLAP", json.dumps({k:v for k,v in result.items() if k!="refreshes"}), flush=True)
-    for s in (s0,s1):
-        arena.require(s["attempts"]==1152 and s["successes"]==1152
-                      and s["cache_hits"]==1152 and s["mismatches"]==0
-                      and s["timeouts"]==0 and s["unexpected_errors"]==0,
-                      "refresh/read contract or latency budget failure")
-    arena.require(len(completed)>=2, "not enough completed background refreshes")
-    arena.require(not errors, "background refresh error under concurrent reads")
+    print("ALGO05_DUE_REFRESH", json.dumps(result), flush=True)
+    validate_readers(baseline)
+    validate_readers(stable)
+    validate_readers(changed, allow_miss=True)
+    arena.require(stable_refresh["built"]==0 and stable_refresh["current"]>=2
+                  and stable_refresh["errors"]==0, "valid-cache polling rebuilt or failed")
+    arena.require(changed_refresh["built"]==1 and changed_refresh["current"]>=1
+                  and changed_refresh["errors"]==0, "one invalidation did not coalesce")
+
 
 
 def main():

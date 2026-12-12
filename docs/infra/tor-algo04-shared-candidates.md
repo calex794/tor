@@ -85,3 +85,28 @@ background refresh error fails this diagnostic. This is not a test of
 sustained concurrent campaign mutations at scale, and not a production
 refresh scheduler. Cache installation and refresh still use the isolated
 CI owner; least-privilege production role and recovery remain unimplemented.
+
+## ALGO-05 round one result and demand-only refresh
+
+Run 48991105135, exact head 3774ccb7, job 150685596763, artifact
+16623484671: all deterministic interleavings passed. Aggressive forced
+rebuilds were rejected: 16 builds, median build 1258.673ms; 24 readers
+without/with refresh 187.76/65.11 successful req/s, p95 178.498/559.298ms,
+0/2 reader timeouts, no incorrect rows. A rebuild every 100ms is a stress
+case, not an acceptable production scheduler.
+
+Add demand-only refresh: acquire the nonblocking transaction lock then
+recheck generation and time boundary in the same repeatable-read
+snapshot. A valid snapshot causes rollback without candidate or state
+writes; an invalid snapshot is rebuilt, and concurrent invalidation
+still makes an older committed build unusable. Force refresh is retained
+only for the deterministic stress harness. Repeat explicit races.
+At 1M books, compare 24 readers with no worker, aggressive 100ms
+validity polling with no rebuild, and a single non-winning duplicate
+campaign pause immediately before load, with one demand-driven rebuild
+at the reader barrier. All three groups have 1152 requests, retain every
+failure, count hits/misses, writer results and latency. Stable polling
+must perform zero rebuilds; the one-invalidation run exactly one. A
+fallback miss is valid during an invalidation, but timeout or any
+incorrect ordered result is not. Keep A4/A5B SQL unchanged. No production
+scheduler, new cache storage, migrations, role change or VPS load.

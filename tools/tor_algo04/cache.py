@@ -91,6 +91,36 @@ HIT = """SELECT EXISTS (
 )"""
 
 
+# Polling checks do not rewrite valid rows. Recheck the epoch and next
+# boundary only after winning the advisory lock, in the same RR snapshot.
+# Force-refresh remains a diagnostic-only primitive for explicit races.
+DUE_REFRESH = REFRESH_BEGIN + "\n" + REFRESH_LOCK + r""" AS refresh_owner \gset
+\if :refresh_owner
+""" + HIT + r""" AS cache_current \gset
+\if :cache_current
+ROLLBACK;
+\echo REFRESH current
+\else
+""" + REFRESH_BODY + r"""
+COMMIT;
+\echo REFRESH built
+\endif
+\else
+ROLLBACK;
+\echo REFRESH skipped
+\endif
+"""
+
+
+def try_refresh_if_due():
+    arena.guard()
+    start = time.monotonic()
+    outcome = arena.psql(DUE_REFRESH, "tor_ci")
+    arena.require(outcome in ("REFRESH built", "REFRESH skipped", "REFRESH current"),
+                  "missing due refresh outcome")
+    return {"outcome": outcome.split()[-1], "ms": (time.monotonic()-start)*1000}
+
+
 def install():
     arena.guard()
     arena.psql(INSTALL, "tor_ci")

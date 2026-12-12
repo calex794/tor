@@ -163,9 +163,13 @@ def stats(samples):
     }
 
 
-def run_group(name, n, clients, campaigns, users, hosts, mode):
+def run_group(name, n, clients, campaigns, users, hosts, mode, on_start=None):
     start = []
-    barrier = threading.Barrier(clients, action=lambda: start.append(time.monotonic()))
+    def release_readers():
+        start.append(time.monotonic())
+        if on_start is not None:
+            on_start()
+    barrier = threading.Barrier(clients, action=release_readers)
     with concurrent.futures.ThreadPoolExecutor(max_workers=clients) as pool:
         futures = [
             pool.submit(run_client, i, name, n, users, hosts, campaigns, barrier, mode)
