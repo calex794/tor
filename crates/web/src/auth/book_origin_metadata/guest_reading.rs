@@ -12,6 +12,7 @@ use axum::{
 };
 use serde::Deserialize;
 use tor_books::{repositories::postgres::ManagedGuestReading, services::authoring::AuthorError};
+use tor_contracts::guest_reading::GuestReadingPolicy;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,16 +42,76 @@ pub(super) fn render_form(
     csrf: &str,
     pilot_enabled: bool,
 ) -> String {
+    editor(id, current, csrf, pilot_enabled, false)
+}
+
+fn editor(
+    id: i64,
+    current: ManagedGuestReading,
+    csrf: &str,
+    pilot_enabled: bool,
+    review: bool,
+) -> String {
     let fields = author_pages::guest_reading_fields_for_policy(current.policy, pilot_enabled);
+    let confirmation = if review {
+        r#"<label class="author-editor__field is-wide author-editor__check">
+<input type="checkbox" required> Я сравнил настройки и хочу сохранить свой вариант</label>"#
+    } else {
+        ""
+    };
     format!(
         r#"<form class="author-editor__form" method="post" action="/me/books/{id}/settings/guest-reading">
 {fields}
 <input type="hidden" name="csrf_token" value="{}">
 <input type="hidden" name="expected_revision" value="{}">
+{confirmation}
 <div class="author-editor__actions"><button class="ui-button" type="submit">Сохранить параметры гостевого чтения</button></div>
 </form>"#,
         pages::escape_html(csrf),
         current.revision
+    )
+}
+
+fn comparison(
+    id: i64,
+    current: ManagedGuestReading,
+    requested: GuestReadingPolicy,
+    csrf: &str,
+    pilot: bool,
+) -> String {
+    let saved = current.policy;
+    let mode = if saved.mode() == "open" {
+        "открытое чтение"
+    } else {
+        "полный текст после входа"
+    };
+    let cutoff = saved.open_through();
+    let limit = if cutoff == 0 {
+        "без полностью открытых глав".to_owned()
+    } else {
+        format!("полностью до главы №{cutoff} включительно")
+    };
+    let percent = saved.preview_percent();
+    let next = if saved == requested {
+        "<p>Ваш вариант уже сохранён. Повторять действие не нужно.</p>".to_owned()
+    } else {
+        let draft = ManagedGuestReading {
+            policy: requested,
+            revision: current.revision,
+        };
+        let form = editor(id, draft, csrf, pilot, true);
+        format!(r#"<h2>Ваш вариант</h2>{form}"#)
+    };
+    format!(
+        r#"<section class="me-page author-workspace author-editor"><div class="container account-layout">
+{navigation}<div class="account-main">
+<h1 class="ui-page-header__title">Параметры гостевого чтения изменились</h1>
+<p role="alert">Эта вкладка устарела. Сохранённые настройки не изменены.</p>
+<section class="book-section-card" id="guest-reading-current"><h2>Сейчас сохранено</h2>
+<p>Режим — {mode}. Параметры предпросмотра — {limit}, далее фрагмент {percent}%.</p>
+<a href="/me/books/{id}/settings#book-guest-reading-panel">Вернуться к сохранённым настройкам</a></section>
+{next}</div></div></section>"#,
+        navigation = pages::account_navigation(&format!("/me/books/{id}/settings"), csrf),
     )
 }
 
@@ -84,7 +145,8 @@ async fn save(
     ) else {
         return deny(StatusCode::BAD_REQUEST);
     };
-    let result = if pilot_enabled(&state, pilot, id) {
+    let pilot = pilot_enabled(&state, pilot, id);
+    let result = if pilot {
         state
             .authoring
             .replace_guest_reading(&digest, id, form.expected_revision, requested)
@@ -100,7 +162,30 @@ async fn save(
         Err(AuthorError::Invalid) => deny(StatusCode::BAD_REQUEST),
         Err(AuthorError::Forbidden) => deny(StatusCode::FORBIDDEN),
         Err(AuthorError::Missing) => deny(StatusCode::NOT_FOUND),
-        Err(AuthorError::Conflict) => deny(StatusCode::CONFLICT),
+        Err(AuthorError::Conflict) => {
+            // Recheck the live session and ownership after the failed write.
+            let latest = if pilot {
+                state.authoring.manageable_guest_reading(&digest, id).await
+            } else {
+                state
+                    .authoring
+                    .preparable_guest_reading(actor, &digest, id)
+                    .await
+            };
+            let current = match latest {
+                Ok(Some(policy)) => policy,
+                Ok(None) => return deny(StatusCode::NOT_FOUND),
+                Err(_) => return deny(StatusCode::SERVICE_UNAVAILABLE),
+            };
+            let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
+            let html = comparison(id, current, requested, &csrf, pilot);
+            let page = pages::private_account_layout(
+                "Параметры гостевого чтения",
+                "Сравнение настроек книги.",
+                &html,
+            );
+            private_response((StatusCode::CONFLICT, page), &cookies)
+        }
         Err(AuthorError::Unavailable) => deny(StatusCode::SERVICE_UNAVAILABLE),
     }
 }
@@ -108,7 +193,6 @@ async fn save(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tor_contracts::guest_reading::GuestReadingPolicy;
 
     #[test]
     fn editor_shares_fields_preserves_prepared_values_and_never_grants_indexing() {
@@ -125,6 +209,23 @@ mod tests {
         assert!(!html.contains("seo_index_owner"));
         assert!(!html.contains("seo_enabled"));
         assert!(!html.contains("<details"));
+    }
+
+    #[test]
+    fn stale_pilot_variant_requires_review_and_keeps_the_typed_values() {
+        let current = ManagedGuestReading {
+            policy: GuestReadingPolicy::from_db("open", 0, 20).unwrap(),
+            revision: 7,
+        };
+        let proposed = GuestReadingPolicy::from_db("login_preview", 10, 50).unwrap();
+        let html = comparison(42, current, proposed, "<csrf>", true);
+        assert!(html.contains("открытое чтение"));
+        assert!(html.contains(r#"value="login_preview" selected"#));
+        assert!(html.contains(r#"step="1" value="10""#));
+        assert!(html.contains(r#"value="50" selected"#));
+        assert!(html.contains(r#"name="expected_revision" value="7""#));
+        assert!(html.contains(r#"type="checkbox" required"#));
+        assert!(!html.contains("<csrf>"));
     }
 
     #[test]

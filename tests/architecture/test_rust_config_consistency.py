@@ -61,6 +61,7 @@ class RustConfigConsistency(unittest.TestCase):
         self.assertEqual(workspace["resolver"], "3")
         edition = workspace["package"]["edition"]
         self.assertEqual(edition, "2024")
+        self.assertEqual(workspace["package"]["rust-version"], toolchain["toolchain"]["channel"])
         for member in workspace["members"]:
             manifests = list(ROOT.glob(f"{member}/Cargo.toml"))
             self.assertTrue(manifests, member)
@@ -68,6 +69,7 @@ class RustConfigConsistency(unittest.TestCase):
                 with self.subTest(member=str(path.relative_to(ROOT))):
                     package = tomllib.loads(path.read_text())["package"]
                     self.assertIn(package.get("edition"), (edition, {"workspace": True}))
+                    self.assertEqual(package.get("rust-version"), {"workspace": True})
 
     def test_all_explicit_ci_and_release_toolchain_pins_match(self):
         toolchain = tomllib.loads((ROOT / "rust-toolchain.toml").read_text())

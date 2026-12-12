@@ -1,4 +1,4 @@
-//! Isolated SMTP -> HTTP composition; no external provider or browser script.
+//! Isolated SMTP -> HTTP and Chromium composition with disposable mailboxes.
 use super::*;
 use axum::extract::ConnectInfo;
 use std::{net::SocketAddr, num::NonZeroU32};
@@ -7,6 +7,15 @@ use tor_mail::services::launch::LaunchFence;
 
 const RESEND: &str = "/me/email-confirmation/resend";
 const VERIFY: &str = "/confirm-email";
+
+#[path = "resend_browser.rs"]
+mod browser;
+
+enum Mode {
+    Automatic,
+    Manual,
+    Browser,
+}
 
 async fn request(
     app: &Router,
@@ -57,11 +66,16 @@ fn csrf(headers: &axum::http::HeaderMap, body: &str) -> (String, String) {
 }
 
 pub(super) async fn exercise(url: &str, app: &Router, fence: Arc<LaunchFence>) {
-    exercise_case(url, app, fence.clone(), false).await;
-    exercise_case(url, app, fence, true).await;
+    exercise_case(url, app, fence.clone(), Mode::Automatic).await;
+    exercise_case(url, app, fence.clone(), Mode::Manual).await;
+    if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+        && std::env::var_os("TOR_ENOT_AUDIT_SHOTS").is_some_and(|path| !path.is_empty())
+    {
+        exercise_case(url, app, fence, Mode::Browser).await;
+    }
 }
 
-async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_context: bool) {
+async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, mode: Mode) {
     assert_eq!(
         url.rsplit_once('@').map(|(_, target)| target),
         Some("127.0.0.1:5432/tor_ci")
@@ -101,12 +115,12 @@ async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_c
              FROM users WHERE id={id}"
         ),
     );
-    let session = format!("tor-dev-session={session}");
-    let (status, headers, page) = request(app, "GET", "/me", &session, "").await;
+    let cookie_header = format!("tor-dev-session={session}");
+    let (status, headers, page) = request(app, "GET", "/me", &cookie_header, "").await;
     assert_eq!(status, StatusCode::OK);
     assert!(page.contains(RESEND));
     let (cookie, form) = csrf(&headers, &page);
-    let account = format!("{session}; {cookie}");
+    let account = format!("{cookie_header}; {cookie}");
     let expired_form = format!("{form}&token={expired}&mode=automatic");
     assert_eq!(
         request(app, "POST", VERIFY, &account, &expired_form)
@@ -114,10 +128,14 @@ async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_c
             .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    assert_eq!(
-        request(app, "POST", RESEND, &account, &form).await.0,
-        StatusCode::SEE_OTHER
-    );
+    if matches!(mode, Mode::Browser) {
+        browser::run(app, "request", &session, &expired).await;
+    } else {
+        assert_eq!(
+            request(app, "POST", RESEND, &account, &form).await.0,
+            StatusCode::SEE_OTHER
+        );
+    }
     let proof = crate::auth::reset_queue::deliver_registration_resend(
         url,
         id,
@@ -147,16 +165,20 @@ async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_c
         .await
         .unwrap()
         .is_none());
-    if cross_context {
+    if matches!(mode, Mode::Manual | Mode::Browser) {
         let manual_form = zeroize::Zeroizing::new(format!(
             "{scanner_csrf}&token={}&mode=manual",
             proof.as_str()
         ));
-        let (status, headers, body) =
-            request(app, "POST", VERIFY, &scanner, manual_form.as_str()).await;
-        assert_eq!(status, StatusCode::OK);
-        assert!(headers.get(header::SET_COOKIE).is_none());
-        assert!(!body.contains(proof.as_str()));
+        if matches!(mode, Mode::Browser) {
+            browser::run(app, "confirm", &session, proof.as_str()).await;
+        } else {
+            let (status, headers, body) =
+                request(app, "POST", VERIFY, &scanner, manual_form.as_str()).await;
+            assert_eq!(status, StatusCode::OK);
+            assert!(headers.get(header::SET_COOKIE).is_none());
+            assert!(!body.contains(proof.as_str()));
+        }
         assert_eq!(
             request(app, "POST", VERIFY, &scanner, manual_form.as_str())
                 .await
@@ -218,9 +240,9 @@ async fn exercise_case(url: &str, app: &Router, fence: Arc<LaunchFence>, cross_c
              DELETE FROM users WHERE id={id}"
         ),
     );
-    if cross_context {
-        println!("TOR_ENOT03_REGISTRATION_RESEND_SMTP_SIGNED_OUT_MANUAL_OK");
-    } else {
-        println!("TOR_ENOT03_REGISTRATION_RESEND_SMTP_HTTP_OK");
+    match mode {
+        Mode::Automatic => println!("TOR_ENOT03_REGISTRATION_RESEND_SMTP_HTTP_OK"),
+        Mode::Manual => println!("TOR_ENOT03_REGISTRATION_RESEND_SMTP_SIGNED_OUT_MANUAL_OK"),
+        Mode::Browser => println!("TOR_ENOT03_REGISTRATION_RESEND_SMTP_CHROMIUM_OK"),
     }
 }

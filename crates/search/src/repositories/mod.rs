@@ -37,6 +37,7 @@ impl PgSearch {
 
     /// Only a server-derived session token digest may select the personalized
     /// catalogue. Invalid/revoked sessions still see only anonymous basic rows.
+    #[must_use]
     pub fn with_session_digest(&self, digest: Option<[u8; 32]>) -> Self {
         Self {
             pool: self.pool.clone(),

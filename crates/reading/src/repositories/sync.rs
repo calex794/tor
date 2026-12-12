@@ -25,16 +25,19 @@ impl PgReadingSync {
         }
     }
 
+    #[must_use]
     pub fn with_activity_collection(mut self, enabled: bool) -> Self {
         self.activity_collection = enabled;
         self
     }
 
+    #[must_use]
     pub fn with_flow_collection(mut self, enabled: bool) -> Self {
         self.flow_collection = enabled;
         self
     }
 
+    #[must_use]
     pub fn with_book_return_collection(mut self, enabled: bool) -> Self {
         self.book_return_collection = enabled;
         self

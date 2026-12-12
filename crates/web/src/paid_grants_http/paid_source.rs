@@ -1,5 +1,7 @@
 //! Explicit opt-in paid verified source; never an admin or bearer grant.
+pub(super) mod asset;
 use super::*;
+pub use asset::with_paid_verified_asset_source;
 use axum::Extension;
 use std::fmt::Write as _;
 use tor_contracts::paid_delivery::VerifiedChapterSourcePort;
@@ -71,6 +73,7 @@ impl PaidVerifiedSource {
         state: &GrantState,
         session: &str,
         request: ReadRequest,
+        images: bool,
     ) -> Response {
         let result = tokio::time::timeout(Duration::from_secs(10), async {
             let authority: &dyn EntitlementPort = if request.layer {
@@ -135,6 +138,12 @@ impl PaidVerifiedSource {
                     HeaderValue::from_str(&value).map_err(|_| DeliveryError::Unavailable)?,
                 );
             }
+            if images {
+                response.headers_mut().insert(
+                    "x-tor-paid-assets",
+                    HeaderValue::from_static("same-origin-v1"),
+                );
+            }
             response.headers_mut().insert(
                 header::CACHE_CONTROL,
                 HeaderValue::from_static("private, no-store"),
@@ -143,9 +152,10 @@ impl PaidVerifiedSource {
                 header::REFERRER_POLICY,
                 HeaderValue::from_static("no-referrer"),
             );
-            response
-                .headers_mut()
-                .insert(header::VARY, HeaderValue::from_static("Accept, Cookie"));
+            response.headers_mut().insert(
+                header::VARY,
+                HeaderValue::from_static("Accept, Cookie, X-Tor-Paid-Assets"),
+            );
             response
                 .headers_mut()
                 .insert("x-robots-tag", HeaderValue::from_static("noindex"));

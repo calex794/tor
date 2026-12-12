@@ -137,12 +137,23 @@ async fn owner_prepares_guest_preferences_on_private_draft_without_seo_or_activa
     );
     let saved = send(&app, "POST", &save_path, &owner_cookies, &form).await;
     assert_eq!(saved.status(), StatusCode::SEE_OTHER);
-    assert_eq!(
-        send(&app, "POST", &save_path, &owner_cookies, &form)
-            .await
-            .status(),
-        StatusCode::CONFLICT
-    );
+    let repeated = send(&app, "POST", &save_path, &owner_cookies, &form).await;
+    assert_eq!(repeated.status(), StatusCode::CONFLICT);
+    assert_eq!(repeated.headers()[header::CACHE_CONTROL], "no-store");
+    let html = body(repeated).await;
+    assert!(html.contains("Ваш вариант уже сохранён"));
+    assert!(!html.contains("name=\"guest_read_mode\""));
+    let stale = form.replace("through_chapter_no=15", "through_chapter_no=27");
+    let conflict = send(&app, "POST", &save_path, &owner_cookies, &stale).await;
+    assert_eq!(conflict.status(), StatusCode::CONFLICT);
+    assert_eq!(conflict.headers()[header::CACHE_CONTROL], "no-store");
+    let html = body(conflict).await;
+    assert!(html.contains("полностью до главы №15"));
+    assert!(html.contains("step=\"1\" value=\"27\""));
+    assert!(html.contains("name=\"expected_revision\" value=\"2\""));
+    assert!(html.contains("value=\"login_preview\" disabled"));
+    assert!(html.contains("type=\"checkbox\" required"));
+    assert!(!html.contains("name=\"seo_enabled\""));
     let no_change = form.replace("expected_revision=1", "expected_revision=2");
     assert_eq!(
         send(&app, "POST", &save_path, &owner_cookies, &no_change)

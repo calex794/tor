@@ -95,21 +95,45 @@ module.exports = async (browser, base, out) => {
       const [a, b, c, d] = clients;
       // S038: creator financial statement is private even for accounts
       // with zero earnings, and external cash-out stays default OFF.
-      await a.page.goto(base + '/me/finance');
+      await a.page.goto(base + '/me');
+      const workspace = await openAccountNavigation(a.page);
+      const group = workspace.locator('details').filter({ hasText:'Книги и авторство' });
+      if (!(await group.evaluate(node => node.open))) await group.locator('summary').press('Enter');
+      await workspace.getByRole('link', {name:'Финансы автора',exact:true}).press('Enter');
+      await a.page.waitForURL(base + '/me/finance');
+      const checkFinance = async tab => {
+        const nav = a.page.getByRole('navigation', {name:'Разделы финансов'});
+        assert.equal(await nav.locator('a[aria-current="page"]').getAttribute('href'),
+          '/me/finance?tab=' + tab);
+        assert.equal(await a.page.locator('.account-sidebar a[aria-current="page"][href="/me/finance"]').count(), 1);
+        assert.equal(await a.page.locator('section[aria-label="Сводка баланса"] strong').count(), 3);
+        assert.ok(await a.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        assert.equal(await a.page.locator('input[name="intent_key"]').count(), 0);
+      };
+      await checkFinance('stats');
+      const summary = a.page.getByText('Расчёт баланса и удержания', {exact:true});
+      await summary.press('Enter');
+      assert.ok(await a.page.getByText('Зарезервировано под заявки', {exact:true}).isVisible());
+      await summary.press('Enter');
+      assert.ok(await a.page.getByText('Зарезервировано под заявки', {exact:true}).isHidden());
       assert(await a.page.getByRole('heading', { name: 'Финансы автора' }).isVisible());
       assert((await a.page.locator('main').innerText()).includes('Баланс кошелька'));
       assert((await a.page.locator('main').innerText()).includes('Общий расчётный баланс'));
       // NEwBOO S038 parity: stats, refunds and payouts remain private,
       // read-only and distinguish missing events from completed transfers.
-      await a.page.locator('nav[aria-label="Разделы финансов"]').getByRole('link', { name: 'Возвраты' }).click();
+      await a.page.locator('nav[aria-label="Разделы финансов"]').getByRole('link', { name: 'Возвраты' }).press('Enter');
+      await checkFinance('refunds');
       assert(a.page.url().includes('tab=refunds'));
       assert((await a.page.locator('main').innerText()).includes('Подтверждённых возвратов пока нет'));
       await a.page.locator('nav[aria-label="Разделы финансов"]').getByRole('link', { name: 'Заявки' }).click();
       assert(a.page.url().includes('tab=payouts'));
+      await checkFinance('payouts');
       assert((await a.page.locator('main').innerText()).includes('Заявок пока нет'));
       assert(!(await a.page.locator('main').innerText()).includes('Деньги переведены'));
       await a.page.locator('nav[aria-label="Разделы финансов"]').getByRole('link', { name: 'Начисления' }).click();
       assert(a.page.url().includes('tab=stats'));
+      await checkFinance('stats');
+      assert.ok((await a.page.locator('main').innerText()).includes('Приём заявок на резервирование сейчас выключен'));
       assert((await a.page.locator('main').innerText()).includes('Подтверждённых начислений пока нет'));
       assert.equal(await a.page.locator('form[action="/me/finance"]').count(), 0,
         'cash-out/payout reservation must not be enabled by default');
@@ -120,6 +144,7 @@ module.exports = async (browser, base, out) => {
       assert.equal(deniedPayout.status(), 404, 'default-off creator payout POST');
       const financeSize = await a.page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
       assert(financeSize[0] <= financeSize[1] + 1, 'creator finance has no horizontal overflow');
+      console.log('ENOT08_CREATOR_FINANCE_OK', width);
       checkpoint = reportMailPhase(name, 'finance_and_access', checkpoint);
       // E2E profile entry: no fixture POST or invented recipient picker.
       await a.page.goto(base + '/users/' + encodeURIComponent('Почта ' + name + ' b'));

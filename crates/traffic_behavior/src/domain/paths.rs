@@ -75,6 +75,7 @@ pub struct PathReport {
 }
 
 impl PathReport {
+    #[must_use]
     pub fn with_dropped(mut self, count: u64) -> Self {
         self.dropped_events = count;
         self

@@ -49,6 +49,7 @@ impl PgCheckout {
 
     /// Keep discounted debits off until the complete offer and receipt flow
     /// is ready. Test fixtures can opt in without exposing a public route.
+    #[must_use]
     pub fn with_batch_volume_discount(mut self, enabled: bool) -> Self {
         self.batch_volume_discount_enabled = enabled;
         self
@@ -60,6 +61,7 @@ impl PgCheckout {
 
     /// Only enable after operator-published, immutable revenue/refund terms.
     /// An absent policy fails closed before the buyer wallet is charged.
+    #[must_use]
     pub fn with_creator_posting(mut self, enabled: bool) -> Self {
         self.creator_posting_enabled = enabled;
         self

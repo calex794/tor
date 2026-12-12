@@ -181,3 +181,17 @@ Product basis: [HOME V1 in Notion](https://app.notion.com/p/43132a84beec814b9d35
 `domain/home_allocation.rs` implements source-independent integer weighted sampling without replacement, stable ordering by Book ID, bounded 512 candidates/40 slots, zero-weight exclusion, rejection of duplicate/invalid input and deterministic SHA256 public seed/draw. Each draw uses relative weights of remaining candidates; high weights raise chances but do not permanently exclude low ones. Existing priority 0..100 maps to weight priority+1 for this editorial adapter only, so historical priority 0 is not silently disabled. Neither this mapping, pool cap nor seed interval is a final configurable policy. Observed impressions are not selection probabilities. Owner diversity, cross-source quotas, fully organic shelf at zero campaigns, exploration, pacing from valid aggregates, admin settings and paid campaigns remain separate slices. Organic fill and other public routes unchanged. Preserve both parent PRs and accept on exact head before merge.
 
 Tests: deterministic permutation, 10000-seed first-slot frequencies against 40/30/20/10, low-weight reachability, invalid inputs and integer extremes; existing PostgreSQL home scenario now varies priorities and compares returned order to the allocator on the actual transaction bucket, still validates hold/dedup/40 and unchanged fallback cap; Chromium scrolls the observed card into view because no campaign owns the first position. No changes to money, privacy, authorization or live rollout.
+
+### HOME-02A synchronization with A4
+
+The accepted A4 candidate-first CTE is shared by the strict and weighted
+paths. Only the home promo strip changes terminal ordering and cap:
+bounded rotating window of up to 512 authorized winners, then weighted
+sampling to 40. Non-home SQL is byte-for-byte A4, with the original four
+parameters; receipt/host/genre regression retained. The read-only
+transaction commits before CPU-only allocation, not while holding a
+connection for sampling. No cached rights, new visibility predicate,
+session change, timeout or pool setting. HOME-02A remains a preparatory
+allocator, not the target mixed 40-card policy or a demonstrated speedup.
+Full CI on synchronized head required; old 40-top-priority HTTP fixture
+cannot validate a weighted sampler because its membership contract differs.

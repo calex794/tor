@@ -32,13 +32,29 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
     viewport + ': group form did not preserve the checked chapters');
   assert(await page.getByLabel('Номера глав для отложки').inputValue() === '1, 3',
     viewport + ': schedule form did not preserve the checked chapters');
+  await verifyPublishedSelection(page, viewport);
   await page.goto(publicUrl);
 
-  await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).click();
+  await page.getByRole('link', { name: 'Действия с группой глав', exact: true }).press('Enter');
+  await page.waitForURL(base + '/me/books/' + book + '/settings/chapter-order');
   const chapterActions = page.getByRole('navigation', { name: 'Разделы работы с главами' });
   assert(await chapterActions.getByRole('link', { name: 'Архив черновиков', exact: true }).isVisible(),
     viewport + ': author must be able to find the draft archive from the shared book');
-  await chapterActions.getByRole('link', { name: 'Порядок', exact: true }).click();
+  assert(!(await page.content()).includes('PRIVATE S058 browser content'),
+    viewport + ': chapter actions contain private chapter body');
+  const sections = ['chapter-order', 'bulk-free-publish', 'bulk-free-schedule',
+    'bulk-schedule-change', 'bulk-draft-archive', 'published-withdrawal-preview'];
+  for (const id of sections) {
+    assert(await chapterActions.locator('a[href="#' + id + '"]').isVisible() &&
+      await page.locator('section#' + id).isVisible(), viewport + ': missing chapter action ' + id);
+  }
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await inspect(page, viewport, 'chapter-actions-' + colorScheme);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  console.log('ENOT00_CHAPTER_ACTIONS_OK', viewport, 'light dark', sections.length);
+  await chapterActions.getByRole('link', { name: 'Порядок', exact: true }).press('Enter');
   await page.waitForURL(base + '/me/books/' + book + '/settings/chapter-order#chapter-order');
   await page.getByLabel('Номер главы, которую нужно переместить').fill('3');
   await page.getByLabel('Перед главой с номером', { exact: true }).fill('1');
@@ -79,6 +95,10 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(unavailable.status() === 409, viewport + ': public chapters must not be scheduled again');
   assert((await page.getByRole('alert').textContent()).includes('Отложка не назначена'),
     viewport + ': bulk scheduling conflict must explain how to recover');
+  assert(await page.locator('#bulk-free-numbers').inputValue() === '1-2',
+    viewport + ': scheduling conflict lost the selected chapters');
+  assert(await page.locator('#bulk-free-utc').inputValue() === scheduledUtc,
+    viewport + ': scheduling conflict lost the deadline');
   await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
   await page.getByRole('link', { name: 'Опубликовать несколько глав', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-free-publish');
@@ -90,6 +110,8 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(unavailablePublish.status() === 409, viewport + ': already public chapters must not be re-released');
   assert((await page.getByRole('alert').textContent()).includes('Группа не опубликована'),
     viewport + ': bulk publication conflict must explain how to recover');
+  assert(await page.locator('#bulk-publish-numbers').inputValue() === '1-2',
+    viewport + ': publication conflict lost the selection');
   await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
   await page.getByRole('link', { name: 'Перенести или отменить отложку группы', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-schedule-change');
@@ -101,6 +123,8 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(unavailableChange.status() === 409, viewport + ': chapters without a schedule cannot be cancelled');
   assert((await page.getByRole('alert').textContent()).includes('Расписание группы не изменено'),
     viewport + ': bulk schedule change conflict must explain how to recover');
+  assert(await page.locator('#bulk-cancel-numbers').inputValue() === '1-2',
+    viewport + ': schedule conflict lost the selection');
   await page.getByRole('link', { name: 'Настройки книги', exact: true }).click();
   await page.getByRole('link', { name: 'Архив черновиков', exact: true }).click();
   await page.waitForURL(orderUrl + '#bulk-draft-archive');
@@ -112,6 +136,8 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   assert(unavailableArchive.status() === 409, viewport + ': published chapters cannot be archived as drafts');
   assert((await page.getByRole('alert').textContent()).includes('Архив не изменён'),
     viewport + ': bulk archive conflict must explain how to recover');
+  assert(await page.locator('#archive-numbers').inputValue() === '1-2',
+    viewport + ': archive conflict lost the selection');
   await page.goto(publicUrl);
 
   await page.getByRole('link', { name: 'Вид читателя', exact: true }).click();
@@ -123,6 +149,32 @@ async function verifyOwnerToc(page, base, book, chapter, scheduledUtc, viewport,
   await page.waitForURL(base + '/me/books/' + book + '/chapters/' + chapter + '/release');
   assert(await page.locator('.author-release__status').filter({ hasText: 'Ожидает выпуска' }).isVisible(),
     viewport + ': scheduled action did not open the existing release form');
+}
+
+async function verifyPublishedSelection(page, viewport) {
+  const field = page.getByLabel('Номера опубликованных глав', { exact: true });
+  const button = page.getByRole('button', { name: 'Проверить опубликованные главы' });
+  async function submit(expected) {
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.url().endsWith('/settings/chapter-order') && r.request().method() === 'POST'),
+      button.press('Enter'),
+    ]);
+    assert(response.status() === expected, viewport + ': unexpected published chapter preview status');
+    await page.waitForLoadState('domcontentloaded');
+    assert(await page.locator('[name="bulk_plan"]').count() === 0, viewport + ': unexpected commit plan');
+  }
+  assert(await field.inputValue() === '1, 3', viewport + ': mixed selection missing');
+  await submit(409);
+  assert(await field.inputValue() === '1, 3', viewport + ': mixed selection lost');
+  assert((await page.getByRole('alert').innerText()).includes('черновики'), viewport + ': missing recovery');
+  await field.fill('3-1');
+  await submit(400);
+  assert(await field.inputValue() === '3-1', viewport + ': invalid range lost');
+  await field.fill('1');
+  await submit(200);
+  assert(await page.getByText('Публикация и права чтения не изменились.', { exact: true }).isVisible(),
+    viewport + ': corrected preview failed');
+  assert(!(await page.content()).includes('PRIVATE S058 browser content'), viewport + ': private text in preview');
 }
 
 async function verifyReaderToc(page, viewport) {
