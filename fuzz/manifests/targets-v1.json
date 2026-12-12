@@ -1,7 +1,7 @@
 {
   "schema": "tor_fuzz_target_passports_v1",
   "reviewed_against": "e235deca1966ee2d0a57305b2cacddda9c6de502",
-  "scope": "Ten targets after FUZZ-10A; earlier coverage evidence remains historical; new target awaits exact-head CI.",
+  "scope": "Thirteen proposed targets after FUZZ-11A; integrated FUZZ-10B and FUZZ-CAL-02. Exact-head results pending.",
   "engine": {
     "name": "libFuzzer",
     "driver": "cargo-fuzz",
@@ -829,6 +829,283 @@
         ]
       },
       "isolation": "Synthetic in-memory values only; no SQL, live network, credentials or real user content."
+    },
+    {
+      "id": "account_validation",
+      "owner": "tor-accounts",
+      "priority": "P0",
+      "origin": "Registration and legacy login mailbox strings, optional explicit display name, password reset and change inputs.",
+      "seed_count": 8,
+      "corpus_schema": "account_validation-bytes-v1",
+      "harness": "fuzz/fuzz_targets/account_validation.rs",
+      "production": [
+        {
+          "path": "crates/accounts/src/domain/mod.rs",
+          "symbols": [
+            "pub fn normalize_email("
+          ]
+        },
+        {
+          "path": "crates/accounts/src/domain/email.rs",
+          "symbols": [
+            "pub fn registration_email(",
+            "pub fn delivery_address(",
+            "idna::domain_to_ascii_strict(domain)"
+          ]
+        },
+        {
+          "path": "crates/accounts/src/services/validation.rs",
+          "symbols": [
+            "pub fn registration(",
+            "pub fn registration_with_optional_name(",
+            "pub fn password_change(",
+            "pub fn password_reset(",
+            "pub fn login("
+          ]
+        }
+      ],
+      "limits": [
+        "Mailbox normalized identity <=254 bytes; ASCII dot-atom local part <=64; DNS labels <=63; registration rejects control characters even before trimming.",
+        "Display name 1–80 Unicode scalar values after trim, no control or normalized private mailbox; password 12–128 scalars, <=512 bytes; legacy login/current password nonempty and <=512 bytes."
+      ],
+      "generation": "Lossy UTF-8 field adapter, arbitrary mailbox and credential fields, structured ASCII mailbox length/error modes and explicit Unicode/password boundary controls.",
+      "oracles": [
+        "Legacy normalization and password policy against independent scalar-count and identity predicates; registration success/rejection composed from the actual mailbox result plus independent display-name/password predicates.",
+        "Transport output ASCII DNS/local-part properties, stable delivery normalization, registration identity roundtrip; independent expected acceptance for structured ASCII local/label boundary cases.",
+        "Explicit-name optional registration agrees with named registration; reset/change confirmation and legacy bounds checked."
+      ],
+      "controls": [
+        "Deterministic local 64/65, label 63/64, mailbox 254/255 byte limits, IDNA example, malformed and legacy addresses; name 0/1/80/81 and password 11/12/128/129 scalar boundaries including four-byte Unicode; legacy 512/513-byte controls."
+      ],
+      "gaps": [
+        "No independent general IDNA implementation; arbitrary Unicode mailboxes use metamorphic and output checks, not an independent full acceptance oracle.",
+        "Lossy UTF-8 adapter not a raw form decoder. Omitted-name OS RNG, login identifier routing, Argon2, DNS, rate limiting, token grammar, reset consumption, session/DB ownership and races remain separate."
+      ],
+      "next": "FUZZ-10C recovery/session state and HTTP/PG corroboration; exact integrated head CI.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/account_validation.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_account_validation(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/account_validation.rs",
+          "anchors": [
+            "fn scalar_count(",
+            "fn check_mailbox(",
+            "fn check_credentials(",
+            "fn check_ascii_boundary(",
+            "fn exact_account_boundaries("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/accounts/src/domain/mod.rs",
+          "crates/accounts/src/domain/email.rs",
+          "crates/accounts/src/services/validation.rs"
+        ]
+      },
+      "isolation": "Synthetic UTF-8 strings; no credential storage, password hashing, DNS, live network, database or real accounts."
+    },
+    {
+      "id": "finance_commands",
+      "owner": "tor-commerce",
+      "priority": "P0",
+      "seed_count": 8,
+      "corpus_schema": "finance_commands-bytes-v1",
+      "harness": "fuzz/fuzz_targets/finance_commands.rs",
+      "production": [
+        {
+          "path": "crates/commerce/src/domain/money.rs",
+          "symbols": [
+            "pub struct MoneyMinor(i64);",
+            "pub fn from_rub_micros_exact(",
+            "pub struct LedgerDelta(i64);",
+            "pub struct IdempotencyKey(String);",
+            "pub struct PurchaseCommand",
+            "canonical_request_sha256"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/batch_checkout.rs",
+          "symbols": [
+            "pub const MAX_BATCH_CHAPTERS: usize = 20",
+            "pub struct BatchPurchaseCommand",
+            "pub fn from_volume_preview(",
+            "pub fn request_sha256("
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/batch_volume_discount.rs",
+          "symbols": [
+            "pub const MIN_VOLUME_CHAPTERS: usize = 10",
+            "pub struct VolumeDiscountQuote",
+            "pub fn calculate(",
+            "let capacity = list_total"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/layers.rs",
+          "symbols": [
+            "pub struct LayerCheckoutCommand",
+            "pub fn validate(&self)"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/repositories/refund_preflight.rs",
+          "symbols": [
+            "pub fn checked_swap_delta(",
+            ".checked_sub(source_minor)"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/apportionment.rs",
+          "symbols": [
+            "pub(super) fn allocate("
+          ]
+        }
+      ],
+      "origin": "Reader single/batch/layer purchase command, idempotency key and read-only swap/discount quote.",
+      "limits": [
+        "Integer kopecks, i64 bounds; exact 10000 micros/kopeck; canonical 43-char base64url; batch 2–20 unique positive-price chapters; discount eligibility >=10 chapters, 1–99%, minimum one kopeck per chapter."
+      ],
+      "generation": "Arbitrary signed i64/i128 plus forced valid positive fixtures, encoded and noncanonical keys, shuffled valid and invalid offers, duplicate and overflow cases, volume quote scope/revision controls.",
+      "oracles": [
+        "i128 checked money/ledger/swap arithmetic; independent lexical base64url and exact canonical byte digest; batch amount conservation, sorted identity and permutation invariance.",
+        "Independent pairwise largest-remainder calculation of discount capacity; exact volume hash, minimum unit charge, mixed books, stale revisions and changed quote rejection."
+      ],
+      "controls": [
+        "Exact signed boundaries, all 64 possible final key symbols, batch 0/1/2/20/21 and overflow, discount counts 2/9/10/20 and percent 1/50/99."
+      ],
+      "gaps": [
+        "Typed pure calls, not raw HTTP, SQL atomicity, purchase replay persistence, exposure or payout authority. Largest monetary bounds for all volume quote combinations still not exhaustive."
+      ],
+      "next": "FUZZ-11B/14: PostgreSQL purchase/refund/payout state, concurrency and replay evidence.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/finance_commands.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_finance_commands(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/finance_commands.rs",
+          "anchors": [
+            "pub fn check_finance_commands(",
+            "fn exact_finance_command_boundaries("
+          ]
+        },
+        {
+          "path": "fuzz/src/finance_model.rs",
+          "anchors": [
+            "fn reference_apportion(",
+            "fn partition("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/commerce/src/domain/money.rs",
+          "crates/commerce/src/domain/batch_checkout.rs",
+          "crates/commerce/src/domain/batch_volume_discount.rs",
+          "crates/commerce/src/domain/layers.rs",
+          "crates/commerce/src/repositories/refund_preflight.rs",
+          "crates/commerce/src/domain/apportionment.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no database, checkout posting, payment provider, external service, or customer data."
+    },
+    {
+      "id": "finance_allocation",
+      "owner": "tor-commerce",
+      "priority": "P0",
+      "seed_count": 8,
+      "corpus_schema": "finance_allocation-bytes-v1",
+      "harness": "fuzz/fuzz_targets/finance_allocation.rs",
+      "production": [
+        {
+          "path": "crates/commerce/src/domain/revenue_allocation.rs",
+          "symbols": [
+            "pub fn calculate_purchase_allocation(",
+            "pub fn creator_holds(",
+            "fee_numerator + HALF_BASIS",
+            "total_share != 100"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/layer_allocation.rs",
+          "symbols": [
+            "pub fn preview_layer_attribution(",
+            "pub fn full_reversal_draft(",
+            "BookWeighting::LegacyEqualLast",
+            "BookWeighting::WeightedLargestRemainder"
+          ]
+        },
+        {
+          "path": "crates/commerce/src/domain/apportionment.rs",
+          "symbols": [
+            "pub(super) fn allocate(",
+            "weight_sum != denominator"
+          ]
+        }
+      ],
+      "origin": "Purchase revenue and explicit non-posting Layer attribution and reversal previews.",
+      "limits": [
+        "Positive gross i64; fee 0–10000 bps; unique positive shares totaling 100; exact hold deadline; explicit Layer policy, currency RUB and verified snapshots."
+      ],
+      "generation": "Bounded valid partitions, arbitrary invalid shares/fees, both Layer weighting modes, permuted rows, synthetic rejected policy and snapshot variants.",
+      "oracles": [
+        "Independent i128 round-half-up and pairwise largest-remainder rank; exact per-recipient amounts, conservation, ordering, hold provenance and deadline.",
+        "Layer per-book and participant allocation, both policy modes, row permutation invariance, exact full negative mirror and rejection of invalid authority flags/snapshot shapes."
+      ],
+      "controls": [
+        "Gross zero/one/max, fee rounding endpoints and invalid 10001, ties, 100 recipients, missing/nonpositive deadline, 11 Layer rejection modes under both weighting rules."
+      ],
+      "gaps": [
+        "Only pure arithmetic and synthetic policy facts. Does not verify approved policy authenticity, actual financial posting, refund settlement, bank payout, or concurrency."
+      ],
+      "next": "FUZZ-11B/14: actual PostgreSQL ledger posting, refund and payout replay; retain distinct runtime evidence.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/finance_allocation.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_finance_allocation(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/finance_allocation.rs",
+          "anchors": [
+            "pub fn check_finance_allocation(",
+            "fn exact_finance_allocation_boundaries("
+          ]
+        },
+        {
+          "path": "fuzz/src/finance_model.rs",
+          "anchors": [
+            "fn reference_apportion(",
+            "fn partition("
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/commerce/src/domain/revenue_allocation.rs",
+          "crates/commerce/src/domain/layer_allocation.rs",
+          "crates/commerce/src/domain/apportionment.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no database, checkout posting, payment provider, external service, or customer data."
     }
   ],
   "quality": {

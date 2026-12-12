@@ -14,6 +14,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 FUZZ = ROOT / "fuzz"
 GROUPS = ("contracts", "imports", "storage")
+CATALOGS = ("v1", "v2")
 PANIC = re.compile(r"panicked at ([^\r\n]+)")
 COMPLETE = re.compile(r"Done (\d+) runs in")
 ENV = dict(os.environ, CARGO_NET_OFFLINE="true")
@@ -96,17 +97,26 @@ def replace_once(original, before, after):
     return original.replace(a, b, 1)
 
 
-def validated_cases():
+def validated_cases(catalog):
     passports = json.loads((FUZZ / "manifests/targets-v1.json").read_text())
     target_rows = {row["id"]: row for row in passports["targets"]}
     actual = tomllib.loads((FUZZ / "Cargo.toml").read_text())
     if set(target_rows) != {row["name"] for row in actual["bin"]}:
         raise ValueError("fuzz target inventory mismatch")
-    data = json.loads((FUZZ / "manifests/mutation-calibration-v1.json").read_text())
-    if data["schema"] != "tor_fuzz_mutation_calibration_v1":
-        raise ValueError("mutation manifest schema")
+    names = CATALOGS if catalog == "all" else (catalog,)
+    if any(name not in CATALOGS for name in names):
+        raise ValueError("unknown calibration catalogue")
+    manifests = {}
+    cases = []
+    for name in names:
+        path = FUZZ / "manifests" / f"mutation-calibration-{name}.json"
+        data = json.loads(path.read_text())
+        if data["schema"] != "tor_fuzz_mutation_calibration_v1":
+            raise ValueError("mutation manifest schema")
+        manifests[name] = sha(path)
+        cases.extend(dict(case, catalog=name) for case in data["mutants"])
     seen = set()
-    for case in data["mutants"]:
+    for case in cases:
         if (case["id"] in seen or not re.fullmatch(r"[a-z0-9-]+", case["id"])
                 or case["group"] not in GROUPS
                 or case["kind"] not in ("standard", "boundary")
@@ -119,13 +129,13 @@ def validated_cases():
                 or not case["path"].startswith("crates/")):
             raise ValueError("mutation outside approved production scope")
         replace_once(path.read_bytes(), case["before"], case["after"])
-    return passports, data["mutants"]
+    return passports, cases, manifests
 
 
 def calibrate(case, baseline, seeds, work, build_dir, engine, host, profile, lock):
     path = ROOT / case["path"]
     original = path.read_bytes()
-    result = {key: case[key] for key in ("id", "target", "kind", "property", "path")}
+    result = {key: case[key] for key in ("id", "target", "kind", "property", "path", "catalog")}
     result["original_sha256"] = sha(path)
     directory = work / case["id"]
     directory.mkdir()
@@ -202,6 +212,7 @@ def summarize(results):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--group", choices=GROUPS, required=True)
+    parser.add_argument("--catalog", choices=(*CATALOGS, "all"), default="v1")
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     if os.environ.get("GITHUB_ACTIONS") != "true":
@@ -212,7 +223,7 @@ def main():
     if not work.is_relative_to(temp) or work == temp:
         raise ValueError("output must be below runner temporary directory")
     work.mkdir(parents=True)
-    passports, cases = validated_cases()
+    passports, cases, manifests = validated_cases(args.catalog)
     engine, profile = passports["engine"], passports["smoke"]
     version = subprocess.check_output(["rustc", "+" + engine["toolchain"],
                                        "--version", "--verbose"], text=True)
@@ -230,7 +241,7 @@ def main():
     report = {"schema": "tor_fuzz_mutation_result_v1", "group": args.group,
               "source_sha": git("rev-parse", "HEAD"), "lock_sha256": lock,
               "rustc_version": version.strip(), "engine": engine,
-              "profile": profile, "baselines": {}, "mutants": results}
+              "profile": profile, "catalogs": manifests, "baselines": {}, "mutants": results}
     selected = [case for case in cases if case["group"] == args.group]
     for target in sorted({case["target"] for case in selected}):
         rows = [case for case in selected if case["target"] == target]
@@ -255,16 +266,21 @@ def main():
                 result = calibrate(case, original, seed_dir / target, work, build_dir,
                                    engine, host, profile, lock)
             else:
-                result = {key: case[key] for key in ("id", "target", "kind", "property", "path")}
+                result = {key: case[key] for key in ("id", "target", "kind", "property", "path", "catalog")}
                 result["outcome"] = "inconclusive_baseline"
             results.append(result)
             print("FUZZ-MUTANT " + json.dumps(result, sort_keys=True), flush=True)
             report["counts"] = summarize(results)
+            report["counts_by_catalog"] = {
+                name: summarize([row for row in results if row["catalog"] == name])
+                for name in manifests
+            }
             (work / "report.json").write_text(json.dumps(report, indent=2) + "\n")
     clean()
     if sha(FUZZ / "Cargo.lock") != lock:
         raise RuntimeError("fuzz lock changed")
     print("FUZZ-MUTATION-COMPLETE " + json.dumps(report["counts"], sort_keys=True), flush=True)
+    print("FUZZ-MUTATION-BY-CATALOG " + json.dumps(report["counts_by_catalog"], sort_keys=True), flush=True)
     # A surviving mutant is evidence, not an infrastructure success claim.
     # An inconclusive run must be visibly unsuccessful.
     if any(row["outcome"].startswith("inconclusive") for row in results):

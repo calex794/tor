@@ -85,6 +85,28 @@ def seed(root: Path) -> None:
             b"\xff\x00",
             archive([("[Content_Types].xml", b"<Types/>"), ("word/document.xml", xml), ("../escape.txt", b"x")]),
         ],
+        "account_validation": [
+            b"  Alice@Example.COM  \x00Reader\x00password1234\x00password1234",
+            "a@пример.рф\x00Читатель\x00парольнадёжный\x00парольнадёжный".encode(),
+            b"a..b@example.com\x00Reader\x00short",
+            b"a@b\x00A\x00legacy",
+            b"a@example.com\x00a@example.com\x00password1234",
+            b"a" * 65 + b"@example.com",
+            b"\xff\x00\x01\x00\x7f",
+            b"\x00" + b"x" * 513,
+        ],
+        "finance_commands": [
+            b"\x00", b"\xff" * 64, bytes(range(128)),
+            (2**63 - 1).to_bytes(8, "little", signed=True) * 3,
+            (-2**63).to_bytes(8, "little", signed=True) * 3,
+            b"A" * 43, b"A" * 42 + b"B", b"\x09\x63" + b"\x01" * 32,
+        ],
+        "finance_allocation": [
+            b"\x00", b"\xff" * 64, bytes(range(128)),
+            (2**63 - 1).to_bytes(8, "little", signed=True) + b"\x00\x00",
+            b"\x01" * 32, b"\x32" * 32, b"\x64" * 32,
+            b"\x02\x00\x00\x00\x00\x00\x00\x00\x10\x27",
+        ],
         "direct_entitlement": [
             b"\x10", b"\x00", b"\x01", b"\x02", b"\x04", b"\x08",
             b"\x1f", b"\x10" + b"\xff" * 16,
