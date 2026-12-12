@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 
 from ignored_test_log import parse_log
+from ignored_test_windows import review_windows
 
 
 def category(reason):
@@ -35,6 +36,7 @@ def build_audit(source_sha, jobs):
         raise ValueError("invalid checkout SHA")
     baseline = {}
     runtime_hits = defaultdict(set)
+    runtime_candidates = defaultdict(set)
     receipts = []
     job_ids = set()
     for job in jobs:
@@ -54,6 +56,9 @@ def build_audit(source_sha, jobs):
         if role == "runtime":
             for key in evidence["passed"]:
                 runtime_hits[key].add(job_id)
+            if evidence["status"] in {"ambiguous_job", "partial_job"}:
+                for key in review_windows(job["content"]):
+                    runtime_candidates[key].add(job_id)
             continue
         if role in baseline or evidence["status"] != "attributed":
             raise ValueError("duplicate or incomplete ordinary profile: " + role)
@@ -78,6 +83,7 @@ def build_audit(source_sha, jobs):
             "package": key[0], "target": key[1], "test": key[2],
             "ignore_reasons": reasons, "category_hint": hint,
             "status": status, "successful_runtime_jobs": matched,
+            "review_candidate_jobs": sorted(runtime_candidates.get(key, ())) if not matched else [],
         })
         counts[hint]["total"] += 1
         counts[hint]["matched" if matched else "unresolved"] += 1
@@ -90,6 +96,7 @@ def build_audit(source_sha, jobs):
             "s3_ignored": len(baseline["s3"]), "common": len(common),
             "unique_ignored": len(files), "named_success_observed": matched,
             "execution_not_attributed": len(files) - matched,
+            "review_candidate_count": sum(bool(row["review_candidate_jobs"]) for row in files),
             "by_category_hint": dict(sorted(counts.items())),
         },
         "jobs": receipts, "tests": files,
@@ -98,6 +105,7 @@ def build_audit(source_sha, jobs):
             "Named success is harness evidence, not proof of meaningful assertions or identical feature flags.",
             "Reason categories are review hints, not permission to execute ignored tests.",
             "Ambiguous child-process logs and incomplete blocks never create success evidence.",
+            "Isolated-window review candidates require manual process attribution and do not count as named successes.",
             "Absence of attributed success is not proof of nonexecution.",
             "Offline audit cannot authenticate CI metadata; verify successful jobs and checkout SHA before supplying logs.",
         ],
