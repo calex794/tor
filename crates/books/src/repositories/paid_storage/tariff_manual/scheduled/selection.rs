@@ -31,7 +31,9 @@ pub enum ScheduledTariffPlan {
     ClosedEmpty,
     /// The remaining PAID chapters were already opened in this occurrence.
     AlreadyOpenedOnly,
-    Blocked { chapter_id: PositiveId },
+    Blocked {
+        chapter_id: PositiveId,
+    },
     Ready(Box<ScheduledTariffWork>),
 }
 

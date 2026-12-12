@@ -20,8 +20,13 @@ pub enum ScheduledTariffStep {
     NoLiveClaim,
     ClosedEmpty,
     AlreadyOpenedOnly,
-    Blocked { chapter_id: PositiveId },
-    Opened { receipt_id: i64, pinned: ChapterVersionRef },
+    Blocked {
+        chapter_id: PositiveId,
+    },
+    Opened {
+        receipt_id: i64,
+        pinned: ChapterVersionRef,
+    },
 }
 
 /// Recover the current count from PostgreSQL, not the caller's prior result.
@@ -34,7 +39,9 @@ pub async fn run_verified_scheduled_tariff_step<S: PrivateObjectStore>(
     let work = match books.plan_scheduled_tariff_step(held).await? {
         ScheduledTariffPlan::NoLiveClaim => return Ok(ScheduledTariffStep::NoLiveClaim),
         ScheduledTariffPlan::ClosedEmpty => return Ok(ScheduledTariffStep::ClosedEmpty),
-        ScheduledTariffPlan::AlreadyOpenedOnly => return Ok(ScheduledTariffStep::AlreadyOpenedOnly),
+        ScheduledTariffPlan::AlreadyOpenedOnly => {
+            return Ok(ScheduledTariffStep::AlreadyOpenedOnly)
+        }
         ScheduledTariffPlan::Blocked { chapter_id } => {
             return Ok(ScheduledTariffStep::Blocked { chapter_id });
         }

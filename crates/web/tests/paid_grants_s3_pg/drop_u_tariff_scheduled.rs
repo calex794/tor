@@ -2,6 +2,7 @@
 //! No scheduler timer or automatic chapter selection is enabled.
 use super::*;
 
+#[path = "drop_u_tariff_scheduled/recovery.rs"]
 mod recovery;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
