@@ -14,6 +14,8 @@ use tor_recommendations::{
 #[path = "support/flow_fixture.rs"]
 mod support;
 use support::Fixture;
+#[path = "exposure_health_pg/home_pacing.rs"]
+mod home_pacing;
 
 async fn fixture() -> Fixture {
     Fixture::new(&[

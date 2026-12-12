@@ -23,7 +23,7 @@ impl EditorialStore for PgEditorial {
         let rows=sqlx::query("SELECT c.id,c.book_id,b.title,c.slot,c.status,
           to_char(c.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS starts_at,
           to_char(c.ends_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS ends_at,
-          c.priority,c.revision,EXISTS(SELECT 1 FROM rec_materializable_books p WHERE p.id=c.book_id) AS discoverable
+          c.priority,c.daily_view_target,c.revision,EXISTS(SELECT 1 FROM rec_materializable_books p WHERE p.id=c.book_id) AS discoverable
           FROM editorial_campaigns c JOIN books b ON b.id=c.book_id
           WHERE ($1::bigint IS NULL OR c.id<$1) ORDER BY c.id DESC LIMIT 51")
             .bind(after).fetch_all(&mut *tx).await?;
@@ -42,6 +42,7 @@ impl EditorialStore for PgEditorial {
                     starts_at: row.try_get("starts_at")?,
                     ends_at: row.try_get("ends_at")?,
                     priority: row.try_get("priority")?,
+                    daily_view_target: row.try_get("daily_view_target")?,
                     revision: row.try_get("revision")?,
                     discoverable: row.try_get("discoverable")?,
                 })
