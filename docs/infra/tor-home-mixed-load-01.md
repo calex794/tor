@@ -203,3 +203,34 @@ same disposable app database; CI must establish their validity.
 three rotating repeats), two pre-index baseline plans. Preserve the
 M3 screen against M0; if passed run the same 16-stage HTTP M0/M3
 comparison. No persistent cache, no timeout increase, no deployment.
+
+## HOME-ALGO-05: offline PostgreSQL snapshot bridge
+
+M3 rejected: run 49050618824, 14 parity cases passed, but M3
+604–610ms versus M2 265–273ms. No HTTP runs.
+Independent CPU arena #1825 at 8a14782f, run 49117437384:
+1440 exact timed reads, 43520 concurrent reads, 48 rebuilds,
+all CI green. Dense 1m M9b small-Hide medians 8.5/11.3/14.1us
+(guest/two/64 exclusions), index payload 7.941 MiB. Active
+mixed p95 1.3941ms vs M9a 1.3873ms. Not proof of site speed.
+
+Pin exact M9b sources from 8a14782f in this diagnostic branch
+under tests/load/home_rank_probe (five unmodified sources; main
+only adds an offline bridge). Same preexisting isolated 100k PG
+fixture. For each of the 14 prior authority scenarios, export all
+canonical book/tier/owner/title and winning campaign metadata,
+live viewer state and Hide IDs from the same repeatable-read
+transaction as the unchanged M0 SQL oracle. Keep canonical
+rec_materializable_books and exact live_campaigns definition.
+Rust receives numeric fixture ordinals, returns whole visible ID
+set and selected book/campaign IDs. Hydrate from the identical
+captured metadata and compare all ten canonical output fields,
+including revision, priority, pacing, bucket and timestamp.
+Verify uniqueness, caps and expected fill; mutations roll back.
+Case hashes and times retained; no snapshots or session material
+printed. Rebuild index per case; not a production refresh protocol.
+Report isolated Rust build/selection timing separately from
+snapshot+oracle and bridge transfer. No HTTP capacity test until
+parity is established. No production sources, permissions,
+timeouts, migrations or VPS changes in this step.
+Do not merge this diagnostic branch.

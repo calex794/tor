@@ -50,6 +50,13 @@ psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -c "
    pg_relation_size('public.home_release_chapter_identity_idx')
  FROM home_release_facts;" | tee "$out/projection-size.txt"
 export HOME_ORGANIC_EVIDENCE="$out/organic-sql"
+if [[ "${1:-}" == rank-parity ]]; then
+  export HOME_RANK_BIN="$out/home-rank-probe"
+  rustc --edition=2024 -D warnings -O tests/load/home_rank_probe/main.rs -o "$HOME_RANK_BIN"
+  python3 tests/load/home_rank_pg.py
+  git diff --exit-code
+  exit 0
+fi
 python3 tests/load/home_organic_parity.py
 
 

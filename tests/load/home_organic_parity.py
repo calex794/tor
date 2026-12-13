@@ -116,37 +116,23 @@ def explain(label, variant, actor, digest, mode):
             "shared_read_blocks": plan[0]["Plan"].get("Shared Read Blocks")}
 
 
-def main():
-    check_guard()
-    OUT.mkdir(parents=True, exist_ok=True)
-    (OUT/"manifest.json").write_text(json.dumps(MANIFEST, indent=2)+"\n")
+def authority_cases():
     members = []
     for reader in (1, 2, 40, 500):
         uid = int(psql(f"SELECT id FROM users WHERE email_normalized='home-load-reader-{reader}@example.invalid';"))
         digest = hashlib.sha256(str(reader).zfill(43).encode()).hexdigest()
         members.append((reader, str(uid), f"decode('{digest}','hex')"))
     _, uid, digest = members[0]
-    plans = [explain("before-index-guest", "m0", "NULL", "NULL", "force_custom_plan"),
-             explain("before-index-member", "m0", uid, digest, "force_custom_plan")]
-    # Same additional index in both HTTP arms. It is not a migration or
-    # a production index decision. Measure its build time and disk bytes.
-    started = time.monotonic()
-    psql("""CREATE INDEX home_organic_probe_recent_idx ON public.books(created_at DESC,id DESC)
-             WHERE visibility='public' AND visibility_status='active'
-               AND NOT admin_hold AND NOT is_deleted;
-             ANALYZE public.books;""", True)
-    build_and_analyze_ms = (time.monotonic()-started)*1000
-    size = int(psql("SELECT pg_relation_size('public.home_organic_probe_recent_idx');"))
-    cases = [compare("guest", "NULL", "NULL")]
+    cases = [("guest", "NULL", "NULL")]
     for reader, actor, token in members:
-        cases.append(compare(f"member-{reader}", actor, token))
+        cases.append((f"member-{reader}", actor, token))
     cases.extend([
-        compare("bad-digest", uid, "decode(repeat('00',32),'hex')"),
-        compare("revoked", uid, digest,
+        ("bad-digest", uid, "decode(repeat('00',32),'hex')"),
+        ("revoked", uid, digest,
                 f"UPDATE sessions SET revoked_at=now() WHERE user_id={uid} AND token_hash={digest};"),
-        compare("expired", uid, digest,
+        ("expired", uid, digest,
                 f"UPDATE sessions SET expires_at=created_at+interval '1 microsecond' WHERE user_id={uid} AND token_hash={digest};"),
-        compare("held-newest", "NULL", "NULL",
+        ("held-newest", "NULL", "NULL",
                 "UPDATE books SET admin_hold=true WHERE id BETWEEN 99961 AND 99980;"),
     ])
     # Additional same-snapshot authority cases: no persistent change to the fixture.
@@ -168,13 +154,33 @@ def main():
         WHERE email_normalized='home-load-admin@example.invalid';
     """
     cases.extend([
-        compare("guest-tier-audience", "NULL", "NULL", tiers),
-        compare("member-tier-audience", uid, digest, tiers),
-        compare("adult-tier-audience", uid, digest, adult),
-        compare("pro-tier-audience", uid, digest, pro),
-        compare("revoked-pro-tier", uid, digest,
+        ("guest-tier-audience", "NULL", "NULL", tiers),
+        ("member-tier-audience", uid, digest, tiers),
+        ("adult-tier-audience", uid, digest, adult),
+        ("pro-tier-audience", uid, digest, pro),
+        ("revoked-pro-tier", uid, digest,
                 pro + f"UPDATE user_level_grants SET is_active=false WHERE user_id={uid};"),
     ])
+    return cases, uid, digest
+
+
+def main():
+    check_guard()
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT/"manifest.json").write_text(json.dumps(MANIFEST, indent=2)+"\n")
+    scenarios, uid, digest = authority_cases()
+    plans = [explain("before-index-guest", "m0", "NULL", "NULL", "force_custom_plan"),
+             explain("before-index-member", "m0", uid, digest, "force_custom_plan")]
+    # Same additional index in both HTTP arms. It is not a migration or
+    # a production index decision. Measure its build time and disk bytes.
+    started = time.monotonic()
+    psql("""CREATE INDEX home_organic_probe_recent_idx ON public.books(created_at DESC,id DESC)
+             WHERE visibility='public' AND visibility_status='active'
+               AND NOT admin_hold AND NOT is_deleted;
+             ANALYZE public.books;""", True)
+    build_and_analyze_ms = (time.monotonic()-started)*1000
+    size = int(psql("SELECT pg_relation_size('public.home_organic_probe_recent_idx');"))
+    cases = [compare(*scenario) for scenario in scenarios]
     # Rotate all three arms and retain three raw plans per configuration.
     # This is a conservative screening gate, not a capacity claim.
     comparisons = []
