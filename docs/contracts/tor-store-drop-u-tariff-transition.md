@@ -505,3 +505,19 @@ two-chapter coverage. Retire only exact abandoned author-race fixture slots
 after assertions; the separate main #1816 fix isolates foundation lease
 checks without changing or deleting unrelated history. Retain all financial,
 historical, browser and new scheduled gates. No activation or deployment.
+
+## DROP-U2e5: repeated same-edition tariff stress (inactive)
+
+Execute 500 committed manual transitions on the already opened SINGLE
+witness and 500 on the already opened selected PACK witness. Alternate
+FREE and PAID with unique commands, return both editions to FREE, and
+replay the first and last command using an unavailable provider. The
+read-only providers forbid PUT, HEAD and signing. SINGLE must never
+fetch a PACK frame; PACK must never fall back to SINGLE. Assert exactly
+500 additional reads per placement, 500 additional receipts per edition,
+no extra version, and unchanged complete candidate identity except tariff
+and revision. The previously completed scheduled slot and its cap remain
+unchanged. Report elapsed time for each 500-switch loop, not a production
+load or throughput claim. Mandatory DROP_U_TARIFF_STRESS_SINGLE_OK and
+DROP_U_TARIFF_STRESS_PACK_OK. Illustrated PACK proof and worker activation
+remain separate gates. No production code, dependencies or schema change.
