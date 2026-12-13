@@ -89,6 +89,33 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
         .windows(2)
         .all(|pair| !(pair[0].is_editorial() && pair[1].is_editorial())));
     assert!(counts.values().all(|&count| count <= 12));
+
+    // Reserve already displayed canonical books, including a real promotion.
+    let excluded = [*assigned.keys().next().unwrap(), organic[2]];
+    let refilled = shelf
+        .cards_excluding(Some(&viewer), None, None, &excluded)
+        .await
+        .unwrap();
+    assert_eq!(refilled.len(), 40);
+    assert!(refilled.iter().all(|card| {
+        let id = card.book_id();
+        !excluded.contains(&id) && id != hidden && id != held
+    }));
+    assert!(refilled.iter().filter(|card| card.is_editorial()).count() <= 10);
+    assert!(refilled
+        .windows(2)
+        .all(|pair| !(pair[0].is_editorial() && pair[1].is_editorial())));
+    let mut refilled_counts = BTreeMap::new();
+    for card in &refilled {
+        *refilled_counts
+            .entry(owners.get(&card.book_id()).copied())
+            .or_insert(0_u32) += 1;
+    }
+    assert!(refilled_counts.values().all(|&count| count <= 12));
+    assert!(matches!(
+        shelf.cards_excluding(None, None, None, &[0]).await,
+        Err(EditorialError::Invalid)
+    ));
     let invalid = Viewer {
         user_id: viewer.user_id,
         session_digest: [0; 32],
