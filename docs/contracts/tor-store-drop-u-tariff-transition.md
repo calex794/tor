@@ -521,3 +521,23 @@ unchanged. Report elapsed time for each 500-switch loop, not a production
 load or throughput claim. Mandatory DROP_U_TARIFF_STRESS_SINGLE_OK and
 DROP_U_TARIFF_STRESS_PACK_OK. Illustrated PACK proof and worker activation
 remain separate gates. No production code, dependencies or schema change.
+
+## DROP-U2f1: bounded claim and drain tick (inactive)
+
+One explicit trusted tick claims at most one already persisted bound due
+slot using database time. It runs the existing exact ordered step no more
+than the initial claim's max_work (20), under a single 90-second deadline
+including claim acquisition, below the 120-second slot lease. Report the
+number of observed successful steps and a distinct stop reason. Failure,
+blocked frontier, reclosed-only, stale/finished lease, or deadline ends
+this tick; no in-tick re-claim or fallback to the legacy copy writer.
+A timed-out transaction can have an ambiguous outcome; never treat the
+report as a debit ledger. The next eligible claim recovers actual progress
+from PostgreSQL after expiry. Real PG/MinIO witness uses 21 chapters in
+one occurrence: 20 verified opens, unchanged final chapter and one unit
+of cap, blocked head, provider failure, then a later lease completing the
+last chapter with one receipt. No new edition, PUT, HEAD or signing.
+Mandatory DROP_U_TARIFF_SCHEDULED_TICK_OK. This is a callable worker tick,
+not a runtime registration, timer, policy discovery or due-slot planner.
+No automatic activation or production cutover. The conservative one-slot
+per tick and 90-second budget require load review before enabling.

@@ -270,6 +270,19 @@ impl PgAuthoring {
         self.claim_paid_opening_slot_inner(now_unix, true).await
     }
 
+    /// Runtime-facing claim samples database time instead of a test clock.
+    /// The existing commit fence still checks live time after taking the lock.
+    pub async fn claim_bound_paid_opening_slot(
+        &self,
+    ) -> Result<Option<PaidOpeningSlotClaim>, AuthorError> {
+        let now: i64 =
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|_| AuthorError::Unavailable)?;
+        self.claim_bound_paid_opening_slot_at(now).await
+    }
+
     async fn claim_paid_opening_slot_inner(
         &self,
         now_unix: i64,
