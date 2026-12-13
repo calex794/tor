@@ -210,6 +210,19 @@ async fn h_09_owner_preview_and_confirm_are_private_and_replay_safe() {
             &app,
             &preview_url,
             "POST",
+            &format!("tor-dev-csrf={csrf}"),
+            ORIGIN,
+            Some(preview_json.clone())
+        )
+        .await
+        .0,
+        StatusCode::UNAUTHORIZED,
+    );
+    assert_eq!(
+        call(
+            &app,
+            &preview_url,
+            "POST",
             &owner_cookie,
             ORIGIN,
             Some(json!({"filename":"batch.zip","text":source,"csrf_token":csrf}))
@@ -456,11 +469,11 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
     use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt, Layer as _};
 
     // Global within this integration-test executable so the spawned HTTP
-    // tasks also emit the bounded, import-only diagnostic events.
+    // tasks also emit bounded import-only events directly to CI stderr.
     tracing_subscriber::registry()
         .with(
             tracing_subscriber::fmt::layer()
-                .with_test_writer()
+                .with_writer(std::io::stderr)
                 .with_ansi(false)
                 .with_filter(tracing_subscriber::filter::filter_fn(|metadata| {
                     metadata.target() == "tor::author_import_db"
@@ -625,10 +638,30 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
                     assert_eq!(preview["fingerprint"].as_str().unwrap().len(), 64);
                     ok += 1;
                 }
-                StatusCode::TOO_MANY_REQUESTS => busy += 1,
+                StatusCode::TOO_MANY_REQUESTS => {
+                    let error: Value = serde_json::from_str(&response).unwrap();
+                    assert_eq!(
+                        error["error"],
+                        "Обработка файлов занята. Повторите запрос."
+                    );
+                    assert!(error.get("chapters").is_none());
+                    busy += 1;
+                }
                 unexpected => {
                     // Drain all bounded requests rather than lose the remaining
                     // status and latency evidence at the first unexpected HTTP result.
+                    if unexpected == StatusCode::SERVICE_UNAVAILABLE {
+                        let source = if response.contains("Импорт временно недоступен.")
+                        {
+                            "database"
+                        } else if response.contains("Обработка файлов недоступна.")
+                        {
+                            "cpu"
+                        } else {
+                            "other"
+                        };
+                        println!("TOR_AUTHOR_CPU_CONTENTION_503 source={source}");
+                    }
                     unexpected_statuses.push((unexpected.as_u16(), elapsed.as_millis()));
                 }
             }
@@ -676,6 +709,21 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
         ready_p95 < Duration::from_secs(2),
         "three-connection shared pool became unresponsive"
     );
+    // Saturation must not leak a permit or cache an authorization decision.
+    // A later valid request must recover after the pressure consumers exit.
+    let (status, response, _) = call(
+        &app,
+        &preview_path,
+        "POST",
+        &cookie,
+        ORIGIN,
+        Some(text_input),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "preview recovers after pressure");
+    let preview: Value = serde_json::from_str(&response).unwrap();
+    assert_eq!(preview["count"], 400);
+    assert_eq!(preview["fingerprint"].as_str().unwrap().len(), 64);
     assert!(
         author
             .list_owned_chapters(owner, book_id)

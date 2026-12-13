@@ -223,6 +223,19 @@ pub(super) async fn preview(
     {
         return deny(StatusCode::FORBIDDEN);
     }
+    // Reject absent or malformed session cookies without using DB capacity.
+    if state.cookies.session_token(&headers).is_none() {
+        return deny(StatusCode::UNAUTHORIZED);
+    }
+    // Reserve capacity before the first DB call. The cookie is not proof of
+    // identity: admitted requests still recheck the live session and owner.
+    // Reject excess work instead of queueing many 300ms session lookups.
+    let Ok(admission) = state.preview_db_admission.try_acquire() else {
+        return fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Обработка файлов занята. Повторите запрос.",
+        );
+    };
     // The ownership proof is actor-bound and rechecked on each request.
     let started = std::time::Instant::now();
     let actor = match session_actor(&state, &headers).await {
@@ -256,6 +269,8 @@ pub(super) async fn preview(
     } else {
         None
     };
+    // Do not hold DB admission across the independent CPU executor.
+    drop(admission);
     // The archive decoder, XML parser and chapter fingerprint are CPU-bound.
     // Keep them away from the HTTP runtime with a bounded, cancellation-safe
     // blocking executor. Authorization is always checked before scheduling.
