@@ -7,6 +7,7 @@ mod compare;
 mod concurrency;
 mod fixture;
 mod inversion;
+mod retention;
 
 use compare::{parity, tiers};
 use fixture::Fixture;

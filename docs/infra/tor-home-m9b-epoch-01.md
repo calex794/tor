@@ -183,3 +183,24 @@ raw-SQL diagnostic intentionally keeps the previous order; it must
 reproduce 40P01 while the actual repository regression must succeed.
 Other writer paths, deletion cascades and retention/load remain
 independent blockers. No activation or deployment.
+
+## HOME-PERF-24c: retained generations and failed refresh
+
+Run 49168263605 and REC 49168263577 stopped on the same rustfmt
+assertion in the new Books regression. The parent cecf8057 applies
+only the exact emitted change, preserving the previous test scope.
+Leave that parent run undisturbed.
+
+The stacked diagnostic adds two real-cache PostgreSQL cases to the
+existing home_rank_pg_ invocation. Hold an old Arc across publication
+and a second invalidation; require the next refresh to be refused,
+SQL fallback to remain usable, and retirement to end on drop.
+Force a real closed-pool error and require the current generation
+to remain published, cooldown to suppress repeated builds, and a
+subsequent successful refresh to match authoritative SQL. Test-only
+clock adjustments avoid waiting; no cache production behavior changes.
+Separately hold the only pool checkout, start a real home request,
+observe the owned refresh slot, cancel the request, release the
+checkout and require the detached refresh to finish and serve a warm
+hit. This checks ownership, not actual process RSS or load capacity.
+Do not merge the stacked branch independently into main.
