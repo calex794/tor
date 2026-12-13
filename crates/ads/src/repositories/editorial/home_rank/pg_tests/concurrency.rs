@@ -70,12 +70,7 @@ async fn home_rank_pg_concurrent_epoch_and_snapshot() {
     assert_eq!(fixture.revision().await, before);
 
     // Non-candidate metadata on a disjoint book must not wait on the epoch.
-    let metadata_book = *fixture
-        .ids
-        .iter()
-        .rev()
-        .find(|&&id| id != book)
-        .unwrap();
+    let metadata_book = *fixture.ids.iter().rev().find(|&&id| id != book).unwrap();
     let mut metadata = fixture.pool.begin().await.unwrap();
     limits(&mut metadata, false).await.unwrap();
     sqlx::query("UPDATE books SET title='Concurrent live title' WHERE id=$1")
