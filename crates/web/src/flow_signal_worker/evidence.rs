@@ -168,3 +168,36 @@ pub(super) fn exposure(
         observation(Rule::UnderexposedGenres, &scope, &window, genres),
     ]
 }
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+    use tor_reading::services::audience::ClosedReadingCounts;
+    use tor_recommendations::services::flow_signals::{evaluate, Reason, Status};
+
+    // Evidence only: matches the hand oracle and PG diagnostic. This assertion
+    // demonstrates the current unsafe comparison; do not merge it as policy.
+    #[test]
+    fn audit_proof_loss_counts_are_treated_as_complete_and_trigger_a_drop() {
+        let report = ClosedReadingReport {
+            days: 1,
+            measured_at_utc: "2026-12-14T12:05:00Z".into(),
+            until_epoch: 1_797_249_600,
+            current: ClosedReadingCounts {
+                starts: 60,
+                completed_book_pairs: 60,
+            },
+            previous: ClosedReadingCounts {
+                starts: 100,
+                completed_book_pairs: 100,
+            },
+        };
+        let observed = reading(1, Some(report));
+        assert_eq!(observed.len(), 2);
+        for observation in observed {
+            assert!(observation.evidence.comparable());
+            let result = evaluate(observation.rule, observation.evidence).unwrap();
+            assert_eq!(result.status, Status::Active);
+            assert_eq!(result.reason, Reason::RecordedDrop);
+        }
+    }
+}

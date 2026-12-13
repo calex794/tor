@@ -162,3 +162,114 @@ async fn completed_hour_edges_and_old_90_day_window_remain_read_only_and_exact()
     );
     f.finish().await;
 }
+// Evidence-only diagnostic: this deliberately records the current discrepancy.
+// It must be replaced with a strict quality regression before any merge.
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 and current migrations"]
+async fn audit_equal_activity_with_missing_proofs_looks_like_a_drop() {
+    use tor_reading::services::audience::ReadingTimeCounts;
+
+    let f = new_fixture().await;
+    let store = PgAudience::new(f.app.clone());
+    let anchor = store.closed_report(1).await.unwrap().until_epoch;
+    // Independent hand oracle: 100 distinct account/book/chapter facts in each
+    // window, for each event kind. The two sets of accounts do not overlap.
+    for (table, column, kind, authority) in [
+        (
+            "reader_chapter_starts",
+            "started_at",
+            "ChapterStartedV1",
+            "C-verified-free-start",
+        ),
+        (
+            "reader_chapter_completions",
+            "completed_at",
+            "ChapterCompletedV1",
+            "C-verified-free-position",
+        ),
+    ] {
+        let sql = format!(
+            "WITH facts AS (
+                INSERT INTO {table}(user_id,book_id,chapter_id,first_version_id,
+                    {column},source_event_id,purchase_id)
+                SELECT n,1,n,n,to_timestamp(({anchor}-
+                    CASE WHEN n<=100 THEN 36 ELSE 2 END*3600)::double precision),
+                    gen_random_uuid(),NULL
+                FROM generate_series(1,200)n RETURNING *)
+             INSERT INTO outbox_events(id,event_type,schema_version,aggregate_kind,
+                 aggregate_id,dedupe_key,payload,required_consumers)
+             SELECT source_event_id,'{kind}',1,'chapter',chapter_id,source_event_id::text,
+                 jsonb_build_object('user_id',user_id,'book_id',book_id,
+                     'chapter_id',chapter_id,'version_id',first_version_id,
+                     'authority','{authority}'),ARRAY['fixture-only']
+             FROM facts"
+        );
+        f.sql(&sql).await;
+    }
+    let full = ClosedReadingCounts {
+        starts: 100,
+        completed_book_pairs: 100,
+    };
+    let hourly_full = Some(ReadingTimeCounts {
+        starts: 100,
+        chapter_completions: 100,
+    });
+    let intact = store.closed_report(1).await.unwrap();
+    assert_eq!(intact.current, full);
+    assert_eq!(intact.previous, full);
+    let time_intact = store.time_report(1, "UTC").await.unwrap();
+    assert_eq!(time_intact.current.totals, hourly_full);
+    assert_eq!(time_intact.previous.totals, hourly_full);
+
+    // Remove only 40 start proofs from the current window, not C facts.
+    f.sql(
+        "DELETE FROM outbox_events WHERE event_type='ChapterStartedV1'
+         AND aggregate_id BETWEEN 161 AND 200",
+    )
+    .await;
+    let starts_gap = store.closed_report(1).await.unwrap();
+    assert_eq!(
+        starts_gap.current,
+        ClosedReadingCounts {
+            starts: 60,
+            completed_book_pairs: 100,
+        }
+    );
+    assert_eq!(starts_gap.previous, full);
+    let hours_gap = store.time_report(1, "UTC").await.unwrap();
+    assert_eq!(hours_gap.current.totals, None);
+    assert_eq!(hours_gap.previous.totals, hourly_full);
+
+    // Now remove the corresponding 40 completion proofs as well.
+    f.sql(
+        "DELETE FROM outbox_events WHERE event_type='ChapterCompletedV1'
+         AND aggregate_id BETWEEN 161 AND 200",
+    )
+    .await;
+    let both_gap = store.closed_report(1).await.unwrap();
+    assert_eq!(
+        both_gap.current,
+        ClosedReadingCounts {
+            starts: 60,
+            completed_book_pairs: 60,
+        }
+    );
+    assert_eq!(both_gap.previous, full);
+    let time_gap = store.time_report(1, "UTC").await.unwrap();
+    assert_eq!(time_gap.current.totals, None);
+    assert_eq!(time_gap.previous.totals, hourly_full);
+    for table in ["reader_chapter_starts", "reader_chapter_completions"] {
+        let sql = format!("SELECT count(*) FROM {table}");
+        let remaining: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .fetch_one(&f.app)
+            .await
+            .unwrap();
+        assert_eq!(remaining, 200);
+    }
+    eprintln!(
+        "FLOW audit: intact 100/100, 40 missing start proofs -> 60/100; \
+         40 additional completion proofs missing -> 60/60; C facts unchanged, \
+         hourly current unknown, previous intact"
+    );
+    f.finish().await;
+}
