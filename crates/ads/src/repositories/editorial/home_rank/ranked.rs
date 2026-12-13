@@ -1,7 +1,7 @@
 //! M9b: exact rank selection for small Hide sets, with an M9a fallback.
 //! No approximation to campaign count, rotation, or source exclusion.
-use crate::bitmap::CompactIndex;
-use crate::model::{Book, EDITORIAL_LIMIT, Selection, Viewer};
+use super::bitmap::CompactIndex;
+use super::model::{Book, EDITORIAL_LIMIT, Selection, Viewer};
 use std::mem::size_of;
 
 const SMALL_HIDE_LIMIT: usize = 64;
@@ -113,7 +113,7 @@ mod tests {
                 let hidden: Vec<_> = (0..n).filter(|i| mask & (1 << i) != 0).collect();
                 for bucket in [0, 1, 2, 7, 1000, u64::MAX] {
                     let viewer = Viewer {
-                        label: "rank-unit", level: 0, valid: true,
+                        level: 0, valid: true,
                         all_hidden: false, hidden: hidden.clone(), bucket,
                     };
                     let mut expected: Vec<_> = ordered.iter().map(|&i| i as usize)
@@ -137,7 +137,7 @@ mod tests {
         for hidden in [vec![], vec![0, 999], (0..64).collect(), (936..1000).collect()] {
             for bucket in [0, 1, 2, 3, 1000, u64::MAX] {
                 let viewer = Viewer {
-                    label: "rank-cap", level: 0, valid: true,
+                    level: 0, valid: true,
                     all_hidden: false, hidden: hidden.clone(), bucket,
                 };
                 let mut expected: Vec<_> = ordered.iter().map(|&i| i as usize)

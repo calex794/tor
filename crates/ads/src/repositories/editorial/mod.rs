@@ -1,6 +1,7 @@
 //! Atomic editorial state. B-owned discovery views remain the metadata authority.
 mod commands;
 mod home;
+mod home_rank;
 mod pacing;
 mod report;
 mod serving;
@@ -11,10 +12,14 @@ use sqlx::{PgPool, Postgres, Transaction};
 #[derive(Clone)]
 pub struct PgEditorial {
     pool: PgPool,
+    home_rank: home_rank::Cache,
 }
 impl PgEditorial {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            home_rank: home_rank::Cache::default(),
+        }
     }
 }
 impl From<sqlx::Error> for EditorialError {

@@ -35,7 +35,7 @@ impl Generation {
             self.books.binary_search_by_key(id, |b| b.id).ok()
         }).collect();
         let viewer = Viewer {
-            label: "resident", level: level as u8, valid: valid == 1,
+            level: level as u8, valid: valid == 1,
             all_hidden: false, hidden, bucket,
         };
         let start = Instant::now();

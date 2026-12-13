@@ -305,3 +305,42 @@ singleflight, a SQLx connection pool, an HTTP rate test, or a
 complete A4 allocator comparison. The error injection covers a
 single failed capture, not prolonged database outage or process
 restart. No runtime source, production database or VPS changes.
+
+## HOME-ALGO-08: in-process diagnostic HTTP arm
+
+Run 49123642690 at 27150df2 passed 72 exact resident requests,
+3 refreshes and 1 injected failure. 12-client warm max 130.7ms
+(including psql startup), cold max 946.4ms; capture and build
+469–472ms, Rust index build 4.6–5.3ms. Not HTTP results.
+
+Move M9b core from the replay copy into one shared ads diagnostic
+module; offline bridge compiles the same source. The separate
+arena #1825 retains all comparison arms and concurrency tests.
+Only the exact CI branch/database/variant guard selects this
+new repository path. PgEditorial clones share one cache. The
+fast path uses a fresh repeatable-read transaction for epoch,
+viewer authority and Hide, selects numeric candidate IDs from
+a matching generation, then hydrates at most 512 IDs using the
+canonical live visibility and campaign winner rules. Verify
+complete ID and campaign parity before handing rows to the
+unchanged existing allocator. No response cache or cached titles.
+No database checkout while waiting for refresh. One refresh owns
+the mutex across capture and blocking build even if the request
+times out; reject a third generation while an older pin survives.
+64MiB bound per measured index+book payload, not a process RSS
+limit. Refresh SQL keeps existing transaction limits. Cold errors
+and refresh failures remain visible; no stale fallback.
+
+Use the existing same-snapshot 14-case replay first, then install
+the test-only epoch into the unchanged 100k mixed fixture.
+Run original M0 versus M9b in two reversed rounds, control plus
+5/25/100 RPS, R3 held constant. Two identical warmup requests per
+arm; retain cold response/time separately, and require refresh
+marker for each M9b arm. Preserve original complete-page, ACL,
+release and SQLx gates. No deadline or pool changes. Previous
+mutation suites remain in rank-parity mode, not run before this
+HTTP fixture because they change its independent static oracle.
+No claims until CI and actual measured evidence; diagnostic only,
+do not merge or deploy. Exact final allocation comparison with
+different owners and pacing, update contention, refresh during
+load and production integration remain open.

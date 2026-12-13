@@ -59,9 +59,16 @@ if [[ "${1:-}" == rank-parity ]]; then
   git diff --exit-code
   exit 0
 fi
-python3 tests/load/home_organic_parity.py
-
-
+candidate=m3
+if [[ "${1:-}" == rank-http ]]; then
+  candidate=m9b
+  export HOME_RANK_BIN="$out/home-rank-probe"
+  rustc --edition=2024 -D warnings -O tests/load/home_rank_probe/main.rs -o "$HOME_RANK_BIN"
+  python3 tests/load/home_rank_pg.py
+  psql -X -qAt -v ON_ERROR_STOP=1 "$MIGRATOR_URL" -f tests/load/home_rank_epoch.sql
+else
+  python3 tests/load/home_organic_parity.py
+fi
 
 server_pid=''
 monitors=()
@@ -123,16 +130,26 @@ run_profile() {
 
 root="$out"
 for round in 1 2; do
-  if [[ "$round" == 1 ]]; then order=(m0 m3); else order=(m3 m0); fi
+  if [[ "$round" == 1 ]]; then order=(m0 "$candidate"); else order=("$candidate" m0); fi
   for variant in "${order[@]}"; do
     out="$root/round-$round-$variant"
     mkdir -p "$out"
     printf 'mode\ttarget_rps\toutcome\n' > "$out/results.tsv"
     printf 'mode\ttarget_rps\tevent\tutc\n' > "$out/stages.tsv"
     start_server
+    # Preserve the cold request separately; warm both arms identically.
+    for warmup in 1 2; do
+      curl -sS --max-time 10 -o "$out/warmup-$warmup.html" \
+        -w 'status=%{http_code} total_s=%{time_total}\n' \
+        http://127.0.0.1:3097/ > "$out/warmup-$warmup.txt" || true
+      sleep 1
+    done
     run_profile control 25 || true
     for rate in 5 25 100; do run_profile steady "$rate" || true; done
     cleanup
+    if [[ "$variant" == m9b ]]; then
+      grep 'HOME_RANK_RUNTIME_LOAD' "$out/server.log" | tee "$out/rank-loads.txt"
+    fi
   done
 done
 python3 - "$root" <<'PY'
@@ -182,8 +199,8 @@ if any(r["home_acl_or_duplicate_error"]!=0 or r["home_release_oracle_error"]!=0 
        r["home_sqlx_measured"]!=r["home_attempts"]-r["home_http_or_cache_error"]
        for r in rows):
     raise SystemExit("authority, release parity or SQLx evidence missing")
-# A failing M0 control remains baseline evidence. M3 must pass.
-if any(r["mode"]=="control" and r["variant"]=="m3" and r["k6_result"]!="PASS" for r in rows):
-    raise SystemExit("M3 mixed-home control failed")
+# A failing M0 control remains baseline evidence. The candidate must pass.
+if any(r["mode"]=="control" and r["variant"]!="m0" and r["k6_result"]!="PASS" for r in rows):
+    raise SystemExit("candidate mixed-home control failed")
 PY
 git diff --exit-code

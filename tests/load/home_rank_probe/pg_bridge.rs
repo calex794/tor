@@ -47,7 +47,6 @@ pub fn run() {
     assert!(hidden.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(hidden.iter().all(|&i| i < count as usize));
     let viewer = Viewer {
-        label: "postgres-replay",
         level: level as u8,
         valid: valid == 1,
         all_hidden: false,

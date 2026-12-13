@@ -1,6 +1,6 @@
 //! Dense bitmaps over positions in each sorted index, not sparse database IDs.
-use crate::model::{Book, Selection, Viewer};
-use crate::select::{Orders, assemble, assemble_organic};
+use super::model::{Book, Selection, Viewer};
+use super::select::{Orders, assemble, assemble_organic};
 use std::mem::size_of;
 
 struct Bits {
@@ -48,13 +48,13 @@ struct Masks {
     by_id: Bits,
 }
 
-pub struct BitIndex {
+struct BitIndex {
     orders: Orders,
     masks: [Masks; 3],
 }
 
 impl BitIndex {
-    pub fn build(books: &[Book]) -> Self {
+    fn build(books: &[Book]) -> Self {
         let orders = Orders::build(books, 2);
         let masks = std::array::from_fn(|level| Masks {
             campaigns: Bits::new(&orders.campaigns, books, level as u8),
@@ -64,27 +64,6 @@ impl BitIndex {
         Self { orders, masks }
     }
 
-    pub fn bytes(&self) -> usize {
-        self.orders.bytes()
-            + self.masks.iter().map(|m| m.campaigns.bytes() + m.recent.bytes() + m.by_id.bytes()).sum::<usize>()
-    }
-
-    pub fn select(&self, books: &[Book], viewer: &Viewer) -> Selection {
-        if !viewer.valid || viewer.all_hidden {
-            return Selection::default();
-        }
-        let mask = &self.masks[usize::from(viewer.level)];
-        let split = self.orders.split(books, viewer.bucket);
-        assemble(
-            mask.campaigns.from(0).map(|i| self.orders.campaigns[i]).filter(|&i| viewer.allows(i)),
-            mask.recent.from(0).map(|i| self.orders.recent[i]).filter(|&i| viewer.allows(i)),
-            mask.by_id.from(split)
-                .chain(mask.by_id.from(0).take_while(|&i| i < split))
-                .map(|i| self.orders.by_id[i])
-                .filter(|&i| viewer.allows(i)),
-            viewer.bucket,
-        )
-    }
 }
 
 // M9a: compact ordinal arrays; keep the exact M7 masks and algorithm.
@@ -130,7 +109,7 @@ impl CompactIndex {
         if self.lo == 0 {
             return 0;
         }
-        let pivot = self.lo + ((u128::from(bucket) * u128::from(crate::model::WALK_STRIDE))
+        let pivot = self.lo + ((u128::from(bucket) * u128::from(super::model::WALK_STRIDE))
             % u128::from(self.hi - self.lo + 1)) as u64;
         self.by_id.partition_point(|&i| books[i as usize].id < pivot)
     }
