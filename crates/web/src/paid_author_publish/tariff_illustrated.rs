@@ -3,7 +3,9 @@
 use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tor_books::{
-    repositories::paid_storage::{IllustratedTariffCandidate, ManualTariffChange, PgPaidStorage},
+    repositories::paid_storage::{
+        IllustratedTariffCandidate, ManualTariffChange, PgPaidStorage, ScheduledTariffOpening,
+    },
     services::{authoring::AuthorError, paid_asset_markers::referenced_private_image_ids},
 };
 use tor_contracts::paid_delivery::{ChapterVersionRef, VerifiedChapterSourcePort};
@@ -75,6 +77,28 @@ pub async fn switch_verified_illustrated_tariff<S: PrivateObjectStore>(
         .map_err(|_| AuthorError::Unavailable)??;
     books
         .commit_illustrated_tariff_after_verified_read(command, expected, markdown.as_str())
+        .await
+}
+
+/// Bound scheduled opening with the same full image proof as manual CAS.
+/// No provider I/O under locks and no scheduler timer/selection here.
+pub async fn open_verified_scheduled_illustrated_tariff<S: PrivateObjectStore>(
+    books: &PgPaidStorage,
+    source: &PgSelectedChapterSource<S>,
+    opening: ScheduledTariffOpening<'_>,
+    expected: &IllustratedTariffCandidate,
+) -> Result<i64, AuthorError> {
+    if let Some(id) = books
+        .preflight_scheduled_illustrated_tariff(opening, expected)
+        .await?
+    {
+        return Ok(id);
+    }
+    let markdown = tokio::time::timeout(PROOF_BUDGET, verify_bytes(source, expected))
+        .await
+        .map_err(|_| AuthorError::Unavailable)??;
+    books
+        .commit_scheduled_illustrated_after_verified_read(opening, expected, markdown.as_str())
         .await
 }
 

@@ -4,6 +4,7 @@ use super::*;
 #[path = "drop_u_paid_source_browser.rs"]
 mod browser;
 
+use tor_books::repositories::paid_storage::{ManualTariffChange, TariffCandidate};
 use tor_commerce::{
     domain::{
         layers::LayerCheckoutCommand,
@@ -16,7 +17,7 @@ use tor_storage::{
     services::encrypted_pack::{EncryptedPackFrame, EncryptedPackFrameStore},
 };
 
-struct FailingRange;
+pub(super) struct FailingRange;
 
 #[async_trait::async_trait]
 impl EncryptedPackFrameStore for FailingRange {
@@ -106,6 +107,8 @@ pub(super) async fn verify(
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
     let (buyer, token) = user(&accounts, "drop-u-paid-pack-buyer@tor-ci.example").await;
+    let (historical, historical_token) =
+        user(&accounts, "drop-u-paid-pack-historical@tor-ci.example").await;
     let (subscriber, layer_token) = user(&accounts, "drop-u-paid-pack-layer@tor-ci.example").await;
     let (_, outsider) = user(&accounts, "drop-u-paid-pack-outsider@tor-ci.example").await;
     let chapter = member.pinned.chapter_id.get();
@@ -114,7 +117,7 @@ pub(super) async fn verify(
         url,
         &format!(
             "INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency)
-                  VALUES({buyer},600,'RUB'),({subscriber},300,'RUB')"
+                  VALUES({buyer},600,'RUB'),({subscriber},300,'RUB'),({historical},600,'RUB')"
         ),
     );
     let delivery = Arc::new(
@@ -130,13 +133,11 @@ pub(super) async fn verify(
         None,
     )
     .unwrap();
-    let app = tor_web::with_paid_verified_source(
-        base.clone(),
-        Arc::new(PgSelectedChapterSource::new(
-            delivery.clone(),
-            Arc::new(packs.clone()),
-        )),
-    );
+    let selected = Arc::new(PgSelectedChapterSource::new(
+        delivery.clone(),
+        Arc::new(packs.clone()),
+    ));
+    let app = tor_web::with_paid_verified_source(base.clone(), selected.clone());
     let failing = tor_web::with_paid_verified_source(
         base.clone(),
         Arc::new(PgSelectedChapterSource::new(
@@ -244,10 +245,10 @@ pub(super) async fn verify(
     );
     browser::verify(
         &app,
-        &failing,
+        Some(&failing),
         member.pinned,
         (purchase_id, &token),
-        &layer_token,
+        Some(&layer_token),
     )
     .await;
     pg(
@@ -265,16 +266,81 @@ pub(super) async fn verify(
         StatusCode::FORBIDDEN
     );
 
+    let books = PgPaidStorage::new(pool.clone());
+    let paid = books
+        .inspect_owned_tariff_candidate(owner, book, member.pinned)
+        .await
+        .unwrap()
+        .unwrap();
+    // Keep the original rate-limit/race witness independent of the extra
+    // browser reads; both purchases are genuine and pinned to the same edition.
+    let historical_id = PgCheckout::new(pool.clone())
+        .checkout_once(
+            &PurchaseCommand::new(
+                PositiveId::new(historical).unwrap(),
+                WalletId::new(historical).unwrap(),
+                member.pinned,
+                MoneyMinor::new(175).unwrap(),
+                IdempotencyKey::parse(&generate_session_token()).unwrap(),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap()
+        .purchase_id
+        .get();
+    let historical_body = json!({"purchase_id": historical_id.to_string()}).to_string();
+    let opened = switch_tariff(&books, &selected, owner, book, &paid, 0).await;
+    exact(
+        request(&app, chapter, &historical_token, &csrf, &historical_body).await,
+        member.pinned.version_id,
+    )
+    .await;
+    assert_eq!(
+        request(&app, chapter, &outsider, &csrf, &historical_body)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    browser::verify(
+        &app,
+        Some(&failing),
+        member.pinned,
+        (historical_id, &historical_token),
+        None,
+    )
+    .await;
+    switch_tariff(&books, &selected, owner, book, &opened, 175).await;
+    exact(
+        request(&app, chapter, &historical_token, &csrf, &historical_body).await,
+        member.pinned.version_id,
+    )
+    .await;
+    assert_eq!(
+        request(&app, chapter, &outsider, &csrf, &historical_body)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
     assert!(selections
         .compare_and_select(member, STORE, 1, None)
         .await
         .unwrap());
+    // Preserve the original buyer's explicit SINGLE check, too.
     exact(
         request(&app, chapter, &token, &csrf, &body).await,
         member.pinned.version_id,
     )
     .await;
     assert_eq!(exposure(), 1);
+    browser::verify(
+        &app,
+        None,
+        member.pinned,
+        (historical_id, &historical_token),
+        None,
+    )
+    .await;
     assert!(selections
         .compare_and_select(member, STORE, 2, Some(pack))
         .await
@@ -299,4 +365,39 @@ pub(super) async fn verify(
         .await
         .unwrap());
     println!("DROP_U_PAID_SELECTED_SOURCE_HTTP_OK");
+    println!("DROP_U_TARIFF_PURCHASED_TEXT_BROWSER_OK");
+}
+
+async fn switch_tariff(
+    books: &PgPaidStorage,
+    source: &PgSelectedChapterSource<S3PrivateStore>,
+    owner: i64,
+    book: i64,
+    expected: &TariffCandidate,
+    price: i64,
+) -> TariffCandidate {
+    let key = generate_session_token();
+    tor_web::paid_author_publish::switch_verified_manual_tariff(
+        books,
+        source,
+        ManualTariffChange {
+            actor: owner,
+            book,
+            expected,
+            new_price: price,
+            command_key: &key,
+        },
+    )
+    .await
+    .unwrap();
+    let mut next = expected.clone();
+    next.price_amount = price;
+    next.chapter_revision += 1;
+    let actual = books
+        .inspect_owned_tariff_candidate(owner, book, expected.pinned)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(actual, next);
+    actual
 }
