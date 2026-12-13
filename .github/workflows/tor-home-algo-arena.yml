@@ -4,17 +4,18 @@ on:
     paths:
       - '.github/workflows/tor-home-algo-arena.yml'
       - 'tools/home_algo_arena/**'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: tor-home-algo-arena-${{ github.event.pull_request.number }}
+  group: tor-home-algo-arena-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 jobs:
   compare:
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'i/tor-home-algo-arena-01'
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/i/tor-home-algo-arena-01') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'i/tor-home-algo-arena-01')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

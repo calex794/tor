@@ -86,3 +86,71 @@ impl BitIndex {
         )
     }
 }
+
+// M9a: compact ordinal arrays; keep the exact M7 masks and algorithm.
+// The ordinal is NOT a database ID. Its representable range is checked
+// during construction, and the synthetic arena never exceeds 1m rows.
+pub struct CompactIndex {
+    campaigns: Vec<u32>,
+    recent: Vec<u32>,
+    by_id: Vec<u32>,
+    lo: u64,
+    hi: u64,
+    masks: [Masks; 3],
+}
+
+fn compact(order: Vec<usize>) -> Vec<u32> {
+    order
+        .into_iter()
+        .map(|rank| u32::try_from(rank).expect("ordinal exceeds compact index capacity"))
+        .collect()
+}
+
+impl CompactIndex {
+    pub fn build(books: &[Book]) -> Self {
+        let BitIndex { orders, masks } = BitIndex::build(books);
+        Self {
+            campaigns: compact(orders.campaigns),
+            recent: compact(orders.recent),
+            by_id: compact(orders.by_id),
+            lo: orders.lo,
+            hi: orders.hi,
+            masks,
+        }
+    }
+
+    pub fn bytes(&self) -> usize {
+        (self.campaigns.capacity() + self.recent.capacity() + self.by_id.capacity())
+            * size_of::<u32>()
+            + self.masks.iter().map(|m| m.campaigns.bytes() + m.recent.bytes()
+                + m.by_id.bytes()).sum::<usize>()
+    }
+
+    fn split(&self, books: &[Book], bucket: u64) -> usize {
+        if self.lo == 0 {
+            return 0;
+        }
+        let pivot = self.lo + ((u128::from(bucket) * u128::from(crate::model::WALK_STRIDE))
+            % u128::from(self.hi - self.lo + 1)) as u64;
+        self.by_id.partition_point(|&i| books[i as usize].id < pivot)
+    }
+
+    pub fn select(&self, books: &[Book], viewer: &Viewer) -> Selection {
+        if !viewer.valid || viewer.all_hidden {
+            return Selection::default();
+        }
+        let mask = &self.masks[usize::from(viewer.level)];
+        let split = self.split(books, viewer.bucket);
+        assemble(
+            mask.campaigns.from(0).map(|i| self.campaigns[i] as usize)
+                .filter(|&i| viewer.allows(i)),
+            mask.recent.from(0).map(|i| self.recent[i] as usize)
+                .filter(|&i| viewer.allows(i)),
+            mask.by_id.from(split)
+                .chain(mask.by_id.from(0).take_while(|&i| i < split))
+                .map(|i| self.by_id[i] as usize)
+                .filter(|&i| viewer.allows(i)),
+            viewer.bucket,
+        )
+    }
+}

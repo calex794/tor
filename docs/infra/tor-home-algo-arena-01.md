@@ -79,3 +79,27 @@ This models exactly one replacement, not a proven bound under
 continuous rebuilds, stalled clients, partial invalidation or
 real-time authority changes. No production authorization may rely
 on these synthetic generation checks. M6/M8/M9 remain open.
+
+## Round 2 CI corrections and compact rank array probe
+
+Run 49115513357 stopped at Clippy large_enum_variant: box the bitmap
+variant, without suppressing the warning. Round 2 concurrency numbers
+are not available. Run 49115513311 found the new performance workflow
+did not meet the manual dispatch / PG harness convention. Add guarded
+manual dispatch on the exact diagnostic branch and a narrow CPU-only
+architecture check (no DB, listener, service, network commands or
+secrets). All other performance workflows retain the existing checks.
+
+Round 1 measured M7 mask overhead of 15.236-14.629 = 0.607 MiB at 1m
+dense rows; most memory is in the shared ordered ordinal arrays.
+M9a stores those ordinals as checked u32 values rather than usize,
+retaining identical M7 masks, ordering and per-viewer exclusions.
+Database book IDs remain u64. This is not Roaring (M8 still pending)
+and not a compressed-ACL cache. Build initially uses the same M7
+arrays, so conversion's transient allocations and time are included
+in the process RSS and build timer; only final buffer capacity is
+reported per arm. Compare five arms with five rotations per profile
+(800 reads), retaining boundary tests and exact ordered parity. Add
+active-profile percentiles to distinguish real work from early-empty
+requests. The existing M5/M7 concurrency test remains unchanged apart
+from the Clippy correction. No production integration.

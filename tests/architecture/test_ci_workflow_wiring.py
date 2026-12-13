@@ -920,9 +920,21 @@ class WorkflowWiringTests(unittest.TestCase):
                     self.assertIn("contents: read", contents)
                     self.assertNotIn("TOR_LISTEN_ADDR", contents)
                     self.assertNotRegex(contents, r"(?m)^\s*BASE_URL\s*:")
+                elif filename == "tor-home-algo-arena.yml":
+                    # Pure CPU benchmark: no database, network listener or
+                    # service container. Keep the common workflow safety gate.
+                    self.assertIn("contents: read", contents)
+                    self.assertIn("persist-credentials: false", contents)
+                    self.assertIn("rustc --edition=2024 -D warnings --test tools/home_algo_arena/main.rs", contents)
+                    self.assertIn("clippy-driver --edition=2024 -D warnings", contents)
+                    self.assertIn("git diff --exit-code", contents)
+                    self.assertIn("github.event.pull_request.head.repo.full_name == github.repository", contents)
+                    self.assertNotRegex(contents, r"(?m)^\s*(services|environment|BASE_URL|DATABASE_URL|PGHOST|TOR_LISTEN_ADDR)\s*:")
+                    self.assertNotRegex(contents, r"\b(curl|wget|ssh|psql|docker)\b")
                 else:
                     self.assertIn("127.0.0.1:3089", contents)
-                self.assertIn("postgres:18", contents)
+                if filename != "tor-home-algo-arena.yml":
+                    self.assertIn("postgres:18", contents)
                 self.assertNotIn("tor-one-click-release", contents)
         harness = (ROOT / "tests/load/tor_http.js").read_text()
         self.assertIn("http://127.0.0.1:3089", harness)

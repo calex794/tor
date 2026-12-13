@@ -24,7 +24,7 @@ impl Arm {
 
 enum Index {
     Orders(Orders),
-    Bitmap(BitIndex),
+    Bitmap(Box<BitIndex>),
 }
 
 struct Generation {
@@ -38,7 +38,7 @@ impl Generation {
         let books = source.to_vec();
         let index = match arm {
             Arm::Orders => Index::Orders(Orders::build(&books, 2)),
-            Arm::Bitmap => Index::Bitmap(BitIndex::build(&books)),
+            Arm::Bitmap => Index::Bitmap(Box::new(BitIndex::build(&books))),
         };
         Self { id, books, index }
     }

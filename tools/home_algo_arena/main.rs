@@ -4,19 +4,20 @@ mod concurrent;
 mod model;
 mod select;
 
-use bitmap::BitIndex;
+use bitmap::{BitIndex, CompactIndex};
 use model::{Book, MAX_CANDIDATES, Selection, Viewer, catalogue, viewers};
 use select::{Lists, Orders, reference};
 use std::hint::black_box;
 use std::mem::size_of;
 use std::time::Instant;
 
-const NAMES: [&str; 4] = ["scan", "m4-lists", "m5-orders", "m7-bitmap"];
+const NAMES: [&str; 5] = ["scan", "m4-lists", "m5-orders", "m7-bitmap", "m9a-compact"];
 
 struct Arena {
     lists: Lists,
     ordered: Orders,
     bits: BitIndex,
+    compact: CompactIndex,
 }
 
 impl Arena {
@@ -30,7 +31,10 @@ impl Arena {
         let start = Instant::now();
         let bits = BitIndex::build(books);
         println!("build,{},{density},{},-,-,{},{},-", books.len(), NAMES[3], start.elapsed().as_nanos(), bits.bytes());
-        Self { lists, ordered, bits }
+        let start = Instant::now();
+        let compact = CompactIndex::build(books);
+        println!("build,{},{density},{},-,-,{},{},-", books.len(), NAMES[4], start.elapsed().as_nanos(), compact.bytes());
+        Self { lists, ordered, bits, compact }
     }
 
     fn select(&self, arm: usize, books: &[Book], viewer: &Viewer) -> Selection {
@@ -39,6 +43,7 @@ impl Arena {
             1 => self.lists.select(books, viewer),
             2 => self.ordered.select(books, viewer),
             3 => self.bits.select(books, viewer),
+            4 => self.compact.select(books, viewer),
             _ => unreachable!(),
         }
     }
@@ -68,7 +73,7 @@ fn trial(n: usize, sparse: bool) {
     let expected: Vec<_> = readers.iter().map(|v| reference(&books, v)).collect();
     for (viewer, oracle) in readers.iter().zip(&expected) {
         check(&books, viewer, oracle);
-        for round in 0..4 {
+        for round in 0..NAMES.len() {
             for offset in 0..NAMES.len() {
                 let arm = (offset + round) % NAMES.len();
                 let start = Instant::now();
