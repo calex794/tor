@@ -6,7 +6,7 @@ use tor_books::{
     services::{paid_free_opening::OpeningCap, paid_opening_selection::EffectivePaidOpening},
 };
 
-async fn actor(pool: &PgPool) -> (i64, [u8; 32]) {
+pub(super) async fn actor(pool: &PgPool) -> (i64, [u8; 32]) {
     let user: i64 = sqlx::query_scalar(
         "INSERT INTO users(email_normalized,display_name,password_hash)
          VALUES('enot-opening-settings-' || gen_random_uuid()::text || '@tor-ci.example',
@@ -29,7 +29,7 @@ async fn actor(pool: &PgPool) -> (i64, [u8; 32]) {
     (user, digest)
 }
 
-async fn book(pool: &PgPool, actor: i64) -> i64 {
+pub(super) async fn book(pool: &PgPool, actor: i64) -> i64 {
     sqlx::query_scalar(
         "INSERT INTO books(source_identity,target_language,title,visibility,owner_user_id)
          VALUES('ci:opening-settings:' || gen_random_uuid()::text,'ru','Opening settings','draft',$1)
