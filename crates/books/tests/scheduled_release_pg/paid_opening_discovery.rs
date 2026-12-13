@@ -1,5 +1,8 @@
 //! Trusted discovery does not grant authorization or modify chapter tariffs.
-use super::{paid_opening_settings::{actor, book}, *};
+use super::{
+    paid_opening_settings::{actor, book},
+    *,
+};
 use tor_books::repositories::postgres::{PaidOpeningCadence, PaidOpeningWrite};
 
 async fn public(pool: &PgPool, id: i64) {
@@ -40,10 +43,13 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
         (first, PaidOpeningWrite::Override(cadence)),
         (off, PaidOpeningWrite::Off),
         (hidden, PaidOpeningWrite::Override(cadence)),
-        (zero, PaidOpeningWrite::Override(PaidOpeningCadence {
-            configured_cap: 0,
-            ..cadence
-        })),
+        (
+            zero,
+            PaidOpeningWrite::Override(PaidOpeningCadence {
+                configured_cap: 0,
+                ..cadence
+            }),
+        ),
         (inherited, PaidOpeningWrite::Inherit),
     ] {
         service
@@ -96,6 +102,14 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
     .unwrap();
     assert_eq!(cap, 3);
 
+    let inherited_slot = service
+        .plan_discovered_paid_opening_book(inherited)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(inherited_slot.book_id, inherited);
+    assert_eq!(inherited_slot.planned_chapters, 2);
+
     // Recheck policy after discovery, not the previously observed ID.
     service
         .save_paid_opening_book_settings(&digest, first, (1, 1), PaidOpeningWrite::Off)
@@ -106,7 +120,10 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
         .save_paid_opening_account_default(
             &digest,
             1,
-            PaidOpeningCadence { enabled: false, ..cadence },
+            PaidOpeningCadence {
+                enabled: false,
+                ..cadence
+            },
         )
         .await
         .unwrap();
@@ -115,20 +132,22 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
     assert!(!candidates.contains(&first));
     assert!(!candidates.contains(&inherited));
 
-    // Retire only the exact synthetic occurrence, preserving its ledger.
-    let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
-        .bind(first)
-        .fetch_one(&mut *tx)
+    // Retire only these exact synthetic occurrences, preserving their ledgers.
+    for slot in [slot, inherited_slot] {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
+            .bind(slot.book_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        PgAuthoring::invalidate_paid_opening_slot(
+            &mut tx,
+            slot.book_id,
+            slot.policy_revision,
+            slot.target_unix,
+        )
         .await
         .unwrap();
-    PgAuthoring::invalidate_paid_opening_slot(
-        &mut tx,
-        first,
-        slot.policy_revision,
-        slot.target_unix,
-    )
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+        tx.commit().await.unwrap();
+    }
 }
