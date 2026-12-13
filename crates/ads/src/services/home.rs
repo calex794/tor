@@ -48,7 +48,8 @@ pub trait HomeShelfStore: Send + Sync {
         if !excluded.is_empty() {
             return Err(EditorialError::Unavailable);
         }
-        self.home_cards_with_interests(viewer, pacing, interests).await
+        self.home_cards_with_interests(viewer, pacing, interests)
+            .await
     }
 
     async fn home_pacing_targets(&self) -> Result<Vec<CampaignTarget>, EditorialError> {
