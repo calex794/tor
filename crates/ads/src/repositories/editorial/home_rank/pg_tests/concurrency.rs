@@ -8,14 +8,14 @@ async fn tx_revision(tx: &mut Transaction<'_, Postgres>) -> i64 {
         .unwrap()
 }
 
-async fn pid(tx: &mut Transaction<'_, Postgres>) -> i32 {
+pub(super) async fn pid(tx: &mut Transaction<'_, Postgres>) -> i32 {
     sqlx::query_scalar("SELECT pg_backend_pid()")
         .fetch_one(&mut **tx)
         .await
         .unwrap()
 }
 
-async fn wait_for_block(pool: &PgPool, waiter: i32, holder: i32) {
+pub(super) async fn wait_for_block(pool: &PgPool, waiter: i32, holder: i32) {
     // Observe the actual lock dependency, not an assumed scheduling delay.
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {

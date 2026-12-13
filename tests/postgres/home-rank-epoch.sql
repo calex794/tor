@@ -45,6 +45,9 @@ BEGIN
     UPDATE books SET title=title||' edited' WHERE id=bid;
     UPDATE books SET created_at=created_at WHERE id=bid;
     UPDATE books SET title='empty' WHERE id=-1;
+    INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+    SELECT 'ci:home-epoch:empty','ru','Empty','public','basic' WHERE false;
+    DELETE FROM books WHERE id=-1;
     IF (SELECT revision FROM public.home_rank_epoch WHERE singleton) <> before_revision THEN
         RAISE EXCEPTION 'metadata/no-op/empty update invalidated index';
     END IF;
@@ -68,24 +71,47 @@ BEGIN
         RAISE EXCEPTION 'epoch or source escaped rollback';
     END IF;
 
+    SELECT revision INTO STRICT before_revision FROM public.home_rank_epoch WHERE singleton;
     INSERT INTO book_recommendation_audiences(book_id,audience) VALUES(bid,'general')
     ON CONFLICT(book_id) DO UPDATE SET audience=excluded.audience;
+    IF (SELECT revision FROM public.home_rank_epoch WHERE singleton) <> before_revision+1 THEN
+        RAISE EXCEPTION 'new audience upsert did not invalidate once';
+    END IF;
     SELECT revision INTO STRICT before_revision FROM public.home_rank_epoch WHERE singleton;
+    -- Match the real recommendation_policy.rs write, including its CAS revision.
+    INSERT INTO book_recommendation_audiences(book_id,audience,revision)
+    VALUES(bid,'general',2) ON CONFLICT(book_id) DO UPDATE
+    SET audience=excluded.audience,revision=excluded.revision,updated_at=now();
+    INSERT INTO book_recommendation_audiences(book_id,audience)
+    VALUES(bid,'adult') ON CONFLICT(book_id) DO NOTHING;
+    INSERT INTO book_recommendation_audiences(book_id,audience)
+    SELECT bid,'adult' WHERE false;
+    DELETE FROM book_recommendation_audiences WHERE book_id=-1;
     UPDATE book_recommendation_audiences SET audience=audience WHERE book_id=bid;
     IF (SELECT revision FROM public.home_rank_epoch WHERE singleton) <> before_revision THEN
         RAISE EXCEPTION 'audience no-op invalidated index';
     END IF;
-    UPDATE book_recommendation_audiences SET audience='adult' WHERE book_id=bid;
+    INSERT INTO book_recommendation_audiences(book_id,audience,revision)
+    VALUES(bid,'adult',3) ON CONFLICT(book_id) DO UPDATE
+    SET audience=excluded.audience,revision=excluded.revision,updated_at=now();
     IF (SELECT revision FROM public.home_rank_epoch WHERE singleton) <> before_revision+1 THEN
-        RAISE EXCEPTION 'audience change did not invalidate';
+        RAISE EXCEPTION 'audience change upsert did not invalidate exactly once';
     END IF;
     UPDATE book_recommendation_audiences SET audience='general' WHERE book_id=bid;
+    DELETE FROM book_recommendation_audiences WHERE book_id=bid;
+    IF (SELECT revision FROM public.home_rank_epoch WHERE singleton) <> before_revision+3 THEN
+        RAISE EXCEPTION 'audience update/delete did not invalidate exactly once each';
+    END IF;
 
     PERFORM set_config('tor.editorial_session',repeat('a8',32),true);
     INSERT INTO editorial_campaigns(book_id,slot,status,starts_at,ends_at,priority,revision,created_by)
     VALUES(bid,'home_promo_strip','active',now()-interval '1 hour',now()+interval '1 day',50,2,actor)
     RETURNING id INTO cid;
     SELECT revision INTO STRICT before_revision FROM public.home_rank_epoch WHERE singleton;
+    INSERT INTO editorial_campaigns(book_id,slot,status,starts_at,ends_at,priority,revision,created_by)
+    SELECT bid,'home_promo_strip','active',now(),now()+interval '1 day',50,1,actor
+    WHERE false;
+    DELETE FROM editorial_campaigns WHERE id=-1;
     UPDATE editorial_campaigns SET daily_view_target=500,revision=revision+1,updated_at=now()
     WHERE id=cid;
     IF (SELECT revision FROM public.home_rank_epoch WHERE singleton) <> before_revision THEN

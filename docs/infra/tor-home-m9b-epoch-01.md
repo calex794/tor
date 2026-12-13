@@ -119,3 +119,35 @@ No production behavior changes. This test demonstrates one controlled
 lock ordering, not absence of all cross-table deadlocks; multi-statement
 write inversions, timeout/retry behavior, refresh retention and load remain
 separate acceptance gates. No claims of passing before CI.
+
+## HOME-PERF-24a: actual write-path deficiencies
+
+Run 49159813212 at c04ce31a: both installed PG runtime tests passed,
+including exact M9b/SQL rows, A4 order, live ACL and controlled overlapping
+writes. Migration job passed fresh and upgrade. Of 25 Integration jobs,
+23 passed; demo/tests failed on one Clippy type_complexity warning in
+the comparison helper and ci-required failed as a consequence. Give
+the card key a type alias; no lint suppression.
+
+Split INSERT, DELETE and TRUNCATE into separate statement triggers;
+skip empty INSERT/DELETE transition sets and retain conservative
+TRUNCATE. Keep the existing selective UPDATE comparisons. Pure no-op
+UPSERT/DO NOTHING: zero increments; changed conflict update: one;
+new audience insert: one. A mixed insert/update statement may increment
+twice. Add installed fresh/upgrade tests including revision-only UPSERT,
+changed UPSERT, empty statements on all three sources and actual deletion.
+The E1 migration remains unpublished on main.
+
+Add a bounded diagnostic for the feasible old write order in
+recommendation_policy.rs. A locks book A and the E1 epoch through
+an audience insert, B locks book B and demonstrably waits on E1,
+A inserts a related-book FK referencing B. Require actual PostgreSQL
+40P01 (not lock or statement timeout), exactly one committed writer,
+one increment and complete victim rollback. This intentionally tests
+the unresolved defect, so a green diagnostic is NOT permission to merge.
+No change to the actual recommendation repository's write order in this
+package; choose and test a remedy after the observed outcome.
+No runtime selector change; no deployment. Default-off remains.
+
+Synchronize with main f58cb769; its one changed roadmap document
+does not intersect the draft paths.

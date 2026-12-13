@@ -11,6 +11,13 @@ REVOKE ALL ON TABLE public.home_rank_epoch FROM PUBLIC;
 CREATE FUNCTION public.home_rank_bump()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
 BEGIN
+    -- UPSERT also fires INSERT statement triggers for an empty INSERT set.
+    -- TRUNCATE has no transition table and invalidates conservatively.
+    IF TG_OP <> 'TRUNCATE' THEN
+        IF NOT EXISTS (SELECT 1 FROM rank_rows) THEN
+            RETURN NULL;
+        END IF;
+    END IF;
     UPDATE public.home_rank_epoch
     SET revision=revision+1 WHERE singleton;
     IF NOT FOUND THEN
@@ -20,8 +27,16 @@ BEGIN
 END $$;
 REVOKE ALL ON FUNCTION public.home_rank_bump() FROM PUBLIC;
 
-CREATE TRIGGER home_rank_books
-AFTER INSERT OR DELETE OR TRUNCATE ON public.books
+CREATE TRIGGER home_rank_books_insert
+AFTER INSERT ON public.books
+REFERENCING NEW TABLE AS rank_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_bump();
+CREATE TRIGGER home_rank_books_delete
+AFTER DELETE ON public.books
+REFERENCING OLD TABLE AS rank_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_bump();
+CREATE TRIGGER home_rank_books_truncate
+AFTER TRUNCATE ON public.books
 FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_bump();
 
 CREATE FUNCTION public.home_rank_books_changed()
@@ -49,8 +64,16 @@ AFTER UPDATE ON public.books
 REFERENCING OLD TABLE AS old_rank_rows NEW TABLE AS new_rank_rows
 FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_books_changed();
 
-CREATE TRIGGER home_rank_audiences
-AFTER INSERT OR DELETE OR TRUNCATE ON public.book_recommendation_audiences
+CREATE TRIGGER home_rank_audiences_insert
+AFTER INSERT ON public.book_recommendation_audiences
+REFERENCING NEW TABLE AS rank_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_bump();
+CREATE TRIGGER home_rank_audiences_delete
+AFTER DELETE ON public.book_recommendation_audiences
+REFERENCING OLD TABLE AS rank_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_bump();
+CREATE TRIGGER home_rank_audiences_truncate
+AFTER TRUNCATE ON public.book_recommendation_audiences
 FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_bump();
 
 CREATE FUNCTION public.home_rank_audiences_changed()
@@ -78,8 +101,16 @@ AFTER UPDATE ON public.book_recommendation_audiences
 REFERENCING OLD TABLE AS old_rank_rows NEW TABLE AS new_rank_rows
 FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_audiences_changed();
 
-CREATE TRIGGER home_rank_campaigns
-AFTER INSERT OR DELETE OR TRUNCATE ON public.editorial_campaigns
+CREATE TRIGGER home_rank_campaigns_insert
+AFTER INSERT ON public.editorial_campaigns
+REFERENCING NEW TABLE AS rank_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_bump();
+CREATE TRIGGER home_rank_campaigns_delete
+AFTER DELETE ON public.editorial_campaigns
+REFERENCING OLD TABLE AS rank_rows
+FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_bump();
+CREATE TRIGGER home_rank_campaigns_truncate
+AFTER TRUNCATE ON public.editorial_campaigns
 FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_bump();
 
 CREATE FUNCTION public.home_rank_campaigns_changed()

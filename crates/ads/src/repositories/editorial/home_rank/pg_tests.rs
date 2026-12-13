@@ -6,6 +6,7 @@ use crate::services::home::HomeShelfStore;
 mod compare;
 mod concurrency;
 mod fixture;
+mod inversion;
 
 use compare::{parity, tiers};
 use fixture::Fixture;

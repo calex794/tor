@@ -39,7 +39,9 @@ fn candidate_rows(rows: &[PgRow]) -> Vec<CandidateRow> {
     keys
 }
 
-fn card_keys(cards: Vec<HomeCard>) -> Vec<(i64, String, Option<(i64, i64)>)> {
+type CardKey = (i64, String, Option<(i64, i64)>);
+
+fn card_keys(cards: Vec<HomeCard>) -> Vec<CardKey> {
     cards
         .into_iter()
         .map(|c| match c {
