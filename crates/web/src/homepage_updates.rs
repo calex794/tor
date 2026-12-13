@@ -1,12 +1,12 @@
 //! F-04 homepage orchestration: new additions and real free chapter releases.
 //! This is a read-only public projection. B remains the only publisher.
 pub(super) mod optional_shelves;
+mod shelf_allocation;
 use super::{cover_http, pages, public_cards, AppState};
 use axum::{
     http::{header, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
 };
-use std::collections::HashSet;
 use tor_search::{
     domain::SearchBook,
     repositories::showcases::PgShowcases,
@@ -125,14 +125,14 @@ async fn homepage_with_session(
     };
     let repository = PgShowcases::new(catalog.pool()).with_session_digest(session_digest);
     let latest = RecentShowcases::new(&repository)
-        .latest_added(None, 12)
+        .latest_added(None, 24)
         .await
         .map_err(status)?
         .into_iter()
         .map(card)
         .collect::<Vec<_>>();
     let releases = ReleaseShowcases::new(&repository)
-        .recent_free_releases(12)
+        .recent_free_releases(24)
         .await
         .map_err(status)?
         .into_iter()
@@ -142,7 +142,7 @@ async fn homepage_with_session(
     // Opt in only after a real-data PostgreSQL timing and abuse review.
     let rising = if std::env::var("TOR_RISING_SHELF_ENABLED").as_deref() == Ok("1") {
         RisingShowcases::new(&repository)
-            .rising_free_readers(12)
+            .rising_free_readers(24)
             .await
             .map_err(status)?
             .into_iter()
@@ -152,32 +152,34 @@ async fn homepage_with_session(
         Vec::new()
     };
 
-    let mut cover_candidates = latest.clone();
-    let mut ids = cover_candidates
+    let mut optional = optional_shelves::select(&state, session_digest).await;
+    let base = shelf_allocation::allocate(
+        latest,
+        releases,
+        rising,
+        &mut optional.day,
+        &mut optional.discovery,
+    );
+    let cover_candidates = base
+        .latest
         .iter()
-        .map(|book| book.id)
-        .collect::<HashSet<_>>();
-    for book in &releases {
-        if ids.insert(book.id) {
-            cover_candidates.push(book.clone());
-        }
-    }
-    for book in &rising {
-        if ids.insert(book.id) {
-            cover_candidates.push(book.clone());
-        }
-    }
+        .chain(&base.releases)
+        .chain(&base.rising)
+        .chain(&base.genres)
+        .cloned()
+        .collect::<Vec<_>>();
     let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates).await?;
     let html = cover_http::homepage_with_cdn(
         &state,
-        &latest,
-        &releases,
-        &rising,
+        &base.latest,
+        &base.releases,
+        &base.rising,
+        &base.genres,
         &covers,
         issuer.as_deref(),
     )
     .await?;
-    Ok(optional_shelves::attach(&state, session_digest, html, issuer.as_deref()).await)
+    Ok(optional_shelves::attach(&state, optional, html, issuer.as_deref()).await)
 }
 
 #[cfg(test)]
