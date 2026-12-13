@@ -541,3 +541,24 @@ Mandatory DROP_U_TARIFF_SCHEDULED_TICK_OK. This is a callable worker tick,
 not a runtime registration, timer, policy discovery or due-slot planner.
 No automatic activation or production cutover. The conservative one-slot
 per tick and 90-second budget require load review before enabling.
+
+## DROP-U2f2: bounded settings discovery and planning (inactive)
+
+Scan at most 32 rows of the existing book settings primary-key order per
+explicit page, strictly after the caller's cursor; return zero at the end
+of the sweep. Unconfigured books are not scanned. Each book gets its own
+short transaction; use Book SKIP LOCKED, live public/active lifecycle and
+owner checks, exact ownership epoch, inherited policy lock and existing
+trusted due-slot preparation. Off, unavailable inheritance, disabled or
+zero cap, hidden/held books and busy Book locks do not seed work. A one-second
+local lock timeout bounds lock waits; per-book errors are reported without
+blocking later entries. The next sweep revisits skipped/failed rows. The
+existing exact authorization and cap rules preserve a pending target and
+never refill consumed budget. No chapter reads, tariff mutation, provider
+traffic or legacy copy fallback. A real PostgreSQL foundation test exercises
+34 configured books across two pages, busy-row skip/revisit, missing settings,
+Off, disabled, cap zero, non-public and held books, inherited versus override
+settings, replay and revision changes. This is discovery plus preparation,
+not periodic runtime wiring. Page size 32 and lock timeout are provisional;
+measure sweep delay and contention before activation. Cursor is caller-owned
+and a restart can safely rescan from zero. No schema or dependency changes.
