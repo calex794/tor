@@ -245,3 +245,6 @@ BEGIN
     END IF;
 END
 $rec_recent_order$;
+
+-- HOME-PERF-23a: the real E1 migration on both fresh and retained installations.
+\ir home-rank-epoch.sql
