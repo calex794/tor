@@ -727,6 +727,8 @@ async fn chapter_end_editorial_skips_disjoint_genres_but_preserves_other_slots()
 
 #[path = "editorial_pg/home_mixed.rs"]
 mod home_mixed;
+#[path = "editorial_pg/home_positions.rs"]
+mod home_positions;
 #[path = "editorial_pg/pacing_target.rs"]
 mod pacing_target;
 

@@ -4,6 +4,9 @@
 use super::home_allocation::{draw_ticket, MAX_CANDIDATES, MAX_SLOTS};
 use std::collections::BTreeMap;
 
+mod positions;
+pub(crate) use positions::allocate_home_scored;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Paid,

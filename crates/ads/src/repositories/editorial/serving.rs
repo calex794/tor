@@ -46,6 +46,11 @@ macro_rules! live_choices_sql {
           FROM visible c
           WHERE NOT c.is_host
             AND ($3::bigint IS NULL OR EXISTS(SELECT 1 FROM visible WHERE is_host))
+            AND (c.slot NOT IN ('home_featured','home_promo_strip') OR (
+              NOT EXISTS(SELECT 1 FROM reader_book_positions p WHERE p.user_id=$1 AND p.book_id=c.book_id)
+              AND NOT EXISTS(SELECT 1 FROM reader_chapter_starts p WHERE p.user_id=$1 AND p.book_id=c.book_id)
+              AND NOT EXISTS(SELECT 1 FROM reader_chapter_completions p WHERE p.user_id=$1 AND p.book_id=c.book_id)
+            ))
             -- Only the free-chapter shelf has an editorial genre guard.
             -- With complete, explicitly disjoint genres and no shared tags,
             -- an administrator's priority cannot displace relevant organic books.

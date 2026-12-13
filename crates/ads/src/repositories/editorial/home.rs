@@ -2,7 +2,7 @@
 use super::{limits, visibility::VISIBLE_CTE, PgEditorial};
 use crate::domain::editorial::{EditorialCard, EditorialError, HomeCard, Viewer};
 use crate::domain::home_allocation::MAX_CANDIDATES;
-use crate::domain::home_mix::{allocate_scored, Candidate, Policy, Source};
+use crate::domain::home_mix::{allocate_home_scored, Candidate, Source};
 use crate::domain::home_pacing::{CampaignTarget, PacingSnapshot};
 use crate::services::home::HomeShelfStore;
 use async_trait::async_trait;
@@ -282,7 +282,7 @@ impl HomeShelfStore for PgEditorial {
             });
             cards.push(card);
         }
-        let allocation = allocate_scored(&candidates, &scores, Policy::mixed_preview(), bucket)
+        let allocation = allocate_home_scored(&candidates, &scores, bucket)
             .map_err(|_| EditorialError::Unavailable)?;
         let selected = allocation
             .indices
