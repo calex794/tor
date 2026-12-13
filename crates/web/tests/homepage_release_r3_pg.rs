@@ -203,15 +203,21 @@ async fn release_projection_preserves_order_caps_and_live_authority() {
         &format!("UPDATE chapters SET admin_hold=false WHERE id={last}"),
     );
     assert_eq!(check(&pg, &url, 24).await, all);
-// Book authority and chapter authority must be checked independently.
+    // Book authority and chapter authority must be checked independently.
     pg_sql(
         &url,
-        &format!("UPDATE books SET access_level='adult' WHERE id={}", books[1]),
+        &format!(
+            "UPDATE books SET access_level='adult' WHERE id={}",
+            books[1]
+        ),
     );
     assert!(!check(&pg, &url, 24).await.contains(&latest_id));
     pg_sql(
         &url,
-        &format!("UPDATE books SET access_level='basic' WHERE id={}", books[1]),
+        &format!(
+            "UPDATE books SET access_level='basic' WHERE id={}",
+            books[1]
+        ),
     );
     assert_eq!(check(&pg, &url, 24).await, all);
     pg_sql(
