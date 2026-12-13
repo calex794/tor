@@ -8,6 +8,10 @@ mod tariff_candidate;
 mod tariff_checkout;
 #[path = "drop_u_tariff_guest_prefix.rs"]
 mod tariff_guest_prefix;
+#[path = "drop_u_tariff_layer.rs"]
+mod tariff_layer;
+#[path = "drop_u_tariff_refund.rs"]
+mod tariff_refund;
 #[path = "drop_u_tariff_saved.rs"]
 mod tariff_saved;
 #[path = "drop_u_tariff_seo.rs"]
@@ -155,6 +159,8 @@ pub(super) async fn verify(
     tariff_guest_prefix::verify(url, member, &failed, false).await;
     tariff_seo::verify(url, member, pack_id, &source, &selections).await;
     tariff_saved::verify(url, member, &failed, None).await;
+    tariff_layer::verify(url, member, pack_id, &source, &failed, &selections).await;
+    tariff_refund::verify(url, member, pack_id, &source, &failed, &selections).await;
     println!("DROP_U_TARIFF_SAVED_SINGLE_PACK_OK");
     println!("DROP_U_TARIFF_GUEST_PREFIX_SINGLE_PACK_OK");
     println!("DROP_U_TARIFF_CHECKOUT_BOTH_ORDERS_OK");

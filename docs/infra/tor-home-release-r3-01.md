@@ -208,3 +208,30 @@ absence compatibility is unchanged; no retry on timeout or
 permission error. No change to public release semantics.
 Requires new CI on this head and whole-home evidence before
 merge; keep #1813's G0/G1 HTTP experiment on R3 for isolation.
+
+## HOME-PERF-20: combined whole-home evidence
+
+#1813 a89601f0, run 49147646953, job 151186963607: all 16
+paired HTTP stages passed. M9b + G0i + H0 fixed, compare R3/R5
+in two reversed rounds on 100004 catalogue books. R5 full pages
+152/152 at 5 RPS, 751/751 at 25 RPS, 3002/3002 at 100 RPS.
+100 RPS p95 33.43 and 30.51ms, zero dropped iterations or
+REC/ACL/release/HTTP errors. R3 also full (3001/3001 at
+100 RPS), p95 50.88 and 29.45ms. These are short 15-second
+stages on a shared CI runner, not a long-duration production
+SLA; do not attribute cross-run improvements entirely to R5.
+Retain R5 for its previously established skew robustness.
+The R5 query in that load run is the exact current branch SQL
+with only a trailing newline added to the diagnostic include.
+H1/H2 passed 17 same-snapshot parity cases but neither met the
+four-profile performance gate; retain H0.
+
+Synchronize this production candidate with main 265d7620
+(G0i accepted and merged, PERF-STATIC parent fix already
+accepted). The 14 R5 paths and 45 upstream changed paths
+relative to bb892d8c are disjoint. Preserve all upstream
+blobs and all R5 blobs except this evidence note in the
+two-parent merge snapshot; rerun fresh/upgrade migration,
+real owner, concurrency, rules and advisory checks. No
+runtime or migration rewrite. Live migration lock/size
+budget and deployment are separate actions.
