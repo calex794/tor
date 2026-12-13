@@ -14,7 +14,7 @@ pub(super) const EDITORIAL_POOL_LIMIT: i64 = 256;
 const WALK_STRIDE: i64 = 192;
 
 // Diagnostic only. The production variant stays the exact original SQL.
-fn isolated_ordered_organic() -> bool {
+fn isolated_materialized_organic() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| {
         std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
@@ -22,7 +22,7 @@ fn isolated_ordered_organic() -> bool {
             && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-mixed-load-01")
             && std::env::var("DATABASE_URL").as_deref()
                 == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
-            && std::env::var("TOR_CI_HOME_ORGANIC_VARIANT").as_deref() == Ok("m1")
+            && std::env::var("TOR_CI_HOME_ORGANIC_VARIANT").as_deref() == Ok("m2")
     })
 }
 
@@ -129,8 +129,9 @@ impl HomeShelfStore for PgEditorial {
                     floor(extract(epoch FROM now()))::bigint AS now_epoch
              FROM (SELECT * FROM editorial_pool UNION ALL SELECT * FROM organic_pool) p"
         );
-        let sql = if isolated_ordered_organic() {
-            format!("{VISIBLE_CTE},{}", include_str!("home_ordered_probe.sql"))
+        let sql = if isolated_materialized_organic() {
+            let visible = VISIBLE_CTE.replacen("AS NOT MATERIALIZED", "AS MATERIALIZED", 1);
+            format!("{visible},{}", include_str!("home_materialized_probe.sql"))
         } else {
             sql
         };

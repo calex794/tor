@@ -46,8 +46,10 @@ def check_guard():
     source = Path(MANIFEST["baseline_source"]).read_text()
     require(QUERIES["m0"].startswith(prefix + ","), "baseline visibility drift")
     require(QUERIES["m0"][len(prefix)+1:] in source, "baseline SQL drift")
-    candidate = prefix + "," + Path("crates/ads/src/repositories/editorial/home_ordered_probe.sql").read_text()
-    require(candidate == QUERIES["m1"], "candidate source drift")
+    require(prefix.count("AS NOT MATERIALIZED") == 1, "visibility shape drift")
+    candidate = prefix.replace("AS NOT MATERIALIZED", "AS MATERIALIZED", 1)
+    candidate += "," + Path(MANIFEST["candidate_source"]).read_text()
+    require(candidate == QUERIES["m2"], "candidate source drift")
 
 
 def prepared():
@@ -63,9 +65,9 @@ def compare(label, actor, digest, mutation=None):
     result = psql(
         tx + "\nSET LOCAL statement_timeout='5s';\nSET LOCAL lock_timeout='75ms';\n"
         + (mutation + "\n" if mutation else "") + prepared()
-        + f"\n\\echo M0\nEXECUTE m0({args});\n\\echo M1\nEXECUTE m1({args});\nROLLBACK;"
+        + f"\n\\echo M0\nEXECUTE m0({args});\n\\echo M2\nEXECUTE m2({args});\nROLLBACK;"
     ).splitlines()
-    a, b = result.index("M0"), result.index("M1")
+    a, b = result.index("M0"), result.index("M2")
     old, new = sorted(result[a+1:b]), sorted(result[b+1:])
     require(old == new, f"{label}: candidate row mismatch {len(old)}/{len(new)}")
     require(len(old) <= 512 and len({r.split("|")[0] for r in old}) == len(old),
@@ -126,14 +128,27 @@ def main():
         compare("held-newest", "NULL", "NULL",
                 "UPDATE books SET admin_hold=true WHERE id BETWEEN 99961 AND 99980;"),
     ])
+    # Alternate arm order and retain all three raw plans per configuration.
+    # This is a conservative screening gate, not a capacity claim.
+    comparisons = []
     for label, actor, token in (("guest", "NULL", "NULL"), ("member", uid, digest)):
         for mode in ("force_custom_plan", "force_generic_plan"):
-            for variant in QUERIES:
-                plans.append(explain(label, variant, actor, token, mode))
-    evidence = {"cases": cases, "plans": plans, "extra_index_bytes": size,
-                "index_build_and_analyze_ms": build_and_analyze_ms}
+            samples = {variant: [] for variant in QUERIES}
+            for repeat in range(1, 4):
+                order = ("m0", "m2") if repeat % 2 else ("m2", "m0")
+                for variant in order:
+                    plan = explain(f"{label}-r{repeat}", variant, actor, token, mode)
+                    plans.append(plan)
+                    samples[variant].append(plan["execution_ms"])
+            medians = {v: sorted(times)[1] for v, times in samples.items()}
+            comparisons.append({"case": label, "mode": mode, "median_ms": medians,
+                                "pass": medians["m2"] <= min(200, 0.8 * medians["m0"])})
+    evidence = {"cases": cases, "plans": plans, "comparisons": comparisons,
+                "extra_index_bytes": size, "index_build_and_analyze_ms": build_and_analyze_ms}
     (OUT/"summary.json").write_text(json.dumps(evidence, indent=2)+"\n")
     print("HOME_ORGANIC_PARITY", json.dumps(evidence), flush=True)
+    require(all(c["pass"] for c in comparisons),
+            "M2 SQL screen failed; HTTP capacity experiment not executed")
 
 
 if __name__ == "__main__":

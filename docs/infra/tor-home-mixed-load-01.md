@@ -134,3 +134,39 @@ Expiry fixture respects the existing expires_at > created_at constraint
 by using created_at + 1 microsecond, with the session already created in
 the earlier committed seed. Measure diagnostic index build plus ANALYZE
 wall time (not isolated write cost). All mutations roll back.
+
+## M1 rejection and M2 set-oriented candidate
+
+Run 49043264052 on b544e683, job 150854460930: exact nine-case
+row parity passed. M1 custom-plan guest/member execution
+858.178/1355.802ms vs M0 238.059/398.673ms; generic plan
+1383.659/1400.248ms vs 381.546/402.250ms. Buffer hits fell
+but execution time increased. Index 3170304 bytes; build plus
+ANALYZE 1124.76ms. HTTP second-round control M0 2/4 vs M1 0/4;
+at 5 RPS 8/75 vs 0/76, at 25 and 100 RPS both zero.
+Second-round p95 at 100 RPS 2028.91/2543.66ms. Every M1
+HTTP stage delivered zero full pages. Do not promote M1.
+
+M2 materializes the exact same live visibility gate once per
+statement, replaces the lateral active-campaign lookup with a
+set join against that same result, and materializes eligible
+organic candidates once before the same recent/pivot/wrap
+selection. Preserve active winner, all rights/hidden/session
+checks, snapshot, ordering keys, budgets, rotation and allocator.
+No persistent cache or change to canonical SQL outside the isolated
+CI switch. Unlike M1, M2 may scan the full eligible catalogue;
+the benefit is only a hypothesis. Same diagnostic index in both
+arms (M1 evidence is retained in the previous commit).
+
+Nine same-snapshot row-parity cases, two pre-index M0 plans and
+24 post-index EXPLAIN plans: guest/member, custom/generic, three
+repeats per variant/configuration, alternating arm order. Save
+all plans and the median per configuration. Only run paired
+HTTP if M2 is at least 20% faster than M0 and median SQL execution
+is at most 200ms in every configuration. This chosen screening
+threshold reserves some of the existing 250ms mixed deadline,
+not a new production timeout or a proof of capacity. Failure
+is an explicit diagnostic result; do not relabel it as success.
+If passed, retain the existing 16-stage HTTP program, separate
+guest/member counts, complete-page oracle, and unchanged budgets.
+No production migrations, settings, pool or deployment changes.

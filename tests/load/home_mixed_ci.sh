@@ -114,7 +114,7 @@ run_profile() {
 
 root="$out"
 for round in 1 2; do
-  if [[ "$round" == 1 ]]; then order=(m0 m1); else order=(m1 m0); fi
+  if [[ "$round" == 1 ]]; then order=(m0 m2); else order=(m2 m0); fi
   for variant in "${order[@]}"; do
     out="$root/round-$round-$variant"
     mkdir -p "$out"
@@ -173,8 +173,8 @@ if any(r["home_acl_or_duplicate_error"]!=0 or r["home_release_oracle_error"]!=0 
        r["home_sqlx_measured"]!=r["home_attempts"]-r["home_http_or_cache_error"]
        for r in rows):
     raise SystemExit("authority, release parity or SQLx evidence missing")
-# A failing M0 control remains baseline evidence. M1 must pass.
-if any(r["mode"]=="control" and r["variant"]=="m1" and r["k6_result"]!="PASS" for r in rows):
-    raise SystemExit("M1 mixed-home control failed")
+# A failing M0 control remains baseline evidence. M2 must pass.
+if any(r["mode"]=="control" and r["variant"]=="m2" and r["k6_result"]!="PASS" for r in rows):
+    raise SystemExit("M2 mixed-home control failed")
 PY
 git diff --exit-code
