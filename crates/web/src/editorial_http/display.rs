@@ -30,9 +30,20 @@ pub(crate) fn configured(
         let (accounts, cookies) = control.browser_context();
         (accounts.clone(), cookies.clone())
     });
+    // Diagnostic branch only: never promote this activation switch.
+    let ranked = std::env::var("TOR_CI_HOME_RANK_SUSTAINED").as_deref() == Ok("1")
+        && std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+        && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-rank-sustained-01")
+        && std::env::var("DATABASE_URL").as_deref()
+            == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci");
+    let store = if ranked {
+        PgEditorial::new_with_ranked_home(catalog.pool())
+    } else {
+        PgEditorial::new(catalog.pool())
+    };
     Some(
         DisplayRuntime::new(
-            PgEditorial::new(catalog.pool()),
+            store,
             PgRecommendations::new(catalog.pool()),
             authority,
         )

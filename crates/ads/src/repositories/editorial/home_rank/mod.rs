@@ -77,12 +77,24 @@ impl Cache {
         // does not launch a second build or create a third resident generation.
         let pool = pool.clone();
         drop(tokio::spawn(async move {
+            let started = Instant::now();
             if let Ok(next) = snapshot::load(&pool).await {
+                eprintln!(
+                    "HOME_RANK_LOAD_REFRESH ok elapsed_us={} books={} revision={}",
+                    started.elapsed().as_micros(),
+                    next.books.len(),
+                    next.token.0
+                );
                 slot.retired = slot
                     .current
                     .take()
                     .map_or_else(Weak::new, |old| Arc::downgrade(&old));
                 slot.current = Some(Arc::new(next));
+            } else {
+                eprintln!(
+                    "HOME_RANK_LOAD_REFRESH error elapsed_us={}",
+                    started.elapsed().as_micros()
+                );
             }
         }));
     }

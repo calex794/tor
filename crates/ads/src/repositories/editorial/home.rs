@@ -33,8 +33,14 @@ impl HomeShelfStore for PgEditorial {
         }
         let rows = if let Some(cache) = &self.home_rank {
             match cache.rows(&self.pool, viewer).await {
-                Ok(rows) => rows,
-                Err(_) => self.sql_home_rows(viewer).await?,
+                Ok(rows) => {
+                    eprintln!("HOME_RANK_LOAD_PATH hit");
+                    rows
+                }
+                Err(_) => {
+                    eprintln!("HOME_RANK_LOAD_PATH fallback");
+                    self.sql_home_rows(viewer).await?
+                }
             }
         } else {
             self.sql_home_rows(viewer).await?
