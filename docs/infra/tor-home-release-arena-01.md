@@ -86,3 +86,41 @@ turn errors into empty success. R0 historical shared-memory
 failures remain possible. No production migration, runtime change,
 merging or deployment. Test the actual selected algorithm again
 on the production-grade projection and whole homepage.
+
+## HOME-PERF-19 — generation invalidation cost
+
+Previous R5 comparison retained in run 49134209625 at 956db270;
+2400/2400 exact R5 reads. This next diagnostic revision replaces
+only the branch-specific arena step, after the same 100k setup;
+the R0/R3/R4/R5 query manifest and prior harness remain available.
+
+E0 is the exact broad #1813 epoch trigger DDL. E1 keeps INSERT,
+DELETE and TRUNCATE invalidation and compares old/new transition
+tables for UPDATE using only the numeric snapshot's dependencies:
+book identity, creation order, public bounds, visibility/tier,
+deletion/hold and audience; campaign identity, book/slot, status,
+priority and start/end. Revision, title and daily target remain
+live hydration fields and never authorize via the generation.
+Campaign time edges are still fenced by the existing token clock;
+changing even a future edge must invalidate. This is diagnostic
+DDL, not a migration or a completed production solution.
+
+Reuse original 100k catalogue and 10k campaigns, exact numeric
+snapshot query copied from #1813. Compare 13 rollback cases per
+arm, checking revision delta and full numeric snapshot fingerprints
+within one RR transaction; confirm no committed change after rollback.
+Four controlled distinct-row lock probes: E0 title-title must
+hit the epoch lock budget; E1 title-title and relevant-title must
+not; E1 relevant-relevant still serializes and is expected to time
+out. Require error context to identify our epoch function, not an
+unrelated production constraint. No lock budget change.
+
+Two reversed rounds, 3/12 concurrent disjoint writers, 20 updates
+per writer (90% title, 10% created_at): 1200 attempted committed
+writes, measure p95/median, successful throughput, timeouts, and
+exact committed epoch increments. Reuse 750ms statement and 75ms
+lock screens. This does not measure continuous HTTP, actual owner
+Save throughput, physical rebuild frequency or all concurrent
+mutation paths. A single global counter still serializes relevant
+writes; further sharding or projection alternatives may be needed.
+No production changes and do not merge this diagnostic branch.
