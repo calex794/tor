@@ -86,9 +86,6 @@ impl<'a> HomeShelf<'a> {
         pacing: Option<&PacingSnapshot>,
         interests: Option<&ReaderInterests>,
     ) -> Result<Vec<HomeCard>, EditorialError> {
-        if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
-            return Err(EditorialError::Invalid);
-        }
         self.cards_excluding(viewer, pacing, interests, &[]).await
     }
 
