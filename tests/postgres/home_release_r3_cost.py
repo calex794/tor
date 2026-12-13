@@ -7,6 +7,8 @@ import subprocess
 import time
 from pathlib import Path
 
+import home_release_r4_probe
+
 DB = "tor_migrations_r3_cost"
 UPGRADE = "tor_migrations_upgrade"
 MIGRATION = "migrations/202999211808_home_release_ordered_facts.sql"
@@ -103,11 +105,14 @@ def writes(phase):
             for repeat in range(3):
                 require(psql(actual) == "0", "dirty write batch")
                 output = psql(
+                    "SELECT pg_current_wal_insert_lsn() AS start_lsn \\gset\n"
                     "BEGIN; SET LOCAL statement_timeout='10s'; SET LOCAL synchronous_commit=on;\n"
                     + "EXPLAIN (ANALYZE, BUFFERS, WAL, FORMAT JSON) " + insert
                     + "\n\\echo COMMIT_TIMING\n\\timing on\nCOMMIT;\n\\timing off\n"
+                    + "\\echo WAL_TOTAL\nSELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), :'start_lsn')::bigint;\n"
                 )
-                plan, timing = output.split("COMMIT_TIMING\n", 1)
+                plan, tail = output.split("COMMIT_TIMING\n", 1)
+                timing, total_wal = tail.split("WAL_TOTAL\n", 1)
                 report = json.loads(plan)[0]
                 commit = re.fullmatch(r"Time: ([0-9.]+) ms(?: \([^\n]*\))?", timing.strip())
                 require(commit is not None, "missing commit timing")
@@ -117,6 +122,7 @@ def writes(phase):
                 row = {"phase": phase, "kind": kind, "batch": count, "repeat": repeat,
                        "execution_ms": report["Execution Time"], "commit_ms": float(commit[1]),
                        "wal_bytes": report["Plan"].get("WAL Bytes", 0),
+                       "wal_lsn_delta_bytes": int(total_wal),
                        "wal_records": report["Plan"].get("WAL Records", 0),
                        "wal_fpi": report["Plan"].get("WAL FPI", 0),
                        "shared_dirtied": report["Plan"].get("Shared Dirtied Blocks", 0)}
@@ -204,7 +210,8 @@ def main():
                 for phase, values in (("r0", before), ("r3", after)):
                     samples = [v for v in values if v["kind"] == kind and v["batch"] == count]
                     group[phase] = {k: statistics.median(v[k] for v in samples)
-                                    for k in ("execution_ms", "commit_ms", "wal_bytes", "wal_fpi")}
+                                    for k in ("execution_ms", "commit_ms", "wal_bytes",
+                                              "wal_fpi", "wal_lsn_delta_bytes")}
                 emit("WRITE_AB", group)
         psql("ANALYZE;")
         failures = reads()
@@ -213,6 +220,8 @@ def main():
                              "read_pairs_over_budget": failures})
         require(failures == 0, "R3 adversarial read screen exceeded 750ms; see samples")
         print("HOME_RELEASE_R3_COST_PASS", flush=True)
+        home_release_r4_probe.compare(read_queries(), psql, emit, require)
+        parity()
     finally:
         psql(f"DROP DATABASE {DB} WITH (FORCE);", db="postgres")
 

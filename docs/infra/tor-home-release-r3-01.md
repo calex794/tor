@@ -139,3 +139,44 @@ fixtures are untouched. No runtime or migration changes. This test
 does not establish continuous writer contention, production
 maintenance window or complete mixed-home acceptance. No merge or
 deployment while gates remain open.
+
+## R3 measured cost and adaptive alternatives
+
+Run 49132356240 migration job 151138797003 at 4c2d1a16:
+36 committed writes and 24 reads passed the 750ms screen.
+At batch 1000, chapter insert median 13.101 -> 14.042ms;
+release insert 14.976 -> 29.656ms, separate commit
+0.478 -> 3.947ms. Added projection 3629056 bytes and chapter
+identity index 991232 bytes; migration 365.6ms. Root EXPLAIN
+WAL counters are not total transaction WAL, and omit trigger/
+deferred work in these results. Add cluster WAL insert-LSN
+delta before statement through commit; still approximate due
+to possible concurrent background WAL and full-page images.
+Do not infer production write throughput.
+
+The hidden-prefix gate exposes a real performance defect:
+30k hidden newer facts, cap 12, R0 19.088–19.384ms versus
+R3 310.884–311.621ms. All-hidden R0 5.17–5.63ms versus
+R3 60.90–64.90ms. Same rows, no timeout. The original R3
+ordered path should not be merged on correctness alone.
+
+Compare R0/R3 with R4 bounded raw ordered prefixes of 128 and
+512 facts, and R5 moving the live book predicate outside the
+per-chapter lateral probe. R4 accepts the fast result only
+when K distinct authorized books are present. Otherwise it
+discards the partial result and uses the exact R0 grouping in
+the same statement/snapshot. No post-timeout retry, no stale
+authorization, no approximate cap. Descending release/book
+ordering makes the full prefix proof exact even at timestamp
+ties. Require the slow branch to perform zero relation scans
+when the prefix is sufficient. R5 merely enables alternate
+join plans and may still perform poorly.
+
+Four distributions (all visible, 30k hidden prefix, one
+eligible hot book among the recent facts, all hidden), caps
+1/12/24, forced custom and generic plans, 5 arms = 120
+samples. Exact ordered R0 parity for every completed result;
+record timeout separately, never consider it an empty result.
+This is comparative screening on the existing 31k-chapter
+clone; no winner promoted, no runtime or migration changes.
+Broader dense/hot 300k concurrent acceptance remains required.
