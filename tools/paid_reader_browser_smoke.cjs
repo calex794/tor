@@ -1,6 +1,7 @@
 // H/S034: real Chromium WebCrypto/DOM/CSRF acceptance.
 // UI mock isolates the browser; S034 Node suite separately covers real PG/MinIO.
 const { chromium } = require("playwright");
+const browserCoverage = require('./global_browser_coverage.cjs');
 const assert = require("node:assert/strict");
 const { createCipheriv, createHash } = require("node:crypto");
 const { gzipSync } = require("node:zlib");
@@ -81,6 +82,7 @@ async function inspect(page, device, success) {
 
 async function testDevice(browser, name, width, height, tamper) {
   const page = await browser.newPage({ viewport: { width, height } });
+  await browserCoverage.start(page);
   const fixture = sealedFixture();
   const grant = JSON.parse(JSON.stringify(fixture.grant));
   if (tamper) grant.content.object_sha256 = "0".repeat(64);
@@ -253,6 +255,7 @@ async function testDevice(browser, name, width, height, tamper) {
     assert.equal(completionPosts, name === "desktop" ? 1 : 0,
       name + ": completion must require an explicit click");
   } finally {
+    await browserCoverage.stop(page);
     await page.close();
   }
 }
@@ -265,6 +268,7 @@ async function testDevice(browser, name, width, height, tamper) {
     await testDevice(browser, "tampered", 390, 844, true);
     console.log("H paid Chromium: WebCrypto, no XSS, UTF-16 cursor and tamper denial PASS");
   } finally {
+    await browserCoverage.stopBrowser(browser);
     await browser.close();
   }
 })().catch((e) => { console.error(e.message); process.exitCode = 1; });
