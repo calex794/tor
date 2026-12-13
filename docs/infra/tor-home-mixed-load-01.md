@@ -234,3 +234,42 @@ snapshot+oracle and bridge transfer. No HTTP capacity test until
 parity is established. No production sources, permissions,
 timeouts, migrations or VPS changes in this step.
 Do not merge this diagnostic branch.
+
+## HOME-ALGO-06: transactional generation and time fences
+
+Run 49118989521 at 257d4cab: 14/14 complete visibility and
+candidate row comparisons passed on 100004 books. Valid requests
+returned 512 rows; bad/revoked/expired sessions zero. M9b CPU
+9.0–9.9us for valid cases, index build 5.1–5.5ms, 982k bytes.
+Snapshot+oracle 0.75–0.96s includes full export and legacy SQL;
+not a standalone refresh measurement. Integration and rules green;
+advisory PERF-STATIC failed before scanning, no evidence from it.
+
+Test-only candidate epoch, after statement triggers on all DML
+and TRUNCATE for books, book_recommendation_audiences and
+editorial_campaigns. These are the current canonical global
+inputs. Read epoch and materialize the candidate generation in
+one RR snapshot. On every simulated request read the epoch and
+fresh viewer state in a new RR transaction; use the candidate
+snapshot only if revision and time window match. No cached
+viewer authority. The time fence is the earliest future active
+campaign start/end or hourly pacing eligibility boundary, with
+an explicit lower bound to reject clock reversal. SQL oracle is
+test-only. Offline replay still rebuilds Rust index for accepted
+cases; not yet a persistent runtime cache or throughput test.
+
+14 decisions cover initial guest/member, rollback and committed
+hold/unhold, audience change, campaign pause and new generation,
+live Hide/tier/session changes and unaffected guest. Separate
+overlapping PG reader observes original revision/source during
+committed mutation; fresh reader sees both new facts. Assert
+read-only app epoch privileges and no direct trigger execution.
+Logical clock probes exercise exact campaign start/end, pacing,
+and backward clock boundaries. All writes are in disposable
+fixture after the 14 prior parity scenarios; no production
+migration. Global counter may serialize concurrent writers:
+write amplification and lock contention must be measured, and
+generation refresh must be singleflight and memory-bounded before
+any production proposal. Do not equate MVCC snapshot consistency
+with post-commit revocation of a response already in flight.
+No production timeout/pool changes, merge, or deployment.
