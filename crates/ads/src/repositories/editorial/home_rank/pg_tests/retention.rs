@@ -6,7 +6,11 @@ async fn published(cache: &Cache) -> Arc<Generation> {
     let state = tokio::time::timeout(Duration::from_secs(10), cache.slot.lock())
         .await
         .expect("refresh completion deadline");
-    state.current.as_ref().expect("published generation").clone()
+    state
+        .current
+        .as_ref()
+        .expect("published generation")
+        .clone()
 }
 
 // Bypass only the clock-based backoff in the test. The retention checks,
