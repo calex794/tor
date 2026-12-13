@@ -31,8 +31,12 @@ pub(super) fn allocate(
     mut rising: Vec<PublicBookCard>,
     day: &mut Vec<PublicBookCard>,
     discovery: &mut Vec<PublicBookCard>,
+    reserved: &[i64],
 ) -> BaseShelves {
-    let mut seen = HashSet::new();
+    let mut seen = reserved
+        .iter()
+        .filter_map(|&id| u64::try_from(id).ok())
+        .collect::<HashSet<_>>();
     let mut genres = latest.clone();
     claim(discovery, &mut seen, SHELF_SIZE);
     claim(day, &mut seen, SHELF_SIZE);
@@ -78,6 +82,7 @@ mod tests {
             cards([4, 5, 6]),
             &mut day,
             &mut discovery,
+            &[],
         );
         assert_eq!(ids(&discovery), vec![2, 1]);
         assert_eq!(ids(&day), vec![3, 4]);
@@ -97,6 +102,7 @@ mod tests {
             cards([2]),
             &mut day,
             &mut discovery,
+            &[],
         );
         assert!(day.is_empty());
         assert!(base.rising.is_empty());
@@ -115,10 +121,31 @@ mod tests {
             Vec::new(),
             &mut day,
             &mut discovery,
+            &[],
         );
         assert_eq!(discovery.len(), SHELF_SIZE);
         assert_eq!(ids(&day), vec![13, 14]);
         assert_eq!(ids(&base.latest), (15..=24).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn reserved_promotions_and_separators_never_enter_organic_shelves() {
+        let mut discovery = cards([1, 3]);
+        let mut day = cards([2, 4]);
+        let base = allocate(
+            cards(1..=8),
+            cards([1, 5]),
+            cards([2, 6]),
+            &mut day,
+            &mut discovery,
+            &[1, 2],
+        );
+        assert_eq!(ids(&discovery), vec![3]);
+        assert_eq!(ids(&day), vec![4]);
+        assert_eq!(ids(&base.releases), vec![5]);
+        assert_eq!(ids(&base.rising), vec![6]);
+        assert_eq!(ids(&base.latest), vec![7, 8]);
+        assert!(base.genres.is_empty());
     }
 
     #[test]
