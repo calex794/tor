@@ -2,7 +2,7 @@
 //! assignment, book-open or individual audience write. Anonymous observation
 //! proofs are issued through a separate bounded queue when attached by main.
 use super::{api, pages, ReaderContext, Runtime};
-use crate::ril::home_phases::{Phase, phase};
+use crate::ril::home_phases::{phase, Phase};
 use axum::{
     body::{to_bytes, Body, HttpBody},
     extract::{Request, State},

@@ -13,7 +13,7 @@ use tor_accounts::{repositories::PgAccounts, services::security::session_token_d
 
 use crate::{
     auth_cookies::CookiePolicy,
-    ril::home_phases::{Phase, phase},
+    ril::home_phases::{phase, Phase},
 };
 
 #[derive(Clone, Default)]
@@ -181,7 +181,9 @@ async fn with_visitor(
         matches!(
             phase(
                 Phase::Navigation,
-                state.accounts.active_session_user(&session_token_digest(token)),
+                state
+                    .accounts
+                    .active_session_user(&session_token_digest(token)),
             )
             .await,
             Ok(Some(_))

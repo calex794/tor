@@ -419,3 +419,19 @@ R5 won separate #1808 run 49134209625: 2400/2400 exact reads, no
 timeouts/errors; overall run failed due to other arms, including
 shared-memory exhaustion. R5 remains a separate release-shelf change;
 do not mix it into this HTTP experiment.
+
+## HOME-PERF-15: retry without unrelated runner package sources
+
+Run 49137172482 at 36002501 stopped before seeding/measurement:
+packages.microsoft.com returned HTTP 403 during apt-get update.
+Integration and REC acceptance also stopped at the same three
+rustfmt hunks (151153512581 and 151153512431). Apply the exact
+format diagnostics. Scope APT only to the Ubuntu 24.04 runner's
+existing ubuntu.sources and the existing signed-by k6 archive
+using a temporary source directory. Retain normal signature
+verification and fail on missing Ubuntu source, bad signature or
+required download failure; no global source removal or production
+environment change. No G0/G0i/G1 measurements from the failed run.
+Repeat the unchanged SQL and HTTP acceptance with the stricter
+REC panel oracle. R5 is advanced separately in #1810; keep R3
+constant in this paired HTTP experiment.

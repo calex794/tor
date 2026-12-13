@@ -65,12 +65,20 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: PostgreSQL tools and k6
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y postgresql-client sysstat
+          # This job needs only Ubuntu and the signed k6 archive. Do not query
+          # unrelated preinstalled runner repositories or weaken APT verification.
+          apt_sources="$(mktemp -d)"
+          chmod 755 "$apt_sources"
+          trap 'rm -rf "$apt_sources"' EXIT
+          test -r /etc/apt/sources.list.d/ubuntu.sources
+          cp /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          apt_scope=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$apt_sources")
+          sudo apt-get "${apt_scope[@]}" update -qq
+          sudo apt-get "${apt_scope[@]}" install -y postgresql-client sysstat
           curl -fsSL https://dl.k6.io/key.gpg | gpg --dearmor | sudo tee /usr/share/keyrings/k6-archive-keyring.gpg >/dev/null
-          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" | sudo tee /etc/apt/sources.list.d/k6.list
-          sudo apt-get update -qq
-          sudo apt-get install -y k6
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" > "$apt_sources/k6.list"
+          sudo apt-get "${apt_scope[@]}" update -qq
+          sudo apt-get "${apt_scope[@]}" install -y k6
       - name: Create disposable database and application role
         run: |
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
