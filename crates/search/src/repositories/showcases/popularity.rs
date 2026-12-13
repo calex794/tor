@@ -4,6 +4,10 @@ use super::PgShowcases;
 use crate::domain::SearchError;
 use std::time::Duration;
 
+mod cache;
+mod live;
+pub use cache::DayPopularityCache;
+
 const MAX_DAY_CANDIDATES: i64 = 512;
 
 /// Exact SQL for refresh and PostgreSQL performance acceptance.
