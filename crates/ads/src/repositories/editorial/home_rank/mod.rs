@@ -8,7 +8,7 @@ mod snapshot;
 use super::limits;
 use crate::domain::editorial::{EditorialError, Viewer};
 use snapshot::{Generation, Token};
-use sqlx::{postgres::PgRow, PgPool, Row};
+use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -51,41 +51,15 @@ impl Cache {
         };
         let mut tx = pool.begin().await?;
         limits(&mut tx, true).await?;
-        let (revision, stamp, valid, level, bucket, hidden) =
-            sqlx::query_as::<_, Authority>(include_str!("authority.sql"))
-                .bind(viewer.map(|v| v.user_id))
-                .bind(viewer.map(|v| v.session_digest.as_slice()))
-                .fetch_one(&mut *tx)
-                .await?;
-        if !valid {
-            tx.commit().await?;
-            return Ok(Vec::new());
-        }
-        if !generation.token.permits(revision, stamp) {
-            let observed = generation.token;
-            tx.commit().await?;
-            drop(generation);
-            self.refresh(pool, Some(observed));
-            return Err(EditorialError::Unavailable);
-        }
-        if hidden.len() > MAX_HIDDEN {
-            return Err(EditorialError::Unavailable);
-        }
-        let expected = choose(&generation, level, bucket, &hidden)?;
-        if expected.is_empty() {
-            tx.commit().await?;
-            return Ok(Vec::new());
-        }
-        let ids = expected.keys().copied().collect::<Vec<_>>();
-        let rows = sqlx::query(HYDRATE)
-            .bind(viewer.map(|v| v.user_id))
-            .bind(viewer.map(|v| v.session_digest.as_slice()))
-            .bind(&ids)
-            .fetch_all(&mut *tx)
-            .await?;
-        verify(&rows, expected)?;
+        let rows = read_generation(&mut tx, &generation, viewer).await?;
         tx.commit().await?;
-        Ok(rows)
+        if let Some(rows) = rows {
+            return Ok(rows);
+        }
+        let observed = generation.token;
+        drop(generation);
+        self.refresh(pool, Some(observed));
+        Err(EditorialError::Unavailable)
     }
 
     fn refresh(&self, pool: &PgPool, observed: Option<Token>) {
@@ -112,6 +86,43 @@ impl Cache {
             }
         }));
     }
+}
+
+// None means the generation cannot be used in this database snapshot.
+// The caller must never treat it as an empty successful shelf.
+async fn read_generation(
+    tx: &mut Transaction<'_, Postgres>,
+    generation: &Generation,
+    viewer: Option<&Viewer>,
+) -> Result<Option<Vec<PgRow>>, EditorialError> {
+    let (revision, stamp, valid, level, bucket, hidden) =
+        sqlx::query_as::<_, Authority>(include_str!("authority.sql"))
+            .bind(viewer.map(|v| v.user_id))
+            .bind(viewer.map(|v| v.session_digest.as_slice()))
+            .fetch_one(&mut **tx)
+            .await?;
+    if !valid {
+        return Ok(Some(Vec::new()));
+    }
+    if !generation.token.permits(revision, stamp) {
+        return Ok(None);
+    }
+    if hidden.len() > MAX_HIDDEN {
+        return Err(EditorialError::Unavailable);
+    }
+    let expected = choose(generation, level, bucket, &hidden)?;
+    if expected.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let ids = expected.keys().copied().collect::<Vec<_>>();
+    let rows = sqlx::query(HYDRATE)
+        .bind(viewer.map(|v| v.user_id))
+        .bind(viewer.map(|v| v.session_digest.as_slice()))
+        .bind(&ids)
+        .fetch_all(&mut **tx)
+        .await?;
+    verify(&rows, expected)?;
+    Ok(Some(rows))
 }
 
 fn choose(
@@ -187,3 +198,6 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+mod pg_tests;

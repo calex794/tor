@@ -79,3 +79,25 @@ No diagnostic environment variables or H1/H2 variants in the candidate.
 Unit tests cover half-open time token and shared live visibility SQL.
 Full PostgreSQL runtime comparison and sustained mixed workload remain
 open. Do not merge or deploy this draft based on compile/unit CI alone.
+
+## HOME-PERF-23c: installed PostgreSQL exact parity gate
+
+Extract the original SQL execution and existing A4 row conversion into
+shared internal functions. Compare the original query and the actual M9b
+read-generation function in one repeatable-read transaction; unavailable
+or stale is an explicit failure of the parity oracle, not a passing SQL
+fallback. Compare every candidate field and exact ordered cards, including
+winning campaign, revision, owner, title, current target, pacing eligibility,
+bucket and time. The fixture has 720 books, 330 live campaign assignments
+plus competing campaigns, age tiers and mixed ownership. Exercise guest,
+basic, adult, pro-adult, invalid and revoked sessions, 1/70 Hide IDs,
+live title and receipt updates without revision invalidation, and a hold
+that requires a new generation. Verify cold refresh publication, a busy
+slot forcing the original SQL without waiting, and a direct warm hit.
+The tests run under tor_app in the foundation shard (62/177 invocations).
+
+This is a new acceptance suite, not a passing result until CI completes.
+Still required: deterministic time-edge and cancellation tests, oversized
+Hide/failed refresh, cross-table write/lock-order tests and sustained
+100 RPS/1M-catalogue evidence with actual candidate hit/fallback counts.
+Default-off and no deployment remain unchanged.
