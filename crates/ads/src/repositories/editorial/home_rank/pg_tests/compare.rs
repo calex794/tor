@@ -1,6 +1,6 @@
 //! Exact SQL/M9b comparison, never allowing the SQL fallback in the oracle.
-use super::*;
 use super::super::super::home::cards_from_rows;
+use super::*;
 use crate::domain::editorial::HomeCard;
 use crate::domain::home_pacing::{CampaignTarget, Evidence, PacingSnapshot};
 
@@ -44,9 +44,7 @@ fn card_keys(cards: Vec<HomeCard>) -> Vec<(i64, String, Option<(i64, i64)>)> {
         .into_iter()
         .map(|c| match c {
             HomeCard::Organic { book_id, title } => (book_id, title, None),
-            HomeCard::Editorial(c) => {
-                (c.book_id, c.title, Some((c.campaign_id, c.revision)))
-            }
+            HomeCard::Editorial(c) => (c.book_id, c.title, Some((c.campaign_id, c.revision))),
         })
         .collect()
 }
@@ -84,13 +82,19 @@ pub(super) async fn parity(
 ) -> Vec<CandidateRow> {
     let mut tx = fixture.pool.begin().await.unwrap();
     limits(&mut tx, true).await.unwrap();
-    let expected = PgEditorial::sql_home_rows_in(&mut tx, viewer).await.unwrap();
+    let expected = PgEditorial::sql_home_rows_in(&mut tx, viewer)
+        .await
+        .unwrap();
     let actual = read_generation(&mut tx, generation, viewer)
         .await
         .expect("M9b error must not be hidden by fallback")
         .expect("M9b must serve this exact generation");
     let keys = candidate_rows(&expected);
-    assert_eq!(candidate_rows(&actual), keys, "full candidate/receipt parity");
+    assert_eq!(
+        candidate_rows(&actual),
+        keys,
+        "full candidate/receipt parity"
+    );
     let pacing = pacing_from_rows(&keys);
     assert_eq!(
         card_keys(cards_from_rows(actual, Some(&pacing)).unwrap()),

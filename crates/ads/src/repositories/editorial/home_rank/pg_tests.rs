@@ -1,9 +1,10 @@
 //! Installed PostgreSQL acceptance: exact candidate parity and serving fallback.
-use super::*;
 use super::super::PgEditorial;
+use super::*;
 use crate::services::home::HomeShelfStore;
 
 mod compare;
+mod concurrency;
 mod fixture;
 
 use compare::{parity, tiers};
@@ -25,7 +26,9 @@ async fn home_rank_pg_exact_rows_authority_and_refresh() {
         user_id: fixture.reader.user_id,
         session_digest: [0; 32],
     };
-    assert!(parity(&fixture, &generation, Some(&invalid)).await.is_empty());
+    assert!(parity(&fixture, &generation, Some(&invalid))
+        .await
+        .is_empty());
 
     sqlx::query("UPDATE users SET adult_enabled=true WHERE id=$1")
         .bind(fixture.reader.user_id)
@@ -103,31 +106,25 @@ async fn home_rank_pg_exact_rows_authority_and_refresh() {
         .unwrap();
     let mut tx = fixture.pool.begin().await.unwrap();
     limits(&mut tx, true).await.unwrap();
-    assert!(
-        read_generation(&mut tx, &generation, None)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(read_generation(&mut tx, &generation, None)
+        .await
+        .unwrap()
+        .is_none());
     tx.commit().await.unwrap();
     let refreshed = snapshot::load(&fixture.pool).await.unwrap();
-    assert!(
-        parity(&fixture, &refreshed, None)
-            .await
-            .iter()
-            .all(|r| r.0 != book)
-    );
+    assert!(parity(&fixture, &refreshed, None)
+        .await
+        .iter()
+        .all(|r| r.0 != book));
 
     sqlx::query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1")
         .bind(fixture.reader.session_digest.as_slice())
         .execute(&fixture.pool)
         .await
         .unwrap();
-    assert!(
-        parity(&fixture, &refreshed, Some(&fixture.reader))
-            .await
-            .is_empty()
-    );
+    assert!(parity(&fixture, &refreshed, Some(&fixture.reader))
+        .await
+        .is_empty());
 
     let store = PgEditorial::new_with_ranked_home(fixture.pool.clone());
     let cache = store.home_rank.as_ref().unwrap();

@@ -101,3 +101,21 @@ Still required: deterministic time-edge and cancellation tests, oversized
 Hide/failed refresh, cross-table write/lock-order tests and sustained
 100 RPS/1M-catalogue evidence with actual candidate hit/fallback counts.
 Default-off and no deployment remain unchanged.
+
+## HOME-PERF-23d: transactional concurrency gate
+
+Head de24fb22: rules, dependency security and static advisory passed;
+integration preflight failed on rustfmt in three files, before PG runtime.
+Apply exactly the emitted rustfmt hunks. Add an ignored real-app-role
+concurrency test to the existing home_rank_pg_ foundation command:
+a reader pins an old repeatable-read snapshot; a writer holds a relevant
+book update and the uncommitted epoch; an independent metadata writer on
+a different book must commit without waiting on the epoch. A competing
+campaign update must demonstrably wait on the same epoch (pg_blocking_pids)
+and commit after the first writer. The reader retains the coherent old
+snapshot, a new transaction rejects the old generation, and a rebuild
+must match the original SQL. Rollback must restore the source and epoch.
+No production behavior changes. This test demonstrates one controlled
+lock ordering, not absence of all cross-table deadlocks; multi-statement
+write inversions, timeout/retry behavior, refresh retention and load remain
+separate acceptance gates. No claims of passing before CI.
