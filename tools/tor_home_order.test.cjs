@@ -117,6 +117,16 @@ test('up/down moves only visible shelves, preserving hidden and storage', () => 
   f.click('rising', 'up');
   assert.deepEqual(f.ids(), ['latest','genres','editorial','rising','releases','day']);
 });
+test('day rank moves as an existing organic shelf and can be saved', () => {
+  const f = fixture(null);
+  const day = f.blocks[5];
+  f.click('day', 'up');
+  const expected = ['latest', 'releases', 'editorial', 'rising', 'day', 'genres'];
+  assert.deepEqual(f.ids(), expected);
+  assert.deepEqual(JSON.parse(f.getStored()), expected);
+  assert.equal(f.container.children[4], day);
+  assert.equal(day.proof, 'proof-day');
+});
 test('storage-event synchronizes without creating or deleting any card', () => {
   const f = fixture(null);
   assert.equal(f.picker.hidden, false);

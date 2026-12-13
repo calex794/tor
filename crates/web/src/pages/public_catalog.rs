@@ -5,13 +5,13 @@ use std::{collections::HashSet, fmt::Write};
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 mod cards;
-mod day_top;
-pub(crate) use day_top::section as day_popularity_section;
 mod catalog_active_filters;
 mod catalog_filters;
 mod catalog_pagination;
 mod catalog_taxonomy_selects;
+mod day_top;
 use cards::book_cards;
+pub(crate) use day_top::section as day_popularity_section;
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
 type Observer<'a> = Option<(&'a dyn ObservationIssuer, ExposureSurface)>;
 

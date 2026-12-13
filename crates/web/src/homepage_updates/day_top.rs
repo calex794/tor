@@ -30,13 +30,14 @@ pub(super) async fn attach(
         return html;
     }
     let started = Instant::now();
-    let books = match tokio::time::timeout(Duration::from_millis(150), cache.cards(digest, 12)).await
-    {
-        Ok(Ok(books)) if !books.is_empty() => {
-            books.into_iter().map(super::card).collect::<Vec<_>>()
-        }
-        _ => return html,
+    let selected = tokio::time::timeout(Duration::from_millis(150), cache.cards(digest, 12)).await;
+    let Ok(Ok(books)) = selected else {
+        return html;
     };
+    if books.is_empty() {
+        return html;
+    }
+    let books = books.into_iter().map(super::card).collect::<Vec<_>>();
     let cover_budget = TOTAL_BUDGET
         .saturating_sub(started.elapsed())
         .min(Duration::from_millis(30));
