@@ -38,7 +38,8 @@ impl HomeShelfStore for PgEditorial {
         pacing: Option<&PacingSnapshot>,
         interests: Option<&ReaderInterests>,
     ) -> Result<Vec<HomeCard>, EditorialError> {
-        self.home_cards_excluding(viewer, pacing, interests, &[]).await
+        self.home_cards_excluding(viewer, pacing, interests, &[])
+            .await
     }
 
     async fn home_cards_excluding(
