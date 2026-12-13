@@ -86,10 +86,10 @@ pub fn viewers(n: usize) -> Vec<Viewer> {
         ("basic", 0, true, false, 1, 1000),
         ("adult", 1, true, false, 7, 1001),
         ("pro", 2, true, false, 13, 1002),
-        ("many-hidden", 2, true, false, 2, 1003),
+        ("many-hidden", 2, true, false, 75, 1003),
         ("all-hidden", 2, true, true, 0, 1004),
         ("invalid-session", 2, false, false, 0, 1005),
-        ("wrap-boundary", 0, true, false, 11, 99999),
+        ("wrap-boundary", 0, true, false, 11, (3 * n.saturating_sub(1) / 192) as u64),
     ];
     profiles
         .into_iter()
