@@ -1,3 +1,4 @@
+mod home_distribution;
 mod home_pacing;
 mod home_strip;
 
@@ -136,12 +137,11 @@ impl DisplayRuntime {
         Some(None)
     }
 
-    async fn home_markup(
+    async fn select_home_cards(
         &self,
         headers: &HeaderMap,
-        issuer: Option<&dyn ObservationIssuer>,
-    ) -> String {
-        let started = tokio::time::Instant::now();
+        excluded: &[i64],
+    ) -> Option<Vec<HomeCard>> {
         let operation = async {
             let viewer = self.viewer(headers).await?;
             let pacing = self.home_pacing.as_ref().and_then(|cache| cache.snapshot());
@@ -159,17 +159,42 @@ impl DisplayRuntime {
                 None
             };
             HomeShelf::new(&self.store)
-                .cards_with_interests(viewer.as_ref(), pacing.as_deref(), interests.as_ref())
+                .cards_excluding(
+                    viewer.as_ref(),
+                    pacing.as_deref(),
+                    interests.as_ref(),
+                    excluded,
+                )
                 .await
                 .ok()
         };
         // Leave part of the shared homepage budget for optional cover metadata
         // and the historical lower editorial fallback if the shelf is organic.
-        let cards = tokio::time::timeout(Duration::from_millis(250), operation)
+        tokio::time::timeout(Duration::from_millis(250), operation)
             .await
             .ok()
             .flatten()
+    }
+
+    async fn home_markup(
+        &self,
+        headers: &HeaderMap,
+        issuer: Option<&dyn ObservationIssuer>,
+    ) -> String {
+        let started = tokio::time::Instant::now();
+        let cards = self
+            .select_home_cards(headers, &[])
+            .await
             .unwrap_or_default();
+        self.render_home_strip(&cards, started, issuer).await
+    }
+
+    async fn render_home_strip(
+        &self,
+        cards: &[HomeCard],
+        started: tokio::time::Instant,
+        issuer: Option<&dyn ObservationIssuer>,
+    ) -> String {
         if cards.is_empty() {
             return String::new();
         }
@@ -182,7 +207,7 @@ impl DisplayRuntime {
             .saturating_sub(started.elapsed())
             .min(Duration::from_millis(75));
         let covers = self.home_cover_ids(&ids, budget).await;
-        let markup = home_strip::render(&cards, &covers, issuer);
+        let markup = home_strip::render(cards, &covers, issuer);
         // This shelf is attached after the main homepage's CDN projection.
         // Project its own approved images as well, using only existing B
         // authority and a bounded optional budget. Keep origin proxy on error.
