@@ -59,6 +59,15 @@ funnel, unique people, complete-book reading or a visitor count. No account,
 purchase, event or book identity leaves this numerical port. A successful zero is
 zero retained matching C facts; failure is unavailability, not zero.
 
+The same snapshot reports distinct UTC hours with unmatched retained starts and
+completions separately in each window. Start quality includes authorized private
+reading; completion quality includes only books in the current public catalogue.
+Unmatched rows in a window do not alter the verified subset or its first-retained
+semantics, but prevent a comparison for that event kind. A defect outside both
+windows does not taint the selected hours; an invalid older row still cannot
+preempt a valid first. Counts are not an assertion that erased history or every
+reader was measured.
+
 ## Complete genre totals and one exposure/health snapshot
 
 The exposure report calculates complete counts of distinct nonempty current

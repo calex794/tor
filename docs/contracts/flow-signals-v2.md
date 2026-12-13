@@ -15,6 +15,13 @@ Canonical reading counts first verified starts per account/chapter and the first
 retained verified chapter completion per account/book in the current public
 catalogue. The latter is not a whole-book completion. HTML requests are not
 people. Card observations are not people, attention or billable advertising.
+For each reading metric the C owner reports distinct hours containing unmatched
+retained facts in each closed window, using that metric's own scope. The signal
+adapter withholds the affected period value and reduces its confirmed hours.
+A mismatch is incomplete proof, not necessarily collection loss. Either
+incomplete period makes comparison Unknown; an independent clean reading metric
+remains usable. The verified subset remains available from the C numerical port.
+No new proof, identity, history or scope is created by this quality check.
 
 The two search providers use their native report dates and independent property
 totals. A bounded URL inventory does not invalidate an independently complete
