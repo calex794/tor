@@ -25,6 +25,20 @@ pub(super) fn enabled() -> bool {
     })
 }
 
+fn hydrate_query() -> &'static str {
+    static QUERY: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    QUERY.get_or_init(|| {
+        if enabled() {
+            match std::env::var("TOR_CI_HOME_HYDRATE_VARIANT").as_deref() {
+                Ok("h1") => return include_str!("hydrate_h1.sql"),
+                Ok("h2") => return include_str!("hydrate_h2.sql"),
+                _ => {}
+            }
+        }
+        include_str!("hydrate.sql")
+    })
+}
+
 #[derive(Default)]
 struct State {
     current: Option<Arc<Generation>>,
@@ -69,7 +83,7 @@ impl Cache {
                     return Ok(Vec::new());
                 }
                 let ids = expected.keys().copied().collect::<Vec<_>>();
-                let rows = sqlx::query(include_str!("hydrate.sql"))
+                let rows = sqlx::query(hydrate_query())
                     .bind(viewer.map(|v| v.user_id))
                     .bind(viewer.map(|v| v.session_digest.as_slice()))
                     .bind(&ids)

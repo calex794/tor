@@ -60,7 +60,7 @@ if [[ "${1:-}" == rank-parity ]]; then
   exit 0
 fi
 candidate=m3
-if [[ "${1:-}" == rank-http || "${1:-}" == rec-http ]]; then
+if [[ "${1:-}" == rank-http || "${1:-}" == rec-http || "${1:-}" == hydrate-http ]]; then
   candidate=m9b
   export HOME_RANK_BIN="$out/home-rank-probe"
   rustc --edition=2024 -D warnings -O tests/load/home_rank_probe/main.rs -o "$HOME_RANK_BIN"
@@ -72,7 +72,19 @@ fi
 
 baseline=m0
 rec_mode=0
-if [[ "${1:-}" == rec-http ]]; then
+hydrate_mode=0
+if [[ "${1:-}" == hydrate-http ]]; then
+  python3 tests/load/home_rank_hydrate.py
+  baseline=h0
+  candidate="$(cat "$out/hydrate-winner.txt")"
+  [[ "$candidate" == h0 || "$candidate" == h1 || "$candidate" == h2 ]] || exit 1
+  if [[ "$candidate" == h0 ]]; then
+    baseline=r3
+    candidate=r5
+  fi
+  export HOME_REC_FEED_ORACLE="$out/rec-feed-oracle.json"
+  hydrate_mode=1
+elif [[ "${1:-}" == rec-http ]]; then
   python3 tests/load/home_feed_parity.py
   baseline=g0
   candidate="$(cat "$out/rec-feed-winner.txt")"
@@ -93,8 +105,16 @@ cleanup() {
 trap cleanup EXIT
 
 start_server() {
-  local organic_variant="$variant" feed_variant=g0
-  if [[ "$rec_mode" == 1 ]]; then
+  local organic_variant="$variant" feed_variant=g0 release_variant=r3 hydrate_variant=h0
+  if [[ "$hydrate_mode" == 1 ]]; then
+    organic_variant=m9b
+    release_variant=r5
+    case "$variant" in
+      h0|h1|h2) hydrate_variant="$variant" ;;
+      r3|r5) release_variant="$variant" ;;
+      *) exit 1 ;;
+    esac
+  elif [[ "$rec_mode" == 1 ]]; then
     organic_variant=m9b
     feed_variant="$variant"
     if [[ "$variant" == g0 ]]; then
@@ -108,7 +128,7 @@ start_server() {
   DATABASE_URL="$TEST_DATABASE_URL" TOR_LISTEN_ADDR=127.0.0.1:3097 \
    TOR_PUBLIC_ORIGIN=http://127.0.0.1:3097 TOR_AUTH_ENABLED=1 \
    TOR_PAID_CHECKOUT_ENABLED=0 TOR_EDITORIAL_PROMOTION_ENABLED=1 \
-   TOR_CI_HOME_RELEASE_VARIANT=r3 TOR_CI_HOME_ORGANIC_VARIANT="$organic_variant" TOR_CI_HOME_FEED_VARIANT="$feed_variant" TOR_CI_HOME_SQLX_TIMING=1 TOR_CI_PERF02_POOL_TIMING=1 \
+   TOR_CI_HOME_RELEASE_VARIANT="$release_variant" TOR_CI_HOME_ORGANIC_VARIANT="$organic_variant" TOR_CI_HOME_FEED_VARIANT="$feed_variant" TOR_CI_HOME_HYDRATE_VARIANT="$hydrate_variant" TOR_CI_HOME_SQLX_TIMING=1 TOR_CI_PERF02_POOL_TIMING=1 \
    ./target/release/tor-web > "$out/server.log" 2>&1 &
   server_pid="$!"
   ready=0
@@ -170,7 +190,7 @@ for round in 1 2; do
     run_profile control 25 || true
     for rate in 5 25 100; do run_profile steady "$rate" || true; done
     cleanup
-    if [[ "$variant" == m9b || "$rec_mode" == 1 ]]; then
+    if [[ "$variant" == m9b || "$rec_mode" == 1 || "$hydrate_mode" == 1 ]]; then
       grep 'HOME_RANK_RUNTIME_LOAD' "$out/server.log" | tee "$out/rank-loads.txt"
     fi
   done
@@ -236,7 +256,7 @@ if any(r["home_acl_or_duplicate_error"]!=0 or r["home_release_oracle_error"]!=0 
        for r in rows):
     raise SystemExit("authority, release parity or SQLx evidence missing")
 # A failing M0 control remains baseline evidence. The candidate must pass.
-if any(r["mode"]=="control" and r["variant"] not in ("m0","g0") and r["k6_result"]!="PASS" for r in rows):
+if any(r["mode"]=="control" and r["variant"] not in ("m0","g0","h0","r3") and r["k6_result"]!="PASS" for r in rows):
     raise SystemExit("candidate mixed-home control failed")
 PY
 git diff --exit-code

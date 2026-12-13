@@ -149,9 +149,12 @@ fn isolated_release_query() -> &'static str {
             && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-mixed-load-01")
             && std::env::var("DATABASE_URL").as_deref()
                 == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
-            && std::env::var("TOR_CI_HOME_RELEASE_VARIANT").as_deref() == Ok("r0")
         {
-            LEGACY_RECENT_FREE_RELEASES_SQL
+            match std::env::var("TOR_CI_HOME_RELEASE_VARIANT").as_deref() {
+                Ok("r0") => LEGACY_RECENT_FREE_RELEASES_SQL,
+                Ok("r5") => include_str!("home_release_r5_probe.sql"),
+                _ => RECENT_FREE_RELEASES_SQL,
+            }
         } else {
             RECENT_FREE_RELEASES_SQL
         }

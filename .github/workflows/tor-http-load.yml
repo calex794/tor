@@ -555,9 +555,9 @@ jobs:
           # Test script refuses any database other than the disposable tor_ci,
           # and the k6 harness hardcodes a localhost-only HTTP target.
           bash tests/load/catalog_dense_100k_ci.sh
-      - name: HOME-PERF-14 M9b with exact REC fallback comparison
+      - name: HOME-PERF-17 exact M9b hydration and combined R5/G0i comparison
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'i/tor-home-mixed-load-01' }}
-        run: bash tests/load/home_mixed_ci.sh rec-http
+        run: bash tests/load/home_mixed_ci.sh hydrate-http
       - name: PERF-01 normalize existing k6 evidence
         if: always()
         run: |

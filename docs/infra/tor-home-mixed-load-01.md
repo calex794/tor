@@ -435,3 +435,41 @@ environment change. No G0/G0i/G1 measurements from the failed run.
 Repeat the unchanged SQL and HTTP acceptance with the stricter
 REC panel oracle. R5 is advanced separately in #1810; keep R3
 constant in this paired HTTP experiment.
+
+## HOME-PERF-17 — established G0i gain, next measured bottleneck
+
+Run 49137507703 at b9a68a90, job 151154612069: exact REC parity
+17/17; selected index-only G0i, rejected G1 on generic plans
+(398–403ms). Full HTTP at 25 RPS 751/751 scheduled, no drops,
+p95 26.82–28.45ms; G0 180/751, p95 1968.66–1973.25ms.
+100 RPS G0i 762/3002 full scheduled, 413 drops, 5 REC oracle
+errors; entire workflow failed. At 25 RPS G0i mixed-phase
+median 14.42–14.43ms, mixed SQL 13.26–13.27ms, REC SQL
+1.305–1.312ms; at 100 RPS pool checkout delays dominate again.
+No claim that all mixed SQL time is hydrate; screen actual
+hydrate separately.
+
+Move measured G0i DDL into independent #1835; do not merge
+this diagnostic branch. Keep G0i and R5 constant in next paired
+experiment. Port exact R5 from accepted #1810 b1bda348 (CI
+25/25, all 120 small-catalogue samples), guarded same local
+branch/DB only. R5 whole-home behavior still unproven.
+
+H0 original selected-ID hydrate; H1 drive via deduplicated
+selected IDs and correlated canonical visibility OFFSET 0,
+same winner CTE; H2 same driver but per-book live campaign
+winner ordered by priority DESC,id LIMIT 1, same current
+campaign predicates and pacing expression. Retain all original
+authority and verification of exact ID/campaign set, metadata
+and allocator. No authorization from cached data, no query
+timeouts or pool changes. Use 14 same-snapshot actual M0
+selected sets plus explicit duplicate/missing/held IDs, empty
+input and bad session (17 full-row comparisons). 36 plans
+for guest/member custom/generic; require <= min(5ms,80% H0)
+in all four profiles to qualify (diagnostic threshold). Choose
+best worst median. If no candidate qualifies, still compare
+R3/R5 with H0 and G0i held constant; no rejected arm used.
+If one qualifies, compare H0/winner with R5 and G0i fixed.
+Retain existing exact REC ID/revision oracle and all prior
+HTTP gates, 2 reversed rounds, 16 stages. No production
+deployment or overall 100 RPS acceptance until measured.
