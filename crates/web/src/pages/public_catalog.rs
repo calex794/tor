@@ -11,7 +11,9 @@ mod catalog_pagination;
 mod catalog_taxonomy_selects;
 mod day_top;
 use cards::book_cards;
-pub(crate) use day_top::{discovery_section as low_exposure_section, section as day_popularity_section};
+pub(crate) use day_top::{
+    discovery_section as low_exposure_section, section as day_popularity_section,
+};
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
 type Observer<'a> = Option<(&'a dyn ObservationIssuer, ExposureSurface)>;
 

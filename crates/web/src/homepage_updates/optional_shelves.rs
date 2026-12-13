@@ -32,7 +32,10 @@ pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
     OptionalHomeShelves { day, discovery }
 }
 
-async fn day_cards(state: &AppState, digest: Option<[u8; 32]>) -> Option<Vec<pages::PublicBookCard>> {
+async fn day_cards(
+    state: &AppState,
+    digest: Option<[u8; 32]>,
+) -> Option<Vec<pages::PublicBookCard>> {
     let cache = state.optional_home_shelves.day.as_ref()?;
     let books = cache.cards(digest, 12).await.ok()?;
     Some(books.into_iter().map(super::card).collect())

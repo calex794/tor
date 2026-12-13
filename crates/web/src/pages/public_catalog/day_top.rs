@@ -76,11 +76,7 @@ mod tests {
     #[test]
     fn discovery_is_organic_escaped_and_absent_without_cards() {
         assert!(discovery_section(&[], &HashSet::new(), None).is_empty());
-        let html = discovery_section(
-            &[book(7, "<script>unsafe</script>")],
-            &HashSet::new(),
-            None,
-        );
+        let html = discovery_section(&[book(7, "<script>unsafe</script>")], &HashSet::new(), None);
         assert!(html.contains("Откройте для себя"));
         assert!(html.contains("home-discovery-section"));
         assert!(html.contains("&lt;script&gt;unsafe&lt;/script&gt;"));
