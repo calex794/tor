@@ -1,4 +1,4 @@
-//! R3 ordered fact projection: real owner publications and exact R0 parity.
+//! Ordered release fact projection with R5 selection: real owner publications and R0 parity.
 use std::process::Command;
 use tor_accounts::services::security::generate_session_token;
 use tor_books::{
@@ -64,7 +64,7 @@ async fn check(pg: &PgShowcases, url: &str, limit: usize) -> Vec<u64> {
         .map(|row| row.split('|').next().unwrap().parse::<u64>().unwrap())
         .collect::<Vec<_>>();
     let actual = releases.iter().map(|book| book.id).collect::<Vec<_>>();
-    assert_eq!(actual, ids, "R3 exact R0 ordered IDs");
+    assert_eq!(actual, ids, "R5 exact R0 ordered IDs");
     assert!(actual.len() <= limit);
     actual
 }
@@ -201,6 +201,33 @@ async fn release_projection_preserves_order_caps_and_live_authority() {
     pg_sql(
         &url,
         &format!("UPDATE chapters SET admin_hold=false WHERE id={last}"),
+    );
+    assert_eq!(check(&pg, &url, 24).await, all);
+// Book authority and chapter authority must be checked independently.
+    pg_sql(
+        &url,
+        &format!("UPDATE books SET access_level='adult' WHERE id={}", books[1]),
+    );
+    assert!(!check(&pg, &url, 24).await.contains(&latest_id));
+    pg_sql(
+        &url,
+        &format!("UPDATE books SET access_level='basic' WHERE id={}", books[1]),
+    );
+    assert_eq!(check(&pg, &url, 24).await, all);
+    pg_sql(
+        &url,
+        &format!(
+            "UPDATE chapters SET admin_hold=true WHERE book_id={}",
+            books[1]
+        ),
+    );
+    assert!(!check(&pg, &url, 24).await.contains(&latest_id));
+    pg_sql(
+        &url,
+        &format!(
+            "UPDATE chapters SET admin_hold=false WHERE book_id={}",
+            books[1]
+        ),
     );
     assert_eq!(check(&pg, &url, 24).await, all);
     // Concurrent real publications on distinct books must commit both

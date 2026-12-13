@@ -85,21 +85,22 @@ const LEGACY_RECENT_FREE_RELEASES_SQL: &str =
              ORDER BY MAX(e.created_at) DESC,b.id DESC
              LIMIT $1";
 
-// R3: ordered immutable release facts, then live authority before top-K.
+// R5: ordered immutable release facts; check live book authority outside
+// the per-chapter lateral probe. Both predicates precede top-K.
 const RECENT_FREE_RELEASES_SQL: &str = r#"WITH RECURSIVE chosen AS (
  (SELECT f.book_id,f.chapter_id,f.released_at,ARRAY[f.book_id] AS seen,1 AS n
  FROM public.home_release_facts f
-JOIN LATERAL (
- SELECT 1 AS authorized
- FROM chapters c
-JOIN books b ON b.id=c.book_id
-JOIN chapter_publications p ON p.chapter_id=c.id
-JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
+JOIN books b ON b.id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
                AND b.access_level='basic'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND NOT b.admin_hold AND NOT b.is_deleted
-               AND c.visibility='public' AND c.access_level='free'
+JOIN LATERAL (
+ SELECT 1 AS authorized FROM chapters c
+ 
+        JOIN chapter_publications p ON p.chapter_id=c.id
+        JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+    
+ WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND c.visibility='public' AND c.access_level='free'
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
  OFFSET 0
@@ -112,17 +113,17 @@ WHERE true
  CROSS JOIN LATERAL (
    SELECT f.book_id,f.chapter_id,f.released_at
    FROM public.home_release_facts f
-JOIN LATERAL (
- SELECT 1 AS authorized
- FROM chapters c
-JOIN books b ON b.id=c.book_id
-JOIN chapter_publications p ON p.chapter_id=c.id
-JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
-WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
+JOIN books b ON b.id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
                AND b.access_level='basic'
                AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
                AND NOT b.admin_hold AND NOT b.is_deleted
-               AND c.visibility='public' AND c.access_level='free'
+JOIN LATERAL (
+ SELECT 1 AS authorized FROM chapters c
+ 
+        JOIN chapter_publications p ON p.chapter_id=c.id
+        JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+    
+ WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND c.visibility='public' AND c.access_level='free'
                AND NOT c.admin_hold AND NOT c.is_deleted
                AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
  OFFSET 0

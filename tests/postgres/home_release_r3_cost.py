@@ -140,7 +140,8 @@ def read_queries():
     old = re.search(r'const LEGACY_RECENT_FREE_RELEASES_SQL: &str =\s*"([^"]+)";', source)
     new = re.search(r'const RECENT_FREE_RELEASES_SQL: &str = r#"([^"]+)"#;', source)
     require(old is not None and new is not None, "runtime SQL extraction drift")
-    return {"r0": old[1], "r3": new[1]}
+    original = Path("tests/postgres/home_release_r3_reference.sql").read_text().rstrip("\n")
+    return {"r0": old[1], "r3": original, "r5-book-first": new[1]}
 
 
 def read_case(query, cap, hidden):
@@ -173,7 +174,7 @@ def reads():
         for cap in (1, 12, 24):
             for repeat in range(2):
                 answers = {}
-                for arm in (("r0", "r3") if repeat == 0 else ("r3", "r0")):
+                for arm in (("r0", "r5-book-first") if repeat == 0 else ("r5-book-first", "r0")):
                     evidence, result = read_case(queries[arm], cap, hidden)
                     answers[arm] = result
                     emit("READ_SAMPLE", {"arm": arm, "all_hidden": hidden, "cap": cap,
@@ -182,8 +183,8 @@ def reads():
                 if any(value is None for value in answers.values()):
                     failures += 1
                     continue
-                require(answers["r0"] == answers["r3"], "R3 ordered read parity failed")
-                require(len(answers["r3"]) == (0 if hidden else cap), "wrong read fixture size")
+                require(answers["r0"] == answers["r5-book-first"], "R5 ordered read parity failed")
+                require(len(answers["r5-book-first"]) == (0 if hidden else cap), "wrong read fixture size")
     return failures
 
 
@@ -218,7 +219,7 @@ def main():
         parity()
         emit("COST_RESULT", {"write_samples": len(before)+len(after), "read_samples": 24,
                              "read_pairs_over_budget": failures})
-        require(failures == 0, "R3 adversarial read screen exceeded 750ms; see samples")
+        require(failures == 0, "R5 adversarial read screen exceeded 750ms; see samples")
         print("HOME_RELEASE_R3_COST_PASS", flush=True)
         home_release_r4_probe.compare(read_queries(), psql, emit, require)
         parity()

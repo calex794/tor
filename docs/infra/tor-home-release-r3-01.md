@@ -180,3 +180,31 @@ record timeout separately, never consider it an empty result.
 This is comparative screening on the existing 31k-chapter
 clone; no winner promoted, no runtime or migration changes.
 Broader dense/hot 300k concurrent acceptance remains required.
+
+## HOME-PERF-15: promote R5 in the release projection draft
+
+Separate arena #1808 run 49134209625 at 956db270 measured all
+80 stages, 9600 requests. R5 2400/2400 exact, no timeout or
+error; R3 2015/2400, R4-128 1661/2400, R0 1018/2400.
+Overall workflow failed because competing arms timed out or
+encountered shared-memory allocation errors. It is not a green
+arena. R5 dense p95 4.34–12.79ms; 95% held 4.676–12.415ms;
+all held 46.219–201.55ms (still a noticeable worst case).
+Select R5 based on its correctness and robustness, not a claim
+that it is fastest for every profile.
+
+Install precisely the measured R5 query in this open draft,
+changing only the arena's fact relation name to the already
+installed production-grade projection. Verify equality against
+the original R3 -> R5 transformation. Keep original R3 in a
+test-only SQL reference; rerun the 120-arm comparison and
+the 24-read adverse screen against actual runtime R5.
+The existing migration and its write costs are unchanged.
+Extend real owner publication acceptance to check book access
+tier and the case where both chapters of the newest book are
+held, then restored. Reuse exact original R0 order oracle and
+existing rollback/concurrency/privilege checks. Historical
+absence compatibility is unchanged; no retry on timeout or
+permission error. No change to public release semantics.
+Requires new CI on this head and whole-home evidence before
+merge; keep #1813's G0/G1 HTTP experiment on R3 for isolation.

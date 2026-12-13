@@ -66,8 +66,11 @@ JOIN LATERAL (
  SELECT 1 AS authorized FROM chapters c
  {chapter_join}
  WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND {chapter_filter}"""
-    return {**queries, "r4-128": prefix(128), "r4-512": prefix(512),
-            "r5-book-first": r3.replace(needle, new_join)}
+    r5 = r3.replace(needle, new_join)
+    if r5 != queries["r5-book-first"]:
+        raise RuntimeError("runtime R5 differs from the measured transformation")
+    return {"r0": r0, "r3": r3, "r4-128": prefix(128),
+            "r4-512": prefix(512), "r5-book-first": r5}
 
 
 def scan_nodes(node):
