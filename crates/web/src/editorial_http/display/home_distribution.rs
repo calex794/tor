@@ -119,14 +119,11 @@ impl DisplayRuntime {
                 .saturating_sub(priority.started.elapsed())
                 .min(SELECT);
             if !budget.is_zero() {
-                let strip = tokio::time::timeout(
-                    budget,
-                    self.select_home_cards(headers, excluded),
-                )
-                .await
-                .ok()
-                .flatten()
-                .unwrap_or_default();
+                let strip = tokio::time::timeout(budget, self.select_home_cards(headers, excluded))
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default();
                 // A concurrent activation may have happened since the hint.
                 // Keep the already reserved fallback rather than render two
                 // promotional placements or break the allocated strip.
