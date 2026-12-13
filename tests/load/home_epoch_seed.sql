@@ -58,6 +58,3 @@ UPDATE books SET admin_hold=true WHERE id BETWEEN 4001 AND 4020
     OR id BETWEEN 99901 AND 99920;
 
 COMMIT;
-ANALYZE books;
-ANALYZE editorial_campaigns;
-ANALYZE book_recommendation_audiences;

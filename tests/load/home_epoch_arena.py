@@ -222,7 +222,22 @@ def main():
     ROOT.mkdir(parents=True,exist_ok=True)
     require(arena.psql("SELECT count(*) FROM books WHERE id BETWEEN 1 AND 100000 "
                        "AND source_identity='ci:load:book:'||id;")=="100000","wrong 100k fixture")
+    # The historical arena branch predates the pacing migration. On a
+    # checkout without it, install the exact current additive DDL only
+    # inside this already guarded disposable fixture.
+    has_target=arena.psql("""SELECT EXISTS(
+        SELECT 1 FROM information_schema.columns WHERE table_schema='public'
+        AND table_name='editorial_campaigns' AND column_name='daily_view_target');""")
+    if has_target=="f":
+        arena.psql("BEGIN;\n"+(BASE/"home_epoch_pacing_schema.sql").read_text()+"\nCOMMIT;",True)
+    else:
+        require(has_target=="t","could not inspect pacing schema")
+    require(arena.psql("""SELECT count(*) FROM pg_constraint
+        WHERE conrelid='public.editorial_campaigns'::regclass
+        AND conname='editorial_daily_view_target_check' AND convalidated;""")=="1",
+        "missing installed pacing target constraint")
     arena.psql((BASE/"home_epoch_seed.sql").read_text())
+    arena.psql("ANALYZE books; ANALYZE editorial_campaigns; ANALYZE book_recommendation_audiences;",True)
     arena.psql("INSERT INTO book_recommendation_audiences(book_id,audience) VALUES(4052,'general') "
                "ON CONFLICT(book_id) DO UPDATE SET audience=excluded.audience;")
     arena.psql((BASE/"home_epoch_broad.sql").read_text(),True)

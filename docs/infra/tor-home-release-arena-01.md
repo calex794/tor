@@ -124,3 +124,10 @@ Save throughput, physical rebuild frequency or all concurrent
 mutation paths. A single global counter still serializes relevant
 writes; further sharding or projection alternatives may be needed.
 No production changes and do not merge this diagnostic branch.
+
+Historical #1808 predates the daily-view-target migration. If the
+tested merge snapshot does not already contain it, install the exact
+additive DDL from main 28ae488d in the isolated test database only;
+require the named valid constraint before measuring. Repeat E1
+installation safely for reversed rounds. Run ANALYZE as the fixture
+owner, not as the restricted application role.

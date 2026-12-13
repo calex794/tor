@@ -8,6 +8,7 @@ BEGIN
     END IF;
 END $$;
 
+DROP TRIGGER IF EXISTS home_rank_probe_books_update ON public.books;
 DROP TRIGGER home_rank_probe_books ON public.books;
 CREATE TRIGGER home_rank_probe_books
 AFTER INSERT OR DELETE OR TRUNCATE ON public.books
@@ -38,6 +39,7 @@ AFTER UPDATE ON public.books
 REFERENCING OLD TABLE AS old_rank_rows NEW TABLE AS new_rank_rows
 FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_probe_books_changed();
 
+DROP TRIGGER IF EXISTS home_rank_probe_audiences_update ON public.book_recommendation_audiences;
 DROP TRIGGER home_rank_probe_audiences ON public.book_recommendation_audiences;
 CREATE TRIGGER home_rank_probe_audiences
 AFTER INSERT OR DELETE OR TRUNCATE ON public.book_recommendation_audiences
@@ -68,6 +70,7 @@ AFTER UPDATE ON public.book_recommendation_audiences
 REFERENCING OLD TABLE AS old_rank_rows NEW TABLE AS new_rank_rows
 FOR EACH STATEMENT EXECUTE FUNCTION public.home_rank_probe_audiences_changed();
 
+DROP TRIGGER IF EXISTS home_rank_probe_campaigns_update ON public.editorial_campaigns;
 DROP TRIGGER home_rank_probe_campaigns ON public.editorial_campaigns;
 CREATE TRIGGER home_rank_probe_campaigns
 AFTER INSERT OR DELETE OR TRUNCATE ON public.editorial_campaigns
