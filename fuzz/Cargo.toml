@@ -18,6 +18,8 @@ tor-storage = { path = "../crates/storage", default-features = false }
 tor-books = { path = "../crates/books", default-features = false }
 tor-commerce = { path = "../crates/commerce", default-features = false }
 tor-accounts = { path = "../crates/accounts", default-features = false }
+tor-ingest = { path = "../crates/ingest", default-features = false }
+image = { version = "=0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 zip = { version = "=9.8.2", default-features = false, features = ["deflate"] }
 aes-gcm = "=0.10.3"
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
@@ -109,6 +111,13 @@ bench = false
 [[bin]]
 name = "finance_allocation"
 path = "fuzz_targets/finance_allocation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "media_decode"
+path = "fuzz_targets/media_decode.rs"
 test = false
 doc = false
 bench = false

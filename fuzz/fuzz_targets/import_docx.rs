@@ -13,7 +13,27 @@ fn check(source: &[u8]) {
     }
 }
 
+fn check_entry_count(spec: &[u8]) {
+    let count = 255 + usize::from(spec.first().copied().unwrap_or_default() % 3);
+    let body = synthetic_body(spec);
+    let xml = word_xml(&body);
+    let names: Vec<_> = (0..count - 2).map(|n| format!("word/extra{n}.xml")).collect();
+    let mut members = vec![("[Content_Types].xml", b"<Types/>".as_slice()),
+                           ("word/document.xml", xml.as_bytes())];
+    members.extend(names.iter().map(|name| (name.as_str(), b"".as_slice())));
+    let result = extract_docx_text(&archive(&members));
+    if count <= 256 {
+        assert_eq!(result.unwrap(), format!("{body} &\tline\nend\n"));
+    } else {
+        assert!(result.is_err());
+    }
+}
+
 fuzz_target!(|data: &[u8]| {
+    if let Some(spec) = data.strip_prefix(b"FZD:") {
+        check_entry_count(spec);
+        return;
+    }
     check(data);
     let body = synthetic_body(data);
     let xml = word_xml(&body);

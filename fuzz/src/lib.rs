@@ -64,6 +64,7 @@ pub mod entitlement;
 pub mod finance_commands;
 pub mod finance_allocation;
 mod finance_model;
+pub mod media_decode;
 
 #[cfg(test)]
 mod quality_contracts;

@@ -66,6 +66,9 @@ def seed(root: Path) -> None:
             "=== Глава 3 ===\nТекст".encode(),
             b"FZB:\x00\x00", b"FZB:\x00\x01", b"FZB:\x00\x02",
             b"FZB:\x01\x00", b"FZB:\x01\x01", b"FZB:\x01\x02",
+            b"FZT:\x00\x00", b"FZT:\x00\x01", b"FZT:\x00\x02",
+            b"FZT:\x01\x00", b"FZT:\x01\x01", b"FZT:\x01\x02",
+            b"folder/chapter.txt", b"folder\\chapter.md",
         ],
         "import_zip": [
             good_zip,
@@ -76,6 +79,7 @@ def seed(root: Path) -> None:
             b"\x00" + second,
             b"\x01" + second,
             b"\x02\xff",
+            b"FZZ:\x00", b"FZZ:\x01", b"FZZ:\x02",
         ],
         "import_docx": [
             docx,
@@ -85,6 +89,12 @@ def seed(root: Path) -> None:
             dtd,
             b"\xff\x00",
             archive([("[Content_Types].xml", b"<Types/>"), ("word/document.xml", xml), ("../escape.txt", b"x")]),
+            b"FZD:\x00", b"FZD:\x01", b"FZD:\x02",
+        ],
+        "media_decode": [
+            b"\x00", b"\x01", b"\x02",
+            b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff\xd9", b"RIFF\x04\x00\x00\x00WEBP",
+            b"FZI:\x00", b"FZI:\x01", b"FZI:\x02",
         ],
         "account_validation": [
             b"  Alice@Example.COM  \x00Reader\x00password1234\x00password1234",
