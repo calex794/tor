@@ -541,3 +541,22 @@ Mandatory DROP_U_TARIFF_SCHEDULED_TICK_OK. This is a callable worker tick,
 not a runtime registration, timer, policy discovery or due-slot planner.
 No automatic activation or production cutover. The conservative one-slot
 per tick and 90-second budget require load review before enabling.
+
+## DROP-U2f2: bounded policy discovery and slot planning (inactive)
+
+Discover only explicit book settings with an enabled effective cadence,
+current public book/active owner and a non-exhausted cap. Return at most
+32 candidate book IDs in keyset order, never a trusted authorization. A
+caller advances the cursor even for a skipped book and wraps at exhaustion.
+The per-book planner uses a short independent transaction and SKIP LOCKED
+on Book, resolves live ownership, active user and effective settings under
+existing Book/account fences, then delegates to the existing exact due-slot
+planner using DB time. Repeated calls retain a persisted occurrence and do
+not refill the cap. A busy, missing, hidden or disabled book returns no
+work. No provider traffic, tariff mutation, lease claim or worker timer.
+PG integration checks override/inheritance discovery, excluded policies,
+page bound, locked Book, exact replay and a pause after discovery; retire
+only the synthetic test occurrence. The page limits returned candidates,
+not the worst-case number of inspected index entries; measure sparse
+catalog scans before selecting the runtime polling cadence. No new schema,
+external dependencies or production activation.
