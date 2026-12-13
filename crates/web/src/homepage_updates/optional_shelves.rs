@@ -92,19 +92,15 @@ fn insert_shelves(
     ))
 }
 
-pub(super) async fn attach(
-    state: &AppState,
-    digest: Option<[u8; 32]>,
-    html: Html<String>,
-    issuer: Option<&dyn ObservationIssuer>,
-) -> Html<String> {
-    let day_enabled = state.optional_home_shelves.day.is_some() && html.0.contains(DAY);
-    let discovery_enabled = state.optional_home_shelves.discovery.is_some()
-        && digest.is_some()
-        && html.0.contains(DISCOVERY);
-    if !day_enabled && !discovery_enabled {
-        return html;
-    }
+pub(super) struct Selection {
+    pub day: Vec<pages::PublicBookCard>,
+    pub discovery: Vec<pages::PublicBookCard>,
+    started: Instant,
+}
+
+pub(super) async fn select(state: &AppState, digest: Option<[u8; 32]>) -> Selection {
+    let day_enabled = state.optional_home_shelves.day.is_some();
+    let discovery_enabled = state.optional_home_shelves.discovery.is_some() && digest.is_some();
     let started = Instant::now();
     // Independent optional reads may time out separately, but their deadlines
     // run concurrently. Neither delays the other by another full budget.
@@ -131,16 +127,29 @@ pub(super) async fn attach(
         }
     };
     let (day, discovery) = tokio::join!(day, discovery);
+    Selection {
+        day,
+        discovery,
+        started,
+    }
+}
+
+pub(super) async fn attach(
+    state: &AppState,
+    selection: Selection,
+    html: Html<String>,
+    issuer: Option<&dyn ObservationIssuer>,
+) -> Html<String> {
+    let Selection {
+        day,
+        discovery,
+        started,
+    } = selection;
     if day.is_empty() && discovery.is_empty() {
         return html;
     }
-    let mut ids = HashSet::new();
-    let candidates = day
-        .iter()
-        .chain(&discovery)
-        .filter(|book| ids.insert(book.id))
-        .cloned()
-        .collect::<Vec<_>>();
+    // The shared allocator has already made these candidate IDs unique.
+    let candidates = day.iter().chain(&discovery).cloned().collect::<Vec<_>>();
     let cover_budget = TOTAL_BUDGET
         .saturating_sub(started.elapsed())
         .min(Duration::from_millis(30));
