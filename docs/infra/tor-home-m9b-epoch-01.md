@@ -151,3 +151,35 @@ No runtime selector change; no deployment. Default-off remains.
 
 Synchronize with main f58cb769; its one changed roadmap document
 does not intersect the draft paths.
+
+## HOME-PERF-24b: remedy and regression for related-book writes
+
+Run 49162743485 on ee483ad4: installed fresh and upgrade migration
+smoke passed, including the new UPSERT and empty-transition checks.
+Both demo/tests and foundation failed to compile only the new inversion
+diagnostic: its helper returned Transaction<'_> tied to a borrowed pool,
+although PgPool::begin owns the pooled connection. Return
+Transaction<'static, Postgres>; no unsafe lifetime extension.
+The old-order 40P01 reproduction has not executed yet.
+
+The source-level lock inversion is sufficient to prepare a targeted
+remedy in the draft while retaining the old-order diagnostic as an
+independent control. PgRecommendationPolicy now locks the source Book
+FOR NO KEY UPDATE (still serializes source settings, ownership and
+ordinary Book writers, but compatible with FK KEY SHARE). Write the
+related-book DELETE/INSERT before the audience CAS UPSERT. Keep all
+operations in one transaction, existing eligibility/actor checks, and
+existing expected-revision semantics. The audience write is last,
+so no new Book FK lock is acquired after the home-rank epoch.
+The new real-repository regression runs under the existing
+book_related_pg acceptance invocation: explicitly hold target B
+FOR UPDATE, observe the actual repository waiting on B, perform a
+relevant audience insert on B and commit, then require A's repository
+update to succeed with both epoch increments persisted. Also exercise
+opposite links and revision-only UPSERTs through the repository.
+
+This is a candidate remedy, not a confirmed runtime result. The old
+raw-SQL diagnostic intentionally keeps the previous order; it must
+reproduce 40P01 while the actual repository regression must succeed.
+Other writer paths, deletion cascades and retention/load remain
+independent blockers. No activation or deployment.

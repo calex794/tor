@@ -738,3 +738,6 @@ async fn enot_creation_links_are_atomic_and_replay_safe() {
     assert_eq!(edges, 2);
     pool.close().await;
 }
+
+#[path = "book_related_pg/recommendation_epoch.rs"]
+mod recommendation_epoch;

@@ -3,7 +3,7 @@
 use super::concurrency::{pid, wait_for_block};
 use super::*;
 
-async fn begin(pool: &PgPool, book: i64) -> Transaction<'_, Postgres> {
+async fn begin(pool: &PgPool, book: i64) -> Transaction<'static, Postgres> {
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("SET LOCAL lock_timeout='8s'")
         .execute(&mut *tx)

@@ -92,7 +92,9 @@ impl PgRecommendationPolicy {
             return Err(RecommendationPolicyError::Invalid);
         }
         let mut tx = self.pool.begin().await?;
-        let owner:Option<i64>=sqlx::query_scalar("SELECT id FROM books WHERE id=$1 AND (owner_user_id=$2 OR $3) AND NOT is_deleted FOR UPDATE")
+        // Serialize source settings and ownership changes without conflicting
+        // with foreign-key KEY SHARE locks from other books' relation writes.
+        let owner:Option<i64>=sqlx::query_scalar("SELECT id FROM books WHERE id=$1 AND (owner_user_id=$2 OR $3) AND NOT is_deleted FOR NO KEY UPDATE")
             .bind(book).bind(actor.actor.user_id.get()).bind(actor.administrator).fetch_optional(&mut *tx).await?;
         if owner.is_none() {
             return Err(RecommendationPolicyError::NotFound);
@@ -114,8 +116,6 @@ impl PgRecommendationPolicy {
         if i64::try_from(related.len()).ok() != Some(eligible) {
             return Err(RecommendationPolicyError::NotFound);
         }
-        sqlx::query("INSERT INTO book_recommendation_audiences(book_id,audience,revision) VALUES($1,$2,$3) ON CONFLICT(book_id) DO UPDATE SET audience=EXCLUDED.audience,revision=EXCLUDED.revision,updated_at=now()")
-            .bind(book).bind(audience).bind(expected+1).execute(&mut *tx).await?;
         // Audience/related-book CAS does not depend on a second content review.
         sqlx::query("DELETE FROM book_recommendation_relations WHERE book_id=$1")
             .bind(book)
@@ -123,6 +123,10 @@ impl PgRecommendationPolicy {
             .await?;
         sqlx::query("INSERT INTO book_recommendation_relations(book_id,related_book_id) SELECT $1,unnest($2::bigint[])")
             .bind(book).bind(related).execute(&mut *tx).await?;
+        // Acquire relation/FK locks before the audience write can take the
+        // shared home-rank epoch. No new Book locks after that epoch write.
+        sqlx::query("INSERT INTO book_recommendation_audiences(book_id,audience,revision) VALUES($1,$2,$3) ON CONFLICT(book_id) DO UPDATE SET audience=EXCLUDED.audience,revision=EXCLUDED.revision,updated_at=now()")
+            .bind(book).bind(audience).bind(expected+1).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(expected + 1)
     }
