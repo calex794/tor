@@ -127,11 +127,10 @@ mod tests {
         let mut genres = cards([12, 11]);
         genres[0].genres = vec!["A".into(), "B".into()];
         genres[1].genres = vec!["B".into()];
-        let html =
-            crate::pages::home_observed(&latest, &HashSet::new(), &[], &[], &genres, None).0;
+        let html = crate::pages::home_observed(&latest, &HashSet::new(), &[], &[], &genres, None).0;
         for id in [20, 12, 11] {
-            assert_eq!(html.matches(&format!("href=\"/books/{id}\"")).count(), 1);
+            let href = format!("href=\"/books/{id}\"");
+            assert_eq!(html.matches(href.as_str()).count(), 1);
         }
     }
-
 }
