@@ -45,7 +45,9 @@ impl PgExposure {
         .map_err(|_| ExposureError::Unavailable)?
     }
 
-    async fn home_underexposed_snapshot_inner(&self) -> Result<HomeDiscoverySnapshot, ExposureError> {
+    async fn home_underexposed_snapshot_inner(
+        &self,
+    ) -> Result<HomeDiscoverySnapshot, ExposureError> {
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
         let (checked_at_epoch, until_epoch, healthy) = observation_window(&mut tx).await?;
@@ -56,7 +58,10 @@ impl PgExposure {
                 .bind(MIN_OBSERVED_SAMPLE)
                 .bind(MIN_OBSERVER_COVERAGE_PERCENT)
                 .bind(LOW_CONFIRMED_VIEWS)
-                .bind(i64::try_from(MAX_HOME_DISCOVERY_BOOKS).map_err(|_| ExposureError::Unavailable)?)
+                .bind(
+                    i64::try_from(MAX_HOME_DISCOVERY_BOOKS)
+                        .map_err(|_| ExposureError::Unavailable)?,
+                )
                 .fetch_all(&mut *tx)
                 .await?;
             for (book_id, opportunities, rendered, views) in counts {

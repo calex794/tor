@@ -142,7 +142,9 @@ async fn underexposed_selection_requires_confirmed_evidence_and_live_weighted_re
     let duplicate = snapshot.rows[0].clone();
     snapshot.rows.push(duplicate);
     assert_eq!(
-        store.home_underexposed_cards(actor, &digest, &snapshot).await,
+        store
+            .home_underexposed_cards(actor, &digest, &snapshot)
+            .await,
         Err(FeedbackError::Invalid)
     );
     snapshot.rows.pop();
