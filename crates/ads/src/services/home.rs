@@ -6,6 +6,16 @@ use crate::domain::{
 use async_trait::async_trait;
 use tor_contracts::recommendation::ReaderInterests;
 
+/// One request can reserve at most this many canonical homepage identities.
+pub const MAX_HOME_EXCLUSIONS: usize = 100;
+
+pub(crate) fn validate_exclusions(ids: &[i64]) -> Result<(), EditorialError> {
+    if ids.len() > MAX_HOME_EXCLUSIONS || ids.iter().any(|&id| id <= 0) {
+        return Err(EditorialError::Invalid);
+    }
+    Ok(())
+}
+
 #[async_trait]
 pub trait HomeShelfStore: Send + Sync {
     async fn home_cards(&self, viewer: Option<&Viewer>) -> Result<Vec<HomeCard>, EditorialError>;
@@ -25,6 +35,20 @@ pub trait HomeShelfStore: Send + Sync {
         _interests: Option<&ReaderInterests>,
     ) -> Result<Vec<HomeCard>, EditorialError> {
         self.home_cards_with_pacing(viewer, pacing).await
+    }
+
+    async fn home_cards_excluding(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        interests: Option<&ReaderInterests>,
+        excluded: &[i64],
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        // A store without exclusion support must not silently ignore the set.
+        if !excluded.is_empty() {
+            return Err(EditorialError::Unavailable);
+        }
+        self.home_cards_with_interests(viewer, pacing, interests).await
     }
 
     async fn home_pacing_targets(&self) -> Result<Vec<CampaignTarget>, EditorialError> {
@@ -65,8 +89,22 @@ impl<'a> HomeShelf<'a> {
         if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
             return Err(EditorialError::Invalid);
         }
+        self.cards_excluding(viewer, pacing, interests, &[]).await
+    }
+
+    pub async fn cards_excluding(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        interests: Option<&ReaderInterests>,
+        excluded: &[i64],
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        validate_exclusions(excluded)?;
+        if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
+            return Err(EditorialError::Invalid);
+        }
         self.store
-            .home_cards_with_interests(viewer, pacing, interests)
+            .home_cards_excluding(viewer, pacing, interests, excluded)
             .await
     }
 
