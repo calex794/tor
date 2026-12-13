@@ -55,6 +55,7 @@ if [[ "${1:-}" == rank-parity ]]; then
   rustc --edition=2024 -D warnings -O tests/load/home_rank_probe/main.rs -o "$HOME_RANK_BIN"
   python3 tests/load/home_rank_pg.py
   python3 tests/load/home_rank_freshness.py
+  python3 tests/load/home_rank_singleflight.py
   git diff --exit-code
   exit 0
 fi

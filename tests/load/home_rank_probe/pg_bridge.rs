@@ -4,10 +4,28 @@ use crate::ranked::RankedIndex;
 use std::io::{self, Read};
 use std::time::Instant;
 
-fn fields(line: &str) -> Vec<u64> {
+pub(crate) fn fields(line: &str) -> Vec<u64> {
     line.split_ascii_whitespace()
         .map(|field| field.parse().expect("invalid snapshot field"))
         .collect()
+}
+
+pub(crate) fn book_row(line: &str) -> Book {
+    let f = fields(line);
+    let [id, created, campaign, tier, public] = f[..] else {
+        panic!("invalid book row")
+    };
+    assert!(id > 0 && tier <= 3 && public <= 1);
+    Book {
+        id,
+        created,
+        campaign,
+        tier: tier as u8,
+        // Canonical SQL view already applies audience and lifecycle.
+        audience: 0,
+        public: public == 1,
+        pending_deletion: false,
+    }
 }
 
 pub fn run() {
@@ -37,23 +55,7 @@ pub fn run() {
         bucket,
     };
     let books: Vec<_> = lines
-        .map(|line| {
-            let f = fields(line);
-            let [id, created, campaign, tier, public] = f[..] else {
-                panic!("invalid book row")
-            };
-            assert!(id > 0 && tier <= 3 && public <= 1);
-            Book {
-                id,
-                created,
-                campaign,
-                tier: tier as u8,
-                // Canonical SQL view already applies audience and lifecycle.
-                audience: 0,
-                public: public == 1,
-                pending_deletion: false,
-            }
-        })
+        .map(book_row)
         .collect();
     assert_eq!(books.len(), count as usize);
     assert!(books.windows(2).all(|pair| pair[0].id < pair[1].id));

@@ -273,3 +273,35 @@ generation refresh must be singleflight and memory-bounded before
 any production proposal. Do not equate MVCC snapshot consistency
 with post-commit revocation of a response already in flight.
 No production timeout/pool changes, merge, or deployment.
+
+## HOME-ALGO-07: resident candidate index and singleflight replay
+
+Run 49121758355 at 0087bea5 passed all 14 parity and 14 freshness
+cases, four logical clock gates, grants and overlapping MVCC.
+Integration and repository rules green; advisory scanner red.
+
+Keep one M9b generation in a long-lived isolated Rust process.
+Load accepts only the captured epoch/window; query separately
+checks that token against the fresh database stamp before choosing
+IDs. The coordinator serializes refresh ownership and the test
+transport under one mutex; concurrent callers re-read authority
+after refresh, never serve old data for a new epoch. The fast
+request path reads only epoch, viewer/session/tier and Hide state,
+not the full catalogue or M0. Compare 72 requests in six waves
+of 12 clients against independent SQL oracles outside the timed
+path (same revision and bucket; ignore wall-clock now_epoch).
+Cold and committed hold/recovery require one build each; warm,
+rollback and viewer revocation require zero. Inject a failed
+capture and require an explicit error, then successful retry.
+Assert the Rust process independently rejects a stale generation.
+Record rebuild/transfer time, authority latency, selection time,
+and resident payload bounds separately. The coordinator retains
+one published generation and builds at most one replacement;
+the 128 MiB diagnostic two-generation buffer envelope excludes
+metadata/transport/RSS and is not a production memory limit.
+
+This is a serialized test IPC transport, not production async
+singleflight, a SQLx connection pool, an HTTP rate test, or a
+complete A4 allocator comparison. The error injection covers a
+single failed capture, not prolonged database outage or process
+restart. No runtime source, production database or VPS changes.

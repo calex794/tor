@@ -4,6 +4,7 @@ mod concurrent;
 mod model;
 mod pg_bridge;
 mod ranked;
+mod resident;
 mod select;
 
 use bitmap::{BitIndex, CompactIndex};
@@ -96,6 +97,10 @@ fn trial(n: usize, sparse: bool) {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--resident") {
+        resident::run();
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--pg-bridge") {
         pg_bridge::run();
         return;
