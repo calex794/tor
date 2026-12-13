@@ -1,7 +1,8 @@
 //! HOME-05E1: source separation for the mixed homepage only.
 //! Selection keeps the existing exact owner-cap feasibility and relevance.
 //! The final stable merge enforces hard promotional spacing without new draws.
-use super::{allocate_scored, Allocation, Candidate, MixError, Policy, Source};
+use super::{allocate_scored_with_personalization, Allocation, Candidate, MixError, Source};
+use crate::domain::home_policy::HomePolicy;
 use std::collections::VecDeque;
 
 pub(crate) fn allocate_home_scored(
@@ -9,17 +10,27 @@ pub(crate) fn allocate_home_scored(
     scores: &[u8],
     seed: i64,
 ) -> Result<Allocation, MixError> {
+    allocate_home_configured(candidates, scores, seed, HomePolicy::default())
+}
+
+pub(crate) fn allocate_home_configured(
+    candidates: &[Candidate],
+    scores: &[u8],
+    seed: i64,
+    config: HomePolicy,
+) -> Result<Allocation, MixError> {
     let organic = candidates
         .iter()
         .filter(|card| card.source == Source::Organic && card.weight > 0)
         .count();
-    let mut policy = Policy::mixed_preview();
-    // Paid remains disabled. There must be a possible organic separator
-    // between every pair of selected promotions, even in a tiny inventory.
-    policy.editorial_limit = policy
-        .editorial_limit
-        .min(u32::try_from(organic.saturating_add(1)).map_err(|_| MixError::Limit)?);
-    let mut result = allocate_scored(candidates, scores, policy, seed)?;
+    let policy = config.allocation_policy(u32::try_from(organic).map_err(|_| MixError::Limit)?);
+    let mut result = allocate_scored_with_personalization(
+        candidates,
+        scores,
+        policy,
+        seed,
+        config.personalization_percent(),
+    )?;
     result.indices = separate_promotions(candidates, &result.indices)?;
     result.spacing_relaxations = result
         .indices
@@ -180,4 +191,64 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn configured_personalization_preserves_default_and_exact_twenty_draw_share() {
+        for draw in 0..40 {
+            assert_eq!(super::super::personalized_draw(draw, 80), draw % 5 != 4);
+        }
+        for percent in (0..=100).step_by(5) {
+            let count = (0..20)
+                .filter(|&draw| super::super::personalized_draw(draw, percent))
+                .count();
+            assert_eq!(count, (percent / 5) as usize);
+        }
+    }
+
+    #[test]
+    fn configured_row_keeps_source_caps_and_spacing_for_short_and_full_inventory() {
+        for slots in [10_u32, 11, 20, 40] {
+            for organic in [0, 1, 4, 15, 50] {
+                let cap = slots.div_ceil(2).min(10);
+                let config = HomePolicy::new(slots, cap, 0, 30, slots - cap).unwrap();
+                let candidates = (0..organic + 20)
+                    .map(|index| {
+                        item(
+                            index,
+                            if index < organic {
+                                Source::Organic
+                            } else if index == organic {
+                                Source::Paid
+                            } else {
+                                Source::Editorial
+                            },
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let result = allocate_home_configured(
+                    &candidates,
+                    &vec![24; candidates.len()],
+                    1,
+                    config,
+                )
+                .unwrap();
+                let sources = result
+                    .indices
+                    .iter()
+                    .map(|&index| candidates[index].source)
+                    .collect::<Vec<_>>();
+                let promotions = sources
+                    .iter()
+                    .filter(|&&source| source == Source::Editorial)
+                    .count();
+                assert!(sources.len() <= slots as usize);
+                assert!(promotions <= cap as usize);
+                assert!(!sources.contains(&Source::Paid));
+                assert!(sources
+                    .windows(2)
+                    .all(|pair| pair.contains(&Source::Organic)));
+            }
+        }
+    }
+
 }
