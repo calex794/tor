@@ -102,16 +102,22 @@ async fn homepage_with_session(
         Vec::new()
     };
 
-    let mut optional = optional_shelves::select(&state, session_digest).await;
     let editorial = state
         .editorial
         .clone()
         .map(|runtime| runtime.with_home_covers(state.covers.clone()));
-    let priority = match &editorial {
-        Some(runtime) => Some(runtime.home_priority(headers).await),
-        None => None,
+    let priority = async {
+        match &editorial {
+            Some(runtime) => Some(runtime.home_priority(headers).await),
+            None => None,
+        }
     };
-    let reserved = priority.as_ref().map(|plan| plan.reserved()).unwrap_or_default();
+    let (mut optional, priority) =
+        tokio::join!(optional_shelves::select(&state, session_digest), priority);
+    let reserved = priority
+        .as_ref()
+        .map(|plan| plan.reserved())
+        .unwrap_or_default();
     let base = shelf_allocation::allocate(
         latest,
         releases,
@@ -138,26 +144,34 @@ async fn homepage_with_session(
     );
     excluded.sort_unstable();
     excluded.dedup();
-    let promotion = match (editorial.as_ref(), priority) {
-        (Some(runtime), Some(plan)) => Some(
-            runtime
-                .complete_home(headers, plan, &excluded, issuer.as_deref())
-                .await,
-        ),
-        _ => None,
+    let promotion = async {
+        match (editorial.as_ref(), priority) {
+            (Some(runtime), Some(plan)) => Some(
+                runtime
+                    .complete_home(headers, plan, &excluded, issuer.as_deref())
+                    .await,
+            ),
+            _ => None,
+        }
     };
-    let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates).await?;
-    let html = cover_http::homepage_with_cdn(
-        &state,
-        &base.latest,
-        &base.releases,
-        &base.rising,
-        &base.genres,
-        &covers,
-        issuer.as_deref(),
-    )
-    .await?;
-    let html = optional_shelves::attach(&state, optional, html, issuer.as_deref()).await;
+    let organic = async {
+        let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates).await?;
+        let html = cover_http::homepage_with_cdn(
+            &state,
+            &base.latest,
+            &base.releases,
+            &base.rising,
+            &base.genres,
+            &covers,
+            issuer.as_deref(),
+        )
+        .await?;
+        Ok::<_, StatusCode>(
+            optional_shelves::attach(&state, optional, html, issuer.as_deref()).await,
+        )
+    };
+    let (promotion, html) = tokio::join!(promotion, organic);
+    let html = html?;
     Ok(match promotion {
         Some(markup) => markup.insert(html),
         None => html,
