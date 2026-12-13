@@ -82,3 +82,23 @@ test. A second failure in book_delayed_schedule_pg expected book
 established; do not modify that test or production scheduler to hide
 it. Re-run the full suite. Sync to HOME-04 accepted main 8114b2f1,
 no overlapping files. Not approved for production deployment.
+
+## Concurrent identity and read visibility gate
+
+Keep the already accepted installed-upgrade snapshot and source rollback
+evidence. Add an independent PostgreSQL concurrency test to the existing
+migration job, using only the unused publication pointer from the
+ci:r3-upgrade fixture in tor_migrations_upgrade. Two ordered interleavings:
+release event insert then chapter reassignment, and reassignment then
+release insert. Require actual observed blocking via pg_blocking_pids,
+not a scheduling sleep. A separate repeatable-read transaction spans
+both commits; a read-committed observer must see only committed facts.
+Compare canonical/projected identity and release time during each
+transaction and after commit; require exact global parity. Also check
+source deletion cascade, rollback restoration and committed cleanup
+of this synthetic fixture. All sessions have bounded timeouts and
+are closed on errors. No production query, migration, or permissions
+changed. This test assumes the same-owner fixture reassignment and
+synthetic event deletion are allowed by the installed schema; CI
+must establish that assumption. Read/write cost, pathological skew,
+maintenance timing, and complete mixed HTTP capacity remain open.

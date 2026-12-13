@@ -125,6 +125,7 @@ SQL
   apply tor_migrations_upgrade "${migrations[@]:release_index}"
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade \
     -f tests/postgres/home-release-r3-verify.sql
+  python3 tests/postgres/home_release_r3_concurrency.py
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade \
     -f tests/postgres/auth-profile-03a-verify.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh \
