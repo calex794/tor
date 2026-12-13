@@ -1,6 +1,6 @@
 //! F-04 homepage orchestration: new additions and real free chapter releases.
 //! This is a read-only public projection. B remains the only publisher.
-pub(super) mod day_top;
+pub(super) mod optional_shelves;
 use super::{cover_http, pages, public_cards, AppState};
 use axum::{
     http::{header, HeaderValue, StatusCode},
@@ -177,7 +177,7 @@ async fn homepage_with_session(
         issuer.as_deref(),
     )
     .await?;
-    Ok(day_top::attach(&state, session_digest, html, issuer.as_deref()).await)
+    Ok(optional_shelves::attach(&state, session_digest, html, issuer.as_deref()).await)
 }
 
 #[cfg(test)]

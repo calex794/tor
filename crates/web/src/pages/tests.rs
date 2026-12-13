@@ -542,7 +542,9 @@ fn ui_05_home_order_preserves_ssr_cards_and_private_reader_shell() {
         genres: Vec::new(),
     }])
     .0;
-    for name in ["latest", "releases", "editorial", "rising", "genres", "day"] {
+    for name in [
+        "latest", "releases", "editorial", "rising", "genres", "day", "discovery",
+    ] {
         assert!(html.contains(&format!(r#"data-tor-home-block="{name}""#)));
         assert!(html.contains(&format!(r#"data-tor-home-order-item="{name}""#)));
     }

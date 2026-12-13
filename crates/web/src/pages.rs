@@ -49,7 +49,7 @@ pub(crate) mod book_card_parts;
 mod public_catalog;
 pub(crate) mod reader_toc_assets;
 mod seo_head;
-pub(crate) use public_catalog::day_popularity_section;
+pub(crate) use public_catalog::{day_popularity_section, low_exposure_section};
 pub use public_catalog::{
     catalog, catalog_search_observed, home, home_observed, CatalogPageQuery, PublicBookCard,
 };

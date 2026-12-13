@@ -5,7 +5,9 @@ use crate::domain::exposure::{ExposureError, LOW_CONFIRMED_VIEWS};
 use sqlx::{Postgres, Row, Transaction};
 use std::{collections::BTreeSet, time::Duration};
 
+mod cache;
 mod underexposed;
+pub use cache::HomeDiscoveryCache;
 
 pub(in crate::repositories) const MAX_HOME_DISCOVERY_BOOKS: usize = 512;
 

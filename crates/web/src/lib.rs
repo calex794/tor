@@ -134,7 +134,7 @@ struct AppState {
     follow_control: Option<book_follow_page::FollowBookControl>,
     covers: Option<cover_delivery::CoverDelivery>,
     editorial: Option<editorial_http::display::DisplayRuntime>,
-    day_popularity: Option<tor_search::repositories::showcases::DayPopularityCache>,
+    optional_home_shelves: homepage_updates::optional_shelves::OptionalHomeShelves,
 }
 /// Wiring mode is explicit; availability of a private admin shell does not
 /// enable wallet checkout, encrypted S3 grants or Layer reading.
@@ -561,7 +561,7 @@ fn make_router_with_paid_checkout(
         recommendation_http::Runtime::new(accounts.clone(), cookies.clone())
     });
     let editorial = editorial_http::display::configured(postgres.as_ref(), follow_control.as_ref());
-    let day_popularity = homepage_updates::day_top::configured(postgres.as_ref());
+    let optional_home_shelves = homepage_updates::optional_shelves::configured(postgres.as_ref());
     let app = app
         .with_state(AppState {
             books: repo,
@@ -580,7 +580,7 @@ fn make_router_with_paid_checkout(
                 && std::env::var("TOR_PAID_CHECKOUT_ENABLED").as_deref() == Ok("1"),
             covers,
             editorial,
-            day_popularity,
+            optional_home_shelves,
             follow_control,
         })
         .merge(api)

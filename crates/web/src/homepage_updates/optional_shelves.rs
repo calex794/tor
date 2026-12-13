@@ -1,0 +1,170 @@
+//! Two opt-in shelves share one deadline, one cover lookup and existing SSR authority.
+use crate::{cover_http, pages, AppState};
+use axum::response::Html;
+use std::{collections::HashSet, time::Duration};
+use tokio::time::Instant;
+use tor_books::repositories::PgCatalog;
+use tor_contracts::exposure::ObservationIssuer;
+use tor_recommendations::repositories::{
+    exposure::{HomeDiscoveryCache, PgExposure},
+    PgRecommendations,
+};
+use tor_search::repositories::showcases::DayPopularityCache;
+
+const DAY: &str = r#"<div data-tor-home-block="day"></div>"#;
+const DISCOVERY: &str = r#"<div data-tor-home-block="discovery"></div>"#;
+const SELECT_BUDGET: Duration = Duration::from_millis(150);
+const TOTAL_BUDGET: Duration = Duration::from_millis(200);
+
+#[derive(Clone)]
+pub(super) struct OptionalHomeShelves {
+    day: Option<DayPopularityCache>,
+    discovery: Option<HomeDiscoveryCache>,
+}
+
+pub(super) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
+    let day = catalog
+        .filter(|_| std::env::var("TOR_DAY_POPULARITY_ENABLED").as_deref() == Ok("1"))
+        .map(|catalog| DayPopularityCache::new(catalog.pool()));
+    let discovery = catalog
+        .filter(|_| std::env::var("TOR_HOME_DISCOVERY_ENABLED").as_deref() == Ok("1"))
+        .map(|catalog| HomeDiscoveryCache::new(PgExposure::new(catalog.pool())));
+    OptionalHomeShelves { day, discovery }
+}
+
+async fn day_cards(state: &AppState, digest: Option<[u8; 32]>) -> Option<Vec<pages::PublicBookCard>> {
+    let cache = state.optional_home_shelves.day.as_ref()?;
+    let books = cache.cards(digest, 12).await.ok()?;
+    Some(books.into_iter().map(super::card).collect())
+}
+
+async fn discovery_cards(
+    state: &AppState,
+    digest: Option<[u8; 32]>,
+) -> Option<Vec<pages::PublicBookCard>> {
+    let cache = state.optional_home_shelves.discovery.as_ref()?;
+    let digest = digest?;
+    let catalog = state.postgres.as_ref()?;
+    let (accounts, _) = state.follow_control.as_ref()?.browser_context();
+    let actor = accounts.session_actor(&digest).await.ok()??;
+    let snapshot = cache.snapshot()?;
+    let books = PgRecommendations::new(catalog.pool())
+        .home_underexposed_cards(actor.actor.user_id.get(), &digest, &snapshot)
+        .await
+        .ok()?;
+    Some(
+        books
+            .into_iter()
+            .filter_map(|book| {
+                Some(pages::PublicBookCard {
+                    id: u64::try_from(book.book_id).ok()?,
+                    title: book.title,
+                    language: book.language,
+                    author_name: (!book.author_name.is_empty()).then_some(book.author_name),
+                    genres: book.genres,
+                })
+            })
+            .collect(),
+    )
+}
+
+fn insert_shelves(
+    html: Html<String>,
+    day: &[pages::PublicBookCard],
+    discovery: &[pages::PublicBookCard],
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+) -> Html<String> {
+    let day = pages::day_popularity_section(day, covers, issuer);
+    let discovery = pages::low_exposure_section(discovery, covers, issuer);
+    Html(html.0.replacen(
+        DAY,
+        &format!(r#"<div data-tor-home-block="day">{day}</div>"#),
+        1,
+    ).replacen(
+        DISCOVERY,
+        &format!(r#"<div data-tor-home-block="discovery">{discovery}</div>"#),
+        1,
+    ))
+}
+
+pub(super) async fn attach(
+    state: &AppState,
+    digest: Option<[u8; 32]>,
+    html: Html<String>,
+    issuer: Option<&dyn ObservationIssuer>,
+) -> Html<String> {
+    let day_enabled = state.optional_home_shelves.day.is_some() && html.0.contains(DAY);
+    let discovery_enabled = state.optional_home_shelves.discovery.is_some()
+        && digest.is_some()
+        && html.0.contains(DISCOVERY);
+    if !day_enabled && !discovery_enabled {
+        return html;
+    }
+    let started = Instant::now();
+    // Independent optional reads may time out separately, but their deadlines
+    // run concurrently. Neither delays the other by another full budget.
+    let day = async {
+        if day_enabled {
+            tokio::time::timeout(SELECT_BUDGET, day_cards(state, digest))
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    };
+    let discovery = async {
+        if discovery_enabled {
+            tokio::time::timeout(SELECT_BUDGET, discovery_cards(state, digest))
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        }
+    };
+    let (day, discovery) = tokio::join!(day, discovery);
+    if day.is_empty() && discovery.is_empty() {
+        return html;
+    }
+    let mut ids = HashSet::new();
+    let candidates = day
+        .iter()
+        .chain(&discovery)
+        .filter(|book| ids.insert(book.id))
+        .cloned()
+        .collect::<Vec<_>>();
+    let cover_budget = TOTAL_BUDGET
+        .saturating_sub(started.elapsed())
+        .min(Duration::from_millis(30));
+    let covers = tokio::time::timeout(
+        cover_budget,
+        cover_http::cover_card_ids(state.covers.as_ref(), &candidates),
+    )
+    .await
+    .ok()
+    .and_then(Result::ok)
+    .unwrap_or_default();
+    let html = insert_shelves(html, &day, &discovery, &covers, issuer);
+    let remaining = TOTAL_BUDGET.saturating_sub(started.elapsed());
+    if covers.is_empty() || remaining.is_zero() {
+        return html;
+    }
+    let ids = candidates
+        .iter()
+        .filter(|book| covers.contains(&book.id))
+        .map(|book| book.id)
+        .collect::<Vec<_>>();
+    match tokio::time::timeout(
+        remaining,
+        cover_http::opt_in_cdn_html(state.covers.as_ref(), Html(html.0.clone()), &ids),
+    )
+    .await
+    {
+        Ok(Ok((projected, _))) => projected,
+        _ => html,
+    }
+}

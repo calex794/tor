@@ -8,13 +8,49 @@ pub(crate) fn section(
     covers: &HashSet<u64>,
     issuer: Option<&dyn ObservationIssuer>,
 ) -> String {
+    render(books, covers, issuer, Shelf::Day)
+}
+
+pub(crate) fn discovery_section(
+    books: &[PublicBookCard],
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+) -> String {
+    render(books, covers, issuer, Shelf::Discovery)
+}
+
+enum Shelf {
+    Day,
+    Discovery,
+}
+
+fn render(
+    books: &[PublicBookCard],
+    covers: &HashSet<u64>,
+    issuer: Option<&dyn ObservationIssuer>,
+    shelf: Shelf,
+) -> String {
     if books.is_empty() {
         return String::new();
     }
+    let (id, heading, explanation, label) = match shelf {
+        Shelf::Day => (
+            "day",
+            "Топ дня",
+            "По подтверждённым завершениям бесплатных глав за последние 24 завершённых часа.",
+            "Популярные книги за сутки",
+        ),
+        Shelf::Discovery => (
+            "discovery",
+            "Откройте для себя",
+            "По вашим интересам: книги с малым числом подтверждённых просмотров карточек за последние 24 завершённых часа.",
+            "Книги по вашим интересам",
+        ),
+    };
     let observer: Observer<'_> = issuer.map(|issuer| (issuer, ExposureSurface::Home));
     format!(
-        "<section class=\"section home-day-section\" aria-labelledby=\"home-day\"><div class=\"container\"><div class=\"home-section-header-row\"><header class=\"ui-section-header\"><h2 id=\"home-day\" class=\"ui-section-header__title\">Топ дня</h2><p>По подтверждённым завершениям бесплатных глав за последние 24 завершённых часа.</p></header></div>{}</div></section>",
-        book_cards(books, true, "Популярные книги за сутки", covers, observer)
+        "<section class=\"section home-{id}-section\" aria-labelledby=\"home-{id}\"><div class=\"container\"><div class=\"home-section-header-row\"><header class=\"ui-section-header\"><h2 id=\"home-{id}\" class=\"ui-section-header__title\">{heading}</h2><p>{explanation}</p></header></div>{}</div></section>",
+        book_cards(books, true, label, covers, observer)
     )
 }
 
@@ -35,6 +71,22 @@ mod tests {
     #[test]
     fn empty_rank_does_not_invent_popularity() {
         assert!(section(&[], &HashSet::new(), None).is_empty());
+    }
+
+    #[test]
+    fn discovery_is_organic_escaped_and_absent_without_cards() {
+        assert!(discovery_section(&[], &HashSet::new(), None).is_empty());
+        let html = discovery_section(
+            &[book(7, "<script>unsafe</script>")],
+            &HashSet::new(),
+            None,
+        );
+        assert!(html.contains("Откройте для себя"));
+        assert!(html.contains("home-discovery-section"));
+        assert!(html.contains("&lt;script&gt;unsafe&lt;/script&gt;"));
+        assert!(!html.contains("<script>"));
+        assert!(!html.contains("Топ дня"));
+        assert!(!html.contains("data-editorial-campaign"));
     }
 
     #[test]
