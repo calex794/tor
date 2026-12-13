@@ -181,7 +181,9 @@ pub(super) fn exposure(
 mod tests {
     use super::*;
     use tor_reading::services::audience::{ClosedReadingCounts, ClosedReadingQuality};
-    use tor_recommendations::services::flow_signals::{evaluate, transition, Episode, Reason, Status};
+    use tor_recommendations::services::flow_signals::{
+        evaluate, transition, Episode, Reason, Status,
+    };
 
     fn report() -> ClosedReadingReport {
         ClosedReadingReport {
@@ -225,7 +227,9 @@ mod tests {
         );
         assert_eq!(completion.evidence.current, Some(60));
         assert_eq!(
-            evaluate(completion.rule, completion.evidence).unwrap().status,
+            evaluate(completion.rule, completion.evidence)
+                .unwrap()
+                .status,
             Status::Active
         );
 
@@ -256,7 +260,9 @@ mod tests {
             assert_eq!(observation.evidence.current, Some(0));
             assert!(observation.evidence.comparable());
             assert_eq!(
-                evaluate(observation.rule, observation.evidence).unwrap().status,
+                evaluate(observation.rule, observation.evidence)
+                    .unwrap()
+                    .status,
                 Status::Active
             );
         }
