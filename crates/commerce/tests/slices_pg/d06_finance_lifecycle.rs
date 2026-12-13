@@ -177,7 +177,7 @@ async fn post(f: &RefundFixture, model: &mut Model, request: i64, amount: i64) {
            step_up_issued_at,step_up_expires_at)
          VALUES($1,$2,clock_timestamp()+interval '1 hour',$3,
            'finance.payout.post.v1',$4,$5,$6,
-           clock_timestamp(),clock_timestamp()+interval '5 minutes')",
+           statement_timestamp(),statement_timestamp()+interval '5 minutes')",
     )
     .bind(f.moderator)
     .bind(session.as_slice())
