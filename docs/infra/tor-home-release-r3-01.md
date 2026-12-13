@@ -102,3 +102,40 @@ changed. This test assumes the same-owner fixture reassignment and
 synthetic event deletion are allowed by the installed schema; CI
 must establish that assumption. Read/write cost, pathological skew,
 maintenance timing, and complete mixed HTTP capacity remain open.
+
+## Independent write-cost and hidden-prefix gate
+
+Run 49049131572 at 9762cacb passed Integration CI 25/25, repository
+rules, static scan, installed rollback and both observed contention
+interleavings. Mixed HTTP diagnostics #1813 (run 49126949176) used
+R3 with M9b; complete at 5 RPS, still overloaded at 25/100 RPS.
+This is not a standalone R3 merge acceptance.
+
+At the exact installed pre-R3 boundary create an independent,
+disposable PostgreSQL clone. Seed 30,000 recent held releases, 30
+older visible releases and 1,000 pointers without a first-release
+event. Compare the original schema and the actual additive migration
+on identical logical cohorts: chapter creation and release insertion
+batches 1/100/1000, three repetitions each, 36 committed writes.
+Reset the batch after each sample; verify exact source/projection
+parity after post-migration writes and cleanup. Measure statement
+execution, separate synchronous commit latency, EXPLAIN WAL records,
+bytes and full-page images, buffer dirties, relation/index size and
+migration elapsed time. The pre/post sequence is not randomized and
+does not control WAL checkpoint/cache history; EXPLAIN WAL excludes
+commit-only/deferred work. It measures the real synthetic SQL
+inserts, not full owner Save throughput. Report raw samples as well
+as medians; do not infer a production write SLA from this small run.
+
+In the same clone after migration, extract unchanged R0/R3 runtime
+SQL and compare complete ordered rows for caps 1/12/24, with a
+30k hidden prefix and with every book held, two reversed arm
+orders (24 reads). Each arm uses a rollback-only transaction and
+750ms experimental statement screen; record timeout explicitly,
+never replace it by an empty result. Any timed-out pair fails the
+screen after all samples are emitted. Drop only the clone created
+by this run; original retained upgrade and real-author acceptance
+fixtures are untouched. No runtime or migration changes. This test
+does not establish continuous writer contention, production
+maintenance window or complete mixed-home acceptance. No merge or
+deployment while gates remain open.

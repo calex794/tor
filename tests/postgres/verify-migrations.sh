@@ -122,6 +122,7 @@ SQL
   apply tor_migrations_upgrade "${migrations[@]:privacy_index:$((release_index-privacy_index))}"
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade \
     -f tests/postgres/home-release-r3-seed.sql
+  python3 tests/postgres/home_release_r3_cost.py
   apply tor_migrations_upgrade "${migrations[@]:release_index}"
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade \
     -f tests/postgres/home-release-r3-verify.sql
