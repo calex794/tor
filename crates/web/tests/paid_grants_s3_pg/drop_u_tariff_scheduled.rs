@@ -12,6 +12,8 @@ mod fences;
 mod recovery;
 #[path = "drop_u_tariff_scheduled/stress.rs"]
 mod stress;
+#[path = "drop_u_tariff_scheduled/tick.rs"]
+mod tick;
 #[path = "drop_u_tariff_scheduled/two_pack.rs"]
 mod two_pack;
 
@@ -297,6 +299,7 @@ pub(super) async fn verify(
     assert_eq!(fixture.failed_reads.load(Ordering::SeqCst), 1);
     assert_eq!(fixture.counters(), "0|2|t|502|0|2");
     println!("DROP_U_TARIFF_STRESS_SINGLE_OK");
+    Box::pin(tick::verify(url, (owner, session), (store, kek))).await;
 }
 
 async fn verify_occurrence(
