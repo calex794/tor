@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 
 OUT = Path(os.environ["HOME_ORGANIC_EVIDENCE"])
@@ -106,10 +107,12 @@ def main():
              explain("before-index-member", "m0", uid, digest, "force_custom_plan")]
     # Same additional index in both HTTP arms. It is not a migration or
     # a production index decision. Measure its build time and disk bytes.
+    started = time.monotonic()
     psql("""CREATE INDEX home_organic_probe_recent_idx ON public.books(created_at DESC,id DESC)
              WHERE visibility='public' AND visibility_status='active'
                AND NOT admin_hold AND NOT is_deleted;
              ANALYZE public.books;""", True)
+    build_and_analyze_ms = (time.monotonic()-started)*1000
     size = int(psql("SELECT pg_relation_size('public.home_organic_probe_recent_idx');"))
     cases = [compare("guest", "NULL", "NULL")]
     for reader, actor, token in members:
@@ -119,7 +122,7 @@ def main():
         compare("revoked", uid, digest,
                 f"UPDATE sessions SET revoked_at=now() WHERE user_id={uid} AND token_hash={digest};"),
         compare("expired", uid, digest,
-                f"UPDATE sessions SET expires_at=now()-interval '1 second' WHERE user_id={uid} AND token_hash={digest};"),
+                f"UPDATE sessions SET expires_at=created_at+interval '1 microsecond' WHERE user_id={uid} AND token_hash={digest};"),
         compare("held-newest", "NULL", "NULL",
                 "UPDATE books SET admin_hold=true WHERE id BETWEEN 99961 AND 99980;"),
     ])
@@ -127,7 +130,8 @@ def main():
         for mode in ("force_custom_plan", "force_generic_plan"):
             for variant in QUERIES:
                 plans.append(explain(label, variant, actor, token, mode))
-    evidence = {"cases": cases, "plans": plans, "extra_index_bytes": size}
+    evidence = {"cases": cases, "plans": plans, "extra_index_bytes": size,
+                "index_build_and_analyze_ms": build_and_analyze_ms}
     (OUT/"summary.json").write_text(json.dumps(evidence, indent=2)+"\n")
     print("HOME_ORGANIC_PARITY", json.dumps(evidence), flush=True)
 

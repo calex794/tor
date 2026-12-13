@@ -48,6 +48,8 @@
                WHERE scan.id>0 AND scan.visibility='public'
                  AND scan.visibility_status='active'
                  AND NOT scan.admin_hold AND NOT scan.is_deleted
+                 AND ($1::bigint IS NULL OR EXISTS(SELECT 1 FROM users u JOIN sessions s ON s.user_id=u.id
+              WHERE u.id=$1 AND u.account_state='active' AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now()))
                ORDER BY scan.created_at DESC,scan.id DESC
                LIMIT (SELECT slots/4 FROM budget)
              ), bounds AS (
@@ -79,6 +81,8 @@
                WHERE scan.id>0 AND scan.visibility='public'
                  AND scan.visibility_status='active'
                  AND NOT scan.admin_hold AND NOT scan.is_deleted
+                 AND ($1::bigint IS NULL OR EXISTS(SELECT 1 FROM users u JOIN sessions s ON s.user_id=u.id
+              WHERE u.id=$1 AND u.account_state='active' AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now()))
                  AND scan.id>=(SELECT id FROM pivot)
                  AND NOT EXISTS(SELECT 1 FROM recent r WHERE r.id=scan.id)
                ORDER BY scan.id
@@ -100,6 +104,8 @@
                WHERE scan.id>0 AND scan.visibility='public'
                  AND scan.visibility_status='active'
                  AND NOT scan.admin_hold AND NOT scan.is_deleted
+                 AND ($1::bigint IS NULL OR EXISTS(SELECT 1 FROM users u JOIN sessions s ON s.user_id=u.id
+              WHERE u.id=$1 AND u.account_state='active' AND s.token_hash=$2 AND s.revoked_at IS NULL AND s.expires_at>now()))
                  AND scan.id<(SELECT id FROM pivot)
                  AND NOT EXISTS(SELECT 1 FROM recent r WHERE r.id=scan.id)
                ORDER BY scan.id

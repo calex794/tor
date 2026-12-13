@@ -125,3 +125,12 @@ Two reversed rounds, 4 controls + 5/25/100 arrivals/s per arm,
 Preflight plans are evidence, not proof of production speed;
 M1 control must pass and every authority/release check must pass.
 Do not merge diagnostic code/index. No production changes.
+
+Preflight refinement: add the exact same actor/session validity
+predicate redundantly to the outer canonical book scans so an invalid
+session does not traverse the whole catalogue. The original visible
+gate still runs inside every candidate lookup; no change in authority.
+Expiry fixture respects the existing expires_at > created_at constraint
+by using created_at + 1 microsecond, with the session already created in
+the earlier committed seed. Measure diagnostic index build plus ANALYZE
+wall time (not isolated write cost). All mutations roll back.
