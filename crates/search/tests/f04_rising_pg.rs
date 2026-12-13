@@ -4,6 +4,9 @@ use sqlx::PgPool;
 use std::time::{Duration, Instant};
 use tor_search::{repositories::showcases::PgShowcases, services::showcases::RisingShowcases};
 
+#[path = "f04_rising_pg/day_popularity.rs"]
+mod day_popularity;
+
 const BOOK: i64 = 99810;
 const CHAPTER: i64 = 99820;
 const SECOND_CHAPTER: i64 = 99821;
@@ -219,6 +222,7 @@ async fn f_04_rising_rejects_repeat_readers_owner_and_revoked_publication() {
         sqlx::query(reset).execute(&pool).await.unwrap();
         assert!(is_rising(&shelf).await, "restored public Book can return");
     }
+    day_popularity::verify(&pool).await;
     // This test intentionally uses the one-time tor_ci disposable instance;
     // no data, tokens or events are projected to the running site.
 }

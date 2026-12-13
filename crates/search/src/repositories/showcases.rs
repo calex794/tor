@@ -174,16 +174,12 @@ impl ReleaseShowcaseRepository for PgShowcases {
     }
 }
 
-macro_rules! rising_sql {
-    ($filter:expr) => {
+// The weekly growth and daily popularity projections share the same C proof
+// and current publication gate. Only the time range and owner rule differ.
+macro_rules! verified_free_reader_source {
+    ($window:literal, $owner:literal) => {
         concat!(
-            "WITH periods AS (
-               SELECT c.book_id, c.user_id,
-                 MAX(CASE WHEN c.completed_at >= now() - interval '7 days'
-                          THEN 1 ELSE 0 END) AS current_reader,
-                 MAX(CASE WHEN c.completed_at < now() - interval '7 days'
-                          THEN 1 ELSE 0 END) AS previous_reader
-               FROM reader_chapter_completions c
+            "               FROM reader_chapter_completions c
                JOIN users u ON u.id=c.user_id AND u.account_state='active'
                JOIN books valid ON valid.id=c.book_id
                JOIN chapters chapter ON chapter.id=c.chapter_id
@@ -200,9 +196,13 @@ macro_rules! rising_sql {
                  AND e.payload->>'chapter_id'=c.chapter_id::text
                  AND e.payload->>'version_id'=c.first_version_id::text
                  AND e.payload->>'authority'='C-verified-free-position'
-               WHERE c.completed_at >= now() - interval '14 days'
+               WHERE ",
+            $window,
+            "
                  AND c.purchase_id IS NULL
-                 AND c.user_id<>valid.owner_user_id
+                 AND ",
+            $owner,
+            "
                  AND valid.visibility='public'
                  AND valid.visibility_status='active'
                  AND valid.access_level='basic'
@@ -211,7 +211,29 @@ macro_rules! rising_sql {
                  AND chapter.visibility='public' AND chapter.access_level='free'
                  AND NOT chapter.admin_hold AND NOT chapter.is_deleted
                  AND (chapter.reader_released_at IS NULL OR chapter.reader_released_at<=now())
-               GROUP BY c.book_id,c.user_id
+"
+        )
+    };
+}
+
+mod popularity;
+pub use popularity::{DayPopularity, DayPopularitySnapshot, DAY_POPULARITY_SQL};
+
+macro_rules! rising_sql {
+    ($filter:expr) => {
+        concat!(
+            "WITH periods AS (
+               SELECT c.book_id, c.user_id,
+                 MAX(CASE WHEN c.completed_at >= now() - interval '7 days'
+                          THEN 1 ELSE 0 END) AS current_reader,
+                 MAX(CASE WHEN c.completed_at < now() - interval '7 days'
+                          THEN 1 ELSE 0 END) AS previous_reader
+",
+            verified_free_reader_source!(
+                "c.completed_at >= now() - interval '14 days'",
+                "c.user_id<>valid.owner_user_id"
+            ),
+            "               GROUP BY c.book_id,c.user_id
              ), growth AS (
                SELECT book_id,
                  SUM(current_reader) AS this_week,
