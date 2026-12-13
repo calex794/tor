@@ -82,8 +82,7 @@ pub(super) async fn verify(pool: &PgPool) {
     assert!(snapshot.rows.len() <= 512);
     assert_eq!(snapshot.until_epoch % 3600, 0);
     assert!(snapshot.rows.windows(2).all(|pair| {
-        (pair[0].confirmed_readers, pair[0].book_id)
-            > (pair[1].confirmed_readers, pair[1].book_id)
+        (pair[0].confirmed_readers, pair[0].book_id) > (pair[1].confirmed_readers, pair[1].book_id)
     }));
     assert_eq!(
         snapshot
