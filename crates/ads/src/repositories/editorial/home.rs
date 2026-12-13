@@ -31,6 +31,95 @@ impl HomeShelfStore for PgEditorial {
         if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
             return Err(EditorialError::Invalid);
         }
+        let rows = if let Some(cache) = &self.home_rank {
+            match cache.rows(&self.pool, viewer).await {
+                Ok(rows) => rows,
+                Err(_) => self.sql_home_rows(viewer).await?,
+            }
+        } else {
+            self.sql_home_rows(viewer).await?
+        };
+        if rows.len() > MAX_CANDIDATES {
+            return Err(EditorialError::Unavailable);
+        }
+        let Some(first) = rows.first() else {
+            return Ok(Vec::new());
+        };
+        let bucket: i64 = first.try_get("bucket")?;
+        let now_epoch: i64 = first.try_get("now_epoch")?;
+        let mut candidates = Vec::with_capacity(rows.len());
+        let mut cards = Vec::with_capacity(rows.len());
+        for row in rows {
+            let book_id: i64 = row.try_get("book_id")?;
+            let title: String = row.try_get("title")?;
+            let owner_user_id: Option<i64> = row.try_get("owner_user_id")?;
+            let campaign: Option<i64> = row.try_get("campaign_id")?;
+            let revision: Option<i64> = row.try_get("revision")?;
+            let priority: Option<i16> = row.try_get("priority")?;
+            let (source, weight, card) = match (campaign, revision, priority) {
+                (Some(campaign_id), Some(revision), Some(priority))
+                    if campaign_id > 0 && revision > 0 && (0..=100).contains(&priority) =>
+                {
+                    let base =
+                        u32::try_from(priority).map_err(|_| EditorialError::Unavailable)? + 1;
+                    let target: Option<i64> = row.try_get("daily_view_target")?;
+                    let weight = match (pacing, target) {
+                        (Some(snapshot), Some(daily_views))
+                            if row.try_get::<bool, _>("pacing_eligible")? && daily_views > 0 =>
+                        {
+                            snapshot.weight(
+                                base,
+                                CampaignTarget {
+                                    campaign_id,
+                                    book_id,
+                                    revision,
+                                    daily_views: u64::try_from(daily_views)
+                                        .map_err(|_| EditorialError::Unavailable)?,
+                                },
+                                now_epoch,
+                            )
+                        }
+                        _ => base,
+                    };
+                    (
+                        Source::Editorial,
+                        weight,
+                        HomeCard::Editorial(EditorialCard {
+                            campaign_id,
+                            revision,
+                            book_id,
+                            title,
+                            slot: PromotionSlot::HomePromoStrip,
+                        }),
+                    )
+                }
+                (None, None, None) => (Source::Organic, 1, HomeCard::Organic { book_id, title }),
+                _ => return Err(EditorialError::Unavailable),
+            };
+            candidates.push(Candidate {
+                book_id,
+                owner_user_id,
+                source,
+                weight,
+            });
+            cards.push(card);
+        }
+        let allocation = allocate(&candidates, Policy::mixed_preview(), bucket)
+            .map_err(|_| EditorialError::Unavailable)?;
+        let selected = allocation
+            .indices
+            .into_iter()
+            .map(|index| cards[index].clone())
+            .collect();
+        Ok(selected)
+    }
+}
+
+impl PgEditorial {
+    pub(super) async fn sql_home_rows(
+        &self,
+        viewer: Option<&Viewer>,
+    ) -> Result<Vec<sqlx::postgres::PgRow>, EditorialError> {
         let mut tx = self.pool.begin().await?;
         limits(&mut tx, true).await?;
         // Active assignments are classified exclusively as editorial before
@@ -126,78 +215,6 @@ impl HomeShelfStore for PgEditorial {
             .await?;
         // The entire candidate snapshot is owned; no DB checkout during allocation.
         tx.commit().await?;
-        if rows.len() > MAX_CANDIDATES {
-            return Err(EditorialError::Unavailable);
-        }
-        let Some(first) = rows.first() else {
-            return Ok(Vec::new());
-        };
-        let bucket: i64 = first.try_get("bucket")?;
-        let now_epoch: i64 = first.try_get("now_epoch")?;
-        let mut candidates = Vec::with_capacity(rows.len());
-        let mut cards = Vec::with_capacity(rows.len());
-        for row in rows {
-            let book_id: i64 = row.try_get("book_id")?;
-            let title: String = row.try_get("title")?;
-            let owner_user_id: Option<i64> = row.try_get("owner_user_id")?;
-            let campaign: Option<i64> = row.try_get("campaign_id")?;
-            let revision: Option<i64> = row.try_get("revision")?;
-            let priority: Option<i16> = row.try_get("priority")?;
-            let (source, weight, card) = match (campaign, revision, priority) {
-                (Some(campaign_id), Some(revision), Some(priority))
-                    if campaign_id > 0 && revision > 0 && (0..=100).contains(&priority) =>
-                {
-                    let base =
-                        u32::try_from(priority).map_err(|_| EditorialError::Unavailable)? + 1;
-                    let target: Option<i64> = row.try_get("daily_view_target")?;
-                    let weight = match (pacing, target) {
-                        (Some(snapshot), Some(daily_views))
-                            if row.try_get::<bool, _>("pacing_eligible")? && daily_views > 0 =>
-                        {
-                            snapshot.weight(
-                                base,
-                                CampaignTarget {
-                                    campaign_id,
-                                    book_id,
-                                    revision,
-                                    daily_views: u64::try_from(daily_views)
-                                        .map_err(|_| EditorialError::Unavailable)?,
-                                },
-                                now_epoch,
-                            )
-                        }
-                        _ => base,
-                    };
-                    (
-                        Source::Editorial,
-                        weight,
-                        HomeCard::Editorial(EditorialCard {
-                            campaign_id,
-                            revision,
-                            book_id,
-                            title,
-                            slot: PromotionSlot::HomePromoStrip,
-                        }),
-                    )
-                }
-                (None, None, None) => (Source::Organic, 1, HomeCard::Organic { book_id, title }),
-                _ => return Err(EditorialError::Unavailable),
-            };
-            candidates.push(Candidate {
-                book_id,
-                owner_user_id,
-                source,
-                weight,
-            });
-            cards.push(card);
-        }
-        let allocation = allocate(&candidates, Policy::mixed_preview(), bucket)
-            .map_err(|_| EditorialError::Unavailable)?;
-        let selected = allocation
-            .indices
-            .into_iter()
-            .map(|index| cards[index].clone())
-            .collect();
-        Ok(selected)
+        Ok(rows)
     }
 }

@@ -41,3 +41,41 @@ updates, campaign time edges and rollback. No diagnostic environment gate.
 - Plan DDL lock window and rollout; no VPS changes from this PR.
 
 Do not merge the diagnostic branches #1808 or #1813.
+
+## HOME-PERF-23b: opt-in runtime
+
+R5 #1810 accepted 25/25, merged as 54423b9b. Bring that entire main tree
+into this draft; the E1 schema paths and R5 paths are disjoint.
+E1 migration job 151204115120 emitted HOME_RANK_E1_SCHEMA_AND_ROLLBACK_PASS
+on both fresh and retained installations. Full head acceptance is separate.
+
+Promote the measured M9b compact/ranked ordinal algorithm and unchanged H0
+hydration. Source view rec_materializable_books is defined by
+202611049992_s020_rec_tier_materialization.sql: books visibility/status,
+lifecycle, hold, deletion, age tier and audience. These are E1 dependencies.
+A numeric tier of 3 denotes absence from the view. Bounds retain the
+original raw public/active/nonheld/nondeleted ID walk rather than using
+viewer-dependent visibility. All owner/title/receipt/pacing fields are
+loaded live in the same repeatable-read transaction as the authority query.
+Hydrated IDs and winning campaign IDs must exactly match the selection.
+The original SQL allocation and query remain unchanged.
+
+Default PgEditorial::new still uses only SQL. Explicit new_with_ranked_home
+enables the candidate path for acceptance; no deployment flag or live
+routing change yet. The cache is shared across clones. Cold, busy, stale,
+over-limit and mismatched generations return to exact live SQL, never an
+old generation. A single owned asynchronous refresh holds the refresh
+slot; no HTTP request waits on its mutex and no checkout waits for a
+refresh. At most current/replacement or current/retired generation
+buffers may persist; the 64 MiB generation limit is for resident
+arrays, not total transient memory/RSS. Snapshot row limit 1,001,000;
+more than 4,096 live Hide IDs also falls back rather than truncating.
+One-second minimum spacing between refresh starts limits rebuild storms.
+These refresh/fallback changes are not the measured diagnostic path;
+actual opt-in load, memory, fallback frequency, cancellation, stale/time
+edges and exact SQL/browser parity must be measured before activation.
+
+No diagnostic environment variables or H1/H2 variants in the candidate.
+Unit tests cover half-open time token and shared live visibility SQL.
+Full PostgreSQL runtime comparison and sustained mixed workload remain
+open. Do not merge or deploy this draft based on compile/unit CI alone.
