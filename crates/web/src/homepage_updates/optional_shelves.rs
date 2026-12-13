@@ -95,7 +95,7 @@ fn insert_shelves(
 pub(super) struct Selection {
     pub day: Vec<pages::PublicBookCard>,
     pub discovery: Vec<pages::PublicBookCard>,
-    started: Instant,
+    selection_elapsed: Duration,
 }
 
 pub(super) async fn select(state: &AppState, digest: Option<[u8; 32]>) -> Selection {
@@ -130,7 +130,7 @@ pub(super) async fn select(state: &AppState, digest: Option<[u8; 32]>) -> Select
     Selection {
         day,
         discovery,
-        started,
+        selection_elapsed: started.elapsed(),
     }
 }
 
@@ -143,16 +143,18 @@ pub(super) async fn attach(
     let Selection {
         day,
         discovery,
-        started,
+        selection_elapsed,
     } = selection;
     if day.is_empty() && discovery.is_empty() {
         return html;
     }
     // The shared allocator has already made these candidate IDs unique.
     let candidates = day.iter().chain(&discovery).cloned().collect::<Vec<_>>();
-    let cover_budget = TOTAL_BUDGET
-        .saturating_sub(started.elapsed())
-        .min(Duration::from_millis(30));
+    // Account only for optional work; unrelated editorial/base I/O runs
+    // under its own deadline and must not consume the optional cover budget.
+    let remaining_budget = TOTAL_BUDGET.saturating_sub(selection_elapsed);
+    let started = Instant::now();
+    let cover_budget = remaining_budget.min(Duration::from_millis(30));
     let covers = tokio::time::timeout(
         cover_budget,
         cover_http::cover_card_ids(state.covers.as_ref(), &candidates),
@@ -162,7 +164,7 @@ pub(super) async fn attach(
     .and_then(Result::ok)
     .unwrap_or_default();
     let html = insert_shelves(html, &day, &discovery, &covers, issuer);
-    let remaining = TOTAL_BUDGET.saturating_sub(started.elapsed());
+    let remaining = remaining_budget.saturating_sub(started.elapsed());
     if covers.is_empty() || remaining.is_zero() {
         return html;
     }
