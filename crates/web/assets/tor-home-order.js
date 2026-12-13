@@ -2,12 +2,18 @@
 (() => {
   'use strict';
   const KEY = 'torHomeOrder.v1';
-  const IDS = Object.freeze(['latest', 'releases', 'editorial', 'rising', 'genres']);
+  const LEGACY_IDS = Object.freeze(['latest', 'releases', 'editorial', 'rising', 'genres']);
+  const IDS = Object.freeze([...LEGACY_IDS, 'day']);
   const VALID = new Set(IDS);
 
   function normalize(value) {
-    if (!Array.isArray(value) || value.length !== IDS.length ||
-        new Set(value).size !== IDS.length || !value.every(id => VALID.has(id))) {
+    if (!Array.isArray(value)) return IDS.slice();
+    if (value.length === LEGACY_IDS.length && new Set(value).size === LEGACY_IDS.length &&
+        value.every(id => LEGACY_IDS.includes(id))) {
+      return [...value, 'day'];
+    }
+    if (value.length !== IDS.length || new Set(value).size !== IDS.length ||
+        !value.every(id => VALID.has(id))) {
       return IDS.slice();
     }
     return value.slice();

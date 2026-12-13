@@ -5,6 +5,8 @@ use std::{collections::HashSet, fmt::Write};
 use tor_search::services::catalog_taxonomy::CatalogTaxonomyView;
 
 mod cards;
+mod day_top;
+pub(crate) use day_top::section as day_popularity_section;
 mod catalog_active_filters;
 mod catalog_filters;
 mod catalog_pagination;
