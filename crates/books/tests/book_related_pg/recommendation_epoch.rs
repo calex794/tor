@@ -34,9 +34,7 @@ async fn wait_block(pool: &PgPool, waiter: i32, holder: i32) {
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn recommendation_epoch_relation_locks_precede_audience_write() {
     let url = std::env::var("TEST_DATABASE_URL").expect("disposable PostgreSQL required");
-    assert!(
-        url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci")
-    );
+    assert!(url.starts_with("postgresql://tor_app:") && url.ends_with("@127.0.0.1:5432/tor_ci"));
     let pool = PgPool::connect(&url).await.unwrap();
     let dedicated = PgPoolOptions::new()
         .max_connections(1)
