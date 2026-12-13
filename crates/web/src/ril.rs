@@ -18,6 +18,7 @@ use tor_route_intelligence::{classify, RouteObservation};
 use tor_traffic_behavior::SqlCostEvent;
 
 pub(crate) mod flow;
+pub(crate) mod home_phases;
 mod sqlx_observer;
 use tor_traffic_behavior::{
     repositories::PgRilRollups,
@@ -134,7 +135,26 @@ async fn observe(
     let trace_id = crate::observability::new_trace_id();
     request.extensions_mut().insert(trace_id);
     let started = Instant::now();
-    let (mut response, sql_measurement) = sqlx_observer::observe(next.run(request), started).await;
+    // Numeric diagnostic response header in the exact isolated load job only.
+    let home_sqlx_enabled = *CI_HOME_SQLX_ON.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("calex794/tor")
+            && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-mixed-load-01")
+            && std::env::var("DATABASE_URL").as_deref()
+                == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
+            && std::env::var("TOR_CI_HOME_SQLX_TIMING").as_deref() == Ok("1")
+    });
+    let (operation, phase_header) = home_phases::observe(
+        sqlx_observer::observe(next.run(request), started),
+        home_sqlx_enabled && measured_home_get,
+    )
+    .await;
+    let (mut response, sql_measurement) = operation;
+    if let Some(header) = phase_header
+        && let Ok(value) = HeaderValue::from_str(&header)
+    {
+        response.headers_mut().insert("x-tor-ci-home-phases", value);
+    }
     let elapsed = started.elapsed();
     let status = response.status().as_u16();
     // CI-only ~1-in-16 hash-sampled Book GETs. Never emit SQL, cookies, trace
@@ -167,15 +187,6 @@ async fn observe(
             measured.pool_acquire_max_us
         );
     }
-    // Numeric diagnostic response header in the exact isolated load job only.
-    let home_sqlx_enabled = *CI_HOME_SQLX_ON.get_or_init(|| {
-        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
-            && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("calex794/tor")
-            && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-mixed-load-01")
-            && std::env::var("DATABASE_URL").as_deref()
-                == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
-            && std::env::var("TOR_CI_HOME_SQLX_TIMING").as_deref() == Ok("1")
-    });
     if home_sqlx_enabled
         && measured_home_get
         && let Some(measured) = sql_measurement.as_ref()

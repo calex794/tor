@@ -46,6 +46,50 @@ const queryTime = new Trend('home_sqlx_client_ms', true);
 const acquireCount = new Trend('home_sqlx_acquires');
 const acquireTime = new Trend('home_sqlx_acquire_total_ms', true);
 const acquireMax = new Trend('home_sqlx_acquire_max_ms', true);
+const phaseRequired = __ENV.HOME_PHASES_REQUIRED === '1';
+const phaseNames = ['latest','releases','rising','public_covers','public_render','session',
+  'mixed','mixed_covers','mixed_cdn','fallback','other'];
+const phaseMissing = new Counter('home_phase_missing');
+const phaseMeasured = new Counter('home_phase_measured');
+const phaseTrends = {};
+for (const name of phaseNames) {
+  phaseTrends[name] = {
+    wall: new Trend('home_phase_'+name+'_wall_ms', true),
+    query: new Trend('home_phase_'+name+'_query_ms', true),
+    acquire: new Trend('home_phase_'+name+'_acquire_ms', true),
+    calls: new Counter('home_phase_'+name+'_calls'),
+  };
+}
+function recordPhases(res, page, total) {
+  if (!phaseRequired || !page) return;
+  const raw = String(res.headers['X-Tor-Ci-Home-Phases'] || '');
+  const rows = raw.split(';').map(part => part.split('='));
+  const parsed = {};
+  let valid = rows.length === phaseNames.length;
+  for (const [name, value] of rows) {
+    const v = (value || '').split(',').map(Number);
+    if (!phaseNames.includes(name) || parsed[name] || v.length !== 6 ||
+        !v.every(n => Number.isSafeInteger(n) && n >= 0)) valid = false;
+    parsed[name] = v;
+  }
+  if (valid) {
+    const sums = [2,3,4,5].map(i => phaseNames.reduce((sum,n) => sum + parsed[n][i], 0));
+    valid = total.length === 5 && sums.every((n,i) => n === total[i]);
+  }
+  phaseMissing.add(valid ? 0 : 1);
+  phaseMeasured.add(valid ? 1 : 0);
+  if (!valid) return;
+  for (const name of phaseNames) {
+    const [visits,wall,queries,query,acquires,acquire] = parsed[name];
+    const m = phaseTrends[name];
+    m.calls.add(visits);
+    if (visits > 0) m.wall.add(wall/1000);
+    if (visits > 0 || queries > 0 || acquires > 0) {
+      m.query.add(query/1000);
+      m.acquire.add(acquire/1000);
+    }
+  }
+}
 function recordSqlx(res, page) {
   if (!sqlxRequired) return;
   const raw = String(res.headers['X-Tor-Ci-Home-Sqlx'] || '');
@@ -53,6 +97,7 @@ function recordSqlx(res, page) {
   const values = match ? match.slice(1).map(Number) : [];
   const valid = values.length === 5 && values.every(Number.isSafeInteger) &&
     values[0] > 0 && values[2] > 0 && values[3] >= values[4];
+  recordPhases(res, page, values);
   measured.add(page && valid ? 1 : 0);
   noEvidence.add(page && !valid ? 1 : 0);
   if (!page || !valid) return;
@@ -86,6 +131,7 @@ export const options = {
     home_release_oracle_error: ['count==0'],
     home_http_or_cache_error: ['count==0'],
     ...(sqlxRequired ? { home_sqlx_missing: ['count==0'] } : {}),
+    ...(phaseRequired ? { home_phase_missing: ['count==0'] } : {}),
   },
 };
 

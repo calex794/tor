@@ -123,6 +123,7 @@ impl<S: Subscriber> Layer<S> for SqlxCompletionLayer {
             if let Some(seconds) = visitor.seconds.filter(|v| v.is_finite() && *v >= 0.0) {
                 let elapsed = (seconds * 1_000_000.0).round() as u64;
                 if elapsed <= MAX_US_PER_REQUEST {
+                    super::home_phases::acquire(elapsed);
                     let _ = QUERY_COUNTER.try_with(|counter| {
                         let _ = counter.pool_acquires.try_update(
                             Ordering::Relaxed,
@@ -154,6 +155,7 @@ impl<S: Subscriber> Layer<S> for SqlxCompletionLayer {
             // SQLx client timing includes transport and response consumption,
             // and must NOT be mistaken for PostgreSQL server execution time.
             let elapsed = (seconds * 1_000_000.0).round() as u64;
+            super::home_phases::query(elapsed);
             let _ = QUERY_COUNTER.try_with(|counter| {
                 let _ = counter
                     .completed

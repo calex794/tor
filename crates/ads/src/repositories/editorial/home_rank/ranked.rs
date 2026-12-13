@@ -1,7 +1,7 @@
 //! M9b: exact rank selection for small Hide sets, with an M9a fallback.
 //! No approximation to campaign count, rotation, or source exclusion.
 use super::bitmap::CompactIndex;
-use super::model::{Book, EDITORIAL_LIMIT, Selection, Viewer};
+use super::model::{Book, Selection, Viewer, EDITORIAL_LIMIT};
 use std::mem::size_of;
 
 const SMALL_HIDE_LIMIT: usize = 64;
@@ -14,9 +14,14 @@ struct CampaignRanks {
 
 impl CampaignRanks {
     fn build(ordered: Vec<u32>) -> Self {
-        let mut inverse: Vec<_> = ordered.iter().enumerate()
+        let mut inverse: Vec<_> = ordered
+            .iter()
+            .enumerate()
             .map(|(rank, &ordinal)| {
-                (ordinal, u32::try_from(rank).expect("campaign rank exceeds u32"))
+                (
+                    ordinal,
+                    u32::try_from(rank).expect("campaign rank exceeds u32"),
+                )
             })
             .collect();
         inverse.sort_unstable_by_key(|&(ordinal, _)| ordinal);
@@ -44,8 +49,8 @@ impl CampaignRanks {
         if count == 0 {
             return Vec::new();
         }
-        let start = ((u128::from(viewer.bucket) * EDITORIAL_LIMIT as u128)
-            % count as u128) as usize;
+        let start =
+            ((u128::from(viewer.bucket) * EDITORIAL_LIMIT as u128) % count as u128) as usize;
         // Translate a rank in the filtered list to one in the original list.
         let mut position = start;
         for &hidden in &excluded {
@@ -96,7 +101,8 @@ impl RankedIndex {
             return self.compact.select(books, viewer);
         }
         let active = self.tiers[usize::from(viewer.level)].select(viewer);
-        self.compact.select_with_editorial(books, viewer, Some(active))
+        self.compact
+            .select_with_editorial(books, viewer, Some(active))
     }
 }
 
@@ -113,11 +119,17 @@ mod tests {
                 let hidden: Vec<_> = (0..n).filter(|i| mask & (1 << i) != 0).collect();
                 for bucket in [0, 1, 2, 7, 1000, u64::MAX] {
                     let viewer = Viewer {
-                        level: 0, valid: true,
-                        all_hidden: false, hidden: hidden.clone(), bucket,
+                        level: 0,
+                        valid: true,
+                        all_hidden: false,
+                        hidden: hidden.clone(),
+                        bucket,
                     };
-                    let mut expected: Vec<_> = ordered.iter().map(|&i| i as usize)
-                        .filter(|&i| viewer.allows(i)).collect();
+                    let mut expected: Vec<_> = ordered
+                        .iter()
+                        .map(|&i| i as usize)
+                        .filter(|&i| viewer.allows(i))
+                        .collect();
                     if !expected.is_empty() {
                         let shift = ((u128::from(bucket) * EDITORIAL_LIMIT as u128)
                             % expected.len() as u128) as usize;
@@ -134,14 +146,25 @@ mod tests {
     fn capped_rotation_and_excluded_rank_boundaries() {
         let ordered: Vec<u32> = (0..1000).rev().collect();
         let index = CampaignRanks::build(ordered.clone());
-        for hidden in [vec![], vec![0, 999], (0..64).collect(), (936..1000).collect()] {
+        for hidden in [
+            vec![],
+            vec![0, 999],
+            (0..64).collect(),
+            (936..1000).collect(),
+        ] {
             for bucket in [0, 1, 2, 3, 1000, u64::MAX] {
                 let viewer = Viewer {
-                    level: 0, valid: true,
-                    all_hidden: false, hidden: hidden.clone(), bucket,
+                    level: 0,
+                    valid: true,
+                    all_hidden: false,
+                    hidden: hidden.clone(),
+                    bucket,
                 };
-                let mut expected: Vec<_> = ordered.iter().map(|&i| i as usize)
-                    .filter(|&i| viewer.allows(i)).collect();
+                let mut expected: Vec<_> = ordered
+                    .iter()
+                    .map(|&i| i as usize)
+                    .filter(|&i| viewer.allows(i))
+                    .collect();
                 let shift = ((u128::from(bucket) * EDITORIAL_LIMIT as u128)
                     % expected.len() as u128) as usize;
                 expected.rotate_left(shift);

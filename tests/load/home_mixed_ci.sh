@@ -116,7 +116,7 @@ start_server() {
 run_profile() {
   local mode="$1" rate="$2" result
   printf '%s\t%s\tstart\t%s\n' "$mode" "$rate" "$(date -u +%FT%T.%3NZ)" >> "$out/stages.tsv"
-  if HOME_SQLX_REQUIRED=1 HOME_LOAD_MODE="$mode" HOME_LOAD_RATE="$rate" k6 run \
+  if HOME_SQLX_REQUIRED=1 HOME_PHASES_REQUIRED=1 HOME_LOAD_MODE="$mode" HOME_LOAD_RATE="$rate" k6 run \
     --summary-export "$out/summary-$mode-$rate.json" tests/load/home_mixed.js \
     2>&1 | tee "$out/k6-$mode-$rate.log"; then
     result=PASS
@@ -182,6 +182,16 @@ for trial in sorted(root.glob("round-*-*")):
                          "home_sqlx_acquire_max_ms","home_complete_ms",
                          "home_organic_count","home_editorial_count"):
                 row[name]={q:get(name,q) for q in ("med","p(95)","p(99)")}
+            row["home_phase_missing"]=get("home_phase_missing","count")
+            row["home_phase_measured"]=get("home_phase_measured","count")
+            phase_names=("latest","releases","rising","public_covers","public_render",
+                         "session","mixed","mixed_covers","mixed_cdn","fallback","other")
+            row["phases"]={name: {
+                "calls":get("home_phase_"+name+"_calls","count"),
+                **{kind:{q:get("home_phase_"+name+"_"+kind+"_ms",q)
+                         for q in ("med","p(95)","p(99)")}
+                   for kind in ("wall","query","acquire")}
+            } for name in phase_names}
             row["http_rps"]=get("http_reqs","rate")
             row["complete_rps"]=get("home_complete","rate")
             attempts=row["home_attempts"]
@@ -196,6 +206,7 @@ for row in rows:
 if len(rows)!=16 or not all(row["measured"] for row in rows):
     raise SystemExit("missing measured mixed-home stage")
 if any(r["home_acl_or_duplicate_error"]!=0 or r["home_release_oracle_error"]!=0 or r["home_sqlx_missing"]!=0 or
+       r["home_phase_missing"]!=0 or r["home_phase_measured"]!=r["home_sqlx_measured"] or
        r["home_sqlx_measured"]!=r["home_attempts"]-r["home_http_or_cache_error"]
        for r in rows):
     raise SystemExit("authority, release parity or SQLx evidence missing")

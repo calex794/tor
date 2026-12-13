@@ -8,7 +8,7 @@ mod snapshot;
 use super::limits;
 use crate::domain::editorial::{EditorialError, Viewer};
 use snapshot::{Generation, Token};
-use sqlx::{PgPool, Row, postgres::PgRow};
+use sqlx::{postgres::PgRow, PgPool, Row};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use tokio::sync::Mutex;
@@ -99,7 +99,10 @@ impl Cache {
         // Keep ownership in the bounded refresh task if the HTTP caller times out.
         tokio::spawn(async move {
             let next = snapshot::load(&pool).await?;
-            slot.retired = slot.current.take().map_or_else(Weak::new, |old| Arc::downgrade(&old));
+            slot.retired = slot
+                .current
+                .take()
+                .map_or_else(Weak::new, |old| Arc::downgrade(&old));
             slot.current = Some(Arc::new(next));
             Ok::<_, EditorialError>(())
         })
@@ -143,10 +146,7 @@ fn choose(
     Ok(expected)
 }
 
-fn verify(
-    rows: &[PgRow],
-    mut expected: BTreeMap<i64, Option<i64>>,
-) -> Result<(), EditorialError> {
+fn verify(rows: &[PgRow], mut expected: BTreeMap<i64, Option<i64>>) -> Result<(), EditorialError> {
     for row in rows {
         let id: i64 = row.try_get("book_id")?;
         let campaign: Option<i64> = row.try_get("campaign_id")?;

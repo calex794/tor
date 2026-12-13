@@ -344,3 +344,36 @@ No claims until CI and actual measured evidence; diagnostic only,
 do not merge or deploy. Exact final allocation comparison with
 different owners and pacing, update contention, refresh during
 load and production integration remain open.
+
+## HOME-ALGO-09: measured HTTP outcome and phase attribution
+
+Run 49126949176, f6d88fa1: all 16 stages measured; M9b
+control 8/8 complete, 5 RPS 151/151, 25 RPS 213/707 and
+100 RPS 111/1506. M0 zero complete at all stages. M9b p95
+control 112–119ms, 5 RPS 121–129ms, 25 RPS 1852–1898ms,
+100 RPS 6194–6455ms. At 25 RPS complete/scheduled 213/752;
+at 100 RPS 111/3002. No ACL, duplicate, release or HTTP
+status/cache failures observed; missing mixed shelf dominates.
+Each M9b arm built once (~318–319ms, 6225232 bytes).
+M9b 25 RPS successful checkout total p95 1453–1456ms,
+100 RPS 5699–6058ms. This includes connection setup/liveness,
+not solely queue time. No further algorithm claim from these
+numbers. Integration preflight failed rustfmt (21 exact diffs
+applied); dependency and repository rules green; advisory scan
+still fails preparing its source snapshot.
+
+Add bounded task-local numeric phase attribution in the exact
+isolated homepage CI run: latest, releases, rising, public
+covers/render, session, mixed candidate+allocator, mixed
+covers/CDN, fallback and other. Wall durations include cancelled
+phase futures (drop guard). Queries and successful checkout
+durations use the existing SQLx observer, no SQL/identity text;
+spawned background work stays outside the request scope.
+Require exact equality of phase query/acquire counts and durations
+with the existing request totals before accepting each header.
+Retain per-phase med/p95/p99 and invocation counts across the
+same 16 stages. No change to eligibility, DB pool, deadlines,
+shelf semantics, allocator or production serving settings. This
+is a measurement step to identify the next actual bottleneck,
+not a new speedup claim. Full HTTP release readiness remains
+unproven; do not merge or deploy this draft.

@@ -1,5 +1,5 @@
 //! Exact synthetic mixed-pool selection. All indices are local dense ordinals.
-use super::model::{Book, EDITORIAL_LIMIT, MAX_CANDIDATES, Selection};
+use super::model::{Book, Selection, EDITORIAL_LIMIT, MAX_CANDIDATES};
 
 pub struct Orders {
     pub campaigns: Vec<usize>,
@@ -33,7 +33,6 @@ impl Orders {
             hi: books.iter().rfind(|b| b.public).map_or(0, |b| b.id),
         }
     }
-
 }
 
 pub fn assemble(
@@ -44,7 +43,8 @@ pub fn assemble(
 ) -> Selection {
     let mut active: Vec<_> = campaigns.collect();
     if !active.is_empty() {
-        let offset = ((u128::from(bucket) * EDITORIAL_LIMIT as u128) % active.len() as u128) as usize;
+        let offset =
+            ((u128::from(bucket) * EDITORIAL_LIMIT as u128) % active.len() as u128) as usize;
         active.rotate_left(offset);
         active.truncate(EDITORIAL_LIMIT);
     }

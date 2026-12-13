@@ -1,7 +1,11 @@
 mod home_pacing;
 mod home_strip;
 
-use crate::{auth_cookies::CookiePolicy, pages};
+use crate::{
+    auth_cookies::CookiePolicy,
+    pages,
+    ril::home_phases::{phase, Phase},
+};
 use axum::{http::HeaderMap, response::Html};
 use std::{collections::HashSet, fmt::Write as _, sync::Arc, time::Duration};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
@@ -143,12 +147,14 @@ impl DisplayRuntime {
     ) -> String {
         let started = tokio::time::Instant::now();
         let operation = async {
-            let viewer = self.viewer(headers).await?;
+            let viewer = phase(Phase::Session, self.viewer(headers)).await?;
             let pacing = self.home_pacing.as_ref().and_then(|cache| cache.snapshot());
-            HomeShelf::new(&self.store)
-                .cards_with_pacing(viewer.as_ref(), pacing.as_deref())
-                .await
-                .ok()
+            phase(
+                Phase::Mixed,
+                HomeShelf::new(&self.store).cards_with_pacing(viewer.as_ref(), pacing.as_deref()),
+            )
+            .await
+            .ok()
         };
         // Leave part of the shared homepage budget for optional cover metadata
         // and the historical lower editorial fallback if the shelf is organic.
@@ -168,7 +174,7 @@ impl DisplayRuntime {
         let budget = Duration::from_millis(325)
             .saturating_sub(started.elapsed())
             .min(Duration::from_millis(75));
-        let covers = self.home_cover_ids(&ids, budget).await;
+        let covers = phase(Phase::MixedCovers, self.home_cover_ids(&ids, budget)).await;
         let markup = home_strip::render(&cards, &covers, issuer);
         // This strip is attached after the public homepage CDN pass. Resolve
         // its own approved URLs, preserving the existing same-origin fallback.
@@ -180,10 +186,13 @@ impl DisplayRuntime {
             && std::env::var("TOR_CDN_COVER_HTML_ENABLED").as_deref() == Ok("1")
             && let Ok(Ok((projected, _))) = tokio::time::timeout(
                 budget,
-                crate::cover_http::opt_in_cdn_html(
-                    self.home_covers.as_ref(),
-                    Html(markup.clone()),
-                    &ids,
+                phase(
+                    Phase::MixedCdn,
+                    crate::cover_http::opt_in_cdn_html(
+                        self.home_covers.as_ref(),
+                        Html(markup.clone()),
+                        &ids,
+                    ),
                 ),
             )
             .await

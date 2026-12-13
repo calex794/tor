@@ -1,6 +1,7 @@
 //! F-04 homepage orchestration: new additions and real free chapter releases.
 //! This is a read-only public projection. B remains the only publisher.
 use super::{cover_http, pages, public_cards, AppState};
+use crate::ril::home_phases::{phase, Phase};
 use axum::{
     http::{header, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
@@ -46,15 +47,17 @@ pub(super) async fn page(
             if html.0.contains("data-home-editorial") {
                 Html(html.0.replace(crate::editorial_http::display::MARKER, ""))
             } else {
-                editorial
-                    .attach(
+                phase(
+                    Phase::Fallback,
+                    editorial.attach(
                         &headers,
                         tor_contracts::exposure::PromotionSlot::HomeFeatured,
                         None,
                         html,
                         crate::editorial_http::display::issuer(&observation),
-                    )
-                    .await
+                    ),
+                )
+                .await
             }
         };
         tokio::time::timeout(std::time::Duration::from_millis(400), select)
@@ -96,30 +99,36 @@ pub(super) async fn homepage(
         return Ok(pages::home(&public_cards(state.books.as_ref(), 6).await?));
     };
     let repository = PgShowcases::new(catalog.pool());
-    let latest = RecentShowcases::new(&repository)
-        .latest_added(None, 12)
-        .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
-    let releases = ReleaseShowcases::new(&repository)
-        .recent_free_releases(12)
-        .await
-        .map_err(status)?
-        .into_iter()
-        .map(card)
-        .collect::<Vec<_>>();
+    let latest = phase(
+        Phase::Latest,
+        RecentShowcases::new(&repository).latest_added(None, 12),
+    )
+    .await
+    .map_err(status)?
+    .into_iter()
+    .map(card)
+    .collect::<Vec<_>>();
+    let releases = phase(
+        Phase::Releases,
+        ReleaseShowcases::new(&repository).recent_free_releases(12),
+    )
+    .await
+    .map_err(status)?
+    .into_iter()
+    .map(card)
+    .collect::<Vec<_>>();
 
     // Opt in only after a real-data PostgreSQL timing and abuse review.
     let rising = if std::env::var("TOR_RISING_SHELF_ENABLED").as_deref() == Ok("1") {
-        RisingShowcases::new(&repository)
-            .rising_free_readers(12)
-            .await
-            .map_err(status)?
-            .into_iter()
-            .map(card)
-            .collect::<Vec<_>>()
+        phase(
+            Phase::Rising,
+            RisingShowcases::new(&repository).rising_free_readers(12),
+        )
+        .await
+        .map_err(status)?
+        .into_iter()
+        .map(card)
+        .collect::<Vec<_>>()
     } else {
         Vec::new()
     };
@@ -139,14 +148,21 @@ pub(super) async fn homepage(
             cover_candidates.push(book.clone());
         }
     }
-    let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates).await?;
-    let html = cover_http::homepage_with_cdn(
-        &state,
-        &latest,
-        &releases,
-        &rising,
-        &covers,
-        issuer.as_deref(),
+    let covers = phase(
+        Phase::PublicCovers,
+        cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates),
+    )
+    .await?;
+    let html = phase(
+        Phase::PublicRender,
+        cover_http::homepage_with_cdn(
+            &state,
+            &latest,
+            &releases,
+            &rising,
+            &covers,
+            issuer.as_deref(),
+        ),
     )
     .await?;
     Ok(html)

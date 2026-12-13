@@ -1,6 +1,6 @@
 //! Dense bitmaps over positions in each sorted index, not sparse database IDs.
 use super::model::{Book, Selection, Viewer};
-use super::select::{Orders, assemble, assemble_organic};
+use super::select::{assemble, assemble_organic, Orders};
 use std::mem::size_of;
 
 struct Bits {
@@ -20,8 +20,12 @@ impl Bits {
 
     fn from(&self, start: usize) -> impl Iterator<Item = usize> + '_ {
         let start_word = start / 64;
-        self.words.iter().copied().enumerate().skip(start_word).flat_map(
-            move |(word_index, mut word)| {
+        self.words
+            .iter()
+            .copied()
+            .enumerate()
+            .skip(start_word)
+            .flat_map(move |(word_index, mut word)| {
                 if word_index == start_word {
                     word &= u64::MAX << (start % 64);
                 }
@@ -33,8 +37,7 @@ impl Bits {
                     word &= word - 1;
                     Some(word_index * 64 + offset)
                 })
-            },
-        )
+            })
     }
 
     fn bytes(&self) -> usize {
@@ -63,7 +66,6 @@ impl BitIndex {
         });
         Self { orders, masks }
     }
-
 }
 
 // M9a: compact ordinal arrays; keep the exact M7 masks and algorithm.
@@ -101,21 +103,29 @@ impl CompactIndex {
     pub fn bytes(&self) -> usize {
         (self.campaigns.capacity() + self.recent.capacity() + self.by_id.capacity())
             * size_of::<u32>()
-            + self.masks.iter().map(|m| m.campaigns.bytes() + m.recent.bytes()
-                + m.by_id.bytes()).sum::<usize>()
+            + self
+                .masks
+                .iter()
+                .map(|m| m.campaigns.bytes() + m.recent.bytes() + m.by_id.bytes())
+                .sum::<usize>()
     }
 
     fn split(&self, books: &[Book], bucket: u64) -> usize {
         if self.lo == 0 {
             return 0;
         }
-        let pivot = self.lo + ((u128::from(bucket) * u128::from(super::model::WALK_STRIDE))
-            % u128::from(self.hi - self.lo + 1)) as u64;
-        self.by_id.partition_point(|&i| books[i as usize].id < pivot)
+        let pivot = self.lo
+            + ((u128::from(bucket) * u128::from(super::model::WALK_STRIDE))
+                % u128::from(self.hi - self.lo + 1)) as u64;
+        self.by_id
+            .partition_point(|&i| books[i as usize].id < pivot)
     }
 
     pub fn eligible_campaigns(&self, level: u8) -> impl Iterator<Item = u32> + '_ {
-        self.masks[usize::from(level)].campaigns.from(0).map(|i| self.campaigns[i])
+        self.masks[usize::from(level)]
+            .campaigns
+            .from(0)
+            .map(|i| self.campaigns[i])
     }
 
     pub fn select(&self, books: &[Book], viewer: &Viewer) -> Selection {
@@ -133,16 +143,23 @@ impl CompactIndex {
         }
         let mask = &self.masks[usize::from(viewer.level)];
         let split = self.split(books, viewer.bucket);
-        let recent = mask.recent.from(0).map(|i| self.recent[i] as usize)
+        let recent = mask
+            .recent
+            .from(0)
+            .map(|i| self.recent[i] as usize)
             .filter(|&i| viewer.allows(i));
-        let walk = mask.by_id.from(split)
+        let walk = mask
+            .by_id
+            .from(split)
             .chain(mask.by_id.from(0).take_while(|&i| i < split))
             .map(|i| self.by_id[i] as usize)
             .filter(|&i| viewer.allows(i));
         match editorial {
             Some(active) => assemble_organic(active, recent, walk),
             None => assemble(
-                mask.campaigns.from(0).map(|i| self.campaigns[i] as usize)
+                mask.campaigns
+                    .from(0)
+                    .map(|i| self.campaigns[i] as usize)
                     .filter(|&i| viewer.allows(i)),
                 recent,
                 walk,
