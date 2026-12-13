@@ -90,7 +90,11 @@ mod tests {
             book_id: i64::try_from(index + 1).unwrap(),
             owner_user_id: Some(i64::try_from(index % 5 + 1).unwrap()),
             source,
-            weight: if source == Source::Organic { 1 } else { u32::MAX },
+            weight: if source == Source::Organic {
+                1
+            } else {
+                u32::MAX
+            },
         }
     }
 
@@ -170,7 +174,9 @@ mod tests {
                     .count();
                 assert_eq!(sources.len(), (organic + 10.min(organic + 1)).min(40));
                 assert!(promo <= 10 && !sources.contains(&Source::Paid));
-                assert!(sources.windows(2).all(|pair| pair.contains(&Source::Organic)));
+                assert!(sources
+                    .windows(2)
+                    .all(|pair| pair.contains(&Source::Organic)));
             }
         }
     }
