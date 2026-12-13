@@ -17,12 +17,12 @@ const SELECT_BUDGET: Duration = Duration::from_millis(150);
 const TOTAL_BUDGET: Duration = Duration::from_millis(200);
 
 #[derive(Clone)]
-pub(super) struct OptionalHomeShelves {
+pub(crate) struct OptionalHomeShelves {
     day: Option<DayPopularityCache>,
     discovery: Option<HomeDiscoveryCache>,
 }
 
-pub(super) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
+pub(crate) fn configured(catalog: Option<&PgCatalog>) -> OptionalHomeShelves {
     let day = catalog
         .filter(|_| std::env::var("TOR_DAY_POPULARITY_ENABLED").as_deref() == Ok("1"))
         .map(|catalog| DayPopularityCache::new(catalog.pool()));
@@ -77,11 +77,12 @@ fn insert_shelves(
 ) -> Html<String> {
     let day = pages::day_popularity_section(day, covers, issuer);
     let discovery = pages::low_exposure_section(discovery, covers, issuer);
-    Html(html.0.replacen(
+    let markup = html.0.replacen(
         DAY,
         &format!(r#"<div data-tor-home-block="day">{day}</div>"#),
         1,
-    ).replacen(
+    );
+    Html(markup.replacen(
         DISCOVERY,
         &format!(r#"<div data-tor-home-block="discovery">{discovery}</div>"#),
         1,
@@ -166,5 +167,38 @@ pub(super) async fn attach(
     {
         Ok(Ok((projected, _))) => projected,
         _ => html,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn disabled_or_empty_shelves_leave_the_base_page_unchanged() {
+        let base = format!("<main>Base{DAY}{DISCOVERY}</main>");
+        let html = insert_shelves(Html(base.clone()), &[], &[], &HashSet::new(), None);
+        assert_eq!(html.0, base);
+    }
+
+    #[test]
+    fn independent_shelf_insertion_does_not_invent_a_second_shelf() {
+        let card = pages::PublicBookCard {
+            id: 7,
+            title: "Test".into(),
+            language: "ru".into(),
+            author_name: None,
+            genres: Vec::new(),
+        };
+        let html = insert_shelves(
+            Html(format!("<main>{DAY}{DISCOVERY}</main>")),
+            &[],
+            &[card],
+            &HashSet::new(),
+            None,
+        );
+        assert!(html.0.contains(DAY));
+        assert!(html.0.contains("home-discovery-section"));
+        assert!(!html.0.contains("home-day-section"));
     }
 }

@@ -1,4 +1,4 @@
-//! A day rank is rendered only from the live authorized projection.
+//! Optional day and discovery shelves render only live authorized cards.
 use super::{cards::book_cards, Observer, PublicBookCard};
 use std::collections::HashSet;
 use tor_contracts::exposure::{ExposureSurface, ObservationIssuer};
