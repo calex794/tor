@@ -60,7 +60,7 @@ if [[ "${1:-}" == rank-parity ]]; then
   exit 0
 fi
 candidate=m3
-if [[ "${1:-}" == rank-http ]]; then
+if [[ "${1:-}" == rank-http || "${1:-}" == rec-http ]]; then
   candidate=m9b
   export HOME_RANK_BIN="$out/home-rank-probe"
   rustc --edition=2024 -D warnings -O tests/load/home_rank_probe/main.rs -o "$HOME_RANK_BIN"
@@ -68,6 +68,17 @@ if [[ "${1:-}" == rank-http ]]; then
   psql -X -qAt -v ON_ERROR_STOP=1 "$MIGRATOR_URL" -f tests/load/home_rank_epoch.sql
 else
   python3 tests/load/home_organic_parity.py
+fi
+
+baseline=m0
+rec_mode=0
+if [[ "${1:-}" == rec-http ]]; then
+  python3 tests/load/home_feed_parity.py
+  baseline=g0
+  candidate="$(cat "$out/rec-feed-winner.txt")"
+  [[ "$candidate" == g0i || "$candidate" == g1 ]] || exit 1
+  export HOME_REC_FEED_ORACLE="$out/rec-feed-oracle.json"
+  rec_mode=1
 fi
 
 server_pid=''
@@ -82,10 +93,22 @@ cleanup() {
 trap cleanup EXIT
 
 start_server() {
+  local organic_variant="$variant" feed_variant=g0
+  if [[ "$rec_mode" == 1 ]]; then
+    organic_variant=m9b
+    feed_variant="$variant"
+    if [[ "$variant" == g0 ]]; then
+      psql -X -qAt -v ON_ERROR_STOP=1 "$MIGRATOR_URL" -c \
+        'DROP INDEX IF EXISTS public.home_feed_probe_recent_idx; ANALYZE books;'
+    else
+      psql -X -qAt -v ON_ERROR_STOP=1 "$MIGRATOR_URL" -c \
+        "CREATE INDEX IF NOT EXISTS home_feed_probe_recent_idx ON public.books(created_at DESC,id DESC) WHERE visibility='public' AND visibility_status='active' AND lifecycle_status<>'pending_deletion' AND NOT admin_hold AND NOT is_deleted; ANALYZE books;"
+    fi
+  fi
   DATABASE_URL="$TEST_DATABASE_URL" TOR_LISTEN_ADDR=127.0.0.1:3097 \
    TOR_PUBLIC_ORIGIN=http://127.0.0.1:3097 TOR_AUTH_ENABLED=1 \
    TOR_PAID_CHECKOUT_ENABLED=0 TOR_EDITORIAL_PROMOTION_ENABLED=1 \
-   TOR_CI_HOME_RELEASE_VARIANT=r3 TOR_CI_HOME_ORGANIC_VARIANT="$variant" TOR_CI_HOME_SQLX_TIMING=1 TOR_CI_PERF02_POOL_TIMING=1 \
+   TOR_CI_HOME_RELEASE_VARIANT=r3 TOR_CI_HOME_ORGANIC_VARIANT="$organic_variant" TOR_CI_HOME_FEED_VARIANT="$feed_variant" TOR_CI_HOME_SQLX_TIMING=1 TOR_CI_PERF02_POOL_TIMING=1 \
    ./target/release/tor-web > "$out/server.log" 2>&1 &
   server_pid="$!"
   ready=0
@@ -130,7 +153,7 @@ run_profile() {
 
 root="$out"
 for round in 1 2; do
-  if [[ "$round" == 1 ]]; then order=(m0 "$candidate"); else order=("$candidate" m0); fi
+  if [[ "$round" == 1 ]]; then order=("$baseline" "$candidate"); else order=("$candidate" "$baseline"); fi
   for variant in "${order[@]}"; do
     out="$root/round-$round-$variant"
     mkdir -p "$out"
@@ -147,7 +170,7 @@ for round in 1 2; do
     run_profile control 25 || true
     for rate in 5 25 100; do run_profile steady "$rate" || true; done
     cleanup
-    if [[ "$variant" == m9b ]]; then
+    if [[ "$variant" == m9b || "$rec_mode" == 1 ]]; then
       grep 'HOME_RANK_RUNTIME_LOAD' "$out/server.log" | tee "$out/rank-loads.txt"
     fi
   done
@@ -175,7 +198,7 @@ for trial in sorted(root.glob("round-*-*")):
                          "home_guest_complete","home_member_complete","home_missing_strip",
                          "home_incomplete_strip","home_acl_or_duplicate_error",
                          "home_http_or_cache_error","home_sqlx_measured",
-                         "home_sqlx_missing","home_release_oracle_error","dropped_iterations"):
+                         "home_sqlx_missing","home_release_oracle_error","home_rec_oracle_error","dropped_iterations"):
                 row[name]=get(name,"count")
             for name in ("http_req_duration","home_sqlx_queries","home_sqlx_client_ms",
                          "home_sqlx_acquires","home_sqlx_acquire_total_ms",
@@ -185,7 +208,8 @@ for trial in sorted(root.glob("round-*-*")):
             row["home_phase_missing"]=get("home_phase_missing","count")
             row["home_phase_measured"]=get("home_phase_measured","count")
             phase_names=("latest","releases","rising","public_covers","public_render",
-                         "session","mixed","mixed_covers","mixed_cdn","fallback","other")
+                         "session","mixed","mixed_covers","mixed_cdn","fallback",
+                         "rec_actor","rec_feed","navigation","renewal","other")
             row["phases"]={name: {
                 "calls":get("home_phase_"+name+"_calls","count"),
                 **{kind:{q:get("home_phase_"+name+"_"+kind+"_ms",q)
@@ -206,12 +230,13 @@ for row in rows:
 if len(rows)!=16 or not all(row["measured"] for row in rows):
     raise SystemExit("missing measured mixed-home stage")
 if any(r["home_acl_or_duplicate_error"]!=0 or r["home_release_oracle_error"]!=0 or r["home_sqlx_missing"]!=0 or
+       r["home_rec_oracle_error"]!=0 or
        r["home_phase_missing"]!=0 or r["home_phase_measured"]!=r["home_sqlx_measured"] or
        r["home_sqlx_measured"]!=r["home_attempts"]-r["home_http_or_cache_error"]
        for r in rows):
     raise SystemExit("authority, release parity or SQLx evidence missing")
 # A failing M0 control remains baseline evidence. The candidate must pass.
-if any(r["mode"]=="control" and r["variant"]!="m0" and r["k6_result"]!="PASS" for r in rows):
+if any(r["mode"]=="control" and r["variant"] not in ("m0","g0") and r["k6_result"]!="PASS" for r in rows):
     raise SystemExit("candidate mixed-home control failed")
 PY
 git diff --exit-code

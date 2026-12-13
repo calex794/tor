@@ -12,6 +12,9 @@ const releaseOracle = JSON.parse(open(__ENV.HOME_RELEASE_ORACLE));
 if (eligibility.length < 99000 || eligibility.length > 101000 || releaseOracle.length !== 12) {
   throw new Error('incomplete mixed fixture oracle');
 }
+const recRequired = Boolean(__ENV.HOME_REC_FEED_ORACLE);
+const recOracle = recRequired ? JSON.parse(open(__ENV.HOME_REC_FEED_ORACLE)) : {};
+const recError = new Counter('home_rec_oracle_error');
 const organicCount = new Trend('home_organic_count');
 const editorialCount = new Trend('home_editorial_count');
 const badRelease = new Counter('home_release_oracle_error');
@@ -48,7 +51,7 @@ const acquireTime = new Trend('home_sqlx_acquire_total_ms', true);
 const acquireMax = new Trend('home_sqlx_acquire_max_ms', true);
 const phaseRequired = __ENV.HOME_PHASES_REQUIRED === '1';
 const phaseNames = ['latest','releases','rising','public_covers','public_render','session',
-  'mixed','mixed_covers','mixed_cdn','fallback','other'];
+  'mixed','mixed_covers','mixed_cdn','fallback','rec_actor','rec_feed','navigation','renewal','other'];
 const phaseMissing = new Counter('home_phase_missing');
 const phaseMeasured = new Counter('home_phase_measured');
 const phaseTrends = {};
@@ -129,6 +132,7 @@ export const options = {
     home_incomplete_strip: ['count==0'],
     home_acl_or_duplicate_error: ['count==0'],
     home_release_oracle_error: ['count==0'],
+    ...(recRequired ? { home_rec_oracle_error: ['count==0'] } : {}),
     home_http_or_cache_error: ['count==0'],
     ...(sqlxRequired ? { home_sqlx_missing: ['count==0'] } : {}),
     ...(phaseRequired ? { home_phase_missing: ['count==0'] } : {}),
@@ -194,6 +198,21 @@ function releaseParity(body) {
   return ids.length===releaseOracle.length && ids.every((id,i)=>id===releaseOracle[i]);
 }
 
+function recParity(body, member, reader) {
+  if (!recRequired) return true;
+  const panel = /<section\b[^>]*\bdata-rec-panel\b[^>]*>[\s\S]*?<\/section>/.exec(body);
+  if (!panel) return false;
+  const expected = recOracle[member ? String(reader) : 'guest'];
+  const cards = panel[0].match(/<article\b[^>]*\bdata-rec-card\b[^>]*>[\s\S]*?<\/article>/g) || [];
+  if (!expected || cards.length !== expected.length) return false;
+  return cards.every((card,i) => {
+    const link = /data-rec-link data-flow-link href="\/books\/(\d+)"/.exec(card);
+    const revision = /name="expected_revision" value="(\d+)"/.exec(card);
+    return link && Number(link[1])===expected[i][0] &&
+      (member ? revision && Number(revision[1])===expected[i][1] : !revision);
+  });
+}
+
 export default function () {
   // At 1000 arrivals: 500 separate guest requests, 500 different members.
   // Steady stages cycle over that population, not a single account or cookie.
@@ -214,7 +233,9 @@ export default function () {
   recordSqlx(res, page);
   const shelf = inspect(body, hidden);
   const releaseOk = page && releaseParity(body);
-  const complete = page && shelf.strip && shelf.full && !shelf.invalid && releaseOk;
+  const recOk = page && recParity(body, member, reader);
+  recError.add(page && !recOk ? 1 : 0);
+  const complete = page && shelf.strip && shelf.full && !shelf.invalid && releaseOk && recOk;
   organicCount.add(shelf.organic);
   editorialCount.add(shelf.editorial);
   badRelease.add(page && !releaseOk ? 1 : 0);

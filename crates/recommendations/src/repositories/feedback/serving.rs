@@ -4,6 +4,28 @@ use super::*;
 use crate::domain::feedback::{Feed, FeedItem, MAX_ITEMS};
 use sqlx::Row;
 
+const CATALOG_FEED_SELECTION: &str = "
+             SELECT b.id,b.title,
+               (COALESCE(p.feedback_epoch,0)*$4+COALESCE(f.revision,0)) AS revision
+             FROM rec_actor_books b
+             LEFT JOIN rec_preference_accounts p ON p.user_id=$1
+             LEFT JOIN rec_book_preferences f ON f.user_id=p.user_id AND f.book_id=b.id
+             WHERE ($2::bigint IS NULL OR b.id<>$2)
+               AND NOT(COALESCE(f.hidden,false) AND f.expires_at>now())
+             ORDER BY b.created_at DESC,b.id DESC LIMIT $3";
+
+fn isolated_home_feed_probe() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("GITHUB_REPOSITORY").as_deref() == Ok("calex794/tor")
+            && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-mixed-load-01")
+            && std::env::var("DATABASE_URL").as_deref()
+                == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
+            && std::env::var("TOR_CI_HOME_FEED_VARIANT").as_deref() == Ok("g1")
+    })
+}
+
 impl PgRecommendations {
     /// Bounded catalogue fill for an active editorial home shelf. This is
     /// organic discovery, not a campaign, ticket, or reading-history model.
@@ -84,17 +106,12 @@ impl PgRecommendations {
         }
         // The actor is used only for current discovery rights and explicit
         // exclusions. Their absence does not create a preference or REC scope.
-        let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}
-             SELECT b.id,b.title,
-               (COALESCE(p.feedback_epoch,0)*$4+COALESCE(f.revision,0)) AS revision
-             FROM rec_actor_books b
-             LEFT JOIN rec_preference_accounts p ON p.user_id=$1
-             LEFT JOIN rec_book_preferences f ON f.user_id=p.user_id AND f.book_id=b.id
-             WHERE ($2::bigint IS NULL OR b.id<>$2)
-               AND NOT(COALESCE(f.hidden,false) AND f.expires_at>now())
-             ORDER BY b.created_at DESC,b.id DESC LIMIT $3"
-        );
+        let selection = if seed.is_none() && isolated_home_feed_probe() {
+            include_str!("home_feed_probe.sql")
+        } else {
+            CATALOG_FEED_SELECTION
+        };
+        let sql = format!("{ACTOR_DISCOVERY_CTE}{selection}");
         // SQL text interpolates only the static ACTOR_DISCOVERY_CTE; values stay bound.
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(actor)

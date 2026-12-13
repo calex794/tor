@@ -2,6 +2,7 @@
 //! assignment, book-open or individual audience write. Anonymous observation
 //! proofs are issued through a separate bounded queue when attached by main.
 use super::{api, pages, ReaderContext, Runtime};
+use crate::ril::home_phases::{Phase, phase};
 use axum::{
     body::{to_bytes, Body, HttpBody},
     extract::{Request, State},
@@ -129,7 +130,7 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     {
         return response;
     }
-    let identity = match api::actor(&state, &headers).await {
+    let identity = match phase(Phase::RecActor, api::actor(&state, &headers)).await {
         Ok(value) => Some(value),
         Err(StatusCode::UNAUTHORIZED) => None,
         Err(_) => return response,
@@ -188,7 +189,11 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
             )
             .await
     } else {
-        api::load(&state, identity, surface, seed, 10).await
+        phase(
+            Phase::RecFeed,
+            api::load(&state, identity, surface, seed, 10),
+        )
+        .await
     };
     let feed = match feed_result {
         Ok(feed) if !feed.items.is_empty() => feed,

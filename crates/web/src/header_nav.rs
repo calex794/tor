@@ -11,7 +11,10 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 use sha2::{Digest, Sha256};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 
-use crate::auth_cookies::CookiePolicy;
+use crate::{
+    auth_cookies::CookiePolicy,
+    ril::home_phases::{Phase, phase},
+};
 
 #[derive(Clone, Default)]
 struct Visitor {
@@ -176,10 +179,11 @@ async fn with_visitor(
         && user_navigation(request.headers());
     let authenticated = if let Some(token) = session.as_deref() {
         matches!(
-            state
-                .accounts
-                .active_session_user(&session_token_digest(token))
-                .await,
+            phase(
+                Phase::Navigation,
+                state.accounts.active_session_user(&session_token_digest(token)),
+            )
+            .await,
             Ok(Some(_))
         )
     } else {
@@ -254,7 +258,11 @@ async fn with_visitor(
             .iter()
             .any(|v| v.to_str().is_ok_and(|v| v.starts_with(&prefix)));
         if !already_set
-            && let Some(cookie) = state.cookies.activity_cookie(&state.accounts, token).await
+            && let Some(cookie) = phase(
+                Phase::Renewal,
+                state.cookies.activity_cookie(&state.accounts, token),
+            )
+            .await
             && let Ok(mut value) = HeaderValue::from_str(&cookie)
         {
             value.set_sensitive(true);

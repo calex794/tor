@@ -377,3 +377,45 @@ shelf semantics, allocator or production serving settings. This
 is a measurement step to identify the next actual bottleneck,
 not a new speedup claim. Full HTTP release readiness remains
 unproven; do not merge or deploy this draft.
+
+## HOME-PERF-14: attribute and optimize the separate REC catalogue panel
+
+Run 49132041011 on 16249ebd: phase-attributed HTTP completed.
+M9b 5 RPS 152/152 full mixed+release pages, p95 80.3–82.9ms.
+At 25 RPS 238/711 completed requests, 41 dropped iterations;
+at 100 RPS 86/1694, 1307 dropped. Median 5 RPS mixed phase
+10.63–10.67ms, latest/release each below 0.7ms, other SQL
+53.535–55.056ms. The latter is not yet a named phase attribution.
+Code inspection: recommendation_http::decorate::append adds a
+separate ten-card catalogue feed after the homepage handler,
+and checks the actor again. Navigation also checks the session.
+Do not remove the panel or change authorization to improve timing.
+Add named REC actor/feed and navigation/renewal phase scopes.
+Apply all five rustfmt hunks from preflight 151137150851.
+
+G0 exact current catalogue fallback; G0i same SQL with a temporary
+partial recent-order index; G1 same index and ordered books driver,
+correlated LATERAL OFFSET 0 using the exact ACTOR_DISCOVERY_CTE,
+same preference joins, feedback revision, seed exclusion and final
+limit AFTER live filtering. No stored ACL, cached feed or changes
+to contextual seeded recommendations. G1 selected only by the
+exact CI guard and unseeded feed. Same-snapshot full ordered row
+comparisons cover guests, members, tier/audience changes, missing/
+suspended actor, held/hide prefix and expired/unhidden revisions.
+Test source extraction, 36 plans in guest/member custom/generic
+profiles. Require each median <= min(10ms, 80% of original);
+choose qualified arm with best worst median. Index costs measured.
+The threshold is a chosen diagnostic screen, not product acceptance.
+Generate exact original-SQL ordered ID/revision oracle for all 500
+fixture members and guest. Every HTTP response now verifies the
+separate REC panel (including member CAS revisions). Keep old
+mixed-shelf, release and phase-total gates. Run two paired reversed
+rounds, same M9b and R3, G0 without added index versus winner with
+index. Index-only arm keeps original SQL. Install/drop only the
+test index between stopped server runs. No pool/deadline changes,
+no production migration, main merge or deployment. Full-page counts
+are stricter than previous tests because they include REC panel.
+R5 won separate #1808 run 49134209625: 2400/2400 exact reads, no
+timeouts/errors; overall run failed due to other arms, including
+shared-memory exhaustion. R5 remains a separate release-shelf change;
+do not mix it into this HTTP experiment.

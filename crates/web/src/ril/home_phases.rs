@@ -18,12 +18,29 @@ pub(crate) enum Phase {
     MixedCovers,
     MixedCdn,
     Fallback,
+    RecActor,
+    RecFeed,
+    Navigation,
+    Renewal,
     Other,
 }
 
-const NAMES: [&str; 11] = [
-    "latest", "releases", "rising", "public_covers", "public_render", "session", "mixed",
-    "mixed_covers", "mixed_cdn", "fallback", "other",
+const NAMES: [&str; 15] = [
+    "latest",
+    "releases",
+    "rising",
+    "public_covers",
+    "public_render",
+    "session",
+    "mixed",
+    "mixed_covers",
+    "mixed_cdn",
+    "fallback",
+    "rec_actor",
+    "rec_feed",
+    "navigation",
+    "renewal",
+    "other",
 ];
 
 #[derive(Clone, Copy, Default)]
@@ -51,12 +68,15 @@ struct Visit {
 
 impl Drop for Visit {
     fn drop(&mut self) {
-        let mut report = self.report.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut report = self
+            .report
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let row = &mut report[self.phase as usize];
         row.visits += 1;
-        row.wall_us = row.wall_us.saturating_add(
-            u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX),
-        );
+        row.wall_us = row
+            .wall_us
+            .saturating_add(u64::try_from(self.started.elapsed().as_micros()).unwrap_or(u64::MAX));
     }
 }
 
@@ -90,7 +110,9 @@ pub(super) fn acquire(us: u64) {
 fn record(update: impl FnOnce(&mut Totals)) {
     let _ = REPORT.try_with(|report| {
         let phase = PHASE.try_with(|phase| *phase).unwrap_or(Phase::Other);
-        let mut report = report.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut report = report
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         update(&mut report[phase as usize]);
     });
 }
@@ -101,7 +123,9 @@ pub(super) async fn observe<F: Future>(future: F, enabled: bool) -> (F::Output, 
     }
     let report = Arc::new(Mutex::new([Totals::default(); NAMES.len()]));
     let output = REPORT.scope(report.clone(), future).await;
-    let report = report.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let report = report
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let header = NAMES
         .iter()
         .zip(report.iter())
@@ -152,7 +176,9 @@ mod tests {
         );
         let first = first.unwrap();
         let second = second.unwrap();
-        assert!(first.split(';').any(|row| row.starts_with("latest=1,") && row.ends_with(",1,11,1,7")));
+        assert!(first
+            .split(';')
+            .any(|row| row.starts_with("latest=1,") && row.ends_with(",1,11,1,7")));
         assert!(first.contains("mixed=1,"));
         assert!(second.contains("latest=0,0,0,0,0,0"));
         assert!(second.contains("other=0,0,1,5,0,0"));
