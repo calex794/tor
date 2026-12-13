@@ -1,7 +1,7 @@
 """HOME-PERF-03. Isolated PostgreSQL comparison, never production.
 
-R0 exact current release SQL; R1 narrow grouping; R3 ordered release-fact
-projection and live authority before top-K. Retain every measured failure.
+R0 exact original release SQL; R3 ordered live authority; R4 bounded exact
+prefix and R5 book-first authority. Retain every measured failure.
 """
 import concurrent.futures
 import json
@@ -112,7 +112,9 @@ def parity(cap=12):
     expected=fetch("r0",cap)
     require(len(expected)<=cap and len({row.split("|")[0] for row in expected})==len(expected),
             "bad reference shape")
-    for v in ("r1","r3"):
+    for v in QUERIES:
+        if v == "r0":
+            continue
         require(fetch(v,cap)==expected,f"{v} ordered mismatch")
     return expected
 
@@ -201,7 +203,7 @@ def percentile(values,q):
 
 
 def measure(stage,variant,workers,expected,round_no):
-    requests=32
+    requests=16
     barrier=threading.Barrier(workers+1)
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         futures=[pool.submit(client,variant,expected,requests,barrier) for _ in range(workers)]
@@ -251,15 +253,15 @@ def plans(stage):
             require(len(indexed)>=2,"R3 did not use both ordered index paths")
 
 
-def stage(name, rows):
+def stage(name, rows, empty=False):
     for cap in (1,12,24):
         parity(cap)
     expected=parity(12)
-    require(len(expected)==12,"empty fixture")
+    require(len(expected)==(0 if empty else 12),"unexpected fixture size")
     plans(name)
     for round_no in (1,2):
         for workers in (3,12):
-            names=("r0","r1","r3") if round_no==1 else ("r3","r1","r0")
+            names=list(QUERIES) if round_no==1 else list(reversed(QUERIES))
             for variant in names:
                 rows.append(measure(name,variant,workers,expected,round_no))
                 save("summary.json",rows)
@@ -289,7 +291,42 @@ def main():
     stage("dense300k",rows)
     seed_c=seed(300001,303000,True)
     stage("hot303k",rows)
+    # The hot book has 3000 newest facts. Hold it and 95% of the
+    # fixture books without altering their release facts.
+    psql("UPDATE books SET admin_hold=true WHERE id BETWEEN 10001 AND 38500;", True)
+    stage("hot303k-held95pct",rows)
+    # All books, including any earlier fixture books, are held. These
+    # are disposable records; retain their original holds for cleanup.
+    psql("""
+        CREATE TABLE tor_home_release_probe.preexisting_holds AS
+        SELECT id FROM books WHERE admin_hold;
+        UPDATE books SET admin_hold=true WHERE NOT admin_hold;
+    """,True)
+    try:
+        stage("hot303k-all-held",rows,empty=True)
+    finally:
+        psql("""
+            UPDATE books SET admin_hold=false
+            WHERE admin_hold AND NOT EXISTS (
+                SELECT 1 FROM tor_home_release_probe.preexisting_holds h WHERE h.id=books.id
+            );
+            DROP TABLE tor_home_release_probe.preexisting_holds;
+            UPDATE books SET admin_hold=false WHERE id BETWEEN 10001 AND 38500;
+        """,True)
     save("seed-costs.json",{"install_ms":init_ms,"sparse_ms":seed_a,"dense_increment_ms":seed_b,"hot_increment_ms":seed_c})
+    require(len(rows)==80 and sum(r["attempts"] for r in rows)==9600,
+            "incomplete R4/R5 arena")
+    for variant in QUERIES:
+        arm=[r for r in rows if r["variant"]==variant]
+        print("HOME_RELEASE_ARENA_VERDICT",json.dumps({
+            "variant":variant,"attempts":sum(r["attempts"] for r in arm),
+            "successes":sum(r["successes"] for r in arm),
+            "timeouts":sum(r["timeouts"] for r in arm),
+            "errors":sum(r["errors"] for r in arm),
+            "mismatches":sum(r["mismatches"] for r in arm),
+            "worst_success_p95_ms":max((r["p95_ms"] for r in arm
+                                       if r["p95_ms"] is not None),default=None)
+        }),flush=True)
     failures=[r for r in rows if r["mismatches"] or r["errors"]]
     require(not failures,"SQL result mismatch or unexpected error")
     # Timeout is a capacity observation for every candidate, not an accepted

@@ -548,7 +548,7 @@ jobs:
           # Test script refuses any database other than the disposable tor_ci,
           # and the k6 harness hardcodes a localhost-only HTTP target.
           bash tests/load/catalog_dense_100k_ci.sh
-      - name: HOME-PERF-03 release shelf SQL comparison
+      - name: HOME-PERF-13 R0/R3/R4/R5 release shelf SQL comparison
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'i/tor-home-release-arena-01' }}
         env:
           TOR_HOME_RELEASE_PG_CONTAINER: ${{ job.services.postgres.id }}

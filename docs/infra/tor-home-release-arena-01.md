@@ -54,3 +54,35 @@ the same matrix. R2 stays in immutable prior commit/artifact, not
 repeated. Diagnostic Docker --shm-size=512m, verify actual size,
 record PG config; no change to statement timeout, ACL, runtime or
 production PG. Rebenchmark all variants because environment changed.
+
+## HOME-PERF-13 — R4/R5 concurrent large catalogue screen
+
+Independent installed cost clone #1810, commit 1413bd05, job
+151142906412: all 120 small-catalogue comparisons passed. Median
+all-visible / hidden-prefix / one-hot-book / all-hidden ms:
+R0 40.601 / 17.3245 / 18.1825 / 4.482;
+R3 0.8265 / 60.35 / 60.7505 / 59.783;
+R4-128 1.743 / 18.1755 / 18.3 / 5.0235;
+R5 0.828 / 12.4645 / 14.354 / 11.9325.
+R4-512 rejected for this round (worse than R4-128 in all medians).
+R5 provisional leader, R4-128 competitive for empty catalogue.
+R3 release write WAL insert-LSN delta 351664 -> 717384 bytes
+for 1000 events including commit (approximate cluster measurement).
+
+Port the two exact tested SQL alternatives, changing only the
+projection relation name, into this separate evidence-only arena.
+Retain R0 and R3 controls, exact R0 ordered rows for every completed
+read, live mutation parity, caps 1/12/24, and plan evidence. Five
+profiles: sparse30k, dense300k, hot303k, hot303k with 95% fixture
+books (including hot book) held, and all books held. No final
+result truncation; all-hidden oracle must be empty. Use existing
+tor_app connection, unchanged 750/75ms budgets, same service
+configuration, two reversed arm orders, 3/12 clients, 16 requests
+per client per stage; 80 stages, 9600 logical requests. Reduce
+per-client sample count from 32 to 16 to contain CI cost; do not
+interpret the shorter run as long-term production throughput.
+Record candidate errors/timeouts/mismatches separately; do not
+turn errors into empty success. R0 historical shared-memory
+failures remain possible. No production migration, runtime change,
+merging or deployment. Test the actual selected algorithm again
+on the production-grade projection and whole homepage.
