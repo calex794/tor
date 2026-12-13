@@ -20,8 +20,7 @@ struct State {
 impl State {
     fn current(&self, now: Instant) -> Option<Arc<DayPopularitySnapshot>> {
         let (published, snapshot) = self.snapshot.as_ref()?;
-        (now.saturating_duration_since(*published) < MAX_SNAPSHOT_AGE)
-            .then(|| snapshot.clone())
+        (now.saturating_duration_since(*published) < MAX_SNAPSHOT_AGE).then(|| snapshot.clone())
     }
 
     fn reserve(&mut self, now: Instant) -> Option<Instant> {

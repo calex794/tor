@@ -217,7 +217,9 @@ macro_rules! verified_free_reader_source {
 }
 
 mod popularity;
-pub use popularity::{DayPopularity, DayPopularityCache, DayPopularitySnapshot, DAY_POPULARITY_SQL};
+pub use popularity::{
+    DayPopularity, DayPopularityCache, DayPopularitySnapshot, DAY_POPULARITY_SQL,
+};
 
 macro_rules! rising_sql {
     ($filter:expr) => {
