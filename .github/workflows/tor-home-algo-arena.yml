@@ -35,7 +35,7 @@ jobs:
           lscpu > "$out/cpu.txt"
           rustc --edition=2024 -D warnings --test tools/home_algo_arena/main.rs -o "$out/check"
           "$out/check" --nocapture > "$out/tests.log" 2>&1
-          clippy-driver --edition=2024 --emit=metadata tools/home_algo_arena/main.rs -o "$out/arena.rmeta"
+          clippy-driver --edition=2024 -D warnings --emit=metadata tools/home_algo_arena/main.rs -o "$out/arena.rmeta"
           rustc --edition=2024 -D warnings -O tools/home_algo_arena/main.rs -o "$out/arena"
       - name: Compare exact ordered pools on 100k and 1m books
         run: |
@@ -44,6 +44,13 @@ jobs:
           /usr/bin/time -v -o "$out/process.txt" "$out/arena" > "$out/raw.csv"
           python3 tools/home_algo_arena/report.py "$out/raw.csv" | tee "$out/report.md" | tee -a "$GITHUB_STEP_SUMMARY"
           cat "$out/report.md"
+          git diff --exit-code
+      - name: Compare concurrent reads and complete generation replacement
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/home-algo-arena"
+          /usr/bin/time -v -o "$out/concurrent-process.txt" "$out/arena" --concurrent > "$out/concurrent.csv"
+          python3 tools/home_algo_arena/concurrent_report.py "$out/concurrent.csv" | tee "$out/concurrent-report.md" | tee -a "$GITHUB_STEP_SUMMARY"
           git diff --exit-code
       - name: Preserve benchmark evidence
         if: always() && !cancelled()
@@ -57,5 +64,8 @@ jobs:
             ${{ runner.temp }}/home-algo-arena/raw.csv
             ${{ runner.temp }}/home-algo-arena/process.txt
             ${{ runner.temp }}/home-algo-arena/report.md
+            ${{ runner.temp }}/home-algo-arena/concurrent.csv
+            ${{ runner.temp }}/home-algo-arena/concurrent-report.md
+            ${{ runner.temp }}/home-algo-arena/concurrent-process.txt
           if-no-files-found: warn
           retention-days: 14

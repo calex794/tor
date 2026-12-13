@@ -66,15 +66,15 @@ pub fn catalogue(n: usize, sparse: bool) -> Vec<Book> {
             Book {
                 id: 3 * i as u64 + 1,
                 created: mix(hash) % 4096,
-                campaign: if hash % 37 == 0 { (n - i) as u64 } else { 0 },
+                campaign: if hash.is_multiple_of(37) { (n - i) as u64 } else { 0 },
                 tier,
                 audience: match (hash >> 12) % 100 {
                     0..=90 => 0,
                     91..=97 => 1,
                     _ => 2,
                 },
-                public: if sparse { (hash >> 20) % 100 == 0 } else { (hash >> 20) % 100 < 96 },
-                pending_deletion: (hash >> 28) % 101 == 0,
+                public: if sparse { (hash >> 20).is_multiple_of(100) } else { (hash >> 20) % 100 < 96 },
+                pending_deletion: (hash >> 28).is_multiple_of(101),
             }
         })
         .collect()

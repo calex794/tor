@@ -47,3 +47,35 @@ Next rounds:
 - Validate a bounded refresh/invalidation protocol, then pair full
   mixed HTTP with existing production policy and unchanged deadlines.
 - Do not pick a production winner from a CPU-only synthetic benchmark.
+
+## Round 1 evidence and round 2 concurrent replacement
+
+Run 49114588630, commit 371dde60: all 512 timed ordered-pool
+comparisons passed. Dense 1m median / p95 milliseconds: scan
+149.7221 / 185.0324, M4 0.8181 / 3.3667, M5 0.7337 / 3.1725,
+M7 0.3943 / 1.2997. Index buffers M4/M5/M7 42.290/14.629/15.236
+MiB; common synthetic snapshot 30.518 MiB. Sparse 1m p95
+0.2288/0.2467/0.1495 ms respectively. Clippy emitted three
+manual_is_multiple_of warnings; fix them and make warnings fatal.
+Register the new workflow in the existing performance workflow map
+rather than relax the architecture guard. Independent current REC13
+browser acceptance failed at the editorial event counters (not
+diagnosed here; no production sources changed by this PR).
+
+Prioritize the concurrency and refresh risk before adding more
+structures. Round 2 compares M5 and M7 at 100k and 1m dense books,
+1/4/12 threads, 2 reversed-order trials, 24 rebuilds and 17408
+timed selections. Each read pins one immutable generation. A single
+writer builds a new complete generation with 1000 deterministic
+mutations plus explicit changes to selected candidates; then swaps
+an Arc under a short RwLock. Barriers force old generation pins to
+survive publication. Every read must match the independent reference
+for its generation; all post-publication requests must see the new
+generation; verify old snapshot parity and reclamation. Record build
+(including copy), publication, two-generation retained buffer
+estimates and request latency excluding early-empty requests.
+Concurrent refresh-phase reads can observe either generation.
+This models exactly one replacement, not a proven bound under
+continuous rebuilds, stalled clients, partial invalidation or
+real-time authority changes. No production authorization may rely
+on these synthetic generation checks. M6/M8/M9 remain open.

@@ -1,5 +1,6 @@
 //! Isolated first-round candidate-selection arena. No runtime integration.
 mod bitmap;
+mod concurrent;
 mod model;
 mod select;
 
@@ -82,6 +83,10 @@ fn trial(n: usize, sparse: bool) {
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--concurrent") {
+        concurrent::run();
+        return;
+    }
     println!("kind,n,density,variant,viewer,round,ns,heap_bytes,rows");
     for n in [100_000, 1_000_000] {
         trial(n, false);
