@@ -123,7 +123,11 @@ impl PgExposure {
     }
 }
 
-fn qualify(opportunities: Option<i64>, rendered: Option<i64>, views: Option<i64>) -> Option<u64> {
+pub(super) fn qualify(
+    opportunities: Option<i64>,
+    rendered: Option<i64>,
+    views: Option<i64>,
+) -> Option<u64> {
     let (opportunities, rendered, views) = (opportunities?, rendered?, views?);
     if opportunities <= 0
         || rendered < MIN_OBSERVED_SAMPLE
