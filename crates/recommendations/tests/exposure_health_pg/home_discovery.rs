@@ -16,6 +16,9 @@ async fn home_discovery_requires_complete_organic_observation_evidence() {
     let scope = [absent, book];
     let unknown = store.home_discovery_snapshot(&scope).await.unwrap();
     assert!(!unknown.healthy);
+    let global = store.home_underexposed_snapshot().await.unwrap();
+    assert!(!global.healthy);
+    assert!(global.rows.is_empty());
     assert!(unknown.rows.iter().all(|row| !row.is_underexposed()));
     interval(
         &f,
@@ -52,6 +55,10 @@ async fn home_discovery_requires_complete_organic_observation_evidence() {
     assert_eq!(known.rows[1].book_id, absent);
     assert_eq!(known.rows[1].observed_views, None);
     assert!(!known.rows[1].is_underexposed());
+    let global = store.home_underexposed_snapshot().await.unwrap();
+    assert!(global.healthy);
+    assert_eq!(global.until_epoch, until);
+    assert_eq!(global.rows, vec![known.rows[0].clone()]);
 
     sqlx::query("UPDATE flow_observation_hourly SET views=5 WHERE campaign_id=0 AND surface='home' AND bucket=to_timestamp(($1::bigint-7200)::double precision)")
         .bind(until)
@@ -61,6 +68,12 @@ async fn home_discovery_requires_complete_organic_observation_evidence() {
     let observed = store.home_discovery_snapshot(&scope).await.unwrap();
     assert_eq!(observed.rows[0].observed_views, Some(5));
     assert!(!observed.rows[0].is_underexposed());
+    assert!(store
+        .home_underexposed_snapshot()
+        .await
+        .unwrap()
+        .rows
+        .is_empty());
     sqlx::query("UPDATE flow_observation_hourly SET rendered=19,views=0 WHERE campaign_id=0 AND surface='home' AND bucket<to_timestamp($1::double precision)")
         .bind(until)
         .execute(&f.pool)
@@ -68,6 +81,12 @@ async fn home_discovery_requires_complete_organic_observation_evidence() {
         .unwrap();
     let insufficient = store.home_discovery_snapshot(&scope).await.unwrap();
     assert_eq!(insufficient.rows[0].observed_views, None);
+    assert!(store
+        .home_underexposed_snapshot()
+        .await
+        .unwrap()
+        .rows
+        .is_empty());
 
     assert_eq!(
         store.home_discovery_snapshot(&[book, book]).await,
@@ -93,5 +112,8 @@ async fn home_discovery_requires_complete_organic_observation_evidence() {
         .rows
         .iter()
         .all(|row| row.observed_views.is_none()));
+    let global = store.home_underexposed_snapshot().await.unwrap();
+    assert!(!global.healthy);
+    assert!(global.rows.is_empty());
     f.cleanup().await;
 }

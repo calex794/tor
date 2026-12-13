@@ -9,6 +9,8 @@ mod conversions;
 pub(crate) mod discovery;
 mod flow_consent;
 mod generations;
+mod home_discovery;
+pub use home_discovery::HomeDiscoveryCard;
 mod interests;
 mod maintenance;
 mod observations;

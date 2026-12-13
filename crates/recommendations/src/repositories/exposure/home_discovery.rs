@@ -5,6 +5,8 @@ use crate::domain::exposure::{ExposureError, LOW_CONFIRMED_VIEWS};
 use sqlx::Row;
 use std::{collections::BTreeSet, time::Duration};
 
+mod underexposed;
+
 const MAX_BOOKS: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
