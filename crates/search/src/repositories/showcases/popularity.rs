@@ -46,7 +46,11 @@ impl PgShowcases {
     }
 
     async fn day_popularity_inner(&self) -> Result<DayPopularitySnapshot, SearchError> {
-        let mut tx = self.pool.begin().await.map_err(|_| SearchError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SearchError::Unavailable)?;
         sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
             .execute(&mut *tx)
             .await
@@ -74,10 +78,12 @@ impl PgShowcases {
         let rows = ranked
             .into_iter()
             .map(|(book, readers)| {
+                let book_id = u64::try_from(book).map_err(|_| SearchError::Unavailable)?;
+                let confirmed_readers =
+                    u64::try_from(readers).map_err(|_| SearchError::Unavailable)?;
                 Ok(DayPopularity {
-                    book_id: u64::try_from(book).map_err(|_| SearchError::Unavailable)?,
-                    confirmed_readers: u64::try_from(readers)
-                        .map_err(|_| SearchError::Unavailable)?,
+                    book_id,
+                    confirmed_readers,
                 })
             })
             .collect::<Result<Vec<_>, SearchError>>()?;

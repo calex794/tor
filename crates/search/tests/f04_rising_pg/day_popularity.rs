@@ -19,6 +19,14 @@ async fn count_at(pool: &PgPool, until: i64) -> Option<i64> {
 pub(super) async fn verify(pool: &PgPool) {
     let pg = PgShowcases::new(pool.clone());
     let until = pg.day_popularity_snapshot().await.unwrap().until_epoch;
+    let original: Vec<(i64, i64, String)> = sqlx::query_as(
+        "SELECT user_id,chapter_id,completed_at::text FROM reader_chapter_completions
+         WHERE book_id=$1",
+    )
+    .bind(BOOK)
+    .fetch_all(pool)
+    .await
+    .unwrap();
     // The existing fixture contains three active readers, an owner, a
     // suspended reader and two earlier readers. Re-anchor the same facts.
     sqlx::query(
@@ -86,7 +94,10 @@ pub(super) async fn verify(pool: &PgPool) {
         Some(3)
     );
     let scoped = PgShowcases::new(pool.clone()).with_session_digest(Some([42; 32]));
-    assert_eq!(scoped.day_popularity_snapshot().await, Err(SearchError::Invalid));
+    assert_eq!(
+        scoped.day_popularity_snapshot().await,
+        Err(SearchError::Invalid)
+    );
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
         .bind(BOOK)
         .execute(pool)
@@ -98,4 +109,27 @@ pub(super) async fn verify(pool: &PgPool) {
         .execute(pool)
         .await
         .unwrap();
+    // Remove only the new unmatched row; restore the weekly test's facts.
+    sqlx::query(
+        "DELETE FROM reader_chapter_completions
+         WHERE book_id=$1 AND chapter_id=$2 AND user_id=99805",
+    )
+    .bind(BOOK)
+    .bind(SECOND_CHAPTER)
+    .execute(pool)
+    .await
+    .unwrap();
+    for (user, chapter, completed_at) in original {
+        sqlx::query(
+            "UPDATE reader_chapter_completions SET completed_at=$1::text::timestamptz
+             WHERE book_id=$2 AND user_id=$3 AND chapter_id=$4",
+        )
+        .bind(completed_at)
+        .bind(BOOK)
+        .bind(user)
+        .bind(chapter)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
 }
