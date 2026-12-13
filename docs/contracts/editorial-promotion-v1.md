@@ -207,6 +207,39 @@ The 512 limit is a working candidate/allocator bound, NOT a catalogue size limit
 
 Regression: disposable PG fixture of 800 books, 400 newest by one owner and 400 older across three owners. Requires 40 unique ordinary cards, participation of older inventory and <=12 from newest owner. Exact-head tests required. No schema, deployment or new financial operations.
 
+### HOME-02A synchronization with A4
+
+The accepted A4 candidate-first CTE is shared by the strict and weighted
+paths. Only the home promo strip changes terminal ordering and cap:
+bounded rotating window of up to 512 authorized winners, then weighted
+sampling to 40. Non-home SQL is byte-for-byte A4, with the original four
+parameters; receipt/host/genre regression retained. The read-only
+transaction commits before CPU-only allocation, not while holding a
+connection for sampling. No cached rights, new visibility predicate,
+session change, timeout or pool setting. HOME-02A remains a preparatory
+allocator, not the target mixed 40-card policy or a demonstrated speedup.
+Full CI on synchronized head required; old 40-top-priority HTTP fixture
+cannot validate a weighted sampler because its membership contract differs.
+
+### HOME-03A synchronization and acceptance repair
+
+The mixed pool now deduplicates active editorial assignments before applying
+the same live visibility gate by book ID. The organic pool, source ceilings
+(10 editorial, zero paid in mixed preview), owner policy, rotating cursor
+and exact ACL remain unchanged. Other strict placements retain A4 SQL
+byte-for-byte; editorial-only owner metadata is hydrated only after the
+bounded weighted pool. Both allocation paths commit before CPU-only work.
+
+Prior CI 48869975426 showed 20/25 success. Three editorial PG assertions
+reached fixture cleanup and failed on book_members foreign keys. Cleanup
+now removes only the memberships of that test's own synthetic books before
+book deletion. The prior S3 test detected origin images in the new strip
+because it was rendered after the public homepage CDN pass. The strip
+uses the existing trusted read-only CDN resolver in the remaining
+homepage budget (up to 75ms), keeping origin fallback and all existing
+CDN/CSP assertions. Also fix the nested-if lint. The independent browser
+CSP failure remains unclassified; do not weaken that test. New exact-head
+full CI required; no speedup or acceptance claim until measured.
 
 ## HOME-04A — qualified observation evidence and neutral-safe pacing (12.12.2026)
 
@@ -226,3 +259,56 @@ Additive F+I migration `202999211462_editorial_observed_view_target.sql`: nullab
 Public serving reads the current campaign revision, target, schedule and updated_at in its existing authorized repeatable-read transaction. Use a cached weight only for the same campaign/book/revision/target if the current active schedule and unchanged revision cover the entire closed 24h window. Otherwise neutral. The ads-owned target port returns a rotating global active window <=256, then eligible targets; current viewer filtering still happens in the normal serving query. Targets are joined to owner-qualified FLOW evidence by campaign/book; no direct ads read of observation tables. Cache is one process-local aggregate snapshot (not per viewer), at most 256 target records, on-demand refresh at most once per 60s reservation, read-only outer 2s deadline, not awaited by GET /. A failed refresh clears snapshot; stale (>300s), future, mismatched and unavailable evidence leave base weight. A cold/missing cache or viewer-specific pool mismatch is neutral. Rotating target scope, 60s interval, closed-window choice and size are provisional engineering decisions; load/coverage and position distribution require measurement. No new worker persistence, personal state, billing, paid serving or ACL changes. Existing source/owner caps remain in force; no target or weight guarantees actual visibility. Phase may require better intraday pacing after evidence and policy calibration.
 
 Unit: canonical optional input, legacy normalized hash shape, non-home rejection, exact target/revision matching and stale fallback, single refresh reservation. PG: target persisted, same command replay, different payload conflict, active update denied, pause/update/clear, newly activated target excluded until full window. Native HTTP and Chromium use target field and check report/storage. Existing HOME-04A unit/PG evidence tests still apply. Need exact-head CI, actual migration replay, cache/PG performance and complete runtime pacing proof; no deployment.
+
+### HOME-04 synchronization with A4 and HOME-03A
+
+The current campaign winner, target, revision and complete-window predicate
+travel through the accepted candidate-first selection. Keep the 256/512
+pool bounds, live ACL, source and owner caps, organic cursor and early
+transaction release from the synchronized parent. Preserve the A4 receipt
+and host regression, fixture cleanup and late-cover projection. No changes
+to existing strict placement SQL, observation qualification, optional
+target semantics or migration bytes. Apply the 13 rustfmt hunks observed
+in previous preflight/REC acceptance to the synchronized source, without
+suppressing checks. The aggregate-only cache remains shared per process,
+never per reader; its refresh cost and coverage still require HTTP
+measurement. Integration and REC acceptance on the exact new head are
+required; do not merge before parent acceptance.
+
+### HOME-03A fixture retirement and main retarget
+
+HOME-02A #1759 exact dd25e131 passed 25/25, repository rules and
+PERF-STATIC, squash merged at 798a850c. All six accepted path blobs
+match that merge. Retarget this child to main and require fresh full CI.
+The 6674e740 CI passed 23/25, including S3/CDN and browser acceptance;
+the three editorial PG tests again failed only in cleanup, now because
+revenue_share_assignments references book_members. Replace hard
+deletion of owned synthetic books with admin_hold and assert zero
+materializable fixture books. Keep financial and membership history
+intact, revoke and verify fixture extra-owner/viewer sessions, and
+retain those isolated identities until disposable database reset.
+Unowned synthetic books retain their original deletion path. No
+production migration, permission bypass, disabled constraint or
+weakened allocation assertion. Test-only cleanup correction.
+
+### HOME-04 CI repair
+
+Exact 380f8abe passed formatting; the REC acceptance and reading
+analytics failures were the same owned fixture cleanup FK, repaired
+in HOME-03A above. Collapse the nested refresh completion condition
+as required by Clippy; preserve reservation identity, stale/failed
+snapshot clearing and the existing lock lifetime. No runtime policy
+or migration changes. Repeat exact-head CI after parent synchronization.
+
+### HOME-05A stack synchronization
+
+The main branch already contains the accepted HOME-02A through HOME-04B
+foundation. Preserve its A4 strict/weighted serving SQL and candidate-first
+campaign visibility, fixture retirement/session assertions, and early
+transaction release. HOME-05A adds explicit-interest scoring and reserved
+candidate retrieval on top of that foundation. The mixed home query now
+selects campaign winners before the candidate-ID visibility lookup while
+retaining its relevance projection and complete pacing-window predicate.
+The CDN projection retains the HOME-05A 350ms/50ms budget and explicit opt-in.
+The ENOT test isolation fix is inherited from main. Do not infer either
+functional acceptance or a speedup until exact-head CI and load evidence.

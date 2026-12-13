@@ -189,7 +189,10 @@ impl DisplayRuntime {
         let budget = Duration::from_millis(350)
             .saturating_sub(started.elapsed())
             .min(Duration::from_millis(50));
-        if budget.is_zero() || covers.is_empty() {
+        if budget.is_zero()
+            || covers.is_empty()
+            || std::env::var("TOR_CDN_COVER_HTML_ENABLED").as_deref() != Ok("1")
+        {
             return markup;
         }
         let projection = tokio::time::timeout(
