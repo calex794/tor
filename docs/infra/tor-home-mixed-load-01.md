@@ -170,3 +170,36 @@ is an explicit diagnostic result; do not relabel it as success.
 If passed, retain the existing 16-stage HTTP program, separate
 guest/member counts, complete-page oracle, and unchanged budgets.
 No production migrations, settings, pool or deployment changes.
+
+## M2 screening result and M3 canonical-join probe
+
+Run 49047785499 on bbe3f536, job 150869287988: nine-case
+row parity passed. Median M0/M2 custom guest 286.043/230.801ms,
+generic guest 455.475/238.104ms, custom member 480.541/237.461ms,
+generic member 484.698/237.953ms. All four failed the existing
+200ms / 20% screening gate; no HTTP stages executed. Retain
+M2 as a comparative SQL arm, not a production candidate.
+
+The installed B-owned rec_materializable_books view joins the
+canonical books and recommendation audience tables; the HOME
+visibility CTE joins books again to recover owner_user_id. M3
+uses the exact predicates of the installed view and the original
+session/tier/hide predicates in a single canonical book join,
+including owner_user_id from the same row. The remainder is
+identical to M2, including materialization and budget/rotation.
+This may eliminate duplicated lookup work, not the full catalogue
+scan. This is diagnostic only: no alteration to the security-barrier
+view, grants, production migration or role permissions. The probe
+must execute with the unchanged application role. Do not merge this
+inline authority copy; a successful result would require a B-owned
+interface and separate live-authority acceptance.
+
+Compare all visible metadata rows as well as exact candidate rows
+for every case inside the same transaction. Include the nine old
+cases plus guest/basic/adult/pro and revoked-pro audience/tier
+fixtures (five rollback-only cases). The synthetic writes use the
+same disposable app database; CI must establish their validity.
+36 post-index EXPLAIN plans (three variants, four configurations,
+three rotating repeats), two pre-index baseline plans. Preserve the
+M3 screen against M0; if passed run the same 16-stage HTTP M0/M3
+comparison. No persistent cache, no timeout increase, no deployment.

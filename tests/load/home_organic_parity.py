@@ -49,7 +49,9 @@ def check_guard():
     require(prefix.count("AS NOT MATERIALIZED") == 1, "visibility shape drift")
     candidate = prefix.replace("AS NOT MATERIALIZED", "AS MATERIALIZED", 1)
     candidate += "," + Path(MANIFEST["candidate_source"]).read_text()
-    require(candidate == QUERIES["m2"], "candidate source drift")
+    require(candidate == QUERIES["m2"], "M2 source drift")
+    require(Path(MANIFEST["m3_source"]).read_text() == QUERIES["m3"],
+            "M3 source drift")
 
 
 def prepared():
@@ -59,17 +61,36 @@ def prepared():
     )
 
 
+def visibility_parity_sql():
+    # Compare ALL eligible metadata, not only the 512 selected rows.
+    # Both definitions run under the original app role and same snapshot.
+    old = QUERIES["m0"].split(",\n             live_campaigns AS", 1)[0]
+    new = QUERIES["m3"].split(",\n             live_campaigns AS", 1)[0]
+    old = old.replace("WITH visible AS NOT MATERIALIZED", "WITH old_visible AS MATERIALIZED", 1)
+    new = new.replace("WITH visible AS MATERIALIZED", "new_visible AS MATERIALIZED", 1)
+    require(old.startswith("WITH old_visible") and new.startswith("new_visible"),
+            "visibility comparison shape changed")
+    return ("PREPARE gate_parity(bigint,bytea) AS " + old + "," + new
+            + " SELECT count(*) FROM ((SELECT * FROM old_visible EXCEPT SELECT * FROM new_visible)"
+              " UNION ALL (SELECT * FROM new_visible EXCEPT SELECT * FROM old_visible)) delta;")
+
+
 def compare(label, actor, digest, mutation=None):
     tx = "BEGIN ISOLATION LEVEL REPEATABLE READ" + (";" if mutation else " READ ONLY;")
     args = f"{actor},{digest},256,512,192"
     result = psql(
         tx + "\nSET LOCAL statement_timeout='5s';\nSET LOCAL lock_timeout='75ms';\n"
         + (mutation + "\n" if mutation else "") + prepared()
-        + f"\n\\echo M0\nEXECUTE m0({args});\n\\echo M2\nEXECUTE m2({args});\nROLLBACK;"
+        + "\n" + visibility_parity_sql()
+        + f"\n\\echo GATE\nEXECUTE gate_parity({actor},{digest});"
+        + f"\n\\echo M0\nEXECUTE m0({args});\n\\echo M2\nEXECUTE m2({args});"
+        + f"\n\\echo M3\nEXECUTE m3({args});\nROLLBACK;"
     ).splitlines()
-    a, b = result.index("M0"), result.index("M2")
-    old, new = sorted(result[a+1:b]), sorted(result[b+1:])
-    require(old == new, f"{label}: candidate row mismatch {len(old)}/{len(new)}")
+    g, a, b, c = (result.index(mark) for mark in ("GATE", "M0", "M2", "M3"))
+    require(result[g+1:a] == ["0"], f"{label}: full live visibility mismatch")
+    old, m2, m3 = (sorted(rows) for rows in (result[a+1:b], result[b+1:c], result[c+1:]))
+    require(old == m2 == m3,
+            f"{label}: candidate row mismatch {len(old)}/{len(m2)}/{len(m3)}")
     require(len(old) <= 512 and len({r.split("|")[0] for r in old}) == len(old),
             f"{label}: invalid pool")
     invalid = label in ("bad-digest", "revoked", "expired")
@@ -128,27 +149,55 @@ def main():
         compare("held-newest", "NULL", "NULL",
                 "UPDATE books SET admin_hold=true WHERE id BETWEEN 99961 AND 99980;"),
     ])
-    # Alternate arm order and retain all three raw plans per configuration.
+    # Additional same-snapshot authority cases: no persistent change to the fixture.
+    tiers = """
+        UPDATE books SET access_level=CASE id
+            WHEN 4060 THEN 'adult' WHEN 4061 THEN 'pro_adult'
+            WHEN 4062 THEN NULL WHEN 4063 THEN 'basic'
+            WHEN 4064 THEN 'adult' WHEN 4065 THEN 'basic' END
+        WHERE id BETWEEN 4060 AND 4065;
+        INSERT INTO book_recommendation_audiences(book_id,audience)
+        VALUES(4060,'adult'),(4061,'general'),(4063,'adult'),
+              (4064,'unreviewed'),(4065,'general')
+        ON CONFLICT(book_id) DO UPDATE SET audience=excluded.audience;
+    """
+    adult = tiers + f"UPDATE users SET adult_enabled=true WHERE id={uid};"
+    pro = tiers + f"""
+        INSERT INTO user_level_grants(user_id,level,source,granted_by_user_id,is_active)
+        SELECT {uid},'pro_adult','moderation',id,true FROM users
+        WHERE email_normalized='home-load-admin@example.invalid';
+    """
+    cases.extend([
+        compare("guest-tier-audience", "NULL", "NULL", tiers),
+        compare("member-tier-audience", uid, digest, tiers),
+        compare("adult-tier-audience", uid, digest, adult),
+        compare("pro-tier-audience", uid, digest, pro),
+        compare("revoked-pro-tier", uid, digest,
+                pro + f"UPDATE user_level_grants SET is_active=false WHERE user_id={uid};"),
+    ])
+    # Rotate all three arms and retain three raw plans per configuration.
     # This is a conservative screening gate, not a capacity claim.
     comparisons = []
     for label, actor, token in (("guest", "NULL", "NULL"), ("member", uid, digest)):
         for mode in ("force_custom_plan", "force_generic_plan"):
             samples = {variant: [] for variant in QUERIES}
             for repeat in range(1, 4):
-                order = ("m0", "m2") if repeat % 2 else ("m2", "m0")
+                variants = ("m0", "m2", "m3")
+                offset = repeat - 1
+                order = variants[offset:] + variants[:offset]
                 for variant in order:
                     plan = explain(f"{label}-r{repeat}", variant, actor, token, mode)
                     plans.append(plan)
                     samples[variant].append(plan["execution_ms"])
             medians = {v: sorted(times)[1] for v, times in samples.items()}
             comparisons.append({"case": label, "mode": mode, "median_ms": medians,
-                                "pass": medians["m2"] <= min(200, 0.8 * medians["m0"])})
+                                "pass": medians["m3"] <= min(200, 0.8 * medians["m0"])})
     evidence = {"cases": cases, "plans": plans, "comparisons": comparisons,
                 "extra_index_bytes": size, "index_build_and_analyze_ms": build_and_analyze_ms}
     (OUT/"summary.json").write_text(json.dumps(evidence, indent=2)+"\n")
     print("HOME_ORGANIC_PARITY", json.dumps(evidence), flush=True)
     require(all(c["pass"] for c in comparisons),
-            "M2 SQL screen failed; HTTP capacity experiment not executed")
+            "M3 SQL screen failed; HTTP capacity experiment not executed")
 
 
 if __name__ == "__main__":

@@ -547,7 +547,7 @@ jobs:
           # Test script refuses any database other than the disposable tor_ci,
           # and the k6 harness hardcodes a localhost-only HTTP target.
           bash tests/load/catalog_dense_100k_ci.sh
-      - name: HOME-PERF-08 paired M0/M2 organic selection
+      - name: HOME-PERF-10 paired M0/M3 organic selection
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'i/tor-home-mixed-load-01' }}
         run: bash tests/load/home_mixed_ci.sh
       - name: PERF-01 normalize existing k6 evidence
