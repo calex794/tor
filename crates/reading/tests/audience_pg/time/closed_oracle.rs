@@ -56,10 +56,8 @@ fn corpus() -> Vec<Fact> {
         for book in 1_i64..=3 {
             for chapter_index in 0_i64..3 {
                 for finish in [false, true] {
-                    let i = usize::try_from(
-                        user * 3 + book * 5 + chapter_index * 7 + i64::from(finish),
-                    )
-                    .unwrap();
+                    let seed = user * 3 + book * 5 + chapter_index * 7 + i64::from(finish);
+                    let i = usize::try_from(seed).unwrap();
                     facts.push(Fact {
                         user,
                         book,
@@ -99,11 +97,7 @@ fn retained(facts: &[Fact]) -> Vec<Fact> {
 
 // Chronological scan of all retained valid facts, not the SQL candidate-join
 // algorithm. A valid old first is remembered before window classification.
-fn closed_oracle(
-    rows: &[Fact],
-    days: i32,
-    public: &[i64],
-) -> [ClosedReadingCounts; 2] {
+fn closed_oracle(rows: &[Fact], days: i32, public: &[i64]) -> [ClosedReadingCounts; 2] {
     let span = i64::from(days) * DAY;
     let mut ordered = rows.to_vec();
     ordered.sort_by_key(|f| f.offset);
@@ -133,10 +127,8 @@ fn closed_oracle(
 // A single unmatched retained fact makes that entire hour unknown.
 fn hourly_oracle(rows: &[Fact], days: i32) -> Vec<Option<ReadingTimeCounts>> {
     let span = i64::from(days) * DAY;
-    let mut result = vec![
-        Some(ReadingTimeCounts::default());
-        usize::try_from(2 * span / HOUR).unwrap()
-    ];
+    let slots = usize::try_from(2 * span / HOUR).unwrap();
+    let mut result = vec![Some(ReadingTimeCounts::default()); slots];
     for f in rows {
         if !(-2 * span..0).contains(&f.offset) {
             continue;
