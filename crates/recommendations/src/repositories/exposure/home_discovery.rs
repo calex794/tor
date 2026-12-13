@@ -1,6 +1,6 @@
 //! HOME-05D1: qualified organic home exposure for bounded internal book scopes.
 //! Not a popularity ranking, visibility grant, or user-level impression history.
-use super::{PgExposure, PgExposureHealth, home_pacing::qualify, report::limits};
+use super::{home_pacing::qualify, report::limits, PgExposure, PgExposureHealth};
 use crate::domain::exposure::{ExposureError, LOW_CONFIRMED_VIEWS};
 use sqlx::Row;
 use std::{collections::BTreeSet, time::Duration};

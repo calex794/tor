@@ -89,6 +89,9 @@ async fn home_discovery_requires_complete_organic_observation_evidence() {
         .unwrap();
     let incomplete = store.home_discovery_snapshot(&scope).await.unwrap();
     assert!(!incomplete.healthy);
-    assert!(incomplete.rows.iter().all(|row| row.observed_views.is_none()));
+    assert!(incomplete
+        .rows
+        .iter()
+        .all(|row| row.observed_views.is_none()));
     f.cleanup().await;
 }
