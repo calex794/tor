@@ -4,7 +4,7 @@ use crate::domain::editorial::{EditorialCard, EditorialError, HomeCard, Viewer};
 use crate::domain::home_allocation::MAX_CANDIDATES;
 use crate::domain::home_mix::{allocate_home_scored, Candidate, Source};
 use crate::domain::home_pacing::{CampaignTarget, PacingSnapshot};
-use crate::services::home::HomeShelfStore;
+use crate::services::home::{validate_exclusions, HomeShelfStore};
 use async_trait::async_trait;
 use sqlx::Row;
 use tor_contracts::exposure::PromotionSlot;
@@ -38,6 +38,17 @@ impl HomeShelfStore for PgEditorial {
         pacing: Option<&PacingSnapshot>,
         interests: Option<&ReaderInterests>,
     ) -> Result<Vec<HomeCard>, EditorialError> {
+        self.home_cards_excluding(viewer, pacing, interests, &[]).await
+    }
+
+    async fn home_cards_excluding(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        interests: Option<&ReaderInterests>,
+        excluded: &[i64],
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        validate_exclusions(excluded)?;
         if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
             return Err(EditorialError::Invalid);
         }
@@ -59,7 +70,9 @@ impl HomeShelfStore for PgEditorial {
         // predicates eligible for the existing partial taxonomy GIN indexes.
         let sql = format!(
             "{VISIBLE_CTE},
-             live_campaigns AS MATERIALIZED (
+             available AS NOT MATERIALIZED (
+               SELECT * FROM visible WHERE NOT (id=ANY($12::bigint[]))
+             ), live_campaigns AS MATERIALIZED (
                SELECT DISTINCT ON(c.book_id) c.book_id,c.id AS campaign_id,
                       c.revision,c.priority,c.daily_view_target,
                       c.starts_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
@@ -75,7 +88,7 @@ impl HomeShelfStore for PgEditorial {
                       (b.genres && $6::text[] OR b.tags && $7::text[] OR b.fandoms && $8::text[]) IS TRUE AS relevant
                FROM live_campaigns c
                JOIN LATERAL (
-                 SELECT b.title,b.owner_user_id,b.genres,b.tags,b.fandoms FROM visible b
+                 SELECT b.title,b.owner_user_id,b.genres,b.tags,b.fandoms FROM available b
                  WHERE b.id=c.book_id OFFSET 0
                ) b ON true
              ), ranked AS (
@@ -106,7 +119,7 @@ impl HomeShelfStore for PgEditorial {
              ), eligible_organic AS NOT MATERIALIZED (
                SELECT b.id,b.title,b.owner_user_id,b.created_at,
                       (b.genres && $6::text[] OR b.tags && $7::text[] OR b.fandoms && $8::text[]) IS TRUE AS relevant
-               FROM visible b
+               FROM available b
                WHERE b.id>0 AND NOT EXISTS(SELECT 1 FROM active a WHERE a.book_id=b.id)
              ), bounds AS (
                SELECT
@@ -206,6 +219,7 @@ impl HomeShelfStore for PgEditorial {
             .bind(&strong_genres)
             .bind(&strong_tags)
             .bind(&strong_fandoms)
+            .bind(excluded)
             .fetch_all(&mut *tx)
             .await?;
         // Rows are owned; release the transaction before CPU-only allocation.
