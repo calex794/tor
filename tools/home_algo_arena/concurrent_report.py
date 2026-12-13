@@ -34,9 +34,9 @@ for row in rows:
     else:
         raise AssertionError(kind)
 
-assert len(refresh) == len(publish) == 24 and set(refresh) == set(publish)
-assert sum(counts.values()) == 17408
-assert len(reads) == 24
+assert len(refresh) == len(publish) == 48 and set(refresh) == set(publish)
+assert sum(counts.values()) == 43520
+assert len(reads) == 48
 for key in refresh:
     workers = {str(worker) for worker in range(key[2])}
     observed = {k[4] for k in counts if k[:4] == key}
@@ -44,13 +44,13 @@ for key in refresh:
     for worker in workers:
         for phase in ("refresh", "after"):
             profiles = [v for k, v in counts.items() if k[:6] == key + (worker, phase)]
-            assert len(profiles) == 8 and profiles == [8] * 8
+            assert len(profiles) == 10 and profiles == [8] * 10
 
 def p95_ms(values):
     return sorted(values)[math.ceil(len(values) * 0.95) - 1] / 1e6
 
 print("## Concurrent immutable-generation arena")
-print("17408 exact selections, 24 rebuilds, all old generations reclaimed.")
+print("43520 exact selections, 48 rebuilds, all old generations reclaimed.")
 print("| Books | Arm | Clients | Refresh-phase p95 ms | Post-publish p95 ms | Rebuild median ms | Publish max us | Two generations MiB |")
 print("| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |")
 for key in sorted({k[:3] for k in refresh}):

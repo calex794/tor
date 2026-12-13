@@ -1,6 +1,7 @@
 //! Immutable generations. Synthetic snapshot parity, not a live authorization protocol.
-use crate::bitmap::BitIndex;
-use crate::model::{Book, Selection, Viewer, catalogue, viewers};
+use crate::bitmap::{BitIndex, CompactIndex};
+use crate::model::{Book, Selection, Viewer, catalogue, viewers_with_small_hides};
+use crate::ranked::RankedIndex;
 use crate::select::{Orders, reference};
 use std::mem::size_of;
 use std::sync::{Arc, Barrier, RwLock};
@@ -11,6 +12,8 @@ use std::time::Instant;
 enum Arm {
     Orders,
     Bitmap,
+    Compact,
+    Ranked,
 }
 
 impl Arm {
@@ -18,6 +21,8 @@ impl Arm {
         match self {
             Self::Orders => "m5-orders",
             Self::Bitmap => "m7-bitmap",
+            Self::Compact => "m9a-compact",
+            Self::Ranked => "m9b-rank",
         }
     }
 }
@@ -25,6 +30,8 @@ impl Arm {
 enum Index {
     Orders(Orders),
     Bitmap(Box<BitIndex>),
+    Compact(Box<CompactIndex>),
+    Ranked(Box<RankedIndex>),
 }
 
 struct Generation {
@@ -39,6 +46,8 @@ impl Generation {
         let index = match arm {
             Arm::Orders => Index::Orders(Orders::build(&books, 2)),
             Arm::Bitmap => Index::Bitmap(Box::new(BitIndex::build(&books))),
+            Arm::Compact => Index::Compact(Box::new(CompactIndex::build(&books))),
+            Arm::Ranked => Index::Ranked(Box::new(RankedIndex::build(&books))),
         };
         Self { id, books, index }
     }
@@ -47,6 +56,8 @@ impl Generation {
         match &self.index {
             Index::Orders(index) => index.select(&self.books, viewer),
             Index::Bitmap(index) => index.select(&self.books, viewer),
+            Index::Compact(index) => index.select(&self.books, viewer),
+            Index::Ranked(index) => index.select(&self.books, viewer),
         }
     }
 
@@ -55,6 +66,8 @@ impl Generation {
             + match &self.index {
                 Index::Orders(index) => index.bytes(),
                 Index::Bitmap(index) => index.bytes(),
+                Index::Compact(index) => index.bytes(),
+                Index::Ranked(index) => index.bytes(),
             }
     }
 }
@@ -69,7 +82,7 @@ struct Fixture {
 impl Fixture {
     fn new(n: usize) -> Self {
         let before = catalogue(n, false);
-        let viewers = viewers(n);
+        let viewers = viewers_with_small_hides(&before);
         let old: Vec<_> = viewers.iter().map(|v| reference(&before, v)).collect();
         let mut after = before.clone();
         for k in 0..1000.min(n) {
@@ -112,9 +125,10 @@ fn read_phase(
     worker: usize,
     phase: &'static str,
 ) -> (Vec<Sample>, usize) {
-    let mut samples = Vec::with_capacity(64);
+    let requests = fixture.viewers.len() * 8;
+    let mut samples = Vec::with_capacity(requests);
     let mut errors = 0;
-    for step in 0..64 {
+    for step in 0..requests {
         let profile = (step + worker * 3) % fixture.viewers.len();
         let start = Instant::now();
         let generation = pin(current);
@@ -195,9 +209,9 @@ pub fn run() {
         for clients in [1, 4, 12] {
             for round in 0..2 {
                 let arms = if round == 0 {
-                    [Arm::Orders, Arm::Bitmap]
+                    [Arm::Orders, Arm::Bitmap, Arm::Compact, Arm::Ranked]
                 } else {
-                    [Arm::Bitmap, Arm::Orders]
+                    [Arm::Ranked, Arm::Compact, Arm::Bitmap, Arm::Orders]
                 };
                 for arm in arms {
                     trial(&fixture, arm, clients, round);

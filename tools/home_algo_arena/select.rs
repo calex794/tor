@@ -95,6 +95,16 @@ pub fn assemble(
         active.rotate_left(offset);
         active.truncate(EDITORIAL_LIMIT);
     }
+    assemble_organic(active, recent, walk)
+}
+
+// Use only with the already rotated, capped editorial pool.
+pub fn assemble_organic(
+    active: Vec<usize>,
+    recent: impl Iterator<Item = usize>,
+    walk: impl Iterator<Item = usize>,
+) -> Selection {
+    assert!(active.len() <= EDITORIAL_LIMIT);
     let slots = MAX_CANDIDATES - active.len();
     let mut organic: Vec<_> = recent.take(slots / 4).collect();
     let rest = slots - organic.len();

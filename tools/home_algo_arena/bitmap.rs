@@ -1,6 +1,6 @@
 //! Dense bitmaps over positions in each sorted index, not sparse database IDs.
 use crate::model::{Book, Selection, Viewer};
-use crate::select::{Orders, assemble};
+use crate::select::{Orders, assemble, assemble_organic};
 use std::mem::size_of;
 
 struct Bits {
@@ -135,22 +135,40 @@ impl CompactIndex {
         self.by_id.partition_point(|&i| books[i as usize].id < pivot)
     }
 
+    pub fn eligible_campaigns(&self, level: u8) -> impl Iterator<Item = u32> + '_ {
+        self.masks[usize::from(level)].campaigns.from(0).map(|i| self.campaigns[i])
+    }
+
     pub fn select(&self, books: &[Book], viewer: &Viewer) -> Selection {
+        self.select_with_editorial(books, viewer, None)
+    }
+
+    pub fn select_with_editorial(
+        &self,
+        books: &[Book],
+        viewer: &Viewer,
+        editorial: Option<Vec<usize>>,
+    ) -> Selection {
         if !viewer.valid || viewer.all_hidden {
             return Selection::default();
         }
         let mask = &self.masks[usize::from(viewer.level)];
         let split = self.split(books, viewer.bucket);
-        assemble(
-            mask.campaigns.from(0).map(|i| self.campaigns[i] as usize)
-                .filter(|&i| viewer.allows(i)),
-            mask.recent.from(0).map(|i| self.recent[i] as usize)
-                .filter(|&i| viewer.allows(i)),
-            mask.by_id.from(split)
-                .chain(mask.by_id.from(0).take_while(|&i| i < split))
-                .map(|i| self.by_id[i] as usize)
-                .filter(|&i| viewer.allows(i)),
-            viewer.bucket,
-        )
+        let recent = mask.recent.from(0).map(|i| self.recent[i] as usize)
+            .filter(|&i| viewer.allows(i));
+        let walk = mask.by_id.from(split)
+            .chain(mask.by_id.from(0).take_while(|&i| i < split))
+            .map(|i| self.by_id[i] as usize)
+            .filter(|&i| viewer.allows(i));
+        match editorial {
+            Some(active) => assemble_organic(active, recent, walk),
+            None => assemble(
+                mask.campaigns.from(0).map(|i| self.campaigns[i] as usize)
+                    .filter(|&i| viewer.allows(i)),
+                recent,
+                walk,
+                viewer.bucket,
+            ),
+        }
     }
 }

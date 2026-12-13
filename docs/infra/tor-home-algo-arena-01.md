@@ -103,3 +103,35 @@ reported per arm. Compare five arms with five rotations per profile
 active-profile percentiles to distinguish real work from early-empty
 requests. The existing M5/M7 concurrency test remains unchanged apart
 from the Clippy correction. No production integration.
+
+## Round 3 evidence and bounded small-Hide campaign rank probe
+
+Run 49116273429 on 3d6dab68 passed all 800 timed comparisons,
+17408 concurrent selections, 24 rebuilds/reclamations, Clippy,
+repository rules and integration CI. Dense 1m M7/M9a buffer
+capacity 15.236/7.075 MiB, active-only median 0.5074/0.5049ms,
+active p95 1.3867/1.7463ms. Compact storage saves memory, not
+yet proven faster in active tails. M7 12-client refresh p95
+9.1349ms, two generations 91.504 MiB (payload only).
+
+M9b adds an exact rank index for each tier's already eligible
+campaigns: a compact ordered list and inverse ordinal-to-rank
+lookup. For at most 64 hidden ordinals, subtract precisely the
+excluded campaign ranks, translate the original rotation offset,
+and read at most 256+64 entries with wrap. No campaign truncation
+before counting, no changes to organic eligibility/budget or
+allocator. Larger Hide sets fall back to identical M9a selection.
+The 64 cutoff is a chosen experimental bound, not a measured
+production distribution or a new product limit. The actual SQL
+load fixture uses two Hide entries; prior synthetic basic profile
+had 1% hides, so retain all old stress profiles and add two
+small-Hide cases containing eligible campaigns and organic books.
+Check exhaustive small campaign masks and capped wrap boundaries.
+Six arms, six rotated repeats, ten profiles, 1440 timed reads.
+Separate guest/two/64-Hide medians. Compare M5/M7/M9a/M9b in
+48 concurrent rebuild trials, 43520 exact timed selections with
+ten profiles; require all old generations reclaimed. No user
+metadata persistence, real SQL, production changes, or deployment.
+The priority is to establish a viable compact candidate generator,
+then compare with real SQL and the final allocation. M6/M8 are
+separate taxonomy/compression experiments and not implemented here.

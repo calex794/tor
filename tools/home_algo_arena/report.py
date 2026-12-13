@@ -25,15 +25,15 @@ for row in rows:
     elif row["kind"] == "snapshot":
         snapshots[key[:2]] = int(row["heap_bytes"])
 
-assert len(reads) == 20 and len(builds) == 16 and len(snapshots) == 4
-assert all(len(values) == 40 for values in reads.values())
-assert len(profiles) == 160 and all(len(values) == 5 for values in profiles.values())
-assert len(active) == 20 and all(len(values) == 30 for values in active.values())
+assert len(reads) == 24 and len(builds) == 20 and len(snapshots) == 4
+assert all(len(values) == 60 for values in reads.values())
+assert len(profiles) == 240 and all(len(values) == 6 for values in profiles.values())
+assert len(active) == 24 and all(len(values) == 48 for values in active.values())
 assert all({r["round"] for r in rows if r["kind"] == "read" and
-            (int(r["n"]), r["density"], r["variant"]) == key} == {"0", "1", "2", "3", "4"}
+            (int(r["n"]), r["density"], r["variant"]) == key} == {"0", "1", "2", "3", "4", "5"}
            for key in reads)
 print("## Candidate selection: CPU-only synthetic arena")
-print("All 800 exact ordered-pool comparisons passed.")
+print("All 1440 exact ordered-pool comparisons passed.")
 print("| Books | Density | Variant | Median (ms) | p95 (ms) | Build (ms) | Index heap (MiB) |")
 print("| ---: | --- | --- | ---: | ---: | ---: | ---: |")
 for key, values in sorted(reads.items()):
@@ -55,3 +55,11 @@ print("| ---: | --- | --- | ---: | ---: |")
 for (n, density, variant), values in sorted(active.items()):
     p95 = sorted(values)[math.ceil(0.95 * len(values)) - 1] / 1e6
     print(f"| {n} | {density} | {variant} | {statistics.median(values)/1e6:.4f} | {p95:.4f} |")
+
+print("\n## Small Hide profile latency (median milliseconds)")
+print("| Books | Density | Variant | Guest | Two hides | 64 hides |")
+print("| ---: | --- | --- | ---: | ---: | ---: |")
+for n, density, variant in sorted(reads):
+    medians = [statistics.median(profiles[n, density, variant, name])/1e6
+               for name in ("guest", "two-hides", "64-hides")]
+    print(f"| {n} | {density} | {variant} | " + " | ".join(f"{m:.4f}" for m in medians) + " |")

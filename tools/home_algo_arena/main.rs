@@ -2,22 +2,25 @@
 mod bitmap;
 mod concurrent;
 mod model;
+mod ranked;
 mod select;
 
 use bitmap::{BitIndex, CompactIndex};
-use model::{Book, MAX_CANDIDATES, Selection, Viewer, catalogue, viewers};
+use model::{Book, MAX_CANDIDATES, Selection, Viewer, catalogue, viewers_with_small_hides};
+use ranked::RankedIndex;
 use select::{Lists, Orders, reference};
 use std::hint::black_box;
 use std::mem::size_of;
 use std::time::Instant;
 
-const NAMES: [&str; 5] = ["scan", "m4-lists", "m5-orders", "m7-bitmap", "m9a-compact"];
+const NAMES: [&str; 6] = ["scan", "m4-lists", "m5-orders", "m7-bitmap", "m9a-compact", "m9b-rank"];
 
 struct Arena {
     lists: Lists,
     ordered: Orders,
     bits: BitIndex,
     compact: CompactIndex,
+    ranked: RankedIndex,
 }
 
 impl Arena {
@@ -34,7 +37,10 @@ impl Arena {
         let start = Instant::now();
         let compact = CompactIndex::build(books);
         println!("build,{},{density},{},-,-,{},{},-", books.len(), NAMES[4], start.elapsed().as_nanos(), compact.bytes());
-        Self { lists, ordered, bits, compact }
+        let start = Instant::now();
+        let ranked = RankedIndex::build(books);
+        println!("build,{},{density},{},-,-,{},{},-", books.len(), NAMES[5], start.elapsed().as_nanos(), ranked.bytes());
+        Self { lists, ordered, bits, compact, ranked }
     }
 
     fn select(&self, arm: usize, books: &[Book], viewer: &Viewer) -> Selection {
@@ -44,6 +50,7 @@ impl Arena {
             2 => self.ordered.select(books, viewer),
             3 => self.bits.select(books, viewer),
             4 => self.compact.select(books, viewer),
+            5 => self.ranked.select(books, viewer),
             _ => unreachable!(),
         }
     }
@@ -69,7 +76,7 @@ fn trial(n: usize, sparse: bool) {
     let books = catalogue(n, sparse);
     println!("snapshot,{n},{density},all,-,-,0,{},-", books.capacity() * size_of::<Book>());
     let arena = Arena::build(&books, density);
-    let readers = viewers(n);
+    let readers = viewers_with_small_hides(&books);
     let expected: Vec<_> = readers.iter().map(|v| reference(&books, v)).collect();
     for (viewer, oracle) in readers.iter().zip(&expected) {
         check(&books, viewer, oracle);
@@ -109,7 +116,7 @@ mod tests {
             for sparse in [false, true] {
                 let books = catalogue(n, sparse);
                 let arena = Arena::build(&books, "unit");
-                for viewer in viewers(n) {
+                for viewer in viewers_with_small_hides(&books) {
                     let expected = reference(&books, &viewer);
                     check(&books, &viewer, &expected);
                     for arm in 1..NAMES.len() {

@@ -120,3 +120,22 @@ pub fn pivot(books: &[Book], bucket: u64) -> u64 {
     lo + ((u128::from(bucket) * u128::from(WALK_STRIDE))
         % u128::from(hi - lo + 1)) as u64
 }
+
+// Keep the original eight stress profiles, plus two realistic small Hide sets.
+// Include eligible campaigns and organic books to exercise both pools.
+pub fn viewers_with_small_hides(books: &[Book]) -> Vec<Viewer> {
+    let mut result = viewers(books.len());
+    for (label, per_source, bucket) in [("two-hides", 1, 1000), ("64-hides", 32, 1002)] {
+        let mut hidden = Vec::with_capacity(per_source * 2);
+        for editorial in [true, false] {
+            hidden.extend(books.iter().enumerate()
+                .filter(|(_, b)| b.eligible(0) && (b.campaign != 0) == editorial)
+                .take(per_source).map(|(i, _)| i));
+        }
+        hidden.sort_unstable();
+        result.push(Viewer {
+            label, level: 0, valid: true, all_hidden: false, hidden, bucket,
+        });
+    }
+    result
+}
