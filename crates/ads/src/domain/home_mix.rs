@@ -145,7 +145,7 @@ pub fn allocate(
     policy: Policy,
     seed: i64,
 ) -> Result<Allocation, MixError> {
-    allocate_inner(candidates, None, policy, seed)
+    allocate_inner(candidates, None, policy, seed, 80)
 }
 
 /// Prefer matches on four of every five feasible draws. The fifth is open
@@ -177,7 +177,24 @@ pub fn allocate_scored(
     if scores.len() != candidates.len() {
         return Err(MixError::Limit);
     }
-    allocate_inner(candidates, Some(scores), policy, seed)
+    allocate_scored_with_personalization(candidates, scores, policy, seed, 80)
+}
+
+fn allocate_scored_with_personalization(
+    candidates: &[Candidate],
+    scores: &[u8],
+    policy: Policy,
+    seed: i64,
+    personalization_percent: u32,
+) -> Result<Allocation, MixError> {
+    if scores.len() != candidates.len() {
+        return Err(MixError::Limit);
+    }
+    allocate_inner(candidates, Some(scores), policy, seed, personalization_percent)
+}
+
+fn personalized_draw(draw: u32, percent: u32) -> bool {
+    ((draw + 1) * percent).div_ceil(100) > (draw * percent).div_ceil(100)
 }
 
 fn allocate_inner(
@@ -185,11 +202,13 @@ fn allocate_inner(
     scores: Option<&[u8]>,
     policy: Policy,
     seed: i64,
+    personalization_percent: u32,
 ) -> Result<Allocation, MixError> {
     if candidates.len() > MAX_CANDIDATES || policy.slots > MAX_SLOTS {
         return Err(MixError::Limit);
     }
-    if policy.paid_limit > policy.slots
+    if personalization_percent > 100
+        || policy.paid_limit > policy.slots
         || policy.editorial_limit > policy.slots
         || !(1..=100).contains(&policy.owner_percent)
         || policy.owner_gap > MAX_SLOTS
@@ -294,7 +313,7 @@ fn allocate_inner(
         } else {
             result.spacing_relaxations += 1;
         }
-        if draw % 5 != 4
+        if personalized_draw(draw, personalization_percent)
             && let Some(scores) = scores
         {
             let strongest = feasible
