@@ -85,7 +85,9 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
         }
     }
     assert!(promoted <= 10);
-    assert!(cards.windows(2).all(|pair| !(pair[0].is_editorial() && pair[1].is_editorial())));
+    assert!(cards
+        .windows(2)
+        .all(|pair| !(pair[0].is_editorial() && pair[1].is_editorial())));
     assert!(counts.values().all(|&count| count <= 12));
     let invalid = Viewer {
         user_id: viewer.user_id,
