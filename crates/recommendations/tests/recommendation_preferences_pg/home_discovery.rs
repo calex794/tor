@@ -7,7 +7,7 @@ use tor_recommendations::{
 async fn candidate(pool: &PgPool, actor: i64, tag: &str) -> i64 {
     let book: i64 = sqlx::query_scalar(
         "INSERT INTO books(source_identity,target_language,title,visibility,access_level,tags)
-         VALUES('ci:underexposed:'||$1::text||':'||gen_random_uuid()::text,
+         VALUES('ci:underexposed:'||$1::bigint::text||':'||gen_random_uuid()::text,
                 'ru','Underexposed fixture','public','basic',ARRAY[$2::text]) RETURNING id",
     )
     .bind(actor)
@@ -139,6 +139,13 @@ async fn underexposed_selection_requires_confirmed_evidence_and_live_weighted_re
     snapshot.checked_at_epoch -= 121;
     assert!(selected(&store, actor, &digest, &snapshot).await.is_empty());
     snapshot.checked_at_epoch = checked_at_epoch;
+    let duplicate = snapshot.rows[0].clone();
+    snapshot.rows.push(duplicate);
+    assert_eq!(
+        store.home_underexposed_cards(actor, &digest, &snapshot).await,
+        Err(FeedbackError::Invalid)
+    );
+    snapshot.rows.pop();
 
     store
         .set_feedback(

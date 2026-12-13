@@ -1,12 +1,12 @@
 //! Shared, refresh-only discovery scope. Aggregate the settled period once,
 //! not once per reader or per candidate. No individual observation history.
-use super::{HomeDiscoveryObservation, HomeDiscoverySnapshot, MAX_BOOKS};
+use super::{
+    observation_window, HomeDiscoveryObservation, HomeDiscoverySnapshot, MAX_HOME_DISCOVERY_BOOKS,
+};
 use crate::domain::exposure::{
     ExposureError, LOW_CONFIRMED_VIEWS, MIN_OBSERVED_SAMPLE, MIN_OBSERVER_COVERAGE_PERCENT,
 };
-use crate::repositories::exposure::{
-    home_pacing::qualify, report::limits, PgExposure, PgExposureHealth,
-};
+use crate::repositories::exposure::{home_pacing::qualify, report::limits, PgExposure};
 use std::time::Duration;
 
 /// Exact refresh query for PostgreSQL acceptance. The hourly aggregate's
@@ -45,19 +45,10 @@ impl PgExposure {
         .map_err(|_| ExposureError::Unavailable)?
     }
 
-    async fn home_underexposed_snapshot_inner(
-        &self,
-    ) -> Result<HomeDiscoverySnapshot, ExposureError> {
+    async fn home_underexposed_snapshot_inner(&self) -> Result<HomeDiscoverySnapshot, ExposureError> {
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
-        let (checked_at_epoch, until_epoch): (i64, i64) = sqlx::query_as(
-            "SELECT floor(extract(epoch FROM now()))::bigint,
-                    floor((extract(epoch FROM now())-900)/3600)::bigint*3600",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        let health = PgExposureHealth::report_in(&mut tx, 1, until_epoch).await?;
-        let healthy = health.current.complete(1);
+        let (checked_at_epoch, until_epoch, healthy) = observation_window(&mut tx).await?;
         let mut rows = Vec::new();
         if healthy {
             let counts: Vec<(i64, i64, i64, i64)> = sqlx::query_as(LOW_EXPOSURE_SQL)
@@ -65,7 +56,7 @@ impl PgExposure {
                 .bind(MIN_OBSERVED_SAMPLE)
                 .bind(MIN_OBSERVER_COVERAGE_PERCENT)
                 .bind(LOW_CONFIRMED_VIEWS)
-                .bind(i64::try_from(MAX_BOOKS).map_err(|_| ExposureError::Unavailable)?)
+                .bind(i64::try_from(MAX_HOME_DISCOVERY_BOOKS).map_err(|_| ExposureError::Unavailable)?)
                 .fetch_all(&mut *tx)
                 .await?;
             for (book_id, opportunities, rendered, views) in counts {

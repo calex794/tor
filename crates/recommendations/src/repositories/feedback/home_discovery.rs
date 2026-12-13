@@ -1,11 +1,10 @@
 //! HOME-05D3C: personalize a bounded aggregate-only discovery scope.
 //! No anonymous or unqualified book may enter this explicitly relevant shelf.
 use super::{FeedbackError, PgRecommendations};
-use crate::repositories::exposure::HomeDiscoverySnapshot;
+use crate::repositories::exposure::{HomeDiscoverySnapshot, MAX_HOME_DISCOVERY_BOOKS};
 use sqlx::Row;
 use std::{cmp::Reverse, collections::BTreeSet, time::Duration};
 
-const MAX_CANDIDATES: usize = 512;
 const MAX_CARDS: usize = 12;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,7 +53,7 @@ impl PgRecommendations {
         snapshot: &HomeDiscoverySnapshot,
     ) -> Result<Vec<HomeDiscoveryCard>, FeedbackError> {
         if actor <= 0
-            || snapshot.rows.len() > MAX_CANDIDATES
+            || snapshot.rows.len() > MAX_HOME_DISCOVERY_BOOKS
             || snapshot.rows.iter().any(|row| row.book_id <= 0)
             || snapshot
                 .rows
@@ -132,6 +131,10 @@ impl PgRecommendations {
         }
         // Stable sort preserves the shared rotation order for equal scores.
         ranked.sort_by_key(|(score, _)| Reverse(*score));
-        Ok(ranked.into_iter().take(MAX_CARDS).map(|(_, card)| card).collect())
+        Ok(ranked
+            .into_iter()
+            .take(MAX_CARDS)
+            .map(|(_, card)| card)
+            .collect())
     }
 }

@@ -2,12 +2,12 @@
 //! Not a popularity ranking, visibility grant, or user-level impression history.
 use super::{home_pacing::qualify, report::limits, PgExposure, PgExposureHealth};
 use crate::domain::exposure::{ExposureError, LOW_CONFIRMED_VIEWS};
-use sqlx::Row;
+use sqlx::{Postgres, Row, Transaction};
 use std::{collections::BTreeSet, time::Duration};
 
 mod underexposed;
 
-const MAX_BOOKS: usize = 512;
+pub(in crate::repositories) const MAX_HOME_DISCOVERY_BOOKS: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HomeDiscoveryObservation {
@@ -40,7 +40,7 @@ impl PgExposure {
         &self,
         book_ids: &[i64],
     ) -> Result<HomeDiscoverySnapshot, ExposureError> {
-        if book_ids.len() > MAX_BOOKS
+        if book_ids.len() > MAX_HOME_DISCOVERY_BOOKS
             || book_ids.iter().any(|&id| id <= 0)
             || book_ids.iter().collect::<BTreeSet<_>>().len() != book_ids.len()
         {
@@ -60,14 +60,7 @@ impl PgExposure {
     ) -> Result<HomeDiscoverySnapshot, ExposureError> {
         let mut tx = self.pool.begin().await?;
         limits(&mut tx).await?;
-        let (checked_at_epoch, until_epoch): (i64, i64) = sqlx::query_as(
-            "SELECT floor(extract(epoch FROM now()))::bigint,
-                    floor((extract(epoch FROM now())-900)/3600)::bigint*3600",
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        let health = PgExposureHealth::report_in(&mut tx, 1, until_epoch).await?;
-        let healthy = health.current.complete(1);
+        let (checked_at_epoch, until_epoch, healthy) = observation_window(&mut tx).await?;
         let mut rows = Vec::with_capacity(book_ids.len());
         if healthy && !book_ids.is_empty() {
             let results = sqlx::query(
@@ -115,6 +108,19 @@ impl PgExposure {
             rows,
         })
     }
+}
+
+async fn observation_window(
+    tx: &mut Transaction<'_, Postgres>,
+) -> Result<(i64, i64, bool), ExposureError> {
+    let (checked_at_epoch, until_epoch): (i64, i64) = sqlx::query_as(
+        "SELECT floor(extract(epoch FROM now()))::bigint,
+                floor((extract(epoch FROM now())-900)/3600)::bigint*3600",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let health = PgExposureHealth::report_in(tx, 1, until_epoch).await?;
+    Ok((checked_at_epoch, until_epoch, health.current.complete(1)))
 }
 
 #[cfg(test)]
