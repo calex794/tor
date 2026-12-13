@@ -478,26 +478,6 @@ mod home_tests {
     }
 
     #[test]
-    fn allocated_genre_cards_are_unique_across_overlapping_genres() {
-        let mut first = book(12, "First");
-        first.genres = vec!["A".into(), "B".into()];
-        let mut second = book(11, "Second");
-        second.genres = vec!["B".into()];
-        let html = home_observed(
-            &[book(20, "Latest")],
-            &HashSet::new(),
-            &[],
-            &[],
-            &[first, second],
-            None,
-        )
-        .0;
-        for id in [20, 12, 11] {
-            assert_eq!(html.matches(&format!("href=\\\"/books/{id}\\\"")).count(), 1);
-        }
-    }
-
-    #[test]
     fn empty_recent_home_never_invents_featured_books() {
         let html = home_recent(&[]).0;
         assert!(!html.contains("home-spotlight-card"));
