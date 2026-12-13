@@ -120,4 +120,18 @@ mod tests {
         assert_eq!(ids(&day), vec![13, 14]);
         assert_eq!(ids(&base.latest), (15..=24).collect::<Vec<_>>());
     }
+
+    #[test]
+    fn allocated_genre_cards_render_once_across_overlapping_genres() {
+        let latest = cards([20]);
+        let mut genres = cards([12, 11]);
+        genres[0].genres = vec!["A".into(), "B".into()];
+        genres[1].genres = vec!["B".into()];
+        let html =
+            crate::pages::home_observed(&latest, &HashSet::new(), &[], &[], &genres, None).0;
+        for id in [20, 12, 11] {
+            assert_eq!(html.matches(&format!("href=\"/books/{id}\"")).count(), 1);
+        }
+    }
+
 }
