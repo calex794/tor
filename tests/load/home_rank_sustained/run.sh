@@ -3,22 +3,32 @@
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$GITHUB_EVENT_NAME" == pull_request &&
    "$GITHUB_REPOSITORY" == calex794/tor &&
-   "$GITHUB_HEAD_REF" == i/tor-home-rank-sustained-01 &&
+   "$GITHUB_HEAD_REF" == i/tor-home-flow-ab-01 &&
    "$PGHOST" == 127.0.0.1 && "$PGDATABASE" == postgres && "$PGUSER" == postgres &&
    "$TEST_DATABASE_URL" == postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci &&
    "$MIGRATOR_URL" == postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci &&
-   ( "$HOME_LOAD_BOOKS" == 100000 || "$HOME_LOAD_BOOKS" == 1000000 ) ]] || exit 1
+   ( "$HOME_LOAD_BOOKS" == 100000 || "$HOME_LOAD_BOOKS" == 1000000 ) &&
+   ( "$HOME_FLOW_MODE" == on || "$HOME_FLOW_MODE" == off ) ]] || exit 1
 [[ "$(psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" \
   -c 'SELECT current_database(),current_user')" == 'tor_ci|tor_app' ]] || exit 1
 dir=tests/load/home_rank_sustained
 out="$RUNNER_TEMP/tor-home-rank-sustained"
 mkdir -p "$out"
+printf '%s\n' "$HOME_FLOW_MODE" > "$out/flow-mode.txt"
+flow_enabled=0
+if [[ "$HOME_FLOW_MODE" == on ]]; then flow_enabled=1; fi
 git rev-parse HEAD > "$out/commit.txt"
 nproc > "$out/cpus.txt"
 free -h > "$out/memory.txt"
 k6 version > "$out/k6-version.txt"
 app() { psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" "$@"; }
 admin() { psql -X -qAt -v ON_ERROR_STOP=1 "$MIGRATOR_URL" "$@"; }
+
+# Outside measured HTTP intervals. No deletes, no resets, no token contents.
+flow_snapshot() {
+  admin -F $'\t' -c 'SELECT (SELECT count(*) FROM flow_observation_proofs),
+    (SELECT COALESCE(sum(opportunities),0) FROM flow_observation_hourly)'
+}
 
 app <<'SQL'
 INSERT INTO books(id,source_identity,target_language,title,visibility,access_level)
@@ -69,7 +79,7 @@ start_server() {
   DATABASE_URL="$TEST_DATABASE_URL" TOR_LISTEN_ADDR=127.0.0.1:3097 \
     TOR_PUBLIC_ORIGIN=http://127.0.0.1:3097 TOR_AUTH_ENABLED=1 \
     TOR_PAID_CHECKOUT_ENABLED=0 TOR_EDITORIAL_PROMOTION_ENABLED=1 \
-    TOR_CI_HOME_RANK_SUSTAINED="$ranked" \
+    TOR_CI_HOME_RANK_SUSTAINED="$ranked" TOR_FLOW_OBSERVATIONS_ENABLED="$flow_enabled" \
     ./target/release/tor-web > "$trial/server.log" 2>&1 &
   server_pid=$!
   for _ in $(seq 1 60); do
@@ -133,7 +143,9 @@ for phase in sql-control ranked-warm ranked-steady ranked-mixed; do
     ranked-warm) ranked=1; mode=steady; rate=25; seconds=15 ;;
     *) ranked=1; mode=steady; rate=100; seconds=60 ;;
   esac
+  flow_snapshot > "$trial/flow-before-start.tsv"
   start_server "$ranked"
+  flow_snapshot > "$trial/flow-after-warm.tsv"
   offset="$(wc -l < "$trial/server.log")"
   if [[ "$phase" == ranked-mixed ]]; then
     write_mix > "$trial/writes.tsv" 2> "$trial/writer-errors.log" &
@@ -150,6 +162,7 @@ for phase in sql-control ranked-warm ranked-steady ranked-mixed; do
   tail -n "+$((offset+1))" "$trial/server.log" > "$trial/interval.log"
   printf '%s\n' "$result" > "$trial/result.txt"
   cleanup
+  flow_snapshot > "$trial/flow-after-stop.tsv"
 done
 python3 "$dir/report.py" "$out" "$HOME_LOAD_BOOKS"
 git diff --exit-code
