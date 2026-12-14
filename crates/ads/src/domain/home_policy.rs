@@ -87,6 +87,42 @@ impl Default for HomePolicy {
     }
 }
 
+/// A revision doubles as the immutable administrative audit receipt.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HomePolicyRevision {
+    pub revision: i64,
+    pub previous_revision: Option<i64>,
+    pub restored_from: Option<i64>,
+    pub actor_id: Option<i64>,
+    pub created_at: String,
+    pub policy: HomePolicy,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HomePolicyChange {
+    Replace(HomePolicy),
+    Restore { revision: i64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HomePolicyCommand {
+    pub expected_revision: i64,
+    pub change: HomePolicyChange,
+}
+
+impl HomePolicyCommand {
+    pub fn valid(self) -> bool {
+        self.expected_revision > 0
+            && self.expected_revision < i64::MAX
+            && match self.change {
+                HomePolicyChange::Replace(_) => true,
+                HomePolicyChange::Restore { revision } => {
+                    revision > 0 && revision < self.expected_revision
+                }
+            }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
