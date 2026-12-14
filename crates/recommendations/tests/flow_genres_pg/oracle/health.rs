@@ -2,8 +2,7 @@
 //! is used to calculate the expected confirmation and failure counts.
 use super::{filter, fixed_reader, Fixture, ANCHOR, HOUR};
 use tor_recommendations::{
-    domain::exposure_health::ExposureHealthPeriod,
-    repositories::exposure::PgExposure,
+    domain::exposure_health::ExposureHealthPeriod, repositories::exposure::PgExposure,
 };
 
 const HOUR_MS: i64 = HOUR * 1000;

@@ -46,8 +46,8 @@ fn corpus() -> Vec<Sample> {
     ];
     // Exact boundaries for every supported period, both windows and outside.
     for offset in [
-        -4321, -4320, -2161, -2160, -1441, -1440, -721, -720, -337, -336, -169, -168,
-        -49, -48, -25, -24, -1, 0, 1,
+        -4321, -4320, -2161, -2160, -1441, -1440, -721, -720, -337, -336, -169, -168, -49, -48,
+        -25, -24, -1, 0, 1,
     ] {
         rows.push(Sample {
             surface: "catalog",
@@ -205,7 +205,10 @@ async fn compare(
         i64::try_from(low_labels.len()).unwrap()
     );
     assert_eq!(report.genres.low_labels, low_labels);
-    assert_eq!(report.genres.unknown, i64::try_from(unknown_genres).unwrap());
+    assert_eq!(
+        report.genres.unknown,
+        i64::try_from(unknown_genres).unwrap()
+    );
 }
 
 #[tokio::test]
