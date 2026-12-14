@@ -5,6 +5,7 @@ const {performance} = require('node:perf_hooks');
 const {readFileSync} = require('node:fs');
 const {execFile,execFileSync} = require('node:child_process');
 const {setTimeout: sleep} = require('node:timers/promises');
+const {parseDiagnostics,newCohort,cohortSummary,selfTest,percentile}=require('./diagnostics.cjs');
 const agent = new http.Agent({keepAlive:true, maxSockets:256});
 const pg = sql => execFileSync('psql',['-XAtq','-h','127.0.0.1','-U','postgres','-d','tor_ci',
   '-v','ON_ERROR_STOP=1','-c',sql], {encoding:'utf8'}).trim();
@@ -51,16 +52,6 @@ function processStats(pid) {
     rss:Number(status.match(/VmRSS:\s*(\d+)/)[1])/1024, hwm:Number(status.match(/VmHWM:\s*(\d+)/)[1])/1024};
 }
 
-function checkout(begin,end) {
-  const log=readFileSync(process.env.RUNNER_TEMP+'/tor-home-server.log','utf8');
-  const times=[];
-  for(const sample of log.matchAll(/^TOR_PERF02_POOL_SAMPLE epoch_ms=(\d+) status=\d+ http_us=\d+ queries=\d+ acquires=(\d+) acquire_total_us=(\d+) acquire_max_us=\d+$/gm)){
-    if(Number(sample[1])>=begin && Number(sample[1])<=end && Number(sample[2])>0) times.push(Number(sample[3]));
-  }
-  times.sort((a,b)=>a-b);
-  return {samples:times.length,per_request_p95_us:times.length?times[Math.ceil(times.length*.95)-1]:null};
-}
-
 async function changeTags(rate){
   await sleep(5000);
   const started=performance.now();
@@ -77,7 +68,8 @@ async function stage(pid,rate) {
   const seconds=10, total=rate*seconds;
   const before=database(), start=processStats(pid);
   const counts={complete:0,incomplete:0,duplicate:0,forbidden:0,error:0,dropped:0};
-  const samples=[], pending=new Set();
+  const samples=[], completeSamples=[], pending=new Set();
+  const cohorts={guest:newCohort(),member_cookie:newCohort()};
   let peak=start.rss;
   const sampler=setInterval(()=>{peak=Math.max(peak,processStats(pid).rss);},200);
   const begin=Date.now(), t0=performance.now();
@@ -86,10 +78,24 @@ async function stage(pid,rate) {
     const due=t0+1000*i/rate;
     const wait=due-performance.now();
     if (wait>0) await sleep(wait);
-    if (performance.now()-due>50 || pending.size>=256) {counts.dropped++;continue;}
+    const cohort=i%2 ? cohorts.member_cookie : cohorts.guest;
+    const late=performance.now()-due>50;
+    if (late || pending.size>=256) {
+      counts.dropped++;
+      cohort.dropped++;
+      cohort[late?'dropped_scheduler':'dropped_capacity']++;
+      continue;
+    }
     const task=request(i).then(result=>{
       counts[result]++;
-      samples.push(performance.now()-due);
+      cohort[result]++;
+      const elapsed=performance.now()-due;
+      samples.push(elapsed);
+      cohort.samples.push(elapsed);
+      if(result==='complete'){
+        completeSamples.push(elapsed);
+        cohort.complete_samples.push(elapsed);
+      }
       pending.delete(task);
     });
     pending.add(task);
@@ -103,11 +109,13 @@ async function stage(pid,rate) {
   const delta=database().map((v,i)=>Math.round(v-before[i]));
   const keys=['commits','rollbacks','hits','reads','temp_bytes','sql_calls','sql_exec_ms','indexed_hydrates','reference_queries','weighted_reads'];
   const pg_stats=Object.fromEntries(keys.map((k,i)=>[k,delta[i]]));
-  samples.sort((a,b)=>a-b);
-  const pct=p=>Math.ceil(samples[Math.ceil(samples.length*p)-1]);
-  const outcome={rate,seconds,total,edit_ms,checkout:checkout(begin,finished),...counts,complete_per_second:+(counts.complete/wall).toFixed(1),
-    p50_ms:pct(.50),p95_ms:pct(.95),p99_ms:pct(.99),
-    web_cpu_pct:Math.round(100*(end.cpu-start.cpu)/wall),web_peak_mib:Math.ceil(peak),
+  const diagnostics=parseDiagnostics(readFileSync(process.env.RUNNER_TEMP+'/tor-home-server.log','utf8'),begin,finished);
+  const by_cohort=Object.fromEntries(Object.entries(cohorts).map(([key,c])=>[key,cohortSummary(c,wall)]));
+  const offered=Object.values(by_cohort).reduce((sum,c)=>sum+c.offered,0);
+  if(offered!==total) throw Error('cohort accounting mismatch');
+  const outcome={rate,seconds,total,edit_ms,...diagnostics,...counts,by_cohort,complete_per_second:+(counts.complete/wall).toFixed(1),
+    p50_ms:percentile(samples,.50),p95_ms:percentile(samples,.95),p99_ms:percentile(samples,.99),
+    complete_p95_ms:percentile(completeSamples,.95),web_cpu_pct:Math.round(100*(end.cpu-start.cpu)/wall),web_peak_mib:Math.ceil(peak),
     web_lifetime_peak_mib:Math.ceil(end.hwm),pg_stats};
   outcome.within_target=counts.complete===total && outcome.p95_ms<500 && pg_stats.indexed_hydrates>=total;
   console.log('HOME_HTTP '+JSON.stringify(outcome));
@@ -115,6 +123,7 @@ async function stage(pid,rate) {
 }
 
 async function main(){
+  selfTest();
   const pid=Number(process.argv[2]);
   if(!Number.isInteger(pid)||pid<=1||process.env.GITHUB_ACTIONS!=='true') throw Error('isolated CI only');
   if(pg('SELECT count(*) FROM books')!=='1000000') throw Error('invalid catalogue');
@@ -131,6 +140,11 @@ async function main(){
   for(const rate of [100,250,500,1000]){
     const r=await stage(pid,rate);
     invalid ||= !!(r.edit_ms===null || r.duplicate || r.forbidden || !r.pg_stats.indexed_hydrates || !r.pg_stats.weighted_reads || !r.complete);
+    // Missing measurement must not silently become zero wait. Every sampled
+    // phase report has one SQLx report when the observer is installed.
+    invalid ||= !!(!r.checkout.samples || !r.phase_samples.reports ||
+      r.checkout.reports!==r.phase_samples.reports || r.phase_samples.overflow ||
+      r.phase_samples.empty);
   }
   // Saturation is evidence, never turn an invalid exercise into a measurement.
   if(invalid) throw Error('invalid sample: verify hydration, sessions, ACL, duplicates and shelf');
