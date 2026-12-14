@@ -68,3 +68,20 @@ fn encrypted_free_image_is_a_bounded_expensive_read() {
     assert_eq!(passport.cost_class, CostClass::ExpensiveRead);
     assert!(!classify(Some(path), "POST").route_known);
 }
+
+#[test]
+fn home_policy_admin_has_only_reviewed_get_and_post_routes() {
+    let path = "/odmen/promotion/home";
+    let get = classify(Some(path), "GET");
+    let post = classify(Some(path), "POST");
+    assert!(get.route_known && post.route_known);
+    for passport in [get, post] {
+        assert_eq!(passport.traffic_surface, TrafficSurface::Admin);
+        assert_eq!(passport.product_area, ProductArea::Admin);
+        assert_eq!(passport.route_family, "/odmen/");
+    }
+    assert_eq!(classify(Some(path), "GET").cost_class, CostClass::CheapRead);
+    assert_eq!(classify(Some(path), "POST").cost_class, CostClass::Write);
+    assert!(!classify(Some(path), "DELETE").route_known);
+    assert!(!classify(Some("/odmen/promotion/home/extra"), "GET").route_known);
+}
