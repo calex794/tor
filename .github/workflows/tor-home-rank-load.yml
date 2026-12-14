@@ -1,4 +1,4 @@
-name: TOR HOME paired SQL shapes
+name: TOR HOME transactional delta journal
 on:
   pull_request:
     paths:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   sustained-home:
-    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-query-shapes-01'
+    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-delta-journal-01'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
@@ -74,7 +74,7 @@ jobs:
           SQL
       - name: Run installed migrations
         run: DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
-      - name: Paired read-only SQL parity and timing
+      - name: Transactional journal and exact delta parity
         env:
           HOME_LOAD_BOOKS: ${{ matrix.books }}
         run: bash tests/load/home_rank_sustained/run.sh
@@ -82,7 +82,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-home-query-shapes-${{ matrix.books }}
+          name: tor-home-delta-${{ matrix.books }}
           path: ${{ runner.temp }}/tor-home-rank-sustained
           retention-days: 7
           if-no-files-found: warn
