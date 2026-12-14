@@ -5,6 +5,15 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 scale = int(sys.argv[2])
+flow = (root / "flow-mode.txt").read_text().strip()
+assert flow in ("on", "off")
+
+
+def flow_snapshot(path):
+    proofs, opportunities = map(int, path.read_text().strip().split("\t"))
+    return {"proof_rows": proofs, "opportunities": opportunities}
+
+
 rows = []
 for name in ("sql-control", "ranked-warm", "ranked-steady", "ranked-mixed"):
     path = root / name
@@ -28,7 +37,21 @@ for name in ("sql-control", "ranked-warm", "ranked-steady", "ranked-mixed"):
     cold = (path / "cold-refresh.log").read_text().splitlines()
     refresh = [line for line in log if line.startswith("HOME_RANK_LOAD_REFRESH ")]
     row = {
-        "books": scale, "phase": name, "k6": (path / "result.txt").read_text().strip(),
+        "books": scale, "flow": flow, "phase": name,
+        "k6": (path / "result.txt").read_text().strip(),
+        "flow_before_start": flow_snapshot(path / "flow-before-start.tsv"),
+        "flow_after_warm": flow_snapshot(path / "flow-after-warm.tsv"),
+        "flow_after_stop": flow_snapshot(path / "flow-after-stop.tsv"),
+        "proof_attributes": get("home_proof_attributes"),
+        "responses_with_proof": get("home_responses_with_proof"),
+        "guest_requests": get("home_guest_requests"),
+        "member_requests": get("home_member_requests"),
+        "guest_rec_errors": get("home_guest_rec_oracle_error"),
+        "member_rec_errors": get("home_member_rec_oracle_error"),
+        "guest_missing_strip": get("home_guest_missing_strip"),
+        "member_missing_strip": get("home_member_missing_strip"),
+        "guest_p95_ms": get("home_guest_ms", "p(95)"),
+        "member_p95_ms": get("home_member_ms", "p(95)"),
         "attempts": attempts, "complete": complete,
         "dropped": get("dropped_iterations") or 0,
         "guest_complete": get("home_guest_complete"),
@@ -55,9 +78,29 @@ for name in ("sql-control", "ranked-warm", "ranked-steady", "ranked-mixed"):
     # a request may be cancelled before the lookup returns or during fallback.
     outcomes = hit + fallback + rejected
     row["path_hit_fraction"] = hit / outcomes if outcomes else None
+    row["flow_opportunities_delta_including_warmup_and_drain"] = (
+        row["flow_after_stop"]["opportunities"] - row["flow_before_start"]["opportunities"]
+    )
+    row["flow_proof_rows_net_delta_including_warmup_and_drain"] = (
+        row["flow_after_stop"]["proof_rows"] - row["flow_before_start"]["proof_rows"]
+    )
     rows.append(row)
     print("HOME_RANK_SUSTAINED", json.dumps(row), flush=True)
 (root / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
+# Prove the intervention actually worked before interpreting any HTTP numbers.
+# A broken baseline collector is not an enabled control.
+if flow == "on":
+    assert rows[1]["proof_attributes"] > 0, rows[1]
+    assert rows[1]["flow_opportunities_delta_including_warmup_and_drain"] > 0, rows[1]
+else:
+    for row in rows:
+        assert row["proof_attributes"] == 0 and row["responses_with_proof"] == 0, row
+        assert all(row[field] == {"proof_rows": 0, "opportunities": 0} for field in
+                   ("flow_before_start", "flow_after_warm", "flow_after_stop")), row
+print("HOME_FLOW_INTERVENTION_VERIFIED", flow, scale, flush=True)
+
+# The disabled arm is evidence only, not a production acceptance candidate.
+# Preserve all original HTTP thresholds and the same independent oracles.
 for row in rows[1:]:
     assert row["attempts"] and row["rss_peak_mib"], row
     assert row["k6"] == "PASS", row
