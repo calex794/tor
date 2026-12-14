@@ -9,8 +9,8 @@ fn guard() -> usize {
     assert_eq!(std::env::var("GITHUB_ACTIONS").as_deref(), Ok("true"));
     assert_eq!(std::env::var("GITHUB_EVENT_NAME").as_deref(), Ok("pull_request"));
     assert_eq!(std::env::var("GITHUB_REPOSITORY").as_deref(), Ok("calex794/tor"));
-    assert_eq!(std::env::var("GITHUB_HEAD_REF").as_deref(), Ok("i/tor-home-index-tier-01"));
-    let n = std::env::var("HOME_INDEX_BOOKS").unwrap().parse().unwrap();
+    assert_eq!(std::env::var("GITHUB_HEAD_REF").as_deref(), Ok("i/tor-home-index-compact-journal-01"));
+    let n = std::env::var("HOME_LOAD_BOOKS").unwrap().parse().unwrap();
     assert!([100_000, 1_000_000].contains(&n));
     n
 }
