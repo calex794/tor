@@ -225,13 +225,9 @@ mod tests {
                         )
                     })
                     .collect::<Vec<_>>();
-                let result = allocate_home_configured(
-                    &candidates,
-                    &vec![24; candidates.len()],
-                    1,
-                    config,
-                )
-                .unwrap();
+                let result =
+                    allocate_home_configured(&candidates, &vec![24; candidates.len()], 1, config)
+                        .unwrap();
                 let sources = result
                     .indices
                     .iter()
@@ -250,5 +246,4 @@ mod tests {
             }
         }
     }
-
 }
