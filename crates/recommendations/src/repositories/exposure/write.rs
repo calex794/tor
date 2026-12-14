@@ -1,22 +1,76 @@
 use super::*;
 use crate::{repositories::feedback::discovery::ACTOR_DISCOVERY_CTE, services::exposure::digest};
 
+const REGISTER_ORIGINAL: &str = r#"WITH stamp AS MATERIALIZED (
+         SELECT clock_timestamp() AS issued_at
+        ), added AS (
+         INSERT INTO flow_observation_proofs(digest,book_id,surface,campaign_id,campaign_revision,slot,issued_at,expires_at,bucket)
+         SELECT x.*,s.issued_at,s.issued_at+interval '15 minutes',date_trunc('hour',s.issued_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+         FROM unnest($1::bytea[],$2::bigint[],$3::text[],$4::bigint[],$5::bigint[],$6::text[])
+           x(digest,book_id,surface,campaign_id,campaign_revision,slot)
+         CROSS JOIN stamp s
+         WHERE EXISTS(SELECT 1 FROM rec_materializable_books b WHERE b.id=x.book_id)
+         ON CONFLICT(digest) DO NOTHING RETURNING bucket,book_id,surface,campaign_id,slot
+        ), bumped AS (
+         INSERT INTO flow_observation_hourly(bucket,book_id,surface,campaign_id,slot,opportunities)
+         SELECT bucket,book_id,surface,campaign_id,slot,count(*) FROM added GROUP BY 1,2,3,4,5
+         ON CONFLICT(bucket,book_id,surface,campaign_id,slot) DO UPDATE
+          SET opportunities=flow_observation_hourly.opportunities+EXCLUDED.opportunities
+        ) SELECT count(*) FROM added"#;
+// Evidence only: same visibility view, correlated scalar lookup prevents semi-join flattening.
+const REGISTER_KEYED_CI: &str = r#"WITH stamp AS MATERIALIZED (
+         SELECT clock_timestamp() AS issued_at
+        ), added AS (
+         INSERT INTO flow_observation_proofs(digest,book_id,surface,campaign_id,campaign_revision,slot,issued_at,expires_at,bucket)
+         SELECT x.*,s.issued_at,s.issued_at+interval '15 minutes',date_trunc('hour',s.issued_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+         FROM unnest($1::bytea[],$2::bigint[],$3::text[],$4::bigint[],$5::bigint[],$6::text[])
+           x(digest,book_id,surface,campaign_id,campaign_revision,slot)
+         CROSS JOIN stamp s
+         WHERE (SELECT true FROM rec_materializable_books b WHERE b.id=x.book_id LIMIT 1) IS TRUE
+         ON CONFLICT(digest) DO NOTHING RETURNING bucket,book_id,surface,campaign_id,slot
+        ), bumped AS (
+         INSERT INTO flow_observation_hourly(bucket,book_id,surface,campaign_id,slot,opportunities)
+         SELECT bucket,book_id,surface,campaign_id,slot,count(*) FROM added GROUP BY 1,2,3,4,5
+         ON CONFLICT(bucket,book_id,surface,campaign_id,slot) DO UPDATE
+          SET opportunities=flow_observation_hourly.opportunities+EXCLUDED.opportunities
+        ) SELECT count(*) FROM added"#;
+
 impl PgExposure {
     /// Bounded queue consumer only. Successful enqueue is not an opportunity until this commits.
     pub async fn register(&self, proofs: &[IssuedObservation]) -> Result<i64, ExposureError> {
-        self.register_inner(proofs, None).await
+        self.register_inner(proofs, None, false).await
     }
     pub async fn register_in_epoch(
         &self,
         proofs: &[IssuedObservation],
         epoch: i64,
     ) -> Result<i64, ExposureError> {
-        self.register_inner(proofs, Some(epoch)).await
+        self.register_inner(proofs, Some(epoch), false).await
     }
+    /// Diagnostic-only comparison. Never expose this variant in normal HTTP.
+    #[doc(hidden)]
+    pub async fn register_keyed_ci(
+        &self,
+        proofs: &[IssuedObservation],
+        epoch: i64,
+    ) -> Result<i64, ExposureError> {
+        if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
+            || std::env::var("GITHUB_EVENT_NAME").as_deref() != Ok("pull_request")
+            || std::env::var("GITHUB_REPOSITORY").as_deref() != Ok("calex794/tor")
+            || std::env::var("GITHUB_HEAD_REF").as_deref() != Ok("i/tor-flow-register-keyed-01")
+            || std::env::var("TEST_DATABASE_URL").as_deref()
+                != Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
+        {
+            return Err(ExposureError::Forbidden);
+        }
+        self.register_inner(proofs, Some(epoch), true).await
+    }
+
     async fn register_inner(
         &self,
         proofs: &[IssuedObservation],
         epoch: Option<i64>,
+        keyed: bool,
     ) -> Result<i64, ExposureError> {
         if proofs.is_empty() || proofs.len() > 64 || proofs.iter().any(|p| !p.card.valid()) {
             return Err(ExposureError::Invalid);
@@ -50,22 +104,7 @@ impl PgExposure {
             .iter()
             .map(|p| p.card.editorial.map_or("", |e| e.slot.as_str()))
             .collect();
-        let registered:i64=sqlx::query_scalar(r#"WITH stamp AS MATERIALIZED (
-         SELECT clock_timestamp() AS issued_at
-        ), added AS (
-         INSERT INTO flow_observation_proofs(digest,book_id,surface,campaign_id,campaign_revision,slot,issued_at,expires_at,bucket)
-         SELECT x.*,s.issued_at,s.issued_at+interval '15 minutes',date_trunc('hour',s.issued_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
-         FROM unnest($1::bytea[],$2::bigint[],$3::text[],$4::bigint[],$5::bigint[],$6::text[])
-           x(digest,book_id,surface,campaign_id,campaign_revision,slot)
-         CROSS JOIN stamp s
-         WHERE EXISTS(SELECT 1 FROM rec_materializable_books b WHERE b.id=x.book_id)
-         ON CONFLICT(digest) DO NOTHING RETURNING bucket,book_id,surface,campaign_id,slot
-        ), bumped AS (
-         INSERT INTO flow_observation_hourly(bucket,book_id,surface,campaign_id,slot,opportunities)
-         SELECT bucket,book_id,surface,campaign_id,slot,count(*) FROM added GROUP BY 1,2,3,4,5
-         ON CONFLICT(bucket,book_id,surface,campaign_id,slot) DO UPDATE
-          SET opportunities=flow_observation_hourly.opportunities+EXCLUDED.opportunities
-        ) SELECT count(*) FROM added"#)
+        let registered:i64=sqlx::query_scalar(if keyed { REGISTER_KEYED_CI } else { REGISTER_ORIGINAL })
             .bind(hashes).bind(books).bind(surfaces).bind(campaigns).bind(revisions).bind(slots)
             .fetch_one(&mut *tx).await?;
         sqlx::query("UPDATE flow_observation_state SET live_proofs=live_proofs+$1 WHERE singleton")
