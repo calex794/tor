@@ -17,6 +17,7 @@ pub struct Worker {
     pub(super) registration: Option<String>,
     pub(super) replace: bool,
     pub(super) pending: Option<(HealthCut, i64)>,
+    pub(super) diagnostic: super::diagnostic::BatchCounters,
 }
 impl Worker {
     /// Uses the same managed worker path as production bootstrap.
@@ -152,6 +153,7 @@ impl Worker {
                     if self.health.prune().await.is_err() {
                         self.counters.failed.fetch_add(1,Ordering::Release);
                     }
+                    self.diagnostic.emit("tick", &self.counters);
                 }
                 first=self.receiver.recv(),if !receiver_closed && self.gate.epoch().is_some()=>{
                     let Some(first)=first else {
@@ -174,16 +176,15 @@ impl Worker {
     }
     async fn store_batch(&self, batch: &[IssuedObservation]) {
         // A select guard may have been evaluated before a long scheduling pause.
-        let result = match self.gate.epoch() {
-            Some(epoch) => tokio::time::timeout(
+        let outcome = match self.gate.epoch() {
+            Some(epoch) => Some(tokio::time::timeout(
                 Duration::from_millis(950),
                 self.store.register_in_epoch(batch, epoch),
-            )
-            .await
-            .ok()
-            .and_then(Result::ok),
+            ).await),
             None => None,
         };
+        self.diagnostic.record(&outcome, batch.len() as u64);
+        let result = outcome.and_then(Result::ok).and_then(Result::ok);
         let persisted = persisted_count(result, batch.len() as u64);
         self.counters
             .persisted
@@ -250,6 +251,7 @@ impl Drop for Worker {
     fn drop(&mut self) {
         // Abort/panic stops readiness immediately, but cannot certify a DB tail.
         self.gate.disable();
+        self.diagnostic.emit("final", &self.counters);
     }
 }
 
