@@ -6,6 +6,7 @@ const {readFileSync} = require('node:fs');
 const {execFile,execFileSync} = require('node:child_process');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {parseDiagnostics,newCohort,cohortSummary,selfTest,percentile,statementDelta}=require('./diagnostics.cjs');
+const {probeHydration}=require('./hydrate_probe.cjs');
 const agent = new http.Agent({keepAlive:true, maxSockets:256});
 const pg = sql => execFileSync('psql',['-XAtq','-h','127.0.0.1','-U','postgres','-d','tor_ci',
   '-v','ON_ERROR_STOP=1','-c',sql], {encoding:'utf8'}).trim();
@@ -153,6 +154,8 @@ async function main(){
   const pid=Number(process.argv[2]);
   if(!Number.isInteger(pid)||pid<=1||process.env.GITHUB_ACTIONS!=='true') throw Error('isolated CI only');
   if(pg('SELECT count(*) FROM books')!=='1000000') throw Error('invalid catalogue');
+  // Controlled SQL comparison precedes the HTTP measurement window.
+  probeHydration();
   const before=database();
   let warm=false;
   for(let i=0;i<50;i++){
