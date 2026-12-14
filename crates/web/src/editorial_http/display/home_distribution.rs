@@ -193,23 +193,22 @@ impl DisplayRuntime {
                 .saturating_sub(priority.started.elapsed())
                 .min(SELECT);
             if !budget.is_zero() {
-                let strip =
-                    match tokio::time::timeout(
-                        budget,
-                        self.select_home_cards(headers, excluded, policy),
-                    )
-                    .await
-                    {
-                        Ok(Some(strip)) => strip,
-                        Ok(None) => {
-                            outcome = Outcome::Unavailable;
-                            Vec::new()
-                        }
-                        Err(_) => {
-                            outcome = Outcome::Timeout;
-                            Vec::new()
-                        }
-                    };
+                let strip = match tokio::time::timeout(
+                    budget,
+                    self.select_home_cards(headers, excluded, policy),
+                )
+                .await
+                {
+                    Ok(Some(strip)) => strip,
+                    Ok(None) => {
+                        outcome = Outcome::Unavailable;
+                        Vec::new()
+                    }
+                    Err(_) => {
+                        outcome = Outcome::Timeout;
+                        Vec::new()
+                    }
+                };
                 // A concurrent activation may have happened since the hint.
                 // Keep the already reserved fallback rather than render two
                 // promotional placements or break the allocated strip.
