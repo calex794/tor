@@ -1,4 +1,4 @@
-name: TOR HOME immutable block index parity
+name: TOR HOME disjoint tier index parity
 on:
   pull_request:
     paths:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   index-blocks:
-    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-index-blocks-01'
+    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-index-tier-01'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -29,19 +29,19 @@ jobs:
         with:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
-      - name: Exact index parity and bounded-copy timings
+      - name: Disjoint tier parity, memory and read/write timings
         run: |
           set -o pipefail
-          mkdir -p "$RUNNER_TEMP/tor-home-index-blocks"
-          git rev-parse HEAD > "$RUNNER_TEMP/tor-home-index-blocks/commit.txt"
-          nproc > "$RUNNER_TEMP/tor-home-index-blocks/cpus.txt"
-          free -h > "$RUNNER_TEMP/tor-home-index-blocks/memory.txt"
-          /usr/bin/time -v cargo test --release -p tor-ads --lib home_rank::ci_blocks::tests -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/tor-home-index-blocks/index.log"
+          mkdir -p "$RUNNER_TEMP/tor-home-index-tier"
+          git rev-parse HEAD > "$RUNNER_TEMP/tor-home-index-tier/commit.txt"
+          nproc > "$RUNNER_TEMP/tor-home-index-tier/cpus.txt"
+          free -h > "$RUNNER_TEMP/tor-home-index-tier/memory.txt"
+          /usr/bin/time -v cargo test --release -p tor-ads --lib home_rank::ci_blocks::tiered::tests -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/tor-home-index-tier/index.log"
       - name: Preserve numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-home-index-blocks-${{ matrix.books }}
-          path: ${{ runner.temp }}/tor-home-index-blocks
+          name: tor-home-index-tier-${{ matrix.books }}
+          path: ${{ runner.temp }}/tor-home-index-tier
           retention-days: 7
           if-no-files-found: warn
