@@ -1,4 +1,4 @@
-name: TOR HOME PostgreSQL plan and cohort diagnostic
+name: TOR HOME paired SQL shapes
 on:
   pull_request:
     paths:
@@ -11,13 +11,13 @@ concurrency:
   cancel-in-progress: true
 jobs:
   sustained-home:
-    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-plan-ab-01'
+    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-query-shapes-01'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        plan: [auto, force_custom_plan, force_generic_plan]
+        books: [100000, 1000000]
     services:
       postgres:
         image: postgres:18
@@ -46,22 +46,15 @@ jobs:
         with:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
-      - name: PostgreSQL tools and k6
+      - name: PostgreSQL client
         run: |
-          # This job needs only Ubuntu and the signed k6 archive. Do not query
-          # unrelated preinstalled runner repositories or weaken APT verification.
           apt_sources="$(mktemp -d)"
           chmod 755 "$apt_sources"
           trap 'rm -rf "$apt_sources"' EXIT
-          test -r /etc/apt/sources.list.d/ubuntu.sources
           cp /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
           apt_scope=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$apt_sources")
           sudo apt-get "${apt_scope[@]}" update -qq
-          sudo apt-get "${apt_scope[@]}" install -y postgresql-client sysstat
-          curl -fsSL https://dl.k6.io/key.gpg | gpg --dearmor | sudo tee /usr/share/keyrings/k6-archive-keyring.gpg >/dev/null
-          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" > "$apt_sources/k6.list"
-          sudo apt-get "${apt_scope[@]}" update -qq
-          sudo apt-get "${apt_scope[@]}" install -y k6
+          sudo apt-get "${apt_scope[@]}" install -y postgresql-client
       - name: Create disposable database and application role
         run: |
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
@@ -81,19 +74,15 @@ jobs:
           SQL
       - name: Run installed migrations
         run: DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
-      - name: Build release server
-        run: cargo build --release -p tor-web
-      - name: Sustained home traffic and mixed writes
+      - name: Paired read-only SQL parity and timing
         env:
-          HOME_LOAD_BOOKS: '1000000'
-          HOME_FLOW_MODE: 'off'
-          HOME_PLAN_MODE: ${{ matrix.plan }}
+          HOME_LOAD_BOOKS: ${{ matrix.books }}
         run: bash tests/load/home_rank_sustained/run.sh
       - name: Preserve numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-home-plan-${{ matrix.plan }}
+          name: tor-home-query-shapes-${{ matrix.books }}
           path: ${{ runner.temp }}/tor-home-rank-sustained
           retention-days: 7
           if-no-files-found: warn
