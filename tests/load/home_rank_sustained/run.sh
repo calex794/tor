@@ -3,18 +3,21 @@
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$GITHUB_EVENT_NAME" == pull_request &&
    "$GITHUB_REPOSITORY" == calex794/tor &&
-   "$GITHUB_HEAD_REF" == i/tor-home-m2-http-01 &&
+   "$GITHUB_HEAD_REF" == i/tor-home-flow-pool-01 &&
    "$PGHOST" == 127.0.0.1 && "$PGDATABASE" == postgres && "$PGUSER" == postgres &&
    "$TEST_DATABASE_URL" == postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci &&
    "$MIGRATOR_URL" == postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci &&
-   ( "$HOME_LOAD_BOOKS" == 100000 || "$HOME_LOAD_BOOKS" == 1000000 ) &&
-   ( "$HOME_FLOW_MODE" == on || "$HOME_FLOW_MODE" == off ) ]] || exit 1
+   "$HOME_LOAD_BOOKS" == 1000000 && "$HOME_FLOW_MODE" == on &&
+   ( "$HOME_FLOW_POOL" == shared || "$HOME_FLOW_POOL" == split ) &&
+   ( "$HOME_FLOW_WORKLOAD" == steady || "$HOME_FLOW_WORKLOAD" == mixed ) ]] || exit 1
 [[ "$(psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" \
   -c 'SELECT current_database(),current_user')" == 'tor_ci|tor_app' ]] || exit 1
 dir=tests/load/home_rank_sustained
 out="$RUNNER_TEMP/tor-home-rank-sustained"
 mkdir -p "$out"
 printf '%s\n' "$HOME_FLOW_MODE" > "$out/flow-mode.txt"
+printf '%s\n' "$HOME_FLOW_POOL" > "$out/pool-mode.txt"
+printf '%s\n' "$HOME_FLOW_WORKLOAD" > "$out/workload.txt"
 flow_enabled=0
 if [[ "$HOME_FLOW_MODE" == on ]]; then flow_enabled=1; fi
 git rev-parse HEAD > "$out/commit.txt"
@@ -86,7 +89,7 @@ start_server() {
   DATABASE_URL="$TEST_DATABASE_URL" TOR_LISTEN_ADDR=127.0.0.1:3097 \
     TOR_PUBLIC_ORIGIN=http://127.0.0.1:3097 TOR_AUTH_ENABLED=1 \
     TOR_PAID_CHECKOUT_ENABLED=0 TOR_EDITORIAL_PROMOTION_ENABLED=1 \
-    TOR_CI_HOME_RANK_SUSTAINED="$ranked" TOR_FLOW_OBSERVATIONS_ENABLED="$flow_enabled" TOR_CI_HOME_HYDRATE_MODE="$variant" \
+    TOR_CI_HOME_RANK_SUSTAINED="$ranked" TOR_FLOW_OBSERVATIONS_ENABLED="$flow_enabled" TOR_CI_HOME_HYDRATE_MODE="$variant" TOR_CI_FLOW_POOL="$HOME_FLOW_POOL" \
     ./target/release/tor-web > "$trial/server.log" 2>&1 &
   server_pid=$!
   for _ in $(seq 1 60); do
@@ -142,54 +145,51 @@ write_mix() {
   done
 }
 
-# Same runner and data for both variants. ABBA for steady, BAAB for mixed.
-for phase in original-warm-1 m2-warm-1 \
-    original-steady-1 m2-steady-1 m2-steady-2 original-steady-2 \
-    m2-mixed-1 original-mixed-1 original-mixed-2 m2-mixed-2; do
-  trial="$out/$phase"
-  mkdir -p "$trial"
-  variant=original
-  if [[ "$phase" == m2-* ]]; then variant=m2; fi
-  ranked=1; mode=steady; cohort=mixed; rate=100; seconds=60
-  if [[ "$phase" == *-warm-* ]]; then rate=25; seconds=15; fi
-  flow_snapshot > "$trial/flow-before-start.tsv"
-  start_server "$ranked"
-  grep -Fx "HOME_M2_SELECTED $variant" "$trial/server.log" > "$trial/variant.txt"
-  grep -q '^HOME_RANK_LOAD_REFRESH ok ' "$trial/server.log"
-  flow_snapshot > "$trial/flow-after-warm.tsv"
-  offset="$(wc -l < "$trial/server.log")"
+# One measured workload per fresh DB; never reuse an exhausted proof ledger.
+phase="m2-$HOME_FLOW_WORKLOAD-1"
+trial="$out/$phase"
+mkdir -p "$trial"
+variant=m2; ranked=1; mode=steady; cohort=mixed; rate=100; seconds=60
+flow_snapshot > "$trial/flow-before-start.tsv"
+start_server "$ranked"
+grep -Fx "HOME_M2_SELECTED $variant" "$trial/server.log" > "$trial/variant.txt"
+grep -q '^HOME_RANK_LOAD_REFRESH ok ' "$trial/server.log"
+grep -Fx "HOME_FLOW_WORKER_READY $HOME_FLOW_POOL" "$trial/server.log"
+grep -E "^HOME_FLOW_POOL $HOME_FLOW_POOL .*total=3$" "$trial/server.log"
+flow_snapshot > "$trial/flow-after-warm.tsv"
+offset="$(wc -l < "$trial/server.log")"
 
-  # Same lightweight resource probes for both variants, no SQL/token logging.
-  pidstat -u -r -p "$server_pid" 1 > "$trial/pidstat.txt" 2>&1 &
-  stat_pid=$!
-  (
-    while kill -0 "$server_pid" 2>/dev/null; do
-      psql -X -qAt -F $'\t' -v ON_ERROR_STOP=1 -d tor_ci -c "
-        SELECT extract(epoch FROM clock_timestamp())::bigint,
-               coalesce(state,'none'),coalesce(wait_event_type,'CPU_or_running'),
-               coalesce(wait_event,'none'),count(*)
-        FROM pg_stat_activity WHERE datname='tor_ci' AND usename='tor_app'
-        GROUP BY state,wait_event_type,wait_event" || break
-      sleep 1
-    done
-  ) > "$trial/pg-waits.tsv" 2> "$trial/pg-waits.err" &
-  wait_pid=$!
-  if [[ "$phase" == *-mixed-* ]]; then
-    write_mix > "$trial/writes.tsv" 2> "$trial/writer-errors.log" &
-    writer_pid=$!
-  fi
-  result=PASS
-  HOME_COHORT="$cohort" HOME_LOAD_MODE="$mode" HOME_LOAD_RATE="$rate" HOME_LOAD_SECONDS="$seconds" \
-    k6 run --summary-export "$trial/summary.json" "$dir/home.js" \
-    2>&1 | tee "$trial/k6.log" || result=FAIL
-  if [[ -n "$writer_pid" ]]; then
-    wait "$writer_pid" || result=FAIL
-    writer_pid=''
-  fi
-  tail -n "+$((offset+1))" "$trial/server.log" > "$trial/interval.log"
-  printf '%s\n' "$result" > "$trial/result.txt"
-  cleanup
-  flow_snapshot > "$trial/flow-after-stop.tsv"
-done
+# Same lightweight resource probes for both variants, no SQL/token logging.
+pidstat -u -r -p "$server_pid" 1 > "$trial/pidstat.txt" 2>&1 &
+stat_pid=$!
+(
+  while kill -0 "$server_pid" 2>/dev/null; do
+    psql -X -qAt -F $'\t' -v ON_ERROR_STOP=1 -d tor_ci -c "
+      SELECT extract(epoch FROM clock_timestamp())::bigint,
+             coalesce(state,'none'),coalesce(wait_event_type,'CPU_or_running'),
+             coalesce(wait_event,'none'),count(*)
+      FROM pg_stat_activity WHERE datname='tor_ci' AND usename='tor_app'
+      GROUP BY state,wait_event_type,wait_event" || break
+    sleep 1
+  done
+) > "$trial/pg-waits.tsv" 2> "$trial/pg-waits.err" &
+wait_pid=$!
+if [[ "$HOME_FLOW_WORKLOAD" == mixed ]]; then
+  write_mix > "$trial/writes.tsv" 2> "$trial/writer-errors.log" &
+  writer_pid=$!
+fi
+result=PASS
+HOME_COHORT="$cohort" HOME_LOAD_MODE="$mode" HOME_LOAD_RATE="$rate" HOME_LOAD_SECONDS="$seconds" \
+  k6 run --summary-export "$trial/summary.json" "$dir/home.js" \
+  2>&1 | tee "$trial/k6.log" || result=FAIL
+if [[ -n "$writer_pid" ]]; then
+  wait "$writer_pid" || result=FAIL
+  writer_pid=''
+fi
+tail -n "+$((offset+1))" "$trial/server.log" > "$trial/interval.log"
+printf '%s\n' "$result" > "$trial/result.txt"
+cleanup
+flow_snapshot > "$trial/flow-after-stop.tsv"
+app -c 'SELECT live_proofs FROM flow_observation_state WHERE singleton' > "$trial/live-after-stop.txt"
 python3 "$dir/report.py" "$out" "$HOME_LOAD_BOOKS"
 git diff --exit-code
