@@ -12,6 +12,7 @@ permissions:
   contents: read
 jobs:
   reading-mutations:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     services:
@@ -46,6 +47,8 @@ jobs:
       - name: Validate mutation anchors and classifier
         run: python3 scripts/ci/flow-reading-mutations.py --check
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
       - name: Bootstrap isolated PostgreSQL
         run: bash tools/ci_prepare_isolated_pg.sh
       - name: Apply actual migrations twice
