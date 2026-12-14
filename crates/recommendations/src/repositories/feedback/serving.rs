@@ -83,6 +83,34 @@ impl PgRecommendations {
         {
             return Ok(feed);
         }
+        self.catalog_feed(actor, seed, &[], limit).await
+    }
+
+    /// The home renderer reserves six organic shelves (72) and a mixed
+    /// strip (40). Exclude their canonical IDs before the catalogue LIMIT.
+    pub async fn home_feed_excluding(
+        &self,
+        actor: Option<i64>,
+        occupied: &[i64],
+        limit: usize,
+    ) -> Result<Feed, FeedbackError> {
+        if occupied.len() > 112
+            || occupied.iter().any(|&id| id <= 0)
+            || actor.is_some_and(|id| id <= 0)
+            || !(1..=MAX_ITEMS).contains(&limit)
+        {
+            return Err(FeedbackError::Invalid);
+        }
+        self.catalog_feed(actor, None, occupied, limit).await
+    }
+
+    async fn catalog_feed(
+        &self,
+        actor: Option<i64>,
+        seed: Option<i64>,
+        occupied: &[i64],
+        limit: usize,
+    ) -> Result<Feed, FeedbackError> {
         // The actor is used only for current discovery rights and explicit
         // exclusions. Their absence does not create a preference or REC scope.
         let topic_scope = self.topic_scope_cte().await?;
@@ -94,6 +122,7 @@ impl PgRecommendations {
              LEFT JOIN rec_preference_accounts p ON p.user_id=$1
              LEFT JOIN rec_book_preferences f ON f.user_id=p.user_id AND f.book_id=b.id
              WHERE ($2::bigint IS NULL OR b.id<>$2)
+               AND NOT (b.id=ANY($5::bigint[]))
                AND NOT(COALESCE(f.hidden,false) AND f.expires_at>now())
              ORDER BY b.created_at DESC,b.id DESC LIMIT $3"
         );
@@ -103,6 +132,7 @@ impl PgRecommendations {
             .bind(seed)
             .bind(i64::try_from(limit).map_err(|_| FeedbackError::Invalid)?)
             .bind(REVISION_STRIDE)
+            .bind(occupied)
             .fetch_all(&self.pool)
             .await?;
         let mut items = Vec::new();

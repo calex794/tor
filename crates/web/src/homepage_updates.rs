@@ -25,9 +25,12 @@ pub(super) async fn page(
         .and_then(|control| control.browser_context().1.session_token(&headers))
         .map(|token| tor_accounts::services::security::session_token_digest(&token));
     let issuer = observation.as_ref().map(|value| value.0.clone());
-    let html = homepage_with_session(state, issuer, session_digest, &headers).await?;
+    let (html, occupied) = homepage_with_session(state, issuer, session_digest, &headers).await?;
     // Age and explicit Hide are response-specific, even if observation is unavailable.
     let mut response = html.into_response();
+    response
+        .extensions_mut()
+        .insert(crate::recommendation_http::HomeOccupied(occupied));
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -56,9 +59,14 @@ async fn homepage_with_session(
     issuer: Option<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>,
     session_digest: Option<[u8; 32]>,
     headers: &axum::http::HeaderMap,
-) -> Result<Html<String>, StatusCode> {
+) -> Result<(Html<String>, Vec<i64>), StatusCode> {
     let Some(catalog) = state.postgres.as_ref() else {
-        return Ok(pages::home(&public_cards(state.books.as_ref(), 6).await?));
+        let books = public_cards(state.books.as_ref(), 6).await?;
+        let occupied = books
+            .iter()
+            .filter_map(|book| i64::try_from(book.id).ok())
+            .collect();
+        return Ok((pages::home(&books), occupied));
     };
     // The frozen historical debug acceptance schema predates topic settings.
     // Reuse REC's exact schema gate; never downgrade a live-schema failure.
@@ -172,10 +180,16 @@ async fn homepage_with_session(
     };
     let (promotion, html) = tokio::join!(promotion, organic);
     let html = html?;
-    Ok(match promotion {
-        Some(markup) => markup.insert(html),
+    let html = match promotion {
+        Some(markup) => {
+            excluded.extend_from_slice(markup.occupied());
+            markup.insert(html)
+        }
         None => html,
-    })
+    };
+    excluded.sort_unstable();
+    excluded.dedup();
+    Ok((html, excluded))
 }
 
 #[cfg(test)]
