@@ -53,6 +53,8 @@ function probeHydration(){
   const member=":probe_actor,sha256(convert_to(lpad('1',43,'0'),'UTF8'))";
   const guest="NULL::bigint,NULL::bytea";
   const invalid=":probe_actor,decode(repeat('ff',32),'hex')";
+  const withoutTopics=":probe_without_topics,sha256(convert_to(repeat('0',43),'UTF8'))";
+  const excludedTopics=":probe_excluded_topics,sha256(convert_to(lpad('129',43,'0'),'UTF8'))";
   const cases=[
     ['mixed64',guest,range(1,64),false],
     ['mixed512',guest,[...range(1,256),...range(999745,256)],false],
@@ -61,6 +63,8 @@ function probeHydration(){
     ['member_duplicates',member,[1,1,2,2,3,97,1000000,1000001],true],
     ['invalid_session',invalid,range(1,64),true],
     ['empty',guest,[],false],
+    ['no_topic_row',withoutTopics,range(1,64),false],
+    ['excluded_topics',excludedTopics,range(1,64),false],
   ];
   const args=([,actor,ids,weighted])=>actor+",ARRAY["+ids.join(',')+"]::bigint[],"+
     (weighted?"ARRAY['g1']::text[],ARRAY['common','t1']::text[],ARRAY['f1']::text[]":[empty,empty,empty].join(','));
@@ -76,6 +80,10 @@ function probeHydration(){
     "   RAISE EXCEPTION 'expected disposable million-book fixture';",
     " END IF; END $guard$;",
     "SELECT id AS probe_actor FROM users WHERE email_normalized='unified1@example.invalid'",
+    "\\gset",
+    "SELECT id AS probe_without_topics FROM users WHERE email_normalized='unified0@example.invalid'",
+    "\\gset",
+    "SELECT id AS probe_excluded_topics FROM users WHERE email_normalized='unified129@example.invalid'",
     "\\gset",
     ""
   ].join('\n');
@@ -158,6 +166,13 @@ function probeHydration(){
       const b=blocks.get('rows '+label+' candidate 0').sort();
       assert.equal(a.length,b.length,'hydrate row count: '+label);
       assert(a.every((row,i)=>row===b[i]),'hydrate all-field parity: '+label);
+      if(c[0]==='excluded_topics'||c[0]==='no_topic_row'){
+        const ids=new Set(a.map(row=>Number(row.split('|',1)[0])));
+        assert(ids.has(4),'probe must retain a known allowed book');
+        for(const id of [2,3,6]){
+          assert.equal(ids.has(id),c[0]==='no_topic_row','non-vacuous topic exclusion');
+        }
+      }
       parity++;
       console.log('HOME_HYDRATE_AB '+JSON.stringify({mode,fixture:c[0],rows:a.length,
         legacy:measure(label+' legacy'),candidate:measure(label+' candidate')}));
