@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import re
+import statistics
 import subprocess
 import sys
 
@@ -15,7 +16,7 @@ url = os.environ["TEST_DATABASE_URL"]
 assert os.environ["GITHUB_ACTIONS"] == "true"
 assert os.environ["GITHUB_EVENT_NAME"] == "pull_request"
 assert os.environ["GITHUB_REPOSITORY"] == "calex794/tor"
-assert os.environ["GITHUB_HEAD_REF"] == "i/tor-home-delta-journal-01"
+assert os.environ["GITHUB_HEAD_REF"] == "i/tor-home-delta-keyed-01"
 assert url == "postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci"
 
 root = Path("crates/ads/src/repositories/editorial/home_rank")
@@ -40,8 +41,48 @@ delta = replace_once(
     "LEFT JOIN live_campaigns c ON c.book_id=b.id WHERE b.id=ANY(" + ids + ")"
     " ORDER BY b.id LIMIT 1001001",
 )
+# D1 drives the existing security-barrier eligibility view from the bounded
+# key set. D2 also drives the campaign winner from each actual Book. Retain
+# the exact source projection and the original full query as independent oracle.
+tail = (
+    "FROM books b LEFT JOIN rec_materializable_books v ON v.id=b.id\n"
+    "LEFT JOIN live_campaigns c ON c.book_id=b.id WHERE b.id=ANY(" + ids + ")"
+    " ORDER BY b.id LIMIT 1001001"
+)
+driver = """FROM pg_temp.ci_delta_keys k
+CROSS JOIN LATERAL (
+    SELECT book.* FROM books book WHERE book.id=k.book_id OFFSET 0
+) b
+LEFT JOIN LATERAL (
+    SELECT candidate.access_level FROM rec_materializable_books candidate
+    WHERE candidate.id=b.id OFFSET 0
+) v ON true"""
+keyed_view = replace_once(
+    delta, tail,
+    driver + "\nLEFT JOIN live_campaigns c ON c.book_id=b.id ORDER BY b.id LIMIT 1001001",
+)
+campaign = re.search(
+    r"WITH live_campaigns AS MATERIALIZED \(\s*(SELECT DISTINCT ON\(c.book_id\).*?)\s*\)\s*SELECT b.id,",
+    full, re.S,
+)
+assert campaign
+winner = replace_once(campaign[1], "SELECT DISTINCT ON(c.book_id)", "SELECT")
+winner = replace_once(winner, "AND c.starts_at<=now() AND c.ends_at>now()",
+                      "AND c.starts_at<=now() AND c.ends_at>now() AND c.book_id=b.id")
+winner = replace_once(winner, "ORDER BY c.book_id,c.priority DESC,c.id",
+                      "ORDER BY c.priority DESC,c.id LIMIT 1")
+# Remove the unused global CTE in D2; only the per-key winner remains.
+keyed_winner = replace_once(
+    full[campaign.end()-len("SELECT b.id,"):],
+    "FROM books b LEFT JOIN rec_materializable_books v ON v.id=b.id\n"
+    "LEFT JOIN live_campaigns c ON c.book_id=b.id ORDER BY b.id LIMIT 1001001",
+    driver + "\nLEFT JOIN LATERAL (\n" + winner + "\n) c ON true ORDER BY b.id LIMIT 1001001",
+)
+variants = {"original_delta": delta, "keyed_view": keyed_view, "keyed_winner": keyed_winner}
 (out / "full.sql").write_text(full + "\n")
-(out / "delta.sql").write_text(delta + "\n")
+for label, query in variants.items():
+    (out / f"{label}.sql").write_text(query + "\n")
+REPEATS = 5
 
 # Independent full oracle retains the exact installed snapshot query,
 # including raw public ID bounds and ineligible rows, rather than only
@@ -73,6 +114,12 @@ COMMIT;
      "UPDATE books SET created_at=created_at+interval '1 second' WHERE id=104; COMMIT;", 2, "delta", 1),
     ("bulk_barrier", "UPDATE books SET created_at=created_at+interval '1 second' WHERE id BETWEEN 10001 AND 11025;", 1, "barrier", 0),
     ("after_barrier", "UPDATE books SET created_at=created_at+interval '1 second' WHERE id=105;", 1, "delta", 1),
+    ("batch_64", "UPDATE books SET created_at=created_at+interval '1 second' WHERE id BETWEEN 4001 AND 4064;", 1, "delta", 64),
+    ("batch_512", "UPDATE books SET created_at=created_at+interval '1 second' WHERE id BETWEEN 4051 AND 4562;", 1, "delta", 512),
+    ("batch_1024", "UPDATE books SET created_at=created_at+interval '1 second' WHERE id BETWEEN 10001 AND 11024;", 1, "delta", 1024),
+    ("tier_adult", "UPDATE books SET access_level='adult' WHERE id=106;", 1, "delta", 1),
+    ("tier_pro_adult", "UPDATE books SET access_level='pro_adult' WHERE id=106;", 1, "delta", 1),
+    ("tier_restore", "UPDATE books SET access_level='basic' WHERE id=106;", 1, "delta", 1),
 ]
 
 def relation(sql):
@@ -140,12 +187,31 @@ FROM ci_range;
         r"\o",
     ])
     if expected_mode == "delta":
+        # Analyze the real changed-key relation so the planner knows the size.
+        sql.append("ANALYZE ci_delta_keys;")
+        # Same fixed snapshot, rotate/reverse measurement order. No variant
+        # can win by returning fewer columns/rows or a different campaign.
+        names = list(variants)
+        for label, query in variants.items():
+            sql.append(f"CREATE TEMP TABLE ci_{label} ON COMMIT DROP AS SELECT * FROM " + relation(query) + ";")
+        for label in names[1:]:
+            sql.append("DO $$ BEGIN IF EXISTS((SELECT * FROM ci_original_delta EXCEPT ALL SELECT * FROM ci_"
+                       + label + ") UNION ALL (SELECT * FROM ci_" + label
+                       + " EXCEPT ALL SELECT * FROM ci_original_delta)) "
+                       "THEN RAISE EXCEPTION 'delta variant mismatch: " + label + "'; END IF; END $$;")
+        for repeat in range(REPEATS):
+            order = names[repeat % len(names):] + names[:repeat % len(names)]
+            if repeat % 2:
+                order.reverse()
+            for label in order:
+                sql.extend([
+                    f"\\o {dest}/{label}-{repeat}.json",
+                    "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + variants[label] + ";",
+                    r"\o",
+                ])
         sql.extend([
-            f"\\o {dest}/delta.json",
-            "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) " + delta + ";",
-            r"\o",
             "DELETE FROM ci_cache c USING ci_delta_keys k WHERE c.id=k.book_id;",
-            "INSERT INTO ci_cache SELECT * FROM " + relation(delta) + ";",
+            "INSERT INTO ci_cache SELECT * FROM ci_keyed_winner;",
         ])
     else:
         sql.extend(["TRUNCATE ci_cache;", "INSERT INTO ci_cache SELECT * FROM " + relation(full) + ";"])
@@ -204,9 +270,28 @@ for name, _, revisions, expected_mode, keys in cases:
     row = {"books": scale, "case": name, "decision": decision,
            "full": plan(dest / "full.json"), "parity": True}
     if expected_mode == "delta":
-        row["delta"] = plan(dest / "delta.json")
+        row["variants"] = {}
+        for label in variants:
+            measured = [plan(dest / f"{label}-{i}.json") for i in range(REPEATS)]
+            assert all(p["rows"] == measured[0]["rows"] for p in measured)
+            row["variants"][label] = {
+                "median_total_ms": statistics.median(p["planning_ms"] + p["execution_ms"] for p in measured),
+                "median_exec_ms": statistics.median(p["execution_ms"] for p in measured),
+                "median_buffers": statistics.median(p["buffers"] for p in measured),
+                "max_total_ms": max(p["planning_ms"] + p["execution_ms"] for p in measured),
+                "rows": measured[0]["rows"],
+            }
+        assert len({p["rows"] for p in row["variants"].values()}) == 1
+        if keys == 1 and row["variants"]["keyed_winner"]["rows"] == 1:
+            row["bounded_probe"] = row["variants"]["keyed_winner"]["median_buffers"] <= 512
     rows.append(row)
     print("HOME_DELTA_RESULT", json.dumps(row), flush=True)
 (out / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
 assert result.stdout.count("HOME_DELTA_CASE_PASS ") == len(cases)
 print("HOME_DELTA_PARITY_OK", scale, len(cases), flush=True)
+# Screening threshold, not production release acceptance. Preserve evidence
+# even on regression: an exact result with catalogue-sized work is not a win.
+bounded = [row for row in rows if "bounded_probe" in row]
+print("HOME_DELTA_BOUNDED", scale, sum(row["bounded_probe"] for row in bounded),
+      len(bounded), flush=True)
+assert bounded and all(row["bounded_probe"] for row in bounded), "per-key SQL still touches too many shared buffers"
