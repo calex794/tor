@@ -70,12 +70,12 @@ impl DisplayRuntime {
         let Some(policy) = self.load_home_policy().await else {
             return priority;
         };
-        priority.policy = Some(policy);
         if policy.editorial_limit() == 0 {
+            priority.policy = Some(policy);
             return priority;
         }
         let budget = SELECT.saturating_sub(started.elapsed());
-        let strip = tokio::time::timeout(budget, async {
+        let Some(strip) = tokio::time::timeout(budget, async {
             if !self
                 .store
                 .has_live_candidates(PromotionSlot::HomePromoStrip, None)
@@ -89,13 +89,17 @@ impl DisplayRuntime {
         .await
         .ok()
         .flatten()
-        .unwrap_or_default();
+        else {
+            // A failed hint is not an empty pool. Do not retry the dependency.
+            return priority;
+        };
         if strip.iter().any(HomeCard::is_editorial) {
+            priority.policy = Some(policy);
             priority.strip = strip;
             return priority;
         }
         let budget = TOTAL.saturating_sub(started.elapsed()).min(FALLBACK);
-        priority.featured = tokio::time::timeout(budget, async {
+        let Some(featured) = tokio::time::timeout(budget, async {
             if !self
                 .store
                 .has_live_candidates(PromotionSlot::HomeFeatured, None)
@@ -113,8 +117,14 @@ impl DisplayRuntime {
         .await
         .ok()
         .flatten()
-        .unwrap_or_default();
-        priority.featured.truncate(policy.editorial_limit() as usize);
+        else {
+            return priority;
+        };
+        priority.policy = Some(policy);
+        priority.featured = featured;
+        priority
+            .featured
+            .truncate(policy.editorial_limit() as usize);
         priority
     }
 
@@ -139,14 +149,12 @@ impl DisplayRuntime {
                 .saturating_sub(priority.started.elapsed())
                 .min(SELECT);
             if !budget.is_zero() {
-                let strip = tokio::time::timeout(
-                    budget,
-                    self.select_home_cards(headers, excluded, policy),
-                )
-                .await
-                .ok()
-                .flatten()
-                .unwrap_or_default();
+                let strip =
+                    tokio::time::timeout(budget, self.select_home_cards(headers, excluded, policy))
+                        .await
+                        .ok()
+                        .flatten()
+                        .unwrap_or_default();
                 // A concurrent activation may have happened since the hint.
                 // Keep the already reserved fallback rather than render two
                 // promotional placements or break the allocated strip.

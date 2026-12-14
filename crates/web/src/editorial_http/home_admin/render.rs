@@ -194,7 +194,8 @@ mod tests {
         let html = page(&report, "safe-csrf", true, true).0;
         assert!(html.contains("data-home-policy-current=\"2\""));
         assert_eq!(
-            html.matches("name=\"expected_revision\" value=\"2\"").count(),
+            html.matches("name=\"expected_revision\" value=\"2\"")
+                .count(),
             2
         );
         assert!(html.contains("name=\"restore_revision\" value=\"1\""));

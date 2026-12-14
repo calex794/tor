@@ -1,9 +1,9 @@
 //! FLOW-08: native admin forms, real three-slot delivery and fail-soft outages.
 #![forbid(unsafe_code)]
-#[path = "support/isolated_env.rs"]
-mod isolated_env;
 #[path = "editorial_http_pg/home_policy_admin.rs"]
 mod home_policy_admin;
+#[path = "support/isolated_env.rs"]
+mod isolated_env;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -482,7 +482,11 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         let home = html(response).await;
         assert!(!home.contains("data-promo-strip"));
         assert!(!home.contains("editorial-promotion"));
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "homepage with blocked editorial storage took {:?}",
+            started.elapsed()
+        );
         let response = call(&app, "GET", PAGE, &cookie, ORIGIN, "").await;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
         private(&response);

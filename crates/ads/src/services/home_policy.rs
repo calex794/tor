@@ -18,10 +18,8 @@ pub struct HomePolicyPage {
 pub trait HomePolicyStore: Send + Sync {
     async fn current_home_policy(&self) -> Result<HomePolicyRevision, EditorialError>;
 
-    async fn home_policy_page(
-        &self,
-        before: Option<i64>,
-    ) -> Result<HomePolicyPage, EditorialError>;
+    async fn home_policy_page(&self, before: Option<i64>)
+        -> Result<HomePolicyPage, EditorialError>;
 
     async fn change_home_policy(
         &self,

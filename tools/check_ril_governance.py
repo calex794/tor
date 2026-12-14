@@ -1183,12 +1183,32 @@ def _verify(entry: dict[str, str], functions: dict[str, str], limiter: str, root
             errors.append(f"{label}: exposure report must remain a bounded live administrator read")
     editorial_route = (entry["source"] == "crates/web/src/editorial_http/mod.rs"
                        and admin_key in {("GET", "/odmen/promotion/editorial", "admin::page"),
-                                         ("POST", "/odmen/promotion/editorial", "admin::submit")})
+                                         ("POST", "/odmen/promotion/editorial", "admin::submit"),
+                                         ("GET", "/odmen/promotion/home", "home_admin::page"),
+                                         ("POST", "/odmen/promotion/home", "home_admin::submit")})
     audited_editorial = editorial_route and policy == "admin_editorial"
     if editorial_route or policy == "admin_editorial":
         required = ("administrator(&state, &headers)", "Duration::from_millis(950)",
                     "tokio::time::timeout(", "secure(StatusCode::SERVICE_UNAVAILABLE, &[])")
-        operation = ".campaigns(after)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, &command)"
+        home_policy = entry["template"] == "/odmen/promotion/home"
+        if home_policy:
+            operation = ".page(query.before)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, command)"
+            if entry["method"] == "GET":
+                if body.count("administrator(&state, &headers).await?") != 2 or not (
+                    body.index("administrator(&state, &headers).await?") < body.find(operation)
+                    < body.rindex("administrator(&state, &headers).await?")
+                ):
+                    errors.append(f"{label}: policy history requires live administrator before and after read")
+            else:
+                origin = "state.cookies.same_origin(&headers)"
+                csrf = "state.cookies.valid_csrf(&headers, &form.csrf_token)"
+                actor = "administrator(&state, &headers).await?"
+                if not all(marker in body for marker in (origin, csrf, actor, operation)) or not (
+                    body.index(actor) < body.index(origin) < body.index(csrf) < body.index(operation)
+                ):
+                    errors.append(f"{label}: home policy write requires actor, origin and CSRF before command")
+        else:
+            operation = ".campaigns(after)" if entry["method"] == "GET" else ".execute(&actor, &form.command_key, &command)"
         if not (audited_editorial and all(marker in body for marker in required)
                 and operation in body and "session_actor(&digest)" in evidence
                 and "!actor.administrator" in evidence and "StatusCode::FORBIDDEN" in evidence):

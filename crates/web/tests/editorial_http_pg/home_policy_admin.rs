@@ -210,7 +210,9 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
         ("minimum_organic_slots", "10".into()),
     ]);
     assert_eq!(
-        call(&app, "POST", HOME, cookie, ORIGIN, &zero).await.status(),
+        call(&app, "POST", HOME, cookie, ORIGIN, &zero)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
     let zero_page = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
@@ -233,7 +235,9 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
     let restored = html(call(&app, "GET", HOME, cookie, ORIGIN, "").await).await;
     assert!(restored.contains(&format!("Восстановление ревизии №{revision}")));
     assert_eq!(
-        hidden(&restored, "expected_revision").parse::<i64>().unwrap(),
+        hidden(&restored, "expected_revision")
+            .parse::<i64>()
+            .unwrap(),
         zero_revision.parse::<i64>().unwrap() + 1
     );
     let restored_home = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
@@ -254,7 +258,9 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
     );
     for method in ["GET", "POST"] {
         assert_eq!(
-            call(&app, method, HOME, cookie, ORIGIN, &restore).await.status(),
+            call(&app, method, HOME, cookie, ORIGIN, &restore)
+                .await
+                .status(),
             StatusCode::FORBIDDEN
         );
     }
