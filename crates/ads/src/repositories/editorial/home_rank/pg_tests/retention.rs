@@ -134,7 +134,10 @@ async fn home_rank_pg_refresh_survives_cancelled_request() {
     })
     .await
     .expect("request must initiate refresh");
-    assert!(cache.slot.try_lock().is_ok(), "cold build must not hold state");
+    assert!(
+        cache.slot.try_lock().is_ok(),
+        "cold build must not hold state"
+    );
     request.abort();
     assert!(matches!(request.await, Err(error) if error.is_cancelled()));
     drop(checkout);
