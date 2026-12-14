@@ -116,6 +116,23 @@ async fn mixed_home_caps_sources_and_owners_with_live_hide_and_pause() {
         shelf.cards_excluding(None, None, None, &[0]).await,
         Err(EditorialError::Invalid)
     ));
+    for (slots, cap) in [(10, 0), (20, 3), (30, 7)] {
+        let policy =
+            tor_ads::domain::home_policy::HomePolicy::new(slots, cap, 0, 30, slots - cap).unwrap();
+        let configured = shelf
+            .cards_configured(Some(&viewer), None, None, &excluded, policy)
+            .await
+            .unwrap();
+        assert_eq!(configured.len(), slots as usize);
+        assert!(configured.iter().filter(|card| card.is_editorial()).count() <= cap as usize);
+        assert!(configured
+            .windows(2)
+            .all(|pair| !(pair[0].is_editorial() && pair[1].is_editorial())));
+        assert!(configured.iter().all(|card| {
+            let id = card.book_id();
+            !excluded.contains(&id) && id != hidden && id != held
+        }));
+    }
     let invalid = Viewer {
         user_id: viewer.user_id,
         session_digest: [0; 32],
