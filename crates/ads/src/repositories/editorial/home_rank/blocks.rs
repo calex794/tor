@@ -62,6 +62,58 @@ impl<T: Copy + Ord> Blocks<T> {
         v.binary_search(&key).ok().map(|i| v[i])
     }
 
+    // Sorted, final membership changes. Rebuild each affected leaf once,
+    // reusing untouched Arcs and finishing the directory only after the batch.
+    // None signals that the old index disagrees with a removal.
+    pub(super) fn batch(&self, changes: &std::collections::BTreeMap<T, bool>) -> Option<Self> {
+        let mut edits = changes
+            .iter()
+            .map(|(&key, &present)| (key, present))
+            .peekable();
+        let mut leaves = Vec::with_capacity(self.leaves.len());
+        for (i, leaf) in self.leaves.iter().enumerate() {
+            let last = *leaf.last()?;
+            let in_range = |key| i + 1 == self.leaves.len() || key <= last;
+            if !edits.peek().is_some_and(|&(key, _)| in_range(key)) {
+                leaves.push(leaf.clone());
+                continue;
+            }
+            let mut merged = Vec::with_capacity(leaf.len());
+            let mut rest = leaf.as_slice();
+            while let Some((key, present)) = edits.next_if(|&(key, _)| in_range(key)) {
+                let n = rest.partition_point(|&v| v < key);
+                merged.extend_from_slice(&rest[..n]);
+                rest = &rest[n..];
+                if rest.first() == Some(&key) {
+                    rest = &rest[1..];
+                } else if !present {
+                    return None;
+                }
+                if present {
+                    merged.push(key);
+                }
+            }
+            merged.extend_from_slice(rest);
+            if !merged.is_empty() {
+                let width = merged.len().div_ceil(merged.len().div_ceil(CAP));
+                leaves.extend(merged.chunks(width).map(|p| Arc::new(p.to_vec())));
+            }
+        }
+        if self.leaves.is_empty() {
+            if changes.values().any(|&v| !v) {
+                return None;
+            }
+            return Some(Self::build(changes.keys().copied().collect()));
+        }
+        let mut next = Self {
+            leaves,
+            starts: Vec::new(),
+            len: 0,
+        };
+        next.finish();
+        Some(next)
+    }
+
     pub(super) fn replace_same_key(&mut self, value: T, work: &mut Work) {
         let i = self.leaf(value);
         let p = self.leaves[i].binary_search(&value).unwrap();

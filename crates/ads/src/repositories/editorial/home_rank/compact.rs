@@ -3,6 +3,8 @@ use super::blocks::{entry_key, Blocks, Entry, Tier, Work};
 use super::model::{Book, EDITORIAL_LIMIT, MAX_CANDIDATES, WALK_STRIDE};
 use std::{cmp::Reverse, mem::size_of, sync::Arc};
 
+pub(super) mod topics;
+
 struct Union<'a, T: Copy + Ord> {
     parts: [Option<&'a Blocks<T>>; 3],
 }
@@ -314,8 +316,7 @@ impl TieredIndex {
         self.select_preferred(level, bucket, hidden, &[])
     }
 
-    /// The SQL caller supplies a COMPLETE bounded set of live topic matches.
-    /// No match set is truncated. Strong matches are a subset of all matches.
+    /// Accepts the complete set or the sufficient ordered reserves from topics.
     pub(super) fn select_preferred(
         &self,
         level: usize,

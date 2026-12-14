@@ -23,6 +23,7 @@ use tor_contracts::recommendation::ReaderInterests;
 
 const HYDRATE: &str = include_str!("hydrate.sql");
 const MAX_HIDDEN: usize = 4096;
+#[cfg(test)]
 const MAX_MATCHES: usize = 4096;
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
@@ -148,8 +149,7 @@ async fn read_generation(
         return Err(EditorialError::Unavailable);
     }
     hidden.extend_from_slice(excluded);
-    let matched = matching_ids(tx, interests).await?;
-    let expected = choose(generation, level, bucket, &hidden, &matched)?;
+    let expected = choose(generation, level, bucket, &hidden, interests)?;
     if expected.is_empty() {
         return Ok(Some(Vec::new()));
     }
@@ -167,8 +167,8 @@ async fn read_generation(
     Ok(Some(rows))
 }
 
-// Read live metadata in the very same RR transaction as authority and
-// hydration. No metadata revision is inferred from the numeric index token.
+// Regression control: demonstrate where the old bounded SQL probe overflowed.
+#[cfg(test)]
 async fn matching_ids(
     tx: &mut Transaction<'_, Postgres>,
     interests: &ReaderInterests,
@@ -212,7 +212,7 @@ fn choose(
     level: i32,
     bucket: i64,
     hidden: &[i64],
-    matched: &[(u64, bool)],
+    interests: &ReaderInterests,
 ) -> Result<BTreeMap<i64, Option<i64>>, EditorialError> {
     if !(0..=2).contains(&level) || bucket < 0 {
         return Err(EditorialError::Unavailable);
@@ -223,10 +223,17 @@ fn choose(
         .collect();
     hidden.sort_unstable();
     hidden.dedup();
+    let matched = generation.topics.matches(
+        &generation.index,
+        level as usize,
+        bucket as u64,
+        &hidden,
+        interests,
+    );
     let (editorial, organic) =
         generation
             .index
-            .select_preferred(level as usize, bucket as u64, &hidden, matched);
+            .select_preferred(level as usize, bucket as u64, &hidden, &matched);
     let mut expected = BTreeMap::new();
     for id in editorial.into_iter().chain(organic) {
         let book = generation

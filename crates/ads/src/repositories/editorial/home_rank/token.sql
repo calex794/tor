@@ -11,4 +11,6 @@ SELECT e.revision,floor(extract(epoch FROM now())*1000000)::bigint,
    coalesce((SELECT min(extract(epoch FROM edge)*1000000)
              FROM edges WHERE edge>now()), 'Infinity'::numeric)
  )::bigint
-FROM public.home_rank_epoch e WHERE e.singleton
+FROM public.home_rank_epoch e
+JOIN public.home_rank_retention r ON r.singleton AND r.topics_since<=e.revision
+WHERE e.singleton

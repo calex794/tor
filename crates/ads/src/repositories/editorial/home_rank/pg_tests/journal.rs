@@ -155,3 +155,74 @@ async fn home_rank_pg_compact_runtime_delta_and_full_recovery() {
     fixture.clean().await;
     println!("HOME_RANK_COMPACT_RUNTIME_DELTA_FULL_RECOVERY_PASS");
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn home_rank_pg_topic_preimage_rollback_and_repeated_changes() {
+    let fixture = Fixture::new().await;
+    let cache = Cache::default();
+    let term = format!("{}genre", fixture.prefix);
+    let tagged: i64 = sqlx::query_scalar(
+        "INSERT INTO books(source_identity,target_language,title,visibility,access_level,genres)
+         VALUES($1,'ru','Label fixture','public','basic',ARRAY[$2::text]) RETURNING id",
+    )
+    .bind(format!("{}labels", fixture.prefix))
+    .bind(&term)
+    .fetch_one(&fixture.pool)
+    .await
+    .unwrap();
+    let interests = ReaderInterests::with_weighted_topics(vec![(term.clone(), 8)], vec![], vec![]);
+    cache.refresh(&fixture.pool, None);
+    let full = away_from_edge(&cache, &fixture).await;
+    let matching = |g: &Generation| g.topics.matches(&g.index, 0, 0, &[], &interests);
+    assert_eq!(matching(&full), vec![(tagged as u64, true)]);
+    let mut tx = fixture.pool.begin().await.unwrap();
+    sqlx::query("UPDATE books SET genres='{}' WHERE id=$1")
+        .bind(tagged)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(fixture.revision().await, full.token.0);
+
+    // Repeated writes to the same ID must use the first old labels, then
+    // install only the final labels, in the correct namespace.
+    let mut tx = fixture.pool.begin().await.unwrap();
+    sqlx::query("UPDATE books SET tags=genres,genres='{}' WHERE id=$1")
+        .bind(tagged)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE books SET fandoms=tags,tags='{}' WHERE id=$1")
+        .bind(tagged)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let current = replace(&cache, &fixture, &full).await;
+    assert_eq!(current.kind, Kind::Delta(1));
+    assert_eq!(current.token.0, full.token.0 + 2);
+    assert!(matching(&current).is_empty());
+    assert_eq!(matching(&full), vec![(tagged as u64, true)]);
+    drop(full);
+    let fandom = ReaderInterests::with_fandoms(vec![], vec![], vec![term]);
+    assert_eq!(
+        current.topics.matches(&current.index, 0, 0, &[], &fandom),
+        vec![(tagged as u64, false)]
+    );
+    parity(&fixture, &current, Some(&fixture.reader), &fandom, &[]).await;
+    sqlx::query("DELETE FROM books WHERE id=$1")
+        .bind(tagged)
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+    let deleted = replace(&cache, &fixture, &current).await;
+    assert_eq!(deleted.kind, Kind::Delta(1));
+    assert!(deleted
+        .topics
+        .matches(&deleted.index, 0, 0, &[], &fandom)
+        .is_empty());
+    assert!(deleted.index.book(tagged as u64).is_none());
+    fixture.clean().await;
+    println!("HOME_UNIFIED_PG_TOPIC_TRANSACTION_PASS");
+}

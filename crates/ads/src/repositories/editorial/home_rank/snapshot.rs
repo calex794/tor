@@ -1,4 +1,5 @@
-//! Read one numeric snapshot or an exact bounded delta; hydrate live.
+//! Read one numeric and thematic snapshot or an exact bounded delta; hydrate live.
+use super::compact::topics::{Builder, TopicIndex};
 use super::{compact::TieredIndex, journal, limits, model::Book};
 use crate::domain::editorial::EditorialError;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -26,6 +27,7 @@ pub(super) enum Kind {
 pub(super) struct Generation {
     pub token: Token,
     pub index: Arc<TieredIndex>,
+    pub topics: Arc<TopicIndex>,
     #[cfg(test)]
     pub(super) kind: Kind,
 }
@@ -49,7 +51,7 @@ pub(super) fn decode(row: SourceRow) -> Result<Book, EditorialError> {
 }
 
 enum Capture {
-    Full(Vec<SourceRow>),
+    Full(Vec<SourceRow>, Builder),
     Delta(journal::Edits),
 }
 
@@ -67,7 +69,10 @@ async fn capture(
     if let Some(base) = base
         && let Some(keys) = journal::keys(tx, base.token, token).await?
     {
-        return Ok((token, Capture::Delta(journal::changed(tx, &keys).await?)));
+        return Ok((
+            token,
+            Capture::Delta(journal::changed(tx, &keys, base.token, token).await?),
+        ));
     }
     let rows: Vec<SourceRow> = sqlx::query_as(include_str!("snapshot.sql"))
         .fetch_all(&mut **tx)
@@ -75,7 +80,8 @@ async fn capture(
     if rows.len() > MAX_SOURCE {
         return Err(EditorialError::Unavailable);
     }
-    Ok((token, Capture::Full(rows)))
+    let topics = journal::full_topics(tx, &rows, MAX_BYTES).await?;
+    Ok((token, Capture::Full(rows, topics)))
 }
 
 // Enforced on each complete generation, including a delta that shares blocks.
@@ -86,21 +92,27 @@ fn within_budget(rows: usize, bytes: usize) -> bool {
 
 fn checked(
     index: Arc<TieredIndex>,
+    topics: Arc<TopicIndex>,
     token: Token,
     #[cfg(test)] kind: Kind,
 ) -> Result<Generation, EditorialError> {
-    if !within_budget(index.len(), index.bytes()) {
+    if !within_budget(index.len(), index.bytes().saturating_add(topics.bytes())) {
         return Err(EditorialError::Unavailable);
     }
     Ok(Generation {
         token,
         index,
+        topics,
         #[cfg(test)]
         kind,
     })
 }
 
-fn build_full(token: Token, rows: Vec<SourceRow>) -> Result<Generation, EditorialError> {
+fn build_full(
+    token: Token,
+    rows: Vec<SourceRow>,
+    topics: Builder,
+) -> Result<Generation, EditorialError> {
     let books = rows
         .into_iter()
         .map(decode)
@@ -110,6 +122,7 @@ fn build_full(token: Token, rows: Vec<SourceRow>) -> Result<Generation, Editoria
     }
     checked(
         Arc::new(TieredIndex::build(&books)),
+        Arc::new(topics.finish()),
         token,
         #[cfg(test)]
         Kind::Full,
@@ -121,6 +134,11 @@ fn apply_delta(
     base: &Generation,
     edits: journal::Edits,
 ) -> Result<Generation, EditorialError> {
+    let topics = base
+        .topics
+        .apply(&base.index, &edits.books, &edits.before, &edits.after)
+        .ok_or(EditorialError::Unavailable)?;
+    let edits = edits.books;
     let removed = edits
         .iter()
         .filter(|(id, _)| base.index.book(*id).is_some())
@@ -147,6 +165,7 @@ fn apply_delta(
     }
     checked(
         index,
+        topics,
         token,
         #[cfg(test)]
         kind,
@@ -169,7 +188,7 @@ pub(super) async fn refresh(
     // No DB checkout or state lock during CPU work. The singleflight task
     // retains the refresh permit until this job and publication complete.
     tokio::task::spawn_blocking(move || match source {
-        Capture::Full(rows) => build_full(token, rows),
+        Capture::Full(rows, topics) => build_full(token, rows, topics),
         Capture::Delta(edits) => apply_delta(
             token,
             base.as_deref().ok_or(EditorialError::Unavailable)?,

@@ -203,8 +203,8 @@ async fn home_rank_pg_unified_exact_personalization_and_recovery() {
     )
     .await;
 
-    // Live metadata participates even when the numeric index token did not
-    // change. The preference matches must not be cached with the generation.
+    // Label-only changes are transactional. A reader must reject the old
+    // generation before hydration and use the exact SQL fallback.
     let changed = fixture.ids[605];
     sqlx::query("UPDATE books SET tags=ARRAY[$2::text] WHERE id=$1")
         .bind(changed)
@@ -212,7 +212,27 @@ async fn home_rank_pg_unified_exact_personalization_and_recovery() {
         .execute(&fixture.pool)
         .await
         .unwrap();
-    assert_eq!(fixture.revision().await, first.token.0);
+    assert_eq!(fixture.revision().await, first.token.0 + 1);
+    let mut tx = fixture.pool.begin().await.unwrap();
+    limits(&mut tx, true).await.unwrap();
+    assert!(read_generation(
+        &mut tx,
+        &first,
+        Some(&fixture.reader),
+        &interests,
+        &reserved
+    )
+    .await
+    .unwrap()
+    .is_none());
+    tx.commit().await.unwrap();
+    retention::allow_refresh(cache).await;
+    cache.refresh(&fixture.pool, Some(first.token));
+    let refreshed = published(cache).await;
+    assert_eq!(refreshed.kind, snapshot::Kind::Delta(1));
+    assert_eq!(refreshed.token.0, first.token.0 + 1);
+    drop(first);
+    let first = refreshed;
     parity(
         &fixture,
         &first,
@@ -334,13 +354,16 @@ async fn home_rank_pg_unified_match_overflow_is_not_truncated() {
     let cache = store.home_rank.as_ref().unwrap();
     cache.refresh(&fixture.pool, None);
     let generation = published(cache).await;
-    let mut tx = fixture.pool.begin().await.unwrap();
-    limits(&mut tx, true).await.unwrap();
-    assert!(matches!(
-        read_generation(&mut tx, &generation, Some(&fixture.reader), &interests, &[]).await,
-        Err(EditorialError::Unavailable)
-    ));
-    tx.commit().await.unwrap();
+    // The historical SQL probe overflowed, but the live indexed path must
+    // now deliver the same candidates and cards without invoking fallback.
+    parity(
+        &fixture,
+        &generation,
+        Some(&fixture.reader),
+        &interests,
+        &[],
+    )
+    .await;
     let cards = store
         .home_cards_configured(
             Some(&fixture.reader),
@@ -353,5 +376,5 @@ async fn home_rank_pg_unified_match_overflow_is_not_truncated() {
         .unwrap();
     assert_eq!(cards.len(), 40);
     fixture.clean().await;
-    println!("HOME_UNIFIED_PG_OVERFLOW_EXACT_SQL_FALLBACK_PASS");
+    println!("HOME_UNIFIED_PG_WIDE_TOPIC_INDEX_PARITY_PASS");
 }
