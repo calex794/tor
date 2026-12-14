@@ -89,3 +89,24 @@ without FLOW; any proposed isolation/batching fix must preserve durable
 coverage, counters, privacy and shutdown semantics and pass FLOW-on trials.
 
 The 60-second run is screening; the original five-minute release gate remains.
+
+## HOME-PERF-29: SQL plan and cohort isolation (diagnostic only)
+
+Three independent PG18 1M fixtures, FLOW off: auto, force_custom_plan and
+force_generic_plan, verified as the disposable tor_app role default before
+server startup. The role-level setting affects all its prepared queries;
+this is a diagnostic intervention, not a proposed production configuration.
+Separate guest-only and member-only 50 RPS stages match the per-cohort
+arrival rate of the 100 RPS mixed stage. Retain all original correctness
+oracles and thresholds; neither FLOW nor ACL may be disabled in production.
+
+After HTTP runs, inspect exact M9b hydrate and REC catalogue SQL in separate
+read-only prepared-statement EXPLAIN ANALYZE BUFFERS SETTINGS sessions with
+forced custom/generic plans, guest and synthetic authenticated bindings.
+The 512 hydration IDs are a deterministic representative batch, not captured
+actual M9b output; plans do not establish end-to-end equivalence. The REC
+statement is extracted from the production Rust source, not a rewrite. Probe
+errors are preserved as evidence, and all eight probes are attempted. Plan
+probes run after timed traffic to avoid contaminating HTTP measurements.
+Single-run cloud variance and fixed phase order remain limitations; no merge,
+no VPS activation, and no production role/pool/timeout changes.
