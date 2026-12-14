@@ -147,11 +147,6 @@ fn apply_delta(
     )
 }
 
-#[cfg(test)]
-pub(super) async fn load(pool: &PgPool) -> Result<Generation, EditorialError> {
-    refresh(pool, None).await
-}
-
 pub(super) async fn refresh(
     pool: &PgPool,
     base: Option<Arc<Generation>>,
