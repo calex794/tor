@@ -182,10 +182,17 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
         let Some(occupied) = parts.extensions.get::<super::HomeOccupied>() else {
             return Response::from_parts(parts, Body::from(bytes));
         };
-        state
-            .store
-            .home_feed_excluding(identity.as_ref().map(|(id, _)| *id), &occupied.0, 10)
-            .await
+        match tokio::time::timeout(
+            std::time::Duration::from_millis(200),
+            state
+                .store
+                .home_feed_excluding(identity.as_ref().map(|(id, _)| *id), &occupied.0, 10),
+        )
+        .await
+        {
+            Ok(result) => result,
+            Err(_) => return Response::from_parts(parts, Body::from(bytes)),
+        }
     } else if let Some((book, chapter)) = shelf_book {
         state
             .store
