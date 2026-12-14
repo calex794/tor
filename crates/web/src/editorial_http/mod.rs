@@ -28,7 +28,11 @@ struct Runtime {
     enabled: bool,
 }
 pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
-    let store = PgEditorial::new(accounts.pool().clone());
+    let store = if std::env::var("TOR_HOME_RANKED_ENABLED").as_deref() == Ok("1") {
+        PgEditorial::new_with_ranked_home(accounts.pool().clone())
+    } else {
+        PgEditorial::new(accounts.pool().clone())
+    };
     Router::new()
         .route(
             "/odmen/promotion/editorial",
