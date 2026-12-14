@@ -46,6 +46,10 @@ impl Runtime {
 #[derive(Clone)]
 pub(crate) struct ReaderContext(pub i64);
 
+/// Canonical IDs reserved by the homepage before its SSR render.
+#[derive(Clone)]
+pub(crate) struct HomeOccupied(pub Vec<i64>);
+
 pub(crate) fn routes(state: Runtime) -> Router {
     Router::new()
         .route("/api/v1/recommendations", get(api::feed))

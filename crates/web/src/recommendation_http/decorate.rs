@@ -176,7 +176,17 @@ pub(super) async fn append(State(state): State<Runtime>, request: Request, next:
     if editorial_slot && editorial_ids.is_empty() {
         return Response::from_parts(parts, Body::from(bytes));
     }
-    let feed_result = if let Some((book, chapter)) = shelf_book {
+    let feed_result = if surface == Surface::Home {
+        // The homepage owns placement. Never infer identities from rendered HTML
+        // or fall back to an uncoordinated feed if the reservation is missing.
+        let Some(occupied) = parts.extensions.get::<super::HomeOccupied>() else {
+            return Response::from_parts(parts, Body::from(bytes));
+        };
+        state
+            .store
+            .home_feed_excluding(identity.as_ref().map(|(id, _)| *id), &occupied.0, 10)
+            .await
+    } else if let Some((book, chapter)) = shelf_book {
         state
             .store
             .reader_end_shelf_excluding(

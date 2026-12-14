@@ -32,9 +32,14 @@ impl HomePriority {
 pub(crate) struct HomeMarkup {
     strip: String,
     featured: String,
+    occupied: Vec<i64>,
 }
 
 impl HomeMarkup {
+    pub(crate) fn occupied(&self) -> &[i64] {
+        &self.occupied
+    }
+
     pub(crate) fn insert(self, html: Html<String>) -> Html<String> {
         Html(
             html.0
@@ -112,6 +117,7 @@ impl DisplayRuntime {
             return HomeMarkup {
                 strip: String::new(),
                 featured: String::new(),
+                occupied: Vec::new(),
             };
         }
         if priority.strip.is_empty() {
@@ -136,7 +142,11 @@ impl DisplayRuntime {
             .render_home_strip(&priority.strip, priority.started, issuer)
             .await;
         let featured = render_cards_with_previews(&priority.featured, &[], issuer);
-        HomeMarkup { strip, featured }
+        HomeMarkup {
+            strip,
+            featured,
+            occupied: priority.reserved(),
+        }
     }
 }
 
