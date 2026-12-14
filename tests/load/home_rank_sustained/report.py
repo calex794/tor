@@ -1,14 +1,17 @@
 """Report actual delivered pages, candidate path outcomes, refreshes and RSS."""
 import json
+import math
+import statistics
 import sys
+from collections import Counter, defaultdict
 from pathlib import Path
 
 root = Path(sys.argv[1])
 scale = int(sys.argv[2])
 flow = (root / "flow-mode.txt").read_text().strip()
-assert flow == "off"
+assert flow in ("on", "off")
 plan = (root / "plan-mode.txt").read_text().strip()
-assert plan in ("auto", "force_custom_plan", "force_generic_plan")
+assert plan == "auto"
 
 
 def flow_snapshot(path):
@@ -16,9 +19,39 @@ def flow_snapshot(path):
     return {"proof_rows": proofs, "opportunities": opportunities}
 
 
+def trace_summary(log):
+    values = defaultdict(list)
+    terminal = Counter()
+    active = defaultdict(list)
+    for line in log:
+        if not line.startswith("HOME_M2_TRACE "):
+            continue
+        _, scope, cohort, end, elapsed, *fields = line.split()
+        stage = end.removeprefix("end=")
+        terminal[(scope, cohort, stage)] += 1
+        active[(scope, cohort, stage)].append(int(elapsed.split("=")[1]))
+        for field in fields:
+            step, us = field.split("=")
+            values[(scope, cohort, step)].append(int(us))
+    def summarize(data):
+        result = {}
+        for key, times in data.items():
+            ordered = sorted(times)
+            result["/".join(key)] = {
+                "n": len(times), "median_ms": statistics.median(times) / 1000,
+                "p95_ms": ordered[math.ceil(0.95 * len(times)) - 1] / 1000,
+            }
+        return result
+    return {"completed_stages": summarize(values),
+            "terminal_stages": {"/".join(key): n for key, n in terminal.items()},
+            "active_at_exit": summarize(active)}
+
+
 rows = []
-for name in ("sql-control", "ranked-warm", "guest-steady", "member-steady",
-             "ranked-steady", "ranked-mixed"):
+phases = ("original-warm-1", "m2-warm-1",
+          "original-steady-1", "m2-steady-1", "m2-steady-2", "original-steady-2",
+          "m2-mixed-1", "original-mixed-1", "original-mixed-2", "m2-mixed-2")
+for name in phases:
     path = root / name
     metrics = json.loads((path / "summary.json").read_text())["metrics"]
 
@@ -41,6 +74,9 @@ for name in ("sql-control", "ranked-warm", "guest-steady", "member-steady",
     refresh = [line for line in log if line.startswith("HOME_RANK_LOAD_REFRESH ")]
     row = {
         "books": scale, "flow": flow, "plan": plan, "phase": name,
+        "variant": name.split("-")[0], "trace": trace_summary(log),
+        "mode_evidence": (path / "variant.txt").read_text().strip(),
+        "pg_wait_samples": len((path / "pg-waits.tsv").read_text().splitlines()),
         "k6": (path / "result.txt").read_text().strip(),
         "flow_before_start": flow_snapshot(path / "flow-before-start.tsv"),
         "flow_after_warm": flow_snapshot(path / "flow-after-warm.tsv"),
@@ -90,34 +126,47 @@ for name in ("sql-control", "ranked-warm", "guest-steady", "member-steady",
     rows.append(row)
     print("HOME_RANK_SUSTAINED", json.dumps(row), flush=True)
 (root / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
-# Prove the intervention actually worked before interpreting any HTTP numbers.
-# A broken baseline collector is not an enabled control.
-if flow == "on":
-    assert rows[1]["proof_attributes"] > 0, rows[1]
-    assert rows[1]["flow_opportunities_delta_including_warmup_and_drain"] > 0, rows[1]
-else:
-    for row in rows:
-        assert row["proof_attributes"] == 0 and row["responses_with_proof"] == 0, row
+# Store all raw rows before any gate. Do not silently drop slow arms.
+assert len(rows) == 10
+for row in rows:
+    assert row["mode_evidence"] == "HOME_M2_SELECTED " + row["variant"], row["phase"]
+    assert row["trace"]["terminal_stages"] and row["pg_wait_samples"], row["phase"]
+    assert row["cold_refresh_ok"] > 0, row["phase"]
+    assert row["guest_requests"] and row["member_requests"], row["phase"]
+    if flow == "off":
+        assert row["proof_attributes"] == 0 and row["responses_with_proof"] == 0, row["phase"]
         assert all(row[field] == {"proof_rows": 0, "opportunities": 0} for field in
-                   ("flow_before_start", "flow_after_warm", "flow_after_stop")), row
-print("HOME_FLOW_INTERVENTION_VERIFIED", flow, scale, flush=True)
-assert rows[2]["guest_requests"] > 0 and rows[2]["member_requests"] == 0, rows[2]
-assert rows[3]["member_requests"] > 0 and rows[3]["guest_requests"] == 0, rows[3]
-print("HOME_PLAN_COHORTS_VERIFIED", plan, scale, flush=True)
-probe = json.loads((root / "plans" / "results.json").read_text())
-print("HOME_PLAN_PROBES", json.dumps(probe), flush=True)
-# Plan errors/timeouts are diagnostic evidence, not a successful intervention.
-assert len(probe) == 8 and all(row["ok"] for row in probe), probe
+                   ("flow_before_start", "flow_after_warm", "flow_after_stop")), row["phase"]
+    elif "-warm-" in row["phase"]:
+        assert row["proof_attributes"] > 0, row["phase"]
+        assert row["flow_opportunities_delta_including_warmup_and_drain"] > 0, row["phase"]
+print("HOME_M2_INTERVENTIONS_VERIFIED", scale, flow, flush=True)
 
-# The disabled arm is evidence only, not a production acceptance candidate.
-# Preserve all original HTTP thresholds and the same independent oracles.
-for row in rows[1:]:
-    assert row["attempts"] and row["rss_peak_mib"], row
-    assert row["k6"] == "PASS", row
-    assert row["complete"] == row["attempts"] and row["dropped"] == 0, row
-    assert row["ranked_rows_returned"] > 0, row
+for workload in ("steady", "mixed"):
+    summary = {}
+    for variant in ("original", "m2"):
+        arms = [r for r in rows if r["phase"].startswith(variant + "-" + workload + "-")]
+        assert len(arms) == 2
+        summary[variant] = {
+            "complete_rps": [r["complete_rps"] for r in arms],
+            "p95_ms": [r["p95_ms"] for r in arms],
+            "dropped": [r["dropped"] for r in arms],
+            "rec_errors": [r["rec_errors"] for r in arms],
+            "guest_complete": [r["guest_complete"] for r in arms],
+            "member_complete": [r["member_complete"] for r in arms],
+            "flow_opportunities": [r["flow_opportunities_delta_including_warmup_and_drain"] for r in arms],
+        }
+    print("HOME_M2_COMPARISON", json.dumps({"books": scale, "flow": flow,
+          "workload": workload, "variants": summary}), flush=True)
+
+# Original acceptance, including all arrival drops, exact ACL and REC oracles.
+# The off arm is diagnostic only; even an on-arm PASS here is not release acceptance.
+for row in rows:
+    assert row["attempts"] and row["rss_peak_mib"], row["phase"]
+    assert row["k6"] == "PASS", row["phase"]
+    assert row["complete"] == row["attempts"] and row["dropped"] == 0, row["phase"]
+    assert row["ranked_rows_returned"] > 0, row["phase"]
     assert all(row[field] == 0 for field in
-               ("acl_errors", "release_errors", "rec_errors", "http_errors")), row
-# Require actual writes; a successful idle benchmark is not mixed acceptance.
-# 60-second screening stage, not the five-minute release gate.
-assert rows[-1]["metadata_commits"] >= 20 and rows[-1]["relevant_commits"] >= 4
+               ("acl_errors", "release_errors", "rec_errors", "http_errors")), row["phase"]
+    if "-mixed-" in row["phase"]:
+        assert row["metadata_commits"] >= 20 and row["relevant_commits"] >= 4, row["phase"]
