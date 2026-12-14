@@ -299,6 +299,9 @@ async function observedCard(page,card,campaign,before,response,events){
     assert.equal(await track.locator(`[data-home-organic-book="${organicSeparator}"]`).count(),1);
     const uniqueIds=await track.locator('article').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-editorial-book')||node.getAttribute('data-home-organic-book')));
     assert.equal(new Set(uniqueIds).size,uniqueIds.length);
+    const pageIds=await publicPage.locator('a[data-flow-link][href^="/books/"]').evaluateAll(
+      nodes=>nodes.map(node=>node.getAttribute('href')));
+    assert.equal(new Set(pageIds).size,pageIds.length,'cross-shelf repeated book');
     assert.equal(await organic.locator('[data-editorial-campaign]').count(),0);
     const first=strip.locator(`[data-editorial-campaign="${stripCampaign}"]`);
     assert.equal(await first.locator('.book-mini-card__cover').count(),1);
@@ -322,7 +325,13 @@ async function observedCard(page,card,campaign,before,response,events){
   await action(page,stripCampaign,'pause');
   for(const campaign of otherStripCampaigns)await action(page,campaign,'pause');
   await publicPage.goto(base+'/');
-  assert.equal(await publicPage.locator('[data-promo-strip]').count(),1,'Organic shelf must remain after pause');
+  // Sparse inventory can exhaust the organic-only strip, not the catalogue.
+  const afterPause=await publicPage.locator('a[data-flow-link][href^="/books/"]').evaluateAll(
+    nodes=>nodes.map(node=>node.getAttribute('href')));
+  assert.equal(new Set(afterPause).size,afterPause.length,'duplicate homepage book after pause');
+  for(const book of [promoted,host,stripExtra,organicExtra,organicSeparator]){
+    assert.equal(afterPause.filter(href=>href==='/books/'+book).length,1,'fixture book lost after pause');
+  }
   assert.equal(await publicPage.locator('[data-promo-strip] [data-editorial-campaign]').count(),0,'Paused assignments must not count as promoted');
   assert.equal(await publicPage.locator(`[data-editorial-campaign="${campaigns[0]}"]`).count(),1,'The original home shelf should return');
   await action(page,campaigns[0],'end');
