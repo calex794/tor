@@ -43,9 +43,9 @@ pub(crate) fn configured(
     };
     Some(
         DisplayRuntime::new(store, PgRecommendations::new(catalog.pool()), authority)
-        .with_home_pacing(
-            tor_recommendations::repositories::exposure::PgExposure::new(catalog.pool()),
-        ),
+            .with_home_pacing(
+                tor_recommendations::repositories::exposure::PgExposure::new(catalog.pool()),
+            ),
     )
 }
 
