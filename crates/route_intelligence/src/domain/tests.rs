@@ -26,7 +26,25 @@ fn registry_is_finite_and_classifies_each_declared_method() {
     // AUTH-UI-01 adds the integrity-pinned dialog asset; MAIL-01 adds four routes.
     // AUTH-PROFILE-04a plus two reviewed mail activation routes.
     // Includes guest preference, mail resend, administrator traffic and refund rejection routes.
-    assert_eq!(unique.len(), 485);
+    // HOME-05F3 adds exact administrator GET/POST policy routes.
+    assert_eq!(unique.len(), 487);
+}
+
+#[test]
+fn home_policy_admin_has_only_reviewed_get_and_post_routes() {
+    let path = "/odmen/promotion/home";
+    let get = classify(Some(path), "GET");
+    let post = classify(Some(path), "POST");
+    assert!(get.route_known && post.route_known);
+    for passport in [get, post] {
+        assert_eq!(passport.traffic_surface, TrafficSurface::Admin);
+        assert_eq!(passport.product_area, ProductArea::Admin);
+        assert_eq!(passport.route_family, "/odmen/");
+    }
+    assert_eq!(classify(Some(path), "GET").cost_class, CostClass::CheapRead);
+    assert_eq!(classify(Some(path), "POST").cost_class, CostClass::Write);
+    assert!(!classify(Some(path), "DELETE").route_known);
+    assert!(!classify(Some("/odmen/promotion/home/extra"), "GET").route_known);
 }
 #[path = "tests/route_guardrails.rs"]
 mod route_guardrails;
