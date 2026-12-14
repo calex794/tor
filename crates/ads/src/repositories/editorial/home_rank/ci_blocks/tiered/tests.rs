@@ -115,7 +115,15 @@ fn disjoint_keys_preserve_exact_rank_and_selection() {
     }
     assert_eq!(u.iter(None).collect::<Vec<_>>(), (0..1000).collect::<Vec<_>>());
 
-    let mut books: Vec<_> = (1..=n as u64).map(|i| book(i * 3)).collect();
+    // Use a stride coprime to 3: the previous stride 3 accidentally
+    // initialized every Book at tier 0 (later edits did change tiers).
+    let mut books: Vec<_> = (1..=n as u64).map(|i| book(i * 4)).collect();
+    let mut distribution = [0_usize; 3];
+    for b in &books {
+        distribution[usize::from(b.tier)] += 1;
+    }
+    assert!(distribution.iter().all(|&count| count >= n / 3));
+    println!("HOME_TIER_FIXTURE books={n} tier_counts={distribution:?}");
     let mut ranked = RankedIndex::build(&books);
     let start = Instant::now();
     let mut cumulative = BlockIndex::build(&books);
@@ -165,7 +173,7 @@ fn disjoint_keys_preserve_exact_rank_and_selection() {
     let mut first = book(1);
     first.public = true;
     first.campaign = 0;
-    let mut last = book(n as u64 * 3 + 100_000);
+    let mut last = book(n as u64 * 4 + 100_000);
     last.public = true;
     last.campaign = 0;
     for edits in [vec![(first.id, Some(first)), (last.id, Some(last))],
