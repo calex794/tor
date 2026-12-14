@@ -2,7 +2,11 @@ mod home_distribution;
 mod home_pacing;
 mod home_strip;
 
-use crate::{auth_cookies::CookiePolicy, pages};
+use crate::{
+    auth_cookies::CookiePolicy,
+    pages,
+    ril::home_perf::{self, Outcome, Stage},
+};
 use axum::{http::HeaderMap, response::Html};
 use std::{collections::HashSet, fmt::Write as _, sync::Arc, time::Duration};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
@@ -130,31 +134,57 @@ impl DisplayRuntime {
     }
 
     async fn viewer(&self, headers: &HeaderMap) -> Option<Option<Viewer>> {
+        let phase = home_perf::span(Stage::Viewer);
         if let Some((accounts, cookies)) = &self.authority
             && let Some(token) = cookies.session_token(headers)
         {
             let session_digest = session_token_digest(&token);
-            let actor = accounts.session_actor(&session_digest).await.ok()??;
+            let actor = match accounts.session_actor(&session_digest).await {
+                Ok(Some(actor)) => actor,
+                Ok(None) => {
+                    phase.finish(Outcome::Empty);
+                    return None;
+                }
+                Err(_) => {
+                    phase.finish(Outcome::Unavailable);
+                    return None;
+                }
+            };
+            phase.finish(Outcome::Ok);
             return Some(Some(Viewer {
                 user_id: actor.actor.user_id.get(),
                 session_digest,
             }));
         }
+        phase.finish(Outcome::Skipped);
         Some(None)
     }
 
     async fn load_home_policy(&self) -> Option<HomePolicy> {
+        let phase = home_perf::span(Stage::Policy);
         if !super::home_policy_enabled() {
+            phase.finish(Outcome::Skipped);
             return Some(HomePolicy::default());
         }
-        tokio::time::timeout(
+        match tokio::time::timeout(
             Duration::from_millis(40),
             HomePolicies::new(&self.store).current(),
         )
         .await
-        .ok()?
-        .ok()
-        .map(|revision| revision.policy)
+        {
+            Ok(Ok(revision)) => {
+                phase.finish(Outcome::Ok);
+                Some(revision.policy)
+            }
+            Ok(Err(_)) => {
+                phase.finish(Outcome::Unavailable);
+                None
+            }
+            Err(_) => {
+                phase.finish(Outcome::Timeout);
+                None
+            }
+        }
     }
 
     async fn select_home_cards(
@@ -170,18 +200,33 @@ impl DisplayRuntime {
             let interests = if let Some(viewer) = &viewer
                 && policy.personalization_percent() > 0
             {
-                tokio::time::timeout(
+                let phase = home_perf::span(Stage::Interests);
+                match tokio::time::timeout(
                     Duration::from_millis(40),
                     self.previews
                         .reader_interests(viewer.user_id, &viewer.session_digest),
                 )
                 .await
-                .ok()
-                .and_then(Result::ok)
+                {
+                    Ok(Ok(interests)) => {
+                        phase.finish(Outcome::Ok);
+                        Some(interests)
+                    }
+                    Ok(Err(_)) => {
+                        phase.finish(Outcome::Unavailable);
+                        None
+                    }
+                    Err(_) => {
+                        phase.finish(Outcome::Timeout);
+                        None
+                    }
+                }
             } else {
+                home_perf::span(Stage::Interests).finish(Outcome::Skipped);
                 None
             };
-            HomeShelf::new(&self.store)
+            let phase = home_perf::span(Stage::Cards);
+            match HomeShelf::new(&self.store)
                 .cards_configured(
                     viewer.as_ref(),
                     pacing.as_deref(),
@@ -190,7 +235,20 @@ impl DisplayRuntime {
                     policy,
                 )
                 .await
-                .ok()
+            {
+                Ok(cards) => {
+                    phase.finish(if cards.is_empty() {
+                        Outcome::Empty
+                    } else {
+                        Outcome::Ok
+                    });
+                    Some(cards)
+                }
+                Err(_) => {
+                    phase.finish(Outcome::Unavailable);
+                    None
+                }
+            }
         };
         // Leave part of the shared homepage budget for optional cover metadata
         // and the historical lower editorial fallback if the shelf is organic.
