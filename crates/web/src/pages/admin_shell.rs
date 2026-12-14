@@ -9,6 +9,7 @@ const NAV: &str = r#"<nav id="admin-workspace-nav" class="admin-shell__nav" aria
   <p class="admin-shell__nav-title">Аудитория и продвижение</p>
   <a href="/odmen/audience">Аудитория</a>
   <a href="/odmen/promotion/editorial">Редакционное продвижение</a>
+  <a href="/odmen/promotion/home">Настройки книжной витрины</a>
   <a href="/odmen/recommendations">Рекомендации</a>
   <a href="/odmen/surprises">Сюрпризы</a>
 </div>
@@ -46,6 +47,7 @@ const DASHBOARD_NAV: &str = r#"<nav class="admin-shell__nav admin-dashboard-nav"
   <h2 class="admin-shell__nav-title">Продвижение и аналитика</h2>
   <a href="/odmen/recommendations">Рекомендации</a><p>Настройка долей и модели выдачи.</p>
   <a href="/odmen/promotion/editorial">Редакционное продвижение</a><p>Назначения, расписание и предпросмотр.</p>
+  <a href="/odmen/promotion/home">Настройки книжной витрины</a><p>Версии параметров выдачи и восстановление.</p>
   <a href="/odmen/surprises">Сюрпризы</a><p>Настройки случайных открытий.</p>
   <a href="/odmen/audience">Аудитория</a><p>Отчёты и качество данных.</p>
 </div>
@@ -119,6 +121,7 @@ pub(crate) fn render(active: &str, content: &str) -> String {
         "/me" => "Личный кабинет",
         "/odmen/audience" => "Аудитория",
         "/odmen/promotion/editorial" => "Редакционное продвижение",
+        "/odmen/promotion/home" => "Настройки книжной витрины",
         "/odmen/recommendations" => "Рекомендации",
         "/odmen/surprises" => "Сюрпризы",
         "/odmen/mail" => "Личные сообщения",
