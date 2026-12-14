@@ -230,3 +230,6 @@ mod tests {
 
 #[cfg(test)]
 mod pg_tests;
+
+#[cfg(test)]
+mod ci_blocks;
