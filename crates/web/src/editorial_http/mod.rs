@@ -1,5 +1,6 @@
 //! Native editorial administration and optional public placements. No SQL here.
 mod admin;
+mod home_admin;
 mod observation;
 pub(crate) use observation::guard as observation_guard;
 pub(crate) mod display;
@@ -32,6 +33,10 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
         .route(
             "/odmen/promotion/editorial",
             get(admin::page).post(admin::submit),
+        )
+        .route(
+            home_admin::HOME_POLICY_PATH,
+            get(home_admin::page).post(home_admin::submit),
         )
         .layer(DefaultBodyLimit::max(4096))
         .with_state(Runtime {
