@@ -7,7 +7,7 @@ use tor_ads::{
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn home_policy_revision_cas_retry_restore_and_live_authority() {
-    let fixture = Fixture::new().await;
+    let mut fixture = Fixture::new().await;
     let service = HomePolicies::new(&fixture.store);
     let initial = service.current().await.unwrap();
     let first_policy = HomePolicy::new(20, 4, 65, 35, 16).unwrap();
@@ -58,6 +58,7 @@ async fn home_policy_revision_cas_retry_restore_and_live_authority() {
 
     let non_admin = user(&fixture.pool, &format!("home-policy-denied-{}", fixture.stamp), false)
         .await;
+    fixture.extra_owners.push(non_admin.user_id);
     let non_admin = Administrator {
         user_id: non_admin.user_id,
         session_digest: non_admin.session_digest,
