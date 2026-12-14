@@ -2,10 +2,11 @@
 use super::*;
 use sqlx::postgres::PgPoolOptions;
 
-async fn published(cache: &Cache) -> Arc<Generation> {
-    let state = tokio::time::timeout(Duration::from_secs(10), cache.slot.lock())
+pub(super) async fn published(cache: &Cache) -> Arc<Generation> {
+    let _refresh = tokio::time::timeout(Duration::from_secs(10), cache.refresh_gate.lock())
         .await
         .expect("refresh completion deadline");
+    let state = cache.slot.lock().await;
     state
         .current
         .as_ref()
@@ -15,11 +16,11 @@ async fn published(cache: &Cache) -> Arc<Generation> {
 
 // Bypass only the clock-based backoff in the test. The retention checks,
 // loading, publication, and serving still use the real production code.
-async fn allow_refresh(cache: &Cache) {
+pub(super) async fn allow_refresh(cache: &Cache) {
     cache.slot.lock().await.next_refresh = None;
 }
 
-async fn hold_book(pool: &PgPool, book: i64) {
+pub(super) async fn hold_book(pool: &PgPool, book: i64) {
     sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
         .bind(book)
         .execute(pool)
@@ -127,12 +128,13 @@ async fn home_rank_pg_refresh_survives_cancelled_request() {
     // A held checkout prevents both refresh and SQL fallback from
     // completing. Observe the actual refresh lock before cancelling.
     tokio::time::timeout(Duration::from_secs(3), async {
-        while cache.slot.try_lock().is_ok() {
+        while cache.refresh_gate.try_lock().is_ok() {
             tokio::task::yield_now().await;
         }
     })
     .await
     .expect("request must initiate refresh");
+    assert!(cache.slot.try_lock().is_ok(), "cold build must not hold state");
     request.abort();
     assert!(matches!(request.await, Err(error) if error.is_cancelled()));
     drop(checkout);
