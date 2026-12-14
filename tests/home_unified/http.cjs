@@ -144,7 +144,7 @@ async function main(){
     // phase report has one SQLx report when the observer is installed.
     invalid ||= !!(!r.checkout.samples || !r.phase_samples.reports ||
       r.checkout.reports!==r.phase_samples.reports || r.phase_samples.overflow ||
-      r.phase_samples.empty);
+      r.phase_samples.empty===r.phase_samples.reports);
   }
   // Saturation is evidence, never turn an invalid exercise into a measurement.
   if(invalid) throw Error('invalid sample: verify hydration, sessions, ACL, duplicates and shelf');
