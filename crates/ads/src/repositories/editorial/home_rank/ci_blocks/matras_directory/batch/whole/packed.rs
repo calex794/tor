@@ -4,7 +4,7 @@ use super::*;
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
-struct PackedEntry([u8; 27]);
+pub(super) struct PackedEntry([u8; 27]);
 
 impl PackedEntry {
     fn word(&self, offset: usize) -> u64 {
