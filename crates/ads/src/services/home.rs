@@ -2,6 +2,7 @@
 use crate::domain::{
     editorial::{EditorialError, HomeCard, Viewer},
     home_pacing::{CampaignTarget, PacingSnapshot},
+    home_policy::HomePolicy,
 };
 use async_trait::async_trait;
 use tor_contracts::recommendation::ReaderInterests;
@@ -52,6 +53,21 @@ pub trait HomeShelfStore: Send + Sync {
             .await
     }
 
+    async fn home_cards_configured(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        interests: Option<&ReaderInterests>,
+        excluded: &[i64],
+        policy: HomePolicy,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
+        if policy != HomePolicy::default() {
+            return Err(EditorialError::Unavailable);
+        }
+        self.home_cards_excluding(viewer, pacing, interests, excluded)
+            .await
+    }
+
     async fn home_pacing_targets(&self) -> Result<Vec<CampaignTarget>, EditorialError> {
         Err(EditorialError::Unavailable)
     }
@@ -97,12 +113,24 @@ impl<'a> HomeShelf<'a> {
         interests: Option<&ReaderInterests>,
         excluded: &[i64],
     ) -> Result<Vec<HomeCard>, EditorialError> {
+        self.cards_configured(viewer, pacing, interests, excluded, HomePolicy::default())
+            .await
+    }
+
+    pub async fn cards_configured(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        interests: Option<&ReaderInterests>,
+        excluded: &[i64],
+        policy: HomePolicy,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
         validate_exclusions(excluded)?;
         if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
             return Err(EditorialError::Invalid);
         }
         self.store
-            .home_cards_excluding(viewer, pacing, interests, excluded)
+            .home_cards_configured(viewer, pacing, interests, excluded, policy)
             .await
     }
 

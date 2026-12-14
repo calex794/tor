@@ -2,8 +2,9 @@
 use super::{limits, visibility::VISIBLE_CTE, PgEditorial};
 use crate::domain::editorial::{EditorialCard, EditorialError, HomeCard, Viewer};
 use crate::domain::home_allocation::MAX_CANDIDATES;
-use crate::domain::home_mix::{allocate_home_scored, Candidate, Source};
+use crate::domain::home_mix::{allocate_home_configured, Candidate, Source};
 use crate::domain::home_pacing::{CampaignTarget, PacingSnapshot};
+use crate::domain::home_policy::HomePolicy;
 use crate::services::home::{validate_exclusions, HomeShelfStore};
 use async_trait::async_trait;
 use sqlx::Row;
@@ -49,12 +50,24 @@ impl HomeShelfStore for PgEditorial {
         interests: Option<&ReaderInterests>,
         excluded: &[i64],
     ) -> Result<Vec<HomeCard>, EditorialError> {
+        self.home_cards_configured(viewer, pacing, interests, excluded, HomePolicy::default())
+            .await
+    }
+
+    async fn home_cards_configured(
+        &self,
+        viewer: Option<&Viewer>,
+        pacing: Option<&PacingSnapshot>,
+        interests: Option<&ReaderInterests>,
+        excluded: &[i64],
+        policy: HomePolicy,
+    ) -> Result<Vec<HomeCard>, EditorialError> {
         validate_exclusions(excluded)?;
         if viewer.is_some_and(|viewer| viewer.user_id <= 0) {
             return Err(EditorialError::Invalid);
         }
         let empty = ReaderInterests::default();
-        let interests = if viewer.is_some() {
+        let interests = if viewer.is_some() && policy.personalization_percent() > 0 {
             interests.unwrap_or(&empty)
         } else {
             &empty
@@ -297,7 +310,7 @@ impl HomeShelfStore for PgEditorial {
             });
             cards.push(card);
         }
-        let allocation = allocate_home_scored(&candidates, &scores, bucket)
+        let allocation = allocate_home_configured(&candidates, &scores, bucket, policy)
             .map_err(|_| EditorialError::Unavailable)?;
         let selected = allocation
             .indices

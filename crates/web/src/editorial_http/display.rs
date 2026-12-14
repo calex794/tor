@@ -7,9 +7,12 @@ use axum::{http::HeaderMap, response::Html};
 use std::{collections::HashSet, fmt::Write as _, sync::Arc, time::Duration};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_ads::{
-    domain::editorial::{EditorialCard, HomeCard, Viewer},
+    domain::{
+        editorial::{EditorialCard, HomeCard, Viewer},
+        home_policy::HomePolicy,
+    },
     repositories::editorial::PgEditorial,
-    services::{editorial::Editorial, home::HomeShelf},
+    services::{editorial::Editorial, home::HomeShelf, home_policy::HomePolicies},
 };
 use tor_contracts::exposure::{
     CardObservation, EditorialPlacement, ObservationIssuer, PromotionSlot,
@@ -137,16 +140,33 @@ impl DisplayRuntime {
         Some(None)
     }
 
+    async fn load_home_policy(&self) -> Option<HomePolicy> {
+        if !super::home_policy_enabled() {
+            return Some(HomePolicy::default());
+        }
+        tokio::time::timeout(
+            Duration::from_millis(40),
+            HomePolicies::new(&self.store).current(),
+        )
+        .await
+        .ok()?
+        .ok()
+        .map(|revision| revision.policy)
+    }
+
     async fn select_home_cards(
         &self,
         headers: &HeaderMap,
         excluded: &[i64],
+        policy: HomePolicy,
     ) -> Option<Vec<HomeCard>> {
         let operation = async {
             let viewer = self.viewer(headers).await?;
             let pacing = self.home_pacing.as_ref().and_then(|cache| cache.snapshot());
             // Optional explicit-ranking read, not a behavioral collector.
-            let interests = if let Some(viewer) = &viewer {
+            let interests = if let Some(viewer) = &viewer
+                && policy.personalization_percent() > 0
+            {
                 tokio::time::timeout(
                     Duration::from_millis(40),
                     self.previews
@@ -159,11 +179,12 @@ impl DisplayRuntime {
                 None
             };
             HomeShelf::new(&self.store)
-                .cards_excluding(
+                .cards_configured(
                     viewer.as_ref(),
                     pacing.as_deref(),
                     interests.as_ref(),
                     excluded,
+                    policy,
                 )
                 .await
                 .ok()
@@ -182,8 +203,11 @@ impl DisplayRuntime {
         issuer: Option<&dyn ObservationIssuer>,
     ) -> String {
         let started = tokio::time::Instant::now();
+        let Some(policy) = self.load_home_policy().await else {
+            return String::new();
+        };
         let cards = self
-            .select_home_cards(headers, &[])
+            .select_home_cards(headers, &[], policy)
             .await
             .unwrap_or_default();
         self.render_home_strip(&cards, started, issuer).await

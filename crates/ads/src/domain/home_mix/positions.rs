@@ -5,7 +5,8 @@ use super::{allocate_scored_with_personalization, Allocation, Candidate, MixErro
 use crate::domain::home_policy::HomePolicy;
 use std::collections::VecDeque;
 
-pub(crate) fn allocate_home_scored(
+#[cfg(test)]
+fn allocate_home_scored(
     candidates: &[Candidate],
     scores: &[u8],
     seed: i64,

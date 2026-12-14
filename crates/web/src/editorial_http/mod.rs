@@ -46,6 +46,10 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
             enabled: enabled(),
         })
 }
+pub(super) fn home_policy_enabled() -> bool {
+    std::env::var("TOR_HOME_POLICY_ENABLED").as_deref() == Ok("1")
+}
+
 pub(crate) fn enabled() -> bool {
     crate::product_defaults::enabled("TOR_EDITORIAL_PROMOTION_ENABLED")
 }

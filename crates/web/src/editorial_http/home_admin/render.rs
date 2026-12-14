@@ -57,16 +57,28 @@ fn layout_page(content: &str) -> Html<String> {
     )
 }
 
-pub(super) fn page(report: &HomePolicyPage, csrf: &str) -> Html<String> {
+pub(super) fn page(
+    report: &HomePolicyPage,
+    csrf: &str,
+    live_policy: bool,
+    promotion_enabled: bool,
+) -> Html<String> {
     let current = &report.current;
     let config = current.policy;
+    let runtime_notice = if !promotion_enabled {
+        "Публичная витрина отключена."
+    } else if live_policy {
+        "Каждый новый запрос витрины читает сохранённую ревизию. При ошибке чтения витрина скрывается."
+    } else {
+        "Настройки сохранены. Применение ревизий отключено; публичная витрина использует значения по умолчанию."
+    };
     let mut content = format!(
         r#"<section class="section"><div class="container promotion-workspace">
 <header class="ui-page-header"><div><h1 class="ui-page-header__title">Настройки книжной витрины</h1>
 <p>Редакционное продвижение не связано с оплатой. Платные позиции отключены.</p></div></header>
 <section class="book-section-card" data-home-policy-current="{}">
 <h2>Сохранённая ревизия №{}</h2>{}
-<p role="status">Настройки сохраняются в базе. До подключения применения сохранённой политики публичная витрина использует значения по умолчанию.</p>
+<p role="status">{runtime_notice}</p>
 </section>
 <section class="book-section-card"><h2>Изменить настройки</h2>
 <p>Лимит продвижения не должен превышать 10, половину мест с округлением вверх или остаток после органического резерва. Целевая доля владельца может быть ослаблена при нехватке кандидатов.</p>
@@ -179,7 +191,7 @@ mod tests {
             history: vec![first],
             next_before: Some(1),
         };
-        let html = page(&report, "safe-csrf").0;
+        let html = page(&report, "safe-csrf", true, true).0;
         assert!(html.contains("data-home-policy-current=\"2\""));
         assert_eq!(
             html.matches("name=\"expected_revision\" value=\"2\"").count(),

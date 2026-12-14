@@ -4,7 +4,10 @@ use axum::{http::HeaderMap, response::Html};
 use std::time::Duration;
 use tokio::time::Instant;
 use tor_ads::{
-    domain::editorial::{EditorialCard, HomeCard},
+    domain::{
+        editorial::{EditorialCard, HomeCard},
+        home_policy::HomePolicy,
+    },
     services::editorial::Editorial,
 };
 use tor_contracts::exposure::{ObservationIssuer, PromotionSlot};
@@ -17,6 +20,7 @@ pub(crate) struct HomePriority {
     strip: Vec<HomeCard>,
     featured: Vec<EditorialCard>,
     started: Instant,
+    policy: Option<HomePolicy>,
 }
 
 impl HomePriority {
@@ -58,11 +62,20 @@ impl DisplayRuntime {
             strip: Vec::new(),
             featured: Vec::new(),
             started,
+            policy: None,
         };
         if !self.enabled {
             return priority;
         }
-        let strip = tokio::time::timeout(SELECT, async {
+        let Some(policy) = self.load_home_policy().await else {
+            return priority;
+        };
+        priority.policy = Some(policy);
+        if policy.editorial_limit() == 0 {
+            return priority;
+        }
+        let budget = SELECT.saturating_sub(started.elapsed());
+        let strip = tokio::time::timeout(budget, async {
             if !self
                 .store
                 .has_live_candidates(PromotionSlot::HomePromoStrip, None)
@@ -71,7 +84,7 @@ impl DisplayRuntime {
             {
                 return Some(Vec::new());
             }
-            self.select_home_cards(headers, &[]).await
+            self.select_home_cards(headers, &[], policy).await
         })
         .await
         .ok()
@@ -101,6 +114,7 @@ impl DisplayRuntime {
         .ok()
         .flatten()
         .unwrap_or_default();
+        priority.featured.truncate(policy.editorial_limit() as usize);
         priority
     }
 
@@ -113,23 +127,26 @@ impl DisplayRuntime {
         excluded: &[i64],
         issuer: Option<&dyn ObservationIssuer>,
     ) -> HomeMarkup {
-        if !self.enabled {
+        let Some(policy) = priority.policy.filter(|_| self.enabled) else {
             return HomeMarkup {
                 strip: String::new(),
                 featured: String::new(),
                 occupied: Vec::new(),
             };
-        }
+        };
         if priority.strip.is_empty() {
             let budget = Duration::from_millis(325)
                 .saturating_sub(priority.started.elapsed())
                 .min(SELECT);
             if !budget.is_zero() {
-                let strip = tokio::time::timeout(budget, self.select_home_cards(headers, excluded))
-                    .await
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default();
+                let strip = tokio::time::timeout(
+                    budget,
+                    self.select_home_cards(headers, excluded, policy),
+                )
+                .await
+                .ok()
+                .flatten()
+                .unwrap_or_default();
                 // A concurrent activation may have happened since the hint.
                 // Keep the already reserved fallback rather than render two
                 // promotional placements or break the allocated strip.
@@ -169,6 +186,7 @@ mod tests {
                 slot: PromotionSlot::HomeFeatured,
             }],
             started: Instant::now(),
+            policy: Some(HomePolicy::default()),
         };
         assert_eq!(priority.reserved(), vec![7, 9]);
     }
