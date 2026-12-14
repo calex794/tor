@@ -21,9 +21,7 @@ type Candidate = (
     i64,
     i64,
     bool,
-    Vec<String>,
-    Vec<String>,
-    Vec<String>,
+    (Vec<String>, Vec<String>, Vec<String>),
 );
 
 fn candidates(rows: &[PgRow]) -> Vec<Candidate> {
@@ -42,9 +40,7 @@ fn candidates(rows: &[PgRow]) -> Vec<Candidate> {
                 r.get("bucket"),
                 r.get("now_epoch"),
                 r.get("relevant"),
-                r.get("score_genres"),
-                r.get("score_tags"),
-                r.get("score_fandoms"),
+                (r.get("score_genres"), r.get("score_tags"), r.get("score_fandoms")),
             )
         })
         .collect();
