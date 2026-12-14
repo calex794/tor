@@ -74,6 +74,27 @@ function cohortSummary(cohort, wall) {
         complete_p95_ms:percentile(complete_samples,.95)};
 }
 
+// pg_stat_statements covers the whole application role, including workers.
+// Negative deltas can indicate entry eviction/reset; never present them as zero.
+function statementDelta(before, after) {
+    const fields=['calls','exec_ms','hits','reads','temp_read','temp_written'];
+    const groups={};
+    let valid=true;
+    for(const group of new Set([...Object.keys(before),...Object.keys(after)])){
+        const values={};
+        for(const field of fields){
+            const a=before[group]?.[field] ?? 0;
+            const b=after[group]?.[field] ?? 0;
+            if(!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<0) throw Error('invalid statement metric');
+            const diff=b-a;
+            if(diff<0) valid=false;
+            values[field]=Math.round(diff*1000)/1000;
+        }
+        groups[group]=values;
+    }
+    return {valid,groups};
+}
+
 function selfTest() {
     const pool=(epoch,acquires,total,max)=>`TOR_HOME_POOL_SAMPLE epoch_ms=${epoch} status=200 http_us=700 queries=4 acquires=${acquires} acquire_total_us=${total} acquire_max_us=${max}`;
     const log=[
@@ -94,6 +115,9 @@ function selfTest() {
     let rejected=false;
     try{parseDiagnostics(pool(100,0,1,1),100,102);}catch{rejected=true;}
     check(rejected);
+    const d=statementDelta({hint:{calls:1,exec_ms:0.1}},{hint:{calls:4,exec_ms:1.9},other:{calls:2}});
+    check(d.valid && d.groups.hint.calls===3 && d.groups.hint.exec_ms===1.8);
+    check(d.groups.other.calls===2 && !statementDelta({hint:{calls:5}},{hint:{calls:1}}).valid);
     const c=newCohort();
     c.complete=1;c.incomplete=1;c.dropped=1;c.dropped_capacity=1;
     c.samples.push(10,100);c.complete_samples.push(10);
@@ -101,5 +125,5 @@ function selfTest() {
     check(summary.offered===3 && summary.complete_p95_ms===10 && summary.p95_ms===100);
 }
 
-module.exports={percentile,parseDiagnostics,newCohort,cohortSummary,selfTest};
+module.exports={percentile,parseDiagnostics,newCohort,cohortSummary,statementDelta,selfTest};
 if(require.main===module) {selfTest();console.log('HOME_DIAGNOSTICS_SELF_TEST_OK');}
