@@ -6,6 +6,7 @@ use std::time::Instant;
 
 const TOPICS: usize = 12;
 
+#[derive(Clone)]
 enum Posting<K: Copy + Ord> {
     Flat(Vec<K>),
     Blocked(Blocks<K>),
@@ -58,11 +59,13 @@ struct RawTopic {
     editorial: [Vec<(u64, u64)>; 3],
 }
 
+#[derive(Clone)]
 struct Topic {
     organic: [Posting<u64>; 3],
     editorial: [Posting<(u64, u64)>; 3],
 }
 
+#[derive(Clone)]
 struct TopicIndex {
     topics: Vec<Topic>,
 }
@@ -395,3 +398,5 @@ fn home_topic_memory_bounded_prefix_parity() {
     assert_eq!(exact, 288);
     println!("HOME_TOPIC_MEMORY_PARITY_OK books={n} exact={exact}");
 }
+
+mod delta;
