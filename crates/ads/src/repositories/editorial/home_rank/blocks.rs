@@ -52,7 +52,8 @@ impl<T: Copy + Ord> Blocks<T> {
     }
 
     fn leaf(&self, key: T) -> usize {
-        self.leaves.partition_point(|v| *v.last().unwrap() < key)
+        self.leaves
+            .partition_point(|v| *v.last().unwrap() < key)
             .min(self.leaves.len().saturating_sub(1))
     }
 
@@ -116,13 +117,13 @@ impl<T: Copy + Ord> Blocks<T> {
         // Rebalance only adjacent leaves. No catalogue-sized movement of
         // entries. Directory pointer shifts are still O(number of blocks).
         let j = if i == 0 { 0 } else { i - 1 };
-        let mut merged = Vec::with_capacity(self.leaves[j].len() + self.leaves[j+1].len());
+        let mut merged = Vec::with_capacity(self.leaves[j].len() + self.leaves[j + 1].len());
         merged.extend_from_slice(&self.leaves[j]);
-        merged.extend_from_slice(&self.leaves[j+1]);
+        merged.extend_from_slice(&self.leaves[j + 1]);
         work.touched += merged.len();
         self.leaves.remove(j + 1);
         if merged.len() > CAP {
-            let second = merged.split_off(merged.len()/2);
+            let second = merged.split_off(merged.len() / 2);
             work.touched += second.len();
             self.leaves.insert(j + 1, Arc::new(second));
         }
@@ -132,9 +133,13 @@ impl<T: Copy + Ord> Blocks<T> {
     pub(super) fn bytes(&self) -> usize {
         self.leaves.capacity() * size_of::<Arc<Vec<T>>>()
             + self.starts.capacity() * size_of::<usize>()
-            + self.leaves.iter().map(|v| {
-                v.capacity() * size_of::<T>() + size_of::<Vec<T>>() + 2*size_of::<usize>()
-            }).sum::<usize>()
+            + self
+                .leaves
+                .iter()
+                .map(|v| {
+                    v.capacity() * size_of::<T>() + size_of::<Vec<T>>() + 2 * size_of::<usize>()
+                })
+                .sum::<usize>()
     }
 
     #[cfg(test)]
@@ -146,11 +151,11 @@ impl<T: Copy + Ord> Blocks<T> {
             assert!(!leaf.is_empty() && leaf.len() <= CAP);
             assert!(leaf.windows(2).all(|p| p[0] < p[1]));
             if i > 0 {
-                assert!(self.leaves[i-1].last().unwrap() < leaf.first().unwrap());
+                assert!(self.leaves[i - 1].last().unwrap() < leaf.first().unwrap());
             }
             n += leaf.len();
         }
-        assert_eq!(self.len,n);
+        assert_eq!(self.len, n);
     }
 }
 
@@ -158,44 +163,57 @@ impl<T: Copy + Ord> Blocks<T> {
 #[derive(Clone, Copy)]
 pub(super) struct Entry(pub(super) Book);
 impl PartialEq for Entry {
-    fn eq(&self, other: &Self) -> bool { self.0.id == other.0.id }
+    fn eq(&self, other: &Self) -> bool {
+        self.0.id == other.0.id
+    }
 }
 impl Eq for Entry {}
 impl PartialOrd for Entry {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
 }
 impl Ord for Entry {
-    fn cmp(&self, other: &Self) -> Ordering { self.0.id.cmp(&other.0.id) }
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.0.id.cmp(&other.0.id)
+    }
 }
 
 pub(super) fn entry_key(id: u64) -> Entry {
-    Entry(Book { id, created: 0, campaign: 0, tier: 0, audience: 0,
-                 public: false, pending_deletion: false })
+    Entry(Book {
+        id,
+        created: 0,
+        campaign: 0,
+        tier: 0,
+        audience: 0,
+        public: false,
+        pending_deletion: false,
+    })
 }
 
 #[derive(Clone)]
 pub(super) struct Tier {
-    pub(super) recent: Blocks<Reverse<(u64,u64)>>,
+    pub(super) recent: Blocks<Reverse<(u64, u64)>>,
     pub(super) walk: Blocks<u64>,
-    pub(super) campaigns: Blocks<(u64,u64)>,
+    pub(super) campaigns: Blocks<(u64, u64)>,
 }
 
 impl Tier {
     pub(super) fn add(&mut self, b: Book, w: &mut Work) {
         if b.campaign == 0 {
-            self.recent.insert(Reverse((b.created,b.id)),w);
-            self.walk.insert(b.id,w);
+            self.recent.insert(Reverse((b.created, b.id)), w);
+            self.walk.insert(b.id, w);
         } else {
-            self.campaigns.insert((b.campaign,b.id),w);
+            self.campaigns.insert((b.campaign, b.id), w);
         }
     }
 
     pub(super) fn remove(&mut self, b: Book, w: &mut Work) {
         if b.campaign == 0 {
-            self.recent.remove(Reverse((b.created,b.id)),w);
-            self.walk.remove(b.id,w);
+            self.recent.remove(Reverse((b.created, b.id)), w);
+            self.walk.remove(b.id, w);
         } else {
-            self.campaigns.remove((b.campaign,b.id),w);
+            self.campaigns.remove((b.campaign, b.id), w);
         }
     }
 
@@ -206,7 +224,7 @@ impl Tier {
     }
 
     pub(super) fn bytes(&self) -> usize {
-        self.recent.bytes()+self.walk.bytes()+self.campaigns.bytes()
+        self.recent.bytes() + self.walk.bytes() + self.campaigns.bytes()
     }
 
     #[cfg(test)]
@@ -216,4 +234,3 @@ impl Tier {
         self.campaigns.check();
     }
 }
-
