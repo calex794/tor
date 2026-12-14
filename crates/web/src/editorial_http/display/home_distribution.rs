@@ -88,8 +88,7 @@ impl DisplayRuntime {
         })
         .await
         .ok()
-        .flatten()
-        else {
+        .flatten() else {
             // A failed hint is not an empty pool. Do not retry the dependency.
             return priority;
         };
@@ -116,8 +115,7 @@ impl DisplayRuntime {
         })
         .await
         .ok()
-        .flatten()
-        else {
+        .flatten() else {
             return priority;
         };
         priority.policy = Some(policy);

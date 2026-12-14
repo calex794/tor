@@ -443,7 +443,8 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         &format!("UPDATE books SET admin_hold=false WHERE id={promoted}"),
     );
     {
-        let _locked = locked_storage::LockedStorage::acquire(&url, locked_storage::LockTable::Campaigns);
+        let _locked =
+            locked_storage::LockedStorage::acquire(&url, locked_storage::LockTable::Campaigns);
         let started = Instant::now();
         let response = call(&app, "GET", &format!("/reader/{chapter}"), "", ORIGIN, "").await;
         assert_eq!(response.status(), StatusCode::OK);
