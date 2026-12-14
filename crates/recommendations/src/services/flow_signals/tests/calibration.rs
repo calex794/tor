@@ -120,3 +120,6 @@ fn poisson_calibration_exposes_false_alert_and_abstention_tradeoff() {
 
 #[path = "calibration/exact.rs"]
 mod exact;
+
+#[path = "calibration/dependence.rs"]
+mod dependence;

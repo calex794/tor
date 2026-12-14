@@ -21,7 +21,7 @@ fn lower_tail(total: usize, observed: usize, probability: f64) -> f64 {
     row[..=observed].iter().sum::<f64>().clamp(0.0, 1.0)
 }
 
-fn critical_counts(probability: f64, alpha: f64) -> Vec<Option<usize>> {
+pub(super) fn critical_counts(probability: f64, alpha: f64) -> Vec<Option<usize>> {
     let mut row = vec![1.0];
     let mut result = Vec::with_capacity(MAX_TOTAL + 1);
     for total in 0..=MAX_TOTAL {
