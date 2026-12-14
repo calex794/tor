@@ -28,6 +28,7 @@ struct State {
 #[derive(Clone, Default)]
 pub(super) struct Cache {
     slot: Arc<Mutex<State>>,
+    refresh_gate: Arc<Mutex<()>>,
 }
 
 type Authority = (i64, i64, bool, i32, i64, Vec<i64>);
@@ -38,7 +39,8 @@ impl Cache {
         pool: &PgPool,
         viewer: Option<&Viewer>,
     ) -> Result<Vec<PgRow>, EditorialError> {
-        // Do not queue behind a refresh or hold a database checkout waiting for it.
+        // The state lock protects only the Arc and refresh bookkeeping.
+        // Never hold it during capture, build, authorization or hydration.
         let generation = self
             .slot
             .try_lock()
@@ -63,26 +65,47 @@ impl Cache {
     }
 
     fn refresh(&self, pool: &PgPool, observed: Option<Token>) {
-        let Ok(mut slot) = self.slot.clone().try_lock_owned() else {
+        let Ok(permit) = self.refresh_gate.clone().try_lock_owned() else {
             return;
         };
-        if slot.current.as_ref().map(|g| g.token) != observed
-            || slot.retired.upgrade().is_some()
-            || slot.next_refresh.is_some_and(|next| Instant::now() < next)
         {
-            return;
+            let Ok(mut slot) = self.slot.try_lock() else {
+                return;
+            };
+            if slot.current.as_ref().map(|g| g.token) != observed
+                || slot.retired.strong_count() != 0
+                || slot.next_refresh.is_some_and(|next| Instant::now() < next)
+            {
+                return;
+            }
+            slot.next_refresh = Some(Instant::now() + REFRESH_INTERVAL);
         }
-        slot.next_refresh = Some(Instant::now() + REFRESH_INTERVAL);
-        // Keep the lock in the one owned task. Cancellation of an HTTP caller
-        // does not launch a second build or create a third resident generation.
+        // Keep only the singleflight permit in the detached task. Readers may
+        // clone the published Arc throughout capture/build; read_generation
+        // still checks its revision and time against their own live snapshot.
         let pool = pool.clone();
+        let state = self.slot.clone();
         drop(tokio::spawn(async move {
+            let _permit = permit;
             if let Ok(next) = snapshot::load(&pool).await {
-                slot.retired = slot
-                    .current
-                    .take()
-                    .map_or_else(Weak::new, |old| Arc::downgrade(&old));
-                slot.current = Some(Arc::new(next));
+                let next = Arc::new(next);
+                let old = {
+                    let mut slot = state.lock().await;
+                    // The gate excludes competing publishers. Keep these
+                    // conditions explicit so an obsolete build cannot replace
+                    // an unexpected generation or break the retention bound.
+                    if slot.current.as_ref().map(|g| g.token) != observed
+                        || slot.retired.strong_count() != 0
+                    {
+                        return;
+                    }
+                    let old = slot.current.replace(next);
+                    slot.retired = old.as_ref().map_or_else(Weak::new, Arc::downgrade);
+                    old
+                };
+                // Potentially large deallocation must not hold the state lock.
+                // The refresh permit remains held until this drop is complete.
+                drop(old);
             }
         }));
     }
