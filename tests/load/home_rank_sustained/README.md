@@ -70,3 +70,22 @@ steady traffic. Repeat the same 100k/1m oracle and writer mix for
 and correctness gates. A passing short screen is insufficient for
 promotion; repeat the full 300s before production acceptance.
 No merge to main, no VPS changes.
+
+## HOME-PERF-28: FLOW paired isolation (diagnostic only)
+
+The four jobs use independent PG18 fixtures (100k/1M x FLOW on/off). The only
+intentional runtime difference is the existing TOR_FLOW_OBSERVATIONS_ENABLED
+switch. No production change, pool-size change, weakened ACL, recommendation
+oracle, timeout or threshold change. Compare equal phase, catalogue size and
+cohort; this is a one-replicate screening experiment, not a capacity claim.
+
+The proof attribute counts contain no token contents. DB counts are sampled
+before startup, after warmup and after server stop; net opportunity/row
+changes include warmup and any drain, not a precise in-window write rate. The
+positive warm control must emit proofs and persist opportunities; the off
+arm must have neither proofs nor FLOW rows. Every phase is retained before
+strict original gates run. An off-arm improvement cannot justify shipping
+without FLOW; any proposed isolation/batching fix must preserve durable
+coverage, counters, privacy and shutdown semantics and pass FLOW-on trials.
+
+The 60-second run is screening; the original five-minute release gate remains.
