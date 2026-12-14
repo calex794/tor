@@ -28,11 +28,13 @@ const organicCount = new Trend('home_organic_count');
 const editorialCount = new Trend('home_editorial_count');
 const badRelease = new Counter('home_release_oracle_error');
 const mode = __ENV.HOME_LOAD_MODE || 'control';
+const cohort = __ENV.HOME_COHORT || 'mixed';
+if (!['guest', 'member', 'mixed'].includes(cohort)) throw new Error('Unsupported cohort');
 const rate = Number(__ENV.HOME_LOAD_RATE || '25');
 const seconds = Number(__ENV.HOME_LOAD_SECONDS || '15');
 if (![15, 60, 300].includes(seconds)) throw new Error('Unsupported duration');
 if (!['control', 'steady', 'burst'].includes(mode) ||
-    ![5, 25, 100, 250, 500, 1000].includes(rate) ||
+    ![5, 25, 50, 100, 250, 500, 1000].includes(rate) ||
     (mode === 'burst' && rate !== 1000) ||
     (mode === 'steady' && rate === 1000)) {
   throw new Error('Unsupported isolated home load profile');
@@ -228,8 +230,8 @@ export default function () {
   // At 1000 arrivals: 500 separate guest requests, 500 different members.
   // Steady stages cycle over that population, not a single account or cookie.
   const index = exec.scenario.iterationInTest % 1000;
-  const member = index % 2 === 1;
-  const reader = Math.floor(index / 2) + 1;
+  const member = cohort === 'member' || (cohort === 'mixed' && index % 2 === 1);
+  const reader = cohort === 'member' ? index % 500 + 1 : Math.floor(index / 2) + 1;
   const hidden = member ? [4051 + ((reader - 1) % 40), 99961 + ((reader - 1) % 40)] : [];
   const token = member ? String(reader).padStart(43, '0') : null;
   // No cookies from a preceding VU request; no redirects to other hosts.
