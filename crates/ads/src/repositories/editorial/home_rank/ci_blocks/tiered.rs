@@ -83,10 +83,73 @@ impl<T: Copy + Ord> Iterator for Cursor<'_, T> {
     }
 }
 
+// Public walk bounds depend on raw public flags, including rows that are
+// ineligible for all tiers. Cache extrema per immutable source leaf instead
+// of retaining a second sorted ID for every public Book.
 #[derive(Clone)]
-struct TieredIndex {
-    source: Blocks<Entry>,
-    public: Blocks<u64>,
+struct PublicBounds {
+    leaves: Vec<Option<(u64, u64)>>,
+    extremes: Option<(u64, u64)>,
+}
+
+impl PublicBounds {
+    fn scan(leaf: &[Entry]) -> Option<(u64, u64)> {
+        let lo = leaf.iter().find(|e| e.0.public)?.0.id;
+        let hi = leaf.iter().rfind(|e| e.0.public)?.0.id;
+        Some((lo, hi))
+    }
+
+    fn from_leaves(leaves: Vec<Option<(u64, u64)>>) -> Self {
+        let lo = leaves.iter().flatten().next().map(|p| p.0);
+        let hi = leaves.iter().rev().flatten().next().map(|p| p.1);
+        Self { leaves, extremes: lo.zip(hi) }
+    }
+
+    fn build(source: &Blocks<Entry>) -> Self {
+        Self::from_leaves(source.leaves.iter().map(|leaf| Self::scan(leaf)).collect())
+    }
+
+    fn updated(&self, old: &Blocks<Entry>, next: &Blocks<Entry>, work: &mut Work) -> Self {
+        let mut j = 0;
+        let mut summaries = Vec::with_capacity(next.leaves.len());
+        // Sorted source leaves; shared Arc identity is a proof that this
+        // exact leaf is unchanged, even after directory insert/delete.
+        for leaf in &next.leaves {
+            let first = leaf[0].0.id;
+            while j < old.leaves.len() && old.leaves[j][0].0.id < first {
+                j += 1;
+            }
+            let summary = if j < old.leaves.len() && Arc::ptr_eq(leaf, &old.leaves[j]) {
+                self.leaves[j]
+            } else {
+                work.touched += leaf.len();
+                Self::scan(leaf)
+            };
+            summaries.push(summary);
+        }
+        Self::from_leaves(summaries)
+    }
+
+    fn bytes(&self) -> usize {
+        self.leaves.capacity() * size_of::<Option<(u64, u64)>>()
+    }
+
+    fn check(&self, source: &Blocks<Entry>) {
+        let exact = Self::build(source);
+        assert_eq!(self.leaves, exact.leaves);
+        assert_eq!(self.extremes, exact.extremes);
+    }
+}
+
+fn same_book(a: Book, b: Book) -> bool {
+    (a.id, a.created, a.campaign, a.tier, a.audience, a.public, a.pending_deletion)
+        == (b.id, b.created, b.campaign, b.tier, b.audience, b.public, b.pending_deletion)
+}
+
+#[derive(Clone)]
+pub(super) struct TieredIndex {
+    pub(super) source: Blocks<Entry>,
+    public: PublicBounds,
     tiers: [Tier; 3],
 }
 
@@ -95,7 +158,7 @@ fn min_tier(book: Book) -> Option<usize> {
 }
 
 impl TieredIndex {
-    fn build(books: &[Book]) -> Self {
+    pub(super) fn build(books: &[Book]) -> Self {
         assert!(books.iter().all(|b| b.id > 0));
         let tiers = std::array::from_fn(|level| {
             let mut recent = Vec::new();
@@ -115,21 +178,19 @@ impl TieredIndex {
                 campaigns: Blocks::build(campaigns),
             }
         });
-        Self {
-            source: Blocks::build(books.iter().copied().map(Entry).collect()),
-            public: Blocks::build(books.iter().filter(|b| b.public).map(|b| b.id).collect()),
-            tiers,
-        }
+        let source = Blocks::build(books.iter().copied().map(Entry).collect());
+        let public = PublicBounds::build(&source);
+        Self { source, public, tiers }
     }
 
-    fn bytes(&self) -> usize {
+    pub(super) fn bytes(&self) -> usize {
         self.source.bytes() + self.public.bytes()
             + self.tiers.iter().map(Tier::bytes).sum::<usize>()
     }
 
-    fn check(&self) {
+    pub(super) fn check(&self) {
         self.source.check();
-        self.public.check();
+        self.public.check(&self.source);
         for tier in &self.tiers {
             tier.check();
         }
@@ -145,46 +206,66 @@ impl TieredIndex {
         }
     }
 
-    fn updated(&self, changes: &[(u64, Option<Book>)]) -> (Self, Work) {
+    pub(super) fn updated(&self, changes: &[(u64, Option<Book>)]) -> (Self, Work) {
         assert!(changes.len() <= 1024);
         assert!(changes.windows(2).all(|p| p[0].0 < p[1].0));
         let mut work = Work {
-            directory: self.source.directory() + self.public.directory()
+            directory: self.source.directory() + self.public.leaves.len()
                 + self.tiers.iter().map(Tier::directory).sum::<usize>(),
             ..Work::default()
         };
         let mut next = self.clone();
         for &(id, new) in changes {
             assert!(id > 0);
-            if let Some(Entry(old)) = next.source.get(entry_key(id)) {
-                next.source.remove(Entry(old), &mut work);
-                if old.public {
-                    next.public.remove(id, &mut work);
-                }
-                if let Some(level) = min_tier(old) {
-                    next.tiers[level].remove(old, &mut work);
-                }
-            }
             if let Some(b) = new {
                 assert_eq!(b.id, id);
-                next.source.insert(Entry(b), &mut work);
-                if b.public {
-                    next.public.insert(id, &mut work);
+            }
+            let old = next.source.get(entry_key(id)).map(|e| e.0);
+            match (old, new) {
+                (Some(a), Some(b)) if same_book(a, b) => continue,
+                (Some(_), Some(b)) => next.source.replace_same_key(Entry(b), &mut work),
+                (Some(a), None) => next.source.remove(Entry(a), &mut work),
+                (None, Some(b)) => next.source.insert(Entry(b), &mut work),
+                (None, None) => continue,
+            }
+
+            let from = old.and_then(min_tier);
+            let to = new.and_then(min_tier);
+            match (from, to) {
+                (Some(a), Some(b)) if a == b => {
+                    let before = old.unwrap();
+                    let after = new.unwrap();
+                    let tier = &mut next.tiers[a];
+                    if before.campaign == 0 && after.campaign == 0 {
+                        // A date edit does not touch the organic-ID walk.
+                        if before.created != after.created {
+                            tier.recent.remove(Reverse((before.created, id)), &mut work);
+                            tier.recent.insert(Reverse((after.created, id)), &mut work);
+                        }
+                    } else if before.campaign != after.campaign {
+                        tier.remove(before, &mut work);
+                        tier.add(after, &mut work);
+                    }
                 }
-                if let Some(level) = min_tier(b) {
-                    next.tiers[level].add(b, &mut work);
+                _ => {
+                    if let Some(level) = from {
+                        next.tiers[level].remove(old.unwrap(), &mut work);
+                    }
+                    if let Some(level) = to {
+                        next.tiers[level].add(new.unwrap(), &mut work);
+                    }
                 }
             }
         }
         next.source.finish();
-        next.public.finish();
+        next.public = self.public.updated(&self.source, &next.source, &mut work);
         for tier in &mut next.tiers {
             tier.finish();
         }
         (next, work)
     }
 
-    fn select(
+    pub(super) fn select(
         &self, level: usize, bucket: u64, hidden: &[u64],
         valid: bool, all_hidden: bool,
     ) -> (Vec<u64>, Vec<u64>) {
@@ -226,9 +307,9 @@ impl TieredIndex {
         let slots = MAX_CANDIDATES - editorial.len();
         let mut organic: Vec<_> = recent.iter(None).map(|key| key.0.1)
             .filter(|&id| allowed(id)).take(slots / 4).collect();
-        if self.public.len > 0 && walk.len() > 0 {
-            let lo = self.public.at(0);
-            let hi = self.public.at(self.public.len - 1);
+        if let Some((lo, hi)) = self.public.extremes
+            && walk.len() > 0
+        {
             let pivot = lo + ((u128::from(bucket) * u128::from(WALK_STRIDE))
                 % u128::from(hi - lo + 1)) as u64;
             let extra: Vec<_> = walk.iter(Some(pivot)).chain(walk.iter(None))
@@ -242,3 +323,6 @@ impl TieredIndex {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod churn;
