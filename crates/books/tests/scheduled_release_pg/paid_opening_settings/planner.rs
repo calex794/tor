@@ -144,7 +144,16 @@ async fn enot_opening_planner_pages_live_settings_without_spending_or_refilling(
     for id in [ids[0], ids[1], ids[2], ids[33]] {
         assert_eq!(effects(&pool, id).await, (1, 1, 1, 0));
     }
-    revise(&pool, &service, &digest, cadence, start, &ids, (inherited, custom)).await;
+    revise(
+        &pool,
+        &service,
+        &digest,
+        cadence,
+        start,
+        &ids,
+        (inherited, custom),
+    )
+    .await;
 }
 
 async fn revise(

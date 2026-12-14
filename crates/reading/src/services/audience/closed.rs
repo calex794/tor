@@ -8,6 +8,16 @@ pub struct ClosedReadingCounts {
     pub completed_book_pairs: i64,
 }
 
+/// Distinct UTC hours containing retained facts without an exact matching proof.
+/// Starts include authorized private chapters; completion quality is scoped to
+/// the current public catalogue. Zero does not certify erased history or the
+/// entire audience, only the absence of known unmatched retained rows.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct ClosedReadingQuality {
+    pub start_unknown_hours: i32,
+    pub completion_unknown_hours: i32,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ClosedReadingReport {
     pub days: i32,
@@ -16,4 +26,6 @@ pub struct ClosedReadingReport {
     pub until_epoch: i64,
     pub current: ClosedReadingCounts,
     pub previous: ClosedReadingCounts,
+    pub current_quality: ClosedReadingQuality,
+    pub previous_quality: ClosedReadingQuality,
 }

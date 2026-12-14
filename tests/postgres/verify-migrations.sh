@@ -105,7 +105,28 @@ SQL
   apply tor_migrations_upgrade "${migrations[@]:paid_index:$((privacy_index-paid_index))}"
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade \
     -f tests/postgres/auth-profile-03a-seed.sql
-  apply tor_migrations_upgrade "${migrations[@]:privacy_index}"
+  # R3: seed real historical first-release facts before installing the
+  # ordered projection, rather than only testing an empty upgrade.
+  local release_index=-1
+  for (( i=privacy_index; i<${#migrations[@]}; i++ )); do
+    if [[ ${migrations[i]##*/} == \
+         202999211808_home_release_ordered_facts.sql ]]; then
+      release_index=$i
+      break
+    fi
+  done
+  if (( release_index <= privacy_index )); then
+    echo 'R3 ordered-release upgrade boundary not found' >&2
+    exit 1
+  fi
+  apply tor_migrations_upgrade "${migrations[@]:privacy_index:$((release_index-privacy_index))}"
+  psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade \
+    -f tests/postgres/home-release-r3-seed.sql
+  python3 tests/postgres/home_release_r3_cost.py
+  apply tor_migrations_upgrade "${migrations[@]:release_index}"
+  psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade \
+    -f tests/postgres/home-release-r3-verify.sql
+  python3 tests/postgres/home_release_r3_concurrency.py
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_upgrade \
     -f tests/postgres/auth-profile-03a-verify.sql
   psql -X -v ON_ERROR_STOP=1 -d tor_migrations_fresh \

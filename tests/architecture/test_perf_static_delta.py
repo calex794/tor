@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 
@@ -13,6 +14,7 @@ try:
     spec = importlib.util.spec_from_file_location("delta_report", TOOLS / "delta_report.py")
     delta = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(delta)
+    import merge_snapshot
 finally:
     sys.path.remove(str(TOOLS))
 
@@ -80,9 +82,46 @@ class DeltaTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 delta.manifest(manifest, source)
 
+
+    def test_actual_merge_parent_with_stale_event_base_and_shallow_checkout(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            repo = root / "repo"
+            repo.mkdir()
+
+            def git(*args, cwd=repo, stdin=None):
+                return subprocess.check_output(
+                    ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", *args],
+                    cwd=cwd, input=stdin, text=True, stderr=subprocess.PIPE,
+                ).strip()
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "event base")
+            event_base = git("rev-parse", "HEAD")
+            tree = git("rev-parse", "HEAD^{tree}")
+            actual = git("commit-tree", tree, "-p", event_base, stdin="advanced main\n")
+            head = git("commit-tree", tree, "-p", event_base, stdin="PR head\n")
+            scan = git("commit-tree", tree, "-p", actual, "-p", head, stdin="merge\n")
+            git("branch", "merge-fixture", scan)
+            shallow = root / "shallow"
+            git("clone", "-q", "--depth", "2", "--branch", "merge-fixture",
+                repo.as_uri(), str(shallow), cwd=root)
+
+            self.assertEqual(merge_snapshot.resolve(scan, event_base, head, shallow), actual)
+            self.assertEqual(merge_snapshot.resolve(scan, actual, head, shallow), actual)
+            for args in ((scan, event_base, actual), (actual, event_base, head),
+                         (scan, "invalid", head)):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    merge_snapshot.resolve(*args, shallow)
+            git("checkout", "-q", "--detach", head, cwd=shallow)
+            with self.assertRaises(ValueError):
+                merge_snapshot.resolve(head, event_base, head, shallow)
+
     def test_same_revision_pair_and_advisory_workflow(self):
         w = (ROOT / ".github/workflows/perf-static-pilot.yml").read_text()
         for value in ("fetch-depth: 2", "github.event.pull_request.base.sha",
+                      "github.event.pull_request.head.sha", "merge_snapshot.py",
+                      "merge-parent-evidence.txt", '>> "$GITHUB_ENV"',
                       'git rev-parse "$SCAN_SHA^1"', "'crates/**/src/**/*.rs'",
                       'snapshot "$BASE_SHA"', 'ast_scan ast-base',
                       'ast_scan ast-context-base', "base-input.sha256", "delta_report.py"):

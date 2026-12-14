@@ -47,11 +47,12 @@ impl PgAuthoring {
         .fetch_all(&self.pool)
         .await
         .map_err(|_| AuthorError::Unavailable)?;
-        let next_after = if ids.len() == usize::try_from(PAGE_SIZE).expect("fixed positive page size") {
-            ids.last().copied().unwrap_or(0)
-        } else {
-            0
-        };
+        let next_after =
+            if ids.len() == usize::try_from(PAGE_SIZE).expect("fixed positive page size") {
+                ids.last().copied().unwrap_or(0)
+            } else {
+                0
+            };
         let mut entries = Vec::with_capacity(ids.len());
         for book_id in ids {
             let outcome = match self.plan_configured_book(book_id).await {
