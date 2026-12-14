@@ -11,12 +11,11 @@ async fn replace(cache: &Cache, fixture: &Fixture, previous: &Generation) -> Arc
 
 async fn away_from_edge(cache: &Cache, fixture: &Fixture) -> Arc<Generation> {
     let old = published(cache).await;
-    let stamp: i64 = sqlx::query_scalar(
-        "SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint",
-    )
-    .fetch_one(&fixture.pool)
-    .await
-    .unwrap();
+    let stamp: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint")
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
     if old.token.2.saturating_sub(stamp) < 10_000_000 {
         let wait = old.token.2.saturating_sub(stamp).max(0);
         tokio::time::sleep(Duration::from_micros(wait as u64 + 100_000)).await;
@@ -77,7 +76,10 @@ async fn home_rank_pg_compact_runtime_delta_and_full_recovery() {
     assert_eq!(keys, vec![book]);
     let mut tx = fixture.pool.begin().await.unwrap();
     limits(&mut tx, true).await.unwrap();
-    assert!(read_generation(&mut tx, &metadata, None).await.unwrap().is_none());
+    assert!(read_generation(&mut tx, &metadata, None)
+        .await
+        .unwrap()
+        .is_none());
     tx.commit().await.unwrap();
     let held = replace(cache, &fixture, &metadata).await;
     assert_eq!(held.token.0, revision + 1);
@@ -86,7 +88,10 @@ async fn home_rank_pg_compact_runtime_delta_and_full_recovery() {
     assert!(metadata.index.book(book as u64).unwrap().public);
     assert!(!held.index.book(book as u64).unwrap().public);
     drop(metadata);
-    assert!(parity(&fixture, &held, None).await.iter().all(|row| row.0 != book));
+    assert!(parity(&fixture, &held, None)
+        .await
+        .iter()
+        .all(|row| row.0 != book));
 
     // More revisions than the protected window: force real eviction.
     let mut writer = fixture.pool.begin().await.unwrap();
@@ -98,12 +103,11 @@ async fn home_rank_pg_compact_runtime_delta_and_full_recovery() {
             .unwrap();
     }
     writer.commit().await.unwrap();
-    let floor: i64 = sqlx::query_scalar(
-        "SELECT floor_revision FROM public.home_rank_retention WHERE singleton",
-    )
-    .fetch_one(&fixture.pool)
-    .await
-    .unwrap();
+    let floor: i64 =
+        sqlx::query_scalar("SELECT floor_revision FROM public.home_rank_retention WHERE singleton")
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
     assert!(floor > held.token.0);
     let recovered = replace(cache, &fixture, &held).await;
     assert_eq!(recovered.kind, Kind::Full);
@@ -122,13 +126,12 @@ async fn home_rank_pg_compact_runtime_delta_and_full_recovery() {
     .execute(&fixture.pool)
     .await
     .unwrap();
-    let marker: Vec<i64> = sqlx::query_scalar(
-        "SELECT book_id FROM public.home_rank_delta WHERE revision=$1",
-    )
-    .bind(recovered.token.0 + 1)
-    .fetch_all(&fixture.pool)
-    .await
-    .unwrap();
+    let marker: Vec<i64> =
+        sqlx::query_scalar("SELECT book_id FROM public.home_rank_delta WHERE revision=$1")
+            .bind(recovered.token.0 + 1)
+            .fetch_all(&fixture.pool)
+            .await
+            .unwrap();
     assert_eq!(marker, vec![0]);
     let after_bulk = replace(cache, &fixture, &recovered).await;
     assert_eq!(after_bulk.kind, Kind::Full);
