@@ -164,14 +164,22 @@ fn choose(
     if !(0..=2).contains(&level) || bucket < 0 {
         return Err(EditorialError::Unavailable);
     }
-    let mut hidden: Vec<_> = hidden.iter().filter_map(|&id| u64::try_from(id).ok()).collect();
+    let mut hidden: Vec<_> = hidden
+        .iter()
+        .filter_map(|&id| u64::try_from(id).ok())
+        .collect();
     hidden.sort_unstable();
     hidden.dedup();
     let (editorial, organic) =
-        generation.index.select(level as usize, bucket as u64, &hidden, true, false);
+        generation
+            .index
+            .select(level as usize, bucket as u64, &hidden, true, false);
     let mut expected = BTreeMap::new();
     for id in editorial.into_iter().chain(organic) {
-        let book = generation.index.book(id).ok_or(EditorialError::Unavailable)?;
+        let book = generation
+            .index
+            .book(id)
+            .ok_or(EditorialError::Unavailable)?;
         let campaign = (book.campaign != 0).then_some(book.campaign as i64);
         if expected.insert(id as i64, campaign).is_some() {
             return Err(EditorialError::Unavailable);
