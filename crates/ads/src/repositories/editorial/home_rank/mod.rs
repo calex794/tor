@@ -283,7 +283,9 @@ mod tests {
         let scope = "WITH reader_topics AS MATERIALIZED (\n    SELECT user_id,excluded_genres,excluded_tags,excluded_fandoms,excluded_owner_ids\n    FROM rec_topic_preferences WHERE user_id=$1\n),\n";
         let scoped = HYDRATE.strip_prefix(scope).unwrap();
         assert_eq!(
-            scoped.matches("FROM reader_topics p WHERE p.user_id=$1").count(),
+            scoped
+                .matches("FROM reader_topics p WHERE p.user_id=$1")
+                .count(),
             1
         );
         let canonical = format!("WITH {scoped}").replace(
