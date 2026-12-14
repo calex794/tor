@@ -25,6 +25,7 @@ impl Book {
     }
 }
 
+#[cfg(test)]
 pub struct Viewer {
     pub level: u8,
     pub valid: bool,
@@ -33,12 +34,14 @@ pub struct Viewer {
     pub bucket: u64,
 }
 
+#[cfg(test)]
 impl Viewer {
     pub fn allows(&self, index: usize) -> bool {
         self.valid && !self.all_hidden && self.hidden.binary_search(&index).is_err()
     }
 }
 
+#[cfg(test)]
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Selection {
     pub editorial: Vec<usize>,
