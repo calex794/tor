@@ -66,7 +66,10 @@ async fn home_rank_pg_readers_during_refresh_and_atomic_publication() {
         .find(|id| fixture.ids.binary_search(id).is_ok())
         .expect("a fixture candidate must be selected");
     assert!(cache.refresh_gate.try_lock().is_err());
-    assert_eq!(neutral_parity(&fixture, &first, None).await.len(), warm.len());
+    assert_eq!(
+        neutral_parity(&fixture, &first, None).await.len(),
+        warm.len()
+    );
 
     // A real committed hold invalidates exactly the same Arc. Fresh
     // requests must not use it even though the state mutex is free.
