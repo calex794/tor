@@ -299,9 +299,17 @@ async function observedCard(page,card,campaign,before,response,events){
     assert.equal(await track.locator(`[data-home-organic-book="${organicSeparator}"]`).count(),1);
     const uniqueIds=await track.locator('article').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-editorial-book')||node.getAttribute('data-home-organic-book')));
     assert.equal(new Set(uniqueIds).size,uniqueIds.length);
-    const pageIds=await publicPage.locator('a[data-flow-link][href^="/books/"]').evaluateAll(
-      nodes=>nodes.map(node=>node.getAttribute('href')));
-    assert.equal(new Set(pageIds).size,pageIds.length,'cross-shelf repeated book');
+    const pageCards=await publicPage.locator('a[data-flow-link][href^="/books/"]').evaluateAll(
+      nodes=>nodes.map(node=>({
+        href:node.getAttribute('href'),
+        shelf:node.closest('[data-tor-home-block]')?.getAttribute('data-tor-home-block')||
+          (node.closest('[data-promo-strip]')?'mixed-strip':'other'),
+        card:node.closest('article')?.className||null
+      })));
+    const pageIds=pageCards.map(card=>card.href);
+    const repeated=pageCards.filter(card=>pageIds.filter(href=>href===card.href).length>1);
+    assert.equal(new Set(pageIds).size,pageIds.length,
+      'cross-shelf repeated book: '+JSON.stringify(repeated));
     assert.equal(await organic.locator('[data-editorial-campaign]').count(),0);
     const first=strip.locator(`[data-editorial-campaign="${stripCampaign}"]`);
     assert.equal(await first.locator('.book-mini-card__cover').count(),1);
