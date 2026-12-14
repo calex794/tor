@@ -286,10 +286,9 @@ async fn every_period_is_exact_and_timezone_does_not_change_totals() {
     let epochs: Vec<i64> = rows.iter().map(|row| row.get("hour_epoch")).collect();
     assert_eq!(epochs.len(), 48);
     assert!(epochs.windows(2).all(|pair| pair[1] - pair[0] == 3_600));
-    assert!(
-        rows.iter()
-            .all(|row| row.get::<String, _>("local_label") != "2026-03-29 02:00")
-    );
+    assert!(rows
+        .iter()
+        .all(|row| row.get::<String, _>("local_label") != "2026-03-29 02:00"));
     for (label, offset) in [("2026-03-29 01:00", 60), ("2026-03-29 03:00", 120)] {
         let row = rows
             .iter()

@@ -61,7 +61,13 @@ struct Score {
 
 impl Score {
     fn values(self) -> [usize; 5] {
-        [self.looks, self.active, self.unknown, self.paths, self.first_day]
+        [
+            self.looks,
+            self.active,
+            self.unknown,
+            self.paths,
+            self.first_day,
+        ]
     }
 }
 
