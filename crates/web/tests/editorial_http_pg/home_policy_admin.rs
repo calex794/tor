@@ -45,7 +45,10 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
             .await
             .unwrap();
         if role == "administrator" {
-            pg(&url, &format!("INSERT INTO account_roles(user_id,role) VALUES({user},'administrator')"));
+            pg(
+                &url,
+                &format!("INSERT INTO account_roles(user_id,role) VALUES({user},'administrator')"),
+            );
         }
         users.push(user);
         cookies.push(format!("tor-dev-session={token}; tor-dev-csrf={csrf}"));
@@ -57,7 +60,10 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
         false,
         ORIGIN.into(),
     );
-    for (cookie, status) in [("", StatusCode::UNAUTHORIZED), (cookies[1].as_str(), StatusCode::FORBIDDEN)] {
+    for (cookie, status) in [
+        ("", StatusCode::UNAUTHORIZED),
+        (cookies[1].as_str(), StatusCode::FORBIDDEN),
+    ] {
         for method in ["GET", "POST"] {
             let response = call(&app, method, HOME, cookie, ORIGIN, "broken").await;
             assert_eq!(response.status(), status);
@@ -75,7 +81,9 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
     assert!(initial.contains("data-home-policy-edit"));
     let invalid = replacement(&csrf, &key, &revision, "6");
     assert_eq!(
-        call(&app, "POST", HOME, cookie, ORIGIN, &invalid).await.status(),
+        call(&app, "POST", HOME, cookie, ORIGIN, &invalid)
+            .await
+            .status(),
         StatusCode::UNPROCESSABLE_ENTITY
     );
     let body = replacement(&csrf, &key, &revision, "5");
@@ -86,9 +94,16 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        call(&app, "POST", HOME, cookie, ORIGIN, &replacement("bad", &key, &revision, "5"))
-            .await
-            .status(),
+        call(
+            &app,
+            "POST",
+            HOME,
+            cookie,
+            ORIGIN,
+            &replacement("bad", &key, &revision, "5")
+        )
+        .await
+        .status(),
         StatusCode::FORBIDDEN
     );
     let saved = call(&app, "POST", HOME, cookie, ORIGIN, &body).await;
@@ -97,7 +112,10 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
     assert_eq!(saved.headers()[header::LOCATION], HOME);
     let current = html(call(&app, "GET", HOME, cookie, ORIGIN, "").await).await;
     let next = hidden(&current, "expected_revision");
-    assert_eq!(next.parse::<i64>().unwrap(), revision.parse::<i64>().unwrap() + 1);
+    assert_eq!(
+        next.parse::<i64>().unwrap(),
+        revision.parse::<i64>().unwrap() + 1
+    );
     assert!(current.contains(&format!("data-home-policy-revision=\"{revision}\"")));
     assert!(current.contains("Книг: 20 · Продвижение: 5"));
     let stale = replacement(&csrf, &generate_session_token(), &revision, "5");
@@ -114,15 +132,23 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
         ("restore_revision", revision.clone()),
     ]);
     assert_eq!(
-        call(&app, "POST", HOME, cookie, ORIGIN, &restore).await.status(),
+        call(&app, "POST", HOME, cookie, ORIGIN, &restore)
+            .await
+            .status(),
         StatusCode::SEE_OTHER
     );
     let restored = html(call(&app, "GET", HOME, cookie, ORIGIN, "").await).await;
     assert!(restored.contains(&format!("Восстановление ревизии №{revision}")));
-    assert_eq!(hidden(&restored, "expected_revision").parse::<i64>().unwrap(), next.parse::<i64>().unwrap() + 1);
+    assert_eq!(
+        hidden(&restored, "expected_revision").parse::<i64>().unwrap(),
+        next.parse::<i64>().unwrap() + 1
+    );
     pg(
         &url,
-        &format!("UPDATE account_roles SET is_active=false WHERE user_id={} AND role='administrator'", users[0]),
+        &format!(
+            "UPDATE account_roles SET is_active=false WHERE user_id={} AND role='administrator'",
+            users[0]
+        ),
     );
     for method in ["GET", "POST"] {
         assert_eq!(
@@ -130,5 +156,11 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
             StatusCode::FORBIDDEN
         );
     }
-    pg(&url, &format!("DELETE FROM account_roles WHERE user_id={}; DELETE FROM users WHERE id IN ({},{})", users[0], users[0], users[1]));
+    pg(
+        &url,
+        &format!(
+            "DELETE FROM account_roles WHERE user_id={}; DELETE FROM users WHERE id IN ({},{})",
+            users[0], users[0], users[1]
+        ),
+    );
 }
