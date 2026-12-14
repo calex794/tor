@@ -11,7 +11,7 @@ mod ranked;
 mod select;
 mod snapshot;
 
-use super::limits;
+use super::{begin_read, limits};
 use crate::domain::editorial::{EditorialError, Viewer};
 use snapshot::{Generation, Token};
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
@@ -62,8 +62,7 @@ impl Cache {
             self.refresh(pool, None);
             return Err(EditorialError::Unavailable);
         };
-        let mut tx = pool.begin().await?;
-        limits(&mut tx, true).await?;
+        let mut tx = begin_read(pool).await?;
         let rows = read_generation(&mut tx, &generation, viewer, interests, excluded).await?;
         tx.commit().await?;
         if let Some(rows) = rows {
