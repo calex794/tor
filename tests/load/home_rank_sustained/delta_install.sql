@@ -17,10 +17,24 @@ CREATE TABLE public.home_rank_ci_delta (
 REVOKE ALL ON public.home_rank_ci_delta FROM PUBLIC,tor_app;
 GRANT SELECT ON public.home_rank_ci_delta TO tor_app;
 
+-- A revision window, not a time-based retention promise. All revisions
+-- strictly greater than floor_revision through the current epoch are kept.
+-- 64 is a diagnostic choice; at most 64*1024 logically live journal rows.
+CREATE TABLE public.home_rank_ci_retention (
+    singleton boolean PRIMARY KEY CHECK(singleton),
+    floor_revision bigint NOT NULL CHECK(floor_revision>0)
+);
+INSERT INTO public.home_rank_ci_retention
+SELECT true,revision FROM public.home_rank_epoch WHERE singleton;
+REVOKE ALL ON public.home_rank_ci_retention FROM PUBLIC,tor_app;
+GRANT SELECT ON public.home_rank_ci_retention TO tor_app;
+
 CREATE FUNCTION public.home_rank_ci_append(keys bigint[])
 RETURNS void LANGUAGE plpgsql SET search_path=pg_catalog AS $$
 DECLARE
     next_revision bigint;
+    old_floor bigint;
+    new_floor bigint;
 BEGIN
     IF cardinality(keys)=0 THEN
         RETURN;
@@ -38,6 +52,15 @@ BEGIN
     END IF;
     INSERT INTO public.home_rank_ci_delta(revision,book_id)
     SELECT next_revision,k FROM unnest(keys) AS key(k);
+    -- Same epoch row lock serializes append/prune. One transaction publishes
+    -- the data, new revision, journal and low watermark, or none of them.
+    SELECT floor_revision INTO STRICT old_floor
+    FROM public.home_rank_ci_retention WHERE singleton FOR UPDATE;
+    new_floor:=greatest(old_floor,next_revision-64);
+    IF new_floor>old_floor THEN
+        DELETE FROM public.home_rank_ci_delta WHERE revision<=new_floor;
+        UPDATE public.home_rank_ci_retention SET floor_revision=new_floor WHERE singleton;
+    END IF;
 END $$;
 REVOKE ALL ON FUNCTION public.home_rank_ci_append(bigint[]) FROM PUBLIC,tor_app;
 
@@ -117,7 +140,9 @@ END $$;
 -- CREATE OR REPLACE retains the original grants; assert the actual role.
 DO $grants$
 BEGIN
-    IF NOT has_table_privilege('tor_app','public.home_rank_ci_delta','SELECT')
+    IF NOT has_table_privilege('tor_app','public.home_rank_ci_retention','SELECT')
+       OR has_table_privilege('tor_app','public.home_rank_ci_retention','INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
+       OR NOT has_table_privilege('tor_app','public.home_rank_ci_delta','SELECT')
        OR has_table_privilege('tor_app','public.home_rank_ci_delta','INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER,REFERENCES')
        OR has_function_privilege('tor_app','public.home_rank_ci_append(bigint[])','EXECUTE')
        OR has_function_privilege('tor_app','public.home_rank_bump()','EXECUTE')
