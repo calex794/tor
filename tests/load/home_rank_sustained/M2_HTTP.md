@@ -1,0 +1,10 @@
+# HOME-PERF-31: M2 HTTP and stage isolation
+
+Diagnostic only. Based on #1853 HTTP fixture; exact M2 candidate reproduced from #1855 (both jobs passed, 66/66 parity, 1782 measured EXPLAINs).
+M2 reduces 1M Auto hydrate total median 7.895 -> 4.168 ms for member1, but raises buffer references 3088 -> 6845 and custom median 3.561 -> 4.804 ms. M1 rejected. REC top-K rejected (19.270 -> 211.528 ms generic); preference LATERAL deferred. No REC change.
+
+Matrix 100k/1M x FLOW on/off, all Auto. Same runner/fixture/binary/pool for original and M2; separate fresh server each phase. Two warm controls at 25 RPS, two repetitions per variant at 100 RPS stable (ABBA) and concurrent committed mutations (BAAB). Preserve previous oracles and strict gates, plus proof/DB evidence in warm controls. Existing epoch/fallback/ACL/verification/timeouts unchanged. M2 changes hydration only; candidate allocation is ID-order independent. Runtime switch restricted to this CI branch and disposable DSN. Do not merge this diagnostic switch or disable FLOW in production.
+
+H04 evidence: independent 1/16 guest/member sampling of M9b transaction begin (checkout + BEGIN), limits, authority, choose, hydration, verification and commit. Record completed stage durations and terminal stage on cancellation/error (not a full latency distribution). Report CPU/RSS pidstat and pg_stat_activity wait samples, not sensitive SQL or tokens. These probes are equal in both variants; sampling overhead remains. SQLx pool acquire alone is not separated from BEGIN. FLOW count deltas include warmup/shutdown and may include prior state; not exact per-request durability. Fresh server each phase does not reset PG caches or FLOW tables; counterbalanced order reduces, not eliminates, carryover. Same synthetic basic-only data, no production release claim. Follow with exact live access transition tests and 5-minute FLOW-on acceptance before integration. No main/VPS changes.
+
+If M2 does not improve full-page capacity or materially worsens tail/correctness, reject it despite SQL-only gain. Independently address full generation invalidation (H05) and FLOW loss/contended writes (H04).
