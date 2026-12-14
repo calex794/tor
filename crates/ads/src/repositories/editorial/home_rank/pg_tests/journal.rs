@@ -76,10 +76,12 @@ async fn home_rank_pg_compact_runtime_delta_and_full_recovery() {
     assert_eq!(keys, vec![book]);
     let mut tx = fixture.pool.begin().await.unwrap();
     limits(&mut tx, true).await.unwrap();
-    assert!(read_generation(&mut tx, &metadata, None, &ReaderInterests::default(), &[])
-        .await
-        .unwrap()
-        .is_none());
+    assert!(
+        read_generation(&mut tx, &metadata, None, &ReaderInterests::default(), &[])
+            .await
+            .unwrap()
+            .is_none()
+    );
     tx.commit().await.unwrap();
     let held = replace(cache, &fixture, &metadata).await;
     assert_eq!(held.token.0, revision + 1);
