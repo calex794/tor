@@ -58,13 +58,37 @@ class RilExposureTests(unittest.TestCase):
     def test_current_contract_is_loopback_and_off_by_default(self):
         self.assertEqual(check_repository(self.root), [])
         report = fingerprint(self.root)
-        self.assertEqual(report["route_bindings"], 488)  # Includes the topic preference action.
-        self.assertEqual(report["route_pairs"], 485)
+        self.assertEqual(report["route_bindings"], 490)  # Includes both home policy actions.
+        self.assertEqual(report["route_pairs"], 487)
         self.assertEqual(len(report["sha256"]), 64)
         audit, issues = run(self.root)
         self.assertEqual(issues, [])
         self.assertFalse(audit["nginx_config_reviewed"])
         self.assertFalse(audit["public_origin_reviewed"])
+
+    def test_home_policy_exposure_exceptions_are_exact(self):
+        path = self.root / "docs/contracts/ril-route-guards-v1.json"
+        original = json.loads(path.read_text(encoding="utf-8"))
+        routes = [row for row in original["routes"]
+                  if row["template"] == "/odmen/promotion/home"]
+        self.assertEqual(len(routes), 2)
+        self.assertEqual(check_repository(self.root), [])
+        for row in routes:
+            for field, value in (
+                ("template", row["template"] + "/extra"),
+                ("policy", "public"),
+                ("policy", "session"),
+                ("method", "DELETE"),
+                ("handler", "other_handler"),
+                ("source", "crates/web/src/auth.rs"),
+            ):
+                with self.subTest(method=row["method"], field=field, value=value):
+                    data = json.loads(json.dumps(original))
+                    changed = next(item for item in data["routes"] if item == row)
+                    changed[field] = value
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                    self.assertTrue(any("internal/admin route is not denied" in issue
+                                        for issue in check_repository(self.root)))
 
     def test_system_mail_exposure_exceptions_are_exact(self):
         path = self.root / "docs/contracts/ril-route-guards-v1.json"
