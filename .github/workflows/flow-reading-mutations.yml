@@ -6,6 +6,9 @@ on:
       - 'scripts/ci/flow-*-mutations.*'
       - 'crates/recommendations/src/repositories/exposure/**'
       - 'crates/recommendations/tests/flow_genres_pg/**'
+      - 'crates/traffic_behavior/src/repositories/**'
+      - 'crates/traffic_behavior/tests/ril_rollups_pg.rs'
+      - 'crates/traffic_behavior/tests/ril_rollups_pg/**'
       - 'crates/reading/src/repositories/audience/closed.sql'
       - 'crates/reading/src/repositories/audience/closed.rs'
       - 'crates/reading/tests/audience_pg/**'
@@ -20,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        campaign: [reading, exposure-counters, exposure-health]
+        campaign: [reading, exposure-counters, exposure-health, html-materialization, html-counters, html-health]
     services:
       postgres:
         image: postgres:18

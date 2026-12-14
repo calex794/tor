@@ -1233,7 +1233,7 @@ class WorkflowWiringTests(unittest.TestCase):
             "PGHOST: 127.0.0.1", "tools/ci_prepare_isolated_pg.sh",
             "FLOW_MUTATION_DISPOSABLE: '1'",
             "scripts/ci/flow-reading-mutations.py --check",
-            "campaign: [reading, exposure-counters, exposure-health]",
+            "campaign: [reading, exposure-counters, exposure-health, html-materialization, html-counters, html-health]",
             "fail-fast: false", "git diff --exit-code HEAD",
         ):
             self.assertIn(required, text)

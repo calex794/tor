@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run real PostgreSQL reading-oracle tests against one SQL mutant at a time."""
+"""Run real PostgreSQL independent FLOW oracles against one mutant at a time."""
 import argparse
 import json
 import os
@@ -28,6 +28,28 @@ MARKERS = (
 def select_campaign(name):
     global SQL, MANIFEST, TEST, COMMAND, MARKERS
     if name == "reading":
+        return
+    if name.startswith("html-"):
+        base = Path("crates/traffic_behavior/src/repositories")
+        TEST = "html_oracle::counters::ril_batches_and_closed_html_reports_match_independent_input_ledger"
+        if name == "html-materialization":
+            SQL = base / "postgres/observed_flow.rs"
+            marker = "HTML materialization oracle:"
+        elif name == "html-counters":
+            SQL = base / "audience/observed.sql"
+            marker = "HTML report oracle:"
+        elif name == "html-health":
+            SQL = base / "html_health/read.rs"
+            TEST = "html_oracle::coverage::html_health_matches_independent_interval_and_loss_oracle"
+            marker = "HTML coverage oracle:"
+        else:
+            raise ValueError("Unknown HTML mutation campaign")
+        MANIFEST = Path("scripts/ci/flow-" + name + "-mutations.json")
+        MARKERS = ("assertion `left == right` failed: " + marker,)
+        COMMAND = [
+            "cargo", "test", "--locked", "-p", "tor-traffic_behavior", "--test",
+            "ril_rollups_pg", TEST, "--", "--ignored", "--exact", "--test-threads=1",
+        ]
         return
     base = Path("crates/recommendations/src/repositories/exposure")
     if name == "exposure-counters":
@@ -158,7 +180,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Check manifest anchors without DB or mutations")
     parser.add_argument(
-        "--campaign", choices=("reading", "exposure-counters", "exposure-health"),
+        "--campaign",
+        choices=(
+            "reading", "exposure-counters", "exposure-health",
+            "html-materialization", "html-counters", "html-health",
+        ),
         default="reading",
     )
     args = parser.parse_args()
