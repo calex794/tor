@@ -1,7 +1,11 @@
-//! Read one numeric snapshot; titles and receipts are hydrated live.
-use super::{limits, model::Book, ranked::RankedIndex};
+//! Read one numeric snapshot or an exact bounded delta; hydrate live.
+use super::{compact::TieredIndex, journal, limits, model::Book};
 use crate::domain::editorial::EditorialError;
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
+use std::sync::Arc;
+
+const MAX_SOURCE: usize = 1_001_000;
+const MAX_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Token(pub i64, pub i64, pub i64);
@@ -12,63 +16,129 @@ impl Token {
     }
 }
 
-pub(super) struct Generation {
-    pub token: Token,
-    pub books: Vec<Book>,
-    pub index: RankedIndex,
+#[cfg(test)]
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Kind {
+    Full,
+    Delta(usize),
 }
 
-type SourceRow = (i64, i64, i32, bool, Option<i64>);
+pub(super) struct Generation {
+    pub token: Token,
+    pub index: Arc<TieredIndex>,
+    #[cfg(test)]
+    pub(super) kind: Kind,
+}
 
-pub(super) async fn load(pool: &PgPool) -> Result<Generation, EditorialError> {
-    let mut tx = pool.begin().await?;
-    limits(&mut tx, true).await?;
-    let (revision, lower, upper) = sqlx::query_as::<_, (i64, i64, i64)>(include_str!("token.sql"))
-        .fetch_one(&mut *tx)
-        .await?;
-    let rows = sqlx::query_as::<_, SourceRow>(include_str!("snapshot.sql"))
-        .fetch_all(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    if rows.len() > 1_001_000 || revision <= 0 || lower >= upper {
+pub(super) type SourceRow = (i64, i64, i32, bool, Option<i64>);
+
+pub(super) fn decode(row: SourceRow) -> Result<Book, EditorialError> {
+    let (id, created, tier, public, campaign) = row;
+    if id <= 0 || created < 0 || !(0..=3).contains(&tier) || campaign.is_some_and(|id| id <= 0) {
         return Err(EditorialError::Unavailable);
     }
-    tokio::task::spawn_blocking(move || {
-        let books = rows
-            .into_iter()
-            .map(|(id, created, tier, public, campaign)| {
-                if id <= 0
-                    || created < 0
-                    || !(0..=3).contains(&tier)
-                    || campaign.is_some_and(|id| id <= 0)
-                {
-                    return Err(EditorialError::Unavailable);
-                }
-                Ok(Book {
-                    id: id as u64,
-                    created: created as u64,
-                    campaign: campaign.unwrap_or(0) as u64,
-                    tier: tier as u8,
-                    public,
-                    audience: 0,
-                    pending_deletion: false,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        if !books.windows(2).all(|pair| pair[0].id < pair[1].id) {
-            return Err(EditorialError::Unavailable);
-        }
-        let index = RankedIndex::build(&books);
-        let bytes = index.bytes() + books.capacity() * std::mem::size_of::<Book>();
-        if bytes > 64 * 1024 * 1024 {
-            return Err(EditorialError::Unavailable);
-        }
-        Ok(Generation {
-            token: Token(revision, lower, upper),
-            books,
-            index,
-        })
+    Ok(Book {
+        id: id as u64,
+        created: created as u64,
+        tier: tier as u8,
+        campaign: campaign.unwrap_or(0) as u64,
+        audience: 0,
+        public,
+        pending_deletion: false,
     })
-    .await
-    .map_err(|_| EditorialError::Unavailable)?
+}
+
+enum Capture {
+    Full(Vec<SourceRow>),
+    Delta(journal::Edits),
+}
+
+async fn capture(
+    tx: &mut Transaction<'_, Postgres>,
+    base: Option<&Generation>,
+) -> Result<(Token, Capture), EditorialError> {
+    let (revision, lower, upper) = sqlx::query_as::<_, (i64, i64, i64)>(include_str!("token.sql"))
+        .fetch_one(&mut **tx)
+        .await?;
+    if revision <= 0 || lower >= upper {
+        return Err(EditorialError::Unavailable);
+    }
+    let token = Token(revision, lower, upper);
+    if let Some(base) = base
+        && let Some(keys) = journal::keys(tx, base.token, token).await?
+    {
+        return Ok((token, Capture::Delta(journal::changed(tx, &keys).await?)));
+    }
+    let rows: Vec<SourceRow> = sqlx::query_as(include_str!("snapshot.sql"))
+        .fetch_all(&mut **tx)
+        .await?;
+    if rows.len() > MAX_SOURCE {
+        return Err(EditorialError::Unavailable);
+    }
+    Ok((token, Capture::Full(rows)))
+}
+
+fn checked(index: Arc<TieredIndex>, token: Token, #[cfg(test)] kind: Kind)
+    -> Result<Generation, EditorialError> {
+    if index.len() > MAX_SOURCE || index.bytes() > MAX_BYTES {
+        return Err(EditorialError::Unavailable);
+    }
+    Ok(Generation {
+        token,
+        index,
+        #[cfg(test)]
+        kind,
+    })
+}
+
+fn build_full(token: Token, rows: Vec<SourceRow>) -> Result<Generation, EditorialError> {
+    let books = rows.into_iter().map(decode).collect::<Result<Vec<_>, _>>()?;
+    if !books.windows(2).all(|p| p[0].id < p[1].id) {
+        return Err(EditorialError::Unavailable);
+    }
+    checked(Arc::new(TieredIndex::build(&books)), token, #[cfg(test)] Kind::Full)
+}
+
+fn apply_delta(token: Token, base: &Generation, edits: journal::Edits)
+    -> Result<Generation, EditorialError> {
+    let removed = edits.iter().filter(|(id, _)| base.index.book(*id).is_some()).count();
+    let added = edits.iter().filter(|(_, row)| row.is_some()).count();
+    let count = base.index.len().checked_sub(removed).and_then(|n| n.checked_add(added))
+        .ok_or(EditorialError::Unavailable)?;
+    if count > MAX_SOURCE {
+        return Err(EditorialError::Unavailable);
+    }
+    #[cfg(test)]
+    let kind = Kind::Delta(edits.len());
+    let index = if edits.is_empty() {
+        base.index.clone()
+    } else {
+        Arc::new(base.index.apply(&edits))
+    };
+    if index.len() != count {
+        return Err(EditorialError::Unavailable);
+    }
+    checked(index, token, #[cfg(test)] kind)
+}
+
+#[cfg(test)]
+pub(super) async fn load(pool: &PgPool) -> Result<Generation, EditorialError> {
+    refresh(pool, None).await
+}
+
+pub(super) async fn refresh(pool: &PgPool, base: Option<Arc<Generation>>)
+    -> Result<Generation, EditorialError> {
+    let mut tx = pool.begin().await?;
+    limits(&mut tx, true).await?;
+    // Only the detached background capture has this larger statement
+    // budget. The request authority/hydration and original SQL keep 750ms.
+    sqlx::query("SET LOCAL statement_timeout='5s'").execute(&mut *tx).await?;
+    let (token, source) = capture(&mut tx, base.as_deref()).await?;
+    tx.commit().await?;
+    // No DB checkout or state lock during CPU work. The singleflight task
+    // retains the refresh permit until this job and publication complete.
+    tokio::task::spawn_blocking(move || match source {
+        Capture::Full(rows) => build_full(token, rows),
+        Capture::Delta(edits) => apply_delta(token, base.as_deref().ok_or(EditorialError::Unavailable)?, edits),
+    }).await.map_err(|_| EditorialError::Unavailable)?
 }
