@@ -1,4 +1,4 @@
-name: TOR FLOW storage capacity and expiry
+name: TOR FLOW exact keyed registration
 on:
   pull_request:
     paths:
@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   sustained-home:
-    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-flow-storage-capacity-01'
+    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-flow-register-keyed-01'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
@@ -74,7 +74,7 @@ jobs:
           SQL
       - name: Run installed migrations
         run: DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
-      - name: Actual FLOW registration and expiry
+      - name: Paired actual registration and exact proof parity
         env:
           HOME_LOAD_BOOKS: ${{ matrix.books }}
         run: bash tests/load/home_rank_sustained/run.sh
@@ -82,7 +82,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-flow-storage-${{ matrix.books }}
+          name: tor-flow-register-keyed-${{ matrix.books }}
           path: ${{ runner.temp }}/tor-home-rank-sustained
           retention-days: 7
           if-no-files-found: warn
