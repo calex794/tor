@@ -14,6 +14,8 @@ type Link<T> = Arc<Node<T>>;
 struct Node<T> {
     len: usize,
     height: usize,
+    // Logical single-tree bytes, including this counter. No per-update walk.
+    logical_bytes: usize,
     max: T,
     kind: Kind<T>,
 }
@@ -37,6 +39,7 @@ impl<T: Copy + Ord> Node<T> {
         Arc::new(Self {
             len: values.len(),
             height: 1,
+            logical_bytes: size_of::<Self>() + 2 * size_of::<usize>() + values.len() * size_of::<T>(),
             max,
             kind: Kind::Leaf(values.into_boxed_slice()),
         })
@@ -47,6 +50,7 @@ impl<T: Copy + Ord> Node<T> {
         Arc::new(Self {
             len: left.len + right.len,
             height: left.height.max(right.height) + 1,
+            logical_bytes: size_of::<Self>() + 2 * size_of::<usize>() + left.logical_bytes + right.logical_bytes,
             max: right.max,
             kind: Kind::Branch(left, right),
         })
@@ -291,7 +295,13 @@ impl<T: Copy + Ord> Tree<T> {
         let mut actual = Vec::with_capacity(expected.len());
         let leaves = self.root.as_ref().map_or(0, |v| v.check(&mut actual));
         assert!(actual == expected);
+        // Independent traversal also detects accidental aliases within one tree.
+        assert_eq!(self.logical_bytes(), self.bytes(&mut HashSet::new()));
         leaves
+    }
+
+    fn logical_bytes(&self) -> usize {
+        self.root.as_ref().map_or(0, |v| v.logical_bytes)
     }
 
     fn bytes(&self, seen: &mut HashSet<usize>) -> usize {
