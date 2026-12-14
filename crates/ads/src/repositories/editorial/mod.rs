@@ -2,6 +2,7 @@
 mod commands;
 mod home;
 mod home_policy;
+mod home_rank;
 mod pacing;
 mod report;
 mod serving;
@@ -12,10 +13,22 @@ use sqlx::{PgPool, Postgres, Transaction};
 #[derive(Clone)]
 pub struct PgEditorial {
     pool: PgPool,
+    home_rank: Option<home_rank::Cache>,
 }
 impl PgEditorial {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            home_rank: None,
+        }
+    }
+
+    /// Opt in only after joint HOME-05 and HOME-PERF acceptance.
+    pub fn new_with_ranked_home(pool: PgPool) -> Self {
+        Self {
+            pool,
+            home_rank: Some(home_rank::Cache::default()),
+        }
     }
 }
 impl From<sqlx::Error> for EditorialError {
