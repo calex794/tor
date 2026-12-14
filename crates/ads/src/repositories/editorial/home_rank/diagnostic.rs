@@ -19,7 +19,7 @@ fn mode() -> Option<&'static str> {
         if std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
             || std::env::var("GITHUB_EVENT_NAME").as_deref() != Ok("pull_request")
             || std::env::var("GITHUB_REPOSITORY").as_deref() != Ok("calex794/tor")
-            || std::env::var("GITHUB_HEAD_REF").as_deref() != Ok("i/tor-home-m2-http-01")
+            || std::env::var("GITHUB_HEAD_REF").as_deref() != Ok("i/tor-home-flow-pool-01")
             || std::env::var("DATABASE_URL").as_deref()
                 != Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci")
             || std::env::var("TOR_CI_HOME_RANK_SUSTAINED").as_deref() != Ok("1")
