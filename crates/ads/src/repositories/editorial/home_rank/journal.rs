@@ -1,5 +1,8 @@
 //! Bounded journal read in the same repeatable-read snapshot as the token.
-use super::{model::Book, snapshot::{SourceRow, Token, decode}};
+use super::{
+    model::Book,
+    snapshot::{decode, SourceRow, Token},
+};
 use crate::domain::editorial::EditorialError;
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeMap;
@@ -15,11 +18,10 @@ pub(super) async fn keys(
     if !old.permits(old.0, now.1) || old.0 > now.0 {
         return Ok(None);
     }
-    let floor: i64 = sqlx::query_scalar(
-        "SELECT floor_revision FROM public.home_rank_retention WHERE singleton",
-    )
-    .fetch_one(&mut **tx)
-    .await?;
+    let floor: i64 =
+        sqlx::query_scalar("SELECT floor_revision FROM public.home_rank_retention WHERE singleton")
+            .fetch_one(&mut **tx)
+            .await?;
     if floor <= 0 || floor > now.0 {
         return Err(EditorialError::Unavailable);
     }
@@ -72,12 +74,13 @@ pub(super) async fn changed(
     let mut found = BTreeMap::new();
     for row in rows {
         let book = decode(row)?;
-        if keys.binary_search(&(book.id as i64)).is_err()
-            || found.insert(book.id, book).is_some()
-        {
+        if keys.binary_search(&(book.id as i64)).is_err() || found.insert(book.id, book).is_some() {
             return Err(EditorialError::Unavailable);
         }
     }
     // A changed key absent in the source is a delete, not a stale record.
-    Ok(keys.iter().map(|&id| (id as u64, found.remove(&(id as u64)))).collect())
+    Ok(keys
+        .iter()
+        .map(|&id| (id as u64, found.remove(&(id as u64))))
+        .collect())
 }
