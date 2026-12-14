@@ -1,4 +1,4 @@
-name: TOR HOME persistent directory parity
+name: TOR HOME grouped directory parity
 on:
   pull_request:
     paths:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   index-blocks:
-    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-matras-directory-01'
+    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-matras-batch-01'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -29,19 +29,19 @@ jobs:
         with:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
-      - name: Persistent rank directory parity and paired cost
+      - name: Grouped persistent directory parity and three-arm cost
         run: |
           set -o pipefail
-          mkdir -p "$RUNNER_TEMP/tor-home-matras-directory"
-          git rev-parse HEAD > "$RUNNER_TEMP/tor-home-matras-directory/commit.txt"
-          nproc > "$RUNNER_TEMP/tor-home-matras-directory/cpus.txt"
-          free -h > "$RUNNER_TEMP/tor-home-matras-directory/memory.txt"
-          /usr/bin/time -v cargo test --release -p tor-ads --lib home_rank::ci_blocks::matras_directory::persistent_directory_parity_and_cost -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/tor-home-matras-directory/index.log"
+          mkdir -p "$RUNNER_TEMP/tor-home-matras-batch"
+          git rev-parse HEAD > "$RUNNER_TEMP/tor-home-matras-batch/commit.txt"
+          nproc > "$RUNNER_TEMP/tor-home-matras-batch/cpus.txt"
+          free -h > "$RUNNER_TEMP/tor-home-matras-batch/memory.txt"
+          /usr/bin/time -v cargo test --release -p tor-ads --lib home_rank::ci_blocks::matras_directory::batch::grouped_directory_parity_and_cost -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/tor-home-matras-batch/index.log"
       - name: Preserve numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-home-matras-directory-${{ matrix.books }}
-          path: ${{ runner.temp }}/tor-home-matras-directory
+          name: tor-home-matras-batch-${{ matrix.books }}
+          path: ${{ runner.temp }}/tor-home-matras-batch
           retention-days: 7
           if-no-files-found: warn
