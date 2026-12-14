@@ -147,8 +147,25 @@ fn shared_topics(old: &TopicIndex, next: &TopicIndex) -> (usize, usize) {
 
 fn make_edits(books: &[Book], masks: &[u16], count: usize, mode: usize) -> Vec<Edit> {
     let mut edits = Vec::new();
+    // The previous hold case edits the same spaced IDs. For actual deletion,
+    // deliberately select eligible books with nonempty memberships instead
+    // of deleting only already-excluded rows.
+    let deletable: Vec<_> = if mode == 5 {
+        books.iter().zip(masks).enumerate()
+            .filter(|(_, (book, mask))| min_tier(**book).is_some() && **mask != 0)
+            .map(|(i, _)| i).collect()
+    } else {
+        Vec::new()
+    };
+    if mode == 5 {
+        assert!(deletable.len() >= count);
+    }
     for i in 0..count {
-        let j = (i * books.len() / count + 11) % books.len();
+        let j = if mode == 5 {
+            deletable[i * deletable.len() / count]
+        } else {
+            (i * books.len() / count + 11) % books.len()
+        };
         let old = (books[j], masks[j]);
         let (mut book, mut mask) = old;
         let mut before = Some(old);
@@ -290,6 +307,13 @@ fn home_topic_memory_delta_parity() {
             if mode == 0 {
                 assert_eq!((touched,changes),(0,0));
                 assert_eq!(reused,leaves);
+            }
+            if mode == 5 {
+                // Every deleted eligible book has at least one posting.
+                let expected_removals: usize = edits.iter()
+                    .map(|e| e.before.unwrap().1.count_ones() as usize).sum();
+                assert!(expected_removals >= count);
+                assert_eq!(changes, expected_removals);
             }
             // All oracle preparation excluded from delta time.
             let (new_books,new_masks) = apply_source(&books,&masks,&edits);
