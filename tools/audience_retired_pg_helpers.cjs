@@ -102,21 +102,46 @@ module.exports = function retiredAudience({sql, scalar, base}) {
       'form[action="/me/recommendations/consent"],form[action="/me/recommendations/flow-consent"]',
     ).count(), 0, 'ordinary settings must not ask for separate analytics consent');
   }
+  async function recommendationLink(page, book) {
+    // The historical server has no optional shelves or promotions. Its 24
+    // newest IDs are reserved by the latest/genre shelves before REC runs.
+    // Keep the actual report target in the next ten, without displacing it
+    // in the separate catalogue journeys or creating reading/analytics facts.
+    const batch = randomBytes(12).toString('hex');
+    const prefix = `ci:flow:rec-shelf:${batch}:`;
+    const inserted = sql(`INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+      SELECT '${prefix}'||n,'ru','Home shelf '||n,'public','basic'
+      FROM generate_series(1,24) AS n RETURNING id`).split('\n').map(Number);
+    try {
+      assert.equal(inserted.length, 24);
+      assert.ok(inserted.every(id => positive(id) > book));
+      assert.equal((await page.goto(base+'/')).status(), 200);
+      const link = page.locator(`[data-rec-card] a[data-rec-link][href='/books/${book}']`);
+      assert.equal(await link.count(), 1, 'expected the report book once in HOME recommendations');
+      assert.equal(await page.locator(`main a[href='/books/${book}']`).count(), 1,
+        'the recommendation must not repeat a book from another HOME shelf');
+      return link;
+    } finally {
+      sql(`DELETE FROM books WHERE id IN(${ids(inserted)}) AND source_identity LIKE '${prefix}%'`);
+    }
+  }
   async function navigate(page, fixture, source) {
     assert.ok(['catalog','search','recommendations'].includes(source));
-    const target = source === 'recommendations' ? '/' : source === 'search'
-      ? '/catalog?q='+encodeURIComponent(fixture.title) : '/catalog?sort=newest';
-    assert.equal((await page.goto(base+target)).status(), 200);
+    const book = positive(fixture.book);
+    let link;
+    if (source === 'recommendations') {
+      link = await recommendationLink(page, book);
+    } else {
+      const target = source === 'search'
+        ? '/catalog?q='+encodeURIComponent(fixture.title) : '/catalog?sort=newest';
+      assert.equal((await page.goto(base+target)).status(), 200);
+      link = page.locator(`a.book-mini-card__link[href='/books/${book}']`).first();
+    }
     assert.equal(await page.locator('[data-rec-ticket],[data-organic-ticket]').count(), 0);
-    const link = source === 'recommendations'
-      ? page.locator('[data-rec-card]').filter({
-        has:page.locator(`a[data-rec-link][href='/books/${positive(fixture.book)}']`),
-      }).first().locator('a[data-rec-link]')
-      : page.locator(`a.book-mini-card__link[href='/books/${positive(fixture.book)}']`).first();
     await link.scrollIntoViewIfNeeded();
     assert.ok(await link.isVisible(), 'ordinary rendered '+source+' link');
     await link.click();
-    await page.waitForURL(base+`/books/${fixture.book}`);
+    await page.waitForURL(base+`/books/${book}`);
   }
   async function rejectedLegacyCommands(page) {
     const ticket = randomBytes(32).toString('base64url');

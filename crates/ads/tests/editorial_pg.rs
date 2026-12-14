@@ -558,6 +558,21 @@ async fn database_rejects_stale_or_forged_administrator_and_bounds_locked_work()
     .execute(&f.pool)
     .await
     .unwrap();
+    // A stalled SSR probe must fail on the server even without an HTTP timeout.
+    let mut blocked = f.pool.begin().await.unwrap();
+    sqlx::query("LOCK TABLE editorial_campaigns IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocked)
+        .await
+        .unwrap();
+    let hint = tokio::time::timeout(
+        Duration::from_secs(2),
+        f.store
+            .has_live_candidates(PromotionSlot::BookDetailRelated, Some(book)),
+    )
+    .await;
+    blocked.rollback().await.unwrap();
+    assert_eq!(hint.unwrap(), Err(EditorialError::Unavailable));
+
     let mut locked = f.pool.begin().await.unwrap();
     sqlx::query("SELECT id FROM editorial_campaigns WHERE id=$1 FOR UPDATE")
         .bind(draft.campaign_id)
@@ -576,6 +591,11 @@ async fn database_rejects_stale_or_forged_administrator_and_bounds_locked_work()
         2,
         "timed-out command left neither receipt nor mutation"
     );
+    assert!(f
+        .store
+        .has_live_candidates(PromotionSlot::HomeFeatured, None)
+        .await
+        .unwrap());
     sqlx::query("UPDATE sessions SET revoked_at=now() WHERE token_hash=$1")
         .bind(f.admin.session_digest.as_slice())
         .execute(&f.pool)

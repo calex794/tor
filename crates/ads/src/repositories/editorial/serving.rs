@@ -124,10 +124,16 @@ impl PgEditorial {
         slot: PromotionSlot,
         host: Option<i64>,
     ) -> Result<bool, EditorialError> {
-        // A cancelled client future alone does not stop a PostgreSQL lock wait.
-        // Bound the hint on the server before returning its connection to the pool.
-        let mut tx = self.pool.begin().await?;
-        limits(&mut tx, true).await?;
+        // Keep the same server-side bounds even if the caller cancels. Set up
+        // the read-only transaction in one round trip, before touching storage.
+        let mut tx = self
+            .pool
+            .begin_with(
+                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+                 SET LOCAL statement_timeout='750ms';
+                 SET LOCAL lock_timeout='75ms'",
+            )
+            .await?;
         let present = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM editorial_campaigns c
              JOIN rec_materializable_books b ON b.id=c.book_id

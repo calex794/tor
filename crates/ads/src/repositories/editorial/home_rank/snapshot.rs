@@ -78,12 +78,18 @@ async fn capture(
     Ok((token, Capture::Full(rows)))
 }
 
+// Enforced on each complete generation, including a delta that shares blocks.
+// Retention is independently bounded by Cache. This is not a process RSS cap.
+fn within_budget(rows: usize, bytes: usize) -> bool {
+    rows <= MAX_SOURCE && bytes <= MAX_BYTES
+}
+
 fn checked(
     index: Arc<TieredIndex>,
     token: Token,
     #[cfg(test)] kind: Kind,
 ) -> Result<Generation, EditorialError> {
-    if index.len() > MAX_SOURCE || index.bytes() > MAX_BYTES {
+    if !within_budget(index.len(), index.bytes()) {
         return Err(EditorialError::Unavailable);
     }
     Ok(Generation {
@@ -172,4 +178,12 @@ pub(super) async fn refresh(
     })
     .await
     .map_err(|_| EditorialError::Unavailable)?
+}
+
+#[test]
+fn generation_admission_checks_row_and_byte_limits_independently() {
+    const MIB: usize = 1024 * 1024;
+    assert!(within_budget(1_001_000, 128 * MIB));
+    assert!(!within_budget(1_001_001, 64 * MIB));
+    assert!(!within_budget(1_000_000, 128 * MIB + 1));
 }

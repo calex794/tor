@@ -216,7 +216,14 @@ async fn catalog_does_not_wait_for_legacy_history_generation_or_rollout_tables()
         f.store.feed(Some(f.actors[0]), Some(f.books[0]), 3),
     )
     .await;
+    // A locked optional policy must not turn a missing seed into a public feed.
+    let denied = tokio::time::timeout(
+        Duration::from_secs(2),
+        f.store.feed(None, Some(i64::MAX), 3),
+    )
+    .await;
     legacy.rollback().await.unwrap();
+    assert_eq!(denied.unwrap().err(), Some(FeedbackError::NotFound));
     let feed = result
         .expect("catalogue GET must not depend on legacy analytics locks")
         .unwrap();

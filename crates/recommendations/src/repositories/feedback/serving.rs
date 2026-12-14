@@ -56,34 +56,41 @@ impl PgRecommendations {
         {
             return Err(FeedbackError::Invalid);
         }
-        // Explicit page context still needs live authorization. A retired
-        // analytics model never turns an inaccessible seed into a public hint.
         if let Some(seed) = seed {
-            let sql = format!(
-                "{ACTOR_DISCOVERY_CTE} SELECT EXISTS(SELECT 1 FROM rec_actor_books WHERE id=$2)"
-            );
-            // SQL text interpolates only the static ACTOR_DISCOVERY_CTE; values stay bound.
-            let allowed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-                .bind(actor)
-                .bind(seed)
-                .fetch_one(&self.pool)
-                .await?;
-            if !allowed {
-                return Err(FeedbackError::NotFound);
-            }
-        }
-        // Only an explicit visible page context can select the metadata/manual model.
-        // Optional model storage contention must not block ordinary catalogue discovery.
-        if let Some(seed) = seed
-            && let Ok(Ok(Some(feed))) = tokio::time::timeout(
+            match tokio::time::timeout(
                 std::time::Duration::from_millis(400),
                 self.contextual_feed(actor, seed, limit),
             )
             .await
-        {
-            return Ok(feed);
+            {
+                Ok(Ok(Some(feed))) => return Ok(feed),
+                Ok(Ok(None)) => {} // Visible seed, inactive or empty model.
+                Ok(Err(FeedbackError::NotFound)) => return Err(FeedbackError::NotFound),
+                // The optional policy or model may be locked. Catalogue fallback
+                // still requires positive seed authorization without that storage.
+                _ => self.require_visible_seed(actor, seed).await?,
+            }
         }
         self.catalog_feed(actor, seed, &[], limit).await
+    }
+
+    async fn require_visible_seed(
+        &self,
+        actor: Option<i64>,
+        seed: i64,
+    ) -> Result<(), FeedbackError> {
+        let sql = format!(
+            "{ACTOR_DISCOVERY_CTE} SELECT EXISTS(SELECT 1 FROM rec_actor_books WHERE id=$2)"
+        );
+        let allowed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(actor)
+            .bind(seed)
+            .fetch_one(&self.pool)
+            .await?;
+        if !allowed {
+            return Err(FeedbackError::NotFound);
+        }
+        Ok(())
     }
 
     /// The home renderer reserves six organic shelves (72), a mixed

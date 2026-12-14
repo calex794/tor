@@ -10,16 +10,23 @@ impl PgRecommendations {
         seed: i64,
         limit: usize,
     ) -> Result<Option<Feed>, FeedbackError> {
-        // No approved generation means no optional generation transaction.
-        // This negative hint never replaces the live generation and ACL checks.
-        // The caller's existing optional-model timeout covers this probe.
-        let candidate: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM rec_runtime_policy
-             WHERE singleton AND NOT hold AND rollout_percent=100
-               AND active_generation IS NOT NULL)",
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        // Check the seed and readiness in one snapshot. A positive hint still
+        // requires the full live ACL and generation checks below.
+        let sql = format!(
+            "{ACTOR_DISCOVERY_CTE}
+             SELECT EXISTS(SELECT 1 FROM rec_actor_books WHERE id=$2),
+                    EXISTS(SELECT 1 FROM rec_runtime_policy
+                       WHERE singleton AND NOT hold AND rollout_percent=100
+                         AND active_generation IS NOT NULL)"
+        );
+        let (allowed, candidate): (bool, bool) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(actor)
+            .bind(seed)
+            .fetch_one(&self.pool)
+            .await?;
+        if !allowed {
+            return Err(FeedbackError::NotFound);
+        }
         if !candidate {
             return Ok(None);
         }
