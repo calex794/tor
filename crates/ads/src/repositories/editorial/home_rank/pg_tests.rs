@@ -7,6 +7,7 @@ mod compare;
 mod concurrency;
 mod fixture;
 mod inversion;
+mod journal;
 mod publication;
 mod retention;
 
