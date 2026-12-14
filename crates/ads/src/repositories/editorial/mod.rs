@@ -56,3 +56,16 @@ async fn limits(tx: &mut Transaction<'_, Postgres>, read: bool) -> Result<(), Ed
         .await?;
     Ok(())
 }
+
+// Read-side setup shares the existing bounded campaign-hint protocol. The
+// transaction characteristics and SET LOCAL limits apply before the first
+// data query, without three separate setup round trips.
+async fn begin_read(pool: &PgPool) -> Result<Transaction<'static, Postgres>, EditorialError> {
+    Ok(pool
+        .begin_with(
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+             SET LOCAL statement_timeout='750ms';
+             SET LOCAL lock_timeout='75ms'",
+        )
+        .await?)
+}
