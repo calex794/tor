@@ -5,7 +5,7 @@ use sqlx::{PgPool, Postgres, Transaction};
 use std::sync::Arc;
 
 const MAX_SOURCE: usize = 1_001_000;
-const MAX_BYTES: usize = 64 * 1024 * 1024;
+const MAX_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Token(pub i64, pub i64, pub i64);
