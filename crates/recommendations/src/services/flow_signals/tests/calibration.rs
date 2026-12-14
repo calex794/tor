@@ -117,3 +117,6 @@ fn poisson_calibration_exposes_false_alert_and_abstention_tradeoff() {
     let large_drop = rates(200.0, 0.5, 100);
     assert!(large_drop.active > 0.99);
 }
+
+#[path = "calibration/exact.rs"]
+mod exact;
