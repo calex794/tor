@@ -135,18 +135,16 @@ async fn home_rank_pg_unified_exact_personalization_and_recovery() {
         current_setting('lock_timeout')";
     let mut original = fixture.pool.begin().await.unwrap();
     limits(&mut original, true).await.unwrap();
-    let expected: (String, String, String, String) =
-        sqlx::query_as(settings)
-            .fetch_one(&mut *original)
-            .await
-            .unwrap();
+    let expected: (String, String, String, String) = sqlx::query_as(settings)
+        .fetch_one(&mut *original)
+        .await
+        .unwrap();
     original.commit().await.unwrap();
     let mut optimized = begin_read(&fixture.pool).await.unwrap();
-    let actual: (String, String, String, String) =
-        sqlx::query_as(settings)
-            .fetch_one(&mut *optimized)
-            .await
-            .unwrap();
+    let actual: (String, String, String, String) = sqlx::query_as(settings)
+        .fetch_one(&mut *optimized)
+        .await
+        .unwrap();
     assert_eq!(actual, expected);
     assert_eq!(actual.0, "repeatable read");
     assert_eq!(actual.1, "on");
@@ -157,7 +155,10 @@ async fn home_rank_pg_unified_exact_personalization_and_recovery() {
         .await
         .unwrap_err();
     assert_eq!(
-        denied.as_database_error().and_then(|db| db.code()).as_deref(),
+        denied
+            .as_database_error()
+            .and_then(|db| db.code())
+            .as_deref(),
         Some("25006")
     );
     optimized.rollback().await.unwrap();
