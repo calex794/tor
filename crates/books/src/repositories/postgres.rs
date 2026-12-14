@@ -113,8 +113,32 @@ impl PgCatalog {
     }
 
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
+        Self::connect_bounded(url, 3).await
+    }
+
+    /// Evidence-only constructor; retain SQLx ownership in tor-books.
+    /// No normal startup path can select a different connection budget.
+    #[doc(hidden)]
+    pub async fn connect_flow_pool_ci(url: &str, max: u32) -> Result<Self, sqlx::Error> {
+        if url != "postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci"
+            || std::env::var("GITHUB_ACTIONS").as_deref() != Ok("true")
+            || std::env::var("GITHUB_EVENT_NAME").as_deref() != Ok("pull_request")
+            || std::env::var("GITHUB_REPOSITORY").as_deref() != Ok("calex794/tor")
+            || std::env::var("GITHUB_HEAD_REF").as_deref() != Ok("i/tor-home-flow-pool-01")
+            || std::env::var("DATABASE_URL").as_deref() != Ok(url)
+            || std::env::var("TOR_CI_HOME_RANK_SUSTAINED").as_deref() != Ok("1")
+            || std::env::var("TOR_FLOW_OBSERVATIONS_ENABLED").as_deref() != Ok("1")
+            || std::env::var("TOR_CI_FLOW_POOL").as_deref() != Ok("split")
+            || !matches!(max, 1 | 2)
+        {
+            return Err(sqlx::Error::Protocol("invalid disposable FLOW pool".into()));
+        }
+        Self::connect_bounded(url, max).await
+    }
+
+    async fn connect_bounded(url: &str, max: u32) -> Result<Self, sqlx::Error> {
         let mut options = PgPoolOptions::new()
-            .max_connections(3)
+            .max_connections(max)
             .acquire_timeout(Duration::from_secs(5));
         // PERF-02g: successful SQLx pool acquisitions emit *numeric* timings
         // only on the disposable GitHub CI database. The normal runtime,
