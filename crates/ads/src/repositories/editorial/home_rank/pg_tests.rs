@@ -7,6 +7,7 @@ mod compare;
 mod concurrency;
 mod fixture;
 mod inversion;
+mod publication;
 mod retention;
 
 use compare::{parity, tiers};
@@ -136,9 +137,11 @@ async fn home_rank_pg_exact_rows_authority_and_refresh() {
         Err(EditorialError::Unavailable)
     ));
     {
-        let state = tokio::time::timeout(Duration::from_secs(10), cache.slot.lock())
+        let refresh = tokio::time::timeout(Duration::from_secs(10), cache.refresh_gate.lock())
             .await
             .expect("refresh deadline");
+        drop(refresh);
+        let state = cache.slot.lock().await;
         assert!(state.current.is_some(), "refresh must actually publish");
         // Holding the slot deterministically prevents the optimized path.
         // The public serving call must return through the original live SQL.
