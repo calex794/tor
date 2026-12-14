@@ -27,7 +27,15 @@ jobs:
         with:
           toolchain: '1.100.1'
       - name: Compile checked-out compact selector and independent oracle
-        run: rustc --edition=2024 --test -O tests/load/home_topic_memory/probe.rs -o "$RUNNER_TEMP/topic-probe"
+        run: |
+          set -euo pipefail
+          src="$RUNNER_TEMP/topic-src"
+          mkdir -p "$src"
+          origin=crates/ads/src/repositories/editorial/home_rank
+          cp "$origin"/{bitmap,blocks,compact,model,ranked,select}.rs "$src/"
+          cp -R "$origin/compact" "$src/"
+          cp tests/load/home_topic_memory/probe.rs "$src/"
+          rustc --edition=2024 --test -O "$src/probe.rs" -o "$RUNNER_TEMP/topic-probe"
       - name: Exact CPU-only topic retrieval comparison
         env:
           HOME_TOPIC_BOOKS: ${{ matrix.books }}
