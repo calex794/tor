@@ -50,6 +50,9 @@ impl PgExposure {
             .iter()
             .map(|p| p.card.editorial.map_or("", |e| e.slot.as_str()))
             .collect();
+        // Keep the bounded input's eligibility check correlated. A flattened
+        // EXISTS semi-join can scan the catalogue for a batch of at most 64 cards.
+        // The authoritative eligibility view and transaction remain unchanged.
         let registered:i64=sqlx::query_scalar(r#"WITH stamp AS MATERIALIZED (
          SELECT clock_timestamp() AS issued_at
         ), added AS (
@@ -58,7 +61,7 @@ impl PgExposure {
          FROM unnest($1::bytea[],$2::bigint[],$3::text[],$4::bigint[],$5::bigint[],$6::text[])
            x(digest,book_id,surface,campaign_id,campaign_revision,slot)
          CROSS JOIN stamp s
-         WHERE EXISTS(SELECT 1 FROM rec_materializable_books b WHERE b.id=x.book_id)
+         WHERE (SELECT true FROM rec_materializable_books b WHERE b.id=x.book_id LIMIT 1) IS TRUE
          ON CONFLICT(digest) DO NOTHING RETURNING bucket,book_id,surface,campaign_id,slot
         ), bumped AS (
          INSERT INTO flow_observation_hourly(bucket,book_id,surface,campaign_id,slot,opportunities)
