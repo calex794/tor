@@ -39,7 +39,10 @@ pub(super) async fn page(
             .map_err(status)?;
         administrator(&state, &headers).await?;
         let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
-        Ok::<_, StatusCode>(secure(render::page(&report, &csrf, super::home_policy_enabled(), state.enabled), &cookies))
+        Ok::<_, StatusCode>(secure(
+            render::page(&report, &csrf, super::home_policy_enabled(), state.enabled),
+            &cookies,
+        ))
     };
     match tokio::time::timeout(BUDGET, operation).await {
         Ok(Ok(response)) => response,
