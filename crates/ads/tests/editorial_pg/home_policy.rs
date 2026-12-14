@@ -56,8 +56,12 @@ async fn home_policy_revision_cas_retry_restore_and_live_authority() {
         Err(EditorialError::Conflict)
     );
 
-    let non_admin = user(&fixture.pool, &format!("home-policy-denied-{}", fixture.stamp), false)
-        .await;
+    let non_admin = user(
+        &fixture.pool,
+        &format!("home-policy-denied-{}", fixture.stamp),
+        false,
+    )
+    .await;
     fixture.extra_owners.push(non_admin.user_id);
     let non_admin = Administrator {
         user_id: non_admin.user_id,
@@ -98,7 +102,10 @@ async fn home_policy_revision_cas_retry_restore_and_live_authority() {
         .await
         .unwrap_err();
     assert_eq!(
-        immutable.as_database_error().and_then(|e| e.code()).as_deref(),
+        immutable
+            .as_database_error()
+            .and_then(|e| e.code())
+            .as_deref(),
         Some("23514")
     );
     sqlx::query(
