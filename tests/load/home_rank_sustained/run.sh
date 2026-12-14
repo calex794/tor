@@ -37,7 +37,7 @@ fi
 admin -c 'ANALYZE editorial_campaigns; ANALYZE users; ANALYZE sessions;
  ANALYZE rec_preference_accounts; ANALYZE rec_book_preferences; ANALYZE books;
  ANALYZE chapters; ANALYZE chapter_versions; ANALYZE chapter_publications;
- ANALYZE chapter_first_release_events; ANALYZE home_release_facts;'
+ ANALYZE chapter_first_release_events;'
 [[ "$(app -c 'SELECT count(*) FROM books')" == "$HOME_LOAD_BOOKS" ]] || exit 1
 
 # Make the newest 64 visible titles hidden for reader 1. This catches the
