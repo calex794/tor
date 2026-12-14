@@ -78,8 +78,11 @@ async fn capture(
     Ok((token, Capture::Full(rows)))
 }
 
-fn checked(index: Arc<TieredIndex>, token: Token, #[cfg(test)] kind: Kind)
-    -> Result<Generation, EditorialError> {
+fn checked(
+    index: Arc<TieredIndex>,
+    token: Token,
+    #[cfg(test)] kind: Kind,
+) -> Result<Generation, EditorialError> {
     if index.len() > MAX_SOURCE || index.bytes() > MAX_BYTES {
         return Err(EditorialError::Unavailable);
     }
@@ -92,18 +95,36 @@ fn checked(index: Arc<TieredIndex>, token: Token, #[cfg(test)] kind: Kind)
 }
 
 fn build_full(token: Token, rows: Vec<SourceRow>) -> Result<Generation, EditorialError> {
-    let books = rows.into_iter().map(decode).collect::<Result<Vec<_>, _>>()?;
+    let books = rows
+        .into_iter()
+        .map(decode)
+        .collect::<Result<Vec<_>, _>>()?;
     if !books.windows(2).all(|p| p[0].id < p[1].id) {
         return Err(EditorialError::Unavailable);
     }
-    checked(Arc::new(TieredIndex::build(&books)), token, #[cfg(test)] Kind::Full)
+    checked(
+        Arc::new(TieredIndex::build(&books)),
+        token,
+        #[cfg(test)]
+        Kind::Full,
+    )
 }
 
-fn apply_delta(token: Token, base: &Generation, edits: journal::Edits)
-    -> Result<Generation, EditorialError> {
-    let removed = edits.iter().filter(|(id, _)| base.index.book(*id).is_some()).count();
+fn apply_delta(
+    token: Token,
+    base: &Generation,
+    edits: journal::Edits,
+) -> Result<Generation, EditorialError> {
+    let removed = edits
+        .iter()
+        .filter(|(id, _)| base.index.book(*id).is_some())
+        .count();
     let added = edits.iter().filter(|(_, row)| row.is_some()).count();
-    let count = base.index.len().checked_sub(removed).and_then(|n| n.checked_add(added))
+    let count = base
+        .index
+        .len()
+        .checked_sub(removed)
+        .and_then(|n| n.checked_add(added))
         .ok_or(EditorialError::Unavailable)?;
     if count > MAX_SOURCE {
         return Err(EditorialError::Unavailable);
@@ -118,7 +139,12 @@ fn apply_delta(token: Token, base: &Generation, edits: journal::Edits)
     if index.len() != count {
         return Err(EditorialError::Unavailable);
     }
-    checked(index, token, #[cfg(test)] kind)
+    checked(
+        index,
+        token,
+        #[cfg(test)]
+        kind,
+    )
 }
 
 #[cfg(test)]
@@ -126,19 +152,29 @@ pub(super) async fn load(pool: &PgPool) -> Result<Generation, EditorialError> {
     refresh(pool, None).await
 }
 
-pub(super) async fn refresh(pool: &PgPool, base: Option<Arc<Generation>>)
-    -> Result<Generation, EditorialError> {
+pub(super) async fn refresh(
+    pool: &PgPool,
+    base: Option<Arc<Generation>>,
+) -> Result<Generation, EditorialError> {
     let mut tx = pool.begin().await?;
     limits(&mut tx, true).await?;
     // Only the detached background capture has this larger statement
     // budget. The request authority/hydration and original SQL keep 750ms.
-    sqlx::query("SET LOCAL statement_timeout='5s'").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL statement_timeout='5s'")
+        .execute(&mut *tx)
+        .await?;
     let (token, source) = capture(&mut tx, base.as_deref()).await?;
     tx.commit().await?;
     // No DB checkout or state lock during CPU work. The singleflight task
     // retains the refresh permit until this job and publication complete.
     tokio::task::spawn_blocking(move || match source {
         Capture::Full(rows) => build_full(token, rows),
-        Capture::Delta(edits) => apply_delta(token, base.as_deref().ok_or(EditorialError::Unavailable)?, edits),
-    }).await.map_err(|_| EditorialError::Unavailable)?
+        Capture::Delta(edits) => apply_delta(
+            token,
+            base.as_deref().ok_or(EditorialError::Unavailable)?,
+            edits,
+        ),
+    })
+    .await
+    .map_err(|_| EditorialError::Unavailable)?
 }
