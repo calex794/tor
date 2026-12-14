@@ -189,24 +189,38 @@ impl<E: SourceEntry> WholeIndex<E> {
     }
 
     fn updated(&self, changes: &[(u64, Option<Book>)]) -> (Self, Copies) {
+        self.updated_mode(changes, false)
+    }
+
+    fn updated_mode(&self, changes: &[(u64, Option<Book>)], fused: bool) -> (Self, Copies) {
         assert!(changes.len() <= 1024);
         assert!(changes.windows(2).all(|p| p[0].0 < p[1].0));
         let mut c = Copies::default();
         let mut removals = Vec::new();
         let mut insertions = Vec::new();
+        let mut source_ops = Vec::new();
         let mut public = BTreeMap::new();
         let mut deltas: [TierDelta; 3] = std::array::from_fn(|_| TierDelta::default());
         for &(id, new) in changes {
             assert!(id > 0);
             let old = self.source.get(E::key(id)).map(|entry| entry.book());
+            if let Some(b) = new {
+                assert_eq!(b.id, id);
+            }
+            if fused {
+                if old.map(fields) == new.map(fields) {
+                    continue;
+                }
+                source_ops.push((E::key(id), old.is_some(), new.map(E::from_book)));
+            }
             if let Some(b) = old {
-                removals.push((E::from_book(b), false));
+                if !fused { removals.push((E::from_book(b), false)); }
                 if b.public { stage(&mut public, id, false); }
                 if let Some(level) = min_tier(b) { deltas[level].stage_book(b, false); }
             }
             if let Some(b) = new {
                 assert_eq!(b.id, id);
-                insertions.push((E::from_book(b), true));
+                if !fused { insertions.push((E::from_book(b), true)); }
                 if b.public { stage(&mut public, id, true); }
                 if let Some(level) = min_tier(b) { deltas[level].stage_book(b, true); }
             }
@@ -215,8 +229,12 @@ impl<E: SourceEntry> WholeIndex<E> {
         // Entry orders only by stable ID. A changed payload cannot be
         // cancelled as an unchanged key. Use two validated grouped passes;
         // a single-pass payload rewrite is a separate optimization.
-        let source = self.source.apply_sorted(&removals, &mut c)
-            .apply_sorted(&insertions, &mut c);
+        let source = if fused {
+            self.source.apply_source_sorted(&source_ops, &mut c)
+        } else {
+            self.source.apply_sorted(&removals, &mut c)
+                .apply_sorted(&insertions, &mut c)
+        };
         let public = apply_map(&self.public, public, &mut c);
         let mut deltas = deltas.into_iter();
         let tiers = std::array::from_fn(|level| {
@@ -530,3 +548,6 @@ fn whole_disjoint_directory_parity_and_cost() {
 
 #[cfg(test)]
 mod packed;
+
+#[cfg(test)]
+mod upsert;
