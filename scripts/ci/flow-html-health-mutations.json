@@ -1,0 +1,26 @@
+[
+  {
+    "id": "HC01",
+    "description": "Accept proof one millisecond short",
+    "before": "SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')) @> int8range(h.b,h.b+3600000,'[)'),false)\n              AND coalesce(bool_and(e.confirmed_ms>=CASE WHEN e.retired THEN least(e.lease_until_ms,h.b+3600000) ELSE h.b+3600000 END),false) AS covered",
+    "after": "SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')) @> int8range(h.b,h.b+3599999,'[)'),false)\n              AND coalesce(bool_and(e.confirmed_ms>=CASE WHEN e.retired THEN least(e.lease_until_ms,h.b+3599999) ELSE h.b+3599999 END),false) AS covered"
+  },
+  {
+    "id": "HC02",
+    "description": "Ignore unresolved overlapping epochs",
+    "before": "SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')) @> int8range(h.b,h.b+3600000,'[)'),false)\n              AND coalesce(bool_and(e.confirmed_ms>=CASE WHEN e.retired THEN least(e.lease_until_ms,h.b+3600000) ELSE h.b+3600000 END),false) AS covered",
+    "after": "SELECT coalesce(range_agg(int8range(e.started_ms,e.confirmed_ms,'[)')) @> int8range(h.b,h.b+3600000,'[)'),false) AS covered"
+  },
+  {
+    "id": "HC03",
+    "description": "Suppress known lost hours",
+    "before": "coalesce(d.loss,false) AS loss,coalesce(d.error,false) AS error",
+    "after": "false AS loss,coalesce(d.error,false) AS error"
+  },
+  {
+    "id": "HC04",
+    "description": "Require all workers to report error",
+    "before": "bool_or(had_error) AS error",
+    "after": "bool_and(had_error) AS error"
+  }
+]

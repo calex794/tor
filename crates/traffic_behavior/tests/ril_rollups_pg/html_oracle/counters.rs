@@ -118,8 +118,8 @@ fn check(period: &ObservedPeriod, ledger: &Ledger, from: i64, hours: i64) {
         let hour = from + i64::try_from(index).unwrap() * HOUR;
         let (s, a) = hour_values(ledger, hour);
         assert_eq!(actual.epoch, hour);
-        assert_eq!(actual.views, s);
-        assert_eq!(actual.sources, a);
+        assert_eq!(actual.views, s, "HTML report oracle: surfaces at {hour}");
+        assert_eq!(actual.sources, a, "HTML report oracle: sources at {hour}");
         let day = usize::try_from((hour.div_euclid(86_400) + 3).rem_euclid(7)).unwrap();
         let slot = usize::try_from(hour.div_euclid(HOUR).rem_euclid(24)).unwrap();
         assert_eq!(actual.weekday, day);
@@ -166,7 +166,11 @@ async fn ril_batches_and_closed_html_reports_match_independent_input_ledger() {
         let claim = writer.claim_next().await.unwrap().unwrap();
         assert!(writer.materialize(&claim).await.unwrap());
         assert!(!writer.materialize(&claim).await.unwrap());
-        assert_eq!(saved(&f).await, expected);
+        assert_eq!(
+            saved(&f).await,
+            expected,
+            "HTML materialization oracle: ledger"
+        );
         if run == 0 {
             first = Some((id, delta));
         }
@@ -186,14 +190,18 @@ async fn ril_batches_and_closed_html_reports_match_independent_input_ledger() {
     assert!(writer.enqueue(&id, &delta).await.unwrap());
     let claim = writer.claim_next().await.unwrap().unwrap();
     assert!(writer.materialize(&claim).await.unwrap());
-    assert_eq!(saved(&f).await, expected);
+    assert_eq!(
+        saved(&f).await,
+        expected,
+        "HTML materialization oracle: replay"
+    );
     let receipts: (i64, i64) = sqlx::query_as(
         "SELECT count(*),sum(discarded_events)::bigint FROM ril_flow_observed_receipts",
     )
     .fetch_one(&f.app)
     .await
     .unwrap();
-    assert_eq!(receipts, (3, 12));
+    assert_eq!(receipts, (3, 12), "HTML materialization oracle: receipts");
 
     // Pin receipt time for the report, independently of event hour. The two
     // extra cells exercise measured zero and the exact 180-day read boundary.
