@@ -56,7 +56,7 @@ function parseDiagnostics(log, begin, end) {
             outcome,{count:times.length,p95_us:percentile(times,.95)}
         ]))
     ]));
-    return {checkout,phase_samples:{reports,overflow,empty,by_stage}};
+    return {checkout,phase_samples:{reports,overflow,empty,by_stage},refresh:parseRefresh(log,begin,end)};
 }
 
 function newCohort() {
@@ -95,6 +95,30 @@ function statementDelta(before, after) {
     return {valid,groups};
 }
 
+// Detached refreshes do not inherit HTTP task-local SQLx samples. Count
+// completed attempts by route; keep failures and boundary overlap explicit.
+function parseRefresh(log, begin, end) {
+    const attempts=[];
+    const pattern=/^TOR_HOME_REFRESH_SAMPLE epoch_ms=(\d+) route=(unknown|full|delta) rows=(\d+) stage=(checkout|setup|capture|commit|build|done) success=(true|false) checkout_us=(\d+) setup_us=(\d+) capture_us=(\d+) commit_us=(\d+) build_us=(\d+) total_us=(\d+)$/;
+    for(const line of log.split(/\r?\n/)){
+        if(!line.startsWith('TOR_HOME_REFRESH_SAMPLE ')) continue;
+        const m=line.match(pattern);
+        if(!m) throw Error('malformed refresh sample');
+        const epoch_ms=Number(m[1]);
+        if(epoch_ms<begin||epoch_ms>end) continue;
+        const [checkout_us,setup_us,capture_us,commit_us,build_us,total_us]=m.slice(6).map(Number);
+        const row={route:m[2],rows:Number(m[3]),stage:m[4],success:m[5]==='true',
+            checkout_us,setup_us,capture_us,commit_us,build_us,total_us,
+            overlaps_start:epoch_ms-total_us/1000<begin};
+        if(row.success&&(row.stage!=='done'||row.route==='unknown')) throw Error('invalid refresh success');
+        if(attempts.length>=64) throw Error('refresh sample bound exceeded');
+        attempts.push(row);
+    }
+    return {attempts,full:attempts.filter(a=>a.route==='full'&&a.success).length,
+        delta:attempts.filter(a=>a.route==='delta'&&a.success).length,
+        failed:attempts.filter(a=>!a.success).length};
+}
+
 function selfTest() {
     const pool=(epoch,acquires,total,max)=>`TOR_HOME_POOL_SAMPLE epoch_ms=${epoch} status=200 http_us=700 queries=4 acquires=${acquires} acquire_total_us=${total} acquire_max_us=${max}`;
     const log=[
@@ -118,6 +142,12 @@ function selfTest() {
     const d=statementDelta({hint:{calls:1,exec_ms:0.1}},{hint:{calls:4,exec_ms:1.9},other:{calls:2}});
     check(d.valid && d.groups.hint.calls===3 && d.groups.hint.exec_ms===1.8);
     check(d.groups.other.calls===2 && !statementDelta({hint:{calls:5}},{hint:{calls:1}}).valid);
+    const refresh=parseRefresh([
+        'TOR_HOME_REFRESH_SAMPLE epoch_ms=101 route=delta rows=128 stage=done success=true checkout_us=30 setup_us=40 capture_us=500 commit_us=10 build_us=100 total_us=700',
+        'TOR_HOME_REFRESH_SAMPLE epoch_ms=102 route=unknown rows=0 stage=checkout success=false checkout_us=0 setup_us=0 capture_us=0 commit_us=0 build_us=0 total_us=3000'
+    ].join('\n'),100,102);
+    check(refresh.delta===1 && refresh.failed===1 && refresh.full===0);
+    check(refresh.attempts[1].overlaps_start && refresh.attempts[0].rows===128);
     const c=newCohort();
     c.complete=1;c.incomplete=1;c.dropped=1;c.dropped_capacity=1;
     c.samples.push(10,100);c.complete_samples.push(10);
