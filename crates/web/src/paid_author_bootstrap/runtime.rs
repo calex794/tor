@@ -9,14 +9,18 @@ use tor_storage::{
 };
 
 type PaidAuthor = tor_web::PgPaidAuthorPublisher<S3PrivateStore>;
-type PreparedDelivery = (
-    Option<Arc<dyn PrivateObjectDeliveryPort>>,
-    Option<PaidAuthor>,
-);
+pub(crate) struct PreparedDelivery {
+    pub signer: Option<Arc<dyn PrivateObjectDeliveryPort>>,
+    pub author: Option<PaidAuthor>,
+    #[cfg(feature = "s3-free")]
+    pub readers: Option<tor_web::free_reader_http::VerifiedReaderRuntime>,
+}
 
 pub(crate) struct PaidS3Startup {
     bucket: String,
     store: S3PrivateStore,
+    #[cfg(feature = "s3-free")]
+    client: aws_sdk_s3::Client,
 }
 
 impl PaidS3Startup {
@@ -29,9 +33,15 @@ impl PaidS3Startup {
         let bucket =
             env::var("TOR_PAID_S3_BUCKET").map_err(|_| "Missing or invalid TOR_PAID_S3_BUCKET")?;
         let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-        let store = S3PrivateStore::new(aws_sdk_s3::Client::new(&config), bucket.clone())
+        let client = aws_sdk_s3::Client::new(&config);
+        let store = S3PrivateStore::new(client.clone(), bucket.clone())
             .map_err(|_| "Invalid TOR_PAID_S3_BUCKET")?;
-        Ok(Some(Self { bucket, store }))
+        Ok(Some(Self {
+            bucket,
+            store,
+            #[cfg(feature = "s3-free")]
+            client,
+        }))
     }
 
     pub(crate) fn store(&self) -> S3PrivateStore {
@@ -47,7 +57,12 @@ pub(crate) fn configure_delivery(
     snapshot: Option<&PaidS3Startup>,
 ) -> Result<PreparedDelivery, Box<dyn Error>> {
     if !flags.grants {
-        return Ok((None, None));
+        return Ok(PreparedDelivery {
+            signer: None,
+            author: None,
+            #[cfg(feature = "s3-free")]
+            readers: None,
+        });
     }
     let snapshot = snapshot.ok_or("Missing PAID S3 startup configuration")?;
     let keyring = Arc::new(
@@ -77,7 +92,31 @@ pub(crate) fn configure_delivery(
         snapshot.bucket.clone(),
     )
     .map_err(|_| "Invalid G paid delivery configuration")?;
-    Ok((Some(Arc::new(signer)), author))
+    let signer = Arc::new(signer);
+    #[cfg(feature = "s3-free")]
+    let readers = if flags.verified_readers {
+        use tor_storage::repositories::{
+            encrypted_pack_s3::S3EncryptedPackStore, paid_delivery::PgSelectedChapterSource,
+        };
+        let source = Arc::new(PgSelectedChapterSource::new(
+            signer.clone(),
+            Arc::new(S3EncryptedPackStore::new(snapshot.client.clone())),
+        ));
+        Some(tor_web::free_reader_http::VerifiedReaderRuntime::new(
+            signer.clone(),
+            env::var("TOR_PAID_S3_PUBLIC_ORIGIN")
+                .map_err(|_| "Missing or invalid TOR_PAID_S3_PUBLIC_ORIGIN")?,
+            (source, signer.clone()),
+        ))
+    } else {
+        None
+    };
+    Ok(PreparedDelivery {
+        signer: Some(signer),
+        author,
+        #[cfg(feature = "s3-free")]
+        readers,
+    })
 }
 
 #[cfg(test)]

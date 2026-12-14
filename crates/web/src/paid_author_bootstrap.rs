@@ -10,6 +10,7 @@ pub(super) struct PaidFlags {
     pub grants: bool,
     pub author: bool,
     pub s3_only: bool,
+    pub verified_readers: bool,
 }
 
 fn flag(name: &str, invalid: &'static str) -> Result<bool, &'static str> {
@@ -46,6 +47,16 @@ fn validate(
     Ok(flags)
 }
 
+fn validate_verified_readers(
+    flags: PaidFlags,
+    compiled_s3_free: bool,
+) -> Result<(), &'static str> {
+    if flags.verified_readers && !(flags.grants && compiled_s3_free) {
+        return Err("DROP-U verified reader requires paid grants and s3-free");
+    }
+    Ok(())
+}
+
 pub(super) fn from_environment(demo: bool) -> Result<PaidFlags, &'static str> {
     let flags = PaidFlags {
         grants: flag(
@@ -60,7 +71,12 @@ pub(super) fn from_environment(demo: bool) -> Result<PaidFlags, &'static str> {
             "TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
             "TOR_PAID_AUTHOR_S3_ONLY_ENABLED must be 0 or 1",
         )?,
+        verified_readers: flag(
+            "TOR_DROP_U_VERIFIED_READER_ENABLED",
+            "TOR_DROP_U_VERIFIED_READER_ENABLED must be 0 or 1",
+        )?,
     };
+    validate_verified_readers(flags, cfg!(feature = "s3-free"))?;
     validate(
         flags,
         demo,
@@ -79,6 +95,22 @@ mod tests {
             grants,
             author,
             s3_only,
+            verified_readers: false,
+        }
+    }
+
+    #[test]
+    fn verified_reader_is_independent_and_requires_both_read_paths() {
+        for grants in [false, true] {
+            for free in [false, true] {
+                let mut selected = flags(grants, false, false);
+                assert_eq!(validate_verified_readers(selected, free), Ok(()));
+                selected.verified_readers = true;
+                assert_eq!(
+                    validate_verified_readers(selected, free).is_ok(),
+                    grants && free
+                );
+            }
         }
     }
 

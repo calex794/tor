@@ -31,7 +31,9 @@ mod encrypted_asset;
 mod encrypted_single;
 mod encrypted_source;
 mod layer_archive;
+mod runtime;
 mod verified_grant;
+pub use runtime::VerifiedReaderRuntime;
 
 pub use encrypted_asset::router as encrypted_asset_source_router;
 pub use encrypted_single::{

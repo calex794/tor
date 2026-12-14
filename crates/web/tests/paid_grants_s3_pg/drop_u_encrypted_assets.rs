@@ -263,15 +263,12 @@ pub(super) async fn verify(
         PgPrivateDelivery::new(catalog.pool(), store.clone(), kek.clone(), STORE.to_owned())
             .unwrap(),
     );
-    let http = tor_web::free_reader_http::with_encrypted_single_reader_and_assets(
-        base_app.clone(),
-        accounts.clone(),
-        false,
-        ORIGIN.to_owned(),
+    let http = tor_web::free_reader_http::VerifiedReaderRuntime::new(
         image_source.clone(),
         ENDPOINT.to_owned(),
         (image_source.clone(), image_source.clone()),
     )
+    .attach(base_app.clone(), accounts.clone(), (false, ORIGIN.to_owned()))
     .unwrap();
     let (_, browser_token) = user(&accounts, "drop-u-image-browser@tor-ci.example").await;
     let path = format!(

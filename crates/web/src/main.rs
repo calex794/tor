@@ -19,7 +19,6 @@ use tor_books::{
     services::PublicBookRepository,
 };
 #[cfg(not(feature = "s3-paid"))]
-use tor_contracts::paid_delivery::PrivateObjectDeliveryPort;
 use tor_reading::repositories::PgReader;
 use tor_web::worker_runtime::{self, Worker};
 /// No schema changes happen during HTTP startup.
@@ -420,16 +419,13 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     return Err("TOR_FREE_S3_BUCKET requires --features s3-free".into());
                 }
                 #[cfg(feature = "s3-paid")]
-                let (paid_storage, paid_author) =
-                    paid_author_bootstrap::runtime::configure_delivery(
-                        &catalog,
-                        paid_flags,
-                        paid_s3.as_ref(),
-                    )?;
-                #[cfg(not(feature = "s3-paid"))]
-                let paid_storage: Option<Arc<dyn PrivateObjectDeliveryPort>> = None;
+                let paid = paid_author_bootstrap::runtime::configure_delivery(
+                    &catalog,
+                    paid_flags,
+                    paid_s3.as_ref(),
+                )?;
                 #[cfg(feature = "s3-paid")]
-                let scheduled_paid = paid_storage.is_some() && paid_author.is_some();
+                let scheduled_paid = paid.signer.is_some() && paid.author.is_some();
                 #[cfg(not(feature = "s3-paid"))]
                 let scheduled_paid = false;
                 #[cfg(feature = "s3-free")]
@@ -451,9 +447,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     origin,
                     covers: cover_store,
                     cover_worker_enabled,
-                    paid_storage,
                     #[cfg(feature = "s3-paid")]
-                    paid_author,
+                    paid_storage: paid.signer,
+                    #[cfg(not(feature = "s3-paid"))]
+                    paid_storage: None,
+                    #[cfg(feature = "s3-paid")]
+                    paid_author: paid.author,
+                    #[cfg(all(feature = "s3-paid", feature = "s3-free"))]
+                    verified_readers: paid.readers,
                     #[cfg(feature = "s3-free")]
                     free_author,
                     #[cfg(feature = "s3-free")]

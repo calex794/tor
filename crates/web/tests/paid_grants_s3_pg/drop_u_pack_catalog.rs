@@ -250,6 +250,7 @@ pub(super) async fn verify(
         url,
         (owner, session),
         (registry, store, kek, &packs),
+        base_app,
     ))
     .await;
     println!("DROP_U_ENCRYPTED_PACK_CATALOG_OK");

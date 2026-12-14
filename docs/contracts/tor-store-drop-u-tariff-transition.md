@@ -541,3 +541,22 @@ Mandatory DROP_U_TARIFF_SCHEDULED_TICK_OK. This is a callable worker tick,
 not a runtime registration, timer, policy discovery or due-slot planner.
 No automatic activation or production cutover. The conservative one-slot
 per tick and 90-second budget require load review before enabling.
+
+## DROP-U2f4: shared runtime verified reader composition (inactive)
+
+Independent of the pending planner/worker checkpoint. The default-off
+TOR_DROP_U_VERIFIED_READER_ENABLED requires enabled PAID grants, authenticated
+PG, both s3-paid and s3-free, and configured FREE routes. The paid startup
+snapshot shares its SDK client, signer and keyring; selected SINGLE/PACK text
+and independently verified image objects attach together to the existing
+FREE current/saved, PAID direct/live Layer and optional archived Layer routes.
+The archive's existing independent gate is unchanged. No price change,
+worker registration, storage write, fallback or schema migration. The shared
+assembly replaces the hand-wired reader in existing image Chromium witnesses.
+The real scheduled illustrated PACK fixture reads its newly opened body
+and both images anonymously through the same HTTP assembly; an unavailable
+selected PACK must return 503 without SINGLE fallback. Mandatory
+DROP_U_RUNTIME_VERIFIED_READER_OK. Guest prefix and background SEO workers
+still require the same selected source; enabling the tariff scheduler is
+not approved by this reader-only checkpoint. Deployment configuration,
+reader performance, full CI and live rollout review remain separate gates.
