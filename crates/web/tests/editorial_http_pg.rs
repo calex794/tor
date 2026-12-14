@@ -2,6 +2,8 @@
 #![forbid(unsafe_code)]
 #[path = "support/isolated_env.rs"]
 mod isolated_env;
+#[path = "editorial_http_pg/home_policy_admin.rs"]
+mod home_policy_admin;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -21,7 +23,6 @@ use tor_accounts::{
 use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
-
 const ORIGIN: &str = "http://127.0.0.1:3098";
 const PAGE: &str = "/odmen/promotion/editorial";
 fn pg(url: &str, sql: &str) -> String {
@@ -129,7 +130,6 @@ impl Drop for LockedEditorial {
         let _ = self.child.wait();
     }
 }
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn native_management_authority_three_real_placements_and_optional_failure() {
