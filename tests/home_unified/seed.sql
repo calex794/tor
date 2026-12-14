@@ -23,16 +23,22 @@ FROM generate_series(1,1000000,10000) lo
 
 INSERT INTO users(email_normalized,display_name,password_hash)
 SELECT 'unified'||n||'@example.invalid','Unified '||n,'$argon2id$fixture'
-FROM generate_series(0,128) n;
+FROM generate_series(0,129) n;
 -- Deterministic disposable CI sessions only.
 INSERT INTO sessions(token_hash,user_id,expires_at)
 SELECT sha256(convert_to(lpad(n::text,43,'0'),'UTF8')),u.id,now()+interval '2 hours'
-FROM generate_series(0,128) n JOIN users u ON u.email_normalized='unified'||n||'@example.invalid';
+FROM generate_series(0,129) n JOIN users u ON u.email_normalized='unified'||n||'@example.invalid';
 INSERT INTO rec_preference_accounts(user_id)
 SELECT id FROM users WHERE email_normalized LIKE 'unified%@example.invalid';
 INSERT INTO rec_topic_preferences(user_id,revision,preferred_genres,preferred_tags,preferred_fandoms)
 SELECT u.id,1,ARRAY['g'||(n%101)],ARRAY['common','t'||n],ARRAY['f'||n]
 FROM generate_series(1,128) n JOIN users u ON u.email_normalized='unified'||n||'@example.invalid';
+
+-- Probe-only reader: the HTTP driver still rotates through users 1..128.
+-- Exercise non-empty genre/tag/fandom exclusions (books 2, 3 and 6).
+INSERT INTO rec_topic_preferences(user_id,revision,excluded_genres,excluded_tags,excluded_fandoms)
+SELECT id,1,ARRAY['g2'],ARRAY['t3'],ARRAY['f6']
+FROM users WHERE email_normalized='unified129@example.invalid';
 
 INSERT INTO account_roles(user_id,role)
 SELECT id,'administrator' FROM users WHERE email_normalized='unified0@example.invalid';
