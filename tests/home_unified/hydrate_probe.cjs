@@ -6,6 +6,44 @@ const {readFileSync}=require('node:fs');
 const {join}=require('node:path');
 const assert=require('node:assert/strict');
 
+// EXPLAIN reports inclusive buffer totals. Attribute a node's own blocks
+// by subtracting its immediate children, and keep only fixed schema labels.
+// These are buffer accesses (including repeated hits), not distinct pages.
+function planHotspots(root){
+  const relations=new Set(['books','rec_materializable_books','editorial_campaigns',
+    'users','sessions','user_level_grants','reader_book_positions',
+    'reader_chapter_starts','reader_chapter_completions','rec_book_preferences',
+    'rec_topic_preferences','chapters','chapter_publications','chapter_versions',
+    'book_metadata']);
+  const types=new Set(['Seq Scan','Index Scan','Index Only Scan','Bitmap Heap Scan',
+    'Bitmap Index Scan','Nested Loop','Hash Join','Merge Join','Hash','Sort',
+    'Incremental Sort','Aggregate','Unique','Limit','Result','Subquery Scan',
+    'CTE Scan','Function Scan','ProjectSet','Materialize','Memoize','Append',
+    'Gather','Gather Merge','BitmapAnd','BitmapOr']);
+  const inclusive=node=>(node['Shared Hit Blocks']||0)+(node['Shared Read Blocks']||0);
+  const groups=new Map();
+  let unaccounted=0;
+  function walk(node){
+    const children=node.Plans||[];
+    const own=inclusive(node)-children.reduce((sum,c)=>sum+inclusive(c),0);
+    if(own<0) unaccounted+=-own;
+    const type=types.has(node['Node Type'])?node['Node Type']:'other';
+    const relation=relations.has(node['Relation Name'])?node['Relation Name']:'other';
+    if(own>0){
+      const key=type+' / '+relation;
+      const group=groups.get(key)||{node:type,relation,blocks:0,loops:0};
+      group.blocks+=own;
+      group.loops+=node['Actual Loops']||0;
+      groups.set(key,group);
+    }
+    for(const child of children) walk(child);
+  }
+  walk(root);
+  return {negative_attribution:unaccounted,top:[...groups.values()]
+    .sort((a,b)=>b.blocks-a.blocks||a.node.localeCompare(b.node)||a.relation.localeCompare(b.relation))
+    .slice(0,6)};
+}
+
 function probeHydration(){
   assert.equal(process.env.GITHUB_ACTIONS,'true');
   const old=readFileSync(join(__dirname,'hydrate_reference.sql'),'utf8').trim();
@@ -98,15 +136,19 @@ function probeHydration(){
   assert.equal(blocks.size,modes.length*cases.length*arms.length*6);
   const median=values=>[...values].sort((a,b)=>a-b)[Math.floor(values.length/2)];
   const measure=(key)=>{
-    const rows=[];
+    const rows=[],roots=[];
     for(let i=0;i<5;i++){
       const plan=JSON.parse(blocks.get('plan '+key+' '+i).join('\n'))[0];
       const root=plan.Plan;
+      roots.push(root);
       rows.push({execution_ms:plan['Execution Time'],planning_ms:plan['Planning Time'],
         shared_blocks:(root['Shared Hit Blocks']||0)+(root['Shared Read Blocks']||0),
         temp_blocks:(root['Temp Read Blocks']||0)+(root['Temp Written Blocks']||0)});
     }
-    return Object.fromEntries(Object.keys(rows[0]).map(k=>[k,median(rows.map(r=>r[k]))]));
+    const middle=rows.map((r,i)=>({i,blocks:r.shared_blocks}))
+      .sort((a,b)=>a.blocks-b.blocks||a.i-b.i)[2].i;
+    return {...Object.fromEntries(Object.keys(rows[0]).map(k=>[k,median(rows.map(r=>r[k]))])),
+      hotspots:planHotspots(roots[middle])};
   };
   let parity=0;
   for(const mode of modes){
@@ -124,5 +166,5 @@ function probeHydration(){
   console.log('HOME_HYDRATE_AB_OK '+JSON.stringify({parity,plans:parity*10}));
 }
 
-module.exports={probeHydration};
+module.exports={probeHydration,planHotspots};
 if(require.main===module) probeHydration();
