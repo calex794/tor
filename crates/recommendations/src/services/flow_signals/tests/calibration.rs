@@ -129,3 +129,6 @@ mod calendar;
 
 #[path = "calibration/missing.rs"]
 mod missing;
+
+#[path = "calibration/selection.rs"]
+mod selection;
