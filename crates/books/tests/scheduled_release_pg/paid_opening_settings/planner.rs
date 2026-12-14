@@ -88,10 +88,9 @@ async fn enot_opening_planner_pages_live_settings_without_spending_or_refilling(
     let pool = PgPool::connect(&url).await.unwrap();
     let service = PgAuthoring::new(pool.clone());
     let (owner, digest) = actor(&pool).await;
-    let start: i64 = sqlx::query_scalar("SELECT COALESCE(max(id),0) FROM books")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
+    // Explicit IDs in shared CI fixtures need not advance the Book sequence.
+    // Use a real sequence-generated boundary before the unconfigured book.
+    let start = book(&pool, owner).await;
     let cadence = PaidOpeningCadence {
         enabled: true,
         chapters_per_slot: 2,
@@ -107,6 +106,8 @@ async fn enot_opening_planner_pages_live_settings_without_spending_or_refilling(
     );
     let unset = book(&pool, owner).await;
     let ids = fixtures(&pool, &service, owner, &digest, cadence).await;
+    assert!(start < unset && unset < ids[0]);
+    assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
     let mut locked = pool.begin().await.unwrap();
     sqlx::query("SELECT id FROM books WHERE id=$1 FOR UPDATE")
         .bind(ids[2])
