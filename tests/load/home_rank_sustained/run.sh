@@ -3,13 +3,12 @@
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$GITHUB_EVENT_NAME" == pull_request &&
    "$GITHUB_REPOSITORY" == calex794/tor &&
-   "$GITHUB_HEAD_REF" == i/tor-home-plan-ab-01 &&
+   "$GITHUB_HEAD_REF" == i/tor-home-m2-http-01 &&
    "$PGHOST" == 127.0.0.1 && "$PGDATABASE" == postgres && "$PGUSER" == postgres &&
    "$TEST_DATABASE_URL" == postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci &&
    "$MIGRATOR_URL" == postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci &&
-   "$HOME_LOAD_BOOKS" == 1000000 && "$HOME_FLOW_MODE" == off &&
-   ( "$HOME_PLAN_MODE" == auto || "$HOME_PLAN_MODE" == force_custom_plan ||
-     "$HOME_PLAN_MODE" == force_generic_plan ) ]] || exit 1
+   ( "$HOME_LOAD_BOOKS" == 100000 || "$HOME_LOAD_BOOKS" == 1000000 ) &&
+   ( "$HOME_FLOW_MODE" == on || "$HOME_FLOW_MODE" == off ) ]] || exit 1
 [[ "$(psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" \
   -c 'SELECT current_database(),current_user')" == 'tor_ci|tor_app' ]] || exit 1
 dir=tests/load/home_rank_sustained
@@ -59,24 +58,25 @@ app -f "$dir/eligibility.sql" > "$HOME_MIXED_ORACLE"
 app -f "$dir/releases.sql" > "$HOME_RELEASE_ORACLE"
 python3 "$dir/rec_oracle.py"
 
-# Only the disposable application role, after seeding/oracle creation.
-# All subsequent server connections inherit the selected setting.
-psql -X -v ON_ERROR_STOP=1 -c "ALTER ROLE tor_app IN DATABASE tor_ci SET plan_cache_mode TO '$HOME_PLAN_MODE'"
 app -c 'SHOW plan_cache_mode' > "$out/plan-mode.txt"
-[[ "$(cat "$out/plan-mode.txt")" == "$HOME_PLAN_MODE" ]] || exit 1
+[[ "$(cat "$out/plan-mode.txt")" == auto ]] || exit 1
 
 server_pid=''
 monitor_pid=''
 writer_pid=''
+wait_pid=''
+stat_pid=''
 cleanup() {
-  for pid in "$writer_pid" "$monitor_pid" "$server_pid"; do
+  for pid in "$writer_pid" "$monitor_pid" "$wait_pid" "$stat_pid" "$server_pid"; do
     if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; fi
   done
-  for pid in "$writer_pid" "$monitor_pid" "$server_pid"; do
+  for pid in "$writer_pid" "$monitor_pid" "$wait_pid" "$stat_pid" "$server_pid"; do
     if [[ -n "$pid" ]]; then wait "$pid" 2>/dev/null || true; fi
   done
   writer_pid=''
   monitor_pid=''
+  wait_pid=''
+  stat_pid=''
   server_pid=''
 }
 trap cleanup EXIT
@@ -86,7 +86,7 @@ start_server() {
   DATABASE_URL="$TEST_DATABASE_URL" TOR_LISTEN_ADDR=127.0.0.1:3097 \
     TOR_PUBLIC_ORIGIN=http://127.0.0.1:3097 TOR_AUTH_ENABLED=1 \
     TOR_PAID_CHECKOUT_ENABLED=0 TOR_EDITORIAL_PROMOTION_ENABLED=1 \
-    TOR_CI_HOME_RANK_SUSTAINED="$ranked" TOR_FLOW_OBSERVATIONS_ENABLED="$flow_enabled" \
+    TOR_CI_HOME_RANK_SUSTAINED="$ranked" TOR_FLOW_OBSERVATIONS_ENABLED="$flow_enabled" TOR_CI_HOME_HYDRATE_MODE="$variant" \
     ./target/release/tor-web > "$trial/server.log" 2>&1 &
   server_pid=$!
   for _ in $(seq 1 60); do
@@ -142,22 +142,39 @@ write_mix() {
   done
 }
 
-for phase in sql-control ranked-warm guest-steady member-steady ranked-steady ranked-mixed; do
+# Same runner and data for both variants. ABBA for steady, BAAB for mixed.
+for phase in original-warm-1 m2-warm-1 \
+    original-steady-1 m2-steady-1 m2-steady-2 original-steady-2 \
+    m2-mixed-1 original-mixed-1 original-mixed-2 m2-mixed-2; do
   trial="$out/$phase"
   mkdir -p "$trial"
-  cohort=mixed
-  case "$phase" in
-    sql-control) ranked=0; mode=control; rate=25; seconds=15 ;;
-    ranked-warm) ranked=1; mode=steady; rate=25; seconds=15 ;;
-    guest-steady) ranked=1; mode=steady; rate=50; seconds=60; cohort=guest ;;
-    member-steady) ranked=1; mode=steady; rate=50; seconds=60; cohort=member ;;
-    *) ranked=1; mode=steady; rate=100; seconds=60 ;;
-  esac
+  variant=original
+  if [[ "$phase" == m2-* ]]; then variant=m2; fi
+  ranked=1; mode=steady; cohort=mixed; rate=100; seconds=60
+  if [[ "$phase" == *-warm-* ]]; then rate=25; seconds=15; fi
   flow_snapshot > "$trial/flow-before-start.tsv"
   start_server "$ranked"
+  grep -Fx "HOME_M2_SELECTED $variant" "$trial/server.log" > "$trial/variant.txt"
+  grep -q '^HOME_RANK_LOAD_REFRESH ok ' "$trial/server.log"
   flow_snapshot > "$trial/flow-after-warm.tsv"
   offset="$(wc -l < "$trial/server.log")"
-  if [[ "$phase" == ranked-mixed ]]; then
+
+  # Same lightweight resource probes for both variants, no SQL/token logging.
+  pidstat -u -r -p "$server_pid" 1 > "$trial/pidstat.txt" 2>&1 &
+  stat_pid=$!
+  (
+    while kill -0 "$server_pid" 2>/dev/null; do
+      psql -X -qAt -F $'\t' -v ON_ERROR_STOP=1 -d tor_ci -c "
+        SELECT extract(epoch FROM clock_timestamp())::bigint,
+               coalesce(state,'none'),coalesce(wait_event_type,'CPU_or_running'),
+               coalesce(wait_event,'none'),count(*)
+        FROM pg_stat_activity WHERE datname='tor_ci' AND usename='tor_app'
+        GROUP BY state,wait_event_type,wait_event" || break
+      sleep 1
+    done
+  ) > "$trial/pg-waits.tsv" 2> "$trial/pg-waits.err" &
+  wait_pid=$!
+  if [[ "$phase" == *-mixed-* ]]; then
     write_mix > "$trial/writes.tsv" 2> "$trial/writer-errors.log" &
     writer_pid=$!
   fi
@@ -174,6 +191,5 @@ for phase in sql-control ranked-warm guest-steady member-steady ranked-steady ra
   cleanup
   flow_snapshot > "$trial/flow-after-stop.tsv"
 done
-python3 "$dir/plan_probe.py" "$out"
 python3 "$dir/report.py" "$out" "$HOME_LOAD_BOOKS"
 git diff --exit-code
