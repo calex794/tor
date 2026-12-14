@@ -20,6 +20,8 @@ use tor_recommendations::{
 };
 mod bootstrap;
 mod client;
+mod diagnostic;
+pub use diagnostic::connect_catalog_for_pool_ci;
 mod control;
 mod gate;
 mod ingest;
@@ -138,6 +140,7 @@ impl Runtime {
                 registration: None,
                 replace: true,
                 pending: None,
+                diagnostic: diagnostic::BatchCounters::default(),
             },
         )
     }
