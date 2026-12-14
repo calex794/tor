@@ -124,7 +124,11 @@ impl PgEditorial {
         slot: PromotionSlot,
         host: Option<i64>,
     ) -> Result<bool, EditorialError> {
-        Ok(sqlx::query_scalar(
+        // A cancelled client future alone does not stop a PostgreSQL lock wait.
+        // Bound the hint on the server before returning its connection to the pool.
+        let mut tx = self.pool.begin().await?;
+        limits(&mut tx, true).await?;
+        let present = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM editorial_campaigns c
              JOIN rec_materializable_books b ON b.id=c.book_id
              WHERE c.slot=$1 AND c.status='active'
@@ -133,8 +137,10 @@ impl PgEditorial {
         )
         .bind(slot.as_str())
         .bind(host)
-        .fetch_one(&self.pool)
-        .await?)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(present)
     }
 
     pub(super) async fn live_cards(

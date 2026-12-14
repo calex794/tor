@@ -17,6 +17,7 @@ pub(crate) struct HomePriority {
     strip: Vec<HomeCard>,
     featured: Vec<EditorialCard>,
     started: Instant,
+    selection_available: bool,
 }
 
 impl HomePriority {
@@ -58,11 +59,12 @@ impl DisplayRuntime {
             strip: Vec::new(),
             featured: Vec::new(),
             started,
+            selection_available: false,
         };
         if !self.enabled {
             return priority;
         }
-        let strip = tokio::time::timeout(SELECT, async {
+        let Some(strip) = tokio::time::timeout(SELECT, async {
             if !self
                 .store
                 .has_live_candidates(PromotionSlot::HomePromoStrip, None)
@@ -76,13 +78,18 @@ impl DisplayRuntime {
         .await
         .ok()
         .flatten()
-        .unwrap_or_default();
+        else {
+            // An unavailable hint is not an empty pool. Avoid further attempts
+            // against the same dependency within this request.
+            return priority;
+        };
         if strip.iter().any(HomeCard::is_editorial) {
+            priority.selection_available = true;
             priority.strip = strip;
             return priority;
         }
         let budget = TOTAL.saturating_sub(started.elapsed()).min(FALLBACK);
-        priority.featured = tokio::time::timeout(budget, async {
+        let Some(featured) = tokio::time::timeout(budget, async {
             if !self
                 .store
                 .has_live_candidates(PromotionSlot::HomeFeatured, None)
@@ -100,7 +107,11 @@ impl DisplayRuntime {
         .await
         .ok()
         .flatten()
-        .unwrap_or_default();
+        else {
+            return priority;
+        };
+        priority.featured = featured;
+        priority.selection_available = true;
         priority
     }
 
@@ -113,7 +124,7 @@ impl DisplayRuntime {
         excluded: &[i64],
         issuer: Option<&dyn ObservationIssuer>,
     ) -> HomeMarkup {
-        if !self.enabled {
+        if !self.enabled || !priority.selection_available {
             return HomeMarkup {
                 strip: String::new(),
                 featured: String::new(),
@@ -169,6 +180,7 @@ mod tests {
                 slot: PromotionSlot::HomeFeatured,
             }],
             started: Instant::now(),
+            selection_available: true,
         };
         assert_eq!(priority.reserved(), vec![7, 9]);
     }
