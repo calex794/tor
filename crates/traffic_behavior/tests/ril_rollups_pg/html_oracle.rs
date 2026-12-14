@@ -33,12 +33,11 @@ async fn fixed_reader(f: &Fixture, anchor: i64) -> PgPool {
         .connect_with(options)
         .await
         .unwrap();
-    let identity: (String, String, i64) = sqlx::query_as(
-        "SELECT current_database(),current_user,extract(epoch FROM now())::bigint",
-    )
-    .fetch_one(&pool)
-    .await
-    .unwrap();
+    let identity: (String, String, i64) =
+        sqlx::query_as("SELECT current_database(),current_user,extract(epoch FROM now())::bigint")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!(identity, ("tor_ci".into(), "tor_app".into(), now));
     pool
 }

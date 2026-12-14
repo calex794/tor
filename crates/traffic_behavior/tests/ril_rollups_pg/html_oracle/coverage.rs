@@ -1,8 +1,6 @@
 //! H health is distinct from F card health: no card settlement tail.
 use super::{fixed_reader, Fixture, HOUR};
-use tor_traffic_behavior::{
-    domain::html_health::HtmlHealthPeriod, repositories::PgFlowAudience,
-};
+use tor_traffic_behavior::{domain::html_health::HtmlHealthPeriod, repositories::PgFlowAudience};
 
 const H: i64 = HOUR * 1000;
 const START: i64 = -180 * 24 * H;
@@ -161,7 +159,11 @@ async fn html_health_matches_independent_interval_and_loss_oracle() {
             vec![full, worker(-50 * H, -49 * H, Some(-49 * H))],
             vec![],
         ),
-        ("overlapping loss flags", vec![full, worker(-48 * H, 0, None)], flags),
+        (
+            "overlapping loss flags",
+            vec![full, worker(-48 * H, 0, None)],
+            flags,
+        ),
     ];
     for (name, workers, flags) in scenarios {
         load(&f, anchor, &workers, &flags).await;

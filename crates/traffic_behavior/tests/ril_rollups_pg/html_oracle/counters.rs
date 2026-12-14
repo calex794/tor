@@ -34,8 +34,7 @@ fn add(target: &mut Option<i64>, value: i64) {
 fn batch(anchor: i64, run: usize, expected: &mut Ledger) -> RollupDelta {
     let mut delta = RollupDelta::default();
     let offsets = [
-        -4318, -2161, -2160, -721, -720, -337, -336, -169, -168, -49, -48, -25, -24, -2, -1,
-        0, 1,
+        -4318, -2161, -2160, -721, -720, -337, -336, -169, -168, -49, -48, -25, -24, -2, -1, 0, 1,
     ];
     for (index, offset) in offsets.into_iter().enumerate() {
         let hour = anchor + offset * HOUR;
@@ -59,7 +58,10 @@ fn batch(anchor: i64, run: usize, expected: &mut Ledger) -> RollupDelta {
         acquisition_hint: AcquisitionChannel::DirectOrUnknown,
     };
     assert_eq!(delta.record_observed_flow(page, None), Some(false));
-    assert_eq!(delta.record_observed_flow(page, Some(anchor + 1)), Some(false));
+    assert_eq!(
+        delta.record_observed_flow(page, Some(anchor + 1)),
+        Some(false)
+    );
     // These are valid aligned inputs, but outside durable admission bounds.
     for hour in [anchor - 181 * 24 * HOUR, anchor + 48 * HOUR] {
         assert_eq!(delta.record_observed_flow(page, Some(hour)), Some(true));
@@ -220,7 +222,12 @@ async fn ril_batches_and_closed_html_reports_match_independent_input_ledger() {
         let hours = i64::from(days) * 24;
         assert_eq!(report.persisted_discards, 12);
         check(&report.current, &expected, anchor - hours * HOUR, hours);
-        check(&report.previous, &expected, anchor - 2 * hours * HOUR, hours);
+        check(
+            &report.previous,
+            &expected,
+            anchor - 2 * hours * HOUR,
+            hours,
+        );
     }
     pool.close().await;
     f.finish().await;
