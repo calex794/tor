@@ -1,10 +1,17 @@
 //! Evidence-only pool split with the existing three-connection total budget.
 use super::{Counters, Worker};
-use sqlx::{PgPool, postgres::PgPoolOptions};
-use std::sync::{OnceLock, atomic::{AtomicU64, Ordering}};
-use std::time::Duration;
+use std::{
+    error::Error,
+    sync::{
+        OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+};
 use tor_books::repositories::PgCatalog;
-use tor_recommendations::{domain::exposure::ExposureError, repositories::exposure::{PgExposure, PgExposureHealth}};
+use tor_recommendations::{
+    domain::exposure::ExposureError,
+    repositories::exposure::{PgExposure, PgExposureHealth},
+};
 
 const DSN: &str = "postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci";
 static MODE: OnceLock<Option<&'static str>> = OnceLock::new();
@@ -29,24 +36,10 @@ pub(super) fn mode() -> Option<&'static str> {
     })
 }
 
-async fn restricted_pool(max: u32) -> Result<PgPool, sqlx::Error> {
-    let pool = PgPoolOptions::new()
-        .max_connections(max)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(DSN)
-        .await?;
-    let role: String = sqlx::query_scalar("SELECT current_user").fetch_one(&pool).await?;
-    if role != "tor_app" {
-        return Err(sqlx::Error::Protocol("wrong CI role".into()));
-    }
-    Ok(pool)
-}
-
 /// Outside the exact guarded CI branch, use the unmodified normal constructor.
-pub async fn connect_catalog_for_pool_ci(url: &str) -> Result<PgCatalog, sqlx::Error> {
+pub async fn connect_catalog_for_pool_ci(url: &str) -> Result<PgCatalog, Box<dyn Error>> {
     if url == DSN && mode() == Some("split") {
-        let catalog = PgCatalog::new(restricted_pool(2).await?);
-        catalog.probe().await?;
+        let catalog = PgCatalog::connect_flow_pool_ci(url, 2).await?;
         eprintln!("HOME_FLOW_POOL split foreground=2 worker=1 total=3");
         return Ok(catalog);
     }
@@ -57,9 +50,9 @@ pub async fn connect_catalog_for_pool_ci(url: &str) -> Result<PgCatalog, sqlx::E
     Ok(catalog)
 }
 
-pub(super) async fn split_worker_pool(worker: &mut Worker) -> Result<(), sqlx::Error> {
+pub(super) async fn split_worker_pool(worker: &mut Worker) -> Result<(), Box<dyn Error>> {
     if mode() == Some("split") {
-        let pool = restricted_pool(1).await?;
+        let pool = PgCatalog::connect_flow_pool_ci(DSN, 1).await?.into_pool();
         worker.store = PgExposure::new(pool.clone());
         worker.health = PgExposureHealth::new(pool);
     }
