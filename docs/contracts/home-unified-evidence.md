@@ -49,3 +49,8 @@ Updated 2026-12-14. This register is a navigation/decision index, not a second p
 - Existing plan and contention register: #1855 tests/load/home_rank_sustained/HYPOTHESES.md.
 
 No main/VPS changes or activation. Keep historical experiment thresholds intact. This is a selective register of the directly relevant evidence, not an exhaustive audit of the entire project.
+
+## Current work — U02/U03, 2026-12-14
+
+- #1890: applied all 20 exact rustfmt hunks from job 151916968314. Rules job 151916750831 ran 1188 tests, two failed solely on dispatch counts (59 vs 58 commerce, 176 vs 175 total). Updated the count and timing expectations, asserted exact single invocation/order of home_rank_pg_, and added a fail-fast regression. New CI not yet accepted.
+- [#1891 — U03-H01](https://github.com/calex794/tor/pull/1891), head 4f3bd468: 11 cases per scale and 330 planned EXPLAINs comparing original exact HOME-05F4, range-driven acquisition, and ordered relational postings; projection bytes/build time and exact whole-candidate row parity. Separate evidence-only branch based on #1862, never merge; no dependency on #1890 Rust compile. Pending actual CI. Existing GIN and ordered-list lessons reused; no repeated Matras/RSS microbenchmark.
