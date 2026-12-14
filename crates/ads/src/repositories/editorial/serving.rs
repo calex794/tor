@@ -1,4 +1,4 @@
-use super::{limits, PgEditorial};
+use super::{begin_read, limits, PgEditorial};
 use crate::domain::editorial::*;
 use crate::domain::home_allocation::MAX_CANDIDATES;
 use crate::domain::home_mix::{allocate, Candidate, Policy, Source};
@@ -126,14 +126,7 @@ impl PgEditorial {
     ) -> Result<bool, EditorialError> {
         // Keep the same server-side bounds even if the caller cancels. Set up
         // the read-only transaction in one round trip, before touching storage.
-        let mut tx = self
-            .pool
-            .begin_with(
-                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
-                 SET LOCAL statement_timeout='750ms';
-                 SET LOCAL lock_timeout='75ms'",
-            )
-            .await?;
+        let mut tx = begin_read(&self.pool).await?;
         let present = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM editorial_campaigns c
              JOIN rec_materializable_books b ON b.id=c.book_id
@@ -161,8 +154,7 @@ impl PgEditorial {
         {
             return Err(EditorialError::Invalid);
         }
-        let mut tx = self.pool.begin().await?;
-        limits(&mut tx, true).await?;
+        let mut tx = begin_read(&self.pool).await?;
         let weighted_home = slot == PromotionSlot::HomePromoStrip;
         let query = sqlx::query(if weighted_home {
             WEIGHTED_HOME_SQL
