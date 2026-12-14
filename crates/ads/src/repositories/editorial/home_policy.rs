@@ -123,25 +123,19 @@ impl HomePolicyStore for PgEditorial {
                 (by_revision(&mut tx, revision).await?.policy, Some(revision))
             }
         };
-        if let Some(saved) = receipt(
-            &mut tx,
-            actor,
-            &key_hash,
-            command,
-            policy,
-            restored_from,
-        )
-        .await?
+        if let Some(saved) =
+            receipt(&mut tx, actor, &key_hash, command, policy, restored_from).await?
         {
             tx.commit().await?;
             return Ok(saved);
         }
         // The successor PK and immutable predecessor FK implement CAS. The
         // loser of a concurrent insert can only replay its own exact receipt.
-        let current: i64 =
-            sqlx::query_scalar("SELECT revision FROM home_policy_revisions ORDER BY revision DESC LIMIT 1")
-                .fetch_one(&mut *tx)
-                .await?;
+        let current: i64 = sqlx::query_scalar(
+            "SELECT revision FROM home_policy_revisions ORDER BY revision DESC LIMIT 1",
+        )
+        .fetch_one(&mut *tx)
+        .await?;
         let inserted = if current == command.expected_revision {
             sqlx::query(
                 "INSERT INTO home_policy_revisions
