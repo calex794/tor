@@ -193,7 +193,7 @@ async fn closed_health_reports_match_independent_coverage_oracle() {
             assert_eq!(
                 [health.current, health.previous],
                 oracle,
-                "{name}, {days} days"
+                "exposure coverage oracle: {name}, {days} days"
             );
         }
     }

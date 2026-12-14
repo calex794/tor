@@ -96,9 +96,8 @@ fn trajectory(
         if rng.uniform() < profile.switch {
             high = !high;
         }
-        let index = usize::from(day % 7 >= 5)
-            + 2 * usize::from(high)
-            + 4 * usize::from(day >= start);
+        let index =
+            usize::from(day % 7 >= 5) + 2 * usize::from(high) + 4 * usize::from(day >= start);
         let draw = rng.uniform();
         let count = tables[index].partition_point(|&p| p < draw);
         assert!(count < tables[index].len());
@@ -151,7 +150,11 @@ pub(super) fn run(policies: &[Policy], warmup: usize, seed: u32) -> [[Vec<Score>
     std::array::from_fn(|profile| {
         std::array::from_fn(|effect| {
             let derived = seed
-                .wrapping_add(u32::try_from(profile + 1).unwrap().wrapping_mul(0x9e37_79b9))
+                .wrapping_add(
+                    u32::try_from(profile + 1)
+                        .unwrap()
+                        .wrapping_mul(0x9e37_79b9),
+                )
                 .wrapping_add(u32::try_from(effect + 1).unwrap().wrapping_mul(0x85eb_ca6b));
             scenario(
                 policies,

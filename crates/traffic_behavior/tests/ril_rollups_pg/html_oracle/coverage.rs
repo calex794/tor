@@ -177,7 +177,7 @@ async fn html_health_matches_independent_interval_and_loss_oracle() {
             assert_eq!(
                 [health.current, health.previous],
                 reference(days, &workers, &flags),
-                "{name}, {days} days"
+                "HTML coverage oracle: {name}, {days} days"
             );
         }
     }
