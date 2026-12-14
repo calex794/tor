@@ -1,4 +1,4 @@
-name: TOR M9b sustained HTTP diagnostic
+name: TOR HOME FLOW paired HTTP diagnostic
 on:
   pull_request:
     paths:
@@ -11,13 +11,14 @@ concurrency:
   cancel-in-progress: true
 jobs:
   sustained-home:
-    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-rank-sustained-01'
+    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-flow-ab-01'
     runs-on: ubuntu-24.04
     timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
         books: [100000, 1000000]
+        flow: ['on', 'off']
     services:
       postgres:
         image: postgres:18
@@ -86,12 +87,13 @@ jobs:
       - name: Sustained home traffic and mixed writes
         env:
           HOME_LOAD_BOOKS: ${{ matrix.books }}
+          HOME_FLOW_MODE: ${{ matrix.flow }}
         run: bash tests/load/home_rank_sustained/run.sh
       - name: Preserve numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-home-rank-sustained-${{ matrix.books }}
+          name: tor-home-flow-${{ matrix.books }}-${{ matrix.flow }}
           path: ${{ runner.temp }}/tor-home-rank-sustained
           retention-days: 7
           if-no-files-found: warn
