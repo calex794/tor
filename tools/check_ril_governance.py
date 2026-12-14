@@ -3352,7 +3352,9 @@ def check(root: Path = ROOT) -> list[str]:
             except OSError:
                 source_cache[path]["session_user"] = ""
         if (entry.get("source") == "crates/web/src/editorial_http/mod.rs"
-                and entry.get("handler") in {"admin::page", "admin::submit"}):
+                and entry.get("handler") in {
+                    "admin::page", "admin::submit", "home_admin::page", "home_admin::submit",
+                }):
             child = _strip_comments(_production(path.read_text(encoding="utf-8")))
             imported = re.search(r"use\s+super::\{[^}]*\badministrator\b", child)
             parent = _functions((root / entry["source"]).read_text(encoding="utf-8"))
