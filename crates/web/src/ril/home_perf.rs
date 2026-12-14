@@ -75,10 +75,7 @@ tokio::task_local! {
     static REPORT: RefCell<Report>;
 }
 
-pub(super) async fn observe<F: Future>(
-    future: F,
-    sampled: bool,
-) -> (F::Output, Option<Report>) {
+pub(super) async fn observe<F: Future>(future: F, sampled: bool) -> (F::Output, Option<Report>) {
     if !sampled {
         return (future.await, None);
     }
