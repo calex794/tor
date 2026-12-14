@@ -1,10 +1,7 @@
 //! Exact full HOME-05F4 candidate and allocation oracle for the indexed route.
 use super::super::{home::cards_from_rows, PgEditorial};
 use super::*;
-use crate::{
-    domain::{editorial::HomeCard, home_policy::HomePolicy},
-    services::home::HomeShelfStore,
-};
+use crate::{domain::home_policy::HomePolicy, services::home::HomeShelfStore};
 
 mod fixture;
 mod journal;
@@ -55,20 +52,6 @@ fn candidates(rows: &[PgRow]) -> Vec<Candidate> {
     keys
 }
 
-fn card_keys(cards: Vec<HomeCard>) -> Vec<(i64, String, Option<(i64, i64)>)> {
-    cards
-        .into_iter()
-        .map(|card| match card {
-            HomeCard::Organic { book_id, title } => (book_id, title, None),
-            HomeCard::Editorial(card) => (
-                card.book_id,
-                card.title,
-                Some((card.campaign_id, card.revision)),
-            ),
-        })
-        .collect()
-}
-
 async fn published(cache: &Cache) -> Arc<Generation> {
     let _refresh = tokio::time::timeout(Duration::from_secs(12), cache.refresh_gate.lock())
         .await
@@ -109,10 +92,13 @@ async fn parity(
             .await
             .unwrap()
             .unwrap();
-        let actual = card_keys(cards_from_rows(actual, None, interests, policy).unwrap());
-        let expected = card_keys(cards_from_rows(expected, None, interests, policy).unwrap());
+        // Compare the complete ordered cards, including promotion slot and receipt.
+        let actual = cards_from_rows(actual, None, interests, policy).unwrap();
+        let expected = cards_from_rows(expected, None, interests, policy).unwrap();
         assert_eq!(actual, expected);
-        assert!(actual.iter().all(|card| !excluded.contains(&card.0)));
+        assert!(actual
+            .iter()
+            .all(|card| !excluded.contains(&card.book_id())));
     }
     tx.commit().await.unwrap();
     receipt
