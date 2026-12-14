@@ -3,7 +3,7 @@ use super::*;
 use super::super::{model::Viewer, ranked::RankedIndex};
 use std::time::Instant;
 
-fn book(id: u64) -> Book {
+pub(super) fn book(id: u64) -> Book {
     Book {
         id,
         created: (id.wrapping_mul(7919))%100003,
@@ -15,7 +15,7 @@ fn book(id: u64) -> Book {
     }
 }
 
-fn baseline(books: &[Book], ranked: &RankedIndex, level: usize, bucket: u64,
+pub(super) fn baseline(books: &[Book], ranked: &RankedIndex, level: usize, bucket: u64,
             hidden: &[u64], valid: bool, all_hidden: bool) -> (Vec<u64>,Vec<u64>) {
     let viewer=Viewer {
         level: level as u8, valid, all_hidden, bucket,
@@ -60,7 +60,7 @@ fn compare(books: &[Book], ranked: &RankedIndex, block: &BlockIndex,
     cases
 }
 
-fn apply(books: &mut Vec<Book>, changes: &[(u64,Option<Book>)]) {
+pub(super) fn apply(books: &mut Vec<Book>, changes: &[(u64,Option<Book>)]) {
     for &(id,new) in changes {
         match (books.binary_search_by_key(&id,|b| b.id),new) {
             (Ok(i),Some(b)) => books[i]=b,
@@ -80,7 +80,7 @@ fn source_equal(books: &[Book], block: &BlockIndex) {
     }
 }
 
-fn changes(books: &[Book], n: usize, step: usize) -> Vec<(u64,Option<Book>)> {
+pub(super) fn changes(books: &[Book], n: usize, step: usize) -> Vec<(u64,Option<Book>)> {
     let mut result=Vec::new();
     for i in 0..n {
         let pos=(i*books.len()/n+step*17)%books.len();
