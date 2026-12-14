@@ -240,7 +240,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
     let mut html_collector = None;
     let app = match env::var("DATABASE_URL") {
         Ok(url) if !demo => {
-            let catalog = PgCatalog::connect(&url).await?;
+            let catalog = tor_web::flow_exposure::connect_catalog_for_pool_ci(&url).await?;
             // Share one bounded pool across the catalog, reader and accounts,
             // respecting tor_app's six-connection server limit.
             let pool = catalog.pool();
