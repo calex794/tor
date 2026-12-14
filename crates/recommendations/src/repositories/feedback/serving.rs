@@ -86,15 +86,15 @@ impl PgRecommendations {
         self.catalog_feed(actor, seed, &[], limit).await
     }
 
-    /// The home renderer reserves six organic shelves (72) and a mixed
-    /// strip (40). Exclude their canonical IDs before the catalogue LIMIT.
+    /// The home renderer reserves six organic shelves (72), a mixed
+    /// strip (40) and a strict fallback (4). Exclude before catalogue LIMIT.
     pub async fn home_feed_excluding(
         &self,
         actor: Option<i64>,
         occupied: &[i64],
         limit: usize,
     ) -> Result<Feed, FeedbackError> {
-        if occupied.len() > 112
+        if occupied.len() > 116
             || occupied.iter().any(|&id| id <= 0)
             || actor.is_some_and(|id| id <= 0)
             || !(1..=MAX_ITEMS).contains(&limit)
