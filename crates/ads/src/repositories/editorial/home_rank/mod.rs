@@ -12,7 +12,6 @@ mod select;
 mod snapshot;
 
 use super::limits;
-use tor_contracts::recommendation::ReaderInterests;
 use crate::domain::editorial::{EditorialError, Viewer};
 use snapshot::{Generation, Token};
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
@@ -20,6 +19,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
+use tor_contracts::recommendation::ReaderInterests;
 
 const HYDRATE: &str = include_str!("hydrate.sql");
 const MAX_HIDDEN: usize = 4096;
