@@ -16,7 +16,7 @@ url = os.environ["TEST_DATABASE_URL"]
 assert os.environ["GITHUB_ACTIONS"] == "true"
 assert os.environ["GITHUB_EVENT_NAME"] == "pull_request"
 assert os.environ["GITHUB_REPOSITORY"] == "calex794/tor"
-assert os.environ["GITHUB_HEAD_REF"] == "i/tor-home-delta-keyed-01"
+assert os.environ["GITHUB_HEAD_REF"] == "i/tor-home-delta-retention-01"
 assert url == "postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci"
 
 root = Path("crates/ads/src/repositories/editorial/home_rank")
@@ -155,6 +155,7 @@ for name, mutation, revisions, expected_mode, keys in cases:
         """
 CREATE TEMP TABLE ci_range ON COMMIT DROP AS
 SELECT n.revision-m.revision AS span,
+       m.revision>=(SELECT floor_revision FROM public.home_rank_ci_retention WHERE singleton) AS retained,
        n.lower_stamp>=m.lower_stamp AND n.lower_stamp<m.upper_stamp AS in_window,
        (SELECT count(DISTINCT j.revision) FROM public.home_rank_ci_delta j
         WHERE j.revision>m.revision AND j.revision<=n.revision) AS seen,
@@ -167,9 +168,9 @@ CROSS JOIN ci_now n CROSS JOIN ci_meta m
 WHERE j.revision>m.revision AND j.revision<=n.revision AND j.book_id>0
 ORDER BY j.book_id LIMIT 1025;
 CREATE TEMP TABLE ci_decision ON COMMIT DROP AS
-SELECT span,in_window,seen,barrier,(SELECT count(*) FROM ci_delta_keys) AS keys,
+SELECT span,retained,in_window,seen,barrier,(SELECT count(*) FROM ci_delta_keys) AS keys,
        CASE WHEN NOT in_window THEN 'time_edge'
-            WHEN span<0 OR seen<>span THEN 'gap'
+            WHEN NOT retained OR span<0 OR seen<>span THEN 'gap'
             WHEN barrier THEN 'barrier'
             WHEN (SELECT count(*) FROM ci_delta_keys)>1024 THEN 'too_many'
             ELSE 'delta' END AS mode
