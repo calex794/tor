@@ -3,12 +3,13 @@
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$GITHUB_EVENT_NAME" == pull_request &&
    "$GITHUB_REPOSITORY" == calex794/tor &&
-   "$GITHUB_HEAD_REF" == i/tor-home-flow-ab-01 &&
+   "$GITHUB_HEAD_REF" == i/tor-home-plan-ab-01 &&
    "$PGHOST" == 127.0.0.1 && "$PGDATABASE" == postgres && "$PGUSER" == postgres &&
    "$TEST_DATABASE_URL" == postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci &&
    "$MIGRATOR_URL" == postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci &&
-   ( "$HOME_LOAD_BOOKS" == 100000 || "$HOME_LOAD_BOOKS" == 1000000 ) &&
-   ( "$HOME_FLOW_MODE" == on || "$HOME_FLOW_MODE" == off ) ]] || exit 1
+   "$HOME_LOAD_BOOKS" == 1000000 && "$HOME_FLOW_MODE" == off &&
+   ( "$HOME_PLAN_MODE" == auto || "$HOME_PLAN_MODE" == force_custom_plan ||
+     "$HOME_PLAN_MODE" == force_generic_plan ) ]] || exit 1
 [[ "$(psql -X -qAt -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" \
   -c 'SELECT current_database(),current_user')" == 'tor_ci|tor_app' ]] || exit 1
 dir=tests/load/home_rank_sustained
@@ -57,6 +58,12 @@ export HOME_REC_FEED_ORACLE="$out/rec.json"
 app -f "$dir/eligibility.sql" > "$HOME_MIXED_ORACLE"
 app -f "$dir/releases.sql" > "$HOME_RELEASE_ORACLE"
 python3 "$dir/rec_oracle.py"
+
+# Only the disposable application role, after seeding/oracle creation.
+# All subsequent server connections inherit the selected setting.
+psql -X -v ON_ERROR_STOP=1 -c "ALTER ROLE tor_app IN DATABASE tor_ci SET plan_cache_mode TO '$HOME_PLAN_MODE'"
+app -c 'SHOW plan_cache_mode' > "$out/plan-mode.txt"
+[[ "$(cat "$out/plan-mode.txt")" == "$HOME_PLAN_MODE" ]] || exit 1
 
 server_pid=''
 monitor_pid=''
@@ -135,12 +142,15 @@ write_mix() {
   done
 }
 
-for phase in sql-control ranked-warm ranked-steady ranked-mixed; do
+for phase in sql-control ranked-warm guest-steady member-steady ranked-steady ranked-mixed; do
   trial="$out/$phase"
   mkdir -p "$trial"
+  cohort=mixed
   case "$phase" in
     sql-control) ranked=0; mode=control; rate=25; seconds=15 ;;
     ranked-warm) ranked=1; mode=steady; rate=25; seconds=15 ;;
+    guest-steady) ranked=1; mode=steady; rate=50; seconds=60; cohort=guest ;;
+    member-steady) ranked=1; mode=steady; rate=50; seconds=60; cohort=member ;;
     *) ranked=1; mode=steady; rate=100; seconds=60 ;;
   esac
   flow_snapshot > "$trial/flow-before-start.tsv"
@@ -152,7 +162,7 @@ for phase in sql-control ranked-warm ranked-steady ranked-mixed; do
     writer_pid=$!
   fi
   result=PASS
-  HOME_LOAD_MODE="$mode" HOME_LOAD_RATE="$rate" HOME_LOAD_SECONDS="$seconds" \
+  HOME_COHORT="$cohort" HOME_LOAD_MODE="$mode" HOME_LOAD_RATE="$rate" HOME_LOAD_SECONDS="$seconds" \
     k6 run --summary-export "$trial/summary.json" "$dir/home.js" \
     2>&1 | tee "$trial/k6.log" || result=FAIL
   if [[ -n "$writer_pid" ]]; then
@@ -164,5 +174,6 @@ for phase in sql-control ranked-warm ranked-steady ranked-mixed; do
   cleanup
   flow_snapshot > "$trial/flow-after-stop.tsv"
 done
+python3 "$dir/plan_probe.py" "$out"
 python3 "$dir/report.py" "$out" "$HOME_LOAD_BOOKS"
 git diff --exit-code
