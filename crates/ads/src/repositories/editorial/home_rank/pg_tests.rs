@@ -7,6 +7,9 @@ use crate::{
 };
 
 mod fixture;
+mod journal;
+mod publication;
+mod retention;
 use fixture::Fixture;
 
 type Candidate = (
@@ -79,7 +82,7 @@ async fn parity(
     viewer: Option<&Viewer>,
     interests: &ReaderInterests,
     excluded: &[i64],
-) {
+) -> Vec<Candidate> {
     let mut tx = fixture.pool.begin().await.unwrap();
     limits(&mut tx, true).await.unwrap();
     let actual = read_generation(&mut tx, generation, viewer, interests, excluded)
@@ -89,7 +92,8 @@ async fn parity(
     let expected = PgEditorial::sql_home_rows_in(&mut tx, viewer, interests, excluded)
         .await
         .unwrap();
-    assert_eq!(candidates(&actual), candidates(&expected));
+    let receipt = candidates(&actual);
+    assert_eq!(receipt, candidates(&expected));
     let policies = [
         HomePolicy::default(),
         HomePolicy::new(20, 3, 80, 30, 17).unwrap(),
@@ -111,6 +115,19 @@ async fn parity(
         assert!(actual.iter().all(|card| !excluded.contains(&card.0)));
     }
     tx.commit().await.unwrap();
+    receipt
+}
+
+async fn neutral_parity(
+    fixture: &Fixture,
+    generation: &Generation,
+    viewer: Option<&Viewer>,
+) -> Vec<Candidate> {
+    parity(fixture, generation, viewer, &ReaderInterests::default(), &[]).await
+}
+
+async fn neutral_rows(cache: &Cache, pool: &PgPool) -> Result<Vec<PgRow>, EditorialError> {
+    cache.rows(pool, None, &ReaderInterests::default(), &[]).await
 }
 
 #[tokio::test]
