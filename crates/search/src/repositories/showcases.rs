@@ -147,6 +147,58 @@ macro_rules! release_sql {
     };
 }
 
+// R5 walks ordered release facts. Keep the same live chapter, book and
+// session predicates before LIMIT in the initial and recursive branches.
+macro_rules! authorized_release {
+    ($filter:expr) => {
+        concat!(
+            "FROM public.home_release_facts f
+JOIN books b ON b.id=f.book_id AND b.visibility='public' AND b.visibility_status='active'
+               AND b.access_level='basic'
+               AND b.lifecycle_status NOT IN ('pending_deletion','ordinary_deleted')
+               AND NOT b.admin_hold AND NOT b.is_deleted
+JOIN LATERAL (
+ SELECT 1 AS authorized FROM chapters c
+        JOIN chapter_publications p ON p.chapter_id=c.id
+        JOIN chapter_versions v ON v.id=p.version_id AND v.chapter_id=c.id
+ WHERE c.id=f.chapter_id AND c.book_id=f.book_id AND c.visibility='public' AND c.access_level='free'
+               AND NOT c.admin_hold AND NOT c.is_deleted
+               AND (c.reader_released_at IS NULL OR c.reader_released_at<=now())
+ OFFSET 0
+) live ON true
+WHERE true ",
+            $filter
+        )
+    };
+}
+
+macro_rules! ordered_release_sql {
+    ($filter:expr) => {
+        concat!(
+            "WITH RECURSIVE chosen AS (
+ (SELECT f.book_id,f.chapter_id,f.released_at,ARRAY[f.book_id] AS seen,1 AS n ",
+            authorized_release!($filter),
+            "              ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 1)
+ UNION ALL
+ SELECT x.book_id,x.chapter_id,x.released_at,array_append(r.seen,x.book_id),r.n+1
+ FROM chosen r
+ CROSS JOIN LATERAL (
+   SELECT f.book_id,f.chapter_id,f.released_at ",
+            authorized_release!($filter),
+            "     AND (f.released_at,f.book_id,f.chapter_id)<(r.released_at,r.book_id,r.chapter_id)
+     AND f.book_id<>ALL(r.seen)
+   ORDER BY f.released_at DESC,f.book_id DESC,f.chapter_id DESC LIMIT 1
+ ) x
+ WHERE r.n<$1
+)
+SELECT b.id,b.title,b.target_language,b.author_name,b.genres,b.tags,b.fandoms
+FROM chosen r JOIN books b ON b.id=r.book_id
+WHERE $1>0
+ORDER BY r.released_at DESC,r.book_id DESC "
+        )
+    };
+}
+
 #[async_trait]
 impl ReleaseShowcaseRepository for PgShowcases {
     async fn recent_free_releases(&self, limit: usize) -> Result<Vec<SearchBook>, SearchError> {
@@ -156,20 +208,42 @@ impl ReleaseShowcaseRepository for PgShowcases {
         // B owns immutable chapter_first_release_events. Editing an existing
         // chapter does not promote it, and a revoked publication disappears.
         // This is not a notification queue, popularity score or insertion order.
-        let sql = if self.session_digest.is_some() {
-            release_sql!(reader_filter!("$2"))
+        let limit = i64::try_from(limit).map_err(|_| SearchError::Invalid)?;
+        let fetch = |sql: &'static str| {
+            let query = sqlx::query(sql).bind(limit);
+            let query = match &self.session_digest {
+                Some(digest) => query.bind(digest.as_slice()),
+                None => query,
+            };
+            query.fetch_all(&self.pool)
+        };
+        let (ordered, legacy) = if self.session_digest.is_some() {
+            (
+                ordered_release_sql!(reader_filter!("$2")),
+                release_sql!(reader_filter!("$2")),
+            )
         } else {
-            release_sql!("")
+            (ordered_release_sql!(""), release_sql!(""))
         };
-        let query = sqlx::query(sql).bind(i64::try_from(limit).map_err(|_| SearchError::Invalid)?);
-        let query = match &self.session_digest {
-            Some(digest) => query.bind(digest.as_slice()),
-            None => query,
+        let rows = match fetch(ordered).await {
+            Ok(rows) => rows,
+            Err(error)
+                if error
+                    .as_database_error()
+                    .is_some_and(|db| db.code().as_deref() == Some("42P01")) =>
+            {
+                let absent: bool =
+                    sqlx::query_scalar("SELECT to_regclass('public.home_release_facts') IS NULL")
+                        .fetch_one(&self.pool)
+                        .await
+                        .map_err(|_| SearchError::Unavailable)?;
+                if !absent {
+                    return Err(SearchError::Unavailable);
+                }
+                fetch(legacy).await.map_err(|_| SearchError::Unavailable)?
+            }
+            Err(_) => return Err(SearchError::Unavailable),
         };
-        let rows = query
-            .fetch_all(&self.pool)
-            .await
-            .map_err(|_| SearchError::Unavailable)?;
         rows.into_iter().map(decode_book).collect()
     }
 }

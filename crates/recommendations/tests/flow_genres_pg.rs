@@ -410,3 +410,6 @@ async fn closed_windows_use_exact_utc_hours_in_dst_and_fractional_offset_session
     }
     f.cleanup().await;
 }
+
+#[path = "flow_genres_pg/oracle.rs"]
+mod oracle;

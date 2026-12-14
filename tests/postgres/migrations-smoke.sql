@@ -213,3 +213,35 @@ $promo_home_slot$;
 -- FND-00: both fresh and upgraded PG18 must reject unsafe bodyless paid
 -- publication but allow an exact verified S3 receipt and immutable manifest.
 \ir fnd00-bodyless-paid.sql
+
+-- HOME-PERF: fresh and retained installations have the same valid partial
+-- recent-order index. It must remain nonunique and never grant authority.
+DO $rec_recent_order$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_index i
+        JOIN pg_class ix ON ix.oid=i.indexrelid
+        JOIN pg_am am ON am.oid=ix.relam
+        WHERE i.indexrelid=to_regclass('public.books_rec_catalog_recent_order_idx')
+          AND i.indrelid='public.books'::regclass
+          AND i.indisvalid AND i.indisready AND NOT i.indisunique
+          AND i.indnkeyatts=2 AND i.indnatts=2
+          AND am.amname='btree'
+          AND i.indkey::text=(
+              SELECT string_agg(attnum::text,' ' ORDER BY
+                  CASE attname WHEN 'created_at' THEN 1 ELSE 2 END)
+              FROM pg_attribute WHERE attrelid=i.indrelid
+                AND attname IN ('created_at','id') AND NOT attisdropped
+          )
+          AND i.indoption::text='3 3'
+          AND i.indpred IS NOT NULL AND i.indexprs IS NULL
+          AND pg_get_expr(i.indpred,i.indrelid) LIKE '%visibility%'
+          AND pg_get_expr(i.indpred,i.indrelid) LIKE '%visibility_status%'
+          AND pg_get_expr(i.indpred,i.indrelid) LIKE '%pending_deletion%'
+          AND pg_get_expr(i.indpred,i.indrelid) LIKE '%admin_hold%'
+          AND pg_get_expr(i.indpred,i.indrelid) LIKE '%is_deleted%'
+    ) THEN
+        RAISE EXCEPTION 'Missing valid REC catalogue recent-order index';
+    END IF;
+END
+$rec_recent_order$;

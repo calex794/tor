@@ -301,3 +301,4 @@ fn stronger_interest_wins_personal_draws_even_against_maximum_campaign_weight() 
         Err(MixError::Limit)
     );
 }
+mod full_pool;

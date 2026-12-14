@@ -4,12 +4,12 @@ use std::process::Stdio;
 
 pub(super) async fn verify(
     app: &Router,
-    failing: &Router,
+    failing: Option<&Router>,
     pinned: ChapterVersionRef,
     (purchase, buyer): (i64, &str),
-    layer: &str,
+    layer: Option<&str>,
 ) {
-    for (app, failure) in [(app, false), (failing, true)] {
+    for (app, failure) in std::iter::once((app, false)).chain(failing.map(|app| (app, true))) {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:3098")
             .await
             .expect("disposable paid selected-source listener");
@@ -65,5 +65,7 @@ pub(super) async fn verify(
             .lines()
             .any(|line| line == marker));
     }
-    println!("DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK");
+    if layer.is_some() {
+        println!("DROP_U_PAID_SELECTED_SOURCE_CHROMIUM_OK");
+    }
 }
