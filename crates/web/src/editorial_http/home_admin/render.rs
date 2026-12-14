@@ -4,10 +4,7 @@ use crate::pages::{admin_shell, escape_html, layout};
 use axum::{http::StatusCode, response::Html};
 use std::fmt::Write;
 use tor_accounts::services::security::generate_session_token;
-use tor_ads::{
-    domain::home_policy::HomePolicyRevision,
-    services::home_policy::HomePolicyPage,
-};
+use tor_ads::{domain::home_policy::HomePolicyRevision, services::home_policy::HomePolicyPage};
 
 fn hidden(name: &str, value: &str) -> String {
     format!(
@@ -27,9 +24,10 @@ fn security(csrf: &str, expected: i64, action: &str) -> String {
 }
 
 fn revision_description(row: &HomePolicyRevision) -> String {
-    let actor = row
-        .actor_id
-        .map_or_else(|| "Исходная миграция".to_owned(), |id| format!("Администратор №{id}"));
+    let actor = row.actor_id.map_or_else(
+        || "Исходная миграция".to_owned(),
+        |id| format!("Администратор №{id}"),
+    );
     let restored = row.restored_from.map_or_else(String::new, |revision| {
         format!(" · Восстановление ревизии №{revision}")
     });
@@ -80,10 +78,38 @@ pub(super) fn page(report: &HomePolicyPage, csrf: &str) -> Html<String> {
     );
     for field in [
         numeric("slots", "Размер витрины", config.slots(), 10, 40, 1),
-        numeric("editorial_limit", "Лимит продвижения", config.editorial_limit(), 0, 10, 1),
-        numeric("personalization_percent", "Персонализация (%)", config.personalization_percent(), 0, 100, 5),
-        numeric("owner_percent", "Целевая доля владельца (%)", config.owner_percent(), 10, 100, 5),
-        numeric("minimum_organic_slots", "Органический резерв", config.minimum_organic_slots(), 0, 40, 1),
+        numeric(
+            "editorial_limit",
+            "Лимит продвижения",
+            config.editorial_limit(),
+            0,
+            10,
+            1,
+        ),
+        numeric(
+            "personalization_percent",
+            "Персонализация (%)",
+            config.personalization_percent(),
+            0,
+            100,
+            5,
+        ),
+        numeric(
+            "owner_percent",
+            "Целевая доля владельца (%)",
+            config.owner_percent(),
+            10,
+            100,
+            5,
+        ),
+        numeric(
+            "minimum_organic_slots",
+            "Органический резерв",
+            config.minimum_organic_slots(),
+            0,
+            40,
+            1,
+        ),
     ] {
         content.push_str(&field);
     }
@@ -155,9 +181,13 @@ mod tests {
         };
         let html = page(&report, "safe-csrf").0;
         assert!(html.contains("data-home-policy-current=\"2\""));
-        assert_eq!(html.matches("name=\"expected_revision\" value=\"2\"").count(), 2);
+        assert_eq!(
+            html.matches("name=\"expected_revision\" value=\"2\"").count(),
+            2
+        );
         assert!(html.contains("name=\"restore_revision\" value=\"1\""));
-        assert!(html.contains("name=\"editorial_limit\" type=\"number\" value=\"10\" min=\"0\" max=\"10\""));
+        let limit = "name=\"editorial_limit\" type=\"number\" value=\"10\" min=\"0\" max=\"10\"";
+        assert!(html.contains(limit));
         assert!(html.contains("&lt;unsafe&gt;"));
         assert!(!html.contains("<unsafe>"));
         assert!(html.contains("?before=1"));
