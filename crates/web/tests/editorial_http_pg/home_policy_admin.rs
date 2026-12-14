@@ -140,7 +140,9 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
     let restored = html(call(&app, "GET", HOME, cookie, ORIGIN, "").await).await;
     assert!(restored.contains(&format!("Восстановление ревизии №{revision}")));
     assert_eq!(
-        hidden(&restored, "expected_revision").parse::<i64>().unwrap(),
+        hidden(&restored, "expected_revision")
+            .parse::<i64>()
+            .unwrap(),
         next.parse::<i64>().unwrap() + 1
     );
     pg(
@@ -152,7 +154,9 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
     );
     for method in ["GET", "POST"] {
         assert_eq!(
-            call(&app, method, HOME, cookie, ORIGIN, &restore).await.status(),
+            call(&app, method, HOME, cookie, ORIGIN, &restore)
+                .await
+                .status(),
             StatusCode::FORBIDDEN
         );
     }

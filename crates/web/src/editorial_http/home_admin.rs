@@ -17,7 +17,6 @@ use tor_ads::{
 };
 
 pub(super) const HOME_POLICY_PATH: &str = "/odmen/promotion/home";
-const BUDGET: Duration = Duration::from_millis(950);
 
 #[derive(Default, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,7 +40,7 @@ pub(super) async fn page(
         let (csrf, cookies) = state.cookies.csrf_for_page(&headers);
         Ok::<_, StatusCode>(secure(render::page(&report, &csrf), &cookies))
     };
-    match tokio::time::timeout(BUDGET, operation).await {
+    match tokio::time::timeout(Duration::from_millis(950), operation).await {
         Ok(Ok(response)) => response,
         Ok(Err(code)) => secure(code, &[]),
         Err(_) => secure(StatusCode::SERVICE_UNAVAILABLE, &[]),
@@ -129,7 +128,7 @@ pub(super) async fn submit(
             .map_err(status)?;
         Ok::<_, StatusCode>(secure(Redirect::to(HOME_POLICY_PATH), &[]))
     };
-    match tokio::time::timeout(BUDGET, operation).await {
+    match tokio::time::timeout(Duration::from_millis(950), operation).await {
         Ok(Ok(response)) => response,
         Ok(Err(code @ (StatusCode::CONFLICT | StatusCode::UNPROCESSABLE_ENTITY))) => {
             secure((code, render::problem(code)), &[])
