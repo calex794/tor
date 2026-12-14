@@ -12,11 +12,12 @@ use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 const HYDRATE: &str = include_str!("hydrate.sql");
 const MAX_HIDDEN: usize = 4096;
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+const REFRESH_WAIT: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 struct State {
@@ -28,11 +29,27 @@ struct State {
 #[derive(Clone, Default)]
 pub(super) struct Cache {
     slot: Arc<Mutex<State>>,
+    fallback: Arc<Mutex<()>>,
 }
 
 type Authority = (i64, i64, bool, i32, i64, Vec<i64>);
 
 impl Cache {
+    // Wait for at most a small fraction of the existing HTTP budget. This
+    // is called only after rows() has returned and released its checkout.
+    pub(super) async fn wait_for_refresh(&self) -> bool {
+        if self.slot.try_lock().is_ok() {
+            return false;
+        }
+        tokio::time::timeout(REFRESH_WAIT, self.slot.lock())
+            .await
+            .is_ok()
+    }
+
+    pub(super) fn fallback_permit(&self) -> Option<OwnedMutexGuard<()>> {
+        self.fallback.clone().try_lock_owned().ok()
+    }
+
     pub(super) async fn rows(
         &self,
         pool: &PgPool,

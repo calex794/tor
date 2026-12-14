@@ -24,6 +24,8 @@ for name in ("sql-control", "ranked-warm", "ranked-steady", "ranked-mixed"):
     complete = get("home_complete")
     hit = sum(line == "HOME_RANK_LOAD_PATH hit" for line in log)
     fallback = sum(line == "HOME_RANK_LOAD_PATH fallback" for line in log)
+    rejected = sum(line == "HOME_RANK_LOAD_PATH rejected" for line in log)
+    cold = (path / "cold-refresh.log").read_text().splitlines()
     refresh = [line for line in log if line.startswith("HOME_RANK_LOAD_REFRESH ")]
     row = {
         "books": scale, "phase": name, "k6": (path / "result.txt").read_text().strip(),
@@ -39,6 +41,10 @@ for name in ("sql-control", "ranked-warm", "ranked-steady", "ranked-mixed"):
         "p99_ms": get("http_req_duration", "p(99)"),
         "complete_rps": get("home_complete", "rate"),
         "ranked_rows_returned": hit, "fallback_started": fallback,
+        "fallback_rejected": rejected,
+        "cold_refresh_ok": sum("REFRESH ok " in line for line in cold),
+        "cold_capture_evidence": cold,
+        "capture_evidence": [line for line in log if line.startswith("HOME_RANK_CAPTURE_")],
         "refresh_ok": sum("REFRESH ok " in line for line in refresh),
         "refresh_error": sum("REFRESH error " in line for line in refresh),
         "rss_peak_mib": max(rss, default=0) / 1024,
@@ -47,7 +53,8 @@ for name in ("sql-control", "ranked-warm", "ranked-steady", "ranked-mixed"):
     }
     # Path counters describe the actual candidate lookup, not completed pages:
     # a request may be cancelled before the lookup returns or during fallback.
-    row["path_hit_fraction"] = hit / (hit + fallback) if hit + fallback else None
+    outcomes = hit + fallback + rejected
+    row["path_hit_fraction"] = hit / outcomes if outcomes else None
     rows.append(row)
     print("HOME_RANK_SUSTAINED", json.dumps(row), flush=True)
 (root / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
@@ -59,4 +66,5 @@ for row in rows[1:]:
     assert all(row[field] == 0 for field in
                ("acl_errors", "release_errors", "rec_errors", "http_errors")), row
 # Require actual writes; a successful idle benchmark is not mixed acceptance.
-assert rows[-1]["metadata_commits"] >= 100 and rows[-1]["relevant_commits"] >= 20
+# 60-second screening stage, not the five-minute release gate.
+assert rows[-1]["metadata_commits"] >= 20 and rows[-1]["relevant_commits"] >= 4

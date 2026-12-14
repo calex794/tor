@@ -42,14 +42,10 @@ pub(crate) fn configured(
         PgEditorial::new(catalog.pool())
     };
     Some(
-        DisplayRuntime::new(
-            store,
-            PgRecommendations::new(catalog.pool()),
-            authority,
-        )
-        .with_home_pacing(
-            tor_recommendations::repositories::exposure::PgExposure::new(catalog.pool()),
-        ),
+        DisplayRuntime::new(store, PgRecommendations::new(catalog.pool()), authority)
+            .with_home_pacing(tor_recommendations::repositories::exposure::PgExposure::new(
+                catalog.pool(),
+            )),
     )
 }
 

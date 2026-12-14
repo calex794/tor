@@ -2,6 +2,7 @@
 use super::{limits, model::Book, ranked::RankedIndex};
 use crate::domain::editorial::EditorialError;
 use sqlx::PgPool;
+use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct Token(pub i64, pub i64, pub i64);
@@ -21,15 +22,38 @@ pub(super) struct Generation {
 type SourceRow = (i64, i64, i32, bool, Option<i64>);
 
 pub(super) async fn load(pool: &PgPool) -> Result<Generation, EditorialError> {
+    let started = Instant::now();
     let mut tx = pool.begin().await?;
     limits(&mut tx, true).await?;
+    // Only the detached full-catalogue capture gets a separate budget.
+    // Request authorization/hydration and fallback keep their old limits.
+    sqlx::query("SET LOCAL statement_timeout='5s'")
+        .execute(&mut *tx)
+        .await?;
     let (revision, lower, upper) = sqlx::query_as::<_, (i64, i64, i64)>(include_str!("token.sql"))
         .fetch_one(&mut *tx)
         .await?;
     let rows = sqlx::query_as::<_, SourceRow>(include_str!("snapshot.sql"))
         .fetch_all(&mut *tx)
-        .await?;
+        .await
+        .map_err(|error| {
+            eprintln!(
+                "HOME_RANK_CAPTURE_ERROR sqlstate={} elapsed_us={}",
+                error
+                    .as_database_error()
+                    .and_then(|db| db.code())
+                    .as_deref()
+                    .unwrap_or("non_sql"),
+                started.elapsed().as_micros()
+            );
+            error
+        })?;
     tx.commit().await?;
+    eprintln!(
+        "HOME_RANK_CAPTURE_OK rows={} elapsed_us={}",
+        rows.len(),
+        started.elapsed().as_micros()
+    );
     if rows.len() > 1_001_000 || revision <= 0 || lower >= upper {
         return Err(EditorialError::Unavailable);
     }

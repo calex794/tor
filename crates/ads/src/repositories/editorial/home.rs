@@ -32,14 +32,32 @@ impl HomeShelfStore for PgEditorial {
             return Err(EditorialError::Invalid);
         }
         let rows = if let Some(cache) = &self.home_rank {
-            match cache.rows(&self.pool, viewer).await {
+            let mut selected = cache.rows(&self.pool, viewer).await;
+            if selected.is_err() && cache.wait_for_refresh().await {
+                selected = cache.rows(&self.pool, viewer).await;
+            }
+            match selected {
                 Ok(rows) => {
                     eprintln!("HOME_RANK_LOAD_PATH hit");
                     rows
                 }
                 Err(_) => {
+                    let Some(permit) = cache.fallback_permit() else {
+                        eprintln!("HOME_RANK_LOAD_PATH rejected");
+                        return Err(EditorialError::Unavailable);
+                    };
                     eprintln!("HOME_RANK_LOAD_PATH fallback");
-                    self.sql_home_rows(viewer).await?
+                    // The single permit belongs to the task, not the HTTP
+                    // caller. A cancelled request cannot release it while
+                    // the expensive SQL query is still executing.
+                    let store = self.clone();
+                    let viewer = viewer.cloned();
+                    tokio::spawn(async move {
+                        let _permit = permit;
+                        store.sql_home_rows(viewer.as_ref()).await
+                    })
+                    .await
+                    .map_err(|_| EditorialError::Unavailable)??
                 }
             }
         } else {

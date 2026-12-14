@@ -33,3 +33,40 @@ are required for ranked stages. SQL control is comparative evidence only.
 A failure at 1m is capacity evidence, not a reason to weaken timeouts.
 No sustained performance claim before CI results. Peak capacity ramp
 and deployment remain separate.
+
+## HOME-PERF-27: measured failure and bounded recovery screen
+
+Run 49174971247, parent 2a5820f8. Both 300-second scales failed.
+100k steady: 29,970 full / 29,977 attempted, 23 dropped, p95
+114.892 ms, 99.899 full RPS, peak RSS 46.914 MiB. Mixed:
+14,798 full / 29,847 attempted, 154 dropped, p95 1473.356 ms,
+49.165 full RPS, 52 successful rebuilds, 1507 fallback starts,
+737 REC oracle errors, 260 metadata / 52 relevant commits,
+RSS 90.902 MiB. No reported mixed ACL/duplicate or release errors.
+1m steady: zero full / 25,532 attempted, 4469 dropped, p95
+2641.716 ms, 234 failed refreshes, 13,488 fallback starts.
+1m mixed: zero full / 25,468 attempted, 4532 dropped, p95
+2616.652 ms, 231 failed refreshes, 13,491 fallback starts,
+253 metadata / 50 relevant commits, RSS 87.070 MiB.
+The actual SQL timeout logs include the full snapshot capture
+and expensive live fallback. This is not a successful load test
+and does not establish that the pure M9b selector is the bottleneck.
+
+Screen B: keep exact snapshot SQL, epoch and ACL. Give only the
+detached snapshot capture a 5s statement timeout (previous 750ms).
+Log capture duration, row count and SQLSTATE without SQL data.
+No increase to HTTP deadlines, authority, hydrate or original
+fallback SQL limits. After a ranked miss, allow at most 100ms
+waiting for an active refresh, outside a DB checkout. Retry the
+authoritative ranked read once. Permit only one expensive fallback
+per cache; the detached task owns the permit through SQL completion
+even if the HTTP caller is cancelled. Other misses fail closed,
+never serve stale generations or suppress missing-page failures.
+This is a diagnostic hypothesis, not a production policy.
+The same shared application pool remains; no added DB connections.
+Log rejections separately. Capture cold refresh evidence before
+steady traffic. Repeat the same 100k/1m oracle and writer mix for
+60s per 100 RPS stage to screen recovery; keep strict completeness
+and correctness gates. A passing short screen is insufficient for
+promotion; repeat the full 300s before production acceptance.
+No merge to main, no VPS changes.

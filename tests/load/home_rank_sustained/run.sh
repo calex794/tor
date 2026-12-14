@@ -88,17 +88,24 @@ start_server() {
     done
   ) > "$trial/rss-kib.tsv" &
   monitor_pid=$!
-  for _ in 1 2 3; do
-    curl -sS --max-time 10 http://127.0.0.1:3097/ -o /dev/null || true
+  # Cold acquisition is measured separately; sustained tests must not
+  # confuse initial publication with steady serving. A failed warmup
+  # remains evidence and does not turn a later failed stage into PASS.
+  for _ in $(seq 1 12); do
+    curl -sS --max-time 2 http://127.0.0.1:3097/ -o /dev/null || true
+    if [[ "$ranked" == 0 ]] || grep -q '^HOME_RANK_LOAD_REFRESH ok ' "$trial/server.log"; then
+      break
+    fi
     sleep 1
   done
+  grep -E '^HOME_RANK_(CAPTURE|LOAD_REFRESH)' "$trial/server.log" > "$trial/cold-refresh.log" || true
 }
 
 # One writer: visible title edits and relevant order-key edits of a held book.
 # No change to oracle membership, campaign winner, release or REC ordering.
 # Count successful commits and epoch movement, not intended write rates.
 write_mix() {
-  local stop=$((SECONDS+300)) i=0 before after
+  local stop=$((SECONDS+60)) i=0 before after
   while (( SECONDS < stop )); do
     i=$((i+1))
     before="$(app -c 'SELECT revision FROM home_rank_epoch WHERE singleton')"
@@ -124,7 +131,7 @@ for phase in sql-control ranked-warm ranked-steady ranked-mixed; do
   case "$phase" in
     sql-control) ranked=0; mode=control; rate=25; seconds=15 ;;
     ranked-warm) ranked=1; mode=steady; rate=25; seconds=15 ;;
-    *) ranked=1; mode=steady; rate=100; seconds=300 ;;
+    *) ranked=1; mode=steady; rate=100; seconds=60 ;;
   esac
   start_server "$ranked"
   offset="$(wc -l < "$trial/server.log")"

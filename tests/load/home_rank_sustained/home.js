@@ -24,7 +24,7 @@ const badRelease = new Counter('home_release_oracle_error');
 const mode = __ENV.HOME_LOAD_MODE || 'control';
 const rate = Number(__ENV.HOME_LOAD_RATE || '25');
 const seconds = Number(__ENV.HOME_LOAD_SECONDS || '15');
-if (![15, 300].includes(seconds)) throw new Error('Unsupported duration');
+if (![15, 60, 300].includes(seconds)) throw new Error('Unsupported duration');
 if (!['control', 'steady', 'burst'].includes(mode) ||
     ![5, 25, 100, 250, 500, 1000].includes(rate) ||
     (mode === 'burst' && rate !== 1000) ||
