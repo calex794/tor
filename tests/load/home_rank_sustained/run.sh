@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$GITHUB_EVENT_NAME" == pull_request &&
    "$GITHUB_REPOSITORY" == calex794/tor &&
-   "$GITHUB_HEAD_REF" == i/tor-home-delta-keyed-01 &&
+   "$GITHUB_HEAD_REF" == i/tor-home-delta-retention-01 &&
    "$PGHOST" == 127.0.0.1 && "$PGDATABASE" == postgres && "$PGUSER" == postgres &&
    "$TEST_DATABASE_URL" == postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci &&
    "$MIGRATOR_URL" == postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci &&
@@ -45,4 +45,5 @@ admin -c 'ANALYZE editorial_campaigns; ANALYZE users; ANALYZE sessions;
 # installed migration or weaken E1. Companion journal shares its revision.
 admin -f "$dir/delta_install.sql" > "$out/delta-install.log" 2>&1
 python3 "$dir/delta_probe.py" "$out" "$HOME_LOAD_BOOKS"
+python3 "$dir/delta_retention.py" "$out" "$HOME_LOAD_BOOKS"
 git diff --exit-code
