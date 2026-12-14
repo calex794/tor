@@ -34,12 +34,15 @@ pub(crate) fn configured(
         let (accounts, cookies) = control.browser_context();
         (accounts.clone(), cookies.clone())
     });
+    // Construct one shared serving cache per router, not one per request.
+    // The administrative routes remain on their ordinary repository.
+    let store = if std::env::var("TOR_HOME_RANKED_ENABLED").as_deref() == Ok("1") {
+        PgEditorial::new_with_ranked_home(catalog.pool())
+    } else {
+        PgEditorial::new(catalog.pool())
+    };
     Some(
-        DisplayRuntime::new(
-            PgEditorial::new(catalog.pool()),
-            PgRecommendations::new(catalog.pool()),
-            authority,
-        )
+        DisplayRuntime::new(store, PgRecommendations::new(catalog.pool()), authority)
         .with_home_pacing(
             tor_recommendations::repositories::exposure::PgExposure::new(catalog.pool()),
         ),
