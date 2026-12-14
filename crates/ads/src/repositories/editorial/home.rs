@@ -1,5 +1,5 @@
 //! One snapshot, two disjoint pools, one allocator. No financial candidates.
-use super::{limits, visibility::VISIBLE_CTE, PgEditorial};
+use super::{begin_read, visibility::VISIBLE_CTE, PgEditorial};
 use crate::domain::editorial::{EditorialCard, EditorialError, HomeCard, Viewer};
 use crate::domain::home_allocation::MAX_CANDIDATES;
 use crate::domain::home_mix::{allocate_home_configured, Candidate, Source};
@@ -91,8 +91,7 @@ impl PgEditorial {
         interests: &ReaderInterests,
         excluded: &[i64],
     ) -> Result<Vec<PgRow>, EditorialError> {
-        let mut tx = self.pool.begin().await?;
-        limits(&mut tx, true).await?;
+        let mut tx = begin_read(&self.pool).await?;
         let rows = Self::sql_home_rows_in(&mut tx, viewer, interests, excluded).await?;
         tx.commit().await?;
         Ok(rows)
