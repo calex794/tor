@@ -40,10 +40,17 @@ impl<T: Copy + Ord> Blocks<T> {
     fn finish(&mut self) {
         self.starts.clear();
         let mut total = 0;
-        for leaf in &self.leaves {
+        for leaf in &mut self.leaves {
+            // Only unique (new or touched) leaves can be compacted without
+            // copying an otherwise shared immutable block.
+            if let Some(values) = Arc::get_mut(leaf) {
+                values.shrink_to_fit();
+            }
             self.starts.push(total);
             total += leaf.len();
         }
+        self.leaves.shrink_to_fit();
+        self.starts.shrink_to_fit();
         self.len = total;
     }
 
@@ -55,6 +62,13 @@ impl<T: Copy + Ord> Blocks<T> {
     fn get(&self, key: T) -> Option<T> {
         let v = self.leaves.get(self.leaf(key))?;
         v.binary_search(&key).ok().map(|i| v[i])
+    }
+
+    fn replace_same_key(&mut self, value: T, work: &mut Work) {
+        let i = self.leaf(value);
+        let p = self.leaves[i].binary_search(&value).unwrap();
+        work.touched += self.leaves[i].len();
+        Arc::make_mut(&mut self.leaves[i])[p] = value;
     }
 
     fn rank(&self, key: T) -> usize {
@@ -350,3 +364,6 @@ mod tests;
 
 #[cfg(test)]
 mod tiered;
+
+#[cfg(test)]
+mod journal;
