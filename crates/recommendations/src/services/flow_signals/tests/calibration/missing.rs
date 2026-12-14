@@ -168,12 +168,12 @@ fn real_evaluator_and_episode_gate_reject_incomplete_evidence() {
             },
             Reason::SourceFailure,
         ),
+        (Evidence { current: None, ..e }, Reason::MissingMeasurement),
         (
-            Evidence { current: None, ..e },
-            Reason::MissingMeasurement,
-        ),
-        (
-            Evidence { previous: None, ..e },
+            Evidence {
+                previous: None,
+                ..e
+            },
             Reason::MissingMeasurement,
         ),
         (Evidence::missing(true), Reason::SourceUnavailable),
