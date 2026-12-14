@@ -6,7 +6,9 @@ from pathlib import Path
 root = Path(sys.argv[1])
 scale = int(sys.argv[2])
 flow = (root / "flow-mode.txt").read_text().strip()
-assert flow in ("on", "off")
+assert flow == "off"
+plan = (root / "plan-mode.txt").read_text().strip()
+assert plan in ("auto", "force_custom_plan", "force_generic_plan")
 
 
 def flow_snapshot(path):
@@ -15,7 +17,8 @@ def flow_snapshot(path):
 
 
 rows = []
-for name in ("sql-control", "ranked-warm", "ranked-steady", "ranked-mixed"):
+for name in ("sql-control", "ranked-warm", "guest-steady", "member-steady",
+             "ranked-steady", "ranked-mixed"):
     path = root / name
     metrics = json.loads((path / "summary.json").read_text())["metrics"]
 
@@ -37,7 +40,7 @@ for name in ("sql-control", "ranked-warm", "ranked-steady", "ranked-mixed"):
     cold = (path / "cold-refresh.log").read_text().splitlines()
     refresh = [line for line in log if line.startswith("HOME_RANK_LOAD_REFRESH ")]
     row = {
-        "books": scale, "flow": flow, "phase": name,
+        "books": scale, "flow": flow, "plan": plan, "phase": name,
         "k6": (path / "result.txt").read_text().strip(),
         "flow_before_start": flow_snapshot(path / "flow-before-start.tsv"),
         "flow_after_warm": flow_snapshot(path / "flow-after-warm.tsv"),
@@ -98,6 +101,13 @@ else:
         assert all(row[field] == {"proof_rows": 0, "opportunities": 0} for field in
                    ("flow_before_start", "flow_after_warm", "flow_after_stop")), row
 print("HOME_FLOW_INTERVENTION_VERIFIED", flow, scale, flush=True)
+assert rows[2]["guest_requests"] > 0 and rows[2]["member_requests"] == 0, rows[2]
+assert rows[3]["member_requests"] > 0 and rows[3]["guest_requests"] == 0, rows[3]
+print("HOME_PLAN_COHORTS_VERIFIED", plan, scale, flush=True)
+probe = json.loads((root / "plans" / "results.json").read_text())
+print("HOME_PLAN_PROBES", json.dumps(probe), flush=True)
+# Plan errors/timeouts are diagnostic evidence, not a successful intervention.
+assert len(probe) == 8 and all(row["ok"] for row in probe), probe
 
 # The disabled arm is evidence only, not a production acceptance candidate.
 # Preserve all original HTTP thresholds and the same independent oracles.
