@@ -61,7 +61,10 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
         public(&pool, id).await;
     }
     assert_eq!(
-        service.discover_paid_opening_books(first - 1, 1).await.unwrap(),
+        service
+            .discover_paid_opening_books(first - 1, 1)
+            .await
+            .unwrap(),
         vec![first]
     );
     assert_eq!(
@@ -73,7 +76,10 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
         Err(AuthorError::Invalid)
     );
     for id in [off, hidden, unset, zero] {
-        assert_eq!(service.plan_discovered_paid_opening_book(id).await, Ok(None));
+        assert_eq!(
+            service.plan_discovered_paid_opening_book(id).await,
+            Ok(None)
+        );
     }
 
     let mut locked = pool.begin().await.unwrap();
@@ -82,7 +88,10 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
         .fetch_one(&mut *locked)
         .await
         .unwrap();
-    assert_eq!(service.plan_discovered_paid_opening_book(first).await, Ok(None));
+    assert_eq!(
+        service.plan_discovered_paid_opening_book(first).await,
+        Ok(None)
+    );
     locked.rollback().await.unwrap();
 
     let slot = service
@@ -92,7 +101,10 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
         .unwrap();
     assert_eq!(slot.book_id, first);
     assert_eq!(slot.planned_chapters, 2);
-    assert_eq!(service.plan_discovered_paid_opening_book(first).await, Ok(Some(slot)));
+    assert_eq!(
+        service.plan_discovered_paid_opening_book(first).await,
+        Ok(Some(slot))
+    );
     let cap: i32 = sqlx::query_scalar(
         "SELECT remaining_openings FROM book_paid_opening_execution_caps WHERE book_id=$1",
     )
@@ -115,7 +127,10 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
         .save_paid_opening_book_settings(&digest, first, (1, 1), PaidOpeningWrite::Off)
         .await
         .unwrap();
-    assert_eq!(service.plan_discovered_paid_opening_book(first).await, Ok(None));
+    assert_eq!(
+        service.plan_discovered_paid_opening_book(first).await,
+        Ok(None)
+    );
     service
         .save_paid_opening_account_default(
             &digest,
@@ -127,8 +142,14 @@ async fn drop_u_discovery_pages_and_rechecks_live_policy() {
         )
         .await
         .unwrap();
-    assert_eq!(service.plan_discovered_paid_opening_book(inherited).await, Ok(None));
-    let candidates = service.discover_paid_opening_books(first - 1, 32).await.unwrap();
+    assert_eq!(
+        service.plan_discovered_paid_opening_book(inherited).await,
+        Ok(None)
+    );
+    let candidates = service
+        .discover_paid_opening_books(first - 1, 32)
+        .await
+        .unwrap();
     assert!(!candidates.contains(&first));
     assert!(!candidates.contains(&inherited));
 

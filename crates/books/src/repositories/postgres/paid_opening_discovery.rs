@@ -51,7 +51,11 @@ impl PgAuthoring {
         if book <= 0 {
             return Err(AuthorError::Invalid);
         }
-        let mut tx = self.pool.begin().await.map_err(|_| AuthorError::Unavailable)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| AuthorError::Unavailable)?;
         let owner: Option<i64> = sqlx::query_scalar(
             "SELECT owner_user_id FROM books WHERE id=$1
                AND owner_user_id IS NOT NULL AND visibility='public'
