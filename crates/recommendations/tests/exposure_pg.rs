@@ -368,6 +368,9 @@ async fn batch_registration_preserves_live_eligibility_and_exact_deduplication()
     .fetch_all(&f.pool)
     .await
     .unwrap();
-    assert_eq!(counts, vec![(f.books[0], 2), (f.books[2], 1), (f.books[4], 1)]);
+    assert_eq!(
+        counts,
+        vec![(f.books[0], 2), (f.books[2], 1), (f.books[4], 1)]
+    );
     f.cleanup().await;
 }
