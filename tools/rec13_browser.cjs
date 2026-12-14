@@ -32,6 +32,14 @@ async function register(page, email) {
   await page.getByRole('button',{name:'Создать учётную запись'}).click();
   await page.waitForURL('**/me');
 }
+async function homeLinks(page) {
+  assert.equal((await page.goto(base+'/')).status(),200);
+  const links=await page.locator('a[data-flow-link][href^="/books/"]').evaluateAll(
+    nodes=>nodes.map(node=>node.getAttribute('href')));
+  assert.ok(links.length,'homepage must retain discoverable books');
+  assert.equal(new Set(links).size,links.length,'canonical book repeated across homepage shelves');
+  return links;
+}
 async function completeFreeChapter(page, chapter, version) {
   // Functional progress belongs to the AJAX reader; the manual /read route
   // intentionally keeps connect-src closed and submits ordinary POST forms.
@@ -55,7 +63,7 @@ async function completeFreeChapter(page, chapter, version) {
   const run = Date.now().toString();
   const email = 'rec13-browser-'+run+'@tor-ci.example';
   const mobileEmail = 'rec13-mobile-'+run+'@tor-ci.example';
-  const books=[];
+  const books=[],denseBooks=[];
   let browser;
   try {
     assertCurrentSchema();
@@ -137,7 +145,10 @@ async function completeFreeChapter(page, chapter, version) {
     const disabledJS=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});
     await disabledJS.addCookies(await desktop.cookies());
     const plain=await disabledJS.newPage();
-    await plain.goto(base+'/');
+    // A small inventory can place every candidate in a higher-priority
+    // homepage shelf. Keep the specific-book native REC check on catalog.
+    await homeLinks(plain);
+    await plain.goto(base+'/catalog');
     await assertNoControls(plain);
     const nativeRec=plain.locator(`a[data-rec-link][href='/books/${book}']`).first();
     assert.ok(await nativeRec.count());
@@ -159,7 +170,8 @@ async function completeFreeChapter(page, chapter, version) {
     assert.deepEqual(optionalSnapshot(user),before);
     await disabledJS.close();
 
-    for (const target of ['/', '/catalog', `/books/${book}`, '/me/library', `/read/${chapter}`]) {
+    await homeLinks(page);
+    for (const target of ['/catalog', `/books/${book}`, '/me/library', `/read/${chapter}`]) {
       assert.equal((await page.goto(base+target)).status(),200,target);
       assert.ok(await page.locator('[data-rec-panel]').count(),'panel absent on '+target);
       if (target === `/read/${chapter}`) {
@@ -171,12 +183,10 @@ async function completeFreeChapter(page, chapter, version) {
     assert.equal((await page.goto(base+`/reader/${chapter}`)).status(),200);
     assert.equal(await page.locator('.reader-end-shelf[data-rec-panel]').count(),1,'free /reader must use one relation-weighted shelf');
     assert.equal(await page.locator('[data-rec-panel]').count(),1,'free /reader has duplicate placement');
-    await page.goto(base+'/');
+    await page.goto(base+'/catalog');
     const card=page.locator('[data-rec-card]').filter({has:page.locator(`a[href='/books/${book}']`)}).first();
     await card.scrollIntoViewIfNeeded();
     assert.equal(await card.getAttribute('data-rec-ticket'),null);
-    await page.screenshot({path:path.join(shots,'rec13-desktop.png'),fullPage:true});
-    await preview(page,'rec13-desktop','[data-rec-panel]');
     await card.locator('a[data-rec-link]').click();
     await page.waitForURL(base+`/books/${book}`);
     await page.goto(base+`/read/${chapter}`);
@@ -215,7 +225,7 @@ async function completeFreeChapter(page, chapter, version) {
     assert.equal(await touchCard.getAttribute('data-flipped'),null);
     await touch.close();
 
-    await page.goto(base+'/');
+    await page.goto(base+'/catalog');
     const hiding=page.locator('[data-rec-card]').filter({has:page.locator(`a[href='/books/${book}']`)}).first();
     await hiding.getByRole('button',{name:'Не интересно'}).click();
     await page.waitForURL('**/me/recommendations');
@@ -224,7 +234,7 @@ async function completeFreeChapter(page, chapter, version) {
     await retiredConsent(page,'/me/recommendations/consent',false);
     await retiredConsent(page,'/me/recommendations/flow-consent',true);
     assert.equal(sql(`SELECT row_to_json(p) FROM rec_book_preferences p WHERE user_id=${user} AND book_id=${book}`),saved);
-    await page.goto(base+'/');
+    await page.goto(base+'/catalog');
     assert.equal(await page.locator(`a[data-rec-link][href='/books/${book}']`).count(),0);
 
     const mobile=await browser.newContext({viewport:{width:390,height:844}});
@@ -234,13 +244,9 @@ async function completeFreeChapter(page, chapter, version) {
     const mobileUser=scalar(`SELECT id FROM users WHERE email_normalized='${mobileEmail}'`);
     const mobileBefore=optionalSnapshot(mobileUser);
     await assertNoControls(mobilePage);
-    await mobilePage.goto(base+'/');
+    await mobilePage.goto(base+'/catalog');
     assert.ok(await mobilePage.locator(`a[data-rec-link][href='/books/${book}']`).count(),
       'explicit choice leaked to another actor');
-    await mobilePage.locator('[data-rec-panel]').scrollIntoViewIfNeeded();
-    assert.ok(await mobilePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
-    await mobilePage.screenshot({path:path.join(shots,'rec13-mobile.png'),fullPage:true});
-    await preview(mobilePage,'rec13-mobile','[data-rec-panel]');
     await mobilePage.goto(base+'/catalog?q=Browser%20recommendation%201');
     await assertNoControls(mobilePage);
     await mobilePage.locator(`a.book-mini-card__link[href='/books/${books[1]}']`).first().click();
@@ -249,20 +255,72 @@ async function completeFreeChapter(page, chapter, version) {
     await completeFreeChapter(mobilePage,chapters[1].chapter,chapters[1].version);
     assert.equal(scalar(`SELECT count(*) FROM reader_chapter_completions WHERE user_id=${mobileUser}`),1);
     assert.deepEqual(optionalSnapshot(mobileUser),mobileBefore);
-    await mobile.close();
-
     await page.goto(base+'/me/recommendations');
     const restoring=page.locator('article').filter({has:page.locator(`a[href='/books/${book}']`)}).first();
     await restoring.getByRole('button',{name:'Вернуть в рекомендации'}).click();
     await page.waitForURL('**/me/recommendations');
     assert.deepEqual(optionalSnapshot(user),before);
     assert.equal(scalar(`SELECT count(*) FROM reader_chapter_completions WHERE user_id=${user}`),3);
+
+    // Independent dense inventory: exceed the complete reservation bound
+    // (116) without changing the three chapter fixtures used above.
+    const extra=sql(`INSERT INTO books(source_identity,target_language,title,visibility,access_level)
+      SELECT 'ci:rec13:dense:${run}:'||n,'ru','Home candidate '||n,'public','basic'
+      FROM generate_series(1,130) n RETURNING id`).split('\n').map(Number);
+    assert.equal(extra.length,130);
+    assert.ok(extra.every(id=>Number.isSafeInteger(id)&&id>0));
+    denseBooks.push(...extra);
+    const links=await homeLinks(page);
+    const homeRec=page.locator('[data-rec-panel] a[data-rec-link]').first();
+    assert.ok(await homeRec.count(),'dense homepage must render native REC candidates');
+    const href=await homeRec.getAttribute('href');
+    assert.match(href,/^\/books\/\d+$/);
+    assert.equal(links.filter(link=>link===href).length,1);
+    await page.locator('[data-rec-panel]').scrollIntoViewIfNeeded();
+    await page.screenshot({path:path.join(shots,'rec13-desktop.png'),fullPage:true});
+    await preview(page,'rec13-desktop','[data-rec-panel]');
+
+    const native=await browser.newContext({javaScriptEnabled:false,viewport:{width:1440,height:900}});
+    await native.addCookies(await desktop.cookies());
+    const nativePage=await native.newPage();
+    await homeLinks(nativePage);
+    const nativeLink=nativePage.locator('[data-rec-panel] a[data-rec-link]').first();
+    assert.ok(await nativeLink.count(),'dense no-JS homepage REC link missing');
+    const nativeHref=await nativeLink.getAttribute('href');
+    await nativeLink.click();
+    await nativePage.waitForURL(base+nativeHref);
+    await native.close();
+
+    const homeCard=page.locator('[data-rec-panel] [data-rec-card]').filter({
+      has:page.locator(`a[data-rec-link][href='${href}']`)
+    }).first();
+    await homeCard.getByRole('button',{name:'Не интересно'}).click();
+    await page.waitForURL('**/me/recommendations');
+    await homeLinks(page);
+    assert.equal(await page.locator(`[data-rec-panel] a[data-rec-link][href='${href}']`).count(),0);
+    await homeLinks(mobilePage);
+    assert.equal(await mobilePage.locator(`[data-rec-panel] a[data-rec-link][href='${href}']`).count(),1,
+      'homepage exclusion leaked to another actor');
+    await mobilePage.locator('[data-rec-panel]').scrollIntoViewIfNeeded();
+    assert.ok(await mobilePage.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+    await mobilePage.screenshot({path:path.join(shots,'rec13-mobile.png'),fullPage:true});
+    await preview(mobilePage,'rec13-mobile','[data-rec-panel]');
+    await mobile.close();
+
+    await page.goto(base+'/me/recommendations');
+    await page.locator('article').filter({has:page.locator(`a[href='${href}']`)}).first()
+      .getByRole('button',{name:'Вернуть в рекомендации'}).click();
+    await page.waitForURL('**/me/recommendations');
+    await homeLinks(page);
+    assert.equal(await page.locator(`[data-rec-panel] a[data-rec-link][href='${href}']`).count(),1);
+    assert.deepEqual(optionalSnapshot(user),before);
     assert.deepEqual(unexpectedAnalytics,[]);
     assert.deepEqual(errors,[]);
     console.log('REC13 browser PASS: native contextual links on five surfaces, search/catalog and mobile real C completions, current194 barrier, 150 private410 old-client payloads/zero writes, explicit hide/restore, no-JS links');
   } finally {
     if (browser) await browser.close();
     // Fixtures live only in tor_ci; preserve unrelated data and immutable events.
+    if (denseBooks.length) sql(`DELETE FROM books WHERE id IN(${denseBooks.join(',')})`);
     if (books.length) sql(`BEGIN;
       DELETE FROM book_members WHERE book_id IN(${books.join(',')});
       DELETE FROM books WHERE id IN(${books.join(',')});
