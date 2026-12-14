@@ -297,3 +297,77 @@ async fn short_lived_state_has_hard_capacity_and_cleanup_is_bounded() {
     assert_eq!(counts.low_observed_books, 0);
     f.cleanup().await;
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn batch_registration_preserves_live_eligibility_and_exact_deduplication() {
+    let f = Fixture::new(6).await;
+    for (index, tier) in [(2, "adult"), (4, "pro_adult")] {
+        sqlx::query("UPDATE books SET access_level=$2 WHERE id=$1")
+            .bind(f.books[index])
+            .bind(tier)
+            .execute(&f.pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(f.books[1])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO book_recommendation_audiences(book_id,audience) VALUES($1,'adult')")
+        .bind(f.books[3])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    // A nonpublic Book cannot enter the opportunity ledger.
+    sqlx::query("UPDATE books SET visibility='private' WHERE id=$1")
+        .bind(f.books[5])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+
+    let cards = [
+        f.card(0),
+        f.card(1),
+        f.card(2),
+        f.card(3),
+        f.card(4),
+        f.card(5),
+        f.card(0),
+    ];
+    let items = cards
+        .into_iter()
+        .map(|card| issue(card).unwrap())
+        .collect::<Vec<_>>();
+    let mut batch = items
+        .iter()
+        .map(|(_, item)| item.clone())
+        .collect::<Vec<_>>();
+    batch.push(items[0].1.clone());
+    // Distinct proofs for the same eligible Book count separately; duplicate
+    // digests and ineligible Books do not produce extra opportunities.
+    assert_eq!(f.store.register(&batch).await.unwrap(), 4);
+    assert_eq!(f.store.register(&batch).await.unwrap(), 0);
+    for (index, (proof, item)) in items.iter().enumerate() {
+        let eligible = matches!(index, 0 | 2 | 4 | 6);
+        if eligible {
+            assert_eq!(f.store.describe(proof).await.unwrap().card, item.card);
+        } else {
+            assert!(matches!(
+                f.store.describe(proof).await,
+                Err(ExposureError::Missing)
+            ));
+        }
+    }
+    let counts: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT book_id,sum(opportunities)::bigint FROM flow_observation_hourly
+         WHERE book_id=ANY($1::bigint[]) GROUP BY book_id ORDER BY book_id",
+    )
+    .bind(&f.books)
+    .fetch_all(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(counts, vec![(f.books[0], 2), (f.books[2], 1), (f.books[4], 1)]);
+    f.cleanup().await;
+}
