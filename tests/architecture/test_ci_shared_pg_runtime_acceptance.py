@@ -71,7 +71,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
              ("traffic_storage_catalog", "books_import_authoring")),
             ("reading", 57, 57, "postgres_reading", "book_comments_http_pg",
              ("reading_library", "referrals_recommendations_social")),
-            ("commerce", 58, 53, "slices_pg d_02_", "ril_behavior_consent_pg",
+            ("commerce", 59, 54, "slices_pg d_02_", "ril_behavior_consent_pg",
              ("commerce_support", "http_security")),
         )
         for shard, count, timed, first, last, phases in cases:
@@ -93,6 +93,12 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                 self.assertEqual(tuple(re.findall(r"CI_PG_PHASE_SECONDS phase=(\w+)", result.stdout)), phases)
                 timing = re.findall(r"CI_PG_CARGO_MS seq=(\d+) .* status=(\d+)", result.stdout)
                 self.assertEqual(timing, [(str(n), "0") for n in range(1, timed + 1)])
+                rank = "test -p tor-ads --lib home_rank_pg_ -- --ignored --test-threads=1"
+                self.assertEqual(sum(row[0] == rank for row in rows), int(shard == "commerce"))
+                if shard == "commerce":
+                    position = next(i for i, row in enumerate(rows) if row[0] == rank)
+                    self.assertIn("--test batch_checkout_pg d_s035_", rows[position - 1][0])
+                    self.assertIn("--test s020_age_checkout_http_pg ", rows[position + 1][0])
                 if shard == "foundation":
                     self.assertEqual(
                         sum("--test admin_s3_step_up_pg " in row[0] for row in rows), 1
@@ -150,7 +156,7 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
                     self.assertEqual(tuple(actual[-len(commands):]), commands)
                     self.assertIn("test -p tor-discussions --test text_issues_pg", actual[-len(commands) - 1])
         self.assertEqual(sum(len(self.invoke(shard)[1])
-                             for shard in ("foundation", "reading", "commerce")), 175)
+                             for shard in ("foundation", "reading", "commerce")), 176)
 
     def test_failed_command_stops_each_path_and_invalid_shard_runs_nothing(self):
         for shard, match in (("foundation", "ril_rollups_pg"),
@@ -186,6 +192,14 @@ class SharedPgRuntimeAcceptanceTests(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertEqual(rows, [])
             self.assertIn("Unsupported PostgreSQL CI shard", result.stderr)
+
+    def test_home_rank_failure_stops_commerce_before_checkout(self):
+        result, rows = self.invoke("commerce", "home_rank_pg_")
+        self.assertEqual(result.returncode, 17)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[-1][0], "test -p tor-ads --lib home_rank_pg_ -- --ignored --test-threads=1")
+        self.assertIn("status=17", result.stdout)
+        self.assertNotIn("CI_PG_PHASE_SECONDS phase=commerce_support", result.stdout)
 
     def test_expansion_rejects_invalid_guard_and_ambiguous_call(self):
         script = PG_RUNTIME_PATH.read_text()
