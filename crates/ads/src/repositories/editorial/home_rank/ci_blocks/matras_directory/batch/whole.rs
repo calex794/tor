@@ -249,6 +249,13 @@ impl<E: SourceEntry> WholeIndex<E> {
         (Self { source, public, tiers }, c)
     }
 
+    fn logical_bytes(&self) -> usize {
+        self.source.logical_bytes() + self.public.logical_bytes()
+            + self.tiers.iter().map(|t| {
+                t.recent.logical_bytes() + t.walk.logical_bytes() + t.campaigns.logical_bytes()
+            }).sum::<usize>()
+    }
+
     fn bytes(&self, seen: &mut HashSet<usize>) -> usize {
         self.source.bytes(seen) + self.public.bytes(seen)
             + self.tiers.iter().map(|t| {
