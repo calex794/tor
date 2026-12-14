@@ -40,7 +40,11 @@ fn candidates(rows: &[PgRow]) -> Vec<Candidate> {
                 r.get("bucket"),
                 r.get("now_epoch"),
                 r.get("relevant"),
-                (r.get("score_genres"), r.get("score_tags"), r.get("score_fandoms")),
+                (
+                    r.get("score_genres"),
+                    r.get("score_tags"),
+                    r.get("score_fandoms"),
+                ),
             )
         })
         .collect();
@@ -146,24 +150,25 @@ async fn home_rank_pg_unified_exact_personalization_and_recovery() {
     let empty = ReaderInterests::default();
     let reserved = [fixture.ids[3], fixture.ids[360], fixture.ids[541]];
     let hidden = fixture.ids[4];
-    sqlx::query("INSERT INTO rec_book_preferences(user_id,book_id,hidden,revision,expires_at)
-                 VALUES($1,$2,true,1,now()+interval '1 day')")
-        .bind(fixture.reader.user_id)
-        .bind(hidden)
-        .execute(&fixture.pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO rec_book_preferences(user_id,book_id,hidden,revision,expires_at)
+                 VALUES($1,$2,true,1,now()+interval '1 day')",
+    )
+    .bind(fixture.reader.user_id)
+    .bind(hidden)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
 
     cache.refresh(&fixture.pool, None);
     let first = published(cache).await;
     assert_eq!(first.kind, snapshot::Kind::Full);
     // Avoid the end of a real authority window during this fixture.
-    let stamp: i64 = sqlx::query_scalar(
-        "SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint",
-    )
-    .fetch_one(&fixture.pool)
-    .await
-    .unwrap();
+    let stamp: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint")
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
     let first = if first.token.2.saturating_sub(stamp) < 15_000_000 {
         let wait = first.token.2.saturating_sub(stamp).max(0);
         tokio::time::sleep(Duration::from_micros(wait as u64 + 100_000)).await;
@@ -177,7 +182,14 @@ async fn home_rank_pg_unified_exact_personalization_and_recovery() {
     };
     parity(&fixture, &first, None, &empty, &reserved).await;
     parity(&fixture, &first, Some(&fixture.reader), &empty, &reserved).await;
-    parity(&fixture, &first, Some(&fixture.reader), &interests, &reserved).await;
+    parity(
+        &fixture,
+        &first,
+        Some(&fixture.reader),
+        &interests,
+        &reserved,
+    )
+    .await;
 
     // Live metadata participates even when the numeric index token did not
     // change. The preference matches must not be cached with the generation.
@@ -189,7 +201,14 @@ async fn home_rank_pg_unified_exact_personalization_and_recovery() {
         .await
         .unwrap();
     assert_eq!(fixture.revision().await, first.token.0);
-    parity(&fixture, &first, Some(&fixture.reader), &interests, &reserved).await;
+    parity(
+        &fixture,
+        &first,
+        Some(&fixture.reader),
+        &interests,
+        &reserved,
+    )
+    .await;
 
     let invalid = Viewer {
         user_id: fixture.reader.user_id,
@@ -207,12 +226,16 @@ async fn home_rank_pg_unified_exact_personalization_and_recovery() {
         .unwrap();
     let mut tx = fixture.pool.begin().await.unwrap();
     limits(&mut tx, true).await.unwrap();
-    assert!(
-        read_generation(&mut tx, &first, Some(&fixture.reader), &interests, &reserved)
-            .await
-            .unwrap()
-            .is_none()
-    );
+    assert!(read_generation(
+        &mut tx,
+        &first,
+        Some(&fixture.reader),
+        &interests,
+        &reserved
+    )
+    .await
+    .unwrap()
+    .is_none());
     tx.commit().await.unwrap();
     cache.slot.lock().await.next_refresh = None;
     cache.refresh(&fixture.pool, Some(first.token));
@@ -220,27 +243,48 @@ async fn home_rank_pg_unified_exact_personalization_and_recovery() {
     assert_eq!(next.kind, snapshot::Kind::Delta(1));
     assert_eq!(next.token.0, first.token.0 + 1);
     drop(first);
-    parity(&fixture, &next, Some(&fixture.reader), &interests, &reserved).await;
+    parity(
+        &fixture,
+        &next,
+        Some(&fixture.reader),
+        &interests,
+        &reserved,
+    )
+    .await;
 
     // Topic exclusions must not be silently weakened to an ID subset.
-    sqlx::query("INSERT INTO rec_topic_preferences(user_id,revision,excluded_tags)
-                 VALUES($1,1,ARRAY[$2::text])")
-        .bind(fixture.reader.user_id)
-        .bind(&tag)
-        .execute(&fixture.pool)
-        .await
-        .unwrap();
+    sqlx::query(
+        "INSERT INTO rec_topic_preferences(user_id,revision,excluded_tags)
+                 VALUES($1,1,ARRAY[$2::text])",
+    )
+    .bind(fixture.reader.user_id)
+    .bind(&tag)
+    .execute(&fixture.pool)
+    .await
+    .unwrap();
     assert!(matches!(
-        cache.rows(&fixture.pool, Some(&fixture.reader), &interests, &reserved).await,
+        cache
+            .rows(&fixture.pool, Some(&fixture.reader), &interests, &reserved)
+            .await,
         Err(EditorialError::Unavailable)
     ));
-    let fallback = store.home_cards_configured(
-        Some(&fixture.reader), None, Some(&interests), &reserved, HomePolicy::default()
-    ).await.unwrap();
+    let fallback = store
+        .home_cards_configured(
+            Some(&fixture.reader),
+            None,
+            Some(&interests),
+            &reserved,
+            HomePolicy::default(),
+        )
+        .await
+        .unwrap();
     assert!(fallback.iter().all(|card| {
         let id = card.book_id();
         !fixture.ids[..180].contains(&id)
-            && id != changed && id != hidden && id != held && !reserved.contains(&id)
+            && id != changed
+            && id != hidden
+            && id != held
+            && !reserved.contains(&id)
     }));
     sqlx::query("DELETE FROM rec_topic_preferences WHERE user_id=$1")
         .bind(fixture.reader.user_id)
@@ -285,9 +329,16 @@ async fn home_rank_pg_unified_match_overflow_is_not_truncated() {
         Err(EditorialError::Unavailable)
     ));
     tx.commit().await.unwrap();
-    let cards = store.home_cards_configured(
-        Some(&fixture.reader), None, Some(&interests), &[], HomePolicy::default()
-    ).await.unwrap();
+    let cards = store
+        .home_cards_configured(
+            Some(&fixture.reader),
+            None,
+            Some(&interests),
+            &[],
+            HomePolicy::default(),
+        )
+        .await
+        .unwrap();
     assert_eq!(cards.len(), 40);
     fixture.clean().await;
     println!("HOME_UNIFIED_PG_OVERFLOW_EXACT_SQL_FALLBACK_PASS");
