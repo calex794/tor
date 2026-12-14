@@ -268,7 +268,11 @@ pub(super) async fn verify(
         ENDPOINT.to_owned(),
         (image_source.clone(), image_source.clone()),
     )
-    .attach(base_app.clone(), accounts.clone(), (false, ORIGIN.to_owned()))
+    .attach(
+        base_app.clone(),
+        accounts.clone(),
+        (false, ORIGIN.to_owned()),
+    )
     .unwrap();
     let (_, browser_token) = user(&accounts, "drop-u-image-browser@tor-ci.example").await;
     let path = format!(

@@ -1223,12 +1223,37 @@ class WorkflowWiringTests(unittest.TestCase):
                       "environment:", "contents: write"):
             self.assertNotIn(value, text)
 
+    def test_flow_reading_mutation_is_isolated_and_assertion_specific(self):
+        text = (WORKFLOWS / "flow-reading-mutations.yml").read_text()
+        self.assertEqual(set(job_sections(text)), {"reading-mutations"})
+        for required in (
+            "  workflow_dispatch:", "  pull_request:", "contents: read",
+            "github.event.pull_request.head.repo.full_name == github.repository",
+            "persist-credentials: false", "image: postgres:18",
+            "PGHOST: 127.0.0.1", "tools/ci_prepare_isolated_pg.sh",
+            "FLOW_MUTATION_DISPOSABLE: '1'",
+            "scripts/ci/flow-reading-mutations.py --check",
+            "campaign: [reading, exposure-counters, exposure-health, html-materialization, html-counters, html-health]",
+            "fail-fast: false", "git diff --exit-code HEAD",
+        ):
+            self.assertIn(required, text)
+        self.assertEqual(text.count("cargo run --locked -p tor-migrations --bin tor-migrate"), 2)
+        for forbidden in (
+            "contents: write", "pull_request_target:", "secrets.",
+            "secrets:", "  push:", "continue-on-error:", "environment:",
+            "--privileged", "ssh ",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertNotIn("flow-reading-mutations.yml",
+                         (WORKFLOWS / CI_WORKFLOW).read_text())
+
     def test_no_unknown_workflows_or_missing_harness(self):
         known = ({filename for filename, _ in SUITES.values()}
                  | {CI_WORKFLOW, "rules.yml", "ci-selection.yml", "tor-nightly.yml",
                     "reuse-audit.yml", "rustsec.yml", "perf-static-pilot.yml",
                     "perf-static-pack-cpu.yml", "rust-modernization-audit.yml",
-                    "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml"}
+                    "tor-rust-fuzz.yml", "tor-global-coverage.yml", "tor-fuzz-mutation.yml",
+                    "flow-reading-mutations.yml"}
                  | MANUAL_WORKFLOWS | BUILD_ONLY_WORKFLOWS | PERFORMANCE_WORKFLOWS | ISOLATED_GATEWAY_WORKFLOWS | ACCEPTANCE_WORKFLOWS)
         self.assertEqual({p.name for p in WORKFLOWS.glob("*.yml")}, known)
         self.assertEqual(set(SUITES), set(SUITE_JOB_IDS))

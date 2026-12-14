@@ -4,7 +4,7 @@ use super::fixture::{at, event_for, fixture};
 use std::collections::BTreeSet;
 use tor_reading::{
     repositories::audience::PgAudience,
-    services::audience::{ClosedReadingCounts, ReadingTimeCounts},
+    services::audience::{ClosedReadingCounts, ClosedReadingQuality, ReadingTimeCounts},
 };
 
 const DAY: i64 = 86_400;
@@ -123,6 +123,35 @@ fn closed_oracle(rows: &[Fact], days: i32, public: &[i64]) -> [ClosedReadingCoun
     result
 }
 
+// Distinct unmatched hours, independently grouped from retained input facts.
+// Start evidence is historical; completion evidence uses the current catalogue.
+fn quality_oracle(rows: &[Fact], days: i32, public: &[i64]) -> [ClosedReadingQuality; 2] {
+    let span = i64::from(days) * DAY;
+    let mut hours = BTreeSet::new();
+    for f in rows {
+        if f.verified() || !(-2 * span..0).contains(&f.offset) {
+            continue;
+        }
+        if f.finish && !public.contains(&f.book) {
+            continue;
+        }
+        hours.insert((
+            usize::from(f.offset < -span),
+            f.finish,
+            f.offset.div_euclid(HOUR),
+        ));
+    }
+    let mut result = [ClosedReadingQuality::default(); 2];
+    for (period, finish, _) in hours {
+        if finish {
+            result[period].completion_unknown_hours += 1;
+        } else {
+            result[period].start_unknown_hours += 1;
+        }
+    }
+    result
+}
+
 // Hour-by-hour oracle: no catalogue filter for historically authorized C facts.
 // A single unmatched retained fact makes that entire hour unknown.
 fn hourly_oracle(rows: &[Fact], days: i32) -> Vec<Option<ReadingTimeCounts>> {
@@ -156,6 +185,11 @@ async fn check_closed(repo: &PgAudience, rows: &[Fact], public: &[i64], anchor: 
             [report.current, report.previous],
             expected,
             "closed reading oracle: {days} days, public {public:?}"
+        );
+        assert_eq!(
+            [report.current_quality, report.previous_quality],
+            quality_oracle(rows, days, public),
+            "closed reading quality oracle: {days} days, public {public:?}"
         );
     }
 }

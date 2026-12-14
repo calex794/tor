@@ -144,7 +144,12 @@ async fn compare(
     let report = store.report_closed(query).await.unwrap();
     assert_eq!(report.until_epoch, ANCHOR);
     assert_eq!(report.books, i64::try_from(books.len()).unwrap());
-    assert_eq!([counts(report.current), counts(report.previous)], total);
+    assert_eq!(
+        [counts(report.current), counts(report.previous)],
+        total,
+        "exposure counters oracle: {} days",
+        query.days
+    );
     let mut low = 0;
     let mut unknown = 0;
     let mut detail = Vec::new();

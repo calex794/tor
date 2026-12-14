@@ -47,10 +47,7 @@ fn validate(
     Ok(flags)
 }
 
-fn validate_verified_readers(
-    flags: PaidFlags,
-    compiled_s3_free: bool,
-) -> Result<(), &'static str> {
+fn validate_verified_readers(flags: PaidFlags, compiled_s3_free: bool) -> Result<(), &'static str> {
     if flags.verified_readers && !(flags.grants && compiled_s3_free) {
         return Err("DROP-U verified reader requires paid grants and s3-free");
     }
