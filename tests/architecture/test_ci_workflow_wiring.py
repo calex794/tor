@@ -1233,7 +1233,8 @@ class WorkflowWiringTests(unittest.TestCase):
             "PGHOST: 127.0.0.1", "tools/ci_prepare_isolated_pg.sh",
             "FLOW_MUTATION_DISPOSABLE: '1'",
             "scripts/ci/flow-reading-mutations.py --check",
-            "git diff --exit-code HEAD",
+            "campaign: [reading, exposure-counters, exposure-health]",
+            "fail-fast: false", "git diff --exit-code HEAD",
         ):
             self.assertIn(required, text)
         self.assertEqual(text.count("cargo run --locked -p tor-migrations --bin tor-migrate"), 2)

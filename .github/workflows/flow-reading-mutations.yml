@@ -1,9 +1,11 @@
-name: FLOW reading mutation acceptance
+name: FLOW mutation acceptance
 on:
   pull_request:
     paths:
       - '.github/workflows/flow-reading-mutations.yml'
-      - 'scripts/ci/flow-reading-mutations.*'
+      - 'scripts/ci/flow-*-mutations.*'
+      - 'crates/recommendations/src/repositories/exposure/**'
+      - 'crates/recommendations/tests/flow_genres_pg/**'
       - 'crates/reading/src/repositories/audience/closed.sql'
       - 'crates/reading/src/repositories/audience/closed.rs'
       - 'crates/reading/tests/audience_pg/**'
@@ -15,6 +17,10 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        campaign: [reading, exposure-counters, exposure-health]
     services:
       postgres:
         image: postgres:18
@@ -45,7 +51,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - name: Validate mutation anchors and classifier
-        run: python3 scripts/ci/flow-reading-mutations.py --check
+        run: python3 scripts/ci/flow-reading-mutations.py --check --campaign ${{ matrix.campaign }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           toolchain: '1.100.1'
@@ -55,10 +61,10 @@ jobs:
         run: |
           DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
           DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
-      - name: Run exact reading oracle with ten independent SQL mutations
+      - name: Run exact independent oracle against production query mutations
         env:
           FLOW_MUTATION_DISPOSABLE: '1'
-        run: python3 scripts/ci/flow-reading-mutations.py
+        run: python3 scripts/ci/flow-reading-mutations.py --campaign ${{ matrix.campaign }}
       - name: Verify clean tracked source tree
         if: always()
         run: git diff --exit-code HEAD

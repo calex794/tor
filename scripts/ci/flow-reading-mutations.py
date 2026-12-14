@@ -25,6 +25,30 @@ MARKERS = (
 )
 
 
+def select_campaign(name):
+    global SQL, MANIFEST, TEST, COMMAND, MARKERS
+    if name == "reading":
+        return
+    base = Path("crates/recommendations/src/repositories/exposure")
+    if name == "exposure-counters":
+        SQL = base / "report.rs"
+        MANIFEST = Path("scripts/ci/flow-exposure-counters-mutations.json")
+        TEST = "oracle::aggregates::closed_counter_reports_match_independent_source_and_group_oracle"
+        marker = "exposure counters oracle:"
+    elif name == "exposure-health":
+        SQL = base / "health/read.rs"
+        MANIFEST = Path("scripts/ci/flow-exposure-health-mutations.json")
+        TEST = "oracle::health::closed_health_reports_match_independent_coverage_oracle"
+        marker = "exposure coverage oracle:"
+    else:
+        raise ValueError("Unknown mutation campaign")
+    MARKERS = ("assertion `left == right` failed: " + marker,)
+    COMMAND = [
+        "cargo", "test", "--locked", "-p", "tor-recommendations", "--test",
+        "flow_genres_pg", TEST, "--", "--ignored", "--exact", "--test-threads=1",
+    ]
+
+
 def check_database():
     if os.environ.get("FLOW_MUTATION_DISPOSABLE") != "1":
         raise SystemExit("Require explicit consent for disposable PostgreSQL")
@@ -133,7 +157,12 @@ def run_campaign(worktree, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Check manifest anchors without DB or mutations")
+    parser.add_argument(
+        "--campaign", choices=("reading", "exposure-counters", "exposure-health"),
+        default="reading",
+    )
     args = parser.parse_args()
+    select_campaign(args.campaign)
     _, mutations = load_mutations(ROOT)
     if args.check:
         print(json.dumps({"validated_anchors": len(mutations), "classifier_controls": check_classifier()}))
