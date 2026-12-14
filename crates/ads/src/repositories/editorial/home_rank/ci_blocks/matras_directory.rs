@@ -502,3 +502,6 @@ fn persistent_directory_parity_and_cost() {
     tree.check(&[999]);
     println!("HOME_MATRAS_CHURN_OK");
 }
+
+#[cfg(test)]
+mod batch;
