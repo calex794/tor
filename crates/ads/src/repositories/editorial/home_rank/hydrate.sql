@@ -14,7 +14,20 @@ WITH visible AS NOT MATERIALIZED (
               AND (source_book.genres && p.excluded_genres OR source_book.tags && p.excluded_tags
                    OR source_book.fandoms && p.excluded_fandoms
                    OR source_book.owner_user_id=ANY(p.excluded_owner_ids)))
-        )
+        ),
+requested AS MATERIALIZED (SELECT DISTINCT unnest($3::bigint[]) AS id),
+requested_campaigns AS MATERIALIZED (
+SELECT DISTINCT ON (c.book_id) c.book_id,c.id AS campaign_id,
+                      c.revision,c.priority,c.daily_view_target,
+                      c.starts_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
+                      AND c.updated_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
+                        AS pacing_eligible
+               FROM editorial_campaigns c
+               WHERE c.slot='home_promo_strip' AND c.status='active'
+                 AND c.starts_at<=now() AND c.ends_at>now()
+               AND c.book_id=ANY($3::bigint[])
+               ORDER BY c.book_id,c.priority DESC,c.id
+)
 SELECT b.id AS book_id,b.title,b.owner_user_id,c.campaign_id,c.revision,c.priority,
  c.daily_view_target,coalesce(c.pacing_eligible,false) AS pacing_eligible,
  floor(extract(epoch FROM now())/300)::bigint AS bucket,
@@ -23,19 +36,8 @@ SELECT b.id AS book_id,b.title,b.owner_user_id,c.campaign_id,c.revision,c.priori
  COALESCE(b.genres,ARRAY[]::text[]) AS score_genres,
  COALESCE(b.tags,ARRAY[]::text[]) AS score_tags,
  COALESCE(b.fandoms,ARRAY[]::text[]) AS score_fandoms
-FROM (SELECT DISTINCT unnest($3::bigint[]) AS id) requested
+FROM requested
 CROSS JOIN LATERAL (
     SELECT v.* FROM visible v WHERE v.id=requested.id OFFSET 0
 ) b
-LEFT JOIN LATERAL (
-SELECT c.book_id,c.id AS campaign_id,
-                      c.revision,c.priority,c.daily_view_target,
-                      c.starts_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
-                      AND c.updated_at<=to_timestamp((floor((extract(epoch FROM now())-900)/3600)*3600-86400)::double precision)
-                        AS pacing_eligible
-               FROM editorial_campaigns c
-               WHERE c.slot='home_promo_strip' AND c.status='active'
-                 AND c.starts_at<=now() AND c.ends_at>now()
-               AND c.book_id=b.id
-               ORDER BY c.priority DESC,c.id LIMIT 1
-) c ON true
+LEFT JOIN requested_campaigns c ON c.book_id=b.id
