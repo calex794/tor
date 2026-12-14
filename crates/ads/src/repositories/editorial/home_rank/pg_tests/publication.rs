@@ -14,12 +14,11 @@ async fn home_rank_pg_readers_during_refresh_and_atomic_publication() {
 
     // Avoid starting the deliberately paused build just before a real
     // campaign/pacing window ends. Do not extend its authority window.
-    let stamp: i64 = sqlx::query_scalar(
-        "SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint",
-    )
-    .fetch_one(&fixture.pool)
-    .await
-    .unwrap();
+    let stamp: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp())*1000000)::bigint")
+            .fetch_one(&fixture.pool)
+            .await
+            .unwrap();
     if first.token.2.saturating_sub(stamp) < 3_000_000 {
         let remaining = first.token.2.saturating_sub(stamp).max(0);
         tokio::time::sleep(Duration::from_micros(remaining as u64 + 100_000)).await;
@@ -99,7 +98,10 @@ async fn home_rank_pg_readers_during_refresh_and_atomic_publication() {
     let rows = cache.rows(&fixture.pool, None).await.unwrap();
     assert_eq!(rows.len(), model::MAX_CANDIDATES);
     assert!(rows.iter().all(|row| row.get::<i64, _>("book_id") != book));
-    assert!(parity(&fixture, &next, None).await.iter().all(|row| row.0 != book));
+    assert!(parity(&fixture, &next, None)
+        .await
+        .iter()
+        .all(|row| row.0 != book));
 
     // The retained generation prevents a third concurrent generation.
     allow_refresh(cache).await;
