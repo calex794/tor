@@ -36,11 +36,20 @@ pub async fn start_managed(
     let (runtime, mut worker) = Runtime::new(accounts, origin, secure, Some(guard));
     let enabled = !std::env::var("TOR_FLOW_OBSERVATIONS_ENABLED")
         .is_ok_and(|v| matches!(v.as_str(), "0" | "false" | "off"));
-    if !enabled || !worker.store.available().await || !worker.health.available().await {
+    if !enabled {
+        return (runtime.attach_routes(app), None);
+    }
+    if super::diagnostic::split_worker_pool(&mut worker).await.is_err() {
+        return (runtime.attach_routes(app), None);
+    }
+    if !worker.store.available().await || !worker.health.available().await {
         return (runtime.attach_routes(app), None);
     }
     if worker.prepare().await.is_err() {
         return (runtime.attach_routes(app), None);
+    }
+    if let Some(mode) = super::diagnostic::mode() {
+        eprintln!("HOME_FLOW_WORKER_READY {mode}");
     }
     let collector = worker.spawn_managed();
     (runtime.attach(app), Some(collector))
