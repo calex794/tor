@@ -87,6 +87,17 @@ async fn home_policy_revision_cas_retry_restore_and_live_authority() {
     assert_eq!(restored.restored_from, Some(initial.revision));
     assert_eq!(restored.policy, initial.policy);
     assert_eq!(service.current().await.unwrap(), restored);
+    let history = service.page(None).await.unwrap();
+    assert_eq!(history.current, restored);
+    assert_eq!(history.history.first(), Some(&winner));
+    assert!(history.history.len() <= 20);
+    let older = service.page(Some(winner.revision)).await.unwrap();
+    assert_eq!(older.current, restored);
+    assert_eq!(older.history.first(), Some(&initial));
+    assert!(matches!(
+        service.page(Some(0)).await,
+        Err(EditorialError::Invalid)
+    ));
     assert_eq!(
         service
             .execute(&fixture.admin, winning_key, winning_command)
