@@ -124,11 +124,7 @@ impl PgEditorial {
         slot: PromotionSlot,
         host: Option<i64>,
     ) -> Result<bool, EditorialError> {
-        // A cancelled client future alone does not stop a PostgreSQL lock wait.
-        // Bound the hint on the server before returning its connection to the pool.
-        let mut tx = self.pool.begin().await?;
-        limits(&mut tx, true).await?;
-        let present = sqlx::query_scalar(
+        let query = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM editorial_campaigns c
              JOIN rec_materializable_books b ON b.id=c.book_id
              WHERE c.slot=$1 AND c.status='active'
@@ -136,11 +132,24 @@ impl PgEditorial {
                AND ($2::bigint IS NULL OR c.book_id<>$2))",
         )
         .bind(slot.as_str())
-        .bind(host)
-        .fetch_one(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(present)
+        .bind(host);
+        if matches!(
+            slot,
+            PromotionSlot::HomePromoStrip | PromotionSlot::HomeFeatured
+        ) {
+            // Home can consult more than one placement in a request. Bound
+            // lock waits on PostgreSQL, not just on the cancelled HTTP future.
+            let mut tx = self.pool.begin().await?;
+            limits(&mut tx, true).await?;
+            let present = query.fetch_one(&mut *tx).await?;
+            tx.commit().await?;
+            Ok(present)
+        } else {
+            // Preserve the single-statement negative probe and the caller's
+            // existing deadline for book/chapter surfaces. A positive result
+            // still requires the bounded authorized live_cards transaction.
+            Ok(query.fetch_one(&self.pool).await?)
+        }
     }
 
     pub(super) async fn live_cards(
