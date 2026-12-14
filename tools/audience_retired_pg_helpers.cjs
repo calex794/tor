@@ -104,7 +104,10 @@ module.exports = function retiredAudience({sql, scalar, base}) {
   }
   async function navigate(page, fixture, source) {
     assert.ok(['catalog','search','recommendations'].includes(source));
-    const target = source === 'recommendations' ? '/' : source === 'search'
+    // Keep the historical source scenario on an actual REC link, without
+    // requiring the home allocator to repeat an already placed fixture book.
+    // REC13 separately verifies the coordinated homepage with dense inventory.
+    const target = source === 'recommendations' ? '/catalog' : source === 'search'
       ? '/catalog?q='+encodeURIComponent(fixture.title) : '/catalog?sort=newest';
     assert.equal((await page.goto(base+target)).status(), 200);
     assert.equal(await page.locator('[data-rec-ticket],[data-organic-ticket]').count(), 0);
