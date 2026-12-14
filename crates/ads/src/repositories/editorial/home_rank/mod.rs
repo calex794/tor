@@ -278,7 +278,19 @@ mod tests {
 
     #[test]
     fn hydration_keeps_the_live_visibility_gate() {
-        assert!(HYDRATE.starts_with(super::super::visibility::VISIBLE_CTE));
+        // Hoist only the current reader's live topic exclusions. Reconstruct
+        // the canonical gate to catch accidental changes to any predicate.
+        let scope = "WITH reader_topics AS MATERIALIZED (\n    SELECT user_id,excluded_genres,excluded_tags,excluded_fandoms,excluded_owner_ids\n    FROM rec_topic_preferences WHERE user_id=$1\n),\n";
+        let scoped = HYDRATE.strip_prefix(scope).unwrap();
+        assert_eq!(
+            scoped.matches("FROM reader_topics p WHERE p.user_id=$1").count(),
+            1
+        );
+        let canonical = format!("WITH {scoped}").replace(
+            "FROM reader_topics p WHERE p.user_id=$1",
+            "FROM rec_topic_preferences p WHERE p.user_id=$1",
+        );
+        assert!(canonical.starts_with(super::super::visibility::VISIBLE_CTE));
         assert_eq!(
             model::MAX_CANDIDATES,
             crate::domain::home_allocation::MAX_CANDIDATES
