@@ -82,11 +82,17 @@ impl PolicyForm {
             self.minimum_organic_slots,
             self.restore_revision,
         ) {
-            (Action::Replace, Some(slots), Some(promo), Some(personal), Some(owner), Some(organic), None) => {
-                HomePolicyChange::Replace(
-                    HomePolicy::new(slots, promo, personal, owner, organic).map_err(|_| invalid)?,
-                )
-            }
+            (
+                Action::Replace,
+                Some(slots),
+                Some(promo),
+                Some(personal),
+                Some(owner),
+                Some(organic),
+                None,
+            ) => HomePolicyChange::Replace(
+                HomePolicy::new(slots, promo, personal, owner, organic).map_err(|_| invalid)?,
+            ),
             (Action::Restore, None, None, None, None, None, Some(revision)) => {
                 HomePolicyChange::Restore { revision }
             }
