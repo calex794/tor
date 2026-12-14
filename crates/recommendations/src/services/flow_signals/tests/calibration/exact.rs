@@ -7,7 +7,11 @@ const MAX_TOTAL: usize = 2 * MAX_COUNT;
 fn advance(row: &mut Vec<f64>, probability: f64) {
     row.push(0.0);
     for k in (0..row.len()).rev() {
-        let added = if k == 0 { 0.0 } else { row[k - 1] * probability };
+        let added = if k == 0 {
+            0.0
+        } else {
+            row[k - 1] * probability
+        };
         row[k] = row[k] * (1.0 - probability) + added;
     }
 }
@@ -61,12 +65,7 @@ fn upper_ratio(current: usize, previous: usize, alpha: f64) -> Option<f64> {
 
 // Unconditional flag probabilities over complete windows. The old minimum
 // still applies to every candidate; a lack of a flag is not proof of health.
-fn flags(
-    mean: f64,
-    ratio: f64,
-    minimum: usize,
-    cutoffs: &[Vec<Option<usize>>; 3],
-) -> [f64; 4] {
+fn flags(mean: f64, ratio: f64, minimum: usize, cutoffs: &[Vec<Option<usize>>; 3]) -> [f64; 4] {
     let previous = poisson(mean);
     let current = poisson(mean * ratio);
     let mut result = [0.0; 4];
