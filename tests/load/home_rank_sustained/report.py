@@ -48,9 +48,10 @@ def trace_summary(log):
 
 
 rows = []
-phases = ("original-warm-1", "m2-warm-1",
-          "original-steady-1", "m2-steady-1", "m2-steady-2", "original-steady-2",
-          "m2-mixed-1", "original-mixed-1", "original-mixed-2", "m2-mixed-2")
+pool = (root / "pool-mode.txt").read_text().strip()
+workload = (root / "workload.txt").read_text().strip()
+assert pool in ("shared", "split") and workload in ("steady", "mixed")
+phases = ("m2-" + workload + "-1",)
 for name in phases:
     path = root / name
     metrics = json.loads((path / "summary.json").read_text())["metrics"]
@@ -75,6 +76,7 @@ for name in phases:
     row = {
         "books": scale, "flow": flow, "plan": plan, "phase": name,
         "variant": name.split("-")[0], "trace": trace_summary(log),
+        "pool": pool, "workload": workload,
         "mode_evidence": (path / "variant.txt").read_text().strip(),
         "pg_wait_samples": len((path / "pg-waits.tsv").read_text().splitlines()),
         "k6": (path / "result.txt").read_text().strip(),
@@ -126,47 +128,42 @@ for name in phases:
     rows.append(row)
     print("HOME_RANK_SUSTAINED", json.dumps(row), flush=True)
 (root / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
-# Store all raw rows before any gate. Do not silently drop slow arms.
-assert len(rows) == 10
-for row in rows:
-    assert row["mode_evidence"] == "HOME_M2_SELECTED " + row["variant"], row["phase"]
-    assert row["trace"]["terminal_stages"] and row["pg_wait_samples"], row["phase"]
-    assert row["cold_refresh_ok"] > 0, row["phase"]
-    assert row["guest_requests"] and row["member_requests"], row["phase"]
-    if flow == "off":
-        assert row["proof_attributes"] == 0 and row["responses_with_proof"] == 0, row["phase"]
-        assert all(row[field] == {"proof_rows": 0, "opportunities": 0} for field in
-                   ("flow_before_start", "flow_after_warm", "flow_after_stop")), row["phase"]
-    elif "-warm-" in row["phase"]:
-        assert row["proof_attributes"] > 0, row["phase"]
-        assert row["flow_opportunities_delta_including_warmup_and_drain"] > 0, row["phase"]
-print("HOME_M2_INTERVENTIONS_VERIFIED", scale, flow, flush=True)
-
-for workload in ("steady", "mixed"):
-    summary = {}
-    for variant in ("original", "m2"):
-        arms = [r for r in rows if r["phase"].startswith(variant + "-" + workload + "-")]
-        assert len(arms) == 2
-        summary[variant] = {
-            "complete_rps": [r["complete_rps"] for r in arms],
-            "p95_ms": [r["p95_ms"] for r in arms],
-            "dropped": [r["dropped"] for r in arms],
-            "rec_errors": [r["rec_errors"] for r in arms],
-            "guest_complete": [r["guest_complete"] for r in arms],
-            "member_complete": [r["member_complete"] for r in arms],
-            "flow_opportunities": [r["flow_opportunities_delta_including_warmup_and_drain"] for r in arms],
-        }
-    print("HOME_M2_COMPARISON", json.dumps({"books": scale, "flow": flow,
-          "workload": workload, "variants": summary}), flush=True)
-
-# Original acceptance, including all arrival drops, exact ACL and REC oracles.
-# The off arm is diagnostic only; even an on-arm PASS here is not release acceptance.
-for row in rows:
-    assert row["attempts"] and row["rss_peak_mib"], row["phase"]
-    assert row["k6"] == "PASS", row["phase"]
-    assert row["complete"] == row["attempts"] and row["dropped"] == 0, row["phase"]
-    assert row["ranked_rows_returned"] > 0, row["phase"]
-    assert all(row[field] == 0 for field in
-               ("acl_errors", "release_errors", "rec_errors", "http_errors")), row["phase"]
-    if "-mixed-" in row["phase"]:
-        assert row["metadata_commits"] >= 20 and row["relevant_commits"] >= 4, row["phase"]
+# Fresh workload, including all losses and proof-capacity saturation.
+assert len(rows) == 1
+row = rows[0]
+path = root / row["phase"]
+server = (path / "server.log").read_text().splitlines()
+batch = []
+for line in server:
+    if line.startswith("HOME_FLOW_BATCH "):
+        _, phase, *fields = line.split()
+        batch.append({"phase": phase, **{k: int(v) for k, v in (f.split("=") for f in fields)}})
+(root / "flow-batches.json").write_text(json.dumps(batch, indent=2) + "\n")
+finals = [x for x in batch if x["phase"] == "final"]
+assert len(finals) == 1, "missing final worker accounting"
+c = finals[0]
+live = int((path / "live-after-stop.txt").read_text().strip())
+offered = c["queued"] + c["dropped"]
+reason_total = sum(c[k] for k in ("capacity", "timeout", "unavailable", "gate_closed", "short_ack"))
+row.update(flow_counters=c, live_proofs=live, cap=100000,
+           persisted_per_offered=c["persisted"]/offered if offered else None,
+           unprocessed_queued=c["queued"]-c["submitted"],
+           worker_loss_reasons=reason_total)
+(root / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
+print("HOME_FLOW_POOL_RESULT", json.dumps(row), flush=True)
+assert row["flow_before_start"] == {"proof_rows": 0, "opportunities": 0}
+assert row["flow_after_stop"]["proof_rows"] == live
+assert row["flow_after_stop"]["opportunities"] > 0 and c["submitted"] > 0
+assert row["mode_evidence"] == "HOME_M2_SELECTED m2"
+assert row["cold_refresh_ok"] > 0 and row["trace"]["terminal_stages"] and row["pg_wait_samples"]
+assert c["persisted"] <= c["submitted"] <= c["queued"]
+assert c["submitted"] - c["persisted"] == reason_total
+assert 0 <= live <= 100000
+print("HOME_FLOW_POOL_ACCOUNTING_VERIFIED", pool, workload, flush=True)
+# No weakened acceptance. High HTTP RPS with lost observation coverage is not PASS.
+assert row["k6"] == "PASS"
+assert row["attempts"] and row["complete"] == row["attempts"] and row["dropped"] == 0
+assert all(row[k] == 0 for k in ("acl_errors", "release_errors", "rec_errors", "http_errors"))
+assert c["dropped"] == c["failed"] == reason_total == row["unprocessed_queued"] == 0
+if workload == "mixed":
+    assert row["metadata_commits"] >= 20 and row["relevant_commits"] >= 4
