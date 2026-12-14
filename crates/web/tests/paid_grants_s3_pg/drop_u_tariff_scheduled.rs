@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "drop_u_tariff_scheduled/author_races.rs"]
 mod author_races;
+#[path = "drop_u_tariff_scheduled/cycle.rs"]
+mod cycle;
 #[path = "drop_u_tariff_scheduled/edge_cases.rs"]
 mod edge_cases;
 #[path = "drop_u_tariff_scheduled/fences.rs"]
@@ -300,6 +302,7 @@ pub(super) async fn verify(
     assert_eq!(fixture.counters(), "0|2|t|502|0|2");
     println!("DROP_U_TARIFF_STRESS_SINGLE_OK");
     Box::pin(tick::verify(url, (owner, session), (store, kek))).await;
+    Box::pin(cycle::verify(url, (owner, session), (store, kek))).await;
 }
 
 async fn verify_occurrence(
