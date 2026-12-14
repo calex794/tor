@@ -137,11 +137,25 @@ def writes(phase):
 
 def read_queries():
     source = Path("crates/search/src/repositories/showcases.rs").read_text()
-    old = re.search(r'const LEGACY_RECENT_FREE_RELEASES_SQL: &str =\s*"([^"]+)";', source)
-    new = re.search(r'const RECENT_FREE_RELEASES_SQL: &str = r#"([^"]+)"#;', source)
-    require(old is not None and new is not None, "runtime SQL extraction drift")
+    # R0/R5 cost measures the guest variants. Reject unknown macro tokens,
+    # including a new bind, instead of silently benchmarking different SQL.
+    require('(ordered_release_sql!(""), release_sql!(""))' in source, "guest query drift")
+
+    def guest(name, fragments, joiner=""):
+        body = re.search(r'macro_rules! ' + name + r' \{.*?concat!\((.*?)\n +\)\n +\};', source, re.S)
+        require(body is not None, f"missing query macro {name}")
+        parts = re.split(r'\s*,\s*' + fragments + r'\s*,?\s*', body[1].strip())
+        require(len(parts) == (3 if joiner else 2), f"unexpected fragments in {name}")
+        if name == "authorized_release":
+            require(parts.pop() == "", "unexpected authorization suffix")
+        require(all(re.fullmatch(r'"[^"\\]*"', p) for p in parts), f"runtime SQL extraction drift in {name}")
+        return joiner.join(p[1:-1] for p in parts)
+
+    old = guest("release_sql", r'\$filter')
+    live = guest("authorized_release", r'\$filter')
+    new = guest("ordered_release_sql", r'authorized_release!\(\$filter\)', live)
     original = Path("tests/postgres/home_release_r3_reference.sql").read_text().rstrip("\n")
-    return {"r0": old[1], "r3": original, "r5-book-first": new[1]}
+    return {"r0": old, "r3": original, "r5-book-first": new}
 
 
 def read_case(query, cap, hidden):
