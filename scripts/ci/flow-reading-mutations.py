@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from urllib.parse import urlsplit
@@ -25,17 +26,23 @@ MARKERS = (
 
 
 def check_database():
-    url = urlsplit(os.environ.get("TEST_DATABASE_URL", ""))
-    if (
-        os.environ.get("FLOW_MUTATION_DISPOSABLE") != "1"
-        or url.scheme not in {"postgres", "postgresql"}
-        or url.hostname not in {"localhost", "127.0.0.1", "::1"}
-        or url.username != "tor_app"
-        or url.path != "/tor_ci"
-        or url.query
-        or url.fragment
-    ):
-        raise SystemExit("Require explicit consent and local disposable migrated tor_ci as tor_app")
+    if os.environ.get("FLOW_MUTATION_DISPOSABLE") != "1":
+        raise SystemExit("Require explicit consent for disposable PostgreSQL")
+    port = int(os.environ.get("FLOW_TEST_PG_PORT", "5432"))
+    if not 1 <= port <= 65535:
+        raise SystemExit("Invalid disposable PostgreSQL port")
+    for key, role in (("TEST_DATABASE_URL", "tor_app"), ("MIGRATOR_URL", "tor_migrator")):
+        url = urlsplit(os.environ.get(key, ""))
+        if (
+            url.scheme not in {"postgres", "postgresql"}
+            or url.hostname != "127.0.0.1"
+            or (url.port or 5432) != port
+            or url.username != role
+            or url.path != "/tor_ci"
+            or url.query
+            or url.fragment
+        ):
+            raise SystemExit("Require loopback disposable tor_ci with expected role: " + key)
 
 
 def load_mutations(root):
@@ -64,6 +71,25 @@ def classify(code, output):
     return "INVALID"
 
 
+def check_classifier():
+    ok = TEST + " ... ok\n" + PASS
+    failed = TEST + " ... FAILED\n" + FAIL + "\n" + MARKERS[0]
+    cases = (
+        (0, ok, "PASS"),
+        (101, failed, "KILLED"),
+        (101, TEST + " ... FAILED\n" + FAIL + "\nsetup panic", "INVALID"),
+        (101, "error: could not compile", "INVALID"),
+        (0, "test result: ok. 0 passed; 0 failed", "INVALID"),
+        (101, MARKERS[0], "INVALID"),
+        (0, failed, "INVALID"),
+        (101, ok, "INVALID"),
+    )
+    for code, output, expected in cases:
+        if classify(code, output) != expected:
+            raise RuntimeError("Incorrect mutation result classification: " + expected)
+    return len(cases)
+
+
 def run_test(worktree, env):
     try:
         result = subprocess.run(
@@ -72,8 +98,14 @@ def run_test(worktree, env):
             check=False,
         )
     except subprocess.TimeoutExpired:
+        print("Exact oracle test timed out", flush=True)
         return "INVALID"
-    return classify(result.returncode, result.stdout)
+    status = classify(result.returncode, result.stdout)
+    if status == "INVALID":
+        # The job uses synthetic credentials, but never emit connection URLs.
+        tail = re.sub(r"postgres(?:ql)?://[^\s]+", "[database URL redacted]", result.stdout[-4000:])
+        print(tail, flush=True)
+    return status
 
 
 def run_campaign(worktree, env):
@@ -104,7 +136,7 @@ def main():
     args = parser.parse_args()
     _, mutations = load_mutations(ROOT)
     if args.check:
-        print(json.dumps({"validated_anchors": len(mutations)}))
+        print(json.dumps({"validated_anchors": len(mutations), "classifier_controls": check_classifier()}))
         return 0
     check_database()
     env = os.environ.copy()
