@@ -120,16 +120,13 @@ async fn compare(
     query: &ExposureFilter,
 ) {
     let span = i64::from(query.days) * 24;
-    let mut per_book: BTreeMap<i64, Periods> =
-        books.keys().map(|id| (*id, [[0; 6]; 2])).collect();
+    let mut per_book: BTreeMap<i64, Periods> = books.keys().map(|id| (*id, [[0; 6]; 2])).collect();
     let mut placements: BTreeMap<(&str, bool), Periods> = BTreeMap::new();
     let mut total = [[0; 6]; 2];
     for row in rows {
         let editorial = row.campaign > 0;
         if !(-2 * span..0).contains(&row.offset)
-            || query
-                .surface
-                .is_some_and(|s| s.as_str() != row.surface)
+            || query.surface.is_some_and(|s| s.as_str() != row.surface)
             || query.editorial.is_some_and(|e| e != editorial)
         {
             continue;
@@ -208,10 +205,7 @@ async fn compare(
         i64::try_from(low_labels.len()).unwrap()
     );
     assert_eq!(report.genres.low_labels, low_labels);
-    assert_eq!(
-        report.genres.unknown,
-        i64::try_from(unknown_genres).unwrap()
-    );
+    assert_eq!(report.genres.unknown, i64::try_from(unknown_genres).unwrap());
 }
 
 #[tokio::test]

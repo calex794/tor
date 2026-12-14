@@ -3,7 +3,9 @@
 use super::{checked_url, filter, Fixture, PgConnectOptions, PgPool, PgPoolOptions};
 use std::str::FromStr;
 
+#[path = "oracle/aggregates.rs"]
 mod aggregates;
+#[path = "oracle/health.rs"]
 mod health;
 
 const ANCHOR: i64 = 1_800_000_000;
