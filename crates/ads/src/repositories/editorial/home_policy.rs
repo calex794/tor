@@ -5,7 +5,7 @@ use crate::{
         editorial::{valid_command_key, Administrator, EditorialError},
         home_policy::{HomePolicy, HomePolicyChange, HomePolicyCommand, HomePolicyRevision},
     },
-    services::home_policy::HomePolicyStore,
+    services::home_policy::{HomePolicyPage, HomePolicyStore, HISTORY_PAGE_SIZE},
 };
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
@@ -93,6 +93,49 @@ impl HomePolicyStore for PgEditorial {
         .await?
         .ok_or(EditorialError::Unavailable)?;
         decode(row)
+    }
+
+    async fn home_policy_page(
+        &self,
+        before: Option<i64>,
+    ) -> Result<HomePolicyPage, EditorialError> {
+        if before.is_some_and(|revision| revision <= 0) {
+            return Err(EditorialError::Invalid);
+        }
+        let mut tx = self.pool.begin().await?;
+        limits(&mut tx, true).await?;
+        let current = sqlx::query(
+            "SELECT *,created_at::text AS created_at_text FROM home_policy_revisions
+             ORDER BY revision DESC LIMIT 1",
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .map(decode)
+        .transpose()?
+        .ok_or(EditorialError::Unavailable)?;
+        let mut history = sqlx::query(
+            "SELECT *,created_at::text AS created_at_text FROM home_policy_revisions
+             WHERE revision<$1 ORDER BY revision DESC LIMIT $2",
+        )
+        .bind(before.unwrap_or(current.revision).min(current.revision))
+        .bind(i64::try_from(HISTORY_PAGE_SIZE + 1).map_err(|_| EditorialError::Unavailable)?)
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(decode)
+        .collect::<Result<Vec<_>, _>>()?;
+        tx.commit().await?;
+        let next_before = if history.len() > HISTORY_PAGE_SIZE {
+            history.truncate(HISTORY_PAGE_SIZE);
+            history.last().map(|row| row.revision)
+        } else {
+            None
+        };
+        Ok(HomePolicyPage {
+            current,
+            history,
+            next_before,
+        })
     }
 
     async fn change_home_policy(
