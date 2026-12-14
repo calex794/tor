@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$GITHUB_EVENT_NAME" == pull_request &&
    "$GITHUB_REPOSITORY" == calex794/tor &&
-   "$GITHUB_HEAD_REF" == i/tor-home-delta-retention-01 &&
+   "$GITHUB_HEAD_REF" == i/tor-home-index-journal-01 &&
    "$PGHOST" == 127.0.0.1 && "$PGDATABASE" == postgres && "$PGUSER" == postgres &&
    "$TEST_DATABASE_URL" == postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci &&
    "$MIGRATOR_URL" == postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci &&
@@ -44,6 +44,11 @@ admin -c 'ANALYZE editorial_campaigns; ANALYZE users; ANALYZE sessions;
 # Install only on the already seeded disposable database. Do not edit the
 # installed migration or weaken E1. Companion journal shares its revision.
 admin -f "$dir/delta_install.sql" > "$out/delta-install.log" 2>&1
-python3 "$dir/delta_probe.py" "$out" "$HOME_LOAD_BOOKS"
-python3 "$dir/delta_retention.py" "$out" "$HOME_LOAD_BOOKS"
+# Actual PostgreSQL snapshot rows and journal consumed inside Rust.
+# Keep the fixture mostly basic, with real adult/pro-adult and audience cases.
+app -c "UPDATE books SET access_level='adult' WHERE id BETWEEN 101 AND 164;
+        UPDATE books SET access_level='pro_adult' WHERE id BETWEEN 201 AND 264;
+        INSERT INTO book_recommendation_audiences(book_id,audience) VALUES(301,'adult');"
+cargo test --release -p tor-ads --lib home_rank::ci_blocks::journal -- \
+    --ignored --nocapture --test-threads=1 2>&1 | tee "$out/journal-index.log"
 git diff --exit-code
