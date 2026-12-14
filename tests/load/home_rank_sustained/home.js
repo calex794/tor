@@ -18,6 +18,12 @@ if (![100000, 1000000].includes(catalogueSize) ||
 const recRequired = Boolean(__ENV.HOME_REC_FEED_ORACLE);
 const recOracle = recRequired ? JSON.parse(open(__ENV.HOME_REC_FEED_ORACLE)) : {};
 const recError = new Counter('home_rec_oracle_error');
+const guestRecError = new Counter('home_guest_rec_oracle_error');
+const memberRecError = new Counter('home_member_rec_oracle_error');
+const guestMissing = new Counter('home_guest_missing_strip');
+const memberMissing = new Counter('home_member_missing_strip');
+const proofs = new Counter('home_proof_attributes');
+const proofPages = new Counter('home_responses_with_proof');
 const organicCount = new Trend('home_organic_count');
 const editorialCount = new Trend('home_editorial_count');
 const badRelease = new Counter('home_release_oracle_error');
@@ -240,6 +246,14 @@ export default function () {
   const releaseOk = page && releaseParity(body);
   const recOk = page && recParity(body, member, reader);
   recError.add(page && !recOk ? 1 : 0);
+  guestRecError.add(page && !member && !recOk ? 1 : 0);
+  memberRecError.add(page && member && !recOk ? 1 : 0);
+  guestMissing.add(page && !member && !shelf.strip ? 1 : 0);
+  memberMissing.add(page && member && !shelf.strip ? 1 : 0);
+  // Count proof attributes, never export or log opaque proof tokens.
+  const proofCount = page ? (body.match(/\bdata-flow-proof="[^"]+"/g) || []).length : 0;
+  proofs.add(proofCount);
+  proofPages.add(proofCount > 0 ? 1 : 0);
   const complete = page && shelf.strip && shelf.full && !shelf.invalid && releaseOk && recOk;
   organicCount.add(shelf.organic);
   editorialCount.add(shelf.editorial);
