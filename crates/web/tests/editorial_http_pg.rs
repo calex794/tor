@@ -4,6 +4,8 @@
 mod home_policy_admin;
 #[path = "support/isolated_env.rs"]
 mod isolated_env;
+#[path = "editorial_http_pg/locked_storage.rs"]
+mod locked_storage;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -11,9 +13,8 @@ use axum::{
     Router,
 };
 use std::{
-    io::{BufRead, BufReader, Write},
     num::NonZeroU32,
-    process::{Child, ChildStdin, Command, Stdio},
+    process::Command,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tor_accounts::{
@@ -103,32 +104,6 @@ fn state_form(csrf: &str, campaign: i64, revision: i64, action: &str) -> String 
         ("campaign_id", campaign.to_string()),
         ("expected_revision", revision.to_string()),
     ])
-}
-struct LockedEditorial {
-    child: Child,
-    input: ChildStdin,
-}
-impl LockedEditorial {
-    fn acquire(url: &str) -> Self {
-        let mut child=Command::new("psql").env("PGOPTIONS","-c statement_timeout=5000 -c lock_timeout=2000 -c idle_in_transaction_session_timeout=10000")
-            .args(["-XAtq","-v","ON_ERROR_STOP=1","--dbname",url]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let mut input = child.stdin.take().unwrap();
-        writeln!(input,"BEGIN; LOCK TABLE editorial_campaigns IN ACCESS EXCLUSIVE MODE; SELECT 'editorial-locked';").unwrap();
-        input.flush().unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        assert_eq!(line.trim(), "editorial-locked");
-        Self { child, input }
-    }
-}
-impl Drop for LockedEditorial {
-    fn drop(&mut self) {
-        let _ = writeln!(self.input, "ROLLBACK;\n\\q");
-        let _ = self.input.flush();
-        let _ = self.child.wait();
-    }
 }
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
@@ -468,7 +443,7 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         &format!("UPDATE books SET admin_hold=false WHERE id={promoted}"),
     );
     {
-        let _locked = LockedEditorial::acquire(&url);
+        let _locked = locked_storage::LockedStorage::acquire(&url, locked_storage::LockTable::Campaigns);
         let started = Instant::now();
         let response = call(&app, "GET", &format!("/reader/{chapter}"), "", ORIGIN, "").await;
         assert_eq!(response.status(), StatusCode::OK);

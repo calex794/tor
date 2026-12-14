@@ -85,13 +85,23 @@ fn db_int(value: u32) -> Result<i32, EditorialError> {
 #[async_trait]
 impl HomePolicyStore for PgEditorial {
     async fn current_home_policy(&self) -> Result<HomePolicyRevision, EditorialError> {
+        // The live HTTP deadline is not a server-side lock cancellation.
+        // Set tight database limits so repeated requests cannot park pool slots.
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "SELECT set_config('lock_timeout','25ms',true),
+                    set_config('statement_timeout','35ms',true)",
+        )
+        .execute(&mut *tx)
+        .await?;
         let row = sqlx::query(
             "SELECT *,created_at::text AS created_at_text FROM home_policy_revisions
              ORDER BY revision DESC LIMIT 1",
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await?
         .ok_or(EditorialError::Unavailable)?;
+        tx.commit().await?;
         decode(row)
     }
 

@@ -198,6 +198,30 @@ async fn home_policy_native_admin_save_conflict_history_restore_and_csrf() {
     assert_eq!(live.matches("tor-promo-strip__card").count(), 20);
     assert!((1..=5).contains(&live.matches("data-editorial-campaign=").count()));
 
+    // Live settings must fail closed under storage contention, not revive
+    // the default cap or hold up the catalogue. Recover on the same router.
+    {
+        let _locked =
+            locked_storage::LockedStorage::acquire(&url, locked_storage::LockTable::Policy);
+        for _ in 0..3 {
+            let started = Instant::now();
+            let response = call(&app, "GET", "/", "", ORIGIN, "").await;
+            assert_eq!(response.status(), StatusCode::OK);
+            let page = html(response).await;
+            assert!(!page.contains("data-promo-strip"));
+            assert!(!page.contains("data-editorial-campaign="));
+            assert!(page.contains("Home policy fixture"));
+            assert!(
+                started.elapsed() < Duration::from_secs(2),
+                "policy storage contention took {:?}",
+                started.elapsed()
+            );
+        }
+    }
+    let recovered = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
+    assert_eq!(recovered.matches("tor-promo-strip__card").count(), 20);
+    assert!((1..=5).contains(&recovered.matches("data-editorial-campaign=").count()));
+
     let zero = form(&[
         ("csrf_token", csrf.clone()),
         ("command_key", generate_session_token()),
