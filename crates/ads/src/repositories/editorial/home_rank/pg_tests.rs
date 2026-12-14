@@ -123,11 +123,20 @@ async fn neutral_parity(
     generation: &Generation,
     viewer: Option<&Viewer>,
 ) -> Vec<Candidate> {
-    parity(fixture, generation, viewer, &ReaderInterests::default(), &[]).await
+    parity(
+        fixture,
+        generation,
+        viewer,
+        &ReaderInterests::default(),
+        &[],
+    )
+    .await
 }
 
 async fn neutral_rows(cache: &Cache, pool: &PgPool) -> Result<Vec<PgRow>, EditorialError> {
-    cache.rows(pool, None, &ReaderInterests::default(), &[]).await
+    cache
+        .rows(pool, None, &ReaderInterests::default(), &[])
+        .await
 }
 
 #[tokio::test]
