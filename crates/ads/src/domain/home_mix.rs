@@ -190,7 +190,13 @@ fn allocate_scored_with_personalization(
     if scores.len() != candidates.len() {
         return Err(MixError::Limit);
     }
-    allocate_inner(candidates, Some(scores), policy, seed, personalization_percent)
+    allocate_inner(
+        candidates,
+        Some(scores),
+        policy,
+        seed,
+        personalization_percent,
+    )
 }
 
 fn personalized_draw(draw: u32, percent: u32) -> bool {
