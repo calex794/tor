@@ -33,7 +33,7 @@ pub(crate) fn configured(
     // Diagnostic branch only: never promote this activation switch.
     let ranked = std::env::var("TOR_CI_HOME_RANK_SUSTAINED").as_deref() == Ok("1")
         && std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
-        && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-m2-http-01")
+        && std::env::var("GITHUB_HEAD_REF").as_deref() == Ok("i/tor-home-flow-pool-01")
         && std::env::var("DATABASE_URL").as_deref()
             == Ok("postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci");
     let store = if ranked {
