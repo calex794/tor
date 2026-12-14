@@ -1,0 +1,46 @@
+name: TOR HOME in-memory topic retrieval parity
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/tor-home-topic-memory.yml'
+      - 'tests/load/home_topic_memory/**'
+      - 'crates/ads/src/repositories/editorial/home_rank/compact/**'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  topic-memory:
+    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-topic-memory-01'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        books: [100000, 1000000]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: '1.100.1'
+      - name: Compile checked-out compact selector and independent oracle
+        run: rustc --edition=2024 --test -O tests/load/home_topic_memory/probe.rs -o "$RUNNER_TEMP/topic-probe"
+      - name: Exact CPU-only topic retrieval comparison
+        env:
+          HOME_TOPIC_BOOKS: ${{ matrix.books }}
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/topic-probe" topic_prefix_wrap_overlap_exclusions --nocapture
+          "$RUNNER_TEMP/topic-probe" home_topic_memory_bounded_prefix_parity --ignored --nocapture --test-threads=1 | tee "$RUNNER_TEMP/topic-memory.log"
+          grep -q 'HOME_TOPIC_MEMORY_PARITY_OK books=' "$RUNNER_TEMP/topic-memory.log"
+      - name: Preserve numeric evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-home-topic-memory-${{ matrix.books }}
+          path: ${{ runner.temp }}/topic-memory.log
+          retention-days: 7
+          if-no-files-found: warn
