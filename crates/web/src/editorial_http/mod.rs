@@ -35,7 +35,7 @@ pub(crate) fn routes(accounts: PgAccounts, cookies: CookiePolicy) -> Router {
             get(admin::page).post(admin::submit),
         )
         .route(
-            home_admin::HOME_POLICY_PATH,
+            "/odmen/promotion/home",
             get(home_admin::page).post(home_admin::submit),
         )
         .layer(DefaultBodyLimit::max(4096))
