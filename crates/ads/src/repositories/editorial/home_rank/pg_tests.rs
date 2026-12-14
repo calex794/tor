@@ -66,8 +66,7 @@ async fn parity(
     interests: &ReaderInterests,
     excluded: &[i64],
 ) -> Vec<Candidate> {
-    let mut tx = fixture.pool.begin().await.unwrap();
-    limits(&mut tx, true).await.unwrap();
+    let mut tx = begin_read(&fixture.pool).await.unwrap();
     let actual = read_generation(&mut tx, generation, viewer, interests, excluded)
         .await
         .expect("optimized path must not use fallback")
@@ -129,6 +128,39 @@ async fn neutral_rows(cache: &Cache, pool: &PgPool) -> Result<Vec<PgRow>, Editor
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn home_rank_pg_unified_exact_personalization_and_recovery() {
     let fixture = Fixture::new().await;
+    // Compare the actual transaction settings with the legacy setup, and
+    // verify a write is rejected rather than relying on SQL string parity.
+    let settings = "SELECT current_setting('transaction_isolation'),
+        current_setting('transaction_read_only'),current_setting('statement_timeout'),
+        current_setting('lock_timeout')";
+    let mut original = fixture.pool.begin().await.unwrap();
+    limits(&mut original, true).await.unwrap();
+    let expected: (String, String, String, String) =
+        sqlx::query_as(settings)
+            .fetch_one(&mut *original)
+            .await
+            .unwrap();
+    original.commit().await.unwrap();
+    let mut optimized = begin_read(&fixture.pool).await.unwrap();
+    let actual: (String, String, String, String) =
+        sqlx::query_as(settings)
+            .fetch_one(&mut *optimized)
+            .await
+            .unwrap();
+    assert_eq!(actual, expected);
+    assert_eq!(actual.0, "repeatable read");
+    assert_eq!(actual.1, "on");
+    assert_eq!(actual.2, "750ms");
+    assert_eq!(actual.3, "75ms");
+    let denied = sqlx::query("UPDATE books SET title=title WHERE false")
+        .execute(&mut *optimized)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        denied.as_database_error().and_then(|db| db.code()).as_deref(),
+        Some("25006")
+    );
+    optimized.rollback().await.unwrap();
     let store = PgEditorial::new_with_ranked_home(fixture.pool.clone());
     let cache = store.home_rank.as_ref().unwrap();
     let tag = format!("{}preferred", fixture.prefix);
