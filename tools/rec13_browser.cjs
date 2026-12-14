@@ -271,9 +271,17 @@ async function completeFreeChapter(page, chapter, version) {
     assert.ok(extra.every(id=>Number.isSafeInteger(id)&&id>0));
     denseBooks.push(...extra);
     const links=await homeLinks(page);
-    const homeRec=page.locator('[data-rec-panel] a[data-rec-link]').first();
-    assert.ok(await homeRec.count(),'dense homepage must render native REC candidates');
-    const href=await homeRec.getAttribute('href');
+    // Different reading histories reserve different books on earlier shelves.
+    // Prove the precondition for both users before testing isolation of Hide.
+    await homeLinks(mobilePage);
+    const recLinks=actor=>actor.locator('[data-rec-panel] a[data-rec-link]').evaluateAll(
+      nodes=>nodes.map(node=>node.getAttribute('href')));
+    const desktopRec=await recLinks(page);
+    const mobileRec=await recLinks(mobilePage);
+    assert.ok(desktopRec.length && mobileRec.length,'both readers need native homepage REC');
+    const href=desktopRec.find(link=>mobileRec.includes(link));
+    assert.ok(href,'two readers must share a visible REC control before Hide');
+    assert.equal(mobileRec.filter(link=>link===href).length,1);
     assert.match(href,/^\/books\/\d+$/);
     assert.equal(links.filter(link=>link===href).length,1);
     await page.locator('[data-rec-panel]').scrollIntoViewIfNeeded();
@@ -296,7 +304,8 @@ async function completeFreeChapter(page, chapter, version) {
     }).first();
     await homeCard.getByRole('button',{name:'Не интересно'}).click();
     await page.waitForURL('**/me/recommendations');
-    await homeLinks(page);
+    const hiddenLinks=await homeLinks(page);
+    assert.ok(!hiddenLinks.includes(href),'hidden book leaked to another homepage shelf');
     assert.equal(await page.locator(`[data-rec-panel] a[data-rec-link][href='${href}']`).count(),0);
     await homeLinks(mobilePage);
     assert.equal(await mobilePage.locator(`[data-rec-panel] a[data-rec-link][href='${href}']`).count(),1,
