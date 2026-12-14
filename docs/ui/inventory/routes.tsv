@@ -214,6 +214,7 @@ GET	/odmen/mail/{id}	crates/web/src/auth/admin_mail_routes.rs	admin_mail::conver
 GET	/odmen/paid-comment-appeals	crates/web/src/auth/book_shares.rs	paid_comment_appeals::queue	screen	GET /odmen/paid-comment-appeals
 GET	/odmen/paid-comment-reports	crates/web/src/auth/book_shares.rs	paid_comment_reviews::queue	screen	GET /odmen/paid-comment-reports
 GET	/odmen/promotion/editorial	crates/web/src/editorial_http/mod.rs	admin::page	screen	GET /odmen/promotion/editorial
+GET	/odmen/promotion/home	crates/web/src/editorial_http/mod.rs	home_admin::page	screen	GET /odmen/promotion/home
 GET	/odmen/recommendation-reports	crates/web/src/auth/book_shares.rs	admin_reports::queue	screen	GET /odmen/recommendation-reports
 GET	/odmen/recommendations	crates/web/src/recommendation_http/mod.rs	admin::shares_page	screen	GET /odmen/recommendations
 GET	/odmen/recommendations/contextual	crates/web/src/recommendation_http/mod.rs	admin::contextual::page	screen	GET /odmen/recommendations/contextual
@@ -439,6 +440,7 @@ POST	/odmen/free-comment-reports/{report_id}/decision	crates/web/src/auth/book_s
 POST	/odmen/paid-comment-appeals/{appeal_id}/decision	crates/web/src/auth/book_shares.rs	paid_comment_appeals::decide	action_review	
 POST	/odmen/paid-comment-reports/{report_id}/decision	crates/web/src/auth/book_shares.rs	paid_comment_reviews::decide	action_review	
 POST	/odmen/promotion/editorial	crates/web/src/editorial_http/mod.rs	admin::submit	action_review	
+POST	/odmen/promotion/home	crates/web/src/editorial_http/mod.rs	home_admin::submit	action_review	
 POST	/odmen/recommendation-reports/{share_id}/decision	crates/web/src/auth/book_shares.rs	admin_reports::decide	action_review	
 POST	/odmen/recommendations	crates/web/src/recommendation_http/mod.rs	admin::shares_submit	action_review	
 POST	/odmen/recommendations/contextual	crates/web/src/recommendation_http/mod.rs	admin::contextual::form	action_review	
