@@ -78,16 +78,14 @@ impl ScheduledTariffWorker {
         source: &PgSelectedChapterSource<S>,
     ) -> ScheduledTariffCycle {
         let author = PgAuthoring::new(catalog.pool());
-        let planning = match tokio::time::timeout(
-            PLAN_BUDGET,
-            author.plan_paid_opening_page(self.next_after),
-        )
-        .await
-        {
-            Ok(Ok(page)) => self.accept_page(page),
-            Ok(Err(error)) => ScheduledTariffPlanning::Failed(error),
-            Err(_) => ScheduledTariffPlanning::Deadline,
-        };
+        let planning =
+            match tokio::time::timeout(PLAN_BUDGET, author.plan_paid_opening_page(self.next_after))
+                .await
+            {
+                Ok(Ok(page)) => self.accept_page(page),
+                Ok(Err(error)) => ScheduledTariffPlanning::Failed(error),
+                Err(_) => ScheduledTariffPlanning::Deadline,
+            };
         let execution = run_verified_scheduled_tariff_tick(catalog, source).await;
         ScheduledTariffCycle {
             planning,
@@ -126,7 +124,10 @@ fn log_cycle(report: &ScheduledTariffCycle) {
             ScheduledTariffTickStop::Failed(_) | ScheduledTariffTickStop::Deadline
         )
     {
-        tracing::warn!(?report, "DROP-U tariff cycle incomplete; durable state retained");
+        tracing::warn!(
+            ?report,
+            "DROP-U tariff cycle incomplete; durable state retained"
+        );
     } else {
         tracing::debug!(?report, "DROP-U tariff cycle complete");
     }
