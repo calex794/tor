@@ -166,7 +166,11 @@ async fn ril_batches_and_closed_html_reports_match_independent_input_ledger() {
         let claim = writer.claim_next().await.unwrap().unwrap();
         assert!(writer.materialize(&claim).await.unwrap());
         assert!(!writer.materialize(&claim).await.unwrap());
-        assert_eq!(saved(&f).await, expected, "HTML materialization oracle: ledger");
+        assert_eq!(
+            saved(&f).await,
+            expected,
+            "HTML materialization oracle: ledger"
+        );
         if run == 0 {
             first = Some((id, delta));
         }
@@ -186,7 +190,11 @@ async fn ril_batches_and_closed_html_reports_match_independent_input_ledger() {
     assert!(writer.enqueue(&id, &delta).await.unwrap());
     let claim = writer.claim_next().await.unwrap().unwrap();
     assert!(writer.materialize(&claim).await.unwrap());
-    assert_eq!(saved(&f).await, expected, "HTML materialization oracle: replay");
+    assert_eq!(
+        saved(&f).await,
+        expected,
+        "HTML materialization oracle: replay"
+    );
     let receipts: (i64, i64) = sqlx::query_as(
         "SELECT count(*),sum(discarded_events)::bigint FROM ril_flow_observed_receipts",
     )
