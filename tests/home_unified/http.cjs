@@ -78,11 +78,19 @@ function processStats(pid) {
     rss:Number(status.match(/VmRSS:\s*(\d+)/)[1])/1024, hwm:Number(status.match(/VmHWM:\s*(\d+)/)[1])/1024};
 }
 
-async function changeTags(rate){
+let editSerial=0;
+function revision(){
+  const result=pg('SELECT revision FROM home_rank_epoch WHERE singleton');
+  if(!/^\d+$/.test(result)) throw Error('missing catalogue epoch');
+  return result;
+}
+async function changeTags(){
+  const marker=++editSerial%2?'changedprobea':'changedprobeb';
   await sleep(5000);
   const started=performance.now();
-  // Go through the application role and real transition-table triggers.
-  const sql="UPDATE books SET tags=ARRAY['changed"+rate+"','common'] WHERE id BETWEEN 4001 AND 4128";
+  // Alternate a nonmatching marker, retaining all original reader topics.
+  // Each mixed stage commits real changes via the application-role triggers.
+  const sql="UPDATE books SET tags=array_remove(array_remove(tags,'changedprobea'),'changedprobeb') || ARRAY['"+marker+"'] WHERE id BETWEEN 4001 AND 4128 AND NOT(tags @> ARRAY['"+marker+"'])";
   const {stdout}=await require('node:util').promisify(execFile)('psql',
     ['-X','-h','127.0.0.1','-U','tor_app','-d','tor_ci','-v','ON_ERROR_STOP=1','-c',sql],
     {env:{...process.env,PGPASSWORD:'tor-load-ci-app'}});
@@ -90,8 +98,9 @@ async function changeTags(rate){
   return Math.round(performance.now()-started);
 }
 
-async function stage(pid,rate) {
+async function stage(pid,rate,mode,round) {
   const seconds=10, total=rate*seconds;
+  const epoch_before=revision();
   const before=database(), statementsBefore=statementStats(), start=processStats(pid);
   const counts={complete:0,incomplete:0,duplicate:0,forbidden:0,error:0,dropped:0};
   const samples=[], completeSamples=[], pending=new Set();
@@ -99,7 +108,7 @@ async function stage(pid,rate) {
   let peak=start.rss;
   const sampler=setInterval(()=>{peak=Math.max(peak,processStats(pid).rss);},200);
   const begin=Date.now(), t0=performance.now();
-  const edit=changeTags(rate).catch(()=>null);
+  const edit=mode==='mixed'?changeTags().catch(()=>null):Promise.resolve(null);
   for (let i=0;i<total;i++) {
     const due=t0+1000*i/rate;
     const wait=due-performance.now();
@@ -134,13 +143,14 @@ async function stage(pid,rate) {
   await sleep(1200);
   const delta=database().map((v,i)=>Math.round(v-before[i]));
   const pg_statement_groups=statementDelta(statementsBefore,statementStats());
+  const epoch_after=revision();
   const keys=['commits','rollbacks','hits','reads','temp_bytes','sql_calls','sql_exec_ms','indexed_hydrates','reference_queries','weighted_reads'];
   const pg_stats=Object.fromEntries(keys.map((k,i)=>[k,delta[i]]));
   const diagnostics=parseDiagnostics(readFileSync(process.env.RUNNER_TEMP+'/tor-home-server.log','utf8'),begin,finished);
   const by_cohort=Object.fromEntries(Object.entries(cohorts).map(([key,c])=>[key,cohortSummary(c,wall)]));
   const offered=Object.values(by_cohort).reduce((sum,c)=>sum+c.offered,0);
   if(offered!==total) throw Error('cohort accounting mismatch');
-  const outcome={rate,seconds,total,edit_ms,...diagnostics,...counts,by_cohort,complete_per_second:+(counts.complete/wall).toFixed(1),
+  const outcome={rate,mode,round,seconds,total,edit_ms,epoch_before,epoch_after,epoch_unchanged:epoch_before===epoch_after,...diagnostics,...counts,by_cohort,complete_per_second:+(counts.complete/wall).toFixed(1),
     p50_ms:percentile(samples,.50),p95_ms:percentile(samples,.95),p99_ms:percentile(samples,.99),
     complete_p95_ms:percentile(completeSamples,.95),web_cpu_pct:Math.round(100*(end.cpu-start.cpu)/wall),web_peak_mib:Math.ceil(peak),
     web_lifetime_peak_mib:Math.ceil(end.hwm),pg_stats,pg_statement_groups};
@@ -149,34 +159,66 @@ async function stage(pid,rate) {
   return outcome;
 }
 
+async function warmIndexed(pid){
+  const before=database();
+  for(let i=0;i<50;i++){
+    const result=await request(i);
+    if(result==='forbidden'||result==='duplicate') throw Error(result);
+    if(result==='complete' && i%2 && database()[7]>before[7]){
+      console.log('HOME_WARM '+JSON.stringify({warm:true,...processStats(pid)}));
+      return;
+    }
+    await sleep(500);
+  }
+  throw Error('indexed member warmup did not recover');
+}
+
+function invalidStage(r){
+  const badEdit=r.mode==='mixed'&&(r.edit_ms===null||BigInt(r.epoch_after)<=BigInt(r.epoch_before));
+  return !!(badEdit||r.duplicate||r.forbidden||!r.pg_stats.indexed_hydrates||
+    !r.pg_stats.weighted_reads||!r.complete||!r.pg_statement_groups.valid||
+    !r.checkout.samples||!r.phase_samples.reports||
+    r.checkout.reports!==r.phase_samples.reports||r.phase_samples.overflow||
+    r.phase_samples.empty===r.phase_samples.reports);
+}
+
 async function main(){
   selfTest();
   const pid=Number(process.argv[2]);
   if(!Number.isInteger(pid)||pid<=1||process.env.GITHUB_ACTIONS!=='true') throw Error('isolated CI only');
   if(pg('SELECT count(*) FROM books')!=='1000000') throw Error('invalid catalogue');
-  // Controlled SQL comparison precedes the HTTP measurement window.
   probeHydration();
-  const before=database();
-  let warm=false;
-  for(let i=0;i<50;i++){
-    const result=await request(i);
-    if(result==='forbidden'||result==='duplicate') throw Error(result);
-    if(result==='complete' && i%2 && database()[7]>before[7]){warm=true;break;}
-    await sleep(500);
+  let invalid=false;
+  let cleanPairs=0;
+  // Same process, pool, corpus and reader rotation. Counterbalance order
+  // across three pairs; recover a warm indexed response before every stage.
+  // A quiet arm still has normal service workers and analytics enabled.
+  for(let round=0;round<3;round++){
+    const pair={};
+    for(const mode of round%2?['mixed','quiet']:['quiet','mixed']){
+      await warmIndexed(pid);
+      const r=await stage(pid,100,mode,round);
+      invalid=invalidStage(r)||invalid;
+      pair[mode]=r;
+    }
+    const {quiet,mixed}=pair;
+    const comparable=quiet.epoch_unchanged&&mixed.edit_ms!==null&&
+      BigInt(mixed.epoch_after)>BigInt(mixed.epoch_before);
+    if(comparable) cleanPairs++;
+    console.log('HOME_HTTP_PAIR '+JSON.stringify({round,comparable,
+      quiet_complete:quiet.complete,mixed_complete:mixed.complete,
+      quiet_p95_ms:quiet.p95_ms,mixed_p95_ms:mixed.p95_ms,
+      quiet_refreshes:quiet.refresh.attempts.length,mixed_refreshes:mixed.refresh.attempts.length,
+      delta_complete:mixed.complete-quiet.complete}));
   }
-  console.log('HOME_WARM '+JSON.stringify({warm,...processStats(pid)}));
-  let invalid=!warm;
-  for(const rate of [100,250,500,1000]){
-    const r=await stage(pid,rate);
-    invalid ||= !!(r.edit_ms===null || r.duplicate || r.forbidden || !r.pg_stats.indexed_hydrates || !r.pg_stats.weighted_reads || !r.complete);
-    // Missing measurement must not silently become zero wait. Every sampled
-    // phase report has one SQLx report when the observer is installed.
-    invalid ||= !!(!r.pg_statement_groups.valid || !r.checkout.samples || !r.phase_samples.reports ||
-      r.checkout.reports!==r.phase_samples.reports || r.phase_samples.overflow ||
-      r.phase_samples.empty===r.phase_samples.reports);
+  console.log('HOME_HTTP_PAIR_SUMMARY '+JSON.stringify({pairs:3,cleanPairs}));
+  for(const rate of [250,500,1000]){
+    await warmIndexed(pid);
+    const r=await stage(pid,rate,'mixed',0);
+    invalid=invalidStage(r)||invalid;
   }
-  // Saturation is evidence, never turn an invalid exercise into a measurement.
-  if(invalid) throw Error('invalid sample: verify hydration, sessions, ACL, duplicates and shelf');
+  // Saturation is evidence; missing evidence is not a successful load run.
+  if(invalid||!cleanPairs) throw Error('invalid sample: verify hydration, sessions, ACL, duplicates, shelf and matched epochs');
 }
 module.exports={validate};
 if(require.main===module) main().catch(e=>{console.error(e);process.exitCode=1;}).finally(()=>agent.destroy());
