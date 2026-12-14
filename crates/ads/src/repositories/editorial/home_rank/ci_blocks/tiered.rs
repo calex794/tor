@@ -84,18 +84,18 @@ impl<T: Copy + Ord> Iterator for Cursor<'_, T> {
 }
 
 #[derive(Clone)]
-struct TieredIndex {
-    source: Blocks<Entry>,
-    public: Blocks<u64>,
-    tiers: [Tier; 3],
+pub(super) struct TieredIndex {
+    pub(super) source: Blocks<Entry>,
+    pub(super) public: Blocks<u64>,
+    pub(super) tiers: [Tier; 3],
 }
 
-fn min_tier(book: Book) -> Option<usize> {
+pub(super) fn min_tier(book: Book) -> Option<usize> {
     (book.tier <= 2 && book.eligible(book.tier)).then_some(usize::from(book.tier))
 }
 
 impl TieredIndex {
-    fn build(books: &[Book]) -> Self {
+    pub(super) fn build(books: &[Book]) -> Self {
         assert!(books.iter().all(|b| b.id > 0));
         let tiers = std::array::from_fn(|level| {
             let mut recent = Vec::new();
@@ -122,12 +122,12 @@ impl TieredIndex {
         }
     }
 
-    fn bytes(&self) -> usize {
+    pub(super) fn bytes(&self) -> usize {
         self.source.bytes() + self.public.bytes()
             + self.tiers.iter().map(Tier::bytes).sum::<usize>()
     }
 
-    fn check(&self) {
+    pub(super) fn check(&self) {
         self.source.check();
         self.public.check();
         for tier in &self.tiers {
@@ -145,7 +145,7 @@ impl TieredIndex {
         }
     }
 
-    fn updated(&self, changes: &[(u64, Option<Book>)]) -> (Self, Work) {
+    pub(super) fn updated(&self, changes: &[(u64, Option<Book>)]) -> (Self, Work) {
         assert!(changes.len() <= 1024);
         assert!(changes.windows(2).all(|p| p[0].0 < p[1].0));
         let mut work = Work {
@@ -184,7 +184,7 @@ impl TieredIndex {
         (next, work)
     }
 
-    fn select(
+    pub(super) fn select(
         &self, level: usize, bucket: u64, hidden: &[u64],
         valid: bool, all_hidden: bool,
     ) -> (Vec<u64>, Vec<u64>) {
