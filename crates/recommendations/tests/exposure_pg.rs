@@ -321,7 +321,7 @@ async fn batch_registration_preserves_live_eligibility_and_exact_deduplication()
         .await
         .unwrap();
     // A nonpublic Book cannot enter the opportunity ledger.
-    sqlx::query("UPDATE books SET visibility='private' WHERE id=$1")
+    sqlx::query("UPDATE books SET visibility='draft' WHERE id=$1")
         .bind(f.books[5])
         .execute(&f.pool)
         .await
