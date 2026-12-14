@@ -77,8 +77,7 @@ impl DisplayRuntime {
         })
         .await
         .ok()
-        .flatten()
-        else {
+        .flatten() else {
             // An unavailable hint is not an empty pool. Avoid further attempts
             // against the same dependency within this request.
             return priority;
@@ -106,8 +105,7 @@ impl DisplayRuntime {
         })
         .await
         .ok()
-        .flatten()
-        else {
+        .flatten() else {
             return priority;
         };
         priority.featured = featured;
