@@ -1,4 +1,4 @@
-name: TOR HOME packed source parity
+name: TOR HOME one-pass source parity
 on:
   pull_request:
     paths:
@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   index-blocks:
-    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-matras-packed-01'
+    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-matras-upsert-01'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -29,19 +29,19 @@ jobs:
         with:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
-      - name: Lossless packed source full-index parity and cost
+      - name: One-pass source update full-index parity and cost
         run: |
           set -o pipefail
-          mkdir -p "$RUNNER_TEMP/tor-home-matras-packed"
-          git rev-parse HEAD > "$RUNNER_TEMP/tor-home-matras-packed/commit.txt"
-          nproc > "$RUNNER_TEMP/tor-home-matras-packed/cpus.txt"
-          free -h > "$RUNNER_TEMP/tor-home-matras-packed/memory.txt"
-          /usr/bin/time -v cargo test --release -p tor-ads --lib home_rank::ci_blocks::matras_directory::batch::whole::packed::packed_source_parity_and_cost -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/tor-home-matras-packed/index.log"
+          mkdir -p "$RUNNER_TEMP/tor-home-matras-upsert"
+          git rev-parse HEAD > "$RUNNER_TEMP/tor-home-matras-upsert/commit.txt"
+          nproc > "$RUNNER_TEMP/tor-home-matras-upsert/cpus.txt"
+          free -h > "$RUNNER_TEMP/tor-home-matras-upsert/memory.txt"
+          /usr/bin/time -v cargo test --release -p tor-ads --lib home_rank::ci_blocks::matras_directory::batch::whole::upsert::fused_source_parity_and_cost -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/tor-home-matras-upsert/index.log"
       - name: Preserve numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-home-matras-packed-${{ matrix.books }}
-          path: ${{ runner.temp }}/tor-home-matras-packed
+          name: tor-home-matras-upsert-${{ matrix.books }}
+          path: ${{ runner.temp }}/tor-home-matras-upsert
           retention-days: 7
           if-no-files-found: warn
