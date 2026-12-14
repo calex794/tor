@@ -1,5 +1,6 @@
 //! Bounded candidate generations; PostgreSQL remains the authority for every response.
 mod bitmap;
+mod diagnostic;
 mod model;
 mod ranked;
 mod select;
@@ -56,6 +57,7 @@ impl Cache {
         viewer: Option<&Viewer>,
     ) -> Result<Vec<PgRow>, EditorialError> {
         // Do not queue behind a refresh or hold a database checkout waiting for it.
+        let mut trace = diagnostic::Trace::new("rows", viewer.is_some(), "generation");
         let generation = self
             .slot
             .try_lock()
@@ -63,16 +65,23 @@ impl Cache {
             .current
             .clone();
         let Some(generation) = generation else {
+            trace.step("cold");
             self.refresh(pool, None);
             return Err(EditorialError::Unavailable);
         };
+        trace.step("begin");
         let mut tx = pool.begin().await?;
+        trace.step("limits");
         limits(&mut tx, true).await?;
+        trace.step("read");
         let rows = read_generation(&mut tx, &generation, viewer).await?;
+        trace.step("commit");
         tx.commit().await?;
         if let Some(rows) = rows {
+            trace.step("done");
             return Ok(rows);
         }
+        trace.step("stale");
         let observed = generation.token;
         drop(generation);
         self.refresh(pool, Some(observed));
@@ -124,6 +133,7 @@ async fn read_generation(
     generation: &Generation,
     viewer: Option<&Viewer>,
 ) -> Result<Option<Vec<PgRow>>, EditorialError> {
+    let mut trace = diagnostic::Trace::new("read", viewer.is_some(), "authority");
     let (revision, stamp, valid, level, bucket, hidden) =
         sqlx::query_as::<_, Authority>(include_str!("authority.sql"))
             .bind(viewer.map(|v| v.user_id))
@@ -131,26 +141,33 @@ async fn read_generation(
             .fetch_one(&mut **tx)
             .await?;
     if !valid {
+        trace.step("denied");
         return Ok(Some(Vec::new()));
     }
     if !generation.token.permits(revision, stamp) {
+        trace.step("stale");
         return Ok(None);
     }
+    trace.step("choose");
     if hidden.len() > MAX_HIDDEN {
         return Err(EditorialError::Unavailable);
     }
     let expected = choose(generation, level, bucket, &hidden)?;
     if expected.is_empty() {
+        trace.step("empty");
         return Ok(Some(Vec::new()));
     }
     let ids = expected.keys().copied().collect::<Vec<_>>();
-    let rows = sqlx::query(HYDRATE)
+    trace.step("hydrate");
+    let rows = sqlx::query(diagnostic::hydrate_sql())
         .bind(viewer.map(|v| v.user_id))
         .bind(viewer.map(|v| v.session_digest.as_slice()))
         .bind(&ids)
         .fetch_all(&mut **tx)
         .await?;
+    trace.step("verify");
     verify(&rows, expected)?;
+    trace.step("done");
     Ok(Some(rows))
 }
 
@@ -221,6 +238,7 @@ mod tests {
     #[test]
     fn hydration_keeps_the_live_visibility_gate() {
         assert!(HYDRATE.starts_with(super::super::visibility::VISIBLE_CTE));
+        assert!(diagnostic::HYDRATE_M2.starts_with(super::super::visibility::VISIBLE_CTE));
         assert_eq!(
             model::MAX_CANDIDATES,
             crate::domain::home_allocation::MAX_CANDIDATES
