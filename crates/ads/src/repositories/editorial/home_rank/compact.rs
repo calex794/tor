@@ -1,5 +1,5 @@
 //! Exact disjoint access-tier indexes over stable book IDs.
-use super::blocks::{Blocks, Entry, Tier, Work, entry_key};
+use super::blocks::{entry_key, Blocks, Entry, Tier, Work};
 use super::model::{Book, EDITORIAL_LIMIT, MAX_CANDIDATES, WALK_STRIDE};
 use std::{cmp::Reverse, mem::size_of, sync::Arc};
 
@@ -103,7 +103,10 @@ impl PublicBounds {
     fn from_leaves(leaves: Vec<Option<(u64, u64)>>) -> Self {
         let lo = leaves.iter().flatten().next().map(|p| p.0);
         let hi = leaves.iter().rev().flatten().next().map(|p| p.1);
-        Self { leaves, extremes: lo.zip(hi) }
+        Self {
+            leaves,
+            extremes: lo.zip(hi),
+        }
     }
 
     fn build(source: &Blocks<Entry>) -> Self {
@@ -144,8 +147,23 @@ impl PublicBounds {
 }
 
 fn same_book(a: Book, b: Book) -> bool {
-    (a.id, a.created, a.campaign, a.tier, a.audience, a.public, a.pending_deletion)
-        == (b.id, b.created, b.campaign, b.tier, b.audience, b.public, b.pending_deletion)
+    (
+        a.id,
+        a.created,
+        a.campaign,
+        a.tier,
+        a.audience,
+        a.public,
+        a.pending_deletion,
+    ) == (
+        b.id,
+        b.created,
+        b.campaign,
+        b.tier,
+        b.audience,
+        b.public,
+        b.pending_deletion,
+    )
 }
 
 #[derive(Clone)]
@@ -182,11 +200,16 @@ impl TieredIndex {
         });
         let source = Blocks::build(books.iter().copied().map(Entry).collect());
         let public = PublicBounds::build(&source);
-        Self { source, public, tiers }
+        Self {
+            source,
+            public,
+            tiers,
+        }
     }
 
     pub(super) fn bytes(&self) -> usize {
-        self.source.bytes() + self.public.bytes()
+        self.source.bytes()
+            + self.public.bytes()
             + self.tiers.iter().map(Tier::bytes).sum::<usize>()
     }
 
@@ -277,8 +300,12 @@ impl TieredIndex {
     }
 
     pub(super) fn select(
-        &self, level: usize, bucket: u64, hidden: &[u64],
-        valid: bool, all_hidden: bool,
+        &self,
+        level: usize,
+        bucket: u64,
+        hidden: &[u64],
+        valid: bool,
+        all_hidden: bool,
     ) -> (Vec<u64>, Vec<u64>) {
         if !valid || all_hidden {
             return (Vec::new(), Vec::new());
@@ -290,7 +317,8 @@ impl TieredIndex {
         let mut excluded = Vec::new();
         for &id in hidden {
             if let Some(Entry(b)) = self.source.get(entry_key(id))
-                && b.campaign != 0 && b.eligible(level as u8)
+                && b.campaign != 0
+                && b.eligible(level as u8)
             {
                 let key = (b.campaign, id);
                 assert!(self.tiers[usize::from(b.tier)].campaigns.get(key).is_some());
@@ -302,8 +330,8 @@ impl TieredIndex {
         let count = campaigns.len() - excluded.len();
         let mut editorial = Vec::new();
         if count > 0 {
-            let mut start = ((u128::from(bucket) * EDITORIAL_LIMIT as u128)
-                % count as u128) as usize;
+            let mut start =
+                ((u128::from(bucket) * EDITORIAL_LIMIT as u128) % count as u128) as usize;
             for &h in &excluded {
                 if h > start {
                     break;
@@ -311,21 +339,34 @@ impl TieredIndex {
                 start += 1;
             }
             let key = campaigns.at(start);
-            editorial = campaigns.iter(Some(key)).chain(campaigns.iter(None))
-                .take(campaigns.len()).map(|(_, id)| id).filter(|&id| allowed(id))
-                .take(count.min(EDITORIAL_LIMIT)).collect();
+            editorial = campaigns
+                .iter(Some(key))
+                .chain(campaigns.iter(None))
+                .take(campaigns.len())
+                .map(|(_, id)| id)
+                .filter(|&id| allowed(id))
+                .take(count.min(EDITORIAL_LIMIT))
+                .collect();
         }
         let slots = MAX_CANDIDATES - editorial.len();
-        let mut organic: Vec<_> = recent.iter(None).map(|key| key.0.1)
-            .filter(|&id| allowed(id)).take(slots / 4).collect();
+        let mut organic: Vec<_> = recent
+            .iter(None)
+            .map(|key| key.0 .1)
+            .filter(|&id| allowed(id))
+            .take(slots / 4)
+            .collect();
         if let Some((lo, hi)) = self.public.extremes
             && walk.len() > 0
         {
-            let pivot = lo + ((u128::from(bucket) * u128::from(WALK_STRIDE))
-                % u128::from(hi - lo + 1)) as u64;
-            let extra: Vec<_> = walk.iter(Some(pivot)).chain(walk.iter(None))
-                .take(walk.len()).filter(|&id| allowed(id) && !organic.contains(&id))
-                .take(slots - organic.len()).collect();
+            let pivot = lo
+                + ((u128::from(bucket) * u128::from(WALK_STRIDE)) % u128::from(hi - lo + 1)) as u64;
+            let extra: Vec<_> = walk
+                .iter(Some(pivot))
+                .chain(walk.iter(None))
+                .take(walk.len())
+                .filter(|&id| allowed(id) && !organic.contains(&id))
+                .take(slots - organic.len())
+                .collect();
             organic.extend(extra);
         }
         (editorial, organic)
@@ -334,4 +375,3 @@ impl TieredIndex {
 
 #[cfg(test)]
 mod tests;
-
