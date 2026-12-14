@@ -3,7 +3,7 @@
 set -euo pipefail
 [[ "$GITHUB_ACTIONS" == true && "$GITHUB_EVENT_NAME" == pull_request &&
    "$GITHUB_REPOSITORY" == calex794/tor &&
-   "$GITHUB_HEAD_REF" == i/tor-flow-storage-capacity-01 &&
+   "$GITHUB_HEAD_REF" == i/tor-flow-register-keyed-01 &&
    "$PGHOST" == 127.0.0.1 && "$PGDATABASE" == postgres && "$PGUSER" == postgres &&
    "$TEST_DATABASE_URL" == postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci &&
    "$MIGRATOR_URL" == postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci &&
@@ -25,6 +25,6 @@ done
 admin -c 'ANALYZE books; ANALYZE book_recommendation_audiences;'
 [[ "$(app -c 'SELECT count(*) FROM rec_materializable_books')" == "$HOME_LOAD_BOOKS" ]]
 # Test target alone, actual repository functions, release optimizations.
-cargo test --release -p tor-recommendations --test flow_storage_capacity_ci \
+cargo test --release -p tor-recommendations --test flow_register_keyed_ci \
     -- --ignored --nocapture --test-threads=1 2>&1 | tee "$out/capacity.log"
 git diff --exit-code
