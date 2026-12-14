@@ -1,7 +1,13 @@
 //! Bounded candidate generations; PostgreSQL remains the authority for every response.
+#[cfg(test)]
 mod bitmap;
+mod blocks;
+mod compact;
+mod journal;
 mod model;
+#[cfg(test)]
 mod ranked;
+#[cfg(test)]
 mod select;
 mod snapshot;
 
@@ -68,7 +74,7 @@ impl Cache {
         let Ok(permit) = self.refresh_gate.clone().try_lock_owned() else {
             return;
         };
-        {
+        let base = {
             let Ok(mut slot) = self.slot.try_lock() else {
                 return;
             };
@@ -79,7 +85,8 @@ impl Cache {
                 return;
             }
             slot.next_refresh = Some(Instant::now() + REFRESH_INTERVAL);
-        }
+            slot.current.clone()
+        };
         // Keep only the singleflight permit in the detached task. Readers may
         // clone the published Arc throughout capture/build; read_generation
         // still checks its revision and time against their own live snapshot.
@@ -87,7 +94,7 @@ impl Cache {
         let state = self.slot.clone();
         drop(tokio::spawn(async move {
             let _permit = permit;
-            if let Ok(next) = snapshot::load(&pool).await {
+            if let Ok(next) = snapshot::refresh(&pool, base).await {
                 let next = Arc::new(next);
                 let old = {
                     let mut slot = state.lock().await;
@@ -157,26 +164,16 @@ fn choose(
     if !(0..=2).contains(&level) || bucket < 0 {
         return Err(EditorialError::Unavailable);
     }
-    let hidden = hidden
-        .iter()
-        .filter_map(|&id| {
-            let id = u64::try_from(id).ok()?;
-            generation.books.binary_search_by_key(&id, |b| b.id).ok()
-        })
-        .collect();
-    let viewer = model::Viewer {
-        level: level as u8,
-        valid: true,
-        all_hidden: false,
-        hidden,
-        bucket: bucket as u64,
-    };
-    let chosen = generation.index.select(&generation.books, &viewer);
+    let mut hidden: Vec<_> = hidden.iter().filter_map(|&id| u64::try_from(id).ok()).collect();
+    hidden.sort_unstable();
+    hidden.dedup();
+    let (editorial, organic) =
+        generation.index.select(level as usize, bucket as u64, &hidden, true, false);
     let mut expected = BTreeMap::new();
-    for index in chosen.editorial.into_iter().chain(chosen.organic) {
-        let book = generation.books[index];
+    for id in editorial.into_iter().chain(organic) {
+        let book = generation.index.book(id).ok_or(EditorialError::Unavailable)?;
         let campaign = (book.campaign != 0).then_some(book.campaign as i64);
-        if expected.insert(book.id as i64, campaign).is_some() {
+        if expected.insert(id as i64, campaign).is_some() {
             return Err(EditorialError::Unavailable);
         }
     }
