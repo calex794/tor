@@ -338,3 +338,6 @@ fn grouped_directory_parity_and_cost() {
     );
     adversarial();
 }
+
+#[cfg(test)]
+mod whole;
