@@ -1,4 +1,6 @@
 //! Read one numeric and thematic snapshot or an exact bounded delta; hydrate live.
+mod timing;
+
 use super::compact::topics::{Builder, TopicIndex};
 use super::{compact::TieredIndex, journal, limits, model::Book};
 use crate::domain::editorial::EditorialError;
@@ -176,18 +178,26 @@ pub(super) async fn refresh(
     pool: &PgPool,
     base: Option<Arc<Generation>>,
 ) -> Result<Generation, EditorialError> {
+    let mut timing = timing::Timing::new();
     let mut tx = pool.begin().await?;
+    timing.checked_out();
     limits(&mut tx, true).await?;
     // Only the detached background capture has this larger statement
     // budget. The request authority/hydration and original SQL keep 750ms.
     sqlx::query("SET LOCAL statement_timeout='5s'")
         .execute(&mut *tx)
         .await?;
+    timing.configured();
     let (token, source) = capture(&mut tx, base.as_deref()).await?;
+    match &source {
+        Capture::Full(rows, _) => timing.captured("full", rows.len()),
+        Capture::Delta(edits) => timing.captured("delta", edits.books.len()),
+    }
     tx.commit().await?;
+    timing.committed();
     // No DB checkout or state lock during CPU work. The singleflight task
     // retains the refresh permit until this job and publication complete.
-    tokio::task::spawn_blocking(move || match source {
+    let result = tokio::task::spawn_blocking(move || match source {
         Capture::Full(rows, topics) => build_full(token, rows, topics),
         Capture::Delta(edits) => apply_delta(
             token,
@@ -196,7 +206,9 @@ pub(super) async fn refresh(
         ),
     })
     .await
-    .map_err(|_| EditorialError::Unavailable)?
+    .map_err(|_| EditorialError::Unavailable)?;
+    timing.built(result.is_ok());
+    result
 }
 
 #[test]
