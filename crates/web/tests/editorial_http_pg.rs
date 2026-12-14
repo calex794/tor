@@ -374,9 +374,14 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     .await;
     assert_eq!(paused_strip.status(), StatusCode::SEE_OTHER);
     let home_fallback = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
-    assert!(home_fallback.contains("data-promo-strip"));
+    // A small catalogue may exhaust the organic-only strip. Its former
+    // books must remain discoverable without repeating the active fallback.
     assert!(!home_fallback.contains("data-home-editorial"));
     assert!(home_fallback.contains("editorial-promotion"));
+    for id in [promoted, host] {
+        let href = format!("href=\"/books/{id}\"");
+        assert_eq!(home_fallback.matches(href.as_str()).count(), 1);
+    }
 
     for route in [
         "/".to_owned(),
