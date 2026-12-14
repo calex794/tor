@@ -363,9 +363,8 @@ impl TieredIndex {
         if count > 0 {
             let rotation =
                 ((u128::from(bucket) * EDITORIAL_LIMIT as u128) % count as u128) as usize;
-            matching_campaigns.sort_unstable_by_key(|&(rank, id)| {
-                ((rank + count - rotation) % count, id)
-            });
+            matching_campaigns
+                .sort_unstable_by_key(|&(rank, id)| ((rank + count - rotation) % count, id));
             editorial.extend(
                 matching_campaigns
                     .into_iter()
