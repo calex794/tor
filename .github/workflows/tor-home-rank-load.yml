@@ -1,26 +1,44 @@
-name: TOR HOME one-pass source parity
+name: TOR HOME journal to compact persistent index parity
 on:
   pull_request:
     paths:
       - '.github/workflows/tor-home-rank-load.yml'
-      - 'crates/ads/src/repositories/editorial/home_rank/**'
       - 'tests/load/home_rank_sustained/**'
+      - 'crates/ads/src/repositories/editorial/home_rank/**'
 permissions:
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 jobs:
-  index-blocks:
-    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-matras-upsert-01'
+  sustained-home:
+    if: github.repository == 'calex794/tor' && github.head_ref == 'i/tor-home-matras-journal-01'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 65
     strategy:
       fail-fast: false
       matrix:
         books: [100000, 1000000]
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: tor-load-ci-superuser
+          POSTGRES_DB: postgres
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
     env:
-      HOME_INDEX_BOOKS: ${{ matrix.books }}
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: tor-load-ci-superuser
+      TEST_DATABASE_URL: postgresql://tor_app:tor-load-ci-app@127.0.0.1:5432/tor_ci
+      MIGRATOR_URL: postgresql://tor_migrator:tor-load-ci-migrate@127.0.0.1:5432/tor_ci
     steps:
       - uses: actions/checkout@v4
         with:
@@ -29,19 +47,45 @@ jobs:
         with:
           toolchain: '1.100.1'
       - uses: Swatinem/rust-cache@v2
-      - name: One-pass source update full-index parity and cost
+      - name: PostgreSQL client
         run: |
-          set -o pipefail
-          mkdir -p "$RUNNER_TEMP/tor-home-matras-upsert"
-          git rev-parse HEAD > "$RUNNER_TEMP/tor-home-matras-upsert/commit.txt"
-          nproc > "$RUNNER_TEMP/tor-home-matras-upsert/cpus.txt"
-          free -h > "$RUNNER_TEMP/tor-home-matras-upsert/memory.txt"
-          /usr/bin/time -v cargo test --release -p tor-ads --lib home_rank::ci_blocks::matras_directory::batch::whole::upsert::fused_source_parity_and_cost -- --ignored --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/tor-home-matras-upsert/index.log"
+          apt_sources="$(mktemp -d)"
+          chmod 755 "$apt_sources"
+          trap 'rm -rf "$apt_sources"' EXIT
+          cp /etc/apt/sources.list.d/ubuntu.sources "$apt_sources/ubuntu.sources"
+          apt_scope=(-o Dir::Etc::sourcelist=/dev/null -o "Dir::Etc::sourceparts=$apt_sources")
+          sudo apt-get "${apt_scope[@]}" update -qq
+          sudo apt-get "${apt_scope[@]}" install -y postgresql-client
+      - name: Create disposable database and application role
+        run: |
+          psql -X -v ON_ERROR_STOP=1 <<'SQL'
+          CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-load-ci-migrate';
+          CREATE ROLE tor_app LOGIN PASSWORD 'tor-load-ci-app';
+          CREATE DATABASE tor_ci OWNER tor_migrator;
+          SQL
+          psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
+          REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
+          GRANT CONNECT ON DATABASE tor_ci TO tor_app;
+          -- Diagnostic source-cache tables live only in this disposable session.
+          GRANT TEMPORARY ON DATABASE tor_ci TO tor_app;
+          REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+          GRANT USAGE ON SCHEMA public TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT SELECT,INSERT,UPDATE,DELETE ON TABLES TO tor_app;
+          ALTER DEFAULT PRIVILEGES FOR ROLE tor_migrator IN SCHEMA public
+            GRANT USAGE,SELECT ON SEQUENCES TO tor_app;
+          SQL
+      - name: Run installed migrations
+        run: DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
+      - name: Actual Rust journal consumption and live authorization
+        env:
+          HOME_LOAD_BOOKS: ${{ matrix.books }}
+        run: bash tests/load/home_rank_sustained/run.sh
       - name: Preserve numeric evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: tor-home-matras-upsert-${{ matrix.books }}
-          path: ${{ runner.temp }}/tor-home-matras-upsert
+          name: tor-home-matras-journal-${{ matrix.books }}
+          path: ${{ runner.temp }}/tor-home-matras-journal
           retention-days: 7
           if-no-files-found: warn
