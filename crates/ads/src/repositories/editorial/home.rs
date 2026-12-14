@@ -299,8 +299,7 @@ pub(super) fn cards_from_rows(
             (Some(campaign_id), Some(revision), Some(priority))
                 if campaign_id > 0 && revision > 0 && (0..=100).contains(&priority) =>
             {
-                let base =
-                    u32::try_from(priority).map_err(|_| EditorialError::Unavailable)? + 1;
+                let base = u32::try_from(priority).map_err(|_| EditorialError::Unavailable)? + 1;
                 let target: Option<i64> = row.try_get("daily_view_target")?;
                 let weight = match (pacing, target) {
                     (Some(snapshot), Some(daily_views))
