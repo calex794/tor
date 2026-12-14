@@ -11,7 +11,9 @@ mod ranked;
 mod select;
 mod snapshot;
 
-use super::{begin_read, limits};
+use super::begin_read;
+#[cfg(test)]
+use super::limits;
 use crate::domain::editorial::{EditorialError, Viewer};
 use snapshot::{Generation, Token};
 use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
