@@ -279,7 +279,7 @@ async fn refresh(pool: &PgPool, old: &Arc<Indexed>, label: &str, expected: Route
     next
 }
 
-async fn edit(pool: &PgPool, sql: &str) {
+async fn edit(pool: &PgPool, sql: &'static str) {
     sqlx::raw_sql(sql).execute(pool).await.unwrap();
 }
 
