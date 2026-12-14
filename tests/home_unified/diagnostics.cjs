@@ -1,0 +1,105 @@
+'use strict';
+// Numeric-only diagnostic parsing; retain missing measurements as unknown.
+
+function percentile(values, p) {
+    if (!values.length) return null;
+    const sorted = [...values].sort((a,b)=>a-b);
+    return Math.ceil(sorted[Math.ceil(sorted.length*p)-1]);
+}
+
+function parseDiagnostics(log, begin, end) {
+    const pool = [];
+    const phases = {};
+    let reports = 0, overflow = 0, empty = 0;
+    const stages = new Set(['policy','live_hint','viewer','interests','cards',
+        'priority','featured','completion','render']);
+    const outcomes = new Set(['ok','empty','unavailable','timeout','cancelled','skipped']);
+    for (const line of log.split(/\r?\n/)) {
+        if (line.startsWith('TOR_HOME_POOL_SAMPLE ')) {
+            const m = line.match(/^TOR_HOME_POOL_SAMPLE epoch_ms=(\d+) status=(\d+) http_us=(\d+) queries=(\d+) acquires=(\d+) acquire_total_us=(\d+) acquire_max_us=(\d+)$/);
+            if (!m) throw Error('malformed HOME pool sample');
+            const [epoch, status, http, queries, acquires, total, max] = m.slice(1).map(Number);
+            if (epoch < begin || epoch > end) continue;
+            if (max > total || (!acquires && (total || max))) throw Error('inconsistent HOME pool sample');
+            pool.push({status,http,queries,acquires,total,max});
+        } else if (line.startsWith('TOR_HOME_PHASE_SAMPLE ')) {
+            const m = line.match(/^TOR_HOME_PHASE_SAMPLE epoch_ms=(\d+) status=(\d+) overflow=(\d+) phases=(.*)$/);
+            if (!m) throw Error('malformed HOME phase sample');
+            const [epoch,,lost] = m.slice(1,4).map(Number);
+            if (epoch < begin || epoch > end) continue;
+            reports++;
+            overflow += lost;
+            if (!m[4]) { empty++; continue; }
+            const events = m[4].split(',');
+            if (events.length > 24) throw Error('oversized HOME phase sample');
+            for (const event of events) {
+                const [stage,outcome,duration,...extra] = event.split(':');
+                if (extra.length || !stages.has(stage) || !outcomes.has(outcome) ||
+                    !/^\d+$/.test(duration || '')) throw Error('invalid HOME phase');
+                const bucket = phases[stage] ||= {};
+                (bucket[outcome] ||= []).push(Number(duration));
+            }
+        }
+    }
+    const positive = pool.filter(p=>p.acquires>0);
+    const checkout = {
+        reports:pool.length,
+        samples:positive.length,
+        per_request_p95_us:percentile(positive.map(p=>p.total),.95),
+        max_checkout_p95_us:percentile(positive.map(p=>p.max),.95),
+        queries_p50:percentile(pool.map(p=>p.queries),.50),
+        queries_p95:percentile(pool.map(p=>p.queries),.95),
+        acquires_p95:percentile(pool.map(p=>p.acquires),.95),
+    };
+    const by_stage = Object.fromEntries(Object.entries(phases).map(([stage,bucket])=>[
+        stage,Object.fromEntries(Object.entries(bucket).map(([outcome,times])=>[
+            outcome,{count:times.length,p95_us:percentile(times,.95)}
+        ]))
+    ]));
+    return {checkout,phase_samples:{reports,overflow,empty,by_stage}};
+}
+
+function newCohort() {
+    return {complete:0,incomplete:0,duplicate:0,forbidden:0,error:0,dropped:0,
+        dropped_scheduler:0,dropped_capacity:0,samples:[],complete_samples:[]};
+}
+
+function cohortSummary(cohort, wall) {
+    const {samples,complete_samples,...counts} = cohort;
+    const offered = ['complete','incomplete','duplicate','forbidden','error','dropped']
+        .reduce((sum,key)=>sum+counts[key],0);
+    return {...counts,offered,
+        complete_per_second:+(counts.complete/wall).toFixed(1),
+        p95_ms:percentile(samples,.95),
+        complete_p95_ms:percentile(complete_samples,.95)};
+}
+
+function selfTest() {
+    const pool=(epoch,acquires,total,max)=>`TOR_HOME_POOL_SAMPLE epoch_ms=${epoch} status=200 http_us=700 queries=4 acquires=${acquires} acquire_total_us=${total} acquire_max_us=${max}`;
+    const log=[
+        'TOR_PERF02_POOL_SAMPLE epoch_ms=100 status=200 http_us=100 queries=1 acquires=1 acquire_total_us=9 acquire_max_us=9',
+        pool(99,1,999,999),pool(100,2,300,200),pool(101,0,0,0),pool(102,1,500,500),pool(103,1,999,999),
+        'TOR_HOME_PHASE_SAMPLE epoch_ms=100 status=200 overflow=0 phases=policy:ok:40,cards:cancelled:200,priority:timeout:250',
+        'TOR_HOME_PHASE_SAMPLE epoch_ms=101 status=200 overflow=0 phases=',
+        'TOR_HOME_PHASE_SAMPLE epoch_ms=102 status=200 overflow=0 phases=cards:ok:90',
+    ].join('\n');
+    const r=parseDiagnostics(log,100,102);
+    const check=(ok)=>{if(!ok) throw Error('HOME diagnostics self-test failed');};
+    check(r.checkout.reports===3 && r.checkout.samples===2);
+    check(r.checkout.per_request_p95_us===500 && r.checkout.queries_p95===4);
+    check(r.phase_samples.reports===3 && r.phase_samples.empty===1);
+    check(r.phase_samples.by_stage.cards.cancelled.count===1);
+    check(r.phase_samples.by_stage.priority.timeout.p95_us===250);
+    check(parseDiagnostics('',100,102).checkout.per_request_p95_us===null);
+    let rejected=false;
+    try{parseDiagnostics(pool(100,0,1,1),100,102);}catch{rejected=true;}
+    check(rejected);
+    const c=newCohort();
+    c.complete=1;c.incomplete=1;c.dropped=1;c.dropped_capacity=1;
+    c.samples.push(10,100);c.complete_samples.push(10);
+    const summary=cohortSummary(c,1);
+    check(summary.offered===3 && summary.complete_p95_ms===10 && summary.p95_ms===100);
+}
+
+module.exports={percentile,parseDiagnostics,newCohort,cohortSummary,selfTest};
+if(require.main===module) {selfTest();console.log('HOME_DIAGNOSTICS_SELF_TEST_OK');}
