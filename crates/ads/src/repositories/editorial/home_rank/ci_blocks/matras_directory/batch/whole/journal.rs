@@ -6,7 +6,7 @@ use super::packed::PackedEntry;
 use super::super::super::super::super::{
     Authority, HYDRATE, choose, limits, snapshot::{Generation, Token}, verify,
 };
-use crate::domain::editorial::Viewer as LiveViewer;
+use crate::domain::editorial::{EditorialError, Viewer as LiveViewer};
 use sqlx::{PgPool, Postgres, Row, Transaction, postgres::{PgPoolOptions, PgRow}};
 use std::{cmp::Reverse, collections::{BTreeMap, HashSet}, sync::Arc, time::{Duration, Instant}};
 
@@ -32,12 +32,14 @@ struct Indexed {
     previous: Candidate,
 }
 
-fn decode(row: SourceRow) -> Book {
+fn decode(row: SourceRow) -> Result<Book, EditorialError> {
     // Same numeric projection as snapshot::load, including ineligible rows.
     let (id, created, tier, public, campaign) = row;
-    assert!(id > 0 && created >= 0 && (0..=3).contains(&tier));
-    assert!(campaign.is_none_or(|id| id > 0));
-    Book {
+    if id <= 0 || created < 0 || !(0..=3).contains(&tier)
+        || campaign.is_some_and(|id| id <= 0) {
+        return Err(EditorialError::Unavailable);
+    }
+    Ok(Book {
         id: id as u64,
         created: created as u64,
         campaign: campaign.unwrap_or(0) as u64,
@@ -45,7 +47,7 @@ fn decode(row: SourceRow) -> Book {
         audience: 0,
         public,
         pending_deletion: false,
-    }
+    })
 }
 
 async fn read_tx(pool: &PgPool) -> Transaction<'_, Postgres> {
@@ -58,21 +60,35 @@ async fn read_tx(pool: &PgPool) -> Transaction<'_, Postgres> {
     tx
 }
 
-async fn token(tx: &mut Transaction<'_, Postgres>) -> Token {
+async fn try_token(tx: &mut Transaction<'_, Postgres>) -> Result<Token, EditorialError> {
     let (r, lo, hi): (i64, i64, i64) =
         sqlx::query_as(include_str!("../../../../token.sql"))
-            .fetch_one(&mut **tx).await.unwrap();
-    assert!(r > 0 && lo < hi);
-    Token(r, lo, hi)
+            .fetch_one(&mut **tx).await?;
+    if r <= 0 || lo >= hi {
+        return Err(EditorialError::Unavailable);
+    }
+    Ok(Token(r, lo, hi))
+}
+
+async fn token(tx: &mut Transaction<'_, Postgres>) -> Token {
+    try_token(tx).await.unwrap()
+}
+
+async fn try_full(tx: &mut Transaction<'_, Postgres>) -> Result<Vec<Book>, EditorialError> {
+    let rows: Vec<SourceRow> = sqlx::query_as(include_str!("../../../../snapshot.sql"))
+        .fetch_all(&mut **tx).await?;
+    if rows.len() > MAX_SOURCE {
+        return Err(EditorialError::Unavailable);
+    }
+    let books = rows.into_iter().map(decode).collect::<Result<Vec<_>, _>>()?;
+    if !books.windows(2).all(|p| p[0].id < p[1].id) {
+        return Err(EditorialError::Unavailable);
+    }
+    Ok(books)
 }
 
 async fn full(tx: &mut Transaction<'_, Postgres>) -> Vec<Book> {
-    let rows: Vec<SourceRow> = sqlx::query_as(include_str!("../../../../snapshot.sql"))
-        .fetch_all(&mut **tx).await.unwrap();
-    assert!(rows.len() <= MAX_SOURCE);
-    let books: Vec<_> = rows.into_iter().map(decode).collect();
-    assert!(books.windows(2).all(|p| p[0].id < p[1].id));
-    books
+    try_full(tx).await.unwrap()
 }
 
 async fn initial(pool: &PgPool) -> Indexed {
@@ -85,60 +101,82 @@ async fn initial(pool: &PgPool) -> Indexed {
     Indexed { token: stamp, previous: index.clone(), index }
 }
 
-async fn plan(tx: &mut Transaction<'_, Postgres>, old: Token, now: Token)
-    -> (Route, Vec<i64>) {
+async fn try_plan(tx: &mut Transaction<'_, Postgres>, old: Token, now: Token)
+    -> Result<(Route, Vec<i64>), EditorialError> {
     if !old.permits(old.0, now.1) {
-        return (Route::TimeEdge, Vec::new());
+        return Ok((Route::TimeEdge, Vec::new()));
     }
     let floor: i64 = sqlx::query_scalar(
         "SELECT floor_revision FROM public.home_rank_ci_retention WHERE singleton")
-        .fetch_one(&mut **tx).await.unwrap();
-    assert!(floor > 0 && floor <= now.0);
+        .fetch_one(&mut **tx).await?;
+    if floor <= 0 || floor > now.0 {
+        return Err(EditorialError::Unavailable);
+    }
     if old.0 < floor || old.0 > now.0 {
-        return (Route::Gap, Vec::new());
+        return Ok((Route::Gap, Vec::new()));
     }
     let (seen, barrier): (i64, bool) = sqlx::query_as(
         "SELECT count(DISTINCT revision),coalesce(bool_or(book_id=0),false)
          FROM public.home_rank_ci_delta WHERE revision>$1 AND revision<=$2")
-        .bind(old.0).bind(now.0).fetch_one(&mut **tx).await.unwrap();
+        .bind(old.0).bind(now.0).fetch_one(&mut **tx).await?;
     if seen != now.0 - old.0 {
-        return (Route::Gap, Vec::new());
+        return Ok((Route::Gap, Vec::new()));
     }
     if barrier {
-        return (Route::Barrier, Vec::new());
+        return Ok((Route::Barrier, Vec::new()));
     }
     let keys: Vec<i64> = sqlx::query_scalar(
         "SELECT DISTINCT book_id FROM public.home_rank_ci_delta
          WHERE revision>$1 AND revision<=$2 AND book_id>0
          ORDER BY book_id LIMIT 1025")
-        .bind(old.0).bind(now.0).fetch_all(&mut **tx).await.unwrap();
+        .bind(old.0).bind(now.0).fetch_all(&mut **tx).await?;
     if keys.len() > 1024 {
-        return (Route::TooMany, Vec::new());
+        return Ok((Route::TooMany, Vec::new()));
     }
-    assert!(keys.windows(2).all(|p| p[0] < p[1]));
-    (Route::Delta, keys)
+    if !keys.windows(2).all(|p| p[0] < p[1]) {
+        return Err(EditorialError::Unavailable);
+    }
+    Ok((Route::Delta, keys))
+}
+
+async fn plan(tx: &mut Transaction<'_, Postgres>, old: Token, now: Token)
+    -> (Route, Vec<i64>) {
+    try_plan(tx, old, now).await.unwrap()
 }
 
 // Missing changed rows mean delete, never leave stale keys in the index.
-async fn changed(tx: &mut Transaction<'_, Postgres>, keys: &[i64])
-    -> Vec<(u64, Option<Book>)> {
+async fn try_changed(tx: &mut Transaction<'_, Postgres>, keys: &[i64])
+    -> Result<Vec<(u64, Option<Book>)>, EditorialError> {
     if keys.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
-    assert!(keys.len() <= 1024 && keys.iter().all(|&id| id > 0));
+    if keys.len() > 1024 || !keys.iter().all(|&id| id > 0)
+        || !keys.windows(2).all(|p| p[0] < p[1]) {
+        return Err(EditorialError::Unavailable);
+    }
     let rows: Vec<SourceRow> = sqlx::query_as(include_str!("journal_delta.sql"))
-        .bind(keys).fetch_all(&mut **tx).await.unwrap();
-    assert!(rows.len() <= keys.len());
+        .bind(keys).fetch_all(&mut **tx).await?;
+    if rows.len() > keys.len() {
+        return Err(EditorialError::Unavailable);
+    }
     let mut result = BTreeMap::new();
     for row in rows {
-        let b = decode(row);
-        assert!(keys.binary_search(&(b.id as i64)).is_ok());
-        assert!(result.insert(b.id, b).is_none());
+        let b = decode(row)?;
+        if keys.binary_search(&(b.id as i64)).is_err()
+            || result.insert(b.id, b).is_some() {
+            return Err(EditorialError::Unavailable);
+        }
     }
-    keys.iter().map(|&id| (id as u64, result.remove(&(id as u64)))).collect()
+    Ok(keys.iter().map(|&id| (id as u64, result.remove(&(id as u64)))).collect())
+}
+
+async fn changed(tx: &mut Transaction<'_, Postgres>, keys: &[i64])
+    -> Vec<(u64, Option<Book>)> {
+    try_changed(tx, keys).await.unwrap()
 }
 
 fn check_source(books: &[Book], index: &Candidate) {
+    assert_eq!(index.logical_bytes(), index.bytes(&mut HashSet::new()));
     assert_eq!(books.len(), index.source.len());
     index.source.check(&books.iter().copied().map(PackedEntry::from_book).collect::<Vec<_>>());
     for (i, &b) in books.iter().enumerate() {
@@ -529,3 +567,6 @@ async fn actual_journal_to_index_and_live_access() {
     assert_eq!(cases,20);
     pool.close().await;
 }
+
+#[cfg(test)]
+mod publication;
