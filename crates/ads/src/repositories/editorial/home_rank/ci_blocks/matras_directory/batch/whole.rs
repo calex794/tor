@@ -134,14 +134,33 @@ fn apply_map<T: Copy + Ord>(tree: &Tree<T>, ops: BTreeMap<T, bool>, c: &mut Copi
     tree.apply_sorted(&ops.into_iter().collect::<Vec<_>>(), c)
 }
 
+trait SourceEntry: Copy + Ord {
+    fn from_book(book: Book) -> Self;
+    fn book(self) -> Book;
+
+    fn key(id: u64) -> Self {
+        Self::from_book(entry_key(id).0)
+    }
+}
+
+impl SourceEntry for Entry {
+    fn from_book(book: Book) -> Self {
+        Self(book)
+    }
+
+    fn book(self) -> Book {
+        self.0
+    }
+}
+
 #[derive(Clone)]
-struct WholeIndex {
-    source: Tree<Entry>,
+struct WholeIndex<E: SourceEntry = Entry> {
+    source: Tree<E>,
     public: Tree<u64>,
     tiers: [TreeTier; 3],
 }
 
-impl WholeIndex {
+impl<E: SourceEntry> WholeIndex<E> {
     fn build(books: &[Book]) -> Self {
         assert!(books.iter().all(|b| b.id > 0));
         let tiers = std::array::from_fn(|level| {
@@ -163,7 +182,7 @@ impl WholeIndex {
             }
         });
         Self {
-            source: Tree::build(books.iter().copied().map(Entry).collect()),
+            source: Tree::build(books.iter().copied().map(E::from_book).collect()),
             public: Tree::build(books.iter().filter(|b| b.public).map(|b| b.id).collect()),
             tiers,
         }
@@ -179,15 +198,15 @@ impl WholeIndex {
         let mut deltas: [TierDelta; 3] = std::array::from_fn(|_| TierDelta::default());
         for &(id, new) in changes {
             assert!(id > 0);
-            let old = self.source.get(entry_key(id)).map(|entry| entry.0);
+            let old = self.source.get(E::key(id)).map(|entry| entry.book());
             if let Some(b) = old {
-                removals.push((Entry(b), false));
+                removals.push((E::from_book(b), false));
                 if b.public { stage(&mut public, id, false); }
                 if let Some(level) = min_tier(b) { deltas[level].stage_book(b, false); }
             }
             if let Some(b) = new {
                 assert_eq!(b.id, id);
-                insertions.push((Entry(b), true));
+                insertions.push((E::from_book(b), true));
                 if b.public { stage(&mut public, id, true); }
                 if let Some(level) = min_tier(b) { deltas[level].stage_book(b, true); }
             }
@@ -232,7 +251,7 @@ impl WholeIndex {
         let allowed = |id: u64| hidden.binary_search(&id).is_err();
         let mut excluded = Vec::new();
         for &id in hidden {
-            if let Some(Entry(b)) = self.source.get(entry_key(id))
+            if let Some(b) = self.source.get(E::key(id)).map(|entry| entry.book())
                 && b.campaign != 0 && b.eligible(level as u8)
             {
                 let key = (b.campaign, id);
@@ -287,18 +306,18 @@ fn fields(b: Book) -> (u64, u64, u64, u8, u8, bool, bool) {
     (b.id, b.created, b.campaign, b.tier, b.audience, b.public, b.pending_deletion)
 }
 
-fn check_source(books: &[Book], flat: &TieredIndex, tree: &WholeIndex) {
+fn check_source<E: SourceEntry>(books: &[Book], flat: &TieredIndex, tree: &WholeIndex<E>) {
     assert_eq!(tree.source.len(), books.len());
     assert_eq!(flat.source.len, books.len());
-    tree.source.check(&books.iter().copied().map(Entry).collect::<Vec<_>>());
+    tree.source.check(&books.iter().copied().map(E::from_book).collect::<Vec<_>>());
     // Entry equality ignores payload, so compare every field independently.
     for (i, &b) in books.iter().enumerate() {
         assert_eq!(fields(flat.source.at(i).0), fields(b));
-        assert_eq!(fields(tree.source.at(i).0), fields(b));
+        assert_eq!(fields(tree.source.at(i).book()), fields(b));
     }
 }
 
-fn check_membership(books: &[Book], flat: &TieredIndex, tree: &WholeIndex) {
+fn check_membership<E: SourceEntry>(books: &[Book], flat: &TieredIndex, tree: &WholeIndex<E>) {
     flat.check();
     check_source(books, flat, tree);
     let public: Vec<_> = books.iter().filter(|b| b.public).map(|b| b.id).collect();
@@ -340,7 +359,7 @@ fn hide_cases(books: &[Book]) -> Vec<Vec<u64>> {
     hides
 }
 
-fn parity(books: &[Book], ranked: &RankedIndex, flat: &TieredIndex, tree: &WholeIndex) -> usize {
+fn parity<E: SourceEntry>(books: &[Book], ranked: &RankedIndex, flat: &TieredIndex, tree: &WholeIndex<E>) -> usize {
     check_membership(books, flat, tree);
     let hides = hide_cases(books);
     let mut cases = 0;
@@ -396,7 +415,7 @@ fn run(label: &str, mut books: Vec<Book>) -> usize {
     let n = books.len();
     let mut ranked = RankedIndex::build(&books);
     let mut flat = TieredIndex::build(&books);
-    let mut tree = WholeIndex::build(&books);
+    let mut tree = WholeIndex::<Entry>::build(&books);
     let mut cases = parity(&books, &ranked, &flat, &tree);
     println!("HOME_MATRAS_WHOLE_BUILD books={n} fixture={label} dense_bytes={} flat_bytes={} tree_bytes={}",
         ranked.bytes() + books.capacity() * std::mem::size_of::<Book>(), flat.bytes(), tree.bytes(&mut HashSet::new()));
@@ -502,9 +521,12 @@ fn whole_disjoint_directory_parity_and_cost() {
     ] {
         let r = RankedIndex::build(&sample);
         let f = TieredIndex::build(&sample);
-        let t = WholeIndex::build(&sample);
+        let t = WholeIndex::<Entry>::build(&sample);
         cases += parity(&sample, &r, &f, &t);
     }
     assert_eq!(cases, 1925);
     println!("HOME_MATRAS_WHOLE_ALL_OK books={n} cases={cases}");
 }
+
+#[cfg(test)]
+mod packed;
