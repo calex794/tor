@@ -56,7 +56,7 @@ function parseDiagnostics(log, begin, end) {
             outcome,{count:times.length,p95_us:percentile(times,.95)}
         ]))
     ]));
-    return {checkout,phase_samples:{reports,overflow,empty,by_stage},refresh:parseRefresh(log,begin,end)};
+    return {checkout,phase_samples:{reports,overflow,empty,by_stage},refresh:parseRefresh(log,begin,end),routes:parseRoutes(log,begin,end)};
 }
 
 function newCohort() {
@@ -119,6 +119,31 @@ function parseRefresh(log, begin, end) {
         failed:attempts.filter(a=>!a.success).length};
 }
 
+// Rare-path samples include cancellations that never reach pg_stat_statements.
+function parseRoutes(log,begin,end) {
+    const groups={};
+    const pattern=/^TOR_HOME_ROUTE_SAMPLE epoch_ms=(\d+) route=(stale_retry|reference) outcome=(hit|miss|ok|error|cancelled) elapsed_us=(\d+)$/;
+    let count=0;
+    for(const line of log.split(/\r?\n/)){
+        if(!line.startsWith('TOR_HOME_ROUTE_SAMPLE ')) continue;
+        const m=line.match(pattern);
+        if(!m) throw Error('malformed exceptional route sample');
+        const epoch=Number(m[1]);
+        if(epoch<begin||epoch>end) continue;
+        if(++count>25000) throw Error('exceptional route sample bound exceeded');
+        const [, , route,outcome,duration]=m;
+        if((route==='reference'&&['hit','miss'].includes(outcome))||
+            (route==='stale_retry'&&outcome==='ok')) throw Error('invalid route outcome');
+        const group=groups[route] ||= {};
+        (group[outcome] ||= []).push(Number(duration));
+    }
+    return Object.fromEntries(Object.entries(groups).map(([route,outcomes])=>[
+        route,Object.fromEntries(Object.entries(outcomes).map(([outcome,times])=>[
+            outcome,{count:times.length,p95_us:percentile(times,.95)}
+        ]))
+    ]));
+}
+
 function selfTest() {
     const pool=(epoch,acquires,total,max)=>`TOR_HOME_POOL_SAMPLE epoch_ms=${epoch} status=200 http_us=700 queries=4 acquires=${acquires} acquire_total_us=${total} acquire_max_us=${max}`;
     const log=[
@@ -148,6 +173,14 @@ function selfTest() {
     ].join('\n'),100,102);
     check(refresh.delta===1 && refresh.failed===1 && refresh.full===0);
     check(refresh.attempts[1].overlaps_start && refresh.attempts[0].rows===128);
+    const routes=parseRoutes([
+        'TOR_HOME_ROUTE_SAMPLE epoch_ms=100 route=stale_retry outcome=hit elapsed_us=12000',
+        'TOR_HOME_ROUTE_SAMPLE epoch_ms=101 route=reference outcome=cancelled elapsed_us=200000',
+        'TOR_HOME_ROUTE_SAMPLE epoch_ms=102 route=reference outcome=ok elapsed_us=12000',
+        'TOR_HOME_ROUTE_SAMPLE epoch_ms=103 route=reference outcome=error elapsed_us=700000'
+    ].join('\n'),100,102);
+    check(routes.stale_retry.hit.count===1 && routes.reference.cancelled.p95_us===200000);
+    check(routes.reference.ok.count===1 && routes.reference.error===undefined);
     const c=newCohort();
     c.complete=1;c.incomplete=1;c.dropped=1;c.dropped_capacity=1;
     c.samples.push(10,100);c.complete_samples.push(10);
