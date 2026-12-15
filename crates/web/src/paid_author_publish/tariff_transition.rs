@@ -1,7 +1,7 @@
 //! DROP-U2c2: explicit trusted composition of B owner command and G selected
 //! source. No HTTP, scheduler, public reading entitlement or startup caller.
 use tor_books::{
-    repositories::paid_storage::{ManualTariffChange, PgPaidStorage},
+    repositories::paid_storage::{ManualTariffChange, PgPaidStorage, ScheduledTariffOpening},
     services::authoring::AuthorError,
 };
 use tor_contracts::paid_delivery::{DeliveryError, VerifiedChapterSourcePort};
@@ -40,6 +40,30 @@ pub async fn switch_verified_manual_tariff<S: PrivateObjectStore>(
         .map_err(map_delivery)?;
     books
         .commit_manual_tariff_after_verified_read(command, body.as_str())
+        .await
+}
+
+/// Inactive exact text occurrence. No selection, worker or legacy copy.
+/// Preflight releases Book/Slot/Cap before reading selected bytes.
+pub async fn open_verified_scheduled_tariff<S: PrivateObjectStore>(
+    books: &PgPaidStorage,
+    source: &PgSelectedChapterSource<S>,
+    opening: ScheduledTariffOpening<'_>,
+) -> Result<i64, AuthorError> {
+    if let Some(id) = books.preflight_scheduled_tariff(opening).await? {
+        return Ok(id);
+    }
+    let old = opening.expected;
+    let body = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        source.read_verified_chapter(old.pinned, old.encrypted(), &old.plaintext_sha256),
+    )
+    .await
+    .map_err(|_| AuthorError::Unavailable)?
+    .map(zeroize::Zeroizing::new)
+    .map_err(map_delivery)?;
+    books
+        .commit_scheduled_tariff_after_verified_read(opening, body.as_str())
         .await
 }
 

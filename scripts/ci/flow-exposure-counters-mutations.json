@@ -1,0 +1,50 @@
+[
+  {
+    "id": "F01",
+    "description": "Double opportunities",
+    "before": "sum(h.opportunities)::bigint AS opportunities",
+    "after": "2*sum(h.opportunities)::bigint AS opportunities"
+  },
+  {
+    "id": "F02",
+    "description": "Double rendered",
+    "before": "sum(h.rendered)::bigint AS rendered",
+    "after": "2*sum(h.rendered)::bigint AS rendered"
+  },
+  {
+    "id": "F03",
+    "description": "Double views",
+    "before": "sum(h.views)::bigint AS views",
+    "after": "2*sum(h.views)::bigint AS views"
+  },
+  {
+    "id": "F04",
+    "description": "Double clicks",
+    "before": "sum(h.clicks)::bigint AS clicks",
+    "after": "2*sum(h.clicks)::bigint AS clicks"
+  },
+  {
+    "id": "F05",
+    "description": "Double expired_unobserved",
+    "before": "sum(h.expired_unobserved)::bigint AS expired_unobserved",
+    "after": "2*sum(h.expired_unobserved)::bigint AS expired_unobserved"
+  },
+  {
+    "id": "F06",
+    "description": "Double replayed",
+    "before": "sum(h.replayed)::bigint AS replayed",
+    "after": "2*sum(h.replayed)::bigint AS replayed"
+  },
+  {
+    "id": "F07",
+    "description": "Ignore surface filter in book aggregates",
+    "before": "AND ($2::text IS NULL OR h.surface=$2) AND ($5::bigint IS NULL OR h.campaign_id=$5)",
+    "after": "AND ($2::text IS NULL OR $2 IS NOT NULL) AND ($5::bigint IS NULL OR h.campaign_id=$5)"
+  },
+  {
+    "id": "F08",
+    "description": "Ignore editorial filter in book aggregates",
+    "before": "AND ($6::boolean IS NULL OR (h.campaign_id>0)=$6)\n GROUP BY h.book_id,2",
+    "after": "AND ($6::boolean IS NULL OR $6 IS NOT NULL)\n GROUP BY h.book_id,2"
+  }
+]

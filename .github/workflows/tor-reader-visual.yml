@@ -133,6 +133,10 @@ jobs:
             echo "CI_BROWSER_SCENARIO_SECONDS scenario=$scenario seconds=$((SECONDS-started)) exit=$result"
             return "$result"
           }
+          node --test tools/client_perf_metrics.test.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_browser.cjs
+          node --test tools/client_perf_assets_ab.test.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_assets_ab.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/reader_visual_smoke.cjs
           node --check tools/br060_archive_browser_pg.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/br060_archive_browser_pg.cjs
@@ -143,7 +147,7 @@ jobs:
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/auth_dialog_browser.cjs
           TOR_SEARCH_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/search_visual_smoke.cjs
           TOR_RANKING_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/ranking_visual_smoke.cjs
-          TOR_PAID_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/paid_reader_browser_smoke.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" TOR_PAID_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/paid_reader_browser_smoke.cjs
           node --check tools/mail_browser_pg.cjs
           node --check tools/support_browser_pg.cjs
           node --check tools/batch_checkout_chromium_pg.cjs
@@ -164,6 +168,14 @@ jobs:
           path: |
             ${{ runner.temp }}/s059-pg/report.json
             ${{ runner.temp }}/s059-pg/*.png
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Preserve client performance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tor-client-perf
+          path: ${{ runner.temp }}/client-perf/*.json
           if-no-files-found: warn
           retention-days: 14
       - name: Preserve screenshots for visual review

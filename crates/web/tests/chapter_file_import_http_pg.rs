@@ -640,10 +640,7 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
                 }
                 StatusCode::TOO_MANY_REQUESTS => {
                     let error: Value = serde_json::from_str(&response).unwrap();
-                    assert_eq!(
-                        error["error"],
-                        "Обработка файлов занята. Повторите запрос."
-                    );
+                    assert_eq!(error["error"], "Обработка файлов занята. Повторите запрос.");
                     assert!(error.get("chapters").is_none());
                     busy += 1;
                 }
