@@ -74,13 +74,11 @@ async fn issue_page(conn: &mut PgConnection, page: i64, old: bool) {
     .execute(&mut *tx)
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO fn_count(page,slot) SELECT $1,s FROM generate_series(0,64) s",
-    )
-    .bind(page)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
+    sqlx::query("INSERT INTO fn_count(page,slot) SELECT $1,s FROM generate_series(0,64) s")
+        .bind(page)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
 }
 
@@ -104,10 +102,12 @@ async fn append(
     .await
     .unwrap();
     let Some((cards, live)) = row else {
+        tx.rollback().await.unwrap();
         return Ack::Missing;
     };
     let limit = u128::MAX >> (128 - u32::try_from(cards).unwrap());
     if batch <= 0 || (requested[0] | requested[1] | requested[2] | allowed) & !limit != 0 {
+        tx.rollback().await.unwrap();
         return Ack::Invalid;
     }
     let bytes = payload(requested);
@@ -129,12 +129,13 @@ async fn append(
         };
     }
     if !live {
+        tx.rollback().await.unwrap();
         return Ack::Expired;
     }
     let accepted = requested.map(|mask| mask & allowed);
     sqlx::query(
         "INSERT INTO fn_batch(page,batch,request,rendered,viewed,clicked)
-         VALUES($1,$2,$3,$4::bit(128),$5::bit(128),$6::bit(128))",
+         VALUES($1,$2,$3,$4::text::bit(128),$5::text::bit(128),$6::text::bit(128))",
     )
     .bind(page)
     .bind(batch)
@@ -179,10 +180,10 @@ async fn project(tx: &mut Transaction<'_, Postgres>, page: i64) -> bool {
         old[1] | incoming[1],
         old[2] | incoming[2],
     ];
-    let delta = std::array::from_fn::<_, 3, _>(|i| next[i] & !old[i]);
+    let delta: Masks = std::array::from_fn(|i| next[i] & !old[i]);
     sqlx::query(
-        "UPDATE fn_page SET rendered=$2::bit(128),viewed=$3::bit(128),
-         clicked=$4::bit(128) WHERE id=$1",
+        "UPDATE fn_page SET rendered=$2::text::bit(128),viewed=$3::text::bit(128),
+         clicked=$4::text::bit(128) WHERE id=$1",
     )
     .bind(page)
     .bind(wire(next[0]))
@@ -192,9 +193,9 @@ async fn project(tx: &mut Transaction<'_, Postgres>, page: i64) -> bool {
     .await
     .unwrap();
     sqlx::query(
-        "UPDATE fn_count SET rendered=rendered+get_bit($2::bit(128),127-slot),
-          viewed=viewed+get_bit($3::bit(128),127-slot),
-          clicked=clicked+get_bit($4::bit(128),127-slot) WHERE page=$1",
+        "UPDATE fn_count SET rendered=rendered+get_bit($2::text::bit(128),127-slot),
+          viewed=viewed+get_bit($3::text::bit(128),127-slot),
+          clicked=clicked+get_bit($4::text::bit(128),127-slot) WHERE page=$1",
     )
     .bind(page)
     .bind(wire(delta[0]))
@@ -267,8 +268,14 @@ pub(super) async fn compare_journal(f: &Fixture) {
     issue_page(&mut conn, 1, false).await;
     let high = 1_u128 << 64;
     let mask = high | 15;
-    assert_eq!(append(&mut conn, 9, 1, [1, 0, 0], mask).await, Ack::Missing);
-    assert_eq!(append(&mut conn, 1, 0, [1, 0, 0], mask).await, Ack::Invalid);
+    assert_eq!(
+        append(&mut conn, 9, 1, [1, 0, 0], mask).await,
+        Ack::Missing
+    );
+    assert_eq!(
+        append(&mut conn, 1, 0, [1, 0, 0], mask).await,
+        Ack::Invalid
+    );
     assert_eq!(
         append(&mut conn, 1, 1, [1_u128 << 65, 0, 0], mask).await,
         Ack::Invalid
@@ -284,7 +291,10 @@ pub(super) async fn compare_journal(f: &Fixture) {
     assert_eq!(append(&mut conn, 1, 1, b, mask).await, Ack::Stored(b));
     assert_eq!(append(&mut conn, 1, 3, a, mask).await, Ack::Stored(a));
     let denied = [16, 16, 16];
-    assert_eq!(append(&mut conn, 1, 4, denied, mask).await, Ack::Stored([0; 3]));
+    assert_eq!(
+        append(&mut conn, 1, 4, denied, mask).await,
+        Ack::Stored([0; 3])
+    );
     assert_eq!(counts(&mut conn, 1).await, (65, 0, 0, 0, 0));
     // Simulate process interruption before projection COMMIT.
     let mut tx = conn.begin().await.unwrap();
@@ -307,7 +317,7 @@ pub(super) async fn compare_journal(f: &Fixture) {
     issue_page(&mut conn, 2, true).await;
     sqlx::query(
         "INSERT INTO fn_batch(page,batch,request,rendered,viewed,clicked)
-         VALUES(2,1,$1,$2::bit(128),$2::bit(128),B'0'::bit(128))",
+         VALUES(2,1,$1,$2::text::bit(128),$2::text::bit(128),B'0'::bit(128))",
     )
     .bind(payload([high, high, 0]))
     .bind(wire(high))
