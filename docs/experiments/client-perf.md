@@ -30,3 +30,15 @@ The old tests verify browser behavior but do not quantify reader memory, client 
 | 10 | Versioned baseline plus regression budgets | Separate deterministic bounds from noisy timing; report and review on matched runner before gating |
 
 No deployment or production telemetry is authorized by this benchmark. No arbitrary performance gain or completed phase is claimed before measured evidence.
+
+## CLIENT-PERF-01 accepted baseline
+PR #1899 passed 25/25 integration jobs and the rules/fallback workflows, merged as 42e7102f543e200c1ae620615ed9ff6028b5615e. Run 49433415819, artifact 16832376882. Desktop first sample CDP encoded bytes (cold/repeat): home 418979/22737, catalog 408567/17274, book 400797/18317, free chapter 474503/23833, paywall 397200/14720, comments 395554/16131. These are isolated small-fixture observations, not production bandwidth or medians. Warm DOM/heap include potentially retained previous documents; no leak conclusion without GC/retained-object evidence.
+
+## CLIENT-PERF-02a asset experiment
+Run `node --test tools/client_perf_assets_ab.test.cjs` and `TOR_CLIENT_PERF_DIR=client-perf-report node tools/client_perf_assets_ab.cjs` with the same disposable real-PG reader server. The two arms intercept only the actual newboo.css URL, validate its body against the exact current Rust assembly order, and serve either original or candidate (omitting admin-reports, author-layers and cover-picker). Both use the same intervention. No production delivery or cache policy changes.
+ 
+- Six guest routes × desktop/mobile × light/dark = 24 paired page loads; home auth dialog and free-reader TOC receive additional checkpoints.
+- Compare live element counts, hashes of selected computed styles/geometry/pseudo-elements, and screenshot hashes; collect CSS and JS source coverage (UTF-16 units, not wire bytes) including interactive states.
+- Raw, gzip and Brotli sizes are local compression estimates of the bundle, not production transfer measurements. Browser interception disables HTTP cache in both arms. No warm-cache, runtime speed or full visual/functional parity claim from these tests alone.
+- Report all mismatches and used omitted ranges. Missing or invalid evidence fails CI; a mismatch is a valid negative experiment. If candidate appears safe, implement route-aware production delivery in a separate PR, validate authenticated readers, author/admin/private routes and the full visual suite, then compare actual cold/warm network and process memory.
+- JSON and CI summary are fixture evidence only: no CSS/JS contents, raw HTML, screenshots, signed URLs or keys are stored in the experiment artifact.
