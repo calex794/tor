@@ -41,6 +41,7 @@ async fn install(conn: &mut PgConnection) {
         "CREATE TEMP TABLE fn_batch (
            page bigint NOT NULL REFERENCES fn_page(id), batch bigint NOT NULL CHECK(batch>0),
            request bytea NOT NULL CHECK(octet_length(request)=48),
+           accepted_at timestamptz NOT NULL,
            rendered bit(128) NOT NULL, viewed bit(128) NOT NULL, clicked bit(128) NOT NULL,
            applied boolean NOT NULL DEFAULT false, PRIMARY KEY(page,batch)
          )",
@@ -93,15 +94,13 @@ async fn append(
     allowed: u128,
 ) -> Ack {
     let mut tx = conn.begin().await.unwrap();
-    let row: Option<(i16, bool)> = sqlx::query_as(
-        "SELECT cards,NOT closed AND clock_timestamp()<expires_at
-         FROM fn_page WHERE id=$1 FOR UPDATE",
-    )
-    .bind(page)
-    .fetch_optional(&mut *tx)
-    .await
-    .unwrap();
-    let Some((cards, live)) = row else {
+    let row: Option<i16> =
+        sqlx::query_scalar("SELECT cards FROM fn_page WHERE id=$1 FOR UPDATE")
+            .bind(page)
+            .fetch_optional(&mut *tx)
+            .await
+            .unwrap();
+    let Some(cards) = row else {
         tx.rollback().await.unwrap();
         return Ack::Missing;
     };
@@ -128,14 +127,13 @@ async fn append(
             Ack::Conflict
         };
     }
-    if !live {
-        tx.rollback().await.unwrap();
-        return Ack::Expired;
-    }
     let accepted = requested.map(|mask| mask & allowed);
-    sqlx::query(
-        "INSERT INTO fn_batch(page,batch,request,rendered,viewed,clicked)
-         VALUES($1,$2,$3,$4::text::bit(128),$5::text::bit(128),$6::text::bit(128))",
+    let inserted = sqlx::query(
+        "WITH stamp AS MATERIALIZED (SELECT clock_timestamp() AS ts)
+         INSERT INTO fn_batch(page,batch,request,rendered,viewed,clicked,accepted_at)
+         SELECT p.id,$2,$3,$4::text::bit(128),$5::text::bit(128),$6::text::bit(128),s.ts
+         FROM fn_page p CROSS JOIN stamp s WHERE p.id=$1 AND NOT p.closed
+           AND s.ts>=p.issued_at AND s.ts<p.expires_at",
     )
     .bind(page)
     .bind(batch)
@@ -146,6 +144,10 @@ async fn append(
     .execute(&mut *tx)
     .await
     .unwrap();
+    if inserted.rows_affected() != 1 {
+        tx.rollback().await.unwrap();
+        return Ack::Expired;
+    }
     // An ACK is constructed only after successful COMMIT.
     tx.commit().await.unwrap();
     Ack::Stored(accepted)
@@ -316,8 +318,9 @@ pub(super) async fn compare_journal(f: &Fixture) {
     // expiry. This inserts a trusted witness, not a bypass in append().
     issue_page(&mut conn, 2, true).await;
     sqlx::query(
-        "INSERT INTO fn_batch(page,batch,request,rendered,viewed,clicked)
-         VALUES(2,1,$1,$2::text::bit(128),$2::text::bit(128),B'0'::bit(128))",
+        "INSERT INTO fn_batch(page,batch,request,rendered,viewed,clicked,accepted_at)
+         SELECT id,1,$1,$2::text::bit(128),$2::text::bit(128),B'0'::bit(128),
+           issued_at+interval '2 seconds' FROM fn_page WHERE id=2",
     )
     .bind(payload([high, high, 0]))
     .bind(wire(high))
@@ -343,7 +346,19 @@ pub(super) async fn compare_journal(f: &Fixture) {
         assert_eq!(viewed, i32::from(matches!(slot, 1 | 64)));
         assert_eq!(clicked, i32::from(matches!(slot, 2 | 64)));
     }
-    for statement in ["DROP TABLE fn_count", "DROP TABLE fn_batch", "DROP TABLE fn_page"] {
+    let timestamps_ok: bool = sqlx::query_scalar(
+        "SELECT bool_and(b.accepted_at>=p.issued_at AND b.accepted_at<p.expires_at)
+         FROM fn_batch b JOIN fn_page p ON p.id=b.page",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert!(timestamps_ok);
+    for statement in [
+        "DROP TABLE pg_temp.fn_count",
+        "DROP TABLE pg_temp.fn_batch",
+        "DROP TABLE pg_temp.fn_page",
+    ] {
         sqlx::query(sqlx::AssertSqlSafe(statement))
             .execute(&mut *conn)
             .await
