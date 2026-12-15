@@ -240,5 +240,8 @@ pub(super) async fn compare_storage(f: &Fixture) {
         .await
         .unwrap();
     conn.close().await.unwrap();
-    writeln!(std::io::stdout().lock(), "FLOW_NEXT_STORAGE_OK cohorts=3 logged=true").unwrap();
+    std::io::stdout()
+        .lock()
+        .write_all(b"FLOW_NEXT_STORAGE_OK cohorts=3 logged=true\n")
+        .unwrap();
 }
