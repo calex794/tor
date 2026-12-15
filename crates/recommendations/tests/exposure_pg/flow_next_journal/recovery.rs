@@ -34,7 +34,8 @@ async fn app(schema: &str) -> PgConnection {
             .fetch_one(&mut conn)
             .await
             .unwrap();
-    assert_eq!(identity, ("tor_ci".into(), "tor_app".into()));
+    assert_eq!(identity.0, "tor_ci");
+    assert_eq!(identity.1, "tor_app");
     scope(&mut conn, schema).await;
     let create: bool = sqlx::query_scalar("SELECT has_schema_privilege($1,'CREATE')")
         .bind(schema)
@@ -189,7 +190,11 @@ pub(super) async fn compare(f: &Fixture) {
     observer.close().await.unwrap();
 
     // Explicit cleanup of just the created relations, without CASCADE.
-    for statement in ["DROP TABLE fn_count", "DROP TABLE fn_batch", "DROP TABLE fn_page"] {
+    for statement in [
+        "DROP TABLE fn_count",
+        "DROP TABLE fn_batch",
+        "DROP TABLE fn_page",
+    ] {
         sqlx::query(sqlx::AssertSqlSafe(statement))
             .execute(&mut owner)
             .await
