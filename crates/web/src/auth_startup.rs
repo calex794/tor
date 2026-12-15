@@ -3,10 +3,16 @@
 use std::{env, error::Error, sync::Arc};
 use tor_accounts::repositories::PgAccounts;
 use tor_books::repositories::PgCatalog;
-use tor_contracts::paid_delivery::PrivateObjectDeliveryPort;
+use tor_contracts::paid_delivery::{
+    PrivateObjectDeliveryPort, VerifiedAssetSourcePort, VerifiedChapterSourcePort,
+};
 use tor_reading::repositories::PgReader;
 
 type Cover = Arc<dyn tor_ingest::services::cover_jobs::CoverObjectStore>;
+pub type SelectedReaders = (
+    Arc<dyn VerifiedChapterSourcePort>,
+    Arc<dyn VerifiedAssetSourcePort>,
+);
 
 pub struct AuthInputs {
     pub catalog: PgCatalog,
@@ -17,6 +23,7 @@ pub struct AuthInputs {
     pub covers: Option<Cover>,
     pub cover_worker_enabled: bool,
     pub paid_storage: Option<Arc<dyn PrivateObjectDeliveryPort>>,
+    pub selected_readers: Option<SelectedReaders>,
     #[cfg(feature = "s3-paid")]
     pub paid_author:
         Option<tor_web::PgPaidAuthorPublisher<tor_storage::repositories::s3::S3PrivateStore>>,
@@ -71,6 +78,30 @@ fn configured_pack_reader_routes(
     )?))
 }
 
+/// Attach only to already authorized FREE/PAID reader routes. No worker or
+/// archive capability is enabled by this composition.
+#[cfg(feature = "s3-free")]
+fn attach_selected_readers(
+    app: axum::Router,
+    accounts: PgAccounts,
+    secure: bool,
+    origin: String,
+    sources: SelectedReaders,
+) -> axum::Router {
+    let (text, assets) = sources;
+    let app = tor_web::with_paid_verified_source(app, text.clone());
+    let app = tor_web::with_paid_verified_asset_source(app, assets.clone());
+    let app = tor_web::free_reader_http::with_encrypted_layer_source(app, text.clone());
+    let app = tor_web::free_reader_http::with_encrypted_layer_asset_source(app, assets.clone());
+    tor_web::free_reader_http::with_selected_reader_and_assets(
+        app,
+        accounts,
+        secure,
+        origin,
+        (text, assets),
+    )
+}
+
 impl AuthInputs {
     pub fn router(self) -> Result<axum::Router, Box<dyn Error>> {
         #[cfg(feature = "s3-free")]
@@ -94,18 +125,38 @@ impl AuthInputs {
                 })
                 .transpose()?;
             let pack_routes = configured_pack_reader_routes(&self)?;
+            let selected = self.selected_readers.as_ref().map(|sources| {
+                (
+                    self.accounts.clone(),
+                    self.secure,
+                    self.origin.clone(),
+                    sources.clone(),
+                )
+            });
+            if selected.is_some() && (free_routes.is_none() || self.paid_storage.is_none()) {
+                return Err("DROP-U selected reader requires both configured reader routes".into());
+            }
             let base = self.router_base()?;
             let app = match free_routes {
                 Some(routes) => base.merge(tor_web::instrument_additional_routes(routes)),
                 None => base,
             };
-            Ok(match pack_routes {
+            let app = match pack_routes {
                 Some(routes) => app.merge(tor_web::instrument_additional_routes(routes)),
+                None => app,
+            };
+            Ok(match selected {
+                Some((accounts, secure, origin, sources)) => {
+                    attach_selected_readers(app, accounts, secure, origin, sources)
+                }
                 None => app,
             })
         }
         #[cfg(not(feature = "s3-free"))]
         {
+            if self.selected_readers.is_some() {
+                return Err("DROP-U selected reader requires --features s3-free".into());
+            }
             if env::var("TOR_FREE_PACK_READER_ENABLED").as_deref() == Ok("1") {
                 return Err("DROP-06b reader requires --features s3-free".into());
             }

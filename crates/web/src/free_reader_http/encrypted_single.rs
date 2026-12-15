@@ -156,6 +156,36 @@ pub fn with_reader_and_assets(
     )
 }
 
+/// Selected placement mode: use the same-origin verified source for ALL
+/// encrypted editions, including open and saved text-only chapters. Do not
+/// mount the encrypted SINGLE bearer grant; legacy FREE routes are unchanged.
+pub fn with_selected_reader_and_assets(
+    app: Router,
+    accounts: PgAccounts,
+    secure: bool,
+    public_origin: String,
+    sources: (
+        Arc<dyn VerifiedChapterSourcePort>,
+        Arc<dyn VerifiedAssetSourcePort>,
+    ),
+) -> Router {
+    let (source, assets) = sources;
+    let shell = crate::public_reader_http::EncryptedFreeShell::new(
+        PgFreeS3Ref::new(accounts.pool().clone()),
+        String::new(),
+        Some(source.clone()),
+        true,
+    )
+    .selected_only();
+    let routes = super::encrypted_asset::router(accounts, secure, public_origin, assets);
+    app.merge(crate::instrument_additional_routes(routes))
+        .layer(axum::Extension(shell))
+        .layer(axum::Extension(EncryptedFreeSource {
+            source,
+            allow_assets: true,
+        }))
+}
+
 #[derive(Default)]
 struct ReaderSources {
     text: Option<Arc<dyn VerifiedChapterSourcePort>>,

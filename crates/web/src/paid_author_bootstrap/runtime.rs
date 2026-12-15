@@ -1,10 +1,15 @@
 //! Shared PAID/G-09 startup snapshot; no admin profile or live switch.
 use super::PaidFlags;
+use crate::auth_startup::SelectedReaders;
 use std::{env, error::Error, sync::Arc};
 use tor_books::repositories::PgCatalog;
 use tor_contracts::paid_delivery::PrivateObjectDeliveryPort;
 use tor_storage::{
-    repositories::{paid_delivery::PgPrivateDelivery, s3::S3PrivateStore},
+    repositories::{
+        encrypted_pack_s3::S3EncryptedPackStore,
+        paid_delivery::{PgPrivateDelivery, PgSelectedChapterSource},
+        s3::S3PrivateStore,
+    },
     services::crypto::ContentKeyring,
 };
 
@@ -12,11 +17,13 @@ type PaidAuthor = tor_web::PgPaidAuthorPublisher<S3PrivateStore>;
 type PreparedDelivery = (
     Option<Arc<dyn PrivateObjectDeliveryPort>>,
     Option<PaidAuthor>,
+    Option<SelectedReaders>,
 );
 
 pub(crate) struct PaidS3Startup {
     bucket: String,
     store: S3PrivateStore,
+    client: aws_sdk_s3::Client,
 }
 
 impl PaidS3Startup {
@@ -29,9 +36,14 @@ impl PaidS3Startup {
         let bucket =
             env::var("TOR_PAID_S3_BUCKET").map_err(|_| "Missing or invalid TOR_PAID_S3_BUCKET")?;
         let config = aws_config::load_defaults(aws_config::BehaviorVersion::latest()).await;
-        let store = S3PrivateStore::new(aws_sdk_s3::Client::new(&config), bucket.clone())
+        let client = aws_sdk_s3::Client::new(&config);
+        let store = S3PrivateStore::new(client.clone(), bucket.clone())
             .map_err(|_| "Invalid TOR_PAID_S3_BUCKET")?;
-        Ok(Some(Self { bucket, store }))
+        Ok(Some(Self {
+            bucket,
+            store,
+            client,
+        }))
     }
 
     pub(crate) fn store(&self) -> S3PrivateStore {
@@ -47,7 +59,7 @@ pub(crate) fn configure_delivery(
     snapshot: Option<&PaidS3Startup>,
 ) -> Result<PreparedDelivery, Box<dyn Error>> {
     if !flags.grants {
-        return Ok((None, None));
+        return Ok((None, None, None));
     }
     let snapshot = snapshot.ok_or("Missing PAID S3 startup configuration")?;
     let keyring = Arc::new(
@@ -70,14 +82,23 @@ pub(crate) fn configure_delivery(
     } else {
         None
     };
-    let signer = PgPrivateDelivery::with_keyring(
-        catalog.pool(),
-        snapshot.store(),
-        keyring,
-        snapshot.bucket.clone(),
-    )
-    .map_err(|_| "Invalid G paid delivery configuration")?;
-    Ok((Some(Arc::new(signer)), author))
+    let signer = Arc::new(
+        PgPrivateDelivery::with_keyring(
+            catalog.pool(),
+            snapshot.store(),
+            keyring,
+            snapshot.bucket.clone(),
+        )
+        .map_err(|_| "Invalid G paid delivery configuration")?,
+    );
+    let selected: Option<SelectedReaders> = if flags.selected_reader {
+        let packs = Arc::new(S3EncryptedPackStore::new(snapshot.client.clone()));
+        let source = Arc::new(PgSelectedChapterSource::new(signer.clone(), packs));
+        Some((source, signer.clone()))
+    } else {
+        None
+    };
+    Ok((Some(signer), author, selected))
 }
 
 #[cfg(test)]
