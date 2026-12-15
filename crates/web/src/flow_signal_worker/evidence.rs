@@ -2,7 +2,7 @@ use super::SignalSources;
 use tor_reading::services::audience::ClosedReadingReport;
 use tor_recommendations::{
     domain::{
-        exposure::{ExposureFilter, ExposureReport},
+        exposure::ExposureSignalSummary,
         exposure_health::ExposureHealth,
     },
     repositories::flow_signals::SignalObservation,
@@ -110,17 +110,6 @@ pub(super) fn reading(days: i32, report: Option<ClosedReadingReport>) -> Vec<Sig
         observation(Rule::ReadingCompletions, &scope, &window, completions),
     ]
 }
-pub(super) fn exposure_filter(days: i32) -> ExposureFilter {
-    ExposureFilter {
-        days,
-        surface: None,
-        after: 0,
-        class: None,
-        group: None,
-        campaign: None,
-        editorial: None,
-    }
-}
 fn ack(rendered: i64, opportunities: i64) -> Option<i32> {
     (opportunities > 0)
         .then(|| (i128::from(rendered) * 1000 / i128::from(opportunities)).clamp(0, 1000) as i32)
@@ -128,7 +117,7 @@ fn ack(rendered: i64, opportunities: i64) -> Option<i32> {
 pub(super) fn exposure(
     days: i32,
     sources: &SignalSources,
-    report: Option<(ExposureReport, ExposureHealth)>,
+    report: Option<(ExposureSignalSummary, ExposureHealth)>,
 ) -> Vec<SignalObservation> {
     let scope = source_scope(&[
         "cards",
