@@ -617,3 +617,27 @@ No tariff worker registration, activation, schema migration, key rotation,
 provider writes or deployment. Full exact-head CI, actual binary PG/MinIO
 browser/startup acceptance, retained-version and load/recovery evidence,
 and operator configuration review remain required before activation.
+
+## DROP-U2f7: explicit managed tariff runtime (default off)
+
+TOR_DROP_U_SCHEDULED_TARIFF_ENABLED is a separate strict 0/1 opt-in.
+Require the selected-reader runtime and bodyless PAID author mode with
+all their existing grants/auth/database/S3 gates. For the initial rollout,
+also require both prepared guest-prefix and chapter SEO workers. Probe the
+planner/claim/receipt schema with a four-second deadline and no mutation.
+The worker shares the existing selected text source Arc; do not construct
+another SDK client or keyring. Keep a pending value until the HTTP listener
+binds, and register exactly one handle with managed Backgrounds. On HTTP
+shutdown/error abort and join it; PostgreSQL leases and exact committed
+receipts recover interrupted work. The old S058 publication worker remains
+independent and does not become a tariff-copy fallback.
+
+Record the explicit default-off/readiness/start status and completed local
+cycle outcomes on the existing password-protected operator overview. A
+replayed plan or held frontier is not proof of progress, a deadline or
+technical failure must remain visible, and the 180-second local staleness
+threshold exceeds the configured 150-second full-cycle budget. Counters do
+not replace the durable cap/receipt ledger or prove remote-worker health.
+No migration, dependency or production configuration change. Actual binary
+PG/MinIO startup/restart/HTTP acceptance, scale/fairness testing and the
+operator deployment-environment allowlist review remain activation gates.

@@ -55,6 +55,16 @@ pub fn requested(demo: bool) -> Result<(bool, bool), Box<dyn Error>> {
     )?)
 }
 
+pub fn record_startup(mode: (bool, bool), ready: bool) {
+    use tor_web::worker_runtime::{self, Worker};
+    worker_runtime::record_startup(
+        Worker::GuestPrefix,
+        env::var("TOR_GUEST_PREFIX_WORKER_ENABLED").as_deref() == Ok("0"),
+        mode.0,
+        ready,
+    );
+}
+
 #[cfg(any(feature = "s3-free", test))]
 fn unavailable(required: bool, reason: &'static str) -> Result<Option<Pending>, Box<dyn Error>> {
     if required {

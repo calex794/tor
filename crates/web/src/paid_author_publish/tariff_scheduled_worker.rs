@@ -1,6 +1,7 @@
-//! Callable periodic orchestration; deliberately not registered at startup.
+//! Bounded periodic orchestration, started only by an explicit ready runtime.
 use super::{run_verified_scheduled_tariff_tick, ScheduledTariffTick, ScheduledTariffTickStop};
-use std::time::Duration;
+use crate::worker_runtime::{self, Outcome, Worker};
+use std::{sync::Arc, time::Duration};
 use tor_books::{
     repositories::{
         postgres::{PaidOpeningPlanOutcome, PaidOpeningPlanPage, PgAuthoring},
@@ -97,20 +98,44 @@ impl ScheduledTariffWorker {
 
 /// Explicit start only, for a caller that has verified the full reader
 /// configuration. The returned handle is intended for managed shutdown.
-/// Nothing in the normal server startup invokes this yet.
+/// The normal server startup calls this only after its listener is ready.
 pub fn start_scheduled_tariff_background<S: PrivateObjectStore + 'static>(
     catalog: PgCatalog,
-    source: PgSelectedChapterSource<S>,
+    source: impl Into<Arc<PgSelectedChapterSource<S>>>,
 ) -> tokio::task::JoinHandle<()> {
+    let source = source.into();
+    worker_runtime::started(Worker::ScheduledTariff);
     tokio::spawn(async move {
         let mut worker = ScheduledTariffWorker::default();
         loop {
             // Fixed delay, not a backlog of interval ticks.
             tokio::time::sleep(CYCLE_PAUSE).await;
-            let report = worker.run_cycle(&catalog, &source).await;
+            let cycle = worker_runtime::cycle(Worker::ScheduledTariff);
+            let report = worker.run_cycle(&catalog, source.as_ref()).await;
+            cycle.finish(cycle_outcome(&report));
             log_cycle(&report);
         }
     })
+}
+
+fn cycle_outcome(report: &ScheduledTariffCycle) -> Outcome {
+    if report.planning == ScheduledTariffPlanning::Deadline
+        || report.execution.stop == ScheduledTariffTickStop::Deadline
+    {
+        return Outcome::Timeout;
+    }
+    if matches!(report.planning, ScheduledTariffPlanning::Failed(_))
+        || matches!(report.planning, ScheduledTariffPlanning::Page { failed, .. } if failed != 0)
+        || matches!(report.execution.stop, ScheduledTariffTickStop::Failed(_))
+    {
+        return Outcome::Failure;
+    }
+    if report.execution.opened > 0 || report.execution.stop == ScheduledTariffTickStop::ClosedEmpty {
+        Outcome::Progress
+    } else {
+        // Prepared may be an exact replay; a business hold is not a technical failure.
+        Outcome::Idle
+    }
 }
 
 fn log_cycle(report: &ScheduledTariffCycle) {
@@ -130,5 +155,35 @@ fn log_cycle(report: &ScheduledTariffCycle) {
         );
     } else {
         tracing::debug!(?report, "DROP-U tariff cycle complete");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cycle_health_distinguishes_progress_and_errors_from_replay() {
+        let mut report = ScheduledTariffCycle {
+            planning: ScheduledTariffPlanning::Page {
+                scanned: 1,
+                prepared: 1,
+                skipped: 0,
+                failed: 0,
+            },
+            execution: ScheduledTariffTick {
+                book_id: None,
+                opened: 0,
+                stop: ScheduledTariffTickStop::NoClaim,
+            },
+            next_after: 0,
+        };
+        assert_eq!(cycle_outcome(&report), Outcome::Idle);
+        report.execution.opened = 1;
+        assert_eq!(cycle_outcome(&report), Outcome::Progress);
+        report.planning = ScheduledTariffPlanning::Failed(AuthorError::Unavailable);
+        assert_eq!(cycle_outcome(&report), Outcome::Failure);
+        report.execution.stop = ScheduledTariffTickStop::Deadline;
+        assert_eq!(cycle_outcome(&report), Outcome::Timeout);
     }
 }

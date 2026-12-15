@@ -43,6 +43,15 @@ pub fn requested(demo: bool) -> Result<(bool, bool), &'static str> {
     )
 }
 
+pub fn record_startup(mode: (bool, bool), ready: bool) {
+    worker_runtime::record_startup(
+        Worker::Schedule,
+        env::var("TOR_SCHEDULED_RELEASE_WORKER_ENABLED").as_deref() == Ok("0"),
+        mode.0,
+        ready,
+    );
+}
+
 fn ready(probe: Result<(), &'static str>, required: bool) -> Result<bool, &'static str> {
     match probe {
         Ok(()) => Ok(true),
