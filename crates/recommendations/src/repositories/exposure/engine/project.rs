@@ -11,7 +11,9 @@ impl PgFlowEngine {
              ORDER BY issued_ms,digest LIMIT 1 FOR UPDATE SKIP LOCKED"
         )))
         .fetch_optional(&mut *tx).await?;
-        let Some(row) = row else { return Ok(false); };
+        let Some(row) = row else {
+            return Ok(false);
+        };
         let page = Page::read(&row)?;
         let cards = page.manifest()?;
         let digest = page.witness.digest;
@@ -70,7 +72,9 @@ impl PgFlowEngine {
              ORDER BY expires_ms,digest LIMIT 1 FOR UPDATE SKIP LOCKED"
         )))
         .bind(cutoff).fetch_optional(&mut *tx).await?;
-        let Some(row) = row else { return Ok(false); };
+        let Some(row) = row else {
+            return Ok(false);
+        };
         let page = Page::read(&row)?;
         let cards = page.manifest()?;
         let digest = page.witness.digest;

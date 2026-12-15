@@ -71,3 +71,92 @@ async fn engine_durable_receipts_and_grouped_rollup() {
     tx.commit().await.unwrap();
     f.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn engine_expired_pending_receipt_survives_until_projected() {
+    let f = Fixture::new(2).await;
+    let health = PgExposureHealth::new(f.pool.clone());
+    let now = health.clock_ms().await.unwrap();
+    let keys = Keyring::new(Key::new(9, [9; 32]).unwrap(), None).unwrap();
+    let cards = [f.card(0), f.card(0), f.card(1)];
+    // Historical accepted fixture, not a production clock override.
+    let (_, row) = keys.issue(now - 960_000, &cards).unwrap();
+    let shard = i16::from(row.digest[0] % 16);
+    let mut tx = f.pool.begin().await.unwrap();
+    sqlx::query(
+        "INSERT INTO public.flow_engine_pages(digest,shard,key_id,nonce,manifest,cards,
+         issued_ms,expires_ms,last_ordinal,pending_count) VALUES($1,$2,$3,$4,$5,3,$6,$7,1,1)",
+    )
+    .bind(row.digest.as_slice())
+    .bind(shard)
+    .bind(i64::from(row.key_id))
+    .bind(row.nonce.as_slice())
+    .bind(&row.manifest)
+    .bind(row.issued_ms)
+    .bind(row.expires_ms)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO public.flow_engine_receipts(page,sequence,ordinal,request_digest,
+         accepted_ms,rendered,viewed,clicked) VALUES($1,1,1,$2,$3,$4,$5,$4)",
+    )
+    .bind(row.digest.as_slice())
+    .bind([1_u8; 32].as_slice())
+    .bind(row.issued_ms + 1000)
+    .bind([0_u8; 16].as_slice())
+    .bind(1_u128.to_le_bytes().as_slice())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE public.flow_engine_capacity SET live_cards=live_cards+3,
+         pending_receipts=pending_receipts+1 WHERE shard=$1",
+    )
+    .bind(shard)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let store = PgFlowEngine::new(f.pool.clone());
+    assert!(!store.reap_next(30_000).await.unwrap());
+    assert!(store.project_next().await.unwrap());
+    assert!(store.reap_next(30_000).await.unwrap());
+    assert!(!store.reap_next(30_000).await.unwrap());
+    for (index, expected) in [(0, (2, 1, 1, 1)), (1, (1, 0, 0, 1))] {
+        let actual: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT opportunities,rendered,views,expired_unobserved
+             FROM public.flow_engine_hourly WHERE book_id=$1",
+        )
+        .bind(f.books[index])
+        .fetch_one(&f.pool)
+        .await
+        .unwrap();
+        assert_eq!(actual, expected);
+    }
+    let remaining: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM public.flow_engine_pages WHERE digest=$1)
+           +(SELECT count(*) FROM public.flow_engine_receipts WHERE page=$1)",
+    )
+    .bind(row.digest.as_slice())
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(remaining, 0);
+    let reserved: (i64, i64) = sqlx::query_as(
+        "SELECT live_cards,pending_receipts FROM public.flow_engine_capacity WHERE shard=$1",
+    )
+    .bind(shard)
+    .fetch_one(&f.pool)
+    .await
+    .unwrap();
+    assert_eq!(reserved, (0, 0));
+    sqlx::query("DELETE FROM public.flow_engine_hourly WHERE book_id=ANY($1::bigint[])")
+        .bind(&f.books)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    f.cleanup().await;
+}

@@ -65,7 +65,8 @@ CREATE INDEX flow_engine_campaign_hour ON public.flow_engine_hourly(campaign_id,
     WHERE campaign_id>0;
 
 -- Immutable witness and receipt evidence; only worker progress may advance.
-CREATE FUNCTION public.flow_engine_page_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION public.flow_engine_page_guard() RETURNS trigger LANGUAGE plpgsql AS $
+DECLARE i integer;
 BEGIN
     IF (NEW.digest,NEW.shard,NEW.key_id,NEW.nonce,NEW.manifest,NEW.cards,NEW.issued_ms,NEW.expires_ms)
        IS DISTINCT FROM
@@ -74,6 +75,14 @@ BEGIN
        OR (OLD.opportunities_applied AND NOT NEW.opportunities_applied) THEN
         RAISE EXCEPTION 'immutable flow page' USING ERRCODE='23514';
     END IF;
+    FOR i IN 0..15 LOOP
+        IF (get_byte(OLD.rendered,i) & ~get_byte(NEW.rendered,i))<>0
+           OR (get_byte(OLD.viewed,i) & ~get_byte(NEW.viewed,i))<>0
+           OR (get_byte(OLD.clicked,i) & ~get_byte(NEW.clicked,i))<>0
+           OR ((get_byte(NEW.viewed,i) | get_byte(NEW.clicked,i)) & ~get_byte(NEW.rendered,i))<>0 THEN
+            RAISE EXCEPTION 'invalid flow page progression' USING ERRCODE='23514';
+        END IF;
+    END LOOP;
     RETURN NEW;
 END $$;
 CREATE TRIGGER flow_engine_page_immutable BEFORE UPDATE ON public.flow_engine_pages

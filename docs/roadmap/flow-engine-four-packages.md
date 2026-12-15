@@ -69,3 +69,9 @@ fully projected pages beyond explicit receipt grace. Report historical data is
 unchanged. The repository currently rejects mixed/editorial manifests: the web
 owner must connect and test real editorial authority before mixed admission.
 The worker, runtime flags, full aggregate retention and release remain pending.
+
+The grouped rollup now uses bounded arrays and one SQL upsert for opportunities,
+one ordered-lock SQL mutation for event/expiry deltas, not one round-trip per
+card or aggregate key. Installed tests include real organic rights, duplicate
+requests, key rotation, exact grouped counts and a historical expired pending
+receipt which cannot be reaped until projection. Full CI is still required.

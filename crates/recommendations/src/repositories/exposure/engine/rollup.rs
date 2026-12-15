@@ -27,6 +27,34 @@ fn group(cards: &[CardObservation], deltas: &[Counts]) -> Result<BTreeMap<Key, C
     Ok(groups)
 }
 
+#[derive(Default)]
+struct Columns {
+    books: Vec<i64>,
+    surfaces: Vec<&'static str>,
+    campaigns: Vec<i64>,
+    slots: Vec<&'static str>,
+    opportunities: Vec<i64>,
+    rendered: Vec<i64>,
+    views: Vec<i64>,
+    clicks: Vec<i64>,
+    expired: Vec<i64>,
+    duplicates: Vec<i64>,
+}
+impl Columns {
+    fn push(&mut self, (book, surface, campaign, slot): Key, row: Counts) {
+        self.books.push(book);
+        self.surfaces.push(surface);
+        self.campaigns.push(campaign);
+        self.slots.push(slot);
+        self.opportunities.push(row.opportunities);
+        self.rendered.push(row.rendered);
+        self.views.push(row.views);
+        self.clicks.push(row.clicks);
+        self.expired.push(row.expired_unobserved);
+        self.duplicates.push(row.replayed);
+    }
+}
+
 pub(super) async fn apply(
     tx: &mut Transaction<'_, Postgres>,
     issued_ms: i64,
@@ -34,33 +62,92 @@ pub(super) async fn apply(
     deltas: &[Counts],
 ) -> Result<(), ExposureError> {
     let bucket = issued_ms - issued_ms % 3_600_000;
-    // Stable key order across pages. Registration and deltas use the same
-    // transaction; a missing aggregate row must fail rather than lose evidence.
-    for ((book, surface, campaign, slot), row) in group(cards, deltas)? {
+    let mut registration = Columns::default();
+    let mut events = Columns::default();
+    for (key, row) in group(cards, deltas)? {
         if row.opportunities > 0 {
-            sqlx::query(
-                "INSERT INTO public.flow_engine_hourly(bucket_ms,book_id,surface,campaign_id,slot,opportunities)
-                 VALUES($1,$2,$3,$4,$5,$6)
-                 ON CONFLICT(bucket_ms,book_id,surface,campaign_id,slot) DO UPDATE
-                 SET opportunities=flow_engine_hourly.opportunities+EXCLUDED.opportunities",
-            )
-            .bind(bucket).bind(book).bind(surface).bind(campaign).bind(slot).bind(row.opportunities)
-            .execute(&mut **tx).await?;
+            registration.push(key, row);
         }
-        if row.rendered | row.views | row.clicks | row.expired_unobserved | row.replayed == 0 {
-            continue;
+        if row.rendered | row.views | row.clicks | row.expired_unobserved | row.replayed != 0 {
+            events.push(key, row);
         }
-        let updated = sqlx::query(
-            "UPDATE public.flow_engine_hourly SET rendered=rendered+$6,views=views+$7,
-                clicks=clicks+$8,expired_unobserved=expired_unobserved+$9,duplicate_bits=duplicate_bits+$10
-             WHERE bucket_ms=$1 AND book_id=$2 AND surface=$3 AND campaign_id=$4 AND slot=$5",
-        )
-        .bind(bucket).bind(book).bind(surface).bind(campaign).bind(slot)
-        .bind(row.rendered).bind(row.views).bind(row.clicks).bind(row.expired_unobserved).bind(row.replayed)
-        .execute(&mut **tx).await?;
-        if updated.rows_affected() != 1 {
-            return Err(ExposureError::Unavailable);
-        }
+    }
+    register(tx, bucket, &registration).await?;
+    advance(tx, bucket, &events).await
+}
+
+async fn register(
+    tx: &mut Transaction<'_, Postgres>,
+    bucket: i64,
+    rows: &Columns,
+) -> Result<(), ExposureError> {
+    if rows.books.is_empty() {
+        return Ok(());
+    }
+    let result = sqlx::query(
+        "INSERT INTO public.flow_engine_hourly(bucket_ms,book_id,surface,campaign_id,slot,opportunities)
+         SELECT $1,x.* FROM unnest($2::bigint[],$3::text[],$4::bigint[],$5::text[],$6::bigint[])
+           x(book_id,surface,campaign_id,slot,opportunities)
+         ORDER BY book_id,surface,campaign_id,slot
+         ON CONFLICT(bucket_ms,book_id,surface,campaign_id,slot) DO UPDATE
+         SET opportunities=flow_engine_hourly.opportunities+EXCLUDED.opportunities",
+    )
+    .bind(bucket)
+    .bind(&rows.books)
+    .bind(&rows.surfaces)
+    .bind(&rows.campaigns)
+    .bind(&rows.slots)
+    .bind(&rows.opportunities)
+    .execute(&mut **tx)
+    .await?;
+    if result.rows_affected() != u64::try_from(rows.books.len()).map_err(|_| ExposureError::Unavailable)? {
+        return Err(ExposureError::Unavailable);
+    }
+    Ok(())
+}
+
+async fn advance(
+    tx: &mut Transaction<'_, Postgres>,
+    bucket: i64,
+    rows: &Columns,
+) -> Result<(), ExposureError> {
+    if rows.books.is_empty() {
+        return Ok(());
+    }
+    // One grouped SQL mutation, with explicit ordered locks to limit deadlocks.
+    // A missing aggregate fails the entire projection instead of losing evidence.
+    let updated: i64 = sqlx::query_scalar(
+        "WITH incoming AS MATERIALIZED (
+           SELECT * FROM unnest($2::bigint[],$3::text[],$4::bigint[],$5::text[],
+             $6::bigint[],$7::bigint[],$8::bigint[],$9::bigint[],$10::bigint[])
+             x(book_id,surface,campaign_id,slot,r,v,c,e,d)
+         ), locked AS MATERIALIZED (
+           SELECT h.book_id,h.surface,h.campaign_id,h.slot
+           FROM public.flow_engine_hourly h JOIN incoming x
+             ON (h.book_id,h.surface,h.campaign_id,h.slot)=(x.book_id,x.surface,x.campaign_id,x.slot)
+           WHERE h.bucket_ms=$1 ORDER BY h.book_id,h.surface,h.campaign_id,h.slot FOR UPDATE OF h
+         ), updated AS (
+           UPDATE public.flow_engine_hourly h SET rendered=h.rendered+x.r,views=h.views+x.v,
+             clicks=h.clicks+x.c,expired_unobserved=h.expired_unobserved+x.e,duplicate_bits=h.duplicate_bits+x.d
+           FROM incoming x JOIN locked l USING(book_id,surface,campaign_id,slot)
+           WHERE h.bucket_ms=$1 AND (h.book_id,h.surface,h.campaign_id,h.slot)=
+             (x.book_id,x.surface,x.campaign_id,x.slot) RETURNING 1
+         ) SELECT count(*) FROM updated",
+    )
+    .bind(bucket)
+    .bind(&rows.books)
+    .bind(&rows.surfaces)
+    .bind(&rows.campaigns)
+    .bind(&rows.slots)
+    .bind(&rows.rendered)
+    .bind(&rows.views)
+    .bind(&rows.clicks)
+    .bind(&rows.expired)
+    .bind(&rows.duplicates)
+    .fetch_one(&mut **tx)
+    .await?;
+    if updated != i64::try_from(rows.books.len()).map_err(|_| ExposureError::Unavailable)? {
+        return Err(ExposureError::Unavailable);
     }
     Ok(())
 }

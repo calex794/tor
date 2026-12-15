@@ -45,8 +45,8 @@ pub fn project(
             delta.views += i64::from((next[1] & !masks[1]) & bit != 0);
             delta.clicks += i64::from((next[2] & !masks[2]) & bit != 0);
             delta.replayed += (0..3)
-                .filter(|&kind| incoming[kind] & masks[kind] & bit != 0)
-                .count() as i64;
+                .map(|kind| i64::from(incoming[kind] & masks[kind] & bit != 0))
+                .sum::<i64>();
         }
         masks = next;
     }
