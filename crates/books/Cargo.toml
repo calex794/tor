@@ -19,6 +19,5 @@ sqlx.workspace = true
 tor-contracts = { path = "../contracts", version = "=0.1.0" }
 
 [dev-dependencies]
-tor-imports = { path = "../imports", version = "=0.1.0", default-features = false }
 tokio.workspace = true
 hex = "0.4"

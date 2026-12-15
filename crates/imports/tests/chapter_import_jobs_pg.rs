@@ -252,3 +252,6 @@ async fn s023_queue_claim_fencing_retry_and_owner_privacy() {
     );
     pool.close().await;
 }
+
+#[path = "chapter_import_jobs_pg/state_sequences.rs"]
+mod state_sequences;
