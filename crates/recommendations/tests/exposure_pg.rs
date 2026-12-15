@@ -13,10 +13,10 @@ use tor_recommendations::{
 mod current_analytics;
 #[path = "exposure_pg/fixtures.rs"]
 mod fixtures;
-#[path = "exposure_pg/report.rs"]
-mod report;
 #[path = "exposure_pg/flow_next_storage.rs"]
 mod flow_next_storage;
+#[path = "exposure_pg/report.rs"]
+mod report;
 use fixtures::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
