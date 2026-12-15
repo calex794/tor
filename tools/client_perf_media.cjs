@@ -3,7 +3,7 @@
 // Real PG/MinIO authorization and tamper tests remain separate requirements.
 const assert = require('node:assert/strict');
 const { createHash, createCipheriv } = require('node:crypto');
-const { deflateSync } = require('node:zlib');
+const { png } = require('./client_perf_raster.cjs');
 const { execFileSync } = require('node:child_process');
 const { chromium } = require('playwright');
 const { attachPageProbe, processSnapshot, writeReport } = require('./client_perf_metrics.cjs');
@@ -12,29 +12,6 @@ const fixtureURL = SITE + '/__client-perf-media';
 const CHAPTER = '103', VERSION = '201', PURCHASE = '501', CSRF = 'c'.repeat(43);
 const MAX_PIXELS = 32 * 1024 * 1024, MAX_BYTES = 16 * 1024 * 1024, MAX_COUNT = 12;
 const sha = data => createHash('sha256').update(data).digest('hex');
-const crcTable = Uint32Array.from({ length:256 }, (_, value) => {
-  for (let i=0;i<8;i++) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
-  return value >>> 0;
-});
-function chunk(name, data) {
-  const body = Buffer.concat([Buffer.from(name,'ascii'),data]);
-  let crc = 0xffffffff;
-  for (const value of body) crc = (crc >>> 8) ^ crcTable[(crc ^ value) & 255];
-  const size=Buffer.alloc(4), tail=Buffer.alloc(4);
-  size.writeUInt32BE(data.length); tail.writeUInt32BE((crc ^ 0xffffffff) >>> 0);
-  return Buffer.concat([size,body,tail]);
-}
-function png(width,height,index,level) {
-  // Synthetic grayscale raster with distinct pixels per asset; compression
-  // level zero exercises compressed-byte admission separately from pixel count.
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width,0);header.writeUInt32BE(height,4);
-  header[8]=8;header[9]=0;
-  const rows=Buffer.alloc((width+1)*height);
-  rows[1]=index;
-  return Buffer.concat([Buffer.from('89504e470d0a1a0a','hex'),chunk('IHDR',header),
-    chunk('IDAT',deflateSync(rows,{level})),chunk('IEND',Buffer.alloc(0))]);
-}
 function asset(caseInfo,index) {
   const id='00000000-0000-4000-8000-'+String(index).padStart(12,'0');
   const bytes=png(caseInfo.width,caseInfo.height,index,caseInfo.level);
