@@ -212,35 +212,56 @@ pub(super) async fn page(
     response
 }
 
+// This admission stage deliberately has no database dependency.
+async fn admit_preview<'a>(
+    gate: &'a tokio::sync::Semaphore,
+    cookies: &crate::auth_cookies::CookiePolicy,
+    headers: &HeaderMap,
+    request: Request,
+) -> Result<(tokio::sync::SemaphorePermit<'a>, ImportInput), Response> {
+    if !cookies.same_origin(headers) {
+        return Err(deny(StatusCode::FORBIDDEN));
+    }
+    // Reject excess requests before collecting and decoding a large JSON body.
+    // The permit grants no authority; all admitted requests still check CSRF,
+    // the live session, ownership and publication state before CPU work.
+    let Ok(admission) = gate.try_acquire() else {
+        return Err(fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Обработка файлов занята. Повторите запрос.",
+        ));
+    };
+    // Preserve the router's existing body-size and JSON extractor semantics.
+    // A slow upload must not retain one of the admission permits indefinitely.
+    let Json(input) = match tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        Json::<ImportInput>::from_request(request, &()),
+    )
+    .await
+    {
+        Ok(Ok(input)) => input,
+        Ok(Err(rejection)) => return Err(private_response(rejection.into_response(), &[])),
+        Err(_) => return Err(deny(StatusCode::REQUEST_TIMEOUT)),
+    };
+    Ok((admission, input))
+}
+
 pub(super) async fn preview(
     State(state): State<AuthorChapterState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
     request: Request,
 ) -> Response {
-    if !state.cookies.same_origin(&headers) {
-        return deny(StatusCode::FORBIDDEN);
-    }
-    // Reject excess requests before collecting and decoding a large JSON body.
-    // The permit grants no authority; all admitted requests still check CSRF,
-    // the live session, ownership and publication state before CPU work.
-    let Ok(admission) = state.preview_db_admission.try_acquire() else {
-        return fail(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Обработка файлов занята. Повторите запрос.",
-        );
-    };
-    // Preserve the router's existing body-size and JSON extractor semantics.
-    // A slow upload must not retain one of the admission permits indefinitely.
-    let Json(input) = match tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        Json::<ImportInput>::from_request(request, &state),
+    let (admission, input) = match admit_preview(
+        &state.preview_db_admission,
+        &state.cookies,
+        &headers,
+        request,
     )
     .await
     {
-        Ok(Ok(input)) => input,
-        Ok(Err(rejection)) => return private_response(rejection.into_response(), &[]),
-        Err(_) => return deny(StatusCode::REQUEST_TIMEOUT),
+        Ok(value) => value,
+        Err(response) => return response,
     };
     if !state.cookies.same_origin(&headers)
         || !state.cookies.valid_csrf(&headers, &input.csrf_token)
@@ -451,33 +472,20 @@ pub(super) async fn confirm(
 mod admission_tests {
     use super::*;
     use axum::body::Body;
-    use std::sync::Arc;
     use tokio::sync::Semaphore;
-    use tor_accounts::repositories::PgAccounts;
-    use tor_books::repositories::postgres::PgAuthoring;
 
     #[tokio::test]
     async fn saturated_preview_rejects_before_json_extraction_without_db() {
-        let pool = sqlx::postgres::PgPoolOptions::new()
-            .connect_lazy("postgresql://test:test@127.0.0.1:1/tor_ci")
-            .unwrap();
-        let admission = Arc::new(Semaphore::new(1));
-        let state = AuthorChapterState {
-            accounts: PgAccounts::from_pool(pool.clone()),
-            authoring: PgAuthoring::new(pool),
-            preview_db_admission: admission.clone(),
-            cookies: crate::auth_cookies::CookiePolicy {
-                secure: false,
-                origin: "http://127.0.0.1:3098".to_owned(),
-            },
-            paid_author: None,
-            free_author: None,
+        let admission = Semaphore::new(1);
+        let cookies = crate::auth_cookies::CookiePolicy {
+            secure: false,
+            origin: "http://127.0.0.1:3098".to_owned(),
         };
-        let request = |origin: &str| {
+        let request = |origin: &str, body: &'static str| {
             Request::builder()
                 .header("origin", origin)
                 .header("content-type", "application/json")
-                .body(Body::from("{"))
+                .body(Body::from(body))
                 .unwrap()
         };
         let permit = admission.try_acquire().unwrap();
@@ -485,16 +493,36 @@ mod admission_tests {
             ("https://foreign.example", StatusCode::FORBIDDEN),
             ("http://127.0.0.1:3098", StatusCode::TOO_MANY_REQUESTS),
         ] {
-            let request = request(origin);
+            let request = request(origin, "{");
             let headers = request.headers().clone();
-            let response = preview(State(state.clone()), Path(1), headers, request).await;
+            let response = admit_preview(&admission, &cookies, &headers, request)
+                .await
+                .err()
+                .expect("request must be rejected before JSON decoding");
             assert_eq!(response.status(), expected);
         }
         drop(permit);
-        let request = request("http://127.0.0.1:3098");
-        let headers = request.headers().clone();
-        let response = preview(State(state), Path(1), headers, request).await;
+        let invalid = request("http://127.0.0.1:3098", "{");
+        let headers = invalid.headers().clone();
+        let response = admit_preview(&admission, &cookies, &headers, invalid)
+            .await
+            .err()
+            .expect("invalid JSON must still be rejected");
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(admission.available_permits(), 1);
+
+        let valid = request(
+            "http://127.0.0.1:3098",
+            r#"{"filename":"batch.txt","text":"chapter","csrf_token":"test"}"#,
+        );
+        let headers = valid.headers().clone();
+        let (permit, input) = admit_preview(&admission, &cookies, &headers, valid)
+            .await
+            .ok()
+            .expect("valid JSON receives an admission permit");
+        assert_eq!(input.filename, "batch.txt");
+        assert_eq!(admission.available_permits(), 0);
+        drop(permit);
         assert_eq!(admission.available_permits(), 1);
     }
 }

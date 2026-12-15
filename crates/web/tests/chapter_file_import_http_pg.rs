@@ -1,6 +1,6 @@
 //! H-09/S023: real owner HTTP -> PostgreSQL file import, no background jobs.
 use axum::{
-    body::{to_bytes, Body},
+    body::{to_bytes, Body, Bytes},
     http::{header, Request, StatusCode},
     Router,
 };
@@ -32,6 +32,18 @@ async fn call(
     origin: &str,
     json: Option<Value>,
 ) -> (StatusCode, String, Option<String>) {
+    let body = json.map_or_else(Body::empty, |value| Body::from(value.to_string()));
+    call_body(app, path, method, cookies, origin, body).await
+}
+
+async fn call_body(
+    app: &Router,
+    path: &str,
+    method: &str,
+    cookies: &str,
+    origin: &str,
+    body: Body,
+) -> (StatusCode, String, Option<String>) {
     let mut request = Request::builder()
         .uri(path)
         .method(method)
@@ -41,7 +53,6 @@ async fn call(
             .header(header::ORIGIN, origin)
             .header(header::CONTENT_TYPE, "application/json");
     }
-    let body = json.map_or_else(Body::empty, |value| Body::from(value.to_string()));
     let response = app
         .clone()
         .oneshot(request.body(body).unwrap())
@@ -563,6 +574,13 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
         "csrf_token": csrf,
     });
 
+    // Remote clients prepare JSON before handing bytes to the server.
+    // Pre-encode both unchanged payloads outside the shared Tokio workers'
+    // contention interval; the real Axum route still receives and decodes them.
+    let wire_inputs = [
+        Bytes::from(text_input.to_string()),
+        Bytes::from(zip_input.to_string()),
+    ];
     const REQUESTS: usize = 18;
     let gate = Arc::new(tokio::sync::Barrier::new(REQUESTS + 2));
     let mut requests = tokio::task::JoinSet::new();
@@ -570,16 +588,12 @@ async fn h_09_cpu_import_keeps_http_responsive_under_pool_pressure() {
         let app = app.clone();
         let path = preview_path.clone();
         let cookie = cookie.clone();
-        let input = if index % 2 == 0 {
-            text_input.clone()
-        } else {
-            zip_input.clone()
-        };
+        let body = Body::from(wire_inputs[index % 2].clone());
         let gate = Arc::clone(&gate);
         requests.spawn(async move {
             gate.wait().await;
             let started = Instant::now();
-            let (status, body, _) = call(&app, &path, "POST", &cookie, ORIGIN, Some(input)).await;
+            let (status, body, _) = call_body(&app, &path, "POST", &cookie, ORIGIN, body).await;
             (status, body, started.elapsed())
         });
     }

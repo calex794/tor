@@ -54,3 +54,26 @@ status/latency/pressure assertions. Add a no-DB negative control proving
 saturation precedes JSON decoding and foreign-Origin rejection remains.
 The 10s upload deadline is provisional, not measured production policy.
 Require exact-head functional CI before claiming the issue is resolved.
+
+## GLOBAL-08C — independent review and fixture fidelity
+
+Preserve the concurrent pre-JSON admission follow-up from 68b68911 on
+main 29bd3390. Factor its admission/Origin/JSON stage into a DB-independent
+helper. The previous offline negative control tried to construct a sqlx
+pool from tor-web, which has no direct sqlx dependency. The revised test
+exercises the very same helper as the HTTP route with no DB and verifies
+foreign-Origin denial, saturation before decoding, malformed-JSON
+rejection, and permit release on both failure and success. No dependency
+or lockfile changes. Keep the existing provisional 10-second body
+deadline, 2 MiB router limit, two admission slots and 300 ms session budget.
+
+Prepare the two unchanged large JSON wire payloads before the H-09
+start barrier, rather than performing client serialization on the same
+two Tokio workers that execute the server. All 18 real route requests,
+payloads, background pool pressure, liveness probes, server-side JSON
+decoding, ZIP/TXT processing and original acceptance assertions remain.
+This improves the in-process fixture's fidelity to remote HTTP clients;
+it does not establish a throughput gain or prove the prior root cause.
+Current main also changes account transaction setup to fewer round
+trips; comparisons with earlier checkouts are not paired experiments.
+Require exact-head instrumented acceptance before merge.
