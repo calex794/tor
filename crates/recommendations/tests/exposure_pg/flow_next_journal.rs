@@ -3,6 +3,8 @@
 use super::*;
 use sqlx::{Connection, PgConnection, Postgres, Transaction};
 
+#[path = "flow_next_journal/projection.rs"]
+mod projection;
 #[path = "flow_next_journal/recovery.rs"]
 mod recovery;
 
@@ -163,6 +165,11 @@ async fn append(
 // Lock order is page then batch, shared with acceptance and expiry.
 // The state, per-slot increments and applied receipt are one transaction.
 async fn project(tx: &mut Transaction<'_, Postgres>, page: i64) -> bool {
+    project_many(tx, page, 1).await == 1
+}
+
+async fn project_many(tx: &mut Transaction<'_, Postgres>, page: i64, limit: i64) -> usize {
+    assert!((1..=8).contains(&limit));
     let old: (String, String, String) = sqlx::query_as(
         "SELECT rendered::text,viewed::text,clicked::text
          FROM fn_page WHERE id=$1 AND NOT closed FOR UPDATE",
@@ -171,19 +178,27 @@ async fn project(tx: &mut Transaction<'_, Postgres>, page: i64) -> bool {
     .fetch_one(&mut **tx)
     .await
     .unwrap();
-    let next: Option<(i64, String, String, String)> = sqlx::query_as(
+    let batches: Vec<(i64, String, String, String)> = sqlx::query_as(
         "SELECT batch,rendered::text,viewed::text,clicked::text
-         FROM fn_batch WHERE page=$1 AND NOT applied ORDER BY batch LIMIT 1 FOR UPDATE",
+         FROM fn_batch WHERE page=$1 AND NOT applied ORDER BY batch LIMIT $2 FOR UPDATE",
     )
     .bind(page)
-    .fetch_optional(&mut **tx)
+    .bind(limit)
+    .fetch_all(&mut **tx)
     .await
     .unwrap();
-    let Some((batch, rendered, viewed, clicked)) = next else {
-        return false;
-    };
+    if batches.is_empty() {
+        return 0;
+    }
     let old = [parse(&old.0), parse(&old.1), parse(&old.2)];
-    let incoming = [parse(&rendered), parse(&viewed), parse(&clicked)];
+    let mut incoming = [0; 3];
+    let mut ids = Vec::with_capacity(batches.len());
+    for (batch, rendered, viewed, clicked) in batches {
+        ids.push(batch);
+        incoming[0] |= parse(&rendered);
+        incoming[1] |= parse(&viewed);
+        incoming[2] |= parse(&clicked);
+    }
     let next = [
         old[0] | incoming[0] | incoming[1] | incoming[2],
         old[1] | incoming[1],
@@ -213,14 +228,15 @@ async fn project(tx: &mut Transaction<'_, Postgres>, page: i64) -> bool {
     .execute(&mut **tx)
     .await
     .unwrap();
-    let updated = sqlx::query("UPDATE fn_batch SET applied=true WHERE page=$1 AND batch=$2")
-        .bind(page)
-        .bind(batch)
-        .execute(&mut **tx)
-        .await
-        .unwrap();
-    assert_eq!(updated.rows_affected(), 1);
-    true
+    let updated =
+        sqlx::query("UPDATE fn_batch SET applied=true WHERE page=$1 AND batch=ANY($2::bigint[])")
+            .bind(page)
+            .bind(&ids)
+            .execute(&mut **tx)
+            .await
+            .unwrap();
+    assert_eq!(updated.rows_affected(), u64::try_from(ids.len()).unwrap());
+    ids.len()
 }
 
 async fn counts(conn: &mut PgConnection, page: i64) -> (i64, i64, i64, i64, i64) {
