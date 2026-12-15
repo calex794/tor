@@ -100,13 +100,30 @@ impl SignalWorker {
             &self.sources,
             yandex.ok().and_then(Result::ok),
         ));
+        let started = std::time::Instant::now();
         let exposure = tokio::time::timeout(
             OWNER_BUDGET,
             self.exposure.signal_summary_closed_with_health(days),
         )
-        .await
-        .ok()
-        .and_then(Result::ok);
+        .await;
+        if std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
+            && std::env::var("TOR_CI_PERF02_POOL_TIMING").as_deref() == Ok("1")
+        {
+            let outcome = match &exposure {
+                Ok(Ok(_)) => "ok",
+                Ok(Err(_)) => "error",
+                Err(_) => "timeout",
+            };
+            let epoch_ms = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis();
+            eprintln!(
+                "TOR_FLOW_SIGNAL_SUMMARY epoch_ms={epoch_ms} days={days} outcome={outcome} elapsed_us={}",
+                started.elapsed().as_micros(),
+            );
+        }
+        let exposure = exposure.ok().and_then(Result::ok);
         observations.extend(evidence::exposure(days, &self.sources, exposure));
         self.journal.record_round(lease, &observations).await?;
         Ok(true)
