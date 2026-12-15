@@ -68,6 +68,10 @@ struct Fixture {
 }
 impl Fixture {
     async fn new() -> Self {
+        Self::with_editorial_guard(false).await
+    }
+
+    async fn with_editorial_guard(editorial: bool) -> Self {
         let epoch_fixture_guard = EPOCH_FIXTURE_LOCK.clone().lock_owned().await;
         let url = std::env::var("TEST_DATABASE_URL").expect("disposable tor_ci");
         assert!(
@@ -104,7 +108,14 @@ impl Fixture {
             false,
             ORIGIN.into(),
         );
-        let (runtime, mut worker) = Runtime::new(accounts, ORIGIN.into(), false, None);
+        let guard: Option<Arc<dyn EditorialObservationGuard>> = if editorial {
+            Some(Arc::new(
+                tor_ads::repositories::editorial::PgEditorial::new(catalog.pool()),
+            ))
+        } else {
+            None
+        };
+        let (runtime, mut worker) = Runtime::new(accounts, ORIGIN.into(), false, guard);
         worker.prepare().await.unwrap();
         let issuer = runtime.issuer();
         let app = runtime.clone().attach(app);
@@ -706,3 +717,6 @@ async fn authority_lock_fails_closed_and_releases_the_production_reader_pool() {
 
 #[path = "exposure_http_pg/health.rs"]
 mod health;
+
+#[path = "exposure_http_pg/editorial_manifest.rs"]
+mod editorial_manifest;
