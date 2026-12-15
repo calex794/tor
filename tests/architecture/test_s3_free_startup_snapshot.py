@@ -64,6 +64,28 @@ class PaidStartupSnapshot(unittest.TestCase):
         self.assertNotIn("PgAdminS3Profiles", paid)
 
 
+class VerifiedPreparationStartup(unittest.TestCase):
+    def test_selected_source_is_shared_only_with_prepared_jobs(self):
+        main = (ROOT / "crates/web/src/main.rs").read_text()
+        paid = (ROOT / "crates/web/src/paid_author_bootstrap/runtime.rs").read_text()
+        guest = (ROOT / "crates/web/src/guest_prefix_bootstrap.rs").read_text()
+        seo = (ROOT / "crates/web/src/chapter_seo_bootstrap.rs").read_text()
+        self.assertIn("(&mut pending_guest_prefix, &mut pending_seo_worker)", main)
+        verified = paid.split("let readers = if flags.verified_readers {", 1)[1]
+        self.assertIn("if let Some(prefix) = preparation.0.as_mut()", verified)
+        self.assertIn("prefix.attach_encrypted(source.clone())", verified)
+        self.assertIn("if let Some(seo) = preparation.1.as_mut()", verified)
+        self.assertIn("seo.attach_encrypted(source.clone())", verified)
+        self.assertIn("(source, signer.clone())", verified)
+        self.assertNotIn("tokio::spawn", paid)
+        self.assertIn("Some(source) => tor_web::guest_prefix_worker::start_verified_with_encrypted", guest)
+        self.assertIn("None => tor_web::guest_prefix_worker::start_verified", guest)
+        self.assertIn("Some(source) => tor_web::seo_http::chapter_runtime::start_with_encrypted", seo)
+        self.assertIn("None => tor_web::seo_http::chapter_runtime::start(", seo)
+        for name in ("guest_prefix", "chapter_seo"):
+            self.assertEqual(main.count(f".map({name}_bootstrap::start)"), 1)
+
+
 class AuxiliaryStartupSnapshot(unittest.TestCase):
     def test_cover_and_import_constructors_keep_capability_boundaries(self):
         main = (ROOT / "crates/web/src/main.rs").read_text()

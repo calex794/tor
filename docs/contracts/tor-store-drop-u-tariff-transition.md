@@ -560,3 +560,18 @@ DROP_U_RUNTIME_VERIFIED_READER_OK. Guest prefix and background SEO workers
 still require the same selected source; enabling the tariff scheduler is
 not approved by this reader-only checkpoint. Deployment configuration,
 reader performance, full CI and live rollout review remain separate gates.
+
+## DROP-U2f5: shared verified derivative preparation (default off)
+
+Reuse the selected encrypted chapter source created by the verified reader
+startup for already prepared guest-prefix and chapter SEO workers. The
+shared Arc uses the same PAID client, keyring and exact SINGLE/PACK selector;
+no second SDK client, signer, keyring or worker is initialized. Only the
+independent verified-reader flag and the existing worker readiness gates
+can select this path. An absent worker stays absent. Legacy FREE source
+support and worker leases, monitoring, cancellation and shutdown remain
+unchanged. No tariff worker registration or activation. A startup wiring
+regression test checks source sharing and preservation of one start site
+per worker; the existing real PG/MinIO derivative tests remain mandatory.
+Exact full CI, runtime browser composition and end-to-end startup acceptance
+are required before enabling automatic tariff transitions.

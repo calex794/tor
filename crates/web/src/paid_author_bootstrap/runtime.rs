@@ -1,5 +1,6 @@
 //! Shared PAID/G-09 startup snapshot; no admin profile or live switch.
 use super::PaidFlags;
+use crate::{chapter_seo_bootstrap, guest_prefix_bootstrap};
 use std::{env, error::Error, sync::Arc};
 use tor_books::repositories::PgCatalog;
 use tor_contracts::paid_delivery::PrivateObjectDeliveryPort;
@@ -9,6 +10,10 @@ use tor_storage::{
 };
 
 type PaidAuthor = tor_web::PgPaidAuthorPublisher<S3PrivateStore>;
+type PendingPreparation<'a> = (
+    &'a mut Option<guest_prefix_bootstrap::Pending>,
+    &'a mut Option<chapter_seo_bootstrap::Pending>,
+);
 pub(crate) struct PreparedDelivery {
     pub signer: Option<Arc<dyn PrivateObjectDeliveryPort>>,
     pub author: Option<PaidAuthor>,
@@ -55,7 +60,10 @@ pub(crate) fn configure_delivery(
     catalog: &PgCatalog,
     flags: PaidFlags,
     snapshot: Option<&PaidS3Startup>,
+    preparation: PendingPreparation<'_>,
 ) -> Result<PreparedDelivery, Box<dyn Error>> {
+    #[cfg(not(feature = "s3-free"))]
+    let _ = preparation;
     if !flags.grants {
         return Ok(PreparedDelivery {
             signer: None,
@@ -102,6 +110,14 @@ pub(crate) fn configure_delivery(
             signer.clone(),
             Arc::new(S3EncryptedPackStore::new(snapshot.client.clone())),
         ));
+        // Share the selected source with already requested, prepared jobs.
+        // Missing/disabled jobs stay absent; no new task is started here.
+        if let Some(prefix) = preparation.0.as_mut() {
+            prefix.attach_encrypted(source.clone());
+        }
+        if let Some(seo) = preparation.1.as_mut() {
+            seo.attach_encrypted(source.clone());
+        }
         Some(tor_web::free_reader_http::VerifiedReaderRuntime::new(
             signer.clone(),
             env::var("TOR_PAID_S3_PUBLIC_ORIGIN")

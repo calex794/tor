@@ -2,10 +2,24 @@
 use std::{env, error::Error};
 use tokio::task::JoinHandle;
 use tor_books::repositories::PgCatalog;
+#[cfg(feature = "s3-free")]
+use {std::sync::Arc, tor_contracts::paid_delivery::VerifiedChapterSourcePort};
 
 pub enum Pending {
     #[cfg(feature = "s3-free")]
-    Verified(PgCatalog, tor_web::free_author_publish::S3FreeAuthor),
+    Verified(
+        PgCatalog,
+        tor_web::free_author_publish::S3FreeAuthor,
+        Option<Arc<dyn VerifiedChapterSourcePort>>,
+    ),
+}
+
+#[cfg(all(feature = "s3-paid", feature = "s3-free"))]
+impl Pending {
+    pub fn attach_encrypted(&mut self, source: Arc<dyn VerifiedChapterSourcePort>) {
+        let Self::Verified(_, _, encrypted) = self;
+        *encrypted = Some(source);
+    }
 }
 
 /// Return (requested, required). Explicit requests preserve strict validation.
@@ -74,7 +88,7 @@ pub async fn prepare(
         {
             return unavailable(required, "AUTH-READ preparation schema unavailable");
         }
-        Ok(Some(Pending::Verified(catalog.clone(), author.clone())))
+        Ok(Some(Pending::Verified(catalog.clone(), author.clone(), None)))
     }
     #[cfg(not(feature = "s3-free"))]
     {
@@ -87,10 +101,15 @@ pub async fn prepare(
 pub fn start(pending: Pending) -> JoinHandle<()> {
     match pending {
         #[cfg(feature = "s3-free")]
-        Pending::Verified(catalog, author) => {
+        Pending::Verified(catalog, author, encrypted) => {
             let (store, bucket) = author.reader_store();
             println!("TOR guest-prefix preparation worker enabled");
-            tor_web::guest_prefix_worker::start_verified(&catalog, store, bucket)
+            match encrypted {
+                Some(source) => tor_web::guest_prefix_worker::start_verified_with_encrypted(
+                    &catalog, store, bucket, source,
+                ),
+                None => tor_web::guest_prefix_worker::start_verified(&catalog, store, bucket),
+            }
         }
     }
 }

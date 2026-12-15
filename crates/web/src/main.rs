@@ -422,6 +422,7 @@ async fn main() -> Result<(), Box<dyn Error>> {
                     &catalog,
                     paid_flags,
                     paid_s3.as_ref(),
+                    (&mut pending_guest_prefix, &mut pending_seo_worker),
                 )?;
                 #[cfg(feature = "s3-paid")]
                 let scheduled_paid = paid.signer.is_some() && paid.author.is_some();
