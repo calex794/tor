@@ -1,11 +1,12 @@
 //! F-04 homepage orchestration: new additions and real free chapter releases.
 //! This is a read-only public projection. B remains the only publisher.
+pub(super) mod optional_shelves;
+mod shelf_allocation;
 use super::{cover_http, pages, public_cards, AppState};
 use axum::{
     http::{header, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Response},
 };
-use std::collections::HashSet;
 use tor_search::{
     domain::SearchBook,
     repositories::showcases::PgShowcases,
@@ -18,53 +19,18 @@ pub(super) async fn page(
     headers: axum::http::HeaderMap,
     observation: crate::editorial_http::display::Issuer,
 ) -> Result<Response, StatusCode> {
-    let html = homepage(
-        state.clone(),
-        observation.as_ref().map(|value| value.0.clone()),
-    )
-    .await?;
-    let html = if let Some(editorial) = &state.editorial {
-        let editorial = editorial.clone().with_home_covers(state.covers.clone());
-        // Both alternative positions share one 400 ms budget, rather than
-        // independently waiting 400 ms for each failed PostgreSQL selection.
-        let without_promotion = Html(
-            html.0
-                .replace(crate::editorial_http::display::HOME_STRIP_MARKER, "")
-                .replace(crate::editorial_http::display::MARKER, ""),
-        );
-        let select = async {
-            let html = editorial
-                .attach(
-                    &headers,
-                    tor_contracts::exposure::PromotionSlot::HomePromoStrip,
-                    None,
-                    html,
-                    crate::editorial_http::display::issuer(&observation),
-                )
-                .await;
-            // At most one prominent editorial home promotion.
-            if html.0.contains("data-home-editorial") {
-                Html(html.0.replace(crate::editorial_http::display::MARKER, ""))
-            } else {
-                editorial
-                    .attach(
-                        &headers,
-                        tor_contracts::exposure::PromotionSlot::HomeFeatured,
-                        None,
-                        html,
-                        crate::editorial_http::display::issuer(&observation),
-                    )
-                    .await
-            }
-        };
-        tokio::time::timeout(std::time::Duration::from_millis(400), select)
-            .await
-            .unwrap_or(without_promotion)
-    } else {
-        html
-    };
+    let session_digest = state
+        .follow_control
+        .as_ref()
+        .and_then(|control| control.browser_context().1.session_token(&headers))
+        .map(|token| tor_accounts::services::security::session_token_digest(&token));
+    let issuer = observation.as_ref().map(|value| value.0.clone());
+    let (html, occupied) = homepage_with_session(state, issuer, session_digest, &headers).await?;
     // Age and explicit Hide are response-specific, even if observation is unavailable.
     let mut response = html.into_response();
+    response
+        .extensions_mut()
+        .insert(crate::recommendation_http::HomeOccupied(occupied));
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -88,23 +54,43 @@ fn card(book: SearchBook) -> pages::PublicBookCard {
     }
 }
 
-pub(super) async fn homepage(
+async fn homepage_with_session(
     state: AppState,
     issuer: Option<std::sync::Arc<dyn tor_contracts::exposure::ObservationIssuer>>,
-) -> Result<Html<String>, StatusCode> {
+    session_digest: Option<[u8; 32]>,
+    headers: &axum::http::HeaderMap,
+) -> Result<(Html<String>, Vec<i64>), StatusCode> {
     let Some(catalog) = state.postgres.as_ref() else {
-        return Ok(pages::home(&public_cards(state.books.as_ref(), 6).await?));
+        let books = public_cards(state.books.as_ref(), 6).await?;
+        let occupied = books
+            .iter()
+            .filter_map(|book| i64::try_from(book.id).ok())
+            .collect();
+        return Ok((pages::home(&books), occupied));
     };
-    let repository = PgShowcases::new(catalog.pool());
+    // The frozen historical debug acceptance schema predates topic settings.
+    // Reuse REC's exact schema gate; never downgrade a live-schema failure.
+    #[cfg(debug_assertions)]
+    let session_digest = if session_digest.is_some()
+        && !tor_recommendations::repositories::PgRecommendations::new(catalog.pool())
+            .topic_preferences_available()
+            .await
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+    {
+        None
+    } else {
+        session_digest
+    };
+    let repository = PgShowcases::new(catalog.pool()).with_session_digest(session_digest);
     let latest = RecentShowcases::new(&repository)
-        .latest_added(None, 12)
+        .latest_added(None, 24)
         .await
         .map_err(status)?
         .into_iter()
         .map(card)
         .collect::<Vec<_>>();
     let releases = ReleaseShowcases::new(&repository)
-        .recent_free_releases(12)
+        .recent_free_releases(24)
         .await
         .map_err(status)?
         .into_iter()
@@ -114,7 +100,7 @@ pub(super) async fn homepage(
     // Opt in only after a real-data PostgreSQL timing and abuse review.
     let rising = if std::env::var("TOR_RISING_SHELF_ENABLED").as_deref() == Ok("1") {
         RisingShowcases::new(&repository)
-            .rising_free_readers(12)
+            .rising_free_readers(24)
             .await
             .map_err(status)?
             .into_iter()
@@ -124,32 +110,86 @@ pub(super) async fn homepage(
         Vec::new()
     };
 
-    let mut cover_candidates = latest.clone();
-    let mut ids = cover_candidates
+    let editorial = state
+        .editorial
+        .clone()
+        .map(|runtime| runtime.with_home_covers(state.covers.clone()));
+    let priority = async {
+        match &editorial {
+            Some(runtime) => Some(runtime.home_priority(headers).await),
+            None => None,
+        }
+    };
+    let (mut optional, priority) =
+        tokio::join!(optional_shelves::select(&state, session_digest), priority);
+    let reserved = priority
+        .as_ref()
+        .map(|plan| plan.reserved())
+        .unwrap_or_default();
+    let base = shelf_allocation::allocate(
+        latest,
+        releases,
+        rising,
+        &mut optional.day,
+        &mut optional.discovery,
+        &reserved,
+    );
+    let cover_candidates = base
+        .latest
         .iter()
-        .map(|book| book.id)
-        .collect::<HashSet<_>>();
-    for book in &releases {
-        if ids.insert(book.id) {
-            cover_candidates.push(book.clone());
+        .chain(&base.releases)
+        .chain(&base.rising)
+        .chain(&base.genres)
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut excluded = reserved;
+    excluded.extend(
+        cover_candidates
+            .iter()
+            .chain(&optional.day)
+            .chain(&optional.discovery)
+            .filter_map(|book| i64::try_from(book.id).ok()),
+    );
+    excluded.sort_unstable();
+    excluded.dedup();
+    let promotion = async {
+        match (editorial.as_ref(), priority) {
+            (Some(runtime), Some(plan)) => Some(
+                runtime
+                    .complete_home(headers, plan, &excluded, issuer.as_deref())
+                    .await,
+            ),
+            _ => None,
         }
-    }
-    for book in &rising {
-        if ids.insert(book.id) {
-            cover_candidates.push(book.clone());
+    };
+    let organic = async {
+        let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates).await?;
+        let html = cover_http::homepage_with_cdn(
+            &state,
+            &base.latest,
+            &base.releases,
+            &base.rising,
+            &base.genres,
+            &covers,
+            issuer.as_deref(),
+        )
+        .await?;
+        Ok::<_, StatusCode>(
+            optional_shelves::attach(&state, optional, html, issuer.as_deref()).await,
+        )
+    };
+    let (promotion, html) = tokio::join!(promotion, organic);
+    let html = html?;
+    let html = match promotion {
+        Some(markup) => {
+            excluded.extend_from_slice(markup.occupied());
+            markup.insert(html)
         }
-    }
-    let covers = cover_http::cover_card_ids(state.covers.as_ref(), &cover_candidates).await?;
-    let html = cover_http::homepage_with_cdn(
-        &state,
-        &latest,
-        &releases,
-        &rising,
-        &covers,
-        issuer.as_deref(),
-    )
-    .await?;
-    Ok(html)
+        None => html,
+    };
+    excluded.sort_unstable();
+    excluded.dedup();
+    Ok((html, excluded))
 }
 
 #[cfg(test)]

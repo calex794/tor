@@ -169,3 +169,6 @@ async fn s023_b_finalizer_fences_lease_and_cancel_atomically() {
     }
     pool.close().await;
 }
+
+#[path = "chapter_import_job_finalize_pg/state_sequences.rs"]
+mod state_sequences;

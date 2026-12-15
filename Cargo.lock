@@ -3570,6 +3570,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tor-contracts",
+ "tor-imports",
  "zip",
 ]
 

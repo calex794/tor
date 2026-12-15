@@ -1,13 +1,16 @@
 //! FUZZ-14A: real queue and finalizer with a bounded independent state model.
-use super::{new_book, parse_text, ChapterImportMode, PgAuthoring, PgImportJobs};
+use super::{new_book, parse_text, PgAuthoring};
 use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tor_books::services::{
     authoring::AuthorError,
-    chapter_file_import::{fingerprint_for_mode, ImportedChapter},
+    chapter_file_import::{fingerprint_for_mode, ChapterImportMode, ImportedChapter},
 };
-use tor_imports::domain::{ChapterImportStatus, ImportJobsError};
+use tor_imports::{
+    domain::{ChapterImportStatus, ImportJobsError},
+    repositories::postgres::PgImportJobs,
+};
 
 const SEEDS: [u64; 4] = [
     0x544f_522d_494d_5030,

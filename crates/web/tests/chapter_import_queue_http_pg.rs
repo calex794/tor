@@ -655,6 +655,3 @@ async fn s023_queue_http_worker_status_and_cancel_are_owner_scoped() {
     assert!(store.0.lock().await.is_empty());
     pool.close().await;
 }
-
-#[path = "chapter_import_queue_http_pg/state_sequences.rs"]
-mod state_sequences;
