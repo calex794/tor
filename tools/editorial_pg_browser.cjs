@@ -33,9 +33,18 @@ async function homePolicyVisual(browser,storageState) {
    try{
     const page=await context.newPage();
     await privateResponse(await page.goto(base+PAGE));
+    const link=page.locator('.admin-shell__nav a[href="'+HOME_POLICY_PAGE+'"]');
+    const toggle=page.locator('#admin-workspace-nav-toggle');
+    if(width<=800){
+     assert.equal(await toggle.isChecked(),false,'mobile admin menu must start closed');
+     assert.equal(await link.isVisible(),false,'mobile navigation must start collapsed');
+     await page.locator('label[for="admin-workspace-nav-toggle"]').click();
+     assert.equal(await toggle.isChecked(),true,'native disclosure did not open');
+    }
+    assert.ok(await link.isVisible(),'policy navigation link must be visible');
     const [response]=await Promise.all([
      page.waitForResponse(r=>r.url()===base+HOME_POLICY_PAGE&&r.request().isNavigationRequest()),
-     page.locator('.admin-shell__nav a[href="'+HOME_POLICY_PAGE+'"]').click()
+     link.click()
     ]);
     await privateResponse(response);
     await page.waitForURL(base+HOME_POLICY_PAGE);
