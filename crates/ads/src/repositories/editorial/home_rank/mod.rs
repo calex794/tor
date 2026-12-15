@@ -26,6 +26,9 @@ const MAX_HIDDEN: usize = 4096;
 #[cfg(test)]
 const MAX_MATCHES: usize = 4096;
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
+// A short singleflight grace avoids a burst of expensive SQL fallbacks on
+// one committed edit. This does not extend the caller's serving deadline.
+const STALE_GRACE: Duration = Duration::from_millis(25);
 
 #[derive(Default)]
 struct State {
@@ -62,16 +65,66 @@ impl Cache {
             self.refresh(pool, None);
             return Err(EditorialError::Unavailable);
         };
-        let mut tx = begin_read(pool).await?;
-        let rows = read_generation(&mut tx, &generation, viewer, interests, excluded).await?;
-        tx.commit().await?;
+        let observed = generation.token;
+        if let Some(rows) = Self::read(pool, &generation, viewer, interests, excluded).await? {
+            return Ok(rows);
+        }
+        // The live authority rejected this revision/time window. Release
+        // both the DB checkout and old Arc before allowing the publisher
+        // to catch up; otherwise our readers can obstruct generation retention.
+        drop(generation);
+        self.refresh(pool, Some(observed));
+        let Some(replacement) = self.replacement_after(observed).await else {
+            return Err(EditorialError::Unavailable);
+        };
+        // At most one retry, under a fresh RR snapshot and the same complete
+        // authority/hydration gate. Never reuse the first transaction's
+        // user state, exclusions or revision check to authorize newer rows.
+        let rows = Self::read(pool, &replacement, viewer, interests, excluded).await?;
         if let Some(rows) = rows {
             return Ok(rows);
         }
-        let observed = generation.token;
-        drop(generation);
+        let observed = replacement.token;
+        drop(replacement);
         self.refresh(pool, Some(observed));
         Err(EditorialError::Unavailable)
+    }
+
+    async fn read(
+        pool: &PgPool,
+        generation: &Generation,
+        viewer: Option<&Viewer>,
+        interests: &ReaderInterests,
+        excluded: &[i64],
+    ) -> Result<Option<Vec<PgRow>>, EditorialError> {
+        let mut tx = begin_read(pool).await?;
+        let rows = read_generation(&mut tx, generation, viewer, interests, excluded).await?;
+        tx.commit().await?;
+        Ok(rows)
+    }
+
+    fn replacement(&self, observed: Token) -> Option<Arc<Generation>> {
+        self.slot
+            .try_lock()
+            .ok()?
+            .current
+            .as_ref()
+            .filter(|next| next.token != observed)
+            .cloned()
+    }
+
+    async fn replacement_after(&self, observed: Token) -> Option<Arc<Generation>> {
+        if let Some(next) = self.replacement(observed) {
+            return Some(next);
+        }
+        // Waiting for singleflight is optional and strictly bounded. The
+        // gate is not the state mutex and no SQL connection is held here.
+        // On failed/blocked refresh or unchanged token, use exact fallback.
+        let permit = tokio::time::timeout(STALE_GRACE, self.refresh_gate.lock())
+            .await
+            .ok()?;
+        drop(permit);
+        self.replacement(observed)
     }
 
     fn refresh(&self, pool: &PgPool, observed: Option<Token>) {
