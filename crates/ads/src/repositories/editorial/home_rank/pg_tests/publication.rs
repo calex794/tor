@@ -139,12 +139,14 @@ async fn home_rank_pg_readers_during_refresh_and_atomic_publication() {
     // than before the first slot check. Poll the actual future while the
     // gate is held, then publish an already captured real generation.
     let old_token = recovered.token;
-    hold_book(&fixture.pool, fixture.ids[1]).await;
+    let changed = *fixture.ids.iter().find(|&&id| id != book).unwrap();
+    hold_book(&fixture.pool, changed).await;
     let rebuilt = Arc::new(
         snapshot::refresh(&fixture.pool, Some(recovered.clone()))
             .await
             .unwrap(),
     );
+    assert_ne!(rebuilt.token.0, old_token.0);
     let gate = cache.refresh_gate.lock().await;
     let mut waiter = Box::pin(cache.replacement_after(old_token));
     assert!(
@@ -167,7 +169,7 @@ async fn home_rank_pg_readers_during_refresh_and_atomic_publication() {
     assert!(neutral_parity(&fixture, &rebuilt, None)
         .await
         .iter()
-        .all(|row| row.0 != fixture.ids[1]));
+        .all(|row| row.0 != changed));
     blocked_pool.close().await;
     fixture.clean().await;
     println!("HOME_RANK_PUBLICATION_LIVE_READER_AND_STALE_REJECTION_PASS");
