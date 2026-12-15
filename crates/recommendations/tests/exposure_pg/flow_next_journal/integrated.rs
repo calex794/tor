@@ -138,7 +138,9 @@ fn organic_ids(manifest: &[u8], count: u8) -> Option<Vec<i64>> {
         return None;
     }
     manifest[2..]
-        .chunks_exact(9)
+        .as_chunks::<9>()
+        .0
+        .iter()
         .map(|item| {
             if item[8] > 4 {
                 return None;
