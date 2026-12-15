@@ -88,7 +88,11 @@ pub async fn prepare(
         {
             return unavailable(required, "AUTH-READ preparation schema unavailable");
         }
-        Ok(Some(Pending::Verified(catalog.clone(), author.clone(), None)))
+        Ok(Some(Pending::Verified(
+            catalog.clone(),
+            author.clone(),
+            None,
+        )))
     }
     #[cfg(not(feature = "s3-free"))]
     {
