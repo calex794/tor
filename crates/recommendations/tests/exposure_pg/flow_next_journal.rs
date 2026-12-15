@@ -10,6 +10,11 @@ mod recovery;
 
 type Masks = [u128; 3];
 
+fn evidence(message: &str) {
+    use std::io::Write;
+    writeln!(std::io::stdout().lock(), "{message}").unwrap();
+}
+
 #[derive(Debug, PartialEq, Eq)]
 enum Ack {
     Stored(Masks),
@@ -381,6 +386,6 @@ pub(super) async fn compare_journal(f: &Fixture) {
             .unwrap();
     }
     conn.close().await.unwrap();
-    println!("FLOW_NEXT_JOURNAL_OK pages=2 slots=130 rollback=true expiry=true");
+    evidence("FLOW_NEXT_JOURNAL_OK pages=2 slots=130 rollback=true expiry=true");
     recovery::compare(f).await;
 }
