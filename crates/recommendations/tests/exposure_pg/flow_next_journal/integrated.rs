@@ -99,7 +99,9 @@ async fn issue_signed(
     let issued = clock(&mut tx).await - historical_age_ms;
     let mut nonce = [0; 32];
     OsRng.try_fill_bytes(&mut nonce).unwrap();
-    let (tag, row) = keys.issue(nonce, issued, witness_model::organic(ids)).unwrap();
+    let (tag, row) = keys
+        .issue(nonce, issued, witness_model::organic(ids))
+        .unwrap();
     sqlx::query(
         "INSERT INTO fn_page(id,cards,issued_at,expires_at)
          SELECT $1,$2,t,t+interval '15 minutes'
@@ -160,9 +162,9 @@ async fn allowed(tx: &mut Transaction<'_, Postgres>, ids: &[i64], actor: Option<
         .fetch_all(&mut **tx)
         .await
         .unwrap();
-    ordinals
-        .into_iter()
-        .fold(0, |mask, i| mask | (1_u128 << u32::try_from(i - 1).unwrap()))
+    ordinals.into_iter().fold(0, |mask, i| {
+        mask | (1_u128 << u32::try_from(i - 1).unwrap())
+    })
 }
 
 type StoredWitness = (i64, i16, i64, i64, bool, i64, Vec<u8>, Vec<u8>);
@@ -298,16 +300,27 @@ fn frame(tag: Tag) -> Vec<u8> {
 pub(super) async fn compare(f: &Fixture, owner: &mut PgConnection, schema: &str) {
     install_signed(owner).await;
     retention::install(owner).await;
-    let old = Key { id: 7, bytes: [7; 32] };
-    let keys = Keyring { active: old, previous: None };
+    let old = Key {
+        id: 7,
+        bytes: [7; 32],
+    };
+    let keys = Keyring {
+        active: old,
+        previous: None,
+    };
     let rotated = Keyring {
-        active: Key { id: 8, bytes: [8; 32] },
+        active: Key {
+            id: 8,
+            bytes: [8; 32],
+        },
         previous: Some(old),
     };
     let mut writer = app(schema).await;
     let mut ids = vec![f.books[0]; 65];
     ids[64] = f.books[1];
-    let tag = issue_signed(&mut writer, &keys, 1000, &ids, 2000).await.unwrap();
+    let tag = issue_signed(&mut writer, &keys, 1000, &ids, 2000)
+        .await
+        .unwrap();
     let mut request = frame(tag);
     let hold = "UPDATE public.books SET admin_hold=$2 WHERE id=$1";
     sqlx::query(hold)
@@ -317,7 +330,10 @@ pub(super) async fn compare(f: &Fixture, owner: &mut PgConnection, schema: &str)
         .await
         .unwrap();
     let first = [1, 0, 1 << 7];
-    assert_eq!(append_wire(&mut writer, &keys, &request, None).await, Ack::Stored(first));
+    assert_eq!(
+        append_wire(&mut writer, &keys, &request, None).await,
+        Ack::Stored(first)
+    );
     writer.close().await.unwrap();
     // Lost ACK; live rights changed. The original committed disposition wins.
     sqlx::query(hold)
@@ -327,16 +343,28 @@ pub(super) async fn compare(f: &Fixture, owner: &mut PgConnection, schema: &str)
         .await
         .unwrap();
     let mut writer = app(schema).await;
-    assert_eq!(append_wire(&mut writer, &rotated, &request, None).await, Ack::Existing(first));
+    assert_eq!(
+        append_wire(&mut writer, &rotated, &request, None).await,
+        Ack::Existing(first)
+    );
     let mut changed = request.clone();
     changed[64] ^= 1;
-    assert_eq!(append_wire(&mut writer, &rotated, &changed, None).await, Ack::Conflict);
+    assert_eq!(
+        append_wire(&mut writer, &rotated, &changed, None).await,
+        Ack::Conflict
+    );
     request[2] = 18;
     let high = 1_u128 << 64;
     let accepted = [1 | high, high, 1 << 7];
-    assert_eq!(append_wire(&mut writer, &rotated, &request, None).await, Ack::Stored(accepted));
+    assert_eq!(
+        append_wire(&mut writer, &rotated, &request, None).await,
+        Ack::Stored(accepted)
+    );
     request[2] = 19;
-    assert_eq!(append_wire(&mut writer, &rotated, &request, None).await, Ack::Capacity);
+    assert_eq!(
+        append_wire(&mut writer, &rotated, &request, None).await,
+        Ack::Capacity
+    );
     let mut tx = writer.begin().await.unwrap();
     assert_eq!(project_many(&mut tx, 1000, 8).await, 2);
     tx.rollback().await.unwrap();
@@ -344,27 +372,47 @@ pub(super) async fn compare(f: &Fixture, owner: &mut PgConnection, schema: &str)
     let mut tx = writer.begin().await.unwrap();
     assert_eq!(project_many(&mut tx, 1000, 8).await, 2);
     tx.commit().await.unwrap();
-    assert_eq!(append_wire(&mut writer, &rotated, &request, None).await, Ack::Stored(accepted));
+    assert_eq!(
+        append_wire(&mut writer, &rotated, &request, None).await,
+        Ack::Stored(accepted)
+    );
     let mut tx = writer.begin().await.unwrap();
     assert!(project(&mut tx, 1000).await);
     tx.commit().await.unwrap();
     assert_eq!(counts(&mut writer, 1000).await, (65, 3, 1, 1, 0));
     let mut forged = request.clone();
     forged[4] ^= 1;
-    assert_eq!(append_wire(&mut writer, &rotated, &forged, None).await, Ack::Missing);
-    assert_eq!(append_wire(&mut writer, &rotated, &request[..66], None).await, Ack::Invalid);
+    assert_eq!(
+        append_wire(&mut writer, &rotated, &forged, None).await,
+        Ack::Missing
+    );
+    assert_eq!(
+        append_wire(&mut writer, &rotated, &request[..66], None).await,
+        Ack::Invalid
+    );
 
     for page in [1001, 1002] {
-        assert!(issue_signed(&mut writer, &rotated, page, &ids, 2000).await.is_some());
+        assert!(issue_signed(&mut writer, &rotated, page, &ids, 2000)
+            .await
+            .is_some());
     }
-    let expired = issue_signed(&mut writer, &rotated, 1003, &ids, 960_000).await.unwrap();
-    assert_eq!(append_wire(&mut writer, &rotated, &frame(expired), None).await, Ack::Expired);
-    assert!(issue_signed(&mut writer, &rotated, 1004, &ids, 2000).await.is_none());
+    let expired = issue_signed(&mut writer, &rotated, 1003, &ids, 960_000)
+        .await
+        .unwrap();
+    assert_eq!(
+        append_wire(&mut writer, &rotated, &frame(expired), None).await,
+        Ack::Expired
+    );
+    assert!(issue_signed(&mut writer, &rotated, 1004, &ids, 2000)
+        .await
+        .is_none());
     assert!(close_expired(&mut writer, 1003).await);
     let mut tx = writer.begin().await.unwrap();
     assert_eq!(retention::reap(&mut tx, 1).await, vec![1003]);
     tx.commit().await.unwrap();
-    assert!(issue_signed(&mut writer, &rotated, 1004, &ids, 2000).await.is_some());
+    assert!(issue_signed(&mut writer, &rotated, 1004, &ids, 2000)
+        .await
+        .is_some());
     writer.close().await.unwrap();
     evidence("FLOW_NEXT_INTEGRATED_OK signed=true exact_wire=true live_hold=true retry=true rollback=true pending_cap=2 page_cap=4 capacity_reclaimed=true");
 }
