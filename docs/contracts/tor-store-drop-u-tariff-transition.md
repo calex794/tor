@@ -541,3 +541,48 @@ Mandatory DROP_U_TARIFF_SCHEDULED_TICK_OK. This is a callable worker tick,
 not a runtime registration, timer, policy discovery or due-slot planner.
 No automatic activation or production cutover. The conservative one-slot
 per tick and 90-second budget require load review before enabling.
+
+## DROP-U2f2: bounded settings discovery and planning (inactive)
+
+Scan at most 32 rows of the existing book settings primary-key order per
+explicit page, strictly after the caller's cursor; return zero at the end
+of the sweep. Unconfigured books are not scanned. Each book gets its own
+short transaction; use Book SKIP LOCKED, live public/active lifecycle and
+owner checks, exact ownership epoch, inherited policy lock and existing
+trusted due-slot preparation. Off, unavailable inheritance, disabled or
+zero cap, hidden/held books and busy Book locks do not seed work. A one-second
+local lock timeout bounds lock waits; per-book errors are reported without
+blocking later entries. The next sweep revisits skipped/failed rows. The
+existing exact authorization and cap rules preserve a pending target and
+never refill consumed budget. No chapter reads, tariff mutation, provider
+traffic or legacy copy fallback. A real PostgreSQL foundation test exercises
+34 configured books across two pages, busy-row skip/revisit, missing settings,
+Off, disabled, cap zero, non-public and held books, inherited versus override
+settings, replay and revision changes. This is discovery plus preparation,
+not periodic runtime wiring. Page size 32 and lock timeout are provisional;
+measure sweep delay and contention before activation. Cursor is caller-owned
+and a restart can safely rescan from zero. No schema or dependency changes.
+
+## DROP-U2f3: bounded periodic orchestration (inactive)
+
+One explicit background task owns an in-memory settings cursor. Each cycle
+prepares one 32-row settings page with a 45-second total deadline, then
+independently executes at most one persisted bound occurrence using the
+existing 90-second / 20-step tick. A planning error or deadline retains
+its cursor and does not suppress already authorized due work. Earlier
+committed per-book plans remain durable; repeating the page is idempotent.
+A complete sweep resets to zero. A 15-second sleep before each cycle
+prevents overlapping cycles and catch-up bursts; the first cycle is also
+delayed. Observed counts are diagnostic, not a financial ledger. Shutdown
+can cancel a pending task; exact DB fencing and lease recovery remain the
+source of truth. No new storage writes, copy fallback, migration or dependency.
+Real PG/MinIO witness uses two configured books: replay an overdue prepared
+occurrence and actually open it, create a future occurrence using the live
+planner without opening it early, check cap, receipts and exact versions,
+then confirm idle after the last cursor. Mandatory
+DROP_U_TARIFF_SCHEDULED_CYCLE_OK. The explicit start API is not registered
+in main, and no operator flag enables it yet. Runtime selected encrypted
+FREE and PAID text/assets, guest prefix, SEO and saved/history composition
+must be verified together before startup wiring or production activation.
+The 45s planning budget and 15s pause are provisional; measure sweep latency,
+contention and replica fairness before choosing production values.
