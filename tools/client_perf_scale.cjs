@@ -127,7 +127,9 @@ async function scenario(browser, session, fixture, device) {
     }
     await page.locator('[data-free-toc-close]').click();
     await page.waitForFunction(() => document.activeElement ===
-      document.querySelector('[data-free-toc] > summary'));
+      document.querySelector('[data-free-toc] > summary') &&
+      !document.querySelector('[data-free-toc]').open &&
+      document.querySelectorAll('[data-free-toc-list] li').length <= 99);
     assert((await rows(page)).length<=99,'closed expanded window retained');
     const closed=await probe.snapshot('toc-closed',{gc:true});
     await trigger.click();
