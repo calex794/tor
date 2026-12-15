@@ -1,7 +1,10 @@
-//! Transactional journal experiment, confined to a disposable PG session.
-//! Temporary relations test atomicity, NOT WAL durability or restart recovery.
+//! Transactional journal experiments, confined to disposable PostgreSQL.
+//! Temporary relations test atomicity; recovery tests use logged relations.
 use super::*;
 use sqlx::{Connection, PgConnection, Postgres, Transaction};
+
+#[path = "flow_next_journal/recovery.rs"]
+mod recovery;
 
 type Masks = [u128; 3];
 
@@ -27,7 +30,7 @@ fn payload(masks: Masks) -> Vec<u8> {
     masks.into_iter().flat_map(u128::to_le_bytes).collect()
 }
 
-async fn install(conn: &mut PgConnection) {
+async fn install(conn: &mut PgConnection, temporary: bool) {
     for statement in [
         "CREATE TEMP TABLE fn_page (
            id bigint PRIMARY KEY, cards smallint NOT NULL CHECK(cards BETWEEN 1 AND 128),
@@ -55,7 +58,12 @@ async fn install(conn: &mut PgConnection) {
            PRIMARY KEY(page,slot)
          )",
     ] {
-        sqlx::query(sqlx::AssertSqlSafe(statement))
+        let ddl = if temporary {
+            statement.to_owned()
+        } else {
+            statement.replace("CREATE TEMP TABLE", "CREATE TABLE")
+        };
+        sqlx::query(sqlx::AssertSqlSafe(ddl))
             .execute(&mut *conn)
             .await
             .unwrap();
@@ -263,8 +271,8 @@ async fn close_expired(conn: &mut PgConnection, page: i64) -> bool {
 }
 
 pub(super) async fn compare_journal(f: &Fixture) {
-    let mut conn = f.pool.acquire().await.unwrap();
-    install(&mut conn).await;
+    let mut conn = f.flow_next_owner().await;
+    install(&mut conn, true).await;
     issue_page(&mut conn, 1, false).await;
     let high = 1_u128 << 64;
     let mask = high | 15;
@@ -356,5 +364,7 @@ pub(super) async fn compare_journal(f: &Fixture) {
             .await
             .unwrap();
     }
+    conn.close().await.unwrap();
     println!("FLOW_NEXT_JOURNAL_OK pages=2 slots=130 rollback=true expiry=true");
+    recovery::compare(f).await;
 }
