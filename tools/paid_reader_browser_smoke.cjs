@@ -81,6 +81,9 @@ async function inspect(page, device, success) {
 
 async function testDevice(browser, name, width, height, tamper) {
   const page = await browser.newPage({ viewport: { width, height } });
+  const perfDir = process.env.TOR_CLIENT_PERF_DIR;
+  const perf = perfDir ? require("./client_perf_metrics.cjs") : null;
+  const probe = perf ? await perf.attachPageProbe(page) : null;
   const fixture = sealedFixture();
   const grant = JSON.parse(JSON.stringify(fixture.grant));
   if (tamper) grant.content.object_sha256 = "0".repeat(64);
@@ -192,6 +195,10 @@ async function testDevice(browser, name, width, height, tamper) {
     if (tamper) {
       await status.getByText("Не удалось открыть главу", { exact: false }).waitFor();
       await inspect(page, name, false);
+      if (probe) perf.writeReport(perfDir, "paid-" + name + ".json", {
+        fixture: "paid-webcrypto-mocked-grant-s3", device: name,
+        sample: await probe.snapshot("tamper-denied"),
+      });
     } else {
       await status.getByText("Защищённая загрузка завершена", { exact: false }).waitFor();
       assert.equal(await page.locator(".reader-piece__text").first().textContent(),
@@ -199,6 +206,10 @@ async function testDevice(browser, name, width, height, tamper) {
       assert((await page.locator(".reader-piece__text").nth(1).textContent())
         .includes("<img src=x onerror="), "HTML wasn't literal text");
       await inspect(page, name, true);
+      if (probe) perf.writeReport(perfDir, "paid-" + name + ".json", {
+        fixture: "paid-webcrypto-mocked-grant-s3", device: name,
+        sample: await probe.snapshot("decrypted-and-rendered"),
+      });
       const finish = page.getByRole("button", { name: "Глава прочитана" });
       assert(await finish.isVisible(), name + ": missing separate completion action");
       assert.equal(completionPosts, 0, "decrypt or bookmark must not auto-complete");
