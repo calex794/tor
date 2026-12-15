@@ -1,7 +1,7 @@
 //! Test-only independent reader of the FLOW-NEXT browser wire vector.
 use tor_contracts::exposure::{VIEWABLE_DURATION_MS, VIEWABLE_PERCENT};
 
-fn decode(bytes: &[u8], count: u8) -> Option<(u16, Vec<[bool; 3]>)> {
+pub(crate) fn decode(bytes: &[u8], count: u8) -> Option<(u16, Vec<[bool; 3]>)> {
     if !(1..=128).contains(&count) || bytes.len() > 596 {
         return None;
     }
