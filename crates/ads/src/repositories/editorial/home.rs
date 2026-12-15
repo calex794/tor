@@ -75,7 +75,12 @@ impl HomeShelfStore for PgEditorial {
         let rows = if let Some(cache) = &self.home_rank {
             match cache.rows(&self.pool, viewer, interests, excluded).await {
                 Ok(rows) => rows,
-                Err(_) => self.sql_home_rows(viewer, interests, excluded).await?,
+                Err(_) => {
+                    let attempt = super::home_rank::route::Attempt::new("reference");
+                    let rows = self.sql_home_rows(viewer, interests, excluded).await;
+                    attempt.finish(if rows.is_ok() { "ok" } else { "error" });
+                    rows?
+                }
             }
         } else {
             self.sql_home_rows(viewer, interests, excluded).await?
