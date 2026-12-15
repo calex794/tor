@@ -43,14 +43,14 @@ CROSS JOIN LATERAL (SELECT now()-(p%900)*interval '1 second' AS stamp) s
 GROUP BY p,stamp
 "#;
 
-async fn wal_position(conn: &mut PgConnection) -> String {
+pub(super) async fn wal_position(conn: &mut PgConnection) -> String {
     sqlx::query_scalar("SELECT pg_current_wal_insert_lsn()::text")
         .fetch_one(conn)
         .await
         .unwrap()
 }
 
-async fn wal_since(conn: &mut PgConnection, before: &str) -> i64 {
+pub(super) async fn wal_since(conn: &mut PgConnection, before: &str) -> i64 {
     sqlx::query_scalar(
         "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),$1::text::pg_lsn)::bigint",
     )
