@@ -51,6 +51,34 @@ fn pg(url: &str, sql: &str) -> String {
     String::from_utf8(result.stdout).unwrap().trim().to_owned()
 }
 
+async fn reject_incomplete_step_up(pool: &sqlx::PgPool, session_digest: &[u8; 32]) {
+    // The existing CHECK accepts UNKNOWN when one of these comparisons
+    // sees NULL. Each individual omission must now fail at the database.
+    for field in 1_i32..=5 {
+        let mut tx = pool.begin().await.unwrap();
+        let error = sqlx::query(
+            "UPDATE sessions SET
+                step_up_scope=CASE WHEN $2=1 THEN NULL ELSE step_up_scope END,
+                step_up_resource_id=CASE WHEN $2=2 THEN NULL ELSE step_up_resource_id END,
+                step_up_revision=CASE WHEN $2=3 THEN NULL ELSE step_up_revision END,
+                step_up_payload_digest=CASE WHEN $2=4 THEN NULL ELSE step_up_payload_digest END,
+                step_up_expires_at=CASE WHEN $2=5 THEN NULL ELSE step_up_expires_at END
+             WHERE token_hash=$1",
+        )
+        .bind(session_digest.as_slice())
+        .bind(field)
+        .execute(&mut *tx)
+        .await
+        .expect_err("incomplete step-up proof must fail");
+        let db = error
+            .as_database_error()
+            .expect("PostgreSQL constraint error");
+        assert_eq!(db.code().as_deref(), Some("23514"));
+        assert_eq!(db.constraint(), Some("mig_safety_step_up_complete"));
+        tx.rollback().await.unwrap();
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires disposable tor_ci and no HTTP"]
 async fn s039_password_step_up_is_session_bound_and_posted_only_once() {
@@ -134,6 +162,7 @@ async fn s039_password_step_up_is_session_bound_and_posted_only_once() {
         .await
         .unwrap();
     assert_eq!(token.len(), 43);
+    reject_incomplete_step_up(&pool, &admin_digest).await;
     let posting = PgCreatorPayoutPosting::new(pool.clone());
     let receipt = posting
         .approve_once(admin, &admin_digest, &token, id, 600, reason)
