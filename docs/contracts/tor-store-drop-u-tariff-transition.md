@@ -542,36 +542,78 @@ not a runtime registration, timer, policy discovery or due-slot planner.
 No automatic activation or production cutover. The conservative one-slot
 per tick and 90-second budget require load review before enabling.
 
-## DROP-U2f4: shared runtime verified reader composition (inactive)
+## DROP-U2f2: bounded settings discovery and planning (inactive)
 
-Independent of the pending planner/worker checkpoint. The default-off
-TOR_DROP_U_VERIFIED_READER_ENABLED requires enabled PAID grants, authenticated
-PG, both s3-paid and s3-free, and configured FREE routes. The paid startup
-snapshot shares its SDK client, signer and keyring; selected SINGLE/PACK text
-and independently verified image objects attach together to the existing
-FREE current/saved, PAID direct/live Layer and optional archived Layer routes.
-The archive's existing independent gate is unchanged. No price change,
-worker registration, storage write, fallback or schema migration. The shared
-assembly replaces the hand-wired reader in existing image Chromium witnesses.
-The real scheduled illustrated PACK fixture reads its newly opened body
-and both images anonymously through the same HTTP assembly; an unavailable
-selected PACK must return 503 without SINGLE fallback. Mandatory
-DROP_U_RUNTIME_VERIFIED_READER_OK. Guest prefix and background SEO workers
-still require the same selected source; enabling the tariff scheduler is
-not approved by this reader-only checkpoint. Deployment configuration,
-reader performance, full CI and live rollout review remain separate gates.
+Scan at most 32 rows of the existing book settings primary-key order per
+explicit page, strictly after the caller's cursor; return zero at the end
+of the sweep. Unconfigured books are not scanned. Each book gets its own
+short transaction; use Book SKIP LOCKED, live public/active lifecycle and
+owner checks, exact ownership epoch, inherited policy lock and existing
+trusted due-slot preparation. Off, unavailable inheritance, disabled or
+zero cap, hidden/held books and busy Book locks do not seed work. A one-second
+local lock timeout bounds lock waits; per-book errors are reported without
+blocking later entries. The next sweep revisits skipped/failed rows. The
+existing exact authorization and cap rules preserve a pending target and
+never refill consumed budget. No chapter reads, tariff mutation, provider
+traffic or legacy copy fallback. A real PostgreSQL foundation test exercises
+34 configured books across two pages, busy-row skip/revisit, missing settings,
+Off, disabled, cap zero, non-public and held books, inherited versus override
+settings, replay and revision changes. This is discovery plus preparation,
+not periodic runtime wiring. Page size 32 and lock timeout are provisional;
+measure sweep delay and contention before activation. Cursor is caller-owned
+and a restart can safely rescan from zero. No schema or dependency changes.
 
-## DROP-U2f5: shared verified derivative preparation (default off)
+## DROP-U2f3: bounded periodic orchestration (inactive)
 
-Reuse the selected encrypted chapter source created by the verified reader
-startup for already prepared guest-prefix and chapter SEO workers. The
-shared Arc uses the same PAID client, keyring and exact SINGLE/PACK selector;
-no second SDK client, signer, keyring or worker is initialized. Only the
-independent verified-reader flag and the existing worker readiness gates
-can select this path. An absent worker stays absent. Legacy FREE source
-support and worker leases, monitoring, cancellation and shutdown remain
-unchanged. No tariff worker registration or activation. A startup wiring
-regression test checks source sharing and preservation of one start site
-per worker; the existing real PG/MinIO derivative tests remain mandatory.
-Exact full CI, runtime browser composition and end-to-end startup acceptance
-are required before enabling automatic tariff transitions.
+One explicit background task owns an in-memory settings cursor. Each cycle
+prepares one 32-row settings page with a 45-second total deadline, then
+independently executes at most one persisted bound occurrence using the
+existing 90-second / 20-step tick. A planning error or deadline retains
+its cursor and does not suppress already authorized due work. Earlier
+committed per-book plans remain durable; repeating the page is idempotent.
+A complete sweep resets to zero. A 15-second sleep before each cycle
+prevents overlapping cycles and catch-up bursts; the first cycle is also
+delayed. Observed counts are diagnostic, not a financial ledger. Shutdown
+can cancel a pending task; exact DB fencing and lease recovery remain the
+source of truth. No new storage writes, copy fallback, migration or dependency.
+Real PG/MinIO witness uses two configured books: replay an overdue prepared
+occurrence and actually open it, create a future occurrence using the live
+planner without opening it early, check cap, receipts and exact versions,
+then confirm idle after the last cursor. Mandatory
+DROP_U_TARIFF_SCHEDULED_CYCLE_OK. The explicit start API is not registered
+in main, and no operator flag enables it yet. Runtime selected encrypted
+FREE and PAID text/assets, guest prefix, SEO and saved/history composition
+must be verified together before startup wiring or production activation.
+The 45s planning budget and 15s pause are provisional; measure sweep latency,
+contention and replica fairness before choosing production values.
+
+## DROP-U2f4–U2f6: unified selected reader and derivative preparation (inactive)
+
+The consolidated reader uses the stricter, default-off
+TOR_DROP_U_SELECTED_READER_ENABLED from DROP-U2f6. It requires enabled PAID
+grants, authenticated PostgreSQL, both s3-paid and s3-free, and configured
+FREE routes. The alternative draft-only TOR_DROP_U_VERIFIED_READER_ENABLED
+is superseded; it was never merged into main and is not a second runtime mode.
+The paid startup snapshot shares its SDK client, signer and keyring; selected
+SINGLE/PACK text and independently verified images attach to existing FREE
+current/saved, PAID direct/live Layer and optional archived Layer routes.
+The selected FREE shell always uses the same-origin verified source, even
+for open or saved text-only editions; no encrypted SINGLE bearer grant is
+mounted in selected mode. Existing legacy FREE routes and the independent
+archive gate are unchanged. The shared assembly is used by the real image
+Chromium and exact selected SINGLE/PACK HTTP witnesses. The scheduled
+illustrated PACK fixture reads its newly opened body and both images through
+the same assembly; unavailable selected PACK returns 503 without SINGLE
+fallback. Mandatory DROP_U_RUNTIME_VERIFIED_READER_OK is additive to the
+already accepted DROP_U_TARIFF_SCHEDULED_CYCLE_OK and other markers.
+
+Reuse the same selected chapter source Arc for already prepared guest-prefix
+and chapter SEO workers. Only the selected-reader flag and existing worker
+readiness gates can select this path; an absent worker remains absent. No
+second SDK client, signer, keyring or worker; existing leases, monitoring,
+cancellation, shutdown and legacy FREE source support are unchanged. The
+startup wiring regression checks sharing and one start site per worker.
+No tariff worker registration, activation, schema migration, key rotation,
+provider writes or deployment. Full exact-head CI, actual binary PG/MinIO
+browser/startup acceptance, retained-version and load/recovery evidence,
+and operator configuration review remain required before activation.

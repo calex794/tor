@@ -102,10 +102,11 @@ pub(crate) fn configure_delivery(
     .map_err(|_| "Invalid G paid delivery configuration")?;
     let signer = Arc::new(signer);
     #[cfg(feature = "s3-free")]
-    let readers = if flags.verified_readers {
+    let readers = if flags.selected_reader {
         use tor_storage::repositories::{
             encrypted_pack_s3::S3EncryptedPackStore, paid_delivery::PgSelectedChapterSource,
         };
+        use tor_web::free_reader_http::VerifiedReaderRuntime;
         let source = Arc::new(PgSelectedChapterSource::new(
             signer.clone(),
             Arc::new(S3EncryptedPackStore::new(snapshot.client.clone())),
@@ -118,12 +119,7 @@ pub(crate) fn configure_delivery(
         if let Some(seo) = preparation.1.as_mut() {
             seo.attach_encrypted(source.clone());
         }
-        Some(tor_web::free_reader_http::VerifiedReaderRuntime::new(
-            signer.clone(),
-            env::var("TOR_PAID_S3_PUBLIC_ORIGIN")
-                .map_err(|_| "Missing or invalid TOR_PAID_S3_PUBLIC_ORIGIN")?,
-            (source, signer.clone()),
-        ))
+        Some(VerifiedReaderRuntime::new((source, signer.clone())))
     } else {
         None
     };

@@ -2,6 +2,9 @@
 //! The injected race changes real PG generations during real Range I/O.
 use super::*;
 
+#[cfg(feature = "s3-free")]
+#[path = "drop_u_selected_reader_http.rs"]
+mod selected_reader_http;
 #[path = "drop_u_tariff_candidate.rs"]
 mod tariff_candidate;
 #[path = "drop_u_tariff_checkout.rs"]
@@ -82,10 +85,12 @@ pub(super) async fn verify(
     url: &str,
     store: &S3PrivateStore,
     kek: &Arc<ContentKek>,
-    packs: &S3EncryptedPackStore,
+    (packs, client): (&S3EncryptedPackStore, &Client),
     member: &EncryptedPackMember,
     pack_id: &ObjectId,
 ) {
+    #[cfg(not(feature = "s3-free"))]
+    let _ = client;
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let selections = PgEncryptedPackCatalog::new(pool.clone());
@@ -101,11 +106,20 @@ pub(super) async fn verify(
     let tariff = tariff_candidate::single(url, member).await;
     let expected = Some("PACK catalog member 1 😀".to_owned());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
+    #[cfg(feature = "s3-free")]
+    let (reader, unavailable) = selected_reader_http::routers(&catalog, client, &delivery, packs);
+    #[cfg(feature = "s3-free")]
+    selected_reader_http::verify(&unavailable, member, true).await;
     assert!(selections
         .compare_and_select(member, STORE, 4, Some(pack_id))
         .await
         .unwrap());
     assert_eq!(read(&authority, &source, member).await.unwrap(), expected);
+    #[cfg(feature = "s3-free")]
+    {
+        selected_reader_http::verify(&reader, member, true).await;
+        selected_reader_http::verify(&unavailable, member, false).await;
+    }
     tariff_candidate::selected(url, member, pack_id, tariff).await;
     tariff_candidate::atomic(url, member, &source, &failed).await;
     tariff_candidate::concurrent_switches(url, member, &source).await;

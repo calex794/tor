@@ -396,17 +396,13 @@ async fn verify_reader(
     );
     let app = |mode| {
         let source = Arc::new(fixture.source(storage, Effect::Normal, mode));
-        tor_web::free_reader_http::VerifiedReaderRuntime::new(
-            signer.clone(),
-            ENDPOINT.to_owned(),
-            (source, signer.clone()),
-        )
-        .attach(
+        let runtime =
+            tor_web::free_reader_http::VerifiedReaderRuntime::new((source, signer.clone()));
+        runtime.attach(
             base_app.clone(),
             PgAccounts::from_pool(fixture.catalog.pool()),
             (false, ORIGIN.to_owned()),
         )
-        .unwrap()
     };
     let chapter = pinned.chapter_id.get();
     let version = pinned.version_id.get();

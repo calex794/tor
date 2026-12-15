@@ -81,7 +81,7 @@ pub(super) async fn verify(
             .retry_config(RetryConfig::standard().with_max_attempts(1))
             .build(),
     );
-    let packs = S3EncryptedPackStore::new(client);
+    let packs = S3EncryptedPackStore::new(client.clone());
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let candidate = PgEncryptedPackCatalog::new(pool.clone());
@@ -235,7 +235,7 @@ pub(super) async fn verify(
         sources[0].1
     );
     selection::verify(url, &candidate, &packs, store, &sources, &id).await;
-    selected_source::verify(url, store, kek, &packs, &sources[0].0, &id).await;
+    selected_source::verify(url, store, kek, (&packs, &client), &sources[0].0, &id).await;
     super::super::drop_u_tariff_scheduled::verify_pack(
         url,
         (owner, session),

@@ -87,8 +87,8 @@ impl AuthInputs {
                 )
             });
             #[cfg(feature = "s3-paid")]
-            if readers.is_some() && self.free_author.is_none() {
-                return Err("DROP-U verified reader requires configured FREE S3 routes".into());
+            if readers.is_some() && (self.free_author.is_none() || self.paid_storage.is_none()) {
+                return Err("DROP-U selected reader requires both configured reader routes".into());
             }
             let free_routes = self
                 .free_author
@@ -120,9 +120,7 @@ impl AuthInputs {
             };
             #[cfg(feature = "s3-paid")]
             if let Some((runtime, accounts, secure, origin)) = readers {
-                return runtime
-                    .attach(app, accounts, (secure, origin))
-                    .map_err(Into::into);
+                return Ok(runtime.attach(app, accounts, (secure, origin)));
             }
             Ok(app)
         }
