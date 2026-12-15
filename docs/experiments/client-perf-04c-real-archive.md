@@ -1,0 +1,5 @@
+# CLIENT-PERF-04c real archived TOC scale
+
+The existing BR-060 real PostgreSQL + Chromium ordinary-deletion acceptance used 160 pinned chapters, below the new private TOC limit. Expand its isolated fixture to 1,000 pinned free V1 editions and keep the original real owner submission, independent moderator decision, pin/history/position restore, exact actor scope, malformed cursor and outsider denial checks. No schema, permissions, production reader or API changes.
+
+A separate PG identity map acts as an oracle for every loaded row. Sweep actual cursor responses from current chapter 500 to last, then first, then forward after eviction, on mobile and desktop. Require every chapter, exact saved V1 link, no body leakage or gap/duplicate, maximum 340 live rows, restore initial 50 rows and focus on close/reopen. No request interception. Existing CI runs BR-060 unchanged at the same required command; numeric results are in TOR_CLIENT_PERF_ARCHIVE_REAL logs. No measured claim until CI. This proves real archive scale, not large paid ownership or real S3 image memory.
