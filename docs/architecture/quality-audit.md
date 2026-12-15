@@ -58,3 +58,16 @@ References:
   diagnostics (even exit zero), and retain per-member evidence.
 - Neither failed first-run control is evidence about product quality. Allow
   the previous audit to finish instead of cancelling its other analyzers.
+
+## CodeQL aggregate evidence
+
+The PR check only reports newly introduced alerts in changed code. The
+separate aggregate reads the complete single Rust SARIF run locally, and
+prints allow-listed rule IDs, raw result counts and security severity counts
+in CI logs and the job summary. Includes zero-count descriptors, but the
+catalog is not proof every query ran; suppressed and non-fail-kind entries
+are counted separately. Counts are not deduplicated alerts or confirmed bugs.
+The two extraction metrics are decoded from existing CodeQL BQRS results
+when retained; missing metrics are unknown, never zero. Notification levels
+and diagnostic IDs are counted without text or file paths. No full SARIF,
+locations, source fragments, flows, fingerprints or CodeQL DB are published.

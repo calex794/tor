@@ -34,6 +34,11 @@ class QualityAuditWiringTests(unittest.TestCase):
         self.assertIn("security-events: write", codeql)
         self.assertIn("upload-database: false", codeql)
         self.assertNotIn("actions/upload-artifact", codeql)
+        self.assertIn("test_codeql_quality_summary.py", codeql)
+        self.assertIn("python3 tools/codeql_quality_summary.py", codeql)
+        self.assertIn("steps.codeql-analyze.outputs.db-locations", codeql)
+        self.assertIn("steps.codeql-init.outputs.codeql-path", codeql)
+        self.assertNotIn("cat ", codeql)
         runner = (ROOT / "tools/quality_audit.py").read_text()
         for required in ('"--network", "none"', '"--read-only"',
                          '"--cap-drop", "ALL"', ":/src:ro", ":/tools:ro",

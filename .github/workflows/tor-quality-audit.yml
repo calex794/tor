@@ -5,6 +5,9 @@ on:
       - '.github/workflows/tor-quality-audit.yml'
       - 'tools/quality_audit.py'
       - 'tools/test_quality_audit.py'
+      - 'tools/codeql_quality_summary.py'
+      - 'tools/test_codeql_quality_summary.py'
+      - 'tests/architecture/test_quality_audit_wiring.py'
       - 'docs/architecture/quality-audit.md'
   workflow_dispatch:
 permissions:
@@ -67,34 +70,27 @@ jobs:
           rustup toolchain install "$channel" --profile minimal
           cargo --version
           printf 'CodeQL input SHA: %s\n' "$AUDIT_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate CodeQL report contracts
+        run: python3 -m unittest discover -s tools -p test_codeql_quality_summary.py -v
       - name: Initialize CodeQL
+        id: codeql-init
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           languages: rust
           build-mode: none
           queries: security-extended
       - name: Analyze and send alerts to GitHub Code Scanning
+        id: codeql-analyze
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
           category: /language:rust/quality-pilot
           output: ${{ runner.temp }}/quality-codeql
           upload: always
           upload-database: false
-      - name: Retain aggregate counts only
+      - name: Report aggregate counts and extraction diagnostics only
         if: success()
-        run: |
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          reports = list((Path(os.environ["RUNNER_TEMP"]) / "quality-codeql").rglob("*.sarif"))
-          if not reports:
-              raise SystemExit("Missing SARIF")
-          results = 0
-          for report in reports:
-              runs = json.loads(report.read_text())["runs"]
-              if not runs:
-                  raise SystemExit("Empty SARIF runs")
-              results += sum(len(run.get("results", [])) for run in runs)
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-              summary.write(f"\nCodeQL raw results: {results} (untriaged). Details in repository Security / Code scanning, not public artifacts.\n")
-          PY
+        env:
+          AUDIT_SHA: ${{ github.sha }}
+          CODEQL_BINARY: ${{ steps.codeql-init.outputs.codeql-path }}
+          CODEQL_DATABASES: ${{ steps.codeql-analyze.outputs.db-locations }}
+        run: python3 tools/codeql_quality_summary.py "$RUNNER_TEMP/quality-codeql"
