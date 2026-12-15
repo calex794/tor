@@ -12,3 +12,4 @@ pub mod mail;
 pub mod paid_delivery;
 pub mod reader_manifest;
 pub mod reader_text;
+pub mod recommendation;

@@ -226,4 +226,79 @@ fn invalid_inputs_fail_and_zero_weight_does_not_consume_a_slot() {
     );
 }
 
+#[test]
+fn matching_interests_precede_unrelated_high_weights_without_breaking_caps() {
+    let candidates = (1..=160)
+        .map(|id| {
+            let source = if id <= 40 {
+                Source::Editorial
+            } else {
+                Source::Organic
+            };
+            candidate(
+                id,
+                Some(id % 5 + 1),
+                source,
+                if id % 2 == 0 { 1 } else { 1000 },
+            )
+        })
+        .collect::<Vec<_>>();
+    let relevant = candidates
+        .iter()
+        .map(|c| c.book_id % 2 == 0)
+        .collect::<Vec<_>>();
+    let policy = policy(40, 0, 10, 30);
+    for seed in 0..32 {
+        let result = allocate_relevant(&candidates, &relevant, policy, seed).unwrap();
+        assert_eq!(result.indices.len(), 40);
+        assert!(result.indices.iter().filter(|&&i| relevant[i]).count() >= 32);
+        assert!(result.indices.iter().take(4).all(|&i| relevant[i]));
+        assert!(owner_counts(&candidates, &result.indices)
+            .values()
+            .all(|&n| n <= 12));
+        assert!(
+            result
+                .indices
+                .iter()
+                .filter(|&&i| candidates[i].source == Source::Editorial)
+                .count()
+                <= 10
+        );
+        let empty = vec![false; candidates.len()];
+        assert_eq!(
+            allocate_relevant(&candidates, &empty, policy, seed).unwrap(),
+            allocate(&candidates, policy, seed).unwrap()
+        );
+    }
+    assert_eq!(
+        allocate_relevant(&candidates, &[], policy, 0),
+        Err(MixError::Limit)
+    );
+}
+
+#[test]
+fn stronger_interest_wins_personal_draws_even_against_maximum_campaign_weight() {
+    let candidates = [
+        candidate(1, Some(1), Source::Organic, 1),
+        candidate(2, Some(2), Source::Organic, 1),
+        candidate(3, Some(3), Source::Organic, 1),
+        candidate(4, Some(4), Source::Organic, 1),
+        candidate(5, Some(5), Source::Organic, 1),
+        candidate(6, Some(6), Source::Editorial, u32::MAX),
+    ];
+    let scores = [8, 8, 8, 8, 8, 1];
+    let policy = policy(5, 0, 1, 100);
+    let mut explored = false;
+    for seed in 0..32 {
+        let result = allocate_scored(&candidates, &scores, policy, seed).unwrap();
+        assert_eq!(result.indices.len(), 5);
+        assert!(result.indices.iter().take(4).all(|&i| scores[i] == 8));
+        explored |= scores[result.indices[4]] == 1;
+    }
+    assert!(explored, "the fifth draw must still permit exploration");
+    assert_eq!(
+        allocate_scored(&candidates, &[], policy, 0),
+        Err(MixError::Limit)
+    );
+}
 mod full_pool;

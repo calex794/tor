@@ -1,0 +1,134 @@
+use super::{BOOK, SECOND_CHAPTER, SECOND_VERSION};
+use sqlx::PgPool;
+use tor_search::{
+    repositories::showcases::{PgShowcases, DAY_POPULARITY_SQL},
+    SearchError,
+};
+
+async fn count_at(pool: &PgPool, until: i64) -> Option<i64> {
+    let rows: Vec<(i64, i64)> = sqlx::query_as(DAY_POPULARITY_SQL)
+        .bind(until)
+        .bind(512_i64)
+        .fetch_all(pool)
+        .await
+        .unwrap();
+    rows.into_iter()
+        .find_map(|(book, readers)| (book == BOOK).then_some(readers))
+}
+
+pub(super) async fn verify(pool: &PgPool) {
+    let pg = PgShowcases::new(pool.clone());
+    let until = pg.day_popularity_snapshot().await.unwrap().until_epoch;
+    let original: Vec<(i64, i64, String)> = sqlx::query_as(
+        "SELECT user_id,chapter_id,completed_at::text FROM reader_chapter_completions
+         WHERE book_id=$1",
+    )
+    .bind(BOOK)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    // The existing fixture contains three active readers, an owner, a
+    // suspended reader and two earlier readers. Re-anchor the same facts.
+    sqlx::query(
+        "UPDATE reader_chapter_completions SET completed_at=to_timestamp(
+          ($1::bigint+CASE user_id WHEN 99805 THEN -86401 WHEN 99806 THEN 0
+            WHEN 99802 THEN -86400 ELSE -3600 END)::double precision)
+         WHERE book_id=$2",
+    )
+    .bind(until)
+    .bind(BOOK)
+    .execute(pool)
+    .await
+    .unwrap();
+    // A row without its matching C event is not a verified reader.
+    sqlx::query(
+        "INSERT INTO reader_chapter_completions
+         (user_id,book_id,chapter_id,first_version_id,source_event_id,completed_at)
+         VALUES(99805,$1,$2,$3,gen_random_uuid(),
+                to_timestamp(($4::bigint-3600)::double precision))",
+    )
+    .bind(BOOK)
+    .bind(SECOND_CHAPTER)
+    .bind(SECOND_VERSION)
+    .bind(until)
+    .execute(pool)
+    .await
+    .unwrap();
+    // Includes the exact lower bound, excludes the upper bound, owner,
+    // suspended account and unverified row. The second chapter adds no vote.
+    assert_eq!(count_at(pool, until).await, Some(3));
+    sqlx::query(
+        "UPDATE reader_chapter_completions SET completed_at=to_timestamp($1::double precision)
+         WHERE book_id=$2 AND user_id=99803",
+    )
+    .bind(until)
+    .bind(BOOK)
+    .execute(pool)
+    .await
+    .unwrap();
+    assert_eq!(count_at(pool, until).await, None);
+    sqlx::query(
+        "UPDATE reader_chapter_completions SET completed_at=to_timestamp(
+          ($1::bigint+CASE WHEN user_id IN (99805,99806) THEN -172800 ELSE -3600 END)::double precision)
+         WHERE book_id=$2",
+    )
+    .bind(until)
+    .bind(BOOK)
+    .execute(pool)
+    .await
+    .unwrap();
+
+    let snapshot = pg.day_popularity_snapshot().await.unwrap();
+    assert!(snapshot.rows.len() <= 512);
+    assert_eq!(snapshot.until_epoch % 3600, 0);
+    assert!(snapshot.rows.windows(2).all(|pair| {
+        (pair[0].confirmed_readers, pair[0].book_id) > (pair[1].confirmed_readers, pair[1].book_id)
+    }));
+    assert_eq!(
+        snapshot
+            .rows
+            .iter()
+            .find(|row| row.book_id == BOOK as u64)
+            .map(|row| row.confirmed_readers),
+        Some(3)
+    );
+    let scoped = PgShowcases::new(pool.clone()).with_session_digest(Some([42; 32]));
+    assert_eq!(
+        scoped.day_popularity_snapshot().await,
+        Err(SearchError::Invalid)
+    );
+    sqlx::query("UPDATE books SET admin_hold=true WHERE id=$1")
+        .bind(BOOK)
+        .execute(pool)
+        .await
+        .unwrap();
+    assert_eq!(count_at(pool, until).await, None);
+    sqlx::query("UPDATE books SET admin_hold=false WHERE id=$1")
+        .bind(BOOK)
+        .execute(pool)
+        .await
+        .unwrap();
+    // Remove only the new unmatched row; restore the weekly test's facts.
+    sqlx::query(
+        "DELETE FROM reader_chapter_completions
+         WHERE book_id=$1 AND chapter_id=$2 AND user_id=99805",
+    )
+    .bind(BOOK)
+    .bind(SECOND_CHAPTER)
+    .execute(pool)
+    .await
+    .unwrap();
+    for (user, chapter, completed_at) in original {
+        sqlx::query(
+            "UPDATE reader_chapter_completions SET completed_at=$1::text::timestamptz
+             WHERE book_id=$2 AND user_id=$3 AND chapter_id=$4",
+        )
+        .bind(completed_at)
+        .bind(BOOK)
+        .bind(user)
+        .bind(chapter)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}

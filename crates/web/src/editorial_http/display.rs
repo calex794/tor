@@ -1,14 +1,22 @@
+mod home_distribution;
 mod home_pacing;
 mod home_strip;
 
-use crate::{auth_cookies::CookiePolicy, pages};
+use crate::{
+    auth_cookies::CookiePolicy,
+    pages,
+    ril::home_perf::{self, Outcome, Stage},
+};
 use axum::{http::HeaderMap, response::Html};
 use std::{collections::HashSet, fmt::Write as _, sync::Arc, time::Duration};
 use tor_accounts::{repositories::PgAccounts, services::security::session_token_digest};
 use tor_ads::{
-    domain::editorial::{EditorialCard, HomeCard, Viewer},
+    domain::{
+        editorial::{EditorialCard, HomeCard, Viewer},
+        home_policy::HomePolicy,
+    },
     repositories::editorial::PgEditorial,
-    services::{editorial::Editorial, home::HomeShelf},
+    services::{editorial::Editorial, home::HomeShelf, home_policy::HomePolicies},
 };
 use tor_contracts::exposure::{
     CardObservation, EditorialPlacement, ObservationIssuer, PromotionSlot,
@@ -30,15 +38,18 @@ pub(crate) fn configured(
         let (accounts, cookies) = control.browser_context();
         (accounts.clone(), cookies.clone())
     });
+    // Construct one shared serving cache per router, not one per request.
+    // The administrative routes remain on their ordinary repository.
+    let store = if std::env::var("TOR_HOME_RANKED_ENABLED").as_deref() == Ok("1") {
+        PgEditorial::new_with_ranked_home(catalog.pool())
+    } else {
+        PgEditorial::new(catalog.pool())
+    };
     Some(
-        DisplayRuntime::new(
-            PgEditorial::new(catalog.pool()),
-            PgRecommendations::new(catalog.pool()),
-            authority,
-        )
-        .with_home_pacing(
-            tor_recommendations::repositories::exposure::PgExposure::new(catalog.pool()),
-        ),
+        DisplayRuntime::new(store, PgRecommendations::new(catalog.pool()), authority)
+            .with_home_pacing(
+                tor_recommendations::repositories::exposure::PgExposure::new(catalog.pool()),
+            ),
     )
 }
 
@@ -123,17 +134,128 @@ impl DisplayRuntime {
     }
 
     async fn viewer(&self, headers: &HeaderMap) -> Option<Option<Viewer>> {
+        let phase = home_perf::span(Stage::Viewer);
         if let Some((accounts, cookies)) = &self.authority
             && let Some(token) = cookies.session_token(headers)
         {
             let session_digest = session_token_digest(&token);
-            let actor = accounts.session_actor(&session_digest).await.ok()??;
+            let actor = match accounts.session_actor(&session_digest).await {
+                Ok(Some(actor)) => actor,
+                Ok(None) => {
+                    phase.finish(Outcome::Empty);
+                    return None;
+                }
+                Err(_) => {
+                    phase.finish(Outcome::Unavailable);
+                    return None;
+                }
+            };
+            phase.finish(Outcome::Ok);
             return Some(Some(Viewer {
                 user_id: actor.actor.user_id.get(),
                 session_digest,
             }));
         }
+        phase.finish(Outcome::Skipped);
         Some(None)
+    }
+
+    async fn load_home_policy(&self) -> Option<HomePolicy> {
+        let phase = home_perf::span(Stage::Policy);
+        if !super::home_policy_enabled() {
+            phase.finish(Outcome::Skipped);
+            return Some(HomePolicy::default());
+        }
+        match tokio::time::timeout(
+            Duration::from_millis(40),
+            HomePolicies::new(&self.store).current(),
+        )
+        .await
+        {
+            Ok(Ok(revision)) => {
+                phase.finish(Outcome::Ok);
+                Some(revision.policy)
+            }
+            Ok(Err(_)) => {
+                phase.finish(Outcome::Unavailable);
+                None
+            }
+            Err(_) => {
+                phase.finish(Outcome::Timeout);
+                None
+            }
+        }
+    }
+
+    async fn select_home_cards(
+        &self,
+        headers: &HeaderMap,
+        excluded: &[i64],
+        policy: HomePolicy,
+    ) -> Option<Vec<HomeCard>> {
+        let operation = async {
+            let viewer = self.viewer(headers).await?;
+            let pacing = self.home_pacing.as_ref().and_then(|cache| cache.snapshot());
+            // Optional explicit-ranking read, not a behavioral collector.
+            let interests = if let Some(viewer) = &viewer
+                && policy.personalization_percent() > 0
+            {
+                let phase = home_perf::span(Stage::Interests);
+                match tokio::time::timeout(
+                    Duration::from_millis(40),
+                    self.previews
+                        .reader_interests(viewer.user_id, &viewer.session_digest),
+                )
+                .await
+                {
+                    Ok(Ok(interests)) => {
+                        phase.finish(Outcome::Ok);
+                        Some(interests)
+                    }
+                    Ok(Err(_)) => {
+                        phase.finish(Outcome::Unavailable);
+                        None
+                    }
+                    Err(_) => {
+                        phase.finish(Outcome::Timeout);
+                        None
+                    }
+                }
+            } else {
+                home_perf::span(Stage::Interests).finish(Outcome::Skipped);
+                None
+            };
+            let phase = home_perf::span(Stage::Cards);
+            match HomeShelf::new(&self.store)
+                .cards_configured(
+                    viewer.as_ref(),
+                    pacing.as_deref(),
+                    interests.as_ref(),
+                    excluded,
+                    policy,
+                )
+                .await
+            {
+                Ok(cards) => {
+                    phase.finish(if cards.is_empty() {
+                        Outcome::Empty
+                    } else {
+                        Outcome::Ok
+                    });
+                    Some(cards)
+                }
+                Err(_) => {
+                    phase.finish(Outcome::Unavailable);
+                    None
+                }
+            }
+        };
+        // Leave part of the shared homepage budget for optional cover metadata
+        // and the historical lower editorial fallback if the shelf is organic.
+        tokio::time::timeout(Duration::from_millis(250), operation)
+            .await
+            .ok()
+            .flatten()
     }
 
     async fn home_markup(
@@ -142,21 +264,22 @@ impl DisplayRuntime {
         issuer: Option<&dyn ObservationIssuer>,
     ) -> String {
         let started = tokio::time::Instant::now();
-        let operation = async {
-            let viewer = self.viewer(headers).await?;
-            let pacing = self.home_pacing.as_ref().and_then(|cache| cache.snapshot());
-            HomeShelf::new(&self.store)
-                .cards_with_pacing(viewer.as_ref(), pacing.as_deref())
-                .await
-                .ok()
+        let Some(policy) = self.load_home_policy().await else {
+            return String::new();
         };
-        // Leave part of the shared homepage budget for optional cover metadata
-        // and the historical lower editorial fallback if the shelf is organic.
-        let cards = tokio::time::timeout(Duration::from_millis(250), operation)
+        let cards = self
+            .select_home_cards(headers, &[], policy)
             .await
-            .ok()
-            .flatten()
             .unwrap_or_default();
+        self.render_home_strip(&cards, started, issuer).await
+    }
+
+    async fn render_home_strip(
+        &self,
+        cards: &[HomeCard],
+        started: tokio::time::Instant,
+        issuer: Option<&dyn ObservationIssuer>,
+    ) -> String {
         if cards.is_empty() {
             return String::new();
         }
@@ -169,28 +292,32 @@ impl DisplayRuntime {
             .saturating_sub(started.elapsed())
             .min(Duration::from_millis(75));
         let covers = self.home_cover_ids(&ids, budget).await;
-        let markup = home_strip::render(&cards, &covers, issuer);
-        // This strip is attached after the public homepage CDN pass. Resolve
-        // its own approved URLs, preserving the existing same-origin fallback.
-        let budget = Duration::from_millis(375)
+        let markup = home_strip::render(cards, &covers, issuer);
+        // This shelf is attached after the main homepage's CDN projection.
+        // Project its own approved images as well, using only existing B
+        // authority and a bounded optional budget. Keep origin proxy on error.
+        let budget = Duration::from_millis(350)
             .saturating_sub(started.elapsed())
-            .min(Duration::from_millis(75));
-        if !budget.is_zero()
-            && !covers.is_empty()
-            && std::env::var("TOR_CDN_COVER_HTML_ENABLED").as_deref() == Ok("1")
-            && let Ok(Ok((projected, _))) = tokio::time::timeout(
-                budget,
-                crate::cover_http::opt_in_cdn_html(
-                    self.home_covers.as_ref(),
-                    Html(markup.clone()),
-                    &ids,
-                ),
-            )
-            .await
+            .min(Duration::from_millis(50));
+        if budget.is_zero()
+            || covers.is_empty()
+            || std::env::var("TOR_CDN_COVER_HTML_ENABLED").as_deref() != Ok("1")
         {
-            return projected.0;
+            return markup;
         }
-        markup
+        let projection = tokio::time::timeout(
+            budget,
+            crate::cover_http::opt_in_cdn_html(
+                self.home_covers.as_ref(),
+                Html(markup.clone()),
+                &ids,
+            ),
+        )
+        .await;
+        match projection {
+            Ok(Ok((html, _))) => html.0,
+            _ => markup,
+        }
     }
 
     pub(crate) async fn attach(

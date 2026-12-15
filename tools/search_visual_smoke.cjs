@@ -383,10 +383,19 @@ async function draftBook(page, viewport) {
         // F-04: the homepage uses the same live public rows, not cached draft metadata.
         const homeResponse = await guest.goto(base + '/', { waitUntil: 'load' });
         assert(homeResponse && homeResponse.status() === 200, viewport + ': homepage unavailable');
-        assert(await guest.locator('.home-genre-section').count() > 0,
-          viewport + ': real genre shelves missing');
-        assert(await guest.locator('a[href="/books/' + id + '"]').count() >= 2,
-          viewport + ': newly published book not in latest/genre shelves');
+        // Sparse inventories may omit a genre shelf rather than repeat a book.
+        const organic = guest.locator(
+          '[data-tor-home-blocks] > [data-tor-home-block]:not([data-tor-home-block="editorial"])');
+        const hrefs = await organic.locator('.book-mini-card__link[href^="/books/"]')
+          .evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
+        assert(hrefs.filter(href => href === '/books/' + id).length === 1,
+          viewport + ': published book missing or repeated in organic shelves');
+        assert(new Set(hrefs).size === hrefs.length,
+          viewport + ': duplicate organic homepage book');
+        const genres = await organic.locator('.home-genre-section').evaluateAll(nodes =>
+          nodes.map(node => node.querySelectorAll('.book-mini-card__link').length));
+        assert(genres.length <= 3 && genres.every(count => count >= 1 && count <= 4),
+          viewport + ': empty or oversized genre shelf');
         await search(guest, filters);
 
         // F-02: lexical sorting is a real catalog control, not just an API flag.

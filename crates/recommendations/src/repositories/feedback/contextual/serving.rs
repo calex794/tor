@@ -1,5 +1,5 @@
 //! A bounded optional context read; failure falls back to the ordinary live catalogue.
-use super::super::discovery::ACTOR_DISCOVERY_CTE;
+use super::super::discovery::{ACTOR_DISCOVERY_CTE, REC_CANDIDATES_CTE};
 use super::*;
 use crate::domain::feedback::{Feed, FeedItem};
 
@@ -10,19 +10,27 @@ impl PgRecommendations {
         seed: i64,
         limit: usize,
     ) -> Result<Option<Feed>, FeedbackError> {
-        // No approved generation means no optional generation transaction.
-        // This negative hint never replaces the live generation and ACL checks.
-        // The caller's existing optional-model timeout covers this probe.
-        let candidate: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM rec_runtime_policy
-             WHERE singleton AND NOT hold AND rollout_percent=100
-               AND active_generation IS NOT NULL)",
-        )
-        .fetch_one(&self.pool)
-        .await?;
+        // Check the seed and readiness in one snapshot. A positive hint still
+        // requires the full live ACL and generation checks below.
+        let sql = format!(
+            "{ACTOR_DISCOVERY_CTE}
+             SELECT EXISTS(SELECT 1 FROM rec_actor_books WHERE id=$2),
+                    EXISTS(SELECT 1 FROM rec_runtime_policy
+                       WHERE singleton AND NOT hold AND rollout_percent=100
+                         AND active_generation IS NOT NULL)"
+        );
+        let (allowed, candidate): (bool, bool) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(actor)
+            .bind(seed)
+            .fetch_one(&self.pool)
+            .await?;
+        if !allowed {
+            return Err(FeedbackError::NotFound);
+        }
         if !candidate {
             return Ok(None);
         }
+        let topic_scope = self.topic_scope_cte().await?;
         let mut tx = self.pool.begin().await?;
         sqlx::query("SET TRANSACTION READ ONLY")
             .execute(&mut *tx)
@@ -33,7 +41,7 @@ impl PgRecommendations {
         sqlx::query("SET LOCAL statement_timeout='300ms'")
             .execute(&mut *tx)
             .await?;
-        let sql=format!("{ACTOR_DISCOVERY_CTE}, active AS (
+        let sql=format!("{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}, active AS (
           SELECT g.id FROM rec_runtime_policy p JOIN rec_generations g ON g.id=p.active_generation
           WHERE p.singleton AND NOT p.hold AND p.rollout_percent=100 AND g.model_version=$5
             AND g.status='validated' AND g.finished_at IS NOT NULL AND octet_length(g.manifest_hash)=32
@@ -42,7 +50,7 @@ impl PgRecommendations {
             (COALESCE(p.feedback_epoch,0)*$4+COALESCE(f.revision,0)) AS revision,
             row_number() OVER(PARTITION BY b.id ORDER BY (e.source='related_books') DESC,e.score DESC) AS choice
           FROM active a JOIN rec_candidate_edges e ON e.generation_id=a.id AND e.seed_id=$2
-          JOIN rec_actor_books b ON b.id=e.book_id
+          JOIN rec_actor_candidates b ON b.id=e.book_id
           LEFT JOIN rec_preference_accounts p ON p.user_id=$1
           LEFT JOIN rec_book_preferences f ON f.user_id=p.user_id AND f.book_id=b.id
           WHERE e.book_id<>$2 AND EXISTS(SELECT 1 FROM rec_actor_books WHERE id=$2)

@@ -1,7 +1,11 @@
 //! FLOW-08: native admin forms, real three-slot delivery and fail-soft outages.
 #![forbid(unsafe_code)]
+#[path = "editorial_http_pg/home_policy_admin.rs"]
+mod home_policy_admin;
 #[path = "support/isolated_env.rs"]
 mod isolated_env;
+#[path = "editorial_http_pg/locked_storage.rs"]
+mod locked_storage;
 use axum::{
     body::{to_bytes, Body},
     http::{header, Request, StatusCode},
@@ -9,9 +13,8 @@ use axum::{
     Router,
 };
 use std::{
-    io::{BufRead, BufReader, Write},
     num::NonZeroU32,
-    process::{Child, ChildStdin, Command, Stdio},
+    process::Command,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tor_accounts::{
@@ -21,7 +24,6 @@ use tor_accounts::{
 use tor_books::repositories::PgCatalog;
 use tor_reading::repositories::PgReader;
 use tower::ServiceExt;
-
 const ORIGIN: &str = "http://127.0.0.1:3098";
 const PAGE: &str = "/odmen/promotion/editorial";
 fn pg(url: &str, sql: &str) -> String {
@@ -103,33 +105,6 @@ fn state_form(csrf: &str, campaign: i64, revision: i64, action: &str) -> String 
         ("expected_revision", revision.to_string()),
     ])
 }
-struct LockedEditorial {
-    child: Child,
-    input: ChildStdin,
-}
-impl LockedEditorial {
-    fn acquire(url: &str) -> Self {
-        let mut child=Command::new("psql").env("PGOPTIONS","-c statement_timeout=5000 -c lock_timeout=2000 -c idle_in_transaction_session_timeout=10000")
-            .args(["-XAtq","-v","ON_ERROR_STOP=1","--dbname",url]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        let mut input = child.stdin.take().unwrap();
-        writeln!(input,"BEGIN; LOCK TABLE editorial_campaigns IN ACCESS EXCLUSIVE MODE; SELECT 'editorial-locked';").unwrap();
-        input.flush().unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stdout.take().unwrap())
-            .read_line(&mut line)
-            .unwrap();
-        assert_eq!(line.trim(), "editorial-locked");
-        Self { child, input }
-    }
-}
-impl Drop for LockedEditorial {
-    fn drop(&mut self) {
-        let _ = writeln!(self.input, "ROLLBACK;\n\\q");
-        let _ = self.input.flush();
-        let _ = self.child.wait();
-    }
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn native_management_authority_three_real_placements_and_optional_failure() {
@@ -374,9 +349,14 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
     .await;
     assert_eq!(paused_strip.status(), StatusCode::SEE_OTHER);
     let home_fallback = html(call(&app, "GET", "/", "", ORIGIN, "").await).await;
-    assert!(home_fallback.contains("data-promo-strip"));
+    // A small catalogue may exhaust the organic-only strip. Its former
+    // books must remain discoverable without repeating the active fallback.
     assert!(!home_fallback.contains("data-home-editorial"));
     assert!(home_fallback.contains("editorial-promotion"));
+    for id in [promoted, host] {
+        let href = format!("href=\"/books/{id}\"");
+        assert_eq!(home_fallback.matches(href.as_str()).count(), 1);
+    }
 
     for route in [
         "/".to_owned(),
@@ -463,7 +443,8 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         &format!("UPDATE books SET admin_hold=false WHERE id={promoted}"),
     );
     {
-        let _locked = LockedEditorial::acquire(&url);
+        let _locked =
+            locked_storage::LockedStorage::acquire(&url, locked_storage::LockTable::Campaigns);
         let started = Instant::now();
         let response = call(&app, "GET", &format!("/reader/{chapter}"), "", ORIGIN, "").await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -477,7 +458,11 @@ async fn native_management_authority_three_real_placements_and_optional_failure(
         let home = html(response).await;
         assert!(!home.contains("data-promo-strip"));
         assert!(!home.contains("editorial-promotion"));
-        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "homepage with blocked editorial storage took {:?}",
+            started.elapsed()
+        );
         let response = call(&app, "GET", PAGE, &cookie, ORIGIN, "").await;
         assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
         private(&response);
