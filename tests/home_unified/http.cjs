@@ -80,14 +80,18 @@ function flowState(){
   const state=JSON.parse(pg("SELECT jsonb_build_object("+
     "'live',(SELECT live_proofs FROM flow_observation_state WHERE singleton),"+
     "'opportunities',(SELECT coalesce(sum(opportunities),0) FROM flow_observation_hourly),"+
-    "'dropped_seen',(SELECT coalesce(sum(dropped_seen),0) FROM flow_observation_epochs),"+
-    "'failed_seen',(SELECT coalesce(sum(failed_seen),0) FROM flow_observation_epochs))"));
+    "'epoch',coalesce((SELECT epoch FROM flow_observation_epochs ORDER BY epoch DESC LIMIT 1),0),"+
+    "'dropped_seen',coalesce((SELECT dropped_seen FROM flow_observation_epochs ORDER BY epoch DESC LIMIT 1),0),"+
+    "'failed_seen',coalesce((SELECT failed_seen FROM flow_observation_epochs ORDER BY epoch DESC LIMIT 1),0))"));
   if(Object.values(state).some(v=>!Number.isSafeInteger(v)||v<0)) throw Error('invalid FLOW state');
   return state;
 }
 function flowDelta(before,after){
   return {live_before:before.live,live_after:after.live,capacity:100000,
     opportunities:after.opportunities-before.opportunities,
+    epoch_before:before.epoch,epoch_after:after.epoch,
+    // These are cumulative process counters acknowledged by the last
+    // checkpoint; a successor epoch inherits them. Do not sum old epochs.
     checkpoint_dropped:after.dropped_seen-before.dropped_seen,
     checkpoint_failed:after.failed_seen-before.failed_seen};
 }
