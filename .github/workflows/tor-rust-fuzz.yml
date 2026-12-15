@@ -65,17 +65,6 @@ jobs:
           cargo +"$FUZZ_TOOLCHAIN" install cargo-fuzz --version "$CARGO_FUZZ_VERSION" --locked
           rustc +"$FUZZ_TOOLCHAIN" --version --verbose
           cargo +"$FUZZ_TOOLCHAIN" fuzz --version
-      # Draft-only diagnostic. Remove before acceptance; strict locked build remains.
-      - name: Review proposed remaining-domain lock resolution
-        if: github.event_name == 'pull_request' && github.head_ref == 'test/fuzz-15-16-remaining-domains-20261215'
-        run: |
-          set -euo pipefail
-          if ! cargo +"$FUZZ_TOOLCHAIN" metadata --locked --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null; then
-            cargo +"$FUZZ_TOOLCHAIN" metadata --manifest-path fuzz/Cargo.toml --format-version 1 > /dev/null
-            git diff -- fuzz/Cargo.lock
-            exit 1
-          fi
-          git diff --exit-code -- Cargo.toml Cargo.lock fuzz/Cargo.lock
       - name: Build nineteen instrumented targets
         run: |
           git ls-files --error-unmatch fuzz/Cargo.lock

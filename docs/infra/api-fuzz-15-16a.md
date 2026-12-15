@@ -29,3 +29,10 @@ against actual accepted evidence; add only critical missing tests and
 record justified runtime-specific exclusions. Do not expand the
 mutation experiment. FUZZ-17/18 then handle reproducible failure triage
 and a measured regular campaign schedule.
+
+## Resolved lock
+Actual Cargo metadata on run 49452480405 produced exact patch
+28b801a..460fa33. Apply all 11 hunks with line-for-line context;
+338 proposed records become 335 resolved records. Remove draft-only
+resolution diagnostic. Strict locked metadata/build remain mandatory.
+No claim of successful execution yet.
