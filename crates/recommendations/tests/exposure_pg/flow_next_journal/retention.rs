@@ -4,9 +4,14 @@ use super::*;
 
 #[path = "reuse.rs"]
 mod reuse;
+#[path = "soak.rs"]
+mod soak;
 
 pub(super) async fn compare_reuse(owner: &mut PgConnection, schema: &str) {
     reuse::compare(owner, schema).await;
+    if std::env::var("TOR_CI_FLOW_NEXT_TTL_SOAK").as_deref() == Ok("1") {
+        soak::compare(schema).await;
+    }
 }
 
 pub(super) async fn install(owner: &mut PgConnection) {
