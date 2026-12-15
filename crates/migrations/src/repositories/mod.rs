@@ -1,4 +1,27 @@
+use sqlx::postgres::PgPoolOptions;
+use std::time::Duration;
+
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+
+/// Session defaults for the dedicated operator migrator, not the web pool.
+/// Initialize every physical connection, including SQLx replacements. Do not
+/// change already-applied migration files (their checksums are permanent).
+pub fn migration_pool_options() -> PgPoolOptions {
+    PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(Duration::from_secs(5))
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query(
+                    "SELECT set_config('lock_timeout', '2s', false),\n                     set_config('statement_timeout', '5min', false)",
+                )
+                .execute(connection)
+                .await?;
+                Ok(())
+            })
+        })
+}
 
 #[cfg(test)]
 mod tests {

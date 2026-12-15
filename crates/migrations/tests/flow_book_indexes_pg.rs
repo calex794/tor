@@ -4,6 +4,8 @@
 mod harness;
 #[path = "flow_book_indexes_pg/interrupted.rs"]
 mod interrupted;
+#[path = "flow_book_indexes_pg/migration_budget.rs"]
+mod migration_budget;
 
 use harness::{
     assert_ledger, fingerprint, index, ledger, repair, seed, Fixture, Spec, LAST, SPECS,
@@ -35,6 +37,7 @@ async fn fresh_sqlx_schema_and_replay_keep_valid_book_period_indexes() -> TestRe
     }
     let before = ledger(&fixture).await?;
     let facts = fingerprint(&fixture).await?;
+    migration_budget::assert_session_budget(&fixture).await?;
     fixture.migrate(LAST).await??;
     assert_eq!(ledger(&fixture).await?, before);
     assert_eq!(fingerprint(&fixture).await?, facts);
