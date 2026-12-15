@@ -95,7 +95,11 @@ async function scenario(browser,mode,count,device,enabled){
       const i=Number(raw.split('.').at(-1))-ID_BASE;
       assert.equal(raw,cursor(mode,i),'incorrect cursor or revision');
       assert(i>=1&&i<=count,'invalid seek position');
-      if(hold)await hold.promise;
+      if(hold){
+        const pending=hold;
+        pending.entered();
+        await pending.promise;
+      }
       if(invalid)return route.fulfill({status:409,body:''}).catch(()=>{});
       const start=side==='before'?Math.max(1,i-60):i+1;
       const end=side==='before'?i-1:Math.min(count,i+60);
@@ -168,9 +172,31 @@ async function scenario(browser,mode,count,device,enabled){
       }
       throw Error('private TOC sweep did not terminate');
     }
-    await trigger.click();
-    await close.waitFor({state:'visible'});
-    await page.waitForFunction(()=>document.activeElement?.textContent==='Закрыть');
+    const initialCount=f.end-f.start+1;
+    const modalSelector=mode==='paid'?'[data-paid-toc]':'[data-archive-toc]';
+    const closeSelector=mode==='paid'?'[data-paid-toc-close]':'[data-archive-toc-close]';
+    const settleToggle=()=>page.evaluate(()=>new Promise(resolve=>
+      requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    async function openModal(){
+      await trigger.click();
+      await page.waitForFunction(({modalSelector,closeSelector})=>{
+        const el=document.querySelector(modalSelector);
+        return el.open && document.activeElement===el.querySelector(closeSelector) &&
+          document.body.style.overflow==='hidden';
+      },{modalSelector,closeSelector});
+      await settleToggle();
+    }
+    async function closeModal(){
+      await close.click();
+      await page.waitForFunction(({modalSelector,initialCount})=>{
+        const el=document.querySelector(modalSelector);
+        return !el.open && el.querySelector('ol').children.length===initialCount &&
+          document.activeElement===el.querySelector('summary') &&
+          document.body.style.overflow!=='hidden';
+      },{modalSelector,initialCount});
+      await settleToggle();
+    }
+    await openModal();
     let rows=await readRows();
     const initial=await probe.snapshot('initial');
     rows=await sweep(rows,'after');
@@ -180,39 +206,47 @@ async function scenario(browser,mode,count,device,enabled){
     rows=await advance(rows,'after');
     // Every fetched edition is checked even when the current chapter is evicted.
     const first=await probe.snapshot('first',{gc:true});
-    await close.click();
-    await page.waitForFunction(({mode,initial})=>{
-      const root=document.querySelector(mode==='paid'?'[data-paid-toc]':'[data-archive-toc]');
-      return !root.open&&root.querySelector('ol').children.length===initial;
-    },{mode,initial:f.end-f.start+1});
-    await trigger.click();
-    await close.waitFor({state:'visible'});
+    await closeModal();
+    await openModal();
     assert.equal((await readRows()).length,f.end-f.start+1);
     // Outstanding request after close may not mutate the restored initial DOM.
-    let release;
-    hold={promise:new Promise(resolve=>{release=resolve;})};
+    let release,entered;
+    const intercepted=new Promise(resolve=>{entered=resolve;});
+    hold={promise:new Promise(resolve=>{release=resolve;}),entered};
     const request=page.waitForRequest(r=>r.url().startsWith(SITE+api+'?'));
-    await scrollTo('after');await request;
-    await close.click();
-    await page.waitForFunction(({mode})=>!document.querySelector(
-      mode==='paid'?'[data-paid-toc]':'[data-archive-toc]').open,{mode});
+    await scrollTo('after');await request;await intercepted;
+    await closeModal();
     release();hold=null;
     await page.waitForTimeout(100);
     assert.equal((await readRows()).length,f.end-f.start+1);
     if(mode==='paid'){
-      await trigger.click();await close.waitFor({state:'visible'});
+      await openModal();
       const bottom=page.locator('[data-paid-toc-bottom]');
       await bottom.locator('summary').click();
-      await page.waitForFunction(()=>document.querySelector('[data-paid-toc-bottom]').open&&
-        !document.querySelector('[data-paid-toc]').open);
-      assert.equal(await bottom.locator('ol li').count(),f.end-f.start+1);
+      await page.waitForFunction(()=>{
+        const top=document.querySelector('[data-paid-toc]');
+        const bottom=document.querySelector('[data-paid-toc-bottom]');
+        return bottom.open && !top.open &&
+          document.activeElement===bottom.querySelector('[data-paid-toc-close]');
+      });
+      await settleToggle();
+      assert.equal(await bottom.locator('ol li').count(),initialCount);
       await bottom.locator('[data-paid-toc-close]').click();
-      await trigger.click();await close.waitFor({state:'visible'});
+      await page.waitForFunction(()=>{
+        const bottom=document.querySelector('[data-paid-toc-bottom]');
+        return !bottom.open && document.activeElement===bottom.querySelector('summary') &&
+          document.body.style.overflow!=='hidden';
+      });
+      await settleToggle();
+      await openModal();
       invalid=true;
+      const conflict=page.waitForResponse(r=>r.url().startsWith(SITE+api+'?')&&r.status()===409);
       await scrollTo('after');
-      await root.getByText('Порядок глав изменился.',{exact:false}).waitFor();
+      await conflict;
+      await root.locator('.reader-paid__toc-more').filter({hasText:'Порядок глав изменился.'}).waitFor();
       const before=requests;
-      await close.click();await trigger.click();await close.waitFor({state:'visible'});
+      await closeModal();
+      await openModal();
       await scrollTo('after');await page.waitForTimeout(100);
       assert.equal(requests,before,'stale revision restarted on reopening');
     }

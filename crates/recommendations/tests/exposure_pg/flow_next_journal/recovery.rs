@@ -26,7 +26,7 @@ async fn scope(conn: &mut PgConnection, schema: &str) {
     }
 }
 
-async fn app(schema: &str) -> PgConnection {
+pub(super) async fn app(schema: &str) -> PgConnection {
     let url = current_analytics::url("TEST_DATABASE_URL", "tor_app");
     let mut conn = PgConnection::connect(&url).await.unwrap();
     let identity: (String, String) =
@@ -189,9 +189,14 @@ pub(super) async fn compare(f: &Fixture) {
     assert_eq!(receipts, (4, 4));
     projection::compare(&mut observer).await;
     observer.close().await.unwrap();
+    integrated::compare(f, &mut owner, &schema).await;
+    retention::compare(&schema).await;
 
     // Explicit cleanup of just the created relations, without CASCADE.
     for statement in [
+        "DROP TABLE fn_final",
+        "DROP TABLE fn_capacity",
+        "DROP TABLE fn_witness",
         "DROP TABLE fn_count",
         "DROP TABLE fn_batch",
         "DROP TABLE fn_page",
