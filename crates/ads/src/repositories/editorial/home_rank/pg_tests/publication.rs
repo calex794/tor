@@ -92,12 +92,20 @@ async fn home_rank_pg_readers_during_refresh_and_atomic_publication() {
     assert_eq!(cards.len(), 40);
     assert!(cards.iter().all(|card| card.book_id() != book));
     assert!(cache.refresh_gate.try_lock().is_err());
+    // Waiting for the blocked replacement times out without taking a state
+    // lock or returning the old generation, even when it is retained.
+    assert!(cache.replacement_after(first.token).await.is_none());
+    assert!(cache.slot.try_lock().is_ok());
 
     // Let the real loader capture the new revision. Publish one complete Arc.
     drop(checkout);
     let next = published(cache).await;
     assert_eq!(next.token.0, before + 1);
     assert!(!Arc::ptr_eq(&first, &next));
+    let replacement = cache.replacement_after(first.token).await.unwrap();
+    assert!(Arc::ptr_eq(&replacement, &next));
+    drop(replacement);
+    assert!(cache.replacement_after(next.token).await.is_none());
     {
         let state = cache.slot.lock().await;
         assert!(Arc::ptr_eq(state.current.as_ref().unwrap(), &next));
@@ -126,6 +134,40 @@ async fn home_rank_pg_readers_during_refresh_and_atomic_publication() {
     assert_eq!(recovered.token.0, before + 1);
     drop(next);
     assert!(cache.slot.lock().await.retired.upgrade().is_none());
+
+    // A replacement may complete while a stale reader is waiting, rather
+    // than before the first slot check. Poll the actual future while the
+    // gate is held, then publish an already captured real generation.
+    let old_token = recovered.token;
+    hold_book(&fixture.pool, fixture.ids[1]).await;
+    let rebuilt = Arc::new(
+        snapshot::refresh(&fixture.pool, Some(recovered.clone()))
+            .await
+            .unwrap(),
+    );
+    let gate = cache.refresh_gate.lock().await;
+    let mut waiter = Box::pin(cache.replacement_after(old_token));
+    assert!(
+        std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(waiter.as_mut(), cx).is_pending())
+        })
+        .await
+    );
+    {
+        let mut state = cache.slot.lock().await;
+        let old = state.current.replace(rebuilt.clone()).unwrap();
+        state.retired = Arc::downgrade(&old);
+    }
+    drop(gate);
+    let joined = waiter.await.unwrap();
+    assert!(Arc::ptr_eq(&joined, &rebuilt));
+    drop(joined);
+    drop(recovered);
+    assert!(cache.slot.lock().await.retired.upgrade().is_none());
+    assert!(neutral_parity(&fixture, &rebuilt, None)
+        .await
+        .iter()
+        .all(|row| row.0 != fixture.ids[1]));
     blocked_pool.close().await;
     fixture.clean().await;
     println!("HOME_RANK_PUBLICATION_LIVE_READER_AND_STALE_REJECTION_PASS");
