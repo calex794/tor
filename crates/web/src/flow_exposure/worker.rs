@@ -128,6 +128,7 @@ impl Worker {
         let mut receiver_closed = false;
         let mut tick = tokio::time::interval(Duration::from_secs(5));
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut next_prune = tokio::time::Instant::now();
         loop {
             tokio::select! {
                 witness=async { match stop.as_mut() {
@@ -146,12 +147,21 @@ impl Worker {
                     if self.prepare().await.is_err() {
                         self.counters.failed.fetch_add(1,Ordering::Release);
                     }
-                    if !matches!(tokio::time::timeout(Duration::from_millis(950),self.store.prune()).await,Ok(Ok(_))) {
-                        self.counters.failed.fetch_add(1,Ordering::Release);
-                    }
                     if self.health.prune().await.is_err() {
                         self.counters.failed.fetch_add(1,Ordering::Release);
                     }
+                }
+                _=tokio::time::sleep_until(next_prune),if !receiver_closed=>{
+                    // Only one bounded transaction per select turn. Give
+                    // registration, checkpoint and stop a scheduling opportunity
+                    // before another batch; never hold the pool during delay.
+                    let removed = tokio::time::timeout(
+                        Duration::from_millis(950),self.store.prune()
+                    ).await.ok().and_then(Result::ok);
+                    if removed.is_none() {
+                        self.counters.failed.fetch_add(1,Ordering::Release);
+                    }
+                    next_prune = tokio::time::Instant::now()+prune_delay(removed);
                 }
                 first=self.receiver.recv(),if !receiver_closed && self.gate.epoch().is_some()=>{
                     let Some(first)=first else {
@@ -234,6 +244,16 @@ impl Worker {
         completed
     }
 }
+// A full bounded deletion suggests there may be more expired proofs. Use
+// completion-relative scheduling, not catch-up ticks or an unbounded drain.
+fn prune_delay(removed: Option<u64>) -> Duration {
+    if removed == Some(1000) {
+        Duration::from_millis(100)
+    } else {
+        Duration::from_secs(5)
+    }
+}
+
 fn persisted_count(result: Option<i64>, submitted: u64) -> u64 {
     // An impossible acknowledgement must not certify unobserved persistence.
     result
@@ -264,6 +284,14 @@ fn startup_gap(clock_ms: i64, age: Duration) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expiry_backlog_accelerates_only_after_a_full_successful_batch() {
+        assert_eq!(prune_delay(Some(1000)), Duration::from_millis(100));
+        for removed in [None, Some(0), Some(1), Some(999), Some(1001)] {
+            assert_eq!(prune_delay(removed), Duration::from_secs(5));
+        }
+    }
 
     #[test]
     fn persisted_count_rejects_impossible_acknowledgements() {

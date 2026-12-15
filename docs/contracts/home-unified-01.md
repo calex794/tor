@@ -1,0 +1,21 @@
+# HOME-UNIFIED-01: one exact home selection contract
+
+## Starting points
+Product head #1862 cc59743b (HOME-05F4), full configurable shelf, weighted genre/tag/fandom interests, explicit exclusions, started/reading exclusion, and cross-shelf reservations. It has 21/25 Integration CI success; not accepted. #1792 remains open, 5/5 workflow success on its own old head, not merged. Performance head #1885 2538aa82 after applying all 47 exact rustfmt findings from its first CI, functional tests still required. #1879 targeted evidence validates compact index and journal separately, not this combined runtime. Do not copy unrelated changes from the divergent branches or merge them independently as though the semantics agree.
+
+## One allocation contract
+Keep all HOME-05F4 SQL and configured weighted allocation as the reference. Both paths use one cards_from_rows implementation. Default PgEditorial stays SQL-only. Explicit TOR_HOME_RANKED_ENABLED=1 opts into the combined candidate; no production enablement. Keep policy, owner/source ceilings, pacing, exact topic scores and reservations. Adopt #1885 compact generations, transactional journal and short publication lock. Each complete generation is limited to 1,001,000 rows and an estimated 128 MiB. No taxonomy payload added to every in-memory source record.
+
+## HOME-UNIFIED-09 through 13
+
+The working branch now targets main. The SQL route and the indexed route retain a single final allocator. Each generation includes exact PostgreSQL genre, tag and fandom terms in independent dictionaries. Within a term, organic IDs and winning (campaign, book) keys belong to one minimum access tier. Query-time cursors merge only allowed tiers, suppress duplicates and skip hidden, read and reserved IDs before taking a position. Rotation uses the global visible campaign order. The first 128 relevant campaigns, 128 strong organic and 256 matched organic positions suffice for every permitted reserve. The 4,096 positive match cap is now only a regression control.
+
+Migration 202999212011 introduces a barrier and records original labels in the bounded journal in the writer transaction. The first preimage since the published revision and the final rows in a repeatable read drive grouped changes per affected posting leaf. Capture and hydration check the epoch independently. Title-only edits require no new index. A gap, barrier or time boundary forces a full capture. A missing migration, unavailable generation, stale token, failed hydration, topic or owner exclusions and more than 4,096 hidden or read IDs retain the complete SQL path. An invalid session receives no cards.
+
+## Gates
+
+The independent full-sort tests cover overlapping terms, mixed tiers, duplicates, Unicode and batch changes. The installed PostgreSQL suite compares all candidates, receipts and ordered cards under three policies using one repeatable read. It also checks rollback, multiple edits, deletion, obsolete generations, retention, broad topics and fallback. The isolated HTTP workflow uses a synthetic skewed million-book catalogue, loopback only, real sessions, promotions and a 128-book update at each rate. Inspect complete shelves, drops, invalid IDs and latency independently of workflow status. Only a separate production-distribution replay can establish real catalogue fit. Activation still requires release review and an approved deployment.
+
+## Updated generation budget — 2026-12-14
+
+Owner approved raising the estimated per-generation index budget from 64 MiB to 128 MiB. Historical experiments keep their original 64 MiB gates. The budget is an upper bound on the candidate index estimate, not preallocated memory, a process RSS limit, or a VPS memory limit. With two live generations the sum of independent estimates is at most 256 MiB per cache. The generations can share immutable blocks. Capture, build and request allocations are additional. One shared index per cache instance, not one full index per reader. Keep the 1,001,000 source-row cap, singleflight, two-generation retention policy, default-off serving, exact live access verification and fallback unchanged. Measure actual process RSS, concurrent request allocation, pool wait, full capture peak and sustained mixed HTTP performance before activation. No deployment or production memory configuration change.

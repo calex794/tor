@@ -335,3 +335,176 @@ async fn preferences_keep_origin_csrf_live_acl_and_work_with_operator_collection
     h.assert_no_analytics_subject(&h.other);
     h.cleanup();
 }
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn explicit_topic_form_is_private_and_exclusions_are_account_scoped() {
+    if !fixtures::isolated_ready(
+        "explicit_topic_form_is_private_and_exclusions_are_account_scoped",
+        true,
+    ) {
+        return;
+    }
+    let h = Harness::new(true).await;
+    let actor = &h.actor;
+    h.sql(&format!(
+        "UPDATE books SET tags=ARRAY['home-blocked-topic'] WHERE id={}",
+        h.book
+    ));
+    let settings = h.get(actor, "/me/recommendations").await;
+    private(&settings, StatusCode::OK);
+    let html = text(settings).await;
+    assert!(html.contains("action=\"/me/recommendations/topics\""));
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT count(*) FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        "0"
+    );
+    assert!(contains_book(&feed(&h, actor).await, h.book));
+    let form = format!(
+        "expected_revision=0&csrf_token={}&preferred_genres=Fantasy&preferred_tags=System&preferred_fandoms=Marvel&excluded_genres=&excluded_tags=home-blocked-topic&excluded_fandoms=",
+        actor.csrf
+    );
+    let endpoint = "/me/recommendations/topics";
+    private(
+        &h.form(actor, endpoint, &form.replace(&actor.csrf, "invalid"))
+            .await,
+        StatusCode::FORBIDDEN,
+    );
+    private(&h.form(actor, endpoint, &form).await, StatusCode::SEE_OTHER);
+    private(&h.form(actor, endpoint, &form).await, StatusCode::CONFLICT);
+    assert!(!contains_book(&feed(&h, actor).await, h.book));
+    assert!(contains_book(&feed(&h, &h.other).await, h.book));
+    let saved = h.get(actor, "/me/recommendations").await;
+    private(&saved, StatusCode::OK);
+    let html = text(saved).await;
+    assert!(html.contains(">Marvel</textarea>"));
+    assert!(html.contains(">home-blocked-topic</textarea>"));
+    assert!(!text(h.get(&h.other, "/me/recommendations").await)
+        .await
+        .contains(">home-blocked-topic</textarea>"));
+
+    // Public handle resolves to a stable account ID. Raw IDs cannot add an
+    // undisclosed account, and a stale or older form cannot erase the choice.
+    let handle = format!("owner{}", h.other.id);
+    h.sql(&format!(
+        "INSERT INTO account_settings(user_id,handle) VALUES({},'{}')
+         ON CONFLICT(user_id) DO UPDATE SET handle=EXCLUDED.handle",
+        h.other.id, handle
+    ));
+    let next = form.replace("expected_revision=0", "expected_revision=1");
+    let raw = format!("{next}&excluded_owners=id%3A{}", h.other.id);
+    private(
+        &h.form(actor, endpoint, &raw).await,
+        StatusCode::BAD_REQUEST,
+    );
+    let named = format!("{next}&excluded_owners=%40{handle}");
+    private(
+        &h.form(actor, endpoint, &named).await,
+        StatusCode::SEE_OTHER,
+    );
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT excluded_owner_ids::text FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        format!("{{{}}}", h.other.id)
+    );
+    let saved = text(h.get(actor, "/me/recommendations").await).await;
+    assert!(saved.contains(&format!(">id:{}</textarea>", h.other.id)));
+    assert!(saved.contains(&format!("@{handle}")));
+    private(
+        &h.form(
+            actor,
+            endpoint,
+            &next.replace("expected_revision=1", "expected_revision=2"),
+        )
+        .await,
+        StatusCode::SEE_OTHER,
+    );
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT cardinality(excluded_owner_ids) FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        "1"
+    );
+    let clear = format!(
+        "{}&excluded_owners=",
+        next.replace("expected_revision=1", "expected_revision=3")
+    );
+    private(
+        &h.form(actor, endpoint, &clear).await,
+        StatusCode::SEE_OTHER,
+    );
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT cardinality(excluded_owner_ids) FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        "0"
+    );
+    h.sql(&format!(
+        "UPDATE books SET fandoms=ARRAY['FixtureFandom'] WHERE id={}",
+        h.book
+    ));
+    let html = text(h.get(actor, "/me/recommendations").await).await;
+    assert!(html.contains("name=\"add_preferred_fandoms\""));
+    let chosen = format!(
+        "{}&add_preferred_fandoms=FixtureFandom",
+        next.replace("expected_revision=1", "expected_revision=4")
+    );
+    private(
+        &h.form(actor, endpoint, &chosen).await,
+        StatusCode::SEE_OTHER,
+    );
+    assert_eq!(
+        h.sql(&format!(
+            "SELECT preferred_fandoms::text FROM rec_topic_preferences WHERE user_id={}",
+            actor.id
+        )),
+        "{FixtureFandom,Marvel}"
+    );
+    h.assert_no_analytics_subject(actor);
+    h.cleanup();
+}
+
+#[tokio::test]
+#[ignore = "requires disposable PostgreSQL 18 tor_ci"]
+async fn home_latest_respects_reader_exclusions_without_changing_public_access() {
+    if !fixtures::isolated_ready(
+        "home_latest_respects_reader_exclusions_without_changing_public_access",
+        false,
+    ) {
+        return;
+    }
+    let h = Harness::new(false).await;
+    let title = "Preference &amp; &lt;script&gt;fixture&lt;/script&gt;";
+    let before = h.get(&h.actor, "/").await;
+    assert_eq!(before.status(), StatusCode::OK);
+    assert_eq!(before.headers()["cache-control"], "no-store");
+    assert!(text(before).await.contains(title));
+    h.sql(&format!(
+        "UPDATE books SET fandoms=ARRAY['home-private-fixture'] WHERE id={};
+         INSERT INTO rec_topic_preferences(user_id,revision,excluded_fandoms)
+         VALUES({},1,ARRAY['home-private-fixture'])",
+        h.book, h.actor.id
+    ));
+    let excluded = h.get(&h.actor, "/").await;
+    assert_eq!(excluded.status(), StatusCode::OK);
+    assert_eq!(excluded.headers()["cache-control"], "no-store");
+    assert!(!text(excluded).await.contains(title));
+    assert!(text(h.get(&h.other, "/").await).await.contains(title));
+    let guest = h.send("GET", "/", "", (ORIGIN, ""), "", None).await;
+    assert!(text(guest).await.contains(title));
+    assert_eq!(
+        h.get(&h.actor, &format!("/books/{}", h.book))
+            .await
+            .status(),
+        StatusCode::OK
+    );
+    h.assert_no_analytics_subject(&h.actor);
+    h.cleanup();
+}
