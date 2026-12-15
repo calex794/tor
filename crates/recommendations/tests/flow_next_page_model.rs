@@ -17,7 +17,7 @@ fn take_i64(input: &mut &[u8]) -> Result<i64, &'static str> {
 // A versioned ordered occurrence list, not a set of book IDs.
 // Surface code 0..4 denotes organic; codes 5..8 denote an editorial
 // slot whose surface is defined by the canonical contract.
-fn pack(cards: &[CardObservation]) -> Result<Vec<u8>, &'static str> {
+pub(crate) fn pack(cards: &[CardObservation]) -> Result<Vec<u8>, &'static str> {
     if cards.is_empty() || cards.len() > MAX_CARDS || cards.iter().any(|c| !c.valid()) {
         return Err("invalid manifest");
     }
@@ -43,7 +43,7 @@ fn pack(cards: &[CardObservation]) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
-fn unpack(input: &[u8]) -> Result<Vec<CardObservation>, &'static str> {
+pub(crate) fn unpack(input: &[u8]) -> Result<Vec<CardObservation>, &'static str> {
     let [version, count]: [u8; 2] = input.get(..2).ok_or("header")?.try_into().unwrap();
     let count = usize::from(count);
     if version != VERSION || !(1..=MAX_CARDS).contains(&count) {

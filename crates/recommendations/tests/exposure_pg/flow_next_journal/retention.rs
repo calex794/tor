@@ -2,6 +2,13 @@
 //! claim of steady-state physical disk usage or production retention policy.
 use super::*;
 
+#[path = "reuse.rs"]
+mod reuse;
+
+pub(super) async fn compare_reuse(owner: &mut PgConnection, schema: &str) {
+    reuse::compare(owner, schema).await;
+}
+
 pub(super) async fn install(owner: &mut PgConnection) {
     for statement in [
         "CREATE TABLE fn_final (
