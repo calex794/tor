@@ -94,12 +94,11 @@ async fn append(
     allowed: u128,
 ) -> Ack {
     let mut tx = conn.begin().await.unwrap();
-    let row: Option<i16> =
-        sqlx::query_scalar("SELECT cards FROM fn_page WHERE id=$1 FOR UPDATE")
-            .bind(page)
-            .fetch_optional(&mut *tx)
-            .await
-            .unwrap();
+    let row: Option<i16> = sqlx::query_scalar("SELECT cards FROM fn_page WHERE id=$1 FOR UPDATE")
+        .bind(page)
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
     let Some(cards) = row else {
         tx.rollback().await.unwrap();
         return Ack::Missing;
@@ -239,13 +238,12 @@ async fn close_expired(conn: &mut PgConnection, page: i64) -> bool {
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    let pending: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM fn_batch WHERE page=$1 AND NOT applied)",
-    )
-    .bind(page)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    let pending: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM fn_batch WHERE page=$1 AND NOT applied)")
+            .bind(page)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
     if !ready || pending {
         tx.rollback().await.unwrap();
         return false;
@@ -270,14 +268,8 @@ pub(super) async fn compare_journal(f: &Fixture) {
     issue_page(&mut conn, 1, false).await;
     let high = 1_u128 << 64;
     let mask = high | 15;
-    assert_eq!(
-        append(&mut conn, 9, 1, [1, 0, 0], mask).await,
-        Ack::Missing
-    );
-    assert_eq!(
-        append(&mut conn, 1, 0, [1, 0, 0], mask).await,
-        Ack::Invalid
-    );
+    assert_eq!(append(&mut conn, 9, 1, [1, 0, 0], mask).await, Ack::Missing);
+    assert_eq!(append(&mut conn, 1, 0, [1, 0, 0], mask).await, Ack::Invalid);
     assert_eq!(
         append(&mut conn, 1, 1, [1_u128 << 65, 0, 0], mask).await,
         Ack::Invalid
