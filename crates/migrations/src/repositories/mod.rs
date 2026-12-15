@@ -3,7 +3,6 @@ use std::time::Duration;
 
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
-
 /// Session defaults for the dedicated operator migrator, not the web pool.
 /// Initialize every physical connection, including SQLx replacements. Do not
 /// change already-applied migration files (their checksums are permanent).
