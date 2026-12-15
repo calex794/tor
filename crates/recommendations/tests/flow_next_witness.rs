@@ -4,25 +4,25 @@ use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 use tor_recommendations::domain::exposure::PROOF_TTL_SECONDS;
 
-type Tag = [u8; 32];
+pub(crate) type Tag = [u8; 32];
 type HmacSha256 = Hmac<Sha256>;
 const DOMAIN: &[u8] = b"tor.flow.page-witness.v1\0";
 const TTL_MS: i64 = PROOF_TTL_SECONDS * 1000;
 
 #[derive(Clone, Copy)]
-struct Key {
-    id: u32,
-    bytes: [u8; 32],
+pub(crate) struct Key {
+    pub(crate) id: u32,
+    pub(crate) bytes: [u8; 32],
 }
 
 #[derive(Clone)]
-struct Witness {
-    key_id: u32,
-    nonce: [u8; 32],
-    issued_ms: i64,
-    expires_ms: i64,
-    manifest: Vec<u8>,
-    digest: Tag,
+pub(crate) struct Witness {
+    pub(crate) key_id: u32,
+    pub(crate) nonce: [u8; 32],
+    pub(crate) issued_ms: i64,
+    pub(crate) expires_ms: i64,
+    pub(crate) manifest: Vec<u8>,
+    pub(crate) digest: Tag,
 }
 
 fn id(input: &mut &[u8]) -> Option<i64> {
@@ -116,20 +116,20 @@ fn verify(keys: &[Key], tag: &[u8], row: &Witness, now_ms: i64) -> Option<u8> {
 }
 
 // Rotation separates issuance from verification. Previous keys are verify-only.
-struct Keyring {
-    active: Key,
-    previous: Option<Key>,
+pub(crate) struct Keyring {
+    pub(crate) active: Key,
+    pub(crate) previous: Option<Key>,
 }
 
 impl Keyring {
-    fn issue(&self, nonce: Tag, now: i64, manifest: Vec<u8>) -> Option<(Tag, Witness)> {
+    pub(crate) fn issue(&self, nonce: Tag, now: i64, manifest: Vec<u8>) -> Option<(Tag, Witness)> {
         if self.previous.is_some_and(|key| key.id == self.active.id) {
             return None;
         }
         issue(self.active, nonce, now, manifest)
     }
 
-    fn verify(&self, tag: &[u8], row: &Witness, now: i64) -> Option<u8> {
+    pub(crate) fn verify(&self, tag: &[u8], row: &Witness, now: i64) -> Option<u8> {
         match self.previous {
             Some(previous) => verify(&[self.active, previous], tag, row, now),
             None => verify(&[self.active], tag, row, now),
@@ -137,7 +137,7 @@ impl Keyring {
     }
 }
 
-fn organic(ids: &[i64]) -> Vec<u8> {
+pub(crate) fn organic(ids: &[i64]) -> Vec<u8> {
     let mut bytes = vec![1, u8::try_from(ids.len()).unwrap()];
     for id in ids {
         bytes.extend_from_slice(&id.to_be_bytes());

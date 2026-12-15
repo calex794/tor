@@ -3,10 +3,14 @@
 use super::*;
 use sqlx::{Connection, PgConnection, Postgres, Transaction};
 
+#[path = "flow_next_journal/integrated.rs"]
+mod integrated;
 #[path = "flow_next_journal/projection.rs"]
 mod projection;
 #[path = "flow_next_journal/recovery.rs"]
 mod recovery;
+#[path = "flow_next_journal/retention.rs"]
+mod retention;
 
 type Masks = [u128; 3];
 
@@ -20,6 +24,7 @@ enum Ack {
     Stored(Masks),
     Existing(Masks),
     Conflict,
+    Capacity,
     Missing,
     Expired,
     Invalid,
@@ -50,7 +55,7 @@ async fn install(conn: &mut PgConnection, temporary: bool) {
          )",
         "CREATE TEMP TABLE fn_batch (
            page bigint NOT NULL REFERENCES fn_page(id), batch bigint NOT NULL CHECK(batch>0),
-           request bytea NOT NULL CHECK(octet_length(request)=48),
+           request bytea NOT NULL CHECK(octet_length(request) IN (32,48)),
            accepted_at timestamptz NOT NULL,
            rendered bit(128) NOT NULL, viewed bit(128) NOT NULL, clicked bit(128) NOT NULL,
            applied boolean NOT NULL DEFAULT false, PRIMARY KEY(page,batch)

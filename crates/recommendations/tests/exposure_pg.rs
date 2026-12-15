@@ -19,6 +19,10 @@ mod flow_next_journal;
 mod flow_next_storage;
 #[path = "exposure_pg/report.rs"]
 mod report;
+#[path = "flow_next_wire.rs"]
+mod wire_model;
+#[path = "flow_next_witness.rs"]
+mod witness_model;
 use fixtures::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
