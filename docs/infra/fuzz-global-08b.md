@@ -32,3 +32,25 @@ missing-session guard and recovery after pressure. The branch name selects
 existing instrumented runtime CI. Acceptance requires the complete test
 with no unexpected 503; verify ordinary and instrumented behavior and
 report success/rejection counts rather than assuming a throughput gain.
+
+## Follow-up — admission before JSON decoding
+
+The first bounded DB admission candidate (ade900de, integration run
+49450582144, reading job 152223430775) still failed H-09: 1 successful
+preview, 15 HTTP 429 and 2 HTTP 503; both remaining failures were live
+session lookups (302/310 ms logged). Admission occurred after the large
+JSON extractor, so excess requests still performed decoding on the two
+Tokio workers. This does not isolate pool wait from runtime scheduling.
+
+Move the same two-slot gate before the JSON extractor, rejecting foreign
+Origin first. Admitted requests retain the exact 2 MiB router body limit,
+JSON validation, mandatory Origin/CSRF, session and owner checks. A 10s
+body collection deadline bounds slow-upload retention of a slot; timeout
+returns private 408. During saturation, a same-origin request may receive
+429 before body/CSRF/session validation, without granting authority or
+access. Genuine DB and CPU unavailability remain 503. Keep the 300ms
+session deadline, three-connection pool, CPU executor, and existing H-09
+status/latency/pressure assertions. Add a no-DB negative control proving
+saturation precedes JSON decoding and foreign-Origin rejection remains.
+The 10s upload deadline is provisional, not measured production policy.
+Require exact-head functional CI before claiming the issue is resolved.

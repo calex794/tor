@@ -31,12 +31,16 @@ impl PgAccounts {
         &self,
         digest: &[u8; 32],
     ) -> Result<Option<SessionActor>, sqlx::Error> {
-        let mut tx = self.pool().begin().await?;
-        sqlx::query("SET TRANSACTION READ ONLY")
-            .execute(&mut *tx)
+        // Preserve the existing read-only and server-side deadlines, but
+        // establish them in the transaction's initial round trip.
+        let mut tx = self
+            .pool()
+            .begin_with(
+                "BEGIN READ ONLY;
+                 SET LOCAL statement_timeout='200ms';
+                 SET LOCAL lock_timeout='25ms'",
+            )
             .await?;
-        sqlx::query("SELECT set_config('statement_timeout','200ms',true),set_config('lock_timeout','25ms',true)")
-            .execute(&mut *tx).await?;
         let row: Option<(i64,bool,bool,bool)> = sqlx::query_as(
             "SELECT u.id,
                EXISTS(SELECT 1 FROM account_roles r WHERE r.user_id=u.id AND r.role='author' AND r.is_active),

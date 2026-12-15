@@ -3,9 +3,9 @@
 use super::{deny, session_actor, AuthorChapterState};
 use crate::{auth_cookies::private_response, author_chapter_pages};
 use axum::{
-    extract::{Json, Path, State},
+    extract::{FromRequest, Json, Path, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode},
-    response::{Redirect, Response},
+    response::{IntoResponse, Redirect, Response},
 };
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
@@ -216,8 +216,32 @@ pub(super) async fn preview(
     State(state): State<AuthorChapterState>,
     Path(id): Path<i64>,
     headers: HeaderMap,
-    Json(input): Json<ImportInput>,
+    request: Request,
 ) -> Response {
+    if !state.cookies.same_origin(&headers) {
+        return deny(StatusCode::FORBIDDEN);
+    }
+    // Reject excess requests before collecting and decoding a large JSON body.
+    // The permit grants no authority; all admitted requests still check CSRF,
+    // the live session, ownership and publication state before CPU work.
+    let Ok(admission) = state.preview_db_admission.try_acquire() else {
+        return fail(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Обработка файлов занята. Повторите запрос.",
+        );
+    };
+    // Preserve the router's existing body-size and JSON extractor semantics.
+    // A slow upload must not retain one of the admission permits indefinitely.
+    let Json(input) = match tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        Json::<ImportInput>::from_request(request, &state),
+    )
+    .await
+    {
+        Ok(Ok(input)) => input,
+        Ok(Err(rejection)) => return private_response(rejection.into_response(), &[]),
+        Err(_) => return deny(StatusCode::REQUEST_TIMEOUT),
+    };
     if !state.cookies.same_origin(&headers)
         || !state.cookies.valid_csrf(&headers, &input.csrf_token)
     {
@@ -227,15 +251,6 @@ pub(super) async fn preview(
     if state.cookies.session_token(&headers).is_none() {
         return deny(StatusCode::UNAUTHORIZED);
     }
-    // Reserve capacity before the first DB call. The cookie is not proof of
-    // identity: admitted requests still recheck the live session and owner.
-    // Reject excess work instead of queueing many 300ms session lookups.
-    let Ok(admission) = state.preview_db_admission.try_acquire() else {
-        return fail(
-            StatusCode::TOO_MANY_REQUESTS,
-            "Обработка файлов занята. Повторите запрос.",
-        );
-    };
     // The ownership proof is actor-bound and rechecked on each request.
     let started = std::time::Instant::now();
     let actor = match session_actor(&state, &headers).await {
@@ -269,7 +284,7 @@ pub(super) async fn preview(
     } else {
         None
     };
-    // Do not hold DB admission across the independent CPU executor.
+    // Do not hold request/DB admission across the independent CPU executor.
     drop(admission);
     // The archive decoder, XML parser and chapter fingerprint are CPU-bound.
     // Keep them away from the HTTP runtime with a bounded, cancellation-safe
@@ -429,5 +444,57 @@ pub(super) async fn confirm(
         ),
         Err(AuthorError::Missing) | Err(AuthorError::Forbidden) => deny(StatusCode::NOT_FOUND),
         Err(AuthorError::Unavailable) => database_unavailable(),
+    }
+}
+
+#[cfg(test)]
+mod admission_tests {
+    use super::*;
+    use axum::body::Body;
+    use std::sync::Arc;
+    use tokio::sync::Semaphore;
+    use tor_accounts::repositories::PgAccounts;
+    use tor_books::repositories::postgres::PgAuthoring;
+
+    #[tokio::test]
+    async fn saturated_preview_rejects_before_json_extraction_without_db() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgresql://test:test@127.0.0.1:1/tor_ci")
+            .unwrap();
+        let admission = Arc::new(Semaphore::new(1));
+        let state = AuthorChapterState {
+            accounts: PgAccounts::from_pool(pool.clone()),
+            authoring: PgAuthoring::new(pool),
+            preview_db_admission: admission.clone(),
+            cookies: crate::auth_cookies::CookiePolicy {
+                secure: false,
+                origin: "http://127.0.0.1:3098".to_owned(),
+            },
+            paid_author: None,
+            free_author: None,
+        };
+        let request = |origin: &str| {
+            Request::builder()
+                .header("origin", origin)
+                .header("content-type", "application/json")
+                .body(Body::from("{"))
+                .unwrap()
+        };
+        let permit = admission.try_acquire().unwrap();
+        for (origin, expected) in [
+            ("https://foreign.example", StatusCode::FORBIDDEN),
+            ("http://127.0.0.1:3098", StatusCode::TOO_MANY_REQUESTS),
+        ] {
+            let request = request(origin);
+            let headers = request.headers().clone();
+            let response = preview(State(state.clone()), Path(1), headers, request).await;
+            assert_eq!(response.status(), expected);
+        }
+        drop(permit);
+        let request = request("http://127.0.0.1:3098");
+        let headers = request.headers().clone();
+        let response = preview(State(state), Path(1), headers, request).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(admission.available_permits(), 1);
     }
 }

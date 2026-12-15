@@ -188,6 +188,26 @@ pub(super) async fn page(
          Вернуть книгу можно в списке ниже. Это явный выбор в вашей учётной записи; \
          он не включает учёт посещений и чтения.</p>",
     );
+    match state.store.topic_preferences_available().await {
+        Ok(true) => {
+            let preferences = match state.store.topic_preferences(user_id, &digest).await {
+                Ok(value) => value,
+                Err(error) => return api::error(error),
+            };
+            let (labels, taxonomy) = tokio::join!(
+                super::topics::owner_labels(&state, &preferences.excluded_owner_ids),
+                super::topics::catalogue_topics(&state),
+            );
+            body.push_str(&super::topics::form(
+                &preferences,
+                &csrf,
+                &labels,
+                &taxonomy,
+            ));
+        }
+        Ok(false) => {}
+        Err(error) => return api::error(error),
+    }
     body.push_str("<h2>Скрытые книги</h2>");
     for book in &hidden {
         let _ = write!(

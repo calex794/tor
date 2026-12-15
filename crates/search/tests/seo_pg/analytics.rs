@@ -348,7 +348,10 @@ async fn flow_seo_pg_fifty_thousand_pages_keyset_and_select_only_report() {
         .unwrap();
     assert!(last.pages.is_empty());
     assert_eq!(last.current.clicks, Some(25));
-    // A SELECT-only transaction still returns the same evidence; report performs no collection.
+    // A SELECT-only transaction still returns the same 90-day evidence.
+    // The single-day window moves at midnight UTC; this scale fixture may
+    // finish a job claimed before that boundary. Keep the report window
+    // consistent with the earlier keyset checks, not the claim's wall clock.
     let reader = PgPoolOptions::new()
         .max_connections(1)
         .after_connect(|c, _| {
@@ -364,7 +367,7 @@ async fn flow_seo_pg_fifty_thousand_pages_keyset_and_select_only_report() {
         .unwrap();
     assert_eq!(
         PgSeoAnalytics::new(reader.clone())
-            .report(1, Provider::Google, None)
+            .report(90, Provider::Google, None)
             .await
             .unwrap()
             .current

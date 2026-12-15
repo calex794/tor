@@ -7,10 +7,14 @@ use tor_contracts::exposure::{
 };
 mod health;
 pub use health::PgExposureHealth;
+mod home_discovery;
+pub(super) use home_discovery::MAX_HOME_DISCOVERY_BOOKS;
+pub use home_discovery::{HomeDiscoveryCache, HomeDiscoveryObservation, HomeDiscoverySnapshot};
 mod home_pacing;
 pub use home_pacing::{HomeObservation, HomeObservationSnapshot};
 mod readiness;
 mod report;
+mod signal_summary;
 mod write;
 
 #[derive(Clone)]

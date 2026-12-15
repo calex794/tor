@@ -18,6 +18,7 @@ use tor_route_intelligence::{classify, RouteObservation};
 use tor_traffic_behavior::SqlCostEvent;
 
 pub(crate) mod flow;
+pub(crate) mod home_perf;
 mod sqlx_observer;
 use tor_traffic_behavior::{
     repositories::PgRilRollups,
@@ -37,6 +38,7 @@ static RIL_PUMP_MONITOR: OnceLock<PgPumpMonitor> = OnceLock::new();
 // PERF-02g: no user-derived or request-derived identifiers are stored.
 static CI_POOL_TIMING_ON: OnceLock<bool> = OnceLock::new();
 static CI_POOL_SAMPLE_COUNTER: AtomicU64 = AtomicU64::new(0);
+static CI_HOME_SAMPLE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Process-local heartbeat. None means no PostgreSQL pump was started here.
 pub(crate) fn pump_health_snapshot() -> Option<PgPumpSnapshot> {
@@ -104,6 +106,10 @@ fn is_measured_book_get(template: Option<&str>, method: &Method) -> bool {
     template == Some("/books/{id}") && method == Method::GET
 }
 
+fn is_measured_home_get(template: Option<&str>, method: &Method) -> bool {
+    template == Some("/") && method == Method::GET
+}
+
 // A periodic 1-in-16 counter aliases with two equal-rate k6 scenarios.
 // SplitMix64 scrambles sequential completion numbers without any identity,
 // clock, random input, allocation, hashing of URLs or session data.
@@ -127,21 +133,41 @@ async fn observe(
     let passport = classify(template, request.method().as_str());
     // MatchedPath is a registered template, never a client-provided URL.
     let measured_book_get = is_measured_book_get(template, request.method());
+    let measured_home_get = is_measured_home_get(template, request.method());
     let flow_request = flow::FlowRequest::new(template, request.method(), request.headers());
     request.extensions_mut().insert(passport);
     let trace_id = crate::observability::new_trace_id();
     request.extensions_mut().insert(trace_id);
     let started = Instant::now();
-    let (mut response, sql_measurement) = sqlx_observer::observe(next.run(request), started).await;
-    let elapsed = started.elapsed();
-    let status = response.status().as_u16();
-    // CI-only ~1-in-16 hash-sampled Book GETs. Never emit SQL, cookies, trace
-    // identifiers, IPs or book IDs. The successful SQLx acquire duration also
-    // includes liveness/connection setup; it is not strictly queue wait.
+    // CI-only ~1-in-16 samples of exact registered GET routes.
+    // Checkout includes liveness/connection setup, not just queue wait.
     let sample_enabled = *CI_POOL_TIMING_ON.get_or_init(|| {
         std::env::var("GITHUB_ACTIONS").as_deref() == Ok("true")
             && std::env::var("TOR_CI_PERF02_POOL_TIMING").as_deref() == Ok("1")
     });
+    let sample_home = sample_enabled
+        && measured_home_get
+        && sample_perf02_book_get(CI_HOME_SAMPLE_COUNTER.fetch_add(1, Ordering::Relaxed));
+    let ((mut response, sql_measurement), home_phases) = home_perf::observe(
+        sqlx_observer::observe(next.run(request), started),
+        sample_home,
+    )
+    .await;
+    let elapsed = started.elapsed();
+    let status = response.status().as_u16();
+    if let Some(report) = home_phases {
+        let epoch_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis();
+        home_perf::emit(
+            report,
+            epoch_ms,
+            status,
+            elapsed.as_micros(),
+            sql_measurement.as_ref(),
+        );
+    }
     if sample_enabled
         && measured_book_get
         && sample_perf02_book_get(CI_POOL_SAMPLE_COUNTER.fetch_add(1, Ordering::Relaxed))
@@ -454,6 +480,16 @@ mod tests {
         ));
         assert!(!is_measured_book_get(Some("/me/books/{id}"), &Method::GET));
         assert!(!is_measured_book_get(None, &Method::GET));
+    }
+
+    #[test]
+    fn home_timing_matches_only_registered_root_get() {
+        assert!(is_measured_home_get(Some("/"), &Method::GET));
+        assert!(!is_measured_home_get(Some("/"), &Method::HEAD));
+        assert!(!is_measured_home_get(Some("/"), &Method::POST));
+        assert!(!is_measured_home_get(Some("/books/{id}"), &Method::GET));
+        assert!(!is_measured_home_get(None, &Method::GET));
+        assert!(!is_measured_book_get(Some("/"), &Method::GET));
     }
 
     #[tokio::test]

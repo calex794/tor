@@ -586,3 +586,34 @@ FREE and PAID text/assets, guest prefix, SEO and saved/history composition
 must be verified together before startup wiring or production activation.
 The 45s planning budget and 15s pause are provisional; measure sweep latency,
 contention and replica fairness before choosing production values.
+
+## DROP-U2f4–U2f6: unified selected reader and derivative preparation (inactive)
+
+The consolidated reader uses the stricter, default-off
+TOR_DROP_U_SELECTED_READER_ENABLED from DROP-U2f6. It requires enabled PAID
+grants, authenticated PostgreSQL, both s3-paid and s3-free, and configured
+FREE routes. The alternative draft-only TOR_DROP_U_VERIFIED_READER_ENABLED
+is superseded; it was never merged into main and is not a second runtime mode.
+The paid startup snapshot shares its SDK client, signer and keyring; selected
+SINGLE/PACK text and independently verified images attach to existing FREE
+current/saved, PAID direct/live Layer and optional archived Layer routes.
+The selected FREE shell always uses the same-origin verified source, even
+for open or saved text-only editions; no encrypted SINGLE bearer grant is
+mounted in selected mode. Existing legacy FREE routes and the independent
+archive gate are unchanged. The shared assembly is used by the real image
+Chromium and exact selected SINGLE/PACK HTTP witnesses. The scheduled
+illustrated PACK fixture reads its newly opened body and both images through
+the same assembly; unavailable selected PACK returns 503 without SINGLE
+fallback. Mandatory DROP_U_RUNTIME_VERIFIED_READER_OK is additive to the
+already accepted DROP_U_TARIFF_SCHEDULED_CYCLE_OK and other markers.
+
+Reuse the same selected chapter source Arc for already prepared guest-prefix
+and chapter SEO workers. Only the selected-reader flag and existing worker
+readiness gates can select this path; an absent worker remains absent. No
+second SDK client, signer, keyring or worker; existing leases, monitoring,
+cancellation, shutdown and legacy FREE source support are unchanged. The
+startup wiring regression checks sharing and one start site per worker.
+No tariff worker registration, activation, schema migration, key rotation,
+provider writes or deployment. Full exact-head CI, actual binary PG/MinIO
+browser/startup acceptance, retained-version and load/recovery evidence,
+and operator configuration review remain required before activation.

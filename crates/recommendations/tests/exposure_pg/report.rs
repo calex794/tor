@@ -1,9 +1,43 @@
 use super::*;
 
+// Compare the complete global signal projection, not the fixture's genre
+// filter. No active workers in this isolated serial acceptance fixture.
+async fn assert_signal_summary(f: &Fixture, days: i32) {
+    let mut filter = f.filter();
+    filter.days = days;
+    filter.group = None;
+    for _ in 0..2 {
+        let (reference, expected_health) =
+            f.store.report_closed_with_health(&filter).await.unwrap();
+        let (actual, health) = f
+            .store
+            .signal_summary_closed_with_health(days)
+            .await
+            .unwrap();
+        if reference.until_epoch != actual.until_epoch {
+            continue; // Real closed-hour boundary crossed between reads.
+        }
+        let expected = ExposureSignalSummary {
+            until_epoch: reference.until_epoch,
+            books: reference.books,
+            current: reference.current,
+            previous: reference.previous,
+            low_observed_books: reference.low_observed_books,
+            unknown_books: reference.unknown_books,
+            genres: reference.genres,
+        };
+        assert_eq!(actual, expected);
+        assert_eq!(health, expected_health);
+        return;
+    }
+    panic!("cannot compare the same closed-hour window");
+}
+
 #[tokio::test]
 #[ignore = "requires disposable PostgreSQL 18 tor_ci"]
 async fn signal_windows_are_equal_completed_hours_with_a_full_proof_grace() {
     let f = Fixture::new(1).await;
+    assert_signal_summary(&f, 7).await;
     sqlx::query("WITH anchor AS (SELECT date_trunc('hour',(now()-interval '15 minutes') AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS until) INSERT INTO flow_observation_hourly(bucket,book_id,surface,opportunities,rendered,views) SELECT until-offset_hours*interval '1 hour',$1,'catalog',50,40,value FROM anchor CROSS JOIN (VALUES(1,10),(24*7,3),(24*7+1,4),(24*14,2),(0,20),(24*14+1,30)) v(offset_hours,value)")
         .bind(f.books[0]).execute(&f.pool).await.unwrap();
     let report = f.store.report_closed(&f.filter()).await.unwrap();
@@ -15,6 +49,7 @@ async fn signal_windows_are_equal_completed_hours_with_a_full_proof_grace() {
         (report.previous.opportunities, report.previous.views),
         (100, 6)
     );
+    assert_signal_summary(&f, 7).await;
     f.cleanup().await;
 }
 #[tokio::test]
@@ -277,6 +312,9 @@ async fn attention_matrix_matches_totals_and_scopes_without_reader_attribution()
     assert_eq!(page.placements.len(), 3);
     assert_eq!(page.current.views, whole.current.views);
 
+    for days in [1, 7, 30, 90] {
+        assert_signal_summary(&f, days).await;
+    }
     f.book_change("visibility_status='hidden'").await;
     let hidden = f.store.report_closed(&filter).await.unwrap();
     assert_eq!(hidden.current.views, 8);
@@ -284,5 +322,32 @@ async fn attention_matrix_matches_totals_and_scopes_without_reader_attribution()
         .placements
         .iter()
         .all(|p| p.surface != ExposureSurface::Home));
+    assert_signal_summary(&f, 7).await;
+
+    // Live withdrawal, repeated genres, an additional genre, and a book
+    // without genres must all be represented in the exact summary.
+    let extra = format!("{}-extra", f.label);
+    sqlx::query("UPDATE books SET genres=ARRAY[$2,$2,$3] WHERE id=$1")
+        .bind(f.books[1])
+        .bind(&f.label)
+        .bind(&extra)
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE books SET genres=ARRAY[]::text[] WHERE id=$1")
+        .bind(f.books[2])
+        .execute(&f.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO flow_observation_hourly(bucket,book_id,surface,opportunities,rendered,views)
+         VALUES ((date_trunc('hour',(now()-interval '15 minutes') AT TIME ZONE 'UTC')
+           AT TIME ZONE 'UTC')-interval '2 hours',$1,'catalog',25,25,0)",
+    )
+    .bind(f.books[2])
+    .execute(&f.pool)
+    .await
+    .unwrap();
+    assert_signal_summary(&f, 7).await;
     f.cleanup().await;
 }

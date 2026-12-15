@@ -23,7 +23,7 @@ mod paid_editor;
 mod publisher;
 mod schedule;
 pub(crate) use publisher::{FreeChapterPublisher, FreeContent, PaidChapterPublisher};
-// Bound the DB phase of concurrent import previews independently of CPU work.
+// Bound request decoding and the DB phase independently of the CPU executor.
 const IMPORT_PREVIEW_DB_LIMIT: usize = 2;
 
 #[derive(Clone)]
