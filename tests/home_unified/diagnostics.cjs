@@ -56,7 +56,7 @@ function parseDiagnostics(log, begin, end) {
             outcome,{count:times.length,p95_us:percentile(times,.95)}
         ]))
     ]));
-    return {checkout,phase_samples:{reports,overflow,empty,by_stage},refresh:parseRefresh(log,begin,end),routes:parseRoutes(log,begin,end)};
+    return {checkout,phase_samples:{reports,overflow,empty,by_stage},refresh:parseRefresh(log,begin,end),routes:parseRoutes(log,begin,end),flow_signals:parseSignals(log,begin,end)};
 }
 
 function newCohort() {
@@ -144,6 +144,23 @@ function parseRoutes(log,begin,end) {
     ]));
 }
 
+// Real periodic worker result, separate from successful SQL statement counters.
+function parseSignals(log,begin,end){
+    const events=[];
+    const pattern=/^TOR_FLOW_SIGNAL_SUMMARY epoch_ms=(\d+) days=(1|7|30|90) outcome=(ok|error|timeout) elapsed_us=(\d+)$/;
+    for(const line of log.split(/\r?\n/)){
+        if(!line.startsWith('TOR_FLOW_SIGNAL_SUMMARY ')) continue;
+        const m=line.match(pattern);
+        if(!m) throw Error('invalid FLOW signal sample');
+        const epoch_ms=Number(m[1]),elapsed_us=Number(m[4]);
+        if(epoch_ms<begin||epoch_ms>end) continue;
+        if(events.length>=64) throw Error('FLOW signal sample bound exceeded');
+        events.push({days:Number(m[2]),outcome:m[3],elapsed_us,
+            overlaps_start:epoch_ms-elapsed_us/1000<begin});
+    }
+    return events;
+}
+
 function selfTest() {
     const pool=(epoch,acquires,total,max)=>`TOR_HOME_POOL_SAMPLE epoch_ms=${epoch} status=200 http_us=700 queries=4 acquires=${acquires} acquire_total_us=${total} acquire_max_us=${max}`;
     const log=[
@@ -181,6 +198,13 @@ function selfTest() {
     ].join('\n'),100,102);
     check(routes.stale_retry.hit.count===1 && routes.reference.cancelled.p95_us===200000);
     check(routes.reference.ok.count===1 && routes.reference.error===undefined);
+    const signals=parseSignals([
+        'TOR_FLOW_SIGNAL_SUMMARY epoch_ms=100 days=7 outcome=ok elapsed_us=10000',
+        'TOR_FLOW_SIGNAL_SUMMARY epoch_ms=101 days=90 outcome=timeout elapsed_us=951000',
+        'TOR_FLOW_SIGNAL_SUMMARY epoch_ms=103 days=1 outcome=error elapsed_us=1000'
+    ].join('\n'),100,102);
+    check(signals.length===2 && signals[0].days===7 && signals[0].overlaps_start);
+    check(signals[1].outcome==='timeout' && signals[1].elapsed_us===951000);
     const c=newCohort();
     c.complete=1;c.incomplete=1;c.dropped=1;c.dropped_capacity=1;
     c.samples.push(10,100);c.complete_samples.push(10);
