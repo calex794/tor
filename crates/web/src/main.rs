@@ -18,7 +18,6 @@ use tor_books::{
     repositories::{InMemoryCatalog, PgCatalog},
     services::PublicBookRepository,
 };
-#[cfg(not(feature = "s3-paid"))]
 use tor_reading::repositories::PgReader;
 use tor_web::worker_runtime::{self, Worker};
 /// No schema changes happen during HTTP startup.
