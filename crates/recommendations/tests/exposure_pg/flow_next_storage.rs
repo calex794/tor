@@ -1,6 +1,7 @@
 //! FLOW-NEXT evidence-only storage experiment. All relations are temporary,
 //! all card data synthetic; this does not benchmark the runtime collector.
 use super::*;
+use sqlx::Connection;
 
 const CARDS_PER_PAGE: i64 = 65;
 
@@ -44,12 +45,13 @@ GROUP BY p,stamp
 pub(super) async fn compare_storage(f: &Fixture) {
     // Existing disposable PostgreSQL guard is supplied by Fixture::new.
     // No persistent schema/cap modification, no access to actual proof rows.
-    let mut tx = f.pool.begin().await.unwrap();
+    let mut conn = f.flow_next_owner().await;
+    let mut tx = conn.begin().await.unwrap();
     let role: String = sqlx::query_scalar("SELECT current_database()||'|'||current_user")
         .fetch_one(&mut *tx)
         .await
         .unwrap();
-    assert_eq!(role, "tor_ci|tor_app");
+    assert_eq!(role, "tor_ci|tor_migrator");
     sqlx::query(
         "CREATE TEMP TABLE flow_next_legacy
          (LIKE public.flow_observation_proofs INCLUDING ALL) ON COMMIT DROP",
