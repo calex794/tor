@@ -22,6 +22,57 @@ const PAGE='/odmen/promotion/editorial';
 async function privateResponse(response,status=200){assert.equal(response.status(),status);assert.equal((await response.allHeaders())['cache-control'],'no-store');assert.match((await response.allHeaders())['x-robots-tag'],/noindex/);}
 async function submit(page,form){const [response]=await Promise.all([page.waitForResponse(r=>r.url()===base+PAGE&&r.request().method()==='POST'),form.getByRole('button').click()]);await privateResponse(response,303);await page.waitForURL(url=>url.pathname===PAGE&&url.searchParams.has('changed'));}
 async function action(page,campaign,value){await page.goto(base+PAGE);const form=page.locator(`[data-editorial-state="${campaign}"]`);await form.locator('select[name="action"]').selectOption(value);await submit(page,form);}
+
+const HOME_POLICY_PAGE='/odmen/promotion/home';
+async function homePolicyVisual(browser,storageState) {
+ const revisionBefore=sql('SELECT max(revision) FROM home_policy_revisions');
+ assert.match(revisionBefore,/^[1-9]\d*$/);
+ for(const width of [390,1440]){
+  for(const colorScheme of ['light','dark']){
+   const context=await browser.newContext({javaScriptEnabled:false,viewport:{width,height:900},colorScheme,storageState});
+   try{
+    const page=await context.newPage();
+    await privateResponse(await page.goto(base+PAGE));
+    const [response]=await Promise.all([
+     page.waitForResponse(r=>r.url()===base+HOME_POLICY_PAGE&&r.request().isNavigationRequest()),
+     page.locator('.admin-shell__nav a[href="'+HOME_POLICY_PAGE+'"]').click()
+    ]);
+    await privateResponse(response);
+    await page.waitForURL(base+HOME_POLICY_PAGE);
+    assert.equal(await page.locator('.admin-shell__nav [aria-current]').getAttribute('href'),HOME_POLICY_PAGE);
+    assert.equal(await page.getByRole('heading',{name:'Настройки книжной витрины',exact:true}).count(),1);
+    assert.equal(await page.locator('[data-home-policy-current]').getAttribute('data-home-policy-current'),revisionBefore);
+    const form=page.locator('[data-home-policy-edit]');
+    assert.equal(await form.count(),1);
+    assert.equal(await form.getAttribute('method'),'post');
+    assert.equal(await form.getAttribute('action'),HOME_POLICY_PAGE);
+    assert.equal(await form.locator('[name="expected_revision"]').getAttribute('value'),revisionBefore);
+    const bounds=[
+     ['slots',10,40,1],['editorial_limit',0,10,1],['personalization_percent',0,100,5],
+     ['owner_percent',10,100,5],['minimum_organic_slots',0,40,1]
+    ];
+    for(const [name,min,max,step] of bounds){
+     const input=form.locator('input[name="'+name+'"]');
+     assert.ok(await input.isVisible(),name+' must be visible');
+     const state=await input.evaluate(el=>({type:el.type,min:Number(el.min),max:Number(el.max),
+      step:Number(el.step),required:el.required,value:Number(el.value),label:el.labels[0]?.textContent.trim()}));
+     assert.equal(state.type,'number');assert.equal(state.min,min);assert.equal(state.max,max);
+     assert.equal(state.step,step);assert.equal(state.required,true);assert.ok(state.label);
+     assert.ok(state.value>=min&&state.value<=max);
+     const rect=await input.boundingBox();
+     assert.ok(rect&&rect.x>=-1&&rect.x+rect.width<=width+1,name+' extends beyond viewport');
+    }
+    assert.ok(await form.getByRole('button',{name:'Сохранить новую ревизию'}).isVisible());
+    assert.ok(await page.getByRole('heading',{name:'История ревизий',exact:true}).isVisible());
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.screenshot({path:path.join(shots,'home-policy-admin-'+width+'-'+colorScheme+'.png'),fullPage:true,animations:'disabled'});
+   }finally{await context.close();}
+  }
+ }
+ assert.equal(sql('SELECT max(revision) FROM home_policy_revisions'),revisionBefore,'read-only browser checks changed policy');
+ console.log('PASS HOME-08 policy admin: real navigation, no JS, 390/1440, light/dark, native bounds, revision unchanged');
+}
+
 async function watchSecurity(context){
  await context.addInitScript(()=>{
   window.editorialCspViolations=[];
@@ -89,6 +140,7 @@ async function observedCard(page,card,campaign,before,response,events){
   await privateResponse(await page.goto(base+PAGE),403);
   sql(`INSERT INTO account_roles(user_id,role) VALUES(${actor},'administrator')`);
   await page.goto(base+'/me');await page.getByRole('link',{name:'Редакционное продвижение',exact:true}).click();await privateResponse(await page.goto(base+PAGE));
+  await homePolicyVisual(browser,await admin.storageState());
   promoted=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:p','ru','Editorial <script>safe</script>','public','basic') RETURNING id`);
   host=id(`INSERT INTO books(source_identity,target_language,title,visibility,access_level) VALUES('ci:editorial-browser:${stamp}:h','ru','Editorial host','public','basic') RETURNING id`);
   chapter=id(`INSERT INTO chapters(book_id,chapter_no,title,visibility,access_level,price_amount) VALUES(${host},1,'Editorial free chapter','public','free',0) RETURNING id`);
@@ -326,6 +378,11 @@ async function observedCard(page,card,campaign,before,response,events){
       await observedCard(publicPage,first,stripCampaign,beforeView,response,publicEvents);
     }
     await strip.screenshot({path:path.join(shots,`editorial-home-strip-${width}.png`)});
+    for(const colorScheme of ['light','dark']){
+      await publicPage.emulateMedia({colorScheme});
+      await publicPage.screenshot({path:path.join(shots,`home-unified-${width}-${colorScheme}.png`),fullPage:true,animations:'disabled'});
+    }
+    await publicPage.emulateMedia({colorScheme:'light'});
   }
   await publicPage.locator(`[data-promo-strip] [data-editorial-campaign="${stripCampaign}"] a[data-flow-link]`).click();
   await publicPage.waitForURL(base+`/books/${promoted}`);
