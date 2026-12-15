@@ -179,6 +179,8 @@ TEST_SUITES = {
     "tools/author_cover_pg_visual_smoke.cjs": {"cover_browser"},
     "tools/paid_reader_browser_smoke.cjs": {"reader_browser"},
     "tools/client_perf_media.cjs": {"reader_browser"},
+    "tools/client_perf_raster.cjs": {"reader_browser"},
+    "tools/client_perf_free_media.cjs": {"reader_browser"},
     "tools/paid_reader_minio_chromium_e2e.cjs": {"paid_e2e"},
     "tools/drop_06b_pack_chromium.cjs": {"paid_e2e"},
     "tools/d05_layer_toc_chromium.cjs": {"paid_e2e"},
