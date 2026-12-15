@@ -171,3 +171,6 @@ fn source_scope_is_unambiguous_and_disabled_preserves_episode() {
         first.episode
     );
 }
+
+#[path = "tests/calibration.rs"]
+mod calibration;

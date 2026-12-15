@@ -4,6 +4,9 @@
 use super::home_allocation::{draw_ticket, MAX_CANDIDATES, MAX_SLOTS};
 use std::collections::BTreeMap;
 
+mod positions;
+pub(crate) use positions::allocate_home_configured;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
     Paid,
@@ -142,10 +145,76 @@ pub fn allocate(
     policy: Policy,
     seed: i64,
 ) -> Result<Allocation, MixError> {
+    allocate_inner(candidates, None, policy, seed, 80)
+}
+
+/// Prefer matches on four of every five feasible draws. The fifth is open
+/// exploration. Source ceilings, feasible owner cap and spacing come first.
+pub fn allocate_relevant(
+    candidates: &[Candidate],
+    relevant: &[bool],
+    policy: Policy,
+    seed: i64,
+) -> Result<Allocation, MixError> {
+    if relevant.len() != candidates.len() || candidates.len() > MAX_CANDIDATES {
+        return Err(MixError::Limit);
+    }
+    let scores = relevant
+        .iter()
+        .map(|&matched| u8::from(matched))
+        .collect::<Vec<_>>();
+    allocate_scored(candidates, &scores, policy, seed)
+}
+
+/// On personalized draws, choose the strongest feasible interest score before
+/// applying campaign/organic lottery weights. Every fifth draw remains open.
+pub fn allocate_scored(
+    candidates: &[Candidate],
+    scores: &[u8],
+    policy: Policy,
+    seed: i64,
+) -> Result<Allocation, MixError> {
+    if scores.len() != candidates.len() {
+        return Err(MixError::Limit);
+    }
+    allocate_scored_with_personalization(candidates, scores, policy, seed, 80)
+}
+
+fn allocate_scored_with_personalization(
+    candidates: &[Candidate],
+    scores: &[u8],
+    policy: Policy,
+    seed: i64,
+    personalization_percent: u32,
+) -> Result<Allocation, MixError> {
+    if scores.len() != candidates.len() {
+        return Err(MixError::Limit);
+    }
+    allocate_inner(
+        candidates,
+        Some(scores),
+        policy,
+        seed,
+        personalization_percent,
+    )
+}
+
+fn personalized_draw(draw: u32, percent: u32) -> bool {
+    ((draw + 1) * percent).div_ceil(100) > (draw * percent).div_ceil(100)
+}
+
+fn allocate_inner(
+    candidates: &[Candidate],
+    scores: Option<&[u8]>,
+    policy: Policy,
+    seed: i64,
+    personalization_percent: u32,
+) -> Result<Allocation, MixError> {
     if candidates.len() > MAX_CANDIDATES || policy.slots > MAX_SLOTS {
         return Err(MixError::Limit);
     }
-    if policy.paid_limit > policy.slots
+    if personalization_percent > 100
+        || policy.paid_limit > policy.slots
         || policy.editorial_limit > policy.slots
         || !(1..=100).contains(&policy.owner_percent)
         || policy.owner_gap > MAX_SLOTS
@@ -249,6 +318,18 @@ pub fn allocate(
             feasible.retain(|&(_, group)| spaced(group));
         } else {
             result.spacing_relaxations += 1;
+        }
+        if personalized_draw(draw, personalization_percent)
+            && let Some(scores) = scores
+        {
+            let strongest = feasible
+                .iter()
+                .map(|&(index, _)| scores[index])
+                .max()
+                .unwrap_or(0);
+            if strongest > 0 {
+                feasible.retain(|&(index, _)| scores[index] == strongest);
+            }
         }
         let total: u64 = feasible
             .iter()

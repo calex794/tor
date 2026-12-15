@@ -55,6 +55,8 @@ pub fn profile_settings(
 <p><a href="/me/security/sessions">Активные сеансы и история входов</a></p></section>
 <section class="book-section-card"><h2>Уведомления</h2>
 <p><a href="/me/notification-settings">Настроить уведомления</a></p></section>
+<section class="book-section-card"><h2>Рекомендации</h2>
+<p><a href="/me/recommendations">Любимые и исключённые темы, скрытые книги</a></p></section>
 <!--AUTHOR_CHAPTER_PRICE_FORM--></div>
 </div></div></section>"#,
         navigation = account_navigation("/me/settings", csrf),

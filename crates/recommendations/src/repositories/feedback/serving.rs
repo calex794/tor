@@ -1,5 +1,5 @@
 //! Safe catalogue fallback plus a separately versioned optional metadata/manual model.
-use super::discovery::ACTOR_DISCOVERY_CTE;
+use super::discovery::{ACTOR_DISCOVERY_CTE, REC_CANDIDATES_CTE};
 use super::*;
 use crate::domain::feedback::{Feed, FeedItem, MAX_ITEMS};
 use sqlx::Row;
@@ -22,9 +22,10 @@ impl PgRecommendations {
         if occupied.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
+        let topic_scope = self.topic_scope_cte().await?;
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}
-             SELECT b.id,b.title FROM rec_actor_books b
+            "{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}
+             SELECT b.id,b.title FROM rec_actor_candidates b
              WHERE NOT(b.id=ANY($2::bigint[]))
                AND ($1::bigint IS NULL OR EXISTS(
                    SELECT 1 FROM sessions s WHERE s.user_id=$1 AND s.token_hash=$4
@@ -55,43 +56,80 @@ impl PgRecommendations {
         {
             return Err(FeedbackError::Invalid);
         }
-        // Explicit page context still needs live authorization. A retired
-        // analytics model never turns an inaccessible seed into a public hint.
         if let Some(seed) = seed {
-            let sql = format!(
-                "{ACTOR_DISCOVERY_CTE} SELECT EXISTS(SELECT 1 FROM rec_actor_books WHERE id=$2)"
-            );
-            // SQL text interpolates only the static ACTOR_DISCOVERY_CTE; values stay bound.
-            let allowed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
-                .bind(actor)
-                .bind(seed)
-                .fetch_one(&self.pool)
-                .await?;
-            if !allowed {
-                return Err(FeedbackError::NotFound);
-            }
-        }
-        // Only an explicit visible page context can select the metadata/manual model.
-        // Optional model storage contention must not block ordinary catalogue discovery.
-        if let Some(seed) = seed
-            && let Ok(Ok(Some(feed))) = tokio::time::timeout(
+            match tokio::time::timeout(
                 std::time::Duration::from_millis(400),
                 self.contextual_feed(actor, seed, limit),
             )
             .await
-        {
-            return Ok(feed);
+            {
+                Ok(Ok(Some(feed))) => return Ok(feed),
+                Ok(Ok(None)) => {} // Visible seed, inactive or empty model.
+                Ok(Err(FeedbackError::NotFound)) => return Err(FeedbackError::NotFound),
+                // The optional policy or model may be locked. Catalogue fallback
+                // still requires positive seed authorization without that storage.
+                _ => self.require_visible_seed(actor, seed).await?,
+            }
         }
+        self.catalog_feed(actor, seed, &[], limit).await
+    }
+
+    async fn require_visible_seed(
+        &self,
+        actor: Option<i64>,
+        seed: i64,
+    ) -> Result<(), FeedbackError> {
+        let sql = format!(
+            "{ACTOR_DISCOVERY_CTE} SELECT EXISTS(SELECT 1 FROM rec_actor_books WHERE id=$2)"
+        );
+        let allowed: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+            .bind(actor)
+            .bind(seed)
+            .fetch_one(&self.pool)
+            .await?;
+        if !allowed {
+            return Err(FeedbackError::NotFound);
+        }
+        Ok(())
+    }
+
+    /// The home renderer reserves six organic shelves (72), a mixed
+    /// strip (40) and a strict fallback (4). Exclude before catalogue LIMIT.
+    pub async fn home_feed_excluding(
+        &self,
+        actor: Option<i64>,
+        occupied: &[i64],
+        limit: usize,
+    ) -> Result<Feed, FeedbackError> {
+        if occupied.len() > 116
+            || occupied.iter().any(|&id| id <= 0)
+            || actor.is_some_and(|id| id <= 0)
+            || !(1..=MAX_ITEMS).contains(&limit)
+        {
+            return Err(FeedbackError::Invalid);
+        }
+        self.catalog_feed(actor, None, occupied, limit).await
+    }
+
+    async fn catalog_feed(
+        &self,
+        actor: Option<i64>,
+        seed: Option<i64>,
+        occupied: &[i64],
+        limit: usize,
+    ) -> Result<Feed, FeedbackError> {
         // The actor is used only for current discovery rights and explicit
         // exclusions. Their absence does not create a preference or REC scope.
+        let topic_scope = self.topic_scope_cte().await?;
         let sql = format!(
-            "{ACTOR_DISCOVERY_CTE}
+            "{ACTOR_DISCOVERY_CTE}, {topic_scope}, {REC_CANDIDATES_CTE}
              SELECT b.id,b.title,
                (COALESCE(p.feedback_epoch,0)*$4+COALESCE(f.revision,0)) AS revision
-             FROM rec_actor_books b
+             FROM rec_actor_candidates b
              LEFT JOIN rec_preference_accounts p ON p.user_id=$1
              LEFT JOIN rec_book_preferences f ON f.user_id=p.user_id AND f.book_id=b.id
              WHERE ($2::bigint IS NULL OR b.id<>$2)
+               AND NOT (b.id=ANY($5::bigint[]))
                AND NOT(COALESCE(f.hidden,false) AND f.expires_at>now())
              ORDER BY b.created_at DESC,b.id DESC LIMIT $3"
         );
@@ -101,6 +139,7 @@ impl PgRecommendations {
             .bind(seed)
             .bind(i64::try_from(limit).map_err(|_| FeedbackError::Invalid)?)
             .bind(REVISION_STRIDE)
+            .bind(occupied)
             .fetch_all(&self.pool)
             .await?;
         let mut items = Vec::new();

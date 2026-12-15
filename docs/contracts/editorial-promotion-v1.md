@@ -299,3 +299,16 @@ in HOME-03A above. Collapse the nested refresh completion condition
 as required by Clippy; preserve reservation identity, stale/failed
 snapshot clearing and the existing lock lifetime. No runtime policy
 or migration changes. Repeat exact-head CI after parent synchronization.
+
+### HOME-05A stack synchronization
+
+The main branch already contains the accepted HOME-02A through HOME-04B
+foundation. Preserve its A4 strict/weighted serving SQL and candidate-first
+campaign visibility, fixture retirement/session assertions, and early
+transaction release. HOME-05A adds explicit-interest scoring and reserved
+candidate retrieval on top of that foundation. The mixed home query now
+selects campaign winners before the candidate-ID visibility lookup while
+retaining its relevance projection and complete pacing-window predicate.
+The CDN projection retains the HOME-05A 350ms/50ms budget and explicit opt-in.
+The ENOT test isolation fix is inherited from main. Do not infer either
+functional acceptance or a speedup until exact-head CI and load evidence.

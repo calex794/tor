@@ -28,6 +28,8 @@ pub struct AuthInputs {
     >,
     #[cfg(feature = "s3-free")]
     pub free_s3: Option<FreeS3Startup>,
+    #[cfg(all(feature = "s3-paid", feature = "s3-free"))]
+    pub verified_readers: Option<tor_web::free_reader_http::VerifiedReaderRuntime>,
 }
 
 /// DROP-06b runtime composition stays outside the 600-line main entrypoint.
@@ -75,6 +77,19 @@ impl AuthInputs {
     pub fn router(self) -> Result<axum::Router, Box<dyn Error>> {
         #[cfg(feature = "s3-free")]
         {
+            #[cfg(feature = "s3-paid")]
+            let readers = self.verified_readers.clone().map(|runtime| {
+                (
+                    runtime,
+                    self.accounts.clone(),
+                    self.secure,
+                    self.origin.clone(),
+                )
+            });
+            #[cfg(feature = "s3-paid")]
+            if readers.is_some() && (self.free_author.is_none() || self.paid_storage.is_none()) {
+                return Err("DROP-U selected reader requires both configured reader routes".into());
+            }
             let free_routes = self
                 .free_author
                 .as_ref()
@@ -99,10 +114,15 @@ impl AuthInputs {
                 Some(routes) => base.merge(tor_web::instrument_additional_routes(routes)),
                 None => base,
             };
-            Ok(match pack_routes {
+            let app = match pack_routes {
                 Some(routes) => app.merge(tor_web::instrument_additional_routes(routes)),
                 None => app,
-            })
+            };
+            #[cfg(feature = "s3-paid")]
+            if let Some((runtime, accounts, secure, origin)) = readers {
+                return Ok(runtime.attach(app, accounts, (secure, origin)));
+            }
+            Ok(app)
         }
         #[cfg(not(feature = "s3-free"))]
         {

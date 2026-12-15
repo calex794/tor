@@ -74,7 +74,10 @@ function fixture(name, run) {
   return {book,chapter,version,title};
 }
 async function navigate(page,item,source) {
-  const target=source==='recommendations' ? '/' : source==='search'
+  // This scenario verifies the REC acquisition path for a particular fixture.
+  // On home, that book may already occupy an organic shelf; REC13 separately
+  // verifies the real homepage REC panel with enough unused candidates.
+  const target=source==='recommendations' ? '/catalog' : source==='search'
     ? '/catalog?q='+encodeURIComponent(item.title) : '/catalog?sort=newest';
   assert.equal((await page.goto(base+target)).status(),200);
   await assertNoControls(page);

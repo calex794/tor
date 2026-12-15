@@ -1,6 +1,8 @@
 //! Atomic editorial state. B-owned discovery views remain the metadata authority.
 mod commands;
 mod home;
+mod home_policy;
+mod home_rank;
 mod pacing;
 mod report;
 mod serving;
@@ -11,10 +13,22 @@ use sqlx::{PgPool, Postgres, Transaction};
 #[derive(Clone)]
 pub struct PgEditorial {
     pool: PgPool,
+    home_rank: Option<home_rank::Cache>,
 }
 impl PgEditorial {
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            pool,
+            home_rank: None,
+        }
+    }
+
+    /// Opt in only after joint HOME-05 and HOME-PERF acceptance.
+    pub fn new_with_ranked_home(pool: PgPool) -> Self {
+        Self {
+            pool,
+            home_rank: Some(home_rank::Cache::default()),
+        }
     }
 }
 impl From<sqlx::Error> for EditorialError {
@@ -41,4 +55,17 @@ async fn limits(tx: &mut Transaction<'_, Postgres>, read: bool) -> Result<(), Ed
         .execute(&mut **tx)
         .await?;
     Ok(())
+}
+
+// Read-side setup shares the existing bounded campaign-hint protocol. The
+// transaction characteristics and SET LOCAL limits apply before the first
+// data query, without three separate setup round trips.
+async fn begin_read(pool: &PgPool) -> Result<Transaction<'static, Postgres>, EditorialError> {
+    Ok(pool
+        .begin_with(
+            "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+             SET LOCAL statement_timeout='750ms';
+             SET LOCAL lock_timeout='75ms'",
+        )
+        .await?)
 }

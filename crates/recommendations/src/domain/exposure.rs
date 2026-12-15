@@ -175,6 +175,19 @@ pub struct ExposurePlacement {
     pub previous: Counts,
 }
 
+/// Complete, unfiltered closed-window evidence needed by FLOW signals.
+/// Unlike the operator report, this contract has no page or placement details.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ExposureSignalSummary {
+    pub until_epoch: i64,
+    pub books: i64,
+    pub current: Counts,
+    pub previous: Counts,
+    pub low_observed_books: i64,
+    pub unknown_books: i64,
+    pub genres: GenreExposureSummary,
+}
+
 #[derive(Clone, Debug)]
 pub struct ExposureReport {
     pub checked_at_epoch: i64,

@@ -16,6 +16,8 @@ use tor_reading::{
 
 #[path = "drop_u_asset_browser.rs"]
 mod browser;
+#[path = "drop_u_tariff_illustrated_pack.rs"]
+mod illustrated_pack;
 #[path = "drop_u_pack_catalog.rs"]
 mod pack_catalog;
 #[path = "drop_u_tariff_illustrated.rs"]
@@ -63,11 +65,11 @@ impl VerifiedAssetSourcePort for ImageWitness {
 
 pub(super) async fn verify(
     url: &str,
-    owner: i64,
+    (owner, session): (i64, &str),
     (registry, store, kek): (&PgStorageRegistry, &S3PrivateStore, &Arc<ContentKek>),
     base_app: &Router,
 ) {
-    pack_catalog::verify(url, owner, (registry, store, kek), base_app).await;
+    pack_catalog::verify(url, (owner, session), (registry, store, kek), base_app).await;
     let catalog = PgCatalog::connect(url).await.unwrap();
     let pool = catalog.pool().clone();
     let accounts = PgAccounts::from_pool(pool.clone());
@@ -211,6 +213,7 @@ pub(super) async fn verify(
         .await
         .is_err());
     tariff_illustrated::verify_switches(url, owner, book, pinned, store, kek).await;
+    tariff_illustrated::verify_scheduled(url, (owner, session), book, pinned, (store, kek)).await;
     let current = authority
         .current_with_assets(pinned.chapter_id, None)
         .await
@@ -260,16 +263,15 @@ pub(super) async fn verify(
         PgPrivateDelivery::new(catalog.pool(), store.clone(), kek.clone(), STORE.to_owned())
             .unwrap(),
     );
-    let http = tor_web::free_reader_http::with_encrypted_single_reader_and_assets(
+    let http = tor_web::free_reader_http::VerifiedReaderRuntime::new((
+        image_source.clone(),
+        image_source.clone(),
+    ))
+    .attach(
         base_app.clone(),
         accounts.clone(),
-        false,
-        ORIGIN.to_owned(),
-        image_source.clone(),
-        ENDPOINT.to_owned(),
-        (image_source.clone(), image_source.clone()),
-    )
-    .unwrap();
+        (false, ORIGIN.to_owned()),
+    );
     let (_, browser_token) = user(&accounts, "drop-u-image-browser@tor-ci.example").await;
     let path = format!(
         "/api/v1/chapters/{chapter}/free-assets/{ASSET}?version_id={}",

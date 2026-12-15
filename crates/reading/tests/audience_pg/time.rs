@@ -304,3 +304,6 @@ async fn readonly_permissions_locks_and_invalid_input_never_become_zero() {
         .is_err());
     f.finish().await;
 }
+
+#[path = "time/closed_oracle.rs"]
+mod closed_oracle;

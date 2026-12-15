@@ -82,7 +82,7 @@ MANUAL_WORKFLOWS = {"tor-vps-staging.yml", "tor-one-click-release.yml", "chapter
 BUILD_ONLY_WORKFLOWS = {"tor-s3-candidate-build.yml"}
 # Safe local-only performance workflows run for changes to their harness, and
 # can also be started manually. They never contact live infrastructure.
-PERFORMANCE_WORKFLOWS = {"tor-http-load.yml", "tor-f04-sandbox.yml", "perf-static-import-ab.yml"}
+PERFORMANCE_WORKFLOWS = {"tor-home-unified.yml", "tor-http-load.yml", "tor-f04-sandbox.yml", "perf-static-import-ab.yml"}
 # Dedicated throwaway network-namespace ingress test: no PostgreSQL, no live hosts.
 ISOLATED_GATEWAY_WORKFLOWS = {"tor-vps-ingress.yml", "tor-fallback-edge.yml", "tor-deploy-vm.yml"}
 # Additional exact-head PG/HTTP/Chromium acceptance; never a deployment gate.
@@ -157,6 +157,11 @@ TEST_SUITES = {
     "tools/enot_import_overview.cjs": {"paid_e2e"},
     "tools/newboo_cover_visual_smoke.cjs": {"visual"},
     "tools/reader_visual_smoke.cjs": {"reader_browser"},
+    "tools/client_perf_browser.cjs": {"reader_browser"},
+    "tools/client_perf_metrics.cjs": {"reader_browser"},
+    "tools/client_perf_metrics.test.cjs": {"reader_browser"},
+    "tools/client_perf_assets_ab.cjs": {"reader_browser"},
+    "tools/client_perf_assets_ab.test.cjs": {"reader_browser"},
     "tools/auth_dialog_browser.cjs": {"reader_browser"},
     "tools/mail_browser_pg.cjs": {"reader_browser"},
     "tools/support_browser_pg.cjs": {"reader_browser"},

@@ -21,7 +21,8 @@ jobs:
     timeout-minutes: 12
     env:
       SCAN_SHA: ${{ github.sha }}
-      BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+      EVENT_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
       # Upstream v0.6.0 tag still declares crate/binary version 0.5.6.
       # Both identities are checked; the archive digest is unchanged.
       TOOL_RELEASE: 'v0.6.0'
@@ -63,10 +64,12 @@ jobs:
           }
           snapshot "$SCAN_SHA" "$root/src" "$root/report/input.sha256"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+            BASE_SHA="$(python3 tools/perf_static/merge_snapshot.py "$SCAN_SHA" "$EVENT_BASE_SHA" "$PR_HEAD_SHA")"
             test "$(git rev-parse "$SCAN_SHA^1")" = "$BASE_SHA"
             snapshot "$BASE_SHA" "$root/base-src" "$root/report/base-input.sha256"
+            printf 'BASE_SHA=%s\n' "$BASE_SHA" >> "$GITHUB_ENV"
             printf 'base=%s\ncandidate=%s\n' "$BASE_SHA" "$SCAN_SHA" > "$root/report/delta-revisions.txt"
+            printf 'event_base=%s\nactual_merge_base=%s\npr_head=%s\n' "$EVENT_BASE_SHA" "$BASE_SHA" "$PR_HEAD_SHA" | tee "$root/report/merge-parent-evidence.txt"
           fi
           printf 'commit=%s\nfiles=%s\nrelease=%s\nversion=%s\n' "$SCAN_SHA" "$(wc -l < "$root/report/input.sha256")" "$TOOL_RELEASE" "$TOOL_VERSION" | tee "$root/report/input.txt"
           # Synthetic positive controls are analyzed separately from TOR.

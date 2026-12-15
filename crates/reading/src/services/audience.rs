@@ -3,7 +3,7 @@ pub mod book_evidence;
 pub use book_evidence::{ClosedBookEvidenceReport, ClosedBookEvidenceRow, ClosedChapterCounts};
 pub mod canonical;
 pub mod closed;
-pub use closed::{ClosedReadingCounts, ClosedReadingReport};
+pub use closed::{ClosedReadingCounts, ClosedReadingQuality, ClosedReadingReport};
 pub mod intent;
 pub mod time;
 pub use time::{
