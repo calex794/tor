@@ -191,6 +191,7 @@ pub(super) async fn compare(f: &Fixture) {
     observer.close().await.unwrap();
     integrated::compare(f, &mut owner, &schema).await;
     retention::compare(&schema).await;
+    retention::compare_reuse(&mut owner, &schema).await;
 
     // Explicit cleanup of just the created relations, without CASCADE.
     for statement in [
