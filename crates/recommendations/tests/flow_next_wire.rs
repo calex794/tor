@@ -16,7 +16,11 @@ fn decode(bytes: &[u8], count: u8) -> Option<(u16, Vec<[bool; 3]>)> {
     if masks.iter().all(|v| *v == 0) {
         return None;
     }
-    if n % 8 != 0 && masks.chunks_exact(width).any(|m| m[width - 1] >> (n % 8) != 0) {
+    if n % 8 != 0
+        && masks
+            .chunks_exact(width)
+            .any(|m| m[width - 1] >> (n % 8) != 0)
+    {
         return None;
     }
     let mut at = 36 + 3 * width;
@@ -58,7 +62,15 @@ fn shared_browser_vector_preserves_occurrences_and_rejects_malformed_frames() {
     for end in 0..bytes.len() {
         assert!(decode(&bytes[..end], 65).is_none());
     }
-    for (at, value) in [(0, 2), (1, 64), (2, 0), (63, 60), (63, 187), (64, 0), (65, 0)] {
+    for (at, value) in [
+        (0, 2),
+        (1, 64),
+        (2, 0),
+        (63, 60),
+        (63, 187),
+        (64, 0),
+        (65, 0),
+    ] {
         let mut bad = bytes.clone();
         bad[at] = value;
         assert!(decode(&bad, 65).is_none());
