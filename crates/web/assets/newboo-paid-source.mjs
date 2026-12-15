@@ -103,6 +103,7 @@ async function readSelectedPaidAsset(chapter, version, id, purchase, csrf) {
     } finally {
       bitmap.close();
     }
+    verifiedMediaInfo.set(blob, { width: info.width, height: info.height });
     return blob;
   } finally {
     bytes.fill(0);
