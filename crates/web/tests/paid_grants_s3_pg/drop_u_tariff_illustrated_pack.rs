@@ -305,7 +305,12 @@ fn check_receipt(fixture: &Fixture<'_>, snapshot: &IllustratedTariffCandidate, i
     );
 }
 
-pub(super) async fn verify(url: &str, (owner, session): (i64, &str), storage: Storage<'_>) {
+pub(super) async fn verify(
+    url: &str,
+    (owner, session): (i64, &str),
+    storage: Storage<'_>,
+    base_app: &Router,
+) {
     let catalog = PgCatalog::connect(url).await.unwrap();
     let book = scalar(
         url,
@@ -370,4 +375,61 @@ pub(super) async fn verify(url: &str, (owner, session): (i64, &str), storage: St
     assert_eq!(slot_state(url, book), "0|1|t|1");
     check_receipt(&fixture, &fresh, receipt_id);
     println!("DROP_U_TARIFF_SCHEDULED_ILLUSTRATED_PACK_OK");
+    Box::pin(verify_reader(&fixture, storage, pinned, base_app)).await;
+}
+
+async fn verify_reader(
+    fixture: &Fixture<'_>,
+    storage: Storage<'_>,
+    pinned: ChapterVersionRef,
+    base_app: &Router,
+) {
+    let (_, store, kek, _) = storage;
+    let signer = Arc::new(
+        PgPrivateDelivery::new(
+            fixture.catalog.pool(),
+            store.clone(),
+            kek.clone(),
+            STORE.to_owned(),
+        )
+        .unwrap(),
+    );
+    let app = |mode| {
+        let source = Arc::new(fixture.source(storage, Effect::Normal, mode));
+        let runtime =
+            tor_web::free_reader_http::VerifiedReaderRuntime::new((source, signer.clone()));
+        runtime.attach(
+            base_app.clone(),
+            PgAccounts::from_pool(fixture.catalog.pool()),
+            (false, ORIGIN.to_owned()),
+        )
+    };
+    let chapter = pinned.chapter_id.get();
+    let version = pinned.version_id.get();
+    let path = format!("/api/v1/chapters/{chapter}/free-grant?format=source");
+    let good = app(RangeMode::Normal);
+    let response = http_get(&good, &path, None, false).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        to_bytes(response.into_body(), 64 * 1024)
+            .await
+            .unwrap()
+            .as_ref(),
+        BODY_TEXT.as_bytes()
+    );
+    assert_eq!(fixture.reads(), (6, 8));
+    let expected = hex::decode(PNG).unwrap();
+    for asset in [FIRST_IMAGE, SECOND_IMAGE] {
+        let path = format!("/api/v1/chapters/{chapter}/free-assets/{asset}?version_id={version}");
+        assert_image(http_get(&good, &path, None, false).await, &expected).await;
+    }
+    let missing = app(RangeMode::Missing);
+    let response = http_get(&missing, &path, None, false).await;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert!(to_bytes(response.into_body(), 8192)
+        .await
+        .unwrap()
+        .is_empty());
+    assert_eq!(fixture.reads(), (7, 8));
+    println!("DROP_U_RUNTIME_VERIFIED_READER_OK");
 }
