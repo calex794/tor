@@ -22,8 +22,18 @@ function seed() {
     db.hostname === '127.0.0.1' && db.pathname === '/tor_ci' &&
     db.username === 'tor_app' && db.port === '5432',
     'client perf requires disposable GitHub Actions tor_ci');
-  execFileSync('psql', [process.env.APP_URL, '-X', '-q', '-v', 'ON_ERROR_STOP=1',
-    '-f', path.join(__dirname, 'client_perf_scale_fixture.sql')], { stdio: 'inherit' });
+  let result;
+  try {
+    result = execFileSync('psql', [process.env.APP_URL, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1',
+      '-f', path.join(__dirname, 'client_perf_scale_fixture.sql')], {
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], timeout: 120000,
+      });
+  } catch {
+    throw new Error('isolated scale fixture seed failed');
+  }
+  assert.deepEqual(result.trim().split('\n'), fixtures.map(f =>
+    [f.book,f.count,f.chars].join('|')), 'seed chapter length verification');
+  console.log('TOR_CLIENT_PERF_SCALE_SEED ' + fixtures.map(f => f.count + ':' + f.chars).join(','));
 }
 
 async function rows(page) {
@@ -59,7 +69,14 @@ async function advance(page, direction, current, fixture, visited, totals) {
   const scroller = page.locator('[data-free-toc-scroll]');
   // Trigger genuine scroll events even if the previous adjustment put us on
   // an edge already. A short overlapping window must never skip a row.
-  await scroller.evaluate((el, side) => {
+  await scroller.evaluate(async (el, side) => {
+    const end = el.scrollHeight - el.clientHeight;
+    // A previous anchoring adjustment may have left us at the same edge.
+    // Move within the loaded window before scrolling to that edge again.
+    if (side === 'after' ? el.scrollTop >= end - 1 : el.scrollTop <= 1) {
+      el.scrollTop = end / 2;
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
     el.scrollTop = side === 'after' ? el.scrollHeight : 0;
   }, direction);
   await page.waitForFunction(({ side, edge }) => {
@@ -152,10 +169,12 @@ async function main(){
   try{
     const session=await browser.newBrowserCDPSession();
     for(const fixture of fixtures){
+      console.log('TOR_CLIENT_PERF_SCALE_CASE desktop ' + fixture.count);
       const result=await scenario(browser,session,fixture,['desktop',1440,900]);
       report.results.push(result);
     }
     for(const fixture of [fixtures[1],fixtures[3]]){
+      console.log('TOR_CLIENT_PERF_SCALE_CASE mobile ' + fixture.count);
       report.results.push(await scenario(browser,session,fixture,['mobile',390,844]));
     }
     report.complete=true;
