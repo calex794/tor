@@ -39,7 +39,10 @@ pub(super) fn routers(
             ),
         )
     };
-    (assemble(Arc::new(packs.clone())), assemble(Arc::new(FailingRange)))
+    (
+        assemble(Arc::new(packs.clone())),
+        assemble(Arc::new(FailingRange)),
+    )
 }
 
 async fn get(app: &Router, path: &str) -> Response {
@@ -61,8 +64,13 @@ pub(super) async fn verify(app: &Router, member: &EncryptedPackMember, available
     let version = member.pinned.version_id.get();
     let page = get(app, &format!("/reader/{chapter}")).await;
     assert_eq!(page.status(), StatusCode::OK);
-    let html = String::from_utf8(to_bytes(page.into_body(), 1024 * 1024).await.unwrap().to_vec())
-        .unwrap();
+    let html = String::from_utf8(
+        to_bytes(page.into_body(), 1024 * 1024)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
     assert!(html.contains("data-free-asset-source=\"1\""));
     assert!(!html.contains("data-free-cipher-origin="));
     let grant = get(
