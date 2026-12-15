@@ -1,7 +1,7 @@
 {
   "schema": "tor_fuzz_target_passports_v1",
   "reviewed_against": "e235deca1966ee2d0a57305b2cacddda9c6de502",
-  "scope": "Fourteen proposed targets after FUZZ-13A import/media. Final acceptance awaits exact-head CI and independently resolved media lock.",
+  "scope": "Nineteen proposed targets after FUZZ-15/16A, including final reader calibration closures and remaining exposed pure domains. Exact-head evidence pending.",
   "engine": {
     "name": "libFuzzer",
     "driver": "cargo-fuzz",
@@ -118,8 +118,8 @@
       "owner": "tor-contracts",
       "priority": "P0",
       "origin": "Immutable B-owned Markdown-derived reader geometry and untrusted bookmark coordinates; manifest itself is not a grant.",
-      "seed_count": 4,
-      "corpus_schema": "reader_manifest-bytes-v1",
+      "seed_count": 8,
+      "corpus_schema": "reader_manifest-bytes-v2",
       "harness": "fuzz/fuzz_targets/reader_manifest.rs",
       "production": [
         {
@@ -136,22 +136,24 @@
         "At most 200 blocks after grouping normalized paragraphs.",
         "UTF-16 offsets 0–100000; accepted manifest must have a nonblank readable block."
       ],
-      "generation": "Lossy UTF-8, normalize CRLF/CR; mutate block and offset from first eight bytes; check all generated block endpoints.",
+      "generation": "Lossy UTF-8, normalize CRLF/CR; mutate block and offset from first eight bytes; check all generated block endpoints. Compact FZR: descriptors generate exactly 99999/100000/100001 UTF-16 units.",
       "oracles": [
         "Join blocks equals normalized text, UTF-16 lengths and last nonblank block agree.",
         "Manifest acceptance and endpoint bounds match reference geometry.",
-        "Completion matches exact last readable block endpoint; arbitrary coordinate result compared to expected."
+        "Completion matches exact last readable block endpoint; arbitrary coordinate result compared to expected.",
+        "Interior and arbitrary completion coordinates must equal the exact last nonblank endpoint, not merely be valid."
       ],
       "controls": [
         "Blank/CRLF, supplementary Unicode, >400 paragraph seed, invalid UTF-8 replacement input.",
         "Each accepted manifest checks block boundaries, -1 offsets and i32 extremes.",
-        "Independent grouping model for every input; explicit 199/200/201 paragraphs and 99999/100000/100001 UTF-16 units."
+        "Independent grouping model for every input; explicit 199/200/201 paragraphs and 99999/100000/100001 UTF-16 units.",
+        "Three actual UTF-16 boundary descriptors and short final-block seed."
       ],
       "gaps": [
         "Browser parity, tor-reading progress validators and DB revision/entitlement remain outside target.",
         "No browser parser equivalence, tor-reading progress validators or database revision/entitlement checks."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "Repeat unchanged 25-case calibration and retain exact CI.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/reader_manifest.rs",
@@ -160,7 +162,9 @@
             "ReaderVersionManifestV1::from_markdown(&source)",
             "manifest.valid_place(",
             "manifest.is_completed_place(",
-            "i32::from_le_bytes"
+            "i32::from_le_bytes",
+            "data.strip_prefix(b\"FZR:\")",
+            "manifest.is_completed_place(block, length - 1)"
           ]
         },
         {
@@ -185,8 +189,8 @@
       "owner": "tor-contracts",
       "priority": "P0",
       "origin": "Author/import Markdown and stored guest visible-text projection; rendering only after separate authorization.",
-      "seed_count": 8,
-      "corpus_schema": "reader_preview-bytes-v1",
+      "seed_count": 12,
+      "corpus_schema": "reader_preview-bytes-v2",
       "harness": "fuzz/fuzz_targets/reader_preview.rs",
       "production": [
         {
@@ -214,15 +218,17 @@
         "Protected/source length <=50000 Unicode scalar values; safe link <=2048 bytes and restricted URL grammar.",
         "Guest output allowed 10/20/30/50%; <=2000 scalars and <=8000 bytes, strict prefix below full text, grapheme-aware boundaries."
       ],
-      "generation": "Lossy UTF-8 Markdown; protected encoding maps every nonwhitespace scalar to one synthetic private-use glyph; first byte supplies an arbitrary percentage; hand-parse generated HTML.",
+      "generation": "Lossy UTF-8 Markdown; protected encoding maps every nonwhitespace scalar to one synthetic private-use glyph; first byte supplies an arbitrary percentage; hand-parse generated HTML. FZG: compact plain text near the 2000-scalar cap.",
       "oracles": [
         "Balanced restricted HTML tags and attributes; offset within UTF-16 source; no links or plaintext glyphs in protected text.",
-        "Guest prefix bounds, percentage rejection and stored/constructed projection agreement."
+        "Guest prefix bounds, percentage rejection and stored/constructed projection agreement.",
+        "Independent fixed 2000 scalar/8000 byte policy and exact unformatted prefix, not upper bounds copied from production constants."
       ],
       "controls": [
         "Headings, emphasis, links, literal HTML, image syntax, fenced blocks, emoji/combining characters, repeated bracket and invalid byte seeds.",
         "Checks all four allowed percentages whenever projection construction succeeds.",
-        "Positive safe links, negative URL grammar, failing encoder, exact 50000/50001 scalar bounds and plain guest prefix controls."
+        "Positive safe links, negative URL grammar, failing encoder, exact 50000/50001 scalar bounds and plain guest prefix controls.",
+        "Four compact plain-text prefix fixtures around the 50 percent cap including emoji."
       ],
       "gaps": [
         "HTML oracle remains restricted-string based; independent grapheme and full browser semantics still needed.",
@@ -230,7 +236,7 @@
         "No direct independent grapheme/visible-text oracle; 50000-scalar limit unreachable in current smoke.",
         "Stored prefix/digest binding and web response authorization remain separate."
       ],
-      "next": "FUZZ-07: measure source coverage after exact-head controls pass; address remaining target-specific gaps in subsequent FUZZ-09/10/12/13 work.",
+      "next": "Repeat existing preview-cap mutation; browser parity remains runtime evidence.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/reader_preview.rs",
@@ -239,7 +245,9 @@
             "render(&source)",
             "render_protected(&source",
             "GuestPrefix::from_source(source)",
-            "excerpt_from_projection("
+            "excerpt_from_projection(",
+            "fn check_plain_prefix(",
+            "data.strip_prefix(b\"FZG:\")"
           ]
         },
         {
@@ -857,8 +865,8 @@
       "owner": "tor-accounts",
       "priority": "P0",
       "origin": "Registration and legacy login mailbox strings, optional explicit display name, password reset and change inputs.",
-      "seed_count": 8,
-      "corpus_schema": "account_validation-bytes-v1",
+      "seed_count": 12,
+      "corpus_schema": "account_validation-bytes-v2",
       "harness": "fuzz/fuzz_targets/account_validation.rs",
       "production": [
         {
@@ -884,26 +892,41 @@
             "pub fn password_reset(",
             "pub fn login("
           ]
+        },
+        {
+          "path": "crates/accounts/src/services/login_identity.rs",
+          "symbols": [
+            "pub fn login_identity(",
+            "pub enum LoginIdentity"
+          ]
+        },
+        {
+          "path": "crates/accounts/src/services/profile.rs",
+          "symbols": [
+            "pub fn normalize_handle("
+          ]
         }
       ],
       "limits": [
         "Mailbox normalized identity <=254 bytes; ASCII dot-atom local part <=64; DNS labels <=63; registration rejects control characters even before trimming.",
         "Display name 1–80 Unicode scalar values after trim, no control or normalized private mailbox; password 12–128 scalars, <=512 bytes; legacy login/current password nonempty and <=512 bytes."
       ],
-      "generation": "Lossy UTF-8 field adapter, arbitrary mailbox and credential fields, structured ASCII mailbox length/error modes and explicit Unicode/password boundary controls.",
+      "generation": "Lossy UTF-8 field adapter, arbitrary mailbox and credential fields, structured ASCII mailbox length/error modes and explicit Unicode/password boundary controls. Exercise real email/handle login dispatch and reserved-handle grammar.",
       "oracles": [
         "Legacy normalization and password policy against independent scalar-count and identity predicates; registration success/rejection composed from the actual mailbox result plus independent display-name/password predicates.",
         "Transport output ASCII DNS/local-part properties, stable delivery normalization, registration identity roundtrip; independent expected acceptance for structured ASCII local/label boundary cases.",
-        "Explicit-name optional registration agrees with named registration; reset/change confirmation and legacy bounds checked."
+        "Explicit-name optional registration agrees with named registration; reset/change confirmation and legacy bounds checked.",
+        "Independent handle normalization, reserved-name rejection, disjoint email/handle identity and idempotence."
       ],
       "controls": [
-        "Deterministic local 64/65, label 63/64, mailbox 254/255 byte limits, IDNA example, malformed and legacy addresses; name 0/1/80/81 and password 11/12/128/129 scalar boundaries including four-byte Unicode; legacy 512/513-byte controls."
+        "Deterministic local 64/65, label 63/64, mailbox 254/255 byte limits, IDNA example, malformed and legacy addresses; name 0/1/80/81 and password 11/12/128/129 scalar boundaries including four-byte Unicode; legacy 512/513-byte controls.",
+        "Four alias seeds plus valid/reserved handle controls."
       ],
       "gaps": [
         "No independent general IDNA implementation; arbitrary Unicode mailboxes use metamorphic and output checks, not an independent full acceptance oracle.",
         "Lossy UTF-8 adapter not a raw form decoder. Omitted-name OS RNG, login identifier routing, Argon2, DNS, rate limiting, token grammar, reset consumption, session/DB ownership and races remain separate."
       ],
-      "next": "FUZZ-10C recovery/session state and HTTP/PG corroboration; exact integrated head CI.",
+      "next": "Cookie/CSRF, return-target and live account authority stay separately recorded.",
       "harness_evidence": [
         {
           "path": "fuzz/fuzz_targets/account_validation.rs",
@@ -919,7 +942,8 @@
             "fn check_mailbox(",
             "fn check_credentials(",
             "fn check_ascii_boundary(",
-            "fn exact_account_boundaries("
+            "fn exact_account_boundaries(",
+            "fn check_login_alias("
           ]
         }
       ],
@@ -929,7 +953,9 @@
         "scope": [
           "crates/accounts/src/domain/mod.rs",
           "crates/accounts/src/domain/email.rs",
-          "crates/accounts/src/services/validation.rs"
+          "crates/accounts/src/services/validation.rs",
+          "crates/accounts/src/services/login_identity.rs",
+          "crates/accounts/src/services/profile.rs"
         ]
       },
       "isolation": "Synthetic UTF-8 strings; no credential storage, password hashing, DNS, live network, database or real accounts."
@@ -1209,6 +1235,324 @@
         ]
       },
       "isolation": "Synthetic in-memory raster only; no files, network, database, actual images or upload."
+    },
+    {
+      "id": "reading_progress",
+      "owner": "tor-reading",
+      "priority": "P0",
+      "origin": "Version-pinned reading positions and sync JSON decimal identities.",
+      "seed_count": 6,
+      "corpus_schema": "reading_progress-bytes-v1",
+      "harness": "fuzz/fuzz_targets/reading_progress.rs",
+      "production": [
+        {
+          "path": "crates/reading/src/services/progress.rs",
+          "symbols": [
+            "pub fn valid_text_place(",
+            "pub fn is_completed_place(",
+            "pub fn valid_place("
+          ]
+        },
+        {
+          "path": "crates/reading/src/services/sync.rs",
+          "symbols": [
+            "pub fn positive_id(",
+            "pub fn checked_place("
+          ]
+        }
+      ],
+      "limits": [
+        "Positive i64 IDs, <=19 ASCII decimal digits; block 1–200 and offset 0–100000; nonnegative revision."
+      ],
+      "generation": "Arbitrary bounded bytes plus structured valid and invalid fixtures on real production functions.",
+      "oracles": [
+        "Independent decimal accumulation, scalar-derived UTF-16 lengths and last nonblank block endpoint; arbitrary and exact boundaries."
+      ],
+      "controls": [
+        "Six synthetic starter inputs plus deterministic exact-boundary release tests."
+      ],
+      "gaps": [
+        "SQL revision race, edition pin and access checks remain runtime integration; not a reading attention oracle."
+      ],
+      "next": "Accept exact-head CI and coverage; corroborate with the existing isolated runtime tests.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/reading_progress.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_reading_progress(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/reading_progress.rs",
+          "anchors": [
+            "pub fn check_reading_progress(",
+            "#[test]"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/reading/src/services/progress.rs",
+          "crates/reading/src/services/sync.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no database, external provider, live network, credentials or customer content."
+    },
+    {
+      "id": "recommendation_feedback",
+      "owner": "tor-recommendations",
+      "priority": "P0",
+      "origin": "REC-13 assignment feedback, visibility qualification and attribution observation.",
+      "seed_count": 6,
+      "corpus_schema": "recommendation_feedback-bytes-v1",
+      "harness": "fuzz/fuzz_targets/recommendation_feedback.rs",
+      "production": [
+        {
+          "path": "crates/recommendations/src/domain/feedback.rs",
+          "symbols": [
+            "pub fn observation(",
+            "pub fn valid_token(",
+            "pub fn token_digest(",
+            "pub fn book_id(",
+            "pub fn rollout_allowed(",
+            "pub fn qualified("
+          ]
+        },
+        {
+          "path": "crates/recommendations/src/services/feedback.rs",
+          "symbols": [
+            "pub fn validate_actor(",
+            "pub fn validate_revision("
+          ]
+        }
+      ],
+      "limits": [
+        "43 ASCII URL-safe token bytes; canonical positive ID, revision 0..i64::MAX excluding MAX; visibility <=1000, <=60000ms; 72h observation."
+      ],
+      "generation": "Arbitrary bounded bytes plus structured valid and invalid fixtures on real production functions.",
+      "oracles": [
+        "Independent token/ID predicate, digest, rollout bucket, impression thresholds and i128 time-state table; missing evidence never classified as no verified start."
+      ],
+      "controls": [
+        "Six synthetic starter inputs plus deterministic exact-boundary release tests."
+      ],
+      "gaps": [
+        "Live preferences/exclusions, SQL budget and retention, consent and assignment ownership remain REC integration."
+      ],
+      "next": "Accept exact-head CI and coverage; corroborate with the existing isolated runtime tests.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/recommendation_feedback.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_recommendation_feedback(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/recommendation_feedback.rs",
+          "anchors": [
+            "pub fn check_recommendation_feedback(",
+            "#[test]"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/recommendations/src/domain/feedback.rs",
+          "crates/recommendations/src/services/feedback.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no database, external provider, live network, credentials or customer content."
+    },
+    {
+      "id": "search_filters",
+      "owner": "tor-search",
+      "priority": "P0",
+      "origin": "Public discovery query, facets and numeric keyset cursor.",
+      "seed_count": 6,
+      "corpus_schema": "search_filters-bytes-v1",
+      "harness": "fuzz/fuzz_targets/search_filters.rs",
+      "production": [
+        {
+          "path": "crates/search/src/domain/mod.rs",
+          "symbols": [
+            "pub fn validate(",
+            "pub fn normalize_genre(",
+            "pub fn normalize_language(",
+            "pub fn validate_facets(",
+            "pub fn validate_browse(",
+            "pub fn parse("
+          ]
+        }
+      ],
+      "limits": [
+        "Term 80 Unicode scalars, genre 40 normalized scalars, language 32 ASCII bytes, page 1–100, canonical positive cursor."
+      ],
+      "generation": "Arbitrary bounded bytes plus structured valid and invalid fixtures on real production functions.",
+      "oracles": [
+        "Independent grammar, decimal overflow, filter presence, whitespace and casing normalization; accepted canonical facets idempotent."
+      ],
+      "controls": [
+        "Six synthetic starter inputs plus deterministic exact-boundary release tests."
+      ],
+      "gaps": [
+        "Private lexical cursor codec has existing ordinary unit controls including NUL and UTF-8; SQL pagination/collation/access remain integration, not covered here."
+      ],
+      "next": "Accept exact-head CI and coverage; corroborate with the existing isolated runtime tests.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/search_filters.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_search_filters(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/search_filters.rs",
+          "anchors": [
+            "pub fn check_search_filters(",
+            "#[test]"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/search/src/domain/mod.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no database, external provider, live network, credentials or customer content."
+    },
+    {
+      "id": "editorial_commands",
+      "owner": "tor-ads",
+      "priority": "P0",
+      "origin": "Nonfinancial editorial campaign command normalization and schedule.",
+      "seed_count": 6,
+      "corpus_schema": "editorial_commands-bytes-v1",
+      "harness": "fuzz/fuzz_targets/editorial_commands.rs",
+      "production": [
+        {
+          "path": "crates/ads/src/domain/editorial.rs",
+          "symbols": [
+            "impl CampaignSpec",
+            "pub fn normalize(",
+            "pub fn valid_command_key(",
+            "pub enum Action"
+          ]
+        }
+      ],
+      "limits": [
+        "UTC integer seconds, epoch to 3000-01-01, duration 1..366 days, priority 0–100, positive IDs and view targets only for home promo."
+      ],
+      "generation": "Arbitrary bounded bytes plus structured valid and invalid fixtures on real production functions.",
+      "oracles": [
+        "Fixed known UTC/offset-equivalent date table, independent i128 interval and action/revision/details predicate; exact normalized serialization."
+      ],
+      "controls": [
+        "Six synthetic starter inputs plus deterministic exact-boundary release tests."
+      ],
+      "gaps": [
+        "Moderator/admin authorization, live state transitions, scheduling and database idempotency remain PG; no advertising payment claims."
+      ],
+      "next": "Accept exact-head CI and coverage; corroborate with the existing isolated runtime tests.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/editorial_commands.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_editorial_commands(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/editorial_commands.rs",
+          "anchors": [
+            "pub fn check_editorial_commands(",
+            "#[test]"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/ads/src/domain/editorial.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no database, external provider, live network, credentials or customer content."
+    },
+    {
+      "id": "mail_feedback",
+      "owner": "tor-mail",
+      "priority": "P0",
+      "origin": "Signed mail-provider feedback relay and bounded event parser.",
+      "seed_count": 6,
+      "corpus_schema": "mail_feedback-bytes-v1",
+      "harness": "fuzz/fuzz_targets/mail_feedback.rs",
+      "production": [
+        {
+          "path": "crates/mail/src/domain/postbox/mod.rs",
+          "symbols": [
+            "pub fn parse(",
+            "const MAX_EVENT_BYTES: usize = 65536",
+            "fn single_recipient(",
+            "fn marker_token("
+          ]
+        },
+        {
+          "path": "crates/mail/src/domain/postbox/relay.rs",
+          "symbols": [
+            "pub fn from_hex(",
+            "pub fn authenticate(",
+            "const MAX_SKEW_SECONDS: u64 = 300"
+          ]
+        }
+      ],
+      "limits": [
+        "65536 bytes, canonical u64 timestamp within 300 seconds, lowercase 64-hex HMAC, bound identity and single actionable recipient."
+      ],
+      "generation": "Arbitrary bounded bytes plus structured valid and invalid fixtures on real production functions.",
+      "oracles": [
+        "Independent synthetic HMAC composition and exact timestamp rejection; signed valid/foreign/ignored/malformed event cases and raw authenticated parser equivalence."
+      ],
+      "controls": [
+        "Six synthetic starter inputs plus deterministic exact-boundary release tests."
+      ],
+      "gaps": [
+        "No real provider, SMTP, secret, suppression write or durable replay. Python relay reduction and DB suppression remain integration."
+      ],
+      "next": "Accept exact-head CI and coverage; corroborate with the existing isolated runtime tests.",
+      "harness_evidence": [
+        {
+          "path": "fuzz/fuzz_targets/mail_feedback.rs",
+          "anchors": [
+            "fuzz_target!",
+            "check_mail_feedback(data)"
+          ]
+        },
+        {
+          "path": "fuzz/src/mail_feedback.rs",
+          "anchors": [
+            "pub fn check_mail_feedback(",
+            "#[test]"
+          ]
+        }
+      ],
+      "state": "implemented_smoke_only",
+      "coverage": {
+        "status": "not_measured",
+        "scope": [
+          "crates/mail/src/domain/postbox/mod.rs",
+          "crates/mail/src/domain/postbox/relay.rs"
+        ]
+      },
+      "isolation": "Synthetic in-memory values only; no database, external provider, live network, credentials or customer content."
     }
   ],
   "quality": {

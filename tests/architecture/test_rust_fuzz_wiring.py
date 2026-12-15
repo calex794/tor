@@ -12,6 +12,8 @@ TARGETS = {
     "import_text", "import_zip", "import_docx", "crypto_envelope", "free_pack_proof",
     "direct_entitlement", "account_validation",
     "finance_commands", "finance_allocation", "media_decode",
+    "reading_progress", "recommendation_feedback", "search_filters",
+    "editorial_commands", "mail_feedback",
 }
 
 
@@ -24,10 +26,12 @@ class RustFuzzWiringTests(unittest.TestCase):
         self.assertEqual(set(manifest["dependencies"]), {
             "libfuzzer-sys", "tor-contracts", "tor-storage", "tor-books",
             "tor-commerce", "tor-accounts", "tor-ingest", "image",
-            "zip", "aes-gcm", "flate2",
+            "zip", "aes-gcm", "flate2", "serde_json",
+            "tor-reading", "tor-recommendations", "tor-search", "tor-ads", "tor-mail",
         })
         self.assertEqual(manifest["dependencies"]["libfuzzer-sys"], "=0.4.13")
-        for name in ("tor-contracts", "tor-storage", "tor-books", "tor-commerce", "tor-accounts", "tor-ingest"):
+        for name in ("tor-contracts", "tor-storage", "tor-books", "tor-commerce", "tor-accounts", "tor-ingest",
+                     "tor-reading", "tor-recommendations", "tor-search", "tor-ads", "tor-mail"):
             self.assertFalse(manifest["dependencies"][name]["default-features"])
             self.assertNotIn("features", manifest["dependencies"][name])
         self.assertEqual({entry["name"] for entry in manifest["bin"]}, TARGETS)
@@ -48,6 +52,8 @@ class RustFuzzWiringTests(unittest.TestCase):
         self.assertIn(("tor-accounts", "0.1.0"), packages)
         self.assertIn(("tor-ingest", "0.1.0"), packages)
         self.assertIn(("image", "0.25.10"), packages)
+        for name in ("tor-reading", "tor-recommendations", "tor-search", "tor-ads", "tor-mail"):
+            self.assertIn((name, "0.1.0"), packages)
         self.assertIn(("zip", "9.8.2"), packages)
 
     def test_deterministic_nonempty_seed_corpus(self):
@@ -62,7 +68,7 @@ class RustFuzzWiringTests(unittest.TestCase):
                 return {p.relative_to(root): p.read_bytes() for p in root.rglob("*") if p.is_file()}
             original = files(first)
             self.assertEqual(original, files(second))
-            self.assertEqual(len(original), 130)
+            self.assertEqual(len(original), 172)
             self.assertTrue(all(0 < len(value) <= 16_384 for value in original.values()))
 
     def test_workflow_fails_closed_and_keeps_reproduction_evidence(self):
@@ -87,6 +93,8 @@ class RustFuzzWiringTests(unittest.TestCase):
         self.assertIn("crates/commerce/**", workflow)
         self.assertIn("crates/accounts/**", workflow)
         self.assertIn("crates/ingest/**", workflow)
+        for crate in ("reading", "recommendations", "search", "ads", "mail"):
+            self.assertIn(f"crates/{crate}/**", workflow)
         self.assertNotIn("cp Cargo.lock fuzz/Cargo.lock", workflow)
         self.assertNotIn("continue-on-error", workflow)
         self.assertNotIn("pull_request_target", workflow)
