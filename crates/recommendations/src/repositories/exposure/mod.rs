@@ -14,6 +14,7 @@ mod home_pacing;
 pub use home_pacing::{HomeObservation, HomeObservationSnapshot};
 mod readiness;
 mod report;
+mod signal_summary;
 mod write;
 
 #[derive(Clone)]
