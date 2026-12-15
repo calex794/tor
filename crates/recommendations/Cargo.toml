@@ -17,3 +17,4 @@ base64 = "0.22"
 tokio.workspace = true
 
 [dev-dependencies]
+hmac = "0.12"
