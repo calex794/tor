@@ -7,6 +7,7 @@ mod journal;
 mod model;
 #[cfg(test)]
 mod ranked;
+pub(super) mod route;
 #[cfg(test)]
 mod select;
 mod snapshot;
@@ -73,17 +74,27 @@ impl Cache {
         // both the DB checkout and old Arc before allowing the publisher
         // to catch up; otherwise our readers can obstruct generation retention.
         drop(generation);
+        let attempt = route::Attempt::new("stale_retry");
         self.refresh(pool, Some(observed));
         let Some(replacement) = self.replacement_after(observed).await else {
+            attempt.finish("miss");
             return Err(EditorialError::Unavailable);
         };
         // At most one retry, under a fresh RR snapshot and the same complete
         // authority/hydration gate. Never reuse the first transaction's
         // user state, exclusions or revision check to authorize newer rows.
-        let rows = Self::read(pool, &replacement, viewer, interests, excluded).await?;
+        let rows = match Self::read(pool, &replacement, viewer, interests, excluded).await {
+            Ok(rows) => rows,
+            Err(error) => {
+                attempt.finish("error");
+                return Err(error);
+            }
+        };
         if let Some(rows) = rows {
+            attempt.finish("hit");
             return Ok(rows);
         }
+        attempt.finish("miss");
         let observed = replacement.token;
         drop(replacement);
         self.refresh(pool, Some(observed));
