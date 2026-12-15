@@ -13,6 +13,8 @@ use tor_recommendations::{
 mod current_analytics;
 #[path = "exposure_pg/fixtures.rs"]
 mod fixtures;
+#[path = "exposure_pg/flow_next_journal.rs"]
+mod flow_next_journal;
 #[path = "exposure_pg/flow_next_storage.rs"]
 mod flow_next_storage;
 #[path = "exposure_pg/report.rs"]
@@ -126,6 +128,7 @@ async fn events_are_atomic_restart_safe_and_never_create_reader_identity() {
     let forbidden:i64=sqlx::query_scalar("SELECT count(*) FROM information_schema.columns WHERE table_name IN ('flow_observation_proofs','flow_observation_hourly') AND column_name ~ '(user|actor|subject|session|cookie|ip_address|referrer|url)'").fetch_one(&f.pool).await.unwrap();
     assert_eq!(forbidden, 0);
     flow_next_storage::compare_storage(&f).await;
+    flow_next_journal::compare_journal(&f).await;
     f.cleanup().await;
 }
 
