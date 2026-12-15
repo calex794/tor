@@ -12,6 +12,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   real-ttl:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     services:
@@ -51,14 +52,14 @@ jobs:
         run: bash tools/ci_prepare_isolated_pg.sh
       - name: Apply real migrations twice
         run: |
-          DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
-          DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
+          DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
+          DATABASE_URL="$MIGRATOR_URL" cargo run --locked -p tor-migrations --bin tor-migrate
       - name: Real-clock journal and automatic vacuum
         env:
           TOR_CI_FLOW_NEXT_TTL_SOAK: '1'
         run: |
           set -o pipefail
-          cargo test -p tor-recommendations --test exposure_pg events_are_atomic_restart_safe_and_never_create_reader_identity -- --ignored --test-threads=1 --nocapture | tee "$RUNNER_TEMP/flow-next-real-ttl.log"
+          cargo test --locked -p tor-recommendations --test exposure_pg events_are_atomic_restart_safe_and_never_create_reader_identity -- --ignored --test-threads=1 --nocapture | tee "$RUNNER_TEMP/flow-next-real-ttl.log"
           grep -q '^FLOW_NEXT_REAL_TTL_COUNTS_OK ' "$RUNNER_TEMP/flow-next-real-ttl.log"
       - uses: actions/upload-artifact@v4
         if: always()

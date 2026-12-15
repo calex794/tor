@@ -140,13 +140,12 @@ pub(super) async fn compare(schema: &str) {
         "no automatic count-table vacuum observed"
     );
     let final_total = total(&mut cleaner).await;
-    let (retained, closed): (i64, i64) = sqlx::query_as(
-        "SELECT count(*),count(*) FILTER (WHERE closed) FROM fn_page WHERE id>=$1",
-    )
-    .bind(FIRST)
-    .fetch_one(&mut cleaner)
-    .await
-    .unwrap();
+    let (retained, closed): (i64, i64) =
+        sqlx::query_as("SELECT count(*),count(*) FILTER (WHERE closed) FROM fn_page WHERE id>=$1")
+            .bind(FIRST)
+            .fetch_one(&mut cleaner)
+            .await
+            .unwrap();
     let reaped = issued - retained;
     assert!(reaped > 0);
     assert_eq!(
