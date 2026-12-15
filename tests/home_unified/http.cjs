@@ -7,6 +7,7 @@ const {execFile,execFileSync} = require('node:child_process');
 const {setTimeout: sleep} = require('node:timers/promises');
 const {parseDiagnostics,newCohort,cohortSummary,selfTest,percentile,statementDelta}=require('./diagnostics.cjs');
 const {probeHydration}=require('./hydrate_probe.cjs');
+const {probeSignalSummary}=require('./signal_probe.cjs');
 const agent = new http.Agent({keepAlive:true, maxSockets:256});
 const pg = sql => execFileSync('psql',['-XAtq','-h','127.0.0.1','-U','postgres','-d','tor_ci',
   '-v','ON_ERROR_STOP=1','-c',sql], {encoding:'utf8'}).trim();
@@ -49,6 +50,10 @@ function database() {
 // used solely inside CASE, never returned to the runner or stored in logs.
 function statementStats() {
   const sql = "WITH classified AS (SELECT CASE "+
+    "WHEN query LIKE '%catalogue_groups AS MATERIALIZED%' AND query LIKE '%live_observed AS MATERIALIZED%' THEN 'flow_signal_summary' "+
+    "WHEN query LIKE '%eligible AS MATERIALIZED%' AND query LIKE '%per_book AS MATERIALIZED%' AND query LIKE '%flow_observation_hourly%' THEN 'flow_exposure_report' "+
+    "WHEN query LIKE '%INSERT INTO flow_observation_proofs%' AND query LIKE '%flow_observation_hourly%' THEN 'flow_register' "+
+    "WHEN query LIKE '%flow_observation_proofs%' AND query LIKE '%DELETE%' THEN 'flow_prune' "+
     "WHEN query LIKE '%requested%' AND query LIKE '%score_genres%' THEN 'home_hydrate' "+
     "WHEN query LIKE '%rotating_editorial%' THEN 'home_reference' "+
     "WHEN query LIKE '%weighted_terms%' THEN 'interests' "+
@@ -68,6 +73,23 @@ function statementStats() {
     "sum(temp_blks_written) AS temp_written FROM classified GROUP BY category) "+
     "SELECT coalesce(jsonb_object_agg(category,to_jsonb(totals)-'category'),'{}'::jsonb) FROM totals";
   return JSON.parse(pg(sql));
+}
+
+// Durable collector counters are observed only in this disposable fixture.
+function flowState(){
+  const state=JSON.parse(pg("SELECT jsonb_build_object("+
+    "'live',(SELECT live_proofs FROM flow_observation_state WHERE singleton),"+
+    "'opportunities',(SELECT coalesce(sum(opportunities),0) FROM flow_observation_hourly),"+
+    "'dropped_seen',(SELECT coalesce(sum(dropped_seen),0) FROM flow_observation_epochs),"+
+    "'failed_seen',(SELECT coalesce(sum(failed_seen),0) FROM flow_observation_epochs))"));
+  if(Object.values(state).some(v=>!Number.isSafeInteger(v)||v<0)) throw Error('invalid FLOW state');
+  return state;
+}
+function flowDelta(before,after){
+  return {live_before:before.live,live_after:after.live,capacity:100000,
+    opportunities:after.opportunities-before.opportunities,
+    checkpoint_dropped:after.dropped_seen-before.dropped_seen,
+    checkpoint_failed:after.failed_seen-before.failed_seen};
 }
 
 const ticks = Number(execFileSync('getconf',['CLK_TCK'],{encoding:'utf8'}));
@@ -100,7 +122,7 @@ async function changeTags(){
 
 async function stage(pid,rate,mode,round) {
   const seconds=10, total=rate*seconds;
-  const epoch_before=revision();
+  const epoch_before=revision(), flowBefore=flowState();
   const before=database(), statementsBefore=statementStats(), start=processStats(pid);
   const counts={complete:0,incomplete:0,duplicate:0,forbidden:0,error:0,dropped:0};
   const samples=[], completeSamples=[], pending=new Set();
@@ -143,14 +165,14 @@ async function stage(pid,rate,mode,round) {
   await sleep(1200);
   const delta=database().map((v,i)=>Math.round(v-before[i]));
   const pg_statement_groups=statementDelta(statementsBefore,statementStats());
-  const epoch_after=revision();
+  const epoch_after=revision(), flow=flowDelta(flowBefore,flowState());
   const keys=['commits','rollbacks','hits','reads','temp_bytes','sql_calls','sql_exec_ms','indexed_hydrates','reference_queries','weighted_reads'];
   const pg_stats=Object.fromEntries(keys.map((k,i)=>[k,delta[i]]));
   const diagnostics=parseDiagnostics(readFileSync(process.env.RUNNER_TEMP+'/tor-home-server.log','utf8'),begin,finished);
   const by_cohort=Object.fromEntries(Object.entries(cohorts).map(([key,c])=>[key,cohortSummary(c,wall)]));
   const offered=Object.values(by_cohort).reduce((sum,c)=>sum+c.offered,0);
   if(offered!==total) throw Error('cohort accounting mismatch');
-  const outcome={rate,mode,round,seconds,total,edit_ms,epoch_before,epoch_after,epoch_unchanged:epoch_before===epoch_after,...diagnostics,...counts,by_cohort,complete_per_second:+(counts.complete/wall).toFixed(1),
+  const outcome={rate,mode,round,seconds,total,edit_ms,epoch_before,epoch_after,epoch_unchanged:epoch_before===epoch_after,flow,...diagnostics,...counts,by_cohort,complete_per_second:+(counts.complete/wall).toFixed(1),
     p50_ms:percentile(samples,.50),p95_ms:percentile(samples,.95),p99_ms:percentile(samples,.99),
     complete_p95_ms:percentile(completeSamples,.95),web_cpu_pct:Math.round(100*(end.cpu-start.cpu)/wall),web_peak_mib:Math.ceil(peak),
     web_lifetime_peak_mib:Math.ceil(end.hwm),pg_stats,pg_statement_groups};
@@ -218,6 +240,7 @@ async function main(){
     invalid=invalidStage(r)||invalid;
   }
   // Saturation is evidence; missing evidence is not a successful load run.
+  probeSignalSummary();
   if(invalid||!cleanPairs) throw Error('invalid sample: verify hydration, sessions, ACL, duplicates, shelf and matched epochs');
 }
 module.exports={validate};
