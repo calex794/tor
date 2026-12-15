@@ -187,6 +187,7 @@ pub(super) async fn compare(f: &Fixture) {
             .await
             .unwrap();
     assert_eq!(receipts, (4, 4));
+    projection::compare(&mut observer).await;
     observer.close().await.unwrap();
 
     // Explicit cleanup of just the created relations, without CASCADE.
@@ -205,5 +206,5 @@ pub(super) async fn compare(f: &Fixture) {
         .await
         .unwrap();
     owner.close().await.unwrap();
-    println!("FLOW_NEXT_RECOVERY_OK logged=3 pages=2 receipts=4 parallel=true backend_loss=true");
+    evidence("FLOW_NEXT_RECOVERY_OK logged=3 pages=2 receipts=4 parallel=true backend_loss=true");
 }
