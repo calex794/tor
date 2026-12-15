@@ -1,0 +1,4 @@
+//! Bounded page protocol primitives. The collector owns durable admission and projection.
+pub mod manifest;
+pub mod wire;
+pub mod witness;

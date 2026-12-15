@@ -170,6 +170,36 @@ fn independent_hmac_vector_and_exact_ttl() {
     let key = old_key();
     let (tag, row) = issue(key, nonce(), ISSUED, organic(&[42, 42])).unwrap();
     assert_eq!(tag, expected);
+    use tor_recommendations::domain::flow_engine::witness as engine;
+    let ring = engine::Keyring::new(engine::Key::new(key.id, key.bytes).unwrap(), None).unwrap();
+    let stored = engine::Witness {
+        key_id: row.key_id,
+        nonce: row.nonce,
+        issued_ms: row.issued_ms,
+        expires_ms: row.expires_ms,
+        manifest: row.manifest.clone(),
+        digest: row.digest,
+    };
+    let cards = ring.verify(&expected, &stored, ISSUED).unwrap();
+    assert_eq!(cards.len(), 2);
+    assert!(cards.iter().all(|card| card.book_id == 42));
+    assert!(ring.verify(&expected, &stored, ISSUED + TTL_MS).is_none());
+    assert!(ring.verify(&expected, &stored, ISSUED - 1).is_none());
+    assert!(ring.authenticate(&expected, &stored).is_some());
+    let (a, first) = ring.issue(ISSUED, &cards).unwrap();
+    let (b, second) = ring.issue(ISSUED, &cards).unwrap();
+    assert_ne!(a, b);
+    assert_ne!(first.digest, second.digest);
+    assert_eq!(ring.verify(&a, &first, ISSUED), Some(cards.clone()));
+    assert!(ring.verify(&a, &second, ISSUED).is_none());
+    let rotated = engine::Keyring::new(
+        engine::Key::new(8, [91; 32]).unwrap(),
+        Some(engine::Key::new(key.id, key.bytes).unwrap()),
+    )
+    .unwrap();
+    assert_eq!(rotated.verify(&a, &first, ISSUED), Some(cards));
+    assert!(engine::Key::new(0, key.bytes).is_none());
+    assert!(engine::Key::new(7, [0; 32]).is_none());
     assert_eq!(verify(&[key], &tag, &row, ISSUED), Some(2));
     assert_eq!(verify(&[key], &tag, &row, ISSUED + TTL_MS - 1), Some(2));
     assert_eq!(verify(&[key], &tag, &row, ISSUED + TTL_MS), None);

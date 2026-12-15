@@ -207,18 +207,25 @@ fn canonical_manifest_roundtrip_and_malformed_input() {
         let ads = cards.iter().filter(|c| c.editorial.is_some()).count();
         assert_eq!(packed.len(), 2 + count * 9 + ads * 16);
         assert_eq!(unpack(&packed).unwrap(), cards);
+        use tor_recommendations::domain::flow_engine::manifest as engine;
+        assert_eq!(engine::pack(&cards).unwrap(), packed);
+        assert_eq!(engine::unpack(&packed).unwrap(), cards);
         for end in 0..packed.len() {
             assert!(unpack(&packed[..end]).is_err());
+            assert!(engine::unpack(&packed[..end]).is_err());
         }
         let mut extra = packed.clone();
         extra.push(0);
         assert!(unpack(&extra).is_err());
+        assert!(engine::unpack(&extra).is_err());
         let mut invalid_tag = packed.clone();
         invalid_tag[10] = 255;
         assert!(unpack(&invalid_tag).is_err());
+        assert!(engine::unpack(&invalid_tag).is_err());
         let mut invalid_book = packed;
         invalid_book[2..10].fill(0);
         assert!(unpack(&invalid_book).is_err());
+        assert!(engine::unpack(&invalid_book).is_err());
     }
     assert!(pack(&[]).is_err());
     assert!(pack(&cards(MAX_CARDS + 1)).is_err());
