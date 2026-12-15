@@ -324,7 +324,7 @@ pub(super) async fn compare_journal(f: &Fixture) {
     )
     .bind(payload([high, high, 0]))
     .bind(wire(high))
-    .execute(&mut *conn)
+    .execute(&mut conn)
     .await
     .unwrap();
     assert_eq!(append(&mut conn, 2, 2, a, mask).await, Ack::Expired);
@@ -338,7 +338,7 @@ pub(super) async fn compare_journal(f: &Fixture) {
     let slots: Vec<(i32, i32, i32, i32)> = sqlx::query_as(
         "SELECT slot,rendered,viewed,clicked FROM fn_count WHERE page=1 ORDER BY slot",
     )
-    .fetch_all(&mut *conn)
+    .fetch_all(&mut conn)
     .await
     .unwrap();
     for (slot, rendered, viewed, clicked) in slots {
@@ -350,7 +350,7 @@ pub(super) async fn compare_journal(f: &Fixture) {
         "SELECT bool_and(b.accepted_at>=p.issued_at AND b.accepted_at<p.expires_at)
          FROM fn_batch b JOIN fn_page p ON p.id=b.page",
     )
-    .fetch_one(&mut *conn)
+    .fetch_one(&mut conn)
     .await
     .unwrap();
     assert!(timestamps_ok);
@@ -360,7 +360,7 @@ pub(super) async fn compare_journal(f: &Fixture) {
         "DROP TABLE pg_temp.fn_page",
     ] {
         sqlx::query(sqlx::AssertSqlSafe(statement))
-            .execute(&mut *conn)
+            .execute(&mut conn)
             .await
             .unwrap();
     }
