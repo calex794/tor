@@ -167,6 +167,8 @@ TEST_SUITES = {
     "tools/client_perf_scale_fixture.sql": {"reader_browser"},
     "tools/client_perf_session.cjs": {"reader_browser"},
     "tools/client_perf_session_fixture.sql": {"reader_browser"},
+    "tools/client_perf_acceptance.cjs": {"reader_browser"},
+    "tools/client_perf_acceptance.test.cjs": {"reader_browser"},
     "tools/auth_dialog_browser.cjs": {"reader_browser"},
     "tools/mail_browser_pg.cjs": {"reader_browser"},
     "tools/support_browser_pg.cjs": {"reader_browser"},
