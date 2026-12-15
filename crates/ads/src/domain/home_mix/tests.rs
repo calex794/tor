@@ -225,3 +225,5 @@ fn invalid_inputs_fail_and_zero_weight_does_not_consume_a_slot() {
             .is_empty()
     );
 }
+
+mod full_pool;

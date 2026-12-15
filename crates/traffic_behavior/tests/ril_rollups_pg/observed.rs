@@ -273,6 +273,29 @@ async fn every_period_is_exact_and_timezone_does_not_change_totals() {
         .map(|row| row.get("offset_minutes"))
         .collect();
     assert_eq!(offsets, vec![120, 60]);
+
+    // Spring forward omits one wall-clock label, not a physical UTC hour.
+    let query = include_str!("../../src/repositories/audience/observed.sql")
+        .replace("now()", "TIMESTAMPTZ '2026-03-29T04:00:00Z'");
+    let rows = sqlx::query(sqlx::AssertSqlSafe(query))
+        .bind(24_i32)
+        .bind("Europe/Amsterdam")
+        .fetch_all(&fixture.app)
+        .await
+        .unwrap();
+    let epochs: Vec<i64> = rows.iter().map(|row| row.get("hour_epoch")).collect();
+    assert_eq!(epochs.len(), 48);
+    assert!(epochs.windows(2).all(|pair| pair[1] - pair[0] == 3_600));
+    assert!(rows
+        .iter()
+        .all(|row| row.get::<String, _>("local_label") != "2026-03-29 02:00"));
+    for (label, offset) in [("2026-03-29 01:00", 60), ("2026-03-29 03:00", 120)] {
+        let row = rows
+            .iter()
+            .find(|row| row.get::<String, _>("local_label") == label)
+            .unwrap();
+        assert_eq!(row.get::<i32, _>("offset_minutes"), offset);
+    }
     fixture.finish().await;
 }
 

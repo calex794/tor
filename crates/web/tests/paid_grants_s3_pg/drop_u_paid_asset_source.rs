@@ -2,7 +2,10 @@
 //! term. No mock membership or signed-URL downgrade in the server-source path.
 use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use tor_books::services::authoring::{save_chapter, SaveChapterRequest};
+use tor_books::{
+    repositories::paid_storage::ManualTariffChange,
+    services::authoring::{save_chapter, SaveChapterRequest},
+};
 use tor_commerce::{
     domain::{
         layers::LayerCheckoutCommand,
@@ -13,9 +16,13 @@ use tor_commerce::{
 use tor_contracts::paid_delivery::{
     EncryptedObjectRef, VerifiedAssetSource, VerifiedChapterSourcePort,
 };
+use tor_storage::repositories::paid_delivery::PgSelectedChapterSource;
+use tor_web::paid_author_publish::switch_verified_illustrated_tariff;
 
 #[path = "drop_u_paid_asset_browser.rs"]
 mod browser;
+#[path = "drop_u_tariff_superseded.rs"]
+mod superseded;
 
 const IMAGE: &str = "a18bf0c4-2026-4050-8354-00000000d003";
 const TEXT_OBJECT: &str = "a18bf0c4-2026-4050-8354-00000000d002";
@@ -31,6 +38,7 @@ struct Fixture<'a> {
     base: &'a Router,
     source: Arc<dyn VerifiedAssetSourcePort>,
     text_source: Arc<dyn VerifiedChapterSourcePort>,
+    tariff_source: PgSelectedChapterSource<S3PrivateStore>,
     pinned: ChapterVersionRef,
     owner: i64,
     book: i64,
@@ -343,8 +351,95 @@ async fn direct(fixture: &Fixture<'_>) {
     assert_eq!(legacy.status(), StatusCode::OK);
     assert_eq!(decode(legacy).await["schema"], "tor.paid_asset_delivery.v1");
     Box::pin(browser::verify(fixture, &token, Some(id))).await;
+    let (historical, historical_token) =
+        user(&accounts, "drop-u-paid-image-historical@tor-ci.example").await;
+    pg(
+        fixture.url,
+        &format!(
+            "INSERT INTO reader_wallet_accounts(user_id,balance_minor,currency)
+             VALUES({historical},600,'RUB')"
+        ),
+    );
+    let historical_id = PgCheckout::new(catalog.pool().clone())
+        .checkout_once(
+            &PurchaseCommand::new(
+                PositiveId::new(historical).unwrap(),
+                WalletId::new(historical).unwrap(),
+                pinned,
+                MoneyMinor::new(175).unwrap(),
+                IdempotencyKey::parse(&generate_session_token()).unwrap(),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap()
+        .purchase_id
+        .get();
+    let historical_body = json!({"purchase_id": historical_id.to_string()}).to_string();
+    for price in [0, 175] {
+        fixture.switch_tariff(price).await;
+        exact(
+            request(
+                &app,
+                pinned,
+                &historical_token,
+                &historical_body,
+                ACCEPT,
+                IMAGE,
+            )
+            .await,
+            pinned,
+        )
+        .await;
+        denied(
+            request(&app, pinned, &outsider, &historical_body, ACCEPT, IMAGE).await,
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+        Box::pin(browser::verify(
+            fixture,
+            &historical_token,
+            Some(historical_id),
+        ))
+        .await;
+    }
     race(fixture, &token, &body, Revoke::Purchase(id)).await;
     assert_eq!(exposure(), 1);
+    println!("DROP_U_TARIFF_PURCHASED_IMAGE_BROWSER_OK");
+}
+
+impl Fixture<'_> {
+    async fn switch_tariff(&self, price: i64) {
+        let catalog = PgCatalog::connect(self.url).await.unwrap();
+        let books = PgPaidStorage::new(catalog.pool().clone());
+        let before = books
+            .inspect_owned_illustrated_tariff_candidate(self.owner, self.book, self.pinned)
+            .await
+            .unwrap()
+            .unwrap();
+        let key = generate_session_token();
+        let command = ManualTariffChange {
+            actor: self.owner,
+            book: self.book,
+            expected: &before.body,
+            new_price: price,
+            command_key: &key,
+        };
+        switch_verified_illustrated_tariff(&books, &self.tariff_source, command, &before)
+            .await
+            .unwrap();
+        let mut expected = before;
+        expected.body.price_amount = price;
+        expected.body.chapter_revision += 1;
+        assert_eq!(
+            books
+                .inspect_owned_illustrated_tariff_candidate(self.owner, self.book, self.pinned)
+                .await
+                .unwrap()
+                .unwrap(),
+            expected
+        );
+    }
 }
 
 async fn layer(fixture: &Fixture<'_>) {
@@ -421,13 +516,18 @@ pub(super) async fn verify(
         url,
         base,
         source: source.clone(),
-        text_source: source,
+        text_source: source.clone(),
+        tariff_source: PgSelectedChapterSource::new(
+            source,
+            Arc::new(super::paid_source::FailingRange),
+        ),
         pinned,
         owner,
         book,
     };
     direct(&fixture).await;
     layer(&fixture).await;
+    Box::pin(superseded::verify(&fixture, store, kek)).await;
     println!("DROP_U_PAID_ASSET_VERIFIED_HTTP_OK");
     println!("DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK");
 }
