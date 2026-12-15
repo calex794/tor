@@ -137,6 +137,8 @@ jobs:
           TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_browser.cjs
           node --test tools/client_perf_assets_ab.test.cjs
           TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_assets_ab.cjs
+          node --test tools/reuse_toc_dialog.test.cjs
+          TOR_CLIENT_PERF_DIR="$RUNNER_TEMP/client-perf" node tools/client_perf_private_toc.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/reader_visual_smoke.cjs
           node --check tools/br060_archive_browser_pg.cjs
           TOR_READER_SHOTS="$RUNNER_TEMP/reader-shots" ci_timed_browser tools/br060_archive_browser_pg.cjs

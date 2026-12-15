@@ -172,6 +172,7 @@
 
     root.addEventListener("toggle", () => {
       if (root.open) {
+        cancel();
         if (originalBodyOverflow === null) originalBodyOverflow = document.body.style.overflow;
         for (const other of roots) if (other !== root) other.open = false;
         document.body.style.overflow = "hidden";

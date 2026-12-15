@@ -162,6 +162,7 @@ TEST_SUITES = {
     "tools/client_perf_metrics.test.cjs": {"reader_browser"},
     "tools/client_perf_assets_ab.cjs": {"reader_browser"},
     "tools/client_perf_assets_ab.test.cjs": {"reader_browser"},
+    "tools/client_perf_private_toc.cjs": {"reader_browser"},
     "tools/auth_dialog_browser.cjs": {"reader_browser"},
     "tools/mail_browser_pg.cjs": {"reader_browser"},
     "tools/support_browser_pg.cjs": {"reader_browser"},

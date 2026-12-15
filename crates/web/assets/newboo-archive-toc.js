@@ -133,6 +133,7 @@
 
   root.addEventListener("toggle", () => {
     if (root.open) {
+      cancel();
       oldOverflow = document.body.style.overflow;
       document.body.style.overflow = "hidden";
       close.focus();
