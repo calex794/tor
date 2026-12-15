@@ -1,10 +1,7 @@
 use super::SignalSources;
 use tor_reading::services::audience::ClosedReadingReport;
 use tor_recommendations::{
-    domain::{
-        exposure::ExposureSignalSummary,
-        exposure_health::ExposureHealth,
-    },
+    domain::{exposure::ExposureSignalSummary, exposure_health::ExposureHealth},
     repositories::flow_signals::SignalObservation,
     services::flow_signals::{source_scope, Evidence, Rule, SignalWindow},
 };
