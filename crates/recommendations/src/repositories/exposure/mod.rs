@@ -5,6 +5,8 @@ use std::str::FromStr;
 use tor_contracts::exposure::{
     CardObservation, EditorialPlacement, ExposureSurface, PromotionSlot,
 };
+mod engine;
+pub use engine::{EngineReceipt, PgFlowEngine};
 mod health;
 pub use health::PgExposureHealth;
 mod home_discovery;
