@@ -1,5 +1,6 @@
 //! Bounded grouped projection against the serial journal oracle.
 //! Same logged schema, same admitted masks and synchronous commits.
+use super::super::flow_next_storage::{wal_position, wal_since};
 use super::*;
 use std::io::Write;
 
@@ -26,7 +27,8 @@ async fn seed(conn: &mut PgConnection, first: i64) {
     }
 }
 
-async fn run(conn: &mut PgConnection, first: i64, width: i64) -> (u64, u128) {
+async fn run(conn: &mut PgConnection, first: i64, width: i64) -> (u64, u128, i64) {
+    let before = wal_position(conn).await;
     let start = std::time::Instant::now();
     let mut commits = 0;
     for page in first..first + PAGES {
@@ -41,7 +43,10 @@ async fn run(conn: &mut PgConnection, first: i64, width: i64) -> (u64, u128) {
         }
         assert_eq!(applied, usize::try_from(BATCHES).unwrap());
     }
-    (commits, start.elapsed().as_micros())
+    let elapsed = start.elapsed().as_micros();
+    let wal = wal_since(conn, &before).await;
+    assert!(wal > 0);
+    (commits, elapsed, wal)
 }
 
 pub(super) async fn compare(conn: &mut PgConnection) {
@@ -86,8 +91,8 @@ pub(super) async fn compare(conn: &mut PgConnection) {
     assert_eq!(pending, 0);
     writeln!(
         std::io::stdout().lock(),
-        "FLOW_NEXT_PROJECTION_OK pages_per_arm={PAGES} batches_per_arm=256 slots_per_arm=2080 serial_commits={} grouped_commits={} serial_us={} grouped_us={}",
-        a.0, b.0, a.1, b.1,
+        "FLOW_NEXT_PROJECTION_OK pages_per_arm={PAGES} batches_per_arm=256 slots_per_arm=2080 serial_commits={} grouped_commits={} serial_us={} grouped_us={} serial_wal_delta_bytes={} grouped_wal_delta_bytes={}",
+        a.0, b.0, a.1, b.1, a.2, b.2,
     )
     .unwrap();
 }
