@@ -4,7 +4,9 @@ use super::*;
 use std::collections::BTreeMap;
 use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tor_ads::{
-    domain::editorial::{Action, Administrator, CampaignSpec, Command as EditorialCommand, Receipt},
+    domain::editorial::{
+        Action, Administrator, CampaignSpec, Command as EditorialCommand, Receipt,
+    },
     repositories::editorial::PgEditorial,
     services::editorial::Editorial,
 };
