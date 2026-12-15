@@ -175,15 +175,36 @@ impl Job {
         let (id, created) = f
             .jobs
             .enqueue_verified_traced_mode(
-                f.owner, f.book, &command, &key, "source.txt", &hash, size,
-                &approved, count, Some(trace), published,
+                f.owner,
+                f.book,
+                &command,
+                &key,
+                "source.txt",
+                &hash,
+                size,
+                &approved,
+                count,
+                Some(trace),
+                published,
             )
             .await
             .unwrap();
         assert!(created);
         let job = Self {
-            id, mode, command, key, hash, size, approved, chapters, trace,
-            status: "queued", attempts: 0, epoch: 0, leased: false, error: None,
+            id,
+            mode,
+            command,
+            key,
+            hash,
+            size,
+            approved,
+            chapters,
+            trace,
+            status: "queued",
+            attempts: 0,
+            epoch: 0,
+            leased: false,
+            error: None,
         };
         job.verify(f).await;
         job.replay(f).await;
@@ -194,20 +215,38 @@ impl Job {
         let count = i32::try_from(self.chapters.len()).unwrap();
         let published = self.mode == ChapterImportMode::PublishedAppend;
         assert_eq!(
-            f.jobs.enqueue_verified_traced_mode(
-                f.owner, f.book, &self.command, &self.key, "source.txt",
-                &self.hash, self.size, &self.approved, count,
-                Some(self.trace + 1), published,
-            ).await,
+            f.jobs
+                .enqueue_verified_traced_mode(
+                    f.owner,
+                    f.book,
+                    &self.command,
+                    &self.key,
+                    "source.txt",
+                    &self.hash,
+                    self.size,
+                    &self.approved,
+                    count,
+                    Some(self.trace + 1),
+                    published,
+                )
+                .await,
             Ok((self.id, false)),
         );
         let mut changed = self.hash;
         changed[0] ^= 1;
         assert_eq!(
-            f.jobs.existing_for_command(
-                f.owner, f.book, &self.command, "source.txt", &changed,
-                self.size, &self.approved, count,
-            ).await,
+            f.jobs
+                .existing_for_command(
+                    f.owner,
+                    f.book,
+                    &self.command,
+                    "source.txt",
+                    &changed,
+                    self.size,
+                    &self.approved,
+                    count,
+                )
+                .await,
             Err(ImportJobsError::Conflict),
         );
         self.verify(f).await;
@@ -224,12 +263,28 @@ impl Job {
             },
             error_code: self.error.map(str::to_owned),
         };
-        assert_eq!(f.jobs.status_for_owner(f.owner, f.book, self.id).await.unwrap(),
-                   Some(status.clone()));
-        assert_eq!(f.jobs.status_for_owner(f.stranger, f.book, self.id).await.unwrap(), None);
+        assert_eq!(
+            f.jobs
+                .status_for_owner(f.owner, f.book, self.id)
+                .await
+                .unwrap(),
+            Some(status.clone())
+        );
+        assert_eq!(
+            f.jobs
+                .status_for_owner(f.stranger, f.book, self.id)
+                .await
+                .unwrap(),
+            None
+        );
         let active = matches!(self.status, "queued" | "running");
-        assert_eq!(f.jobs.latest_active_for_owner(f.owner, f.book).await.unwrap(),
-                   active.then_some((self.id, status)));
+        assert_eq!(
+            f.jobs
+                .latest_active_for_owner(f.owner, f.book)
+                .await
+                .unwrap(),
+            active.then_some((self.id, status))
+        );
         let row: (i64, bool, Vec<u8>, Vec<u8>, Vec<u8>) = sqlx::query_as(
             "SELECT lease_epoch,COALESCE(locked_until>now(),false),
                     source_sha256,approved_fingerprint,parent_trace_id
@@ -239,18 +294,34 @@ impl Job {
         .fetch_one(&f.pool)
         .await
         .unwrap();
-        assert_eq!(row, (self.epoch, self.leased, self.hash.to_vec(),
-                        self.approved.to_vec(), self.trace.to_be_bytes().to_vec()));
+        assert_eq!(
+            row,
+            (
+                self.epoch,
+                self.leased,
+                self.hash.to_vec(),
+                self.approved.to_vec(),
+                self.trace.to_be_bytes().to_vec()
+            )
+        );
         f.verify_book().await;
     }
 
     async fn claim(&mut self, f: &Fixture) {
-        let claim = f.jobs.claim_next().await.unwrap().expect("only this job runnable");
+        let claim = f
+            .jobs
+            .claim_next()
+            .await
+            .unwrap()
+            .expect("only this job runnable");
         self.attempts += 1;
         self.epoch += 1;
         self.status = "running";
         self.leased = true;
-        assert_eq!((claim.job_id, claim.book_id, claim.actor_id), (self.id, f.book, f.owner));
+        assert_eq!(
+            (claim.job_id, claim.book_id, claim.actor_id),
+            (self.id, f.book, f.owner)
+        );
         assert_eq!((claim.epoch, claim.attempts), (self.epoch, self.attempts));
         assert_eq!(claim.command_key, self.command);
         assert_eq!(claim.source_key, self.key);
@@ -258,13 +329,20 @@ impl Job {
         assert_eq!(claim.source_sha256, self.hash);
         assert_eq!(claim.source_bytes, self.size);
         assert_eq!(claim.approved_fingerprint, self.approved);
-        assert_eq!(claim.expected_chapter_count, i32::try_from(self.chapters.len()).unwrap());
+        assert_eq!(
+            claim.expected_chapter_count,
+            i32::try_from(self.chapters.len()).unwrap()
+        );
         assert_eq!(claim.parent_trace_id, Some(self.trace));
         self.verify(f).await;
     }
 
     async fn retry(&mut self, f: &Fixture) {
-        assert!(f.jobs.fail_if_current(self.id, self.epoch, true, "temporary").await.unwrap());
+        assert!(f
+            .jobs
+            .fail_if_current(self.id, self.epoch, true, "temporary")
+            .await
+            .unwrap());
         self.status = "queued";
         self.leased = false;
         self.error = Some("temporary");
@@ -296,15 +374,27 @@ impl Job {
     }
 
     async fn deny_epoch(&self, f: &Fixture, epoch: i64) {
-        assert!(!f.jobs.fail_if_current(self.id, epoch, false, "stale").await.unwrap());
-        assert_eq!(f.author.complete_chapter_import_job(self.id, epoch, &self.chapters).await,
-                   Err(AuthorError::Conflict));
+        assert!(!f
+            .jobs
+            .fail_if_current(self.id, epoch, false, "stale")
+            .await
+            .unwrap());
+        assert_eq!(
+            f.author
+                .complete_chapter_import_job(self.id, epoch, &self.chapters)
+                .await,
+            Err(AuthorError::Conflict)
+        );
         self.verify(f).await;
     }
 
     async fn finish(&mut self, f: &mut Fixture) {
-        assert_eq!(f.author.complete_chapter_import_job(self.id, self.epoch, &self.chapters).await,
-                   Ok(self.chapters.len()));
+        assert_eq!(
+            f.author
+                .complete_chapter_import_job(self.id, self.epoch, &self.chapters)
+                .await,
+            Ok(self.chapters.len())
+        );
         self.status = "succeeded";
         self.leased = false;
         self.error = None;
@@ -316,10 +406,21 @@ impl Job {
 
     async fn cancel(&mut self, f: &Fixture) {
         let previous = self.epoch;
-        assert_eq!(f.jobs.cancel_source_for_owner(f.stranger, f.book, self.id).await.unwrap(), None);
+        assert_eq!(
+            f.jobs
+                .cancel_source_for_owner(f.stranger, f.book, self.id)
+                .await
+                .unwrap(),
+            None
+        );
         self.verify(f).await;
-        assert_eq!(f.jobs.cancel_source_for_owner(f.owner, f.book, self.id).await.unwrap(),
-                   Some(self.key.clone()));
+        assert_eq!(
+            f.jobs
+                .cancel_source_for_owner(f.owner, f.book, self.id)
+                .await
+                .unwrap(),
+            Some(self.key.clone())
+        );
         self.status = "cancelled";
         self.leased = false;
         self.epoch += 1;
@@ -331,16 +432,28 @@ impl Job {
     async fn reject_payload(&self, f: &Fixture) {
         let mut changed = self.chapters.clone();
         changed[0].body.push('x');
-        assert_eq!(f.author.complete_chapter_import_job(self.id, self.epoch, &changed).await,
-                   Err(AuthorError::Conflict));
+        assert_eq!(
+            f.author
+                .complete_chapter_import_job(self.id, self.epoch, &changed)
+                .await,
+            Err(AuthorError::Conflict)
+        );
         self.verify(f).await;
     }
 
     async fn fail_conflict(&mut self, f: &Fixture) {
-        assert_eq!(f.author.complete_chapter_import_job(self.id, self.epoch, &self.chapters).await,
-                   Err(AuthorError::Conflict));
+        assert_eq!(
+            f.author
+                .complete_chapter_import_job(self.id, self.epoch, &self.chapters)
+                .await,
+            Err(AuthorError::Conflict)
+        );
         self.verify(f).await;
-        assert!(f.jobs.fail_if_current(self.id, self.epoch, false, "import_conflict").await.unwrap());
+        assert!(f
+            .jobs
+            .fail_if_current(self.id, self.epoch, false, "import_conflict")
+            .await
+            .unwrap());
         self.status = "failed";
         self.leased = false;
         self.error = Some("import_conflict");
@@ -398,13 +511,18 @@ async fn fuzz_14a_import_queue_state_sequences() {
         "refuse every non-fixture database"
     );
     let pool = PgPool::connect(&url).await.unwrap();
-    let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     tokio::time::timeout(Duration::from_secs(60), async {
         for (index, seed) in SEEDS.into_iter().enumerate() {
             eprintln!("FUZZ-14A case={index} seed={seed:016x}");
             scenario(pool.clone(), &format!("fuzz14-{nonce}-{index}"), seed).await;
         }
-    }).await.expect("bounded import lifecycle");
+    })
+    .await
+    .expect("bounded import lifecycle");
     pool.close().await;
     println!("FUZZ-14A_OK sequences=4 jobs=8");
 }
