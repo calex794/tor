@@ -55,23 +55,24 @@ fn unpack(input: &[u8]) -> Result<Vec<CardObservation>, &'static str> {
         let book_id = take_i64(&mut bytes)?;
         let (&code, tail) = bytes.split_first().ok_or("tag")?;
         bytes = tail;
-        let (surface, editorial) = if let Some(&surface) = ExposureSurface::ALL.get(usize::from(code)) {
-            (surface, None)
-        } else {
-            let slot = *PromotionSlot::ALL
-                .get(usize::from(code).checked_sub(5).ok_or("tag")?)
-                .ok_or("tag")?;
-            let campaign_id = take_i64(&mut bytes)?;
-            let revision = take_i64(&mut bytes)?;
-            (
-                slot.surface(),
-                Some(EditorialPlacement {
-                    campaign_id,
-                    revision,
-                    slot,
-                }),
-            )
-        };
+        let (surface, editorial) =
+            if let Some(&surface) = ExposureSurface::ALL.get(usize::from(code)) {
+                (surface, None)
+            } else {
+                let slot = *PromotionSlot::ALL
+                    .get(usize::from(code).checked_sub(5).ok_or("tag")?)
+                    .ok_or("tag")?;
+                let campaign_id = take_i64(&mut bytes)?;
+                let revision = take_i64(&mut bytes)?;
+                (
+                    slot.surface(),
+                    Some(EditorialPlacement {
+                        campaign_id,
+                        revision,
+                        slot,
+                    }),
+                )
+            };
         let card = CardObservation {
             book_id,
             surface,
@@ -304,7 +305,8 @@ fn bitmap_deltas_match_independent_per_occurrence_oracle() {
             let mut expected_state = Bits::default();
             for (i, old) in naive.iter_mut().enumerate() {
                 let bit = 1_u128 << i;
-                let requests = [events.rendered, events.viewed, events.clicked].map(|m| m & bit != 0);
+                let requests =
+                    [events.rendered, events.viewed, events.clicked].map(|m| m & bit != 0);
                 let access = allowed & bit != 0;
                 let accepted = [
                     requests[0] && access,
