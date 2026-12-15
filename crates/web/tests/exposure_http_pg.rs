@@ -109,9 +109,9 @@ impl Fixture {
             ORIGIN.into(),
         );
         let guard: Option<Arc<dyn EditorialObservationGuard>> = if editorial {
-            Some(Arc::new(tor_ads::repositories::editorial::PgEditorial::new(
-                catalog.pool(),
-            )))
+            Some(Arc::new(
+                tor_ads::repositories::editorial::PgEditorial::new(catalog.pool()),
+            ))
         } else {
             None
         };
