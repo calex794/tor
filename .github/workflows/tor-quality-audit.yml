@@ -1,0 +1,100 @@
+name: TOR quality audit pilot (advisory)
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/tor-quality-audit.yml'
+      - 'tools/quality_audit.py'
+      - 'tools/test_quality_audit.py'
+      - 'docs/architecture/quality-audit.md'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: quality-audit-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  inventory:
+    name: quality / ${{ matrix.tool }}
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        tool: [complexity, machete, geiger, squawk]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Validate report contracts
+        run: python3 -m unittest discover -s tools -p test_quality_audit.py -v
+      - name: Run independent snapshot audit
+        env:
+          AUDIT_SHA: ${{ github.sha }}
+          AUDIT_TOOL: ${{ matrix.tool }}
+        run: python3 tools/quality_audit.py "$AUDIT_TOOL" "$RUNNER_TEMP/quality-$AUDIT_TOOL"
+      - name: Retain audit evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: quality-${{ matrix.tool }}-${{ github.sha }}
+          path: ${{ runner.temp }}/quality-${{ matrix.tool }}/report/
+          if-no-files-found: warn
+          retention-days: 7
+
+  codeql:
+    name: quality / CodeQL Rust
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    continue-on-error: true
+    permissions:
+      contents: read
+      actions: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Verify source and install repository Rust
+        env:
+          AUDIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$AUDIT_SHA"
+          channel="$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')"
+          rustup toolchain install "$channel" --profile minimal
+          cargo --version
+          printf 'CodeQL input SHA: %s\n' "$AUDIT_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          languages: rust
+          build-mode: none
+          queries: security-extended
+      - name: Analyze and send alerts to GitHub Code Scanning
+        uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
+        with:
+          category: /language:rust/quality-pilot
+          output: ${{ runner.temp }}/quality-codeql
+          upload: always
+          upload-database: false
+      - name: Retain aggregate counts only
+        if: success()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          reports = list((Path(os.environ["RUNNER_TEMP"]) / "quality-codeql").rglob("*.sarif"))
+          if not reports:
+              raise SystemExit("Missing SARIF")
+          results = 0
+          for report in reports:
+              runs = json.loads(report.read_text())["runs"]
+              if not runs:
+                  raise SystemExit("Empty SARIF runs")
+              results += sum(len(run.get("results", [])) for run in runs)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              summary.write(f"\nCodeQL raw results: {results} (untriaged). Details in repository Security / Code scanning, not public artifacts.\n")
+          PY

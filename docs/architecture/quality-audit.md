@@ -1,0 +1,45 @@
+# QUALITY-AUDIT-01 — independent advisory pilot (line I)
+
+Purpose: extend existing RustSec, Doppelscan, modernization, cargo-perf and
+ast-grep evidence, not replace them. No production changes, dependencies,
+SQL migrations, deployment or CI-required gate changes.
+
+Initial reference main: 42e7102f543e200c1ae620615ed9ff6028b5615e.
+The actual workflow scans the immutable tested merge SHA (or manually
+selected SHA). All five jobs use that same SHA. Do not compare reports from
+different revisions as if they were one baseline.
+
+| Analyzer | Version | Scope / limitation |
+| --- | --- | --- |
+| rust-code-analysis-cli | 0.0.25 | Every tracked crate Rust source; old grammar, macro and 2024 syntax limitations; test and production functions mixed; metrics are candidates, not defects. |
+| cargo-machete | 0.10.1 | Main workspace; no metadata resolution or automatic fixes; renamed/generated/feature dependencies require manual review. JSON does not prove coverage of clean manifests. |
+| cargo-geiger | 0.14.0 | tor-web composition root, host target, all features and dependencies including tests; Cargo may build; missing metrics are not zero unsafe; unsafe is not a vulnerability by itself. |
+| Squawk | 2.75.0 | Historical migrations on PG 18, SQLx no-transaction directive respected; parse failures separate from lint warnings; existing migrations remain frozen. |
+| CodeQL | pinned v4 action | Rust, build-mode none, security-extended. Rust analyzer may execute build scripts. Alerts go to GitHub Code Scanning; no raw SARIF or database published as artifacts. |
+
+Trigger only manual or changes to pilot files, same-repository PRs only.
+Five independent jobs, bounded time, no new required checks. A failed
+job or missing/incomplete output is NOT a successful zero-finding scan.
+Report exact source SHA, tool version, exit codes, wall time, positive and
+negative controls where applicable, scope, coverage gaps and raw static
+reports (seven days). CodeQL security details stay in Security/Code scanning.
+Cargo-installed tools use exact versions and published locked dependencies;
+downloaded binaries have SHA256 pins. Static scans use offline read-only
+containers with bounded resources (Ubuntu 24.04 image ID recorded; tag is
+not an immutable image pin). Geiger and CodeQL need a disposable build
+runner, not the production VPS; no persisted checkout credentials.
+
+Acceptance: validate parser tests, analyzer controls and report completeness;
+review every new candidate category with real source and reproduction.
+A parser unable to understand current Rust/SQL must not be used as a gate.
+No mass fixes, suppression, changes to historical migration files or
+automated blocking based on these first reports. Future PRs should be split
+by confirmed root cause, with normal TOR tests. Record cost and coverage
+before deciding which tools deserve scheduled or differential execution.
+
+References:
+- https://mozilla.github.io/rust-code-analysis/commands/metrics.html
+- https://github.com/bnjbvr/cargo-machete/tree/v0.10.1
+- https://github.com/geiger-rs/cargo-geiger/tree/geiger-0.14.0
+- https://squawkhq.com/docs/cli/
+- https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages
