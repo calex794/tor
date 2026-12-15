@@ -12,7 +12,7 @@ different revisions as if they were one baseline.
 | Analyzer | Version | Scope / limitation |
 | --- | --- | --- |
 | rust-code-analysis-cli | 0.0.25 | Every tracked crate Rust source; old grammar, macro and 2024 syntax limitations; test and production functions mixed; metrics are candidates, not defects. |
-| cargo-machete | 0.10.1 | Main workspace; no metadata resolution or automatic fixes; renamed/generated/feature dependencies require manual review. JSON does not prove coverage of clean manifests. |
+| cargo-machete | 0.10.1 | Main workspace; no metadata resolution or automatic fixes; renamed/generated/feature dependencies require manual review. Each declared member is checked independently; stderr diagnostics invalidate the report. |
 | cargo-geiger | 0.14.0 | tor-web composition root, host target, all features and dependencies including tests; Cargo may build; missing metrics are not zero unsafe; unsafe is not a vulnerability by itself. |
 | Squawk | 2.75.0 | Historical migrations on PG 18, SQLx no-transaction directive respected; parse failures separate from lint warnings; existing migrations remain frozen. |
 | CodeQL | pinned v4 action | Rust, build-mode none, security-extended. Rust analyzer may execute build scripts. Alerts go to GitHub Code Scanning; no raw SARIF or database published as artifacts. |
@@ -43,3 +43,18 @@ References:
 - https://github.com/geiger-rs/cargo-geiger/tree/geiger-0.14.0
 - https://squawkhq.com/docs/cli/
 - https://docs.github.com/en/code-security/reference/code-scanning/codeql/build-options-for-compiled-languages
+
+## First run calibration (daa4975c4d8b3d87e0238f65efeae8064d9cfc45)
+
+- Complexity: 1888/1888 Rust reports, 17029 function/closure rows; 499 rows
+  with cyclomatic sum >=20, 7 >=100. Sums may include nested scopes; tests,
+  closures and declarative route tables are not classified as product debt.
+- Squawk correctly distinguished index locking in the two controls; the
+  concurrent index still generated unrelated timeout and idempotence warnings.
+  The control now validates the specific rule and rejects parse errors. No
+  lint is disabled for real migrations.
+- Machete rejected the invalid --skip-targets flag; the pinned CLI accepts
+  --skip-target-dir. Scan each workspace member independently, reject stderr
+  diagnostics (even exit zero), and retain per-member evidence.
+- Neither failed first-run control is evidence about product quality. Allow
+  the previous audit to finish instead of cancelling its other analyzers.

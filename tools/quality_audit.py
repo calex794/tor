@@ -70,6 +70,15 @@ def squawk_count(data, code):
     return len(data) - syntax, syntax
 
 
+def check_squawk_index_control(data, code, expect_blocking_index):
+    """Test the specific concurrent-index rule; keep every other warning."""
+    _, syntax = squawk_count(data, code)
+    blocking_index = any(row["rule_name"] == "require-concurrent-index-creation"
+                         for row in data)
+    if syntax or blocking_index != expect_blocking_index:
+        raise ValueError("Squawk concurrent-index control failed")
+
+
 def metrics_rows(data, source):
     rows = []
     if not isinstance(data.get("metrics"), dict):
@@ -252,19 +261,42 @@ class Audit:
             '[dependencies]\nserde = "1"\n')
         lib = fixture / "src/lib.rs"
         lib.write_text("pub fn f() {}\n")
-        args = ["--json", "--skip-targets"]
+        args = ["--json", "--skip-target-dir", "--no-ignore"]
         for label, expected in (("unused-control", 1), ("used-control", 0)):
             if not expected:
                 lib.write_text("pub use serde::Serialize;\n")
             out, code = self.offline(label, exe, args, fixture, (0, 1))
+            if (self.report / (label + ".stderr")).read_text().strip():
+                raise ValueError("Machete control emitted diagnostics")
             if machete_count(read_json(out, dict), code) != expected:
                 raise ValueError("Machete control failed")
-        out, code = self.offline("scan", exe, args + ["--skip", "fuzz", "--skip", "tools",
-                                                     "--skip", "tests", "."], accepted=(0, 1))
-        count = machete_count(read_json(out, dict), code)
         members = tomllib.loads((self.src / "Cargo.toml").read_text())["workspace"]["members"]
-        self.summary.update(unused_candidates=count, workspace_members=len(members),
-                            coverage="heuristic; clean manifests are not enumerated by JSON output",
+        if not members or len(members) != len(set(members)):
+            raise ValueError("Invalid workspace inventory")
+        expected_manifests = {member + "/Cargo.toml" for member in members}
+        actual_manifests = {p for p in self.inventory
+                            if p.startswith("crates/") and p.endswith("/Cargo.toml")}
+        if expected_manifests != actual_manifests:
+            raise ValueError("Workspace and tracked manifest inventory disagree")
+        results = []
+        for index, member in enumerate(members):
+            label = f"member-{index:02d}"
+            out, code = self.offline(label, exe, args + [member], accepted=(0, 1))
+            # The analyzer may print per-manifest errors and still exit zero.
+            if (self.report / (label + ".stderr")).read_text().strip():
+                raise ValueError("Machete member emitted diagnostics: " + member)
+            data = read_json(out, dict)
+            count = machete_count(data, code)
+            for row in data.get("crates", []):
+                reported = row["manifest_path"].removeprefix("/src/").removeprefix("./")
+                if reported != member + "/Cargo.toml":
+                    raise ValueError("Unexpected manifest in Machete report: " + reported)
+            results.append({"member": member, "unused_candidates": count,
+                            "result": data, "exit": code})
+            (self.report / "workspace-results.json").write_text(json.dumps(results, indent=2))
+        self.summary.update(unused_candidates=sum(r["unused_candidates"] for r in results),
+                            workspace_members=len(members), member_reports=len(results),
+                            coverage="one invocation per member; heuristic, no metadata resolution",
                             control="passed", metadata=False)
 
     def squawk(self):
@@ -276,10 +308,10 @@ class Audit:
         (fixture / "safe.sql").write_text("CREATE INDEX CONCURRENTLY example_idx ON public.items(id);\n")
         args = ["--reporter", "json", "--pg-version", "18.0"]
         for label, expected in (("unsafe", True), ("safe", False)):
-            out, code = self.offline(label + "-control", exe, args + [label + ".sql"], fixture, (0, 1))
-            lint, syntax = squawk_count(read_json(out, list), code)
-            if bool(lint) != expected or syntax:
-                raise ValueError("Squawk control failed")
+            out, code = self.offline(label + "-control", exe,
+                                     args + ["--no-assume-in-transaction", label + ".sql"],
+                                     fixture, (0, 1))
+            check_squawk_index_control(read_json(out, list), code, expected)
         paths = sorted(p for p in self.inventory if p.startswith("migrations/") and p.endswith(".sql"))
         if not paths:
             raise ValueError("No migrations")

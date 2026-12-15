@@ -1,7 +1,9 @@
 """Reject misleading empty, partial or malformed analyzer results."""
 import unittest
 
-from quality_audit import machete_count, metrics_rows, squawk_count
+from quality_audit import (
+    check_squawk_index_control, machete_count, metrics_rows, squawk_count,
+)
 
 
 class QualityAuditTests(unittest.TestCase):
@@ -21,6 +23,17 @@ class QualityAuditTests(unittest.TestCase):
         for report, code in (([], 1), ([warning], 0), ([{}], 1)):
             with self.assertRaises(ValueError):
                 squawk_count(report, code)
+
+    def test_squawk_control_checks_target_rule_without_suppressing_others(self):
+        blocking = {"file": "a.sql", "rule_name": "require-concurrent-index-creation", "level": "Warning"}
+        other = {"file": "a.sql", "rule_name": "require-lock-timeout", "level": "Warning"}
+        parse = {"file": "a.sql", "rule_name": "syntax-error", "level": "Error"}
+        check_squawk_index_control([blocking, other], 1, True)
+        check_squawk_index_control([other], 1, False)
+        check_squawk_index_control([], 0, False)
+        for report, expected in (([other], True), ([blocking], False), ([parse], False)):
+            with self.assertRaises(ValueError):
+                check_squawk_index_control(report, 1, expected)
 
     def test_nested_function_metrics(self):
         data = {"metrics": {}, "spaces": [
