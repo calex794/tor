@@ -100,10 +100,9 @@ impl SignalWorker {
             &self.sources,
             yandex.ok().and_then(Result::ok),
         ));
-        let filter = evidence::exposure_filter(days);
         let exposure = tokio::time::timeout(
             OWNER_BUDGET,
-            self.exposure.report_closed_with_health(&filter),
+            self.exposure.signal_summary_closed_with_health(days),
         )
         .await
         .ok()
