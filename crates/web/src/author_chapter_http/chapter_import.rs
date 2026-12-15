@@ -218,18 +218,18 @@ async fn admit_preview<'a>(
     cookies: &crate::auth_cookies::CookiePolicy,
     headers: &HeaderMap,
     request: Request,
-) -> Result<(tokio::sync::SemaphorePermit<'a>, ImportInput), Response> {
+) -> Result<(tokio::sync::SemaphorePermit<'a>, ImportInput), Box<Response>> {
     if !cookies.same_origin(headers) {
-        return Err(deny(StatusCode::FORBIDDEN));
+        return Err(Box::new(deny(StatusCode::FORBIDDEN)));
     }
     // Reject excess requests before collecting and decoding a large JSON body.
     // The permit grants no authority; all admitted requests still check CSRF,
     // the live session, ownership and publication state before CPU work.
     let Ok(admission) = gate.try_acquire() else {
-        return Err(fail(
+        return Err(Box::new(fail(
             StatusCode::TOO_MANY_REQUESTS,
             "Обработка файлов занята. Повторите запрос.",
-        ));
+        )));
     };
     // Preserve the router's existing body-size and JSON extractor semantics.
     // A slow upload must not retain one of the admission permits indefinitely.
@@ -240,8 +240,10 @@ async fn admit_preview<'a>(
     .await
     {
         Ok(Ok(input)) => input,
-        Ok(Err(rejection)) => return Err(private_response(rejection.into_response(), &[])),
-        Err(_) => return Err(deny(StatusCode::REQUEST_TIMEOUT)),
+        Ok(Err(rejection)) => {
+            return Err(Box::new(private_response(rejection.into_response(), &[])))
+        }
+        Err(_) => return Err(Box::new(deny(StatusCode::REQUEST_TIMEOUT))),
     };
     Ok((admission, input))
 }
@@ -261,7 +263,7 @@ pub(super) async fn preview(
     .await
     {
         Ok(value) => value,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     if !state.cookies.same_origin(&headers)
         || !state.cookies.valid_csrf(&headers, &input.csrf_token)
@@ -518,7 +520,6 @@ mod admission_tests {
         let headers = valid.headers().clone();
         let (permit, input) = admit_preview(&admission, &cookies, &headers, valid)
             .await
-            .ok()
             .expect("valid JSON receives an admission permit");
         assert_eq!(input.filename, "batch.txt");
         assert_eq!(admission.available_permits(), 0);
