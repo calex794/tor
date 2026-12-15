@@ -110,6 +110,14 @@ fn check_plain_prefix(spec: &[u8]) {
         assert_eq!(excerpt_from_projection(projection.maximum_prefix(), count, percent),
                    Some(expected.as_str()));
     }
+    // Check the whole finite percentage domain on a known valid projection.
+    // In particular, 40 must not become an authorized guest percentage.
+    for percent in 0..=u8::MAX {
+        if !matches!(percent, 10 | 20 | 30 | 50) {
+            assert!(projection.excerpt(percent).is_err());
+            assert!(excerpt_from_projection(projection.maximum_prefix(), count, percent).is_none());
+        }
+    }
     let too_long = scalar.repeat(2_001);
     assert!(excerpt_from_projection(&too_long, 10_000, 50).is_none());
 }

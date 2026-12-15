@@ -85,3 +85,17 @@ production feature must be evaluated against the current inventory
 during regular maintenance; this snapshot is not exhaustive coverage
 of all evolving source code. FUZZ-17/18 implement reproducible defect
 triage and bounded regular campaigns. No deployment.
+
+## Exact-head acceptance and remaining mutation
+
+Head 6a2af862 passed all ten workflows, Integration 25/25
+(49539230471), nineteen-target locked build and coverage replay
+(49539230593). Mutation calibration 49539230285 detected 24/25:
+storage 6/6, imports 10/10, contracts 8/9. The sole survivor was
+`guest-percent` (job 152523833260), which erroneously accepts 40% in
+`GuestPrefix::excerpt`. The deterministic FZG plain-source witness now
+checks every unsupported u8 percentage in both direct and stored
+projection paths. The original catalogue, production source and corpus
+seeds are unchanged. Synchronize on main c20e71e7 with no overlapping
+paths. Fresh exact-head calibration and integrated CI remain mandatory;
+no claim of 25/25 or complete fuzz coverage until measured.
