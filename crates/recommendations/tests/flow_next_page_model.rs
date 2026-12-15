@@ -183,10 +183,10 @@ fn apply(
 fn cards(count: usize) -> Vec<CardObservation> {
     (0..count)
         .map(|i| {
-            let editorial = (i % 4 == 0).then(|| EditorialPlacement {
+            let editorial = (i % 4 == 0).then_some(EditorialPlacement {
                 campaign_id: i64::try_from(i + 1).unwrap(),
                 revision: i64::MAX,
-                slot: PromotionSlot::ALL[i % 3 + 1],
+                slot: PromotionSlot::ALL[(i / 4) % PromotionSlot::ALL.len()],
             });
             CardObservation {
                 // Intentionally repeat a book at different occurrences.
