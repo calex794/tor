@@ -1,0 +1,83 @@
+# FLOW-NEXT-01/02 — evidence-only page-proof comparison
+
+Base: main 6261a59b40b31256e3e5e7c27ee0446d896b58b6. Independent from working HOME-UNIFIED #1890; never merge this evidence branch wholesale. No installed migration, runtime, route, feature flag, pool, limit, or VPS change.
+
+## Why now
+
+HOME-UNIFIED-22 measured 65,000 newly durable card opportunities in the first 10-second 100 RPS quiet interval; the existing 100,000-proof cap subsequently filled and durable opportunities stopped increasing. A complete HTML strip is not evidence of complete FLOW analytics. Existing contract: 900-second TTL; 60% of a card visible continuously for 1,000 ms in a foreground tab; independent opaque proof per occurrence; no actor identity or billing authority.
+
+The Google Cloud article published August 18, 2023 describes creator analytics from YouTube service logs, subsequent processing, sessionization and metadata enrichment. This supports separation of ingestion and processing, not a claim that YouTube uses our proposed page-proof protocol.
+
+## Compare three architectures
+
+A. Existing card proof / indexed row per occurrence. Reference, including exact live authorization, opportunity denominator, monotone event state, expiry, collector-health and replay behavior.
+
+B. One opaque random page proof and durable ordered occurrence manifest, per-page event bitmaps. Retain the same metadata and granularity. For n cards each mask uses ceil(n/8) bytes. Page v1 model uses two header bytes, 9 bytes per organic occurrence, 25 per editorial occurrence (positive book ID, surface or canonical slot code, campaign ID and revision). At 65 cards: 587 bytes for an organic manifest or 843 with 16 editorial occurrences; three masks = 27 bytes. These are payload sizes, not SQL heap or process RSS. Repeated book IDs at different occurrences are distinct. No account IDs, sessions, URLs, IPs, browser identity or personal history in this manifest.
+
+C. Authenticated self-contained page token, only after B and durable event journal are demonstrated. Still needs a durable issuance witness and replay receipts; stateless validation is not stateless accounting. Do not treat possession or a valid signature as proof of human attention. Use reviewed authentication and rotation, domain separation, fixed bounds, canonical parsing, trusted server timestamps. No new cryptography dependency in this first experiment.
+
+## Current experiment
+
+- Rust test-only integration model: canonical manifest codec with malformed/truncated-input rejection; 1..128 slots; exact mask length and zero padding; independent per-occurrence oracle, partial denial, early view, expiry, out-of-order events and idempotent monotone deltas. The model accepts caller-provided authorization and view evidence, not untrusted HTTP claims. No token authentication, real actor checks, event journal or browser endpoint implemented.
+- Existing guarded disposable exposure_pg fixture invokes temporary PostgreSQL comparison using LIKE installed flow_observation_proofs INCLUDING ALL (current columns/checks/indexes; not production triggers or runtime behavior). Candidate temp table keeps digest, manifest, three masks, DB issuance/expiry/hour, primary key and expiry index. Synthetic 1,000 organic pages, 1,000 mixed pages, 10,000 mixed pages = 65k/65k/650k equivalent card occurrences. Verify count/render/view/click/unseen totals and manifest lengths; report actual heap/index/total bytes and synthetic insert time. Roll back; no writes to real proof/aggregate tables by this probe. No claim of WAL cost, runtime throughput, catalog eligibility, exact per-slot SQL parity, concurrency, callback security, or multi-million durable storage.
+- The independent JS model checked 128 manifest widths, rejected 108,736 malformed inputs, and compared 7,168 batches / 411,648 individual occurrences with a naive oracle. This is separate model evidence only; real Rust and PG execution requires CI.
+
+## Required invariants before any serving path
+
+1. Preserve opportunities per eligible issued occurrence (even when no JavaScript and no DOM callback). Never manufacture a view from an opening, click or unknown. A click/view implies rendered, not the converse.
+2. Keep issued metadata immutable, TTL 900 seconds using authoritative DB time and existing visibility threshold. Padding/out-of-range/truncated masks rejected. No raw book/campaign IDs supplied by an untrusted callback can retarget an occurrence.
+3. Revalidate live ACL, Hide and editorial eligibility at the point of acceptance. Never store actor/session identity in FLOW to defer authorization; persist validated occurrence subsets and dispositions, with no identity, in a consistent acceptance transaction. Serving authority remains independent.
+4. A durable issuance witness is mandatory. Compare atomic synchronous issuance versus bounded asynchronous issuance with explicit pending/retry/loss states. No acceptance on an unregistered proof, no silent successful loss, no misleading acknowledgement.
+5. Next journal experiment: append bounded validated batch payload with unique page+batch id, reject conflicting reuse, acknowledge only after commit. Projection transaction applies receipts and advances its checkpoint atomically. Duplicate/out-of-order requests, lost ACK, rollback, concurrent apply, restart and expiry race must leave exact counters. Keep wire retry diagnostics distinct from today's replayed event metric; explicitly reconcile semantics before replacing existing reports.
+6. Preserve coverage health and exact expired_unobserved cohorts. Do not certify a healthy hour on drops, queue failure, missed registration or incomplete projection. Browser delivery is best effort; a server acknowledgement is a stronger but limited durability statement.
+7. No billing use, no change to purchases, entitlements, history, progress or bookmarks. User-specific reading progress remains authoritative in its existing owner. Approximate unique-audience estimation, sessionization, anti-fraud and sampling require separately reviewed metric/privacy contracts and are out of scope until exact observation works.
+
+## Order of work
+
+- NEXT-01/02: benchmark physical layout and pure state parity (this PR).
+- NEXT-03: canonical browser batches, bounded receipts and independent parity incl. malformed/replay/expiry cases. Preserve current per-card path for comparison.
+- NEXT-04/05: real PostgreSQL append-only ingestion + atomic projection/checkpoint, live authority and commit-ack/restart tests. No production toggle before verification.
+- NEXT-06: actual browser viewability and batch/retry, network loss and JavaScript-disabled contract.
+- NEXT-07/09: reading telemetry and windowed aggregates separately, preserve existing reading state and closed-window/coverage rules.
+- NEXT-08/10: HLL/sketches/fraud only for separately approved approximate metrics.
+- NEXT-11/12: integrate recommendations/operator reports and test staged 100/250/500/750/1000/2000 RPS on million-book fixture. 65 cards/page gives 6,500 to 130,000 issued occurrences/s, not a capacity claim. Start at 100 RPS for longer than TTL, include browser callbacks, expiry and restart, measure acknowledged vs durable vs projected counts, latency, resource consumption and lag. No successful full-service acceptance with stopped analytics. Use current Rust/PostgreSQL first; no additional infrastructure without measured need.
+
+## NEXT-03/04 first transactional experiment
+
+The first storage/model head failed Integration and REC on Rustfmt only; both formatting diffs were corrected. HOME-UNIFIED #1890 at 832a79f6 passed all 9 workflows; the isolated HTTP diagnostic is not full FLOW acceptance.
+
+The test-only flow_next_journal module now runs within the existing disposable exposure_pg fixture. It uses session-local temporary relations with a 65-slot page, an append-only request/accepted-mask receipt, a unique (page,batch) key, one database timestamp after acquiring the page lock, and per-occurrence counters. An identical request returns the originally committed receipt even if the synthetic authority changed; conflicting reuse is rejected. New acceptance is rejected after expiry. Projection computes monotone increments and marks the batch applied in the same transaction. Expiry refuses pending batches; a historical accepted-at witness tests delayed projection after TTL. No new post-expiry acceptance. The independent JS model checked all 24 processing orders times 16 rollback combinations (384 scenarios, 1,536 intermediate invariants).
+
+The SQL test exercises two pages / 130 occurrences, missing proof, invalid mask and batch ID, lost ACK, conflict, out-of-order arrival, distinct-batch duplicate events, denied masks, explicit rollback, repeat application, and expiry. Expect (65 opportunities, 5 rendered, 2 viewed, 2 clicked) on page one and (65 opportunities, 1 rendered, 1 viewed, 0 clicked, 64 unviewed at expiry) on page two, with exact slot assertions. This is a transaction experiment, not the installed collector. Fixed 128-bit masks and 48-byte canonical request payload are intentionally simple test representations, not the final browser encoding. No live actor/Hide/editorial validation, real view threshold check, cryptographic token, concurrent separate connections, logged journal restart, resource bound or exact legacy replayed metric parity yet. A receipt records accepted masks, not authorization for new requests. Temporary tables survive transactions on the same connection only. A durable production journal requires ordinary logged tables, bounded queue/retention, actual cross-connection and process/server restart tests, per-book/campaign aggregate parity and health gates. No production table, cap, TTL, feature flag or infrastructure changes.
+
+## NEXT-05: logged journal and independent connection recovery
+
+At 0e17765e, Integration CI and REC stopped on four formatting differences in the journal test, before the actual PG experiment. Applied the exact formatting corrections in 23aa7851. The CI role setup also revokes default database privileges from PUBLIC and grants CONNECT to tor_app; do not rely on an application role having TEMP or schema CREATE privileges. Temporary layout/journal DDL now uses the existing guarded MIGRATOR_URL connection. No privilege changes on the installed schema.
+
+Extend the same journal algorithm into three ordinary logged tables in a unique fixture-owned schema. Creation and cleanup use tor_migrator; fresh tor_app connections are restricted to DML in that isolated schema. Verify database/role identity, relation persistence, fsync and session synchronous commit. Test two distinct pages and four receipts: committed issuance/append survives closing the original client; an identical retry on a new connection returns its original receipt; conflicting reuse fails. Two simultaneous transactions claim distinct pages with FOR UPDATE OF p SKIP LOCKED. Commit one projection and terminate only the other test-owned backend with its projection uncommitted. A fresh client must observe the rollback, recover the pending batch, then apply subsequent batches without losing or duplicating increments. Concurrent identical submissions produce one stored receipt and one existing receipt. A final independent connection verifies no pending work, all four receipts applied, and exact counts of both pages. Explicitly drop only the three relations and then the unique schema, without CASCADE.
+
+This is still an evidence-only experiment: backend/connection loss is not a PostgreSQL server restart or power-loss test. The synthetic authority masks are not real browser authorization; journal receipt retention, bounded backlog, retry deadlines, campaign/book hourly aggregation, WAL size/throughput and full FLOW coverage remain to be tested. No production table, privilege, migration, workflow, runtime or deployment change. The new Rust and PG execution requires CI.
+
+## Logged storage and grouped projection cost (pre-browser benchmark)
+
+Exact 12c17050523126b3140e73a39fc2baab8ba8b5a0 passed all four registered workflows, Integration 25/25 and REC 2/2. The actual existing PostgreSQL test containing storage, transaction and logged recovery assertions passed in REC acceptance and pg-reading-analytics. Default Rust test capture suppressed numeric stdout on success, so no measured physical byte counts or timings can be reported from that run.
+
+The storage comparison now uses ordinary logged copies in a unique owner-only schema, with the same three synthetic cohorts (1k organic, 1k mixed, 10k mixed pages). Separate real commits with synchronous_commit=on, verified fsync and logged persistence. Record heap/index/total bytes, elapsed time through COMMIT and pg_current_wal_insert_lsn delta, excluding DDL/truncation. WAL growth is cluster-wide and may include background activity; not precise per-statement WAL attribution. Alternate which layout is inserted first in the three cohorts, but these are not repeated controlled timing medians. Direct numeric stdout writes keep evidence in normal CI logs. Explicit cleanup of just the isolated tables/schema.
+
+The journal projection experiment shares the page lock and exact monotone update algorithm for limits 1 and 8. Combine the accepted masks by OR, compute the increments once, and mark exactly the selected receipts applied atomically. Two 32-page cohorts with 8 receipts per page (512 total) in the existing logged test schema. Actual append API seeds reverse-order batches; a grouped rollback must leave both page counts and receipts recoverable. Compare all 2,080 slot counters per arm and require the independent expected counts per page (65 opportunities, 17 rendered, 9 viewed, 9 clicked, 0 unseen before expiry). Require 256 vs 32 projection commits, no pending receipts, and emit elapsed times and WAL LSN growth. Independent JS model verified all 128 ways to split the ordered eight receipts into contiguous groups. This is model evidence, not execution of the new Rust code. The comparison measures projection only, seeded before timing, serial arm first; not end-to-end throughput, and fn_count is a per-occurrence oracle, not proposed production aggregate storage.
+
+New exact-head Rust/PG tests and numeric measurements pending. No new browser protocol, production authority, signed token, database restart, journal size policy, migration, production config or infrastructure. The actual NEXT-06 browser viewability acceptance remains separate; this is a prerequisite measurement of storage and projection economics.
+
+## NEXT-07: port of evidence to current main, prerequisite for browser protocol
+
+Source evidence #1895, exact 518669ccc71f6a8aeaa13d693fb31a70690de9d4: all four workflows passed; Integration CI 25/25. pg-reading-analytics job 152539333068 (run 49542803070) emitted the actual logged measurements below. Bytes are exact, time in microseconds includes COMMIT.
+
+| Cohort | Legacy total bytes | Page total bytes | Legacy commit us | Page commit us | Legacy WAL delta | Page WAL delta |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 65k organic | 19693568 | 1007616 | 305875 | 34477 | 29023424 | 1036368 |
+| 65k mixed | 19816448 | 1286144 | 301351 | 35376 | 29151728 | 1293152 |
+| 650k mixed | 199639040 | 11862016 | 3869499 | 355074 | 321343248 | 12800808 |
+
+Grouped projection: 256 serial commits vs 32 grouped, 231853 vs 29373 us, WAL delta 1766304 vs 430768 bytes; all 2,080 slots per arm checked. FLOW_NEXT_STORAGE_OK, FLOW_NEXT_JOURNAL_OK, FLOW_NEXT_PROJECTION_OK and FLOW_NEXT_RECOVERY_OK were emitted. These are isolated synthetic layout and projection comparisons, not end-to-end throughput, journal footprint, measured median or exact per-statement WAL attribution.
+
+Rebase by porting only the evidence changes onto exact main c20e71e75e5e64d7ab010090cb83abf35657ce0f (334 upstream commits beyond the original base). Preserve the new installed collector acceptance test batch_registration_preserves_live_eligibility_and_exact_deduplication verbatim, including distinct eligible occurrences, blocked and draft books, audiences, and duplicate proof behavior. Five experiment modules and the owner fixture helper are copied unchanged. Re-run the existing guarded PG and pure model tests on this exact new head, retain the numeric log, and compare with the current installed schema. The original #1895 stays as historical evidence. This port does not implement a browser endpoint, migrate production data, change authority or alter the installed collector. A fresh comparison against the real current batched collector under concurrent load is still required; synthetic layout insertion cannot substitute for that test.
