@@ -371,3 +371,6 @@ mod observed;
 
 #[path = "ril_rollups_pg/health.rs"]
 mod health;
+
+#[path = "ril_rollups_pg/html_oracle.rs"]
+mod html_oracle;

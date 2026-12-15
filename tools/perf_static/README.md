@@ -28,11 +28,22 @@ suppress broad method names globally or apply automatic fixes.
 ## PERF-STATIC-11a — automatic advisory delta
 
 Same-repository PRs changing crate Rust source now run the existing
-independent pilot. Compare the exact PR base (verified first parent of the
-tested merge snapshot) and the merge snapshot with the same pinned
-ast-grep binary, candidate rules and context rules. Both immutable input
-manifests and full coverage are validated. Manual dispatch still produces
-a single-revision report; it does not pretend to have a PR baseline.
+independent pilot. Compare the actual first parent of the tested
+two-parent merge snapshot and that merge snapshot with the same pinned
+ast-grep binary, candidate rules and context rules. Require the checkout
+to match SCAN_SHA and the second parent to match the event's PR head.
+The event base may lag when main advances; record both event and actual
+base in merge-parent-evidence.txt, but scan only the actual first parent.
+The first-parent assertion, both immutable input manifests and full
+coverage remain validated. Manual dispatch still produces a single-revision
+report; it does not pretend to have a PR baseline. A depth-two checkout
+is sufficient; no moving ref is resolved for either scan.
+
+Observed in #1810, run 49137556228: SCAN_SHA 7f944b90 was a merge
+of 87019268 into 11a0d61d, but the event base was bb892d8c. The old
+equality assertion prevented all scans. The regression test constructs
+an equivalent local Git graph and depth-two checkout and rejects a wrong
+PR head, wrong checkout, malformed SHA and non-merge commit.
 
 For direct structural findings, compare multisets of
 (rule, path, context classification, exact matched-source SHA-256).

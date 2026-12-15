@@ -15,10 +15,10 @@ production source changes.
 The proposed isolated lock retains all 284 old package versions,
 adds 19 exact root-lock package records with optional S3 omitted,
 and disambiguates three duplicate package names; direct image pinned
-to root version 0.25.10. This is a proposal, not observed Cargo
-resolution. Temporary branch-only diagnostic prints actual Cargo
-delta if strict metadata rejects it; remove before acceptance and
-retain strict locked build and unchanged main lock. New media
+to root version 0.25.10. The proposed lock passed the independent strict metadata check and
+fourteen-target locked build in run 49101667077 (job 151040962523).
+The temporary branch-only diagnostic is removed in the consolidated
+candidate; retain strict locked build and unchanged main lock. New media
 dependencies are confined to fuzz workspace.
 
 No claims of complete codec/transform or authenticated asset opener
