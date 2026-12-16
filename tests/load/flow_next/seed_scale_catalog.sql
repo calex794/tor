@@ -11,11 +11,11 @@ BEGIN
   THEN RAISE EXCEPTION 'SCALE requires the fresh marked tor_ci application database'; END IF;
 END $$;
 SELECT set_config('tor.flow_scale_fixture_size', :'catalog_size', true);
-DO $
+DO $fixture_size$
 BEGIN
   IF current_setting('tor.flow_scale_fixture_size')::integer NOT IN (100000,1000000)
   THEN RAISE EXCEPTION 'unsupported fixture size'; END IF;
-END $;
+END $fixture_size$;
 
 -- Match the existing PERF-252 read URLs, with source identity unique to SCALE.
 INSERT INTO public.books (id,source_identity,target_language,title,visibility,genres,tags,fandoms,access_level)

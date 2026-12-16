@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Keep target, role and dataset disposable; never address deployed TOR.
 set -euo pipefail
-export TOR_SCALE_FIXTURE_ACK=synthetic-only TOR_SCALE_ORIGIN=http://127.0.0.1:3089
+export TOR_SCALE_FIXTURE_ACK=synthetic-only
 base=http://127.0.0.1:3089
+[[ "${TOR_SCALE_ORIGIN:-}" == "$base" ]] || exit 2
 root="${RUNNER_TEMP:?}/tor-flow-scale-30"
 mkdir -p "$root"
 [[ "${GITHUB_ACTIONS:-}" == true && "${TEST_DATABASE_URL:-}" =~ ^postgresql://tor_app:[a-zA-Z0-9._-]+@127\.0\.0\.1:5432/tor_ci$ ]] || exit 2
