@@ -30,7 +30,10 @@ pub(super) async fn load(
     }
     // One extra closed hour avoids claiming that the 30s receipt grace elapsed
     // merely because the existing report's 15-minute TTL boundary elapsed.
-    let bucket = report.until_epoch.checked_mul(1000)?.checked_sub(7_200_000)?;
+    let bucket = report
+        .until_epoch
+        .checked_mul(1000)?
+        .checked_sub(7_200_000)?;
     let evidence = timeout_at(deadline, source.cohort_closed_hour(bucket, &ids))
         .await
         .ok()
