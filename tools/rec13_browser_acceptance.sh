@@ -252,6 +252,15 @@ start_server "$TEST_DATABASE_URL" compact 0 1
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_EXPOSURE_BASE=http://127.0.0.1:3108 node tools/flow_engine_pg_browser.cjs
 ci_rec_step_done "flow_engine_browser_acceptance"
+# Stand-only switch-off rehearsal. Capture exact evidence before and after the
+# actual restart against the same disposable database; never use live settings.
+export TOR_RELEASE_BASE=http://127.0.0.1:3108 TOR_RELEASE_STATE="$root/flow-release-drill.json"
+NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" node tools/flow_release_rollback_rehearsal.cjs prepare
+stop_server
+NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" node tools/flow_release_rollback_rehearsal.cjs freeze
+start_server "$TEST_DATABASE_URL" flow-release-default-off
+NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" node tools/flow_release_rollback_rehearsal.cjs verify
+ci_rec_step_done "flow_release_default_off_rehearsal"
 stop_server
 NODE_PATH="$node_path" APP_URL="$TEST_DATABASE_URL" \
   TOR_SIGNALS_SHOTS="$root/shots" bash tools/flow_signals_browser_acceptance.sh
