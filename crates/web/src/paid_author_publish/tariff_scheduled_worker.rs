@@ -15,6 +15,7 @@ use tor_storage::{
 
 const PLAN_BUDGET: Duration = Duration::from_secs(45);
 const CYCLE_PAUSE: Duration = Duration::from_secs(15);
+const BUSY_PAUSE: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ScheduledTariffPlanning {
@@ -32,6 +33,13 @@ pub enum ScheduledTariffPlanning {
 pub struct ScheduledTariffCycle {
     pub planning: ScheduledTariffPlanning,
     pub execution: ScheduledTariffTick,
+    pub next_after: i64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ScheduledTariffBatch {
+    pub planning: ScheduledTariffPlanning,
+    pub execution: [ScheduledTariffTick; 2],
     pub next_after: i64,
 }
 
@@ -71,6 +79,34 @@ impl ScheduledTariffWorker {
         }
     }
 
+    /// One bounded planning future and two independent durable slot claims.
+    /// No detached children: dropping the parent cancels all three futures.
+    pub async fn run_ready_batch<S: PrivateObjectStore>(
+        &mut self,
+        catalog: &PgCatalog,
+        source: &PgSelectedChapterSource<S>,
+    ) -> ScheduledTariffBatch {
+        let author = PgAuthoring::new(catalog.pool());
+        let (planning, first, second) = tokio::join!(
+            tokio::time::timeout(
+                PLAN_BUDGET,
+                author.plan_ready_paid_opening_page(self.next_after),
+            ),
+            run_verified_scheduled_tariff_tick(catalog, source),
+            run_verified_scheduled_tariff_tick(catalog, source),
+        );
+        let planning = match planning {
+            Ok(Ok(page)) => self.accept_page(page),
+            Ok(Err(error)) => ScheduledTariffPlanning::Failed(error),
+            Err(_) => ScheduledTariffPlanning::Deadline,
+        };
+        ScheduledTariffBatch {
+            planning,
+            execution: [first, second],
+            next_after: self.next_after,
+        }
+    }
+
     /// Always drain already authorized due work even when planning failed.
     /// No implicit re-claim or parallel execution within a cycle.
     pub async fn run_cycle<S: PrivateObjectStore>(
@@ -107,13 +143,19 @@ pub fn start_scheduled_tariff_background<S: PrivateObjectStore + 'static>(
     worker_runtime::started(Worker::ScheduledTariff);
     tokio::spawn(async move {
         let mut worker = ScheduledTariffWorker::default();
+        let mut pause = CYCLE_PAUSE;
         loop {
-            // Fixed delay, not a backlog of interval ticks.
-            tokio::time::sleep(CYCLE_PAUSE).await;
+            tokio::time::sleep(pause).await;
             let cycle = worker_runtime::cycle(Worker::ScheduledTariff);
-            let report = worker.run_cycle(&catalog, source.as_ref()).await;
-            cycle.finish(cycle_outcome(&report));
-            log_cycle(&report);
+            let report = worker.run_ready_batch(&catalog, source.as_ref()).await;
+            let outcome = batch_outcome(&report);
+            cycle.finish(outcome);
+            pause = batch_pause(&report, outcome);
+            if matches!(outcome, Outcome::Failure | Outcome::Timeout) {
+                tracing::warn!(?report, "DROP-U tariff batch incomplete; durable state retained");
+            } else {
+                tracing::debug!(?report, "DROP-U tariff batch complete");
+            }
         }
     })
 }
@@ -139,23 +181,30 @@ fn cycle_outcome(report: &ScheduledTariffCycle) -> Outcome {
     }
 }
 
-fn log_cycle(report: &ScheduledTariffCycle) {
-    let planning_error = match report.planning {
-        ScheduledTariffPlanning::Page { failed, .. } => failed != 0,
-        _ => true,
-    };
-    if planning_error
-        || matches!(
-            report.execution.stop,
-            ScheduledTariffTickStop::Failed(_) | ScheduledTariffTickStop::Deadline
-        )
-    {
-        tracing::warn!(
-            ?report,
-            "DROP-U tariff cycle incomplete; durable state retained"
-        );
+fn batch_outcome(report: &ScheduledTariffBatch) -> Outcome {
+    let outcomes = report.execution.map(|execution| {
+        cycle_outcome(&ScheduledTariffCycle {
+            planning: report.planning,
+            execution,
+            next_after: report.next_after,
+        })
+    });
+    for outcome in [Outcome::Timeout, Outcome::Failure, Outcome::Progress] {
+        if outcomes.contains(&outcome) {
+            return outcome;
+        }
+    }
+    Outcome::Idle
+}
+
+fn batch_pause(report: &ScheduledTariffBatch, outcome: Outcome) -> Duration {
+    if matches!(outcome, Outcome::Failure | Outcome::Timeout) {
+        return CYCLE_PAUSE;
+    }
+    if report.next_after != 0 || report.execution.iter().any(|tick| tick.book_id.is_some()) {
+        BUSY_PAUSE
     } else {
-        tracing::debug!(?report, "DROP-U tariff cycle complete");
+        CYCLE_PAUSE
     }
 }
 
@@ -186,5 +235,36 @@ mod tests {
         assert_eq!(cycle_outcome(&report), Outcome::Failure);
         report.execution.stop = ScheduledTariffTickStop::Deadline;
         assert_eq!(cycle_outcome(&report), Outcome::Timeout);
+    }
+
+    #[test]
+    fn batch_pause_and_health_are_bounded() {
+        let idle = ScheduledTariffTick {
+            book_id: None,
+            opened: 0,
+            stop: ScheduledTariffTickStop::NoClaim,
+        };
+        let mut report = ScheduledTariffBatch {
+            planning: ScheduledTariffPlanning::Page {
+                scanned: 0,
+                prepared: 0,
+                skipped: 0,
+                failed: 0,
+            },
+            execution: [idle; 2],
+            next_after: 0,
+        };
+        assert_eq!(batch_outcome(&report), Outcome::Idle);
+        assert_eq!(batch_pause(&report, Outcome::Idle), CYCLE_PAUSE);
+        report.next_after = 32;
+        assert_eq!(batch_pause(&report, Outcome::Idle), BUSY_PAUSE);
+        report.next_after = 0;
+        report.execution[0].book_id = Some(1);
+        report.execution[0].opened = 1;
+        assert_eq!(batch_outcome(&report), Outcome::Progress);
+        assert_eq!(batch_pause(&report, Outcome::Progress), BUSY_PAUSE);
+        report.execution[1].stop = ScheduledTariffTickStop::Deadline;
+        assert_eq!(batch_outcome(&report), Outcome::Timeout);
+        assert_eq!(batch_pause(&report, Outcome::Timeout), CYCLE_PAUSE);
     }
 }
