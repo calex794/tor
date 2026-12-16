@@ -6,9 +6,9 @@ DO $$
 BEGIN
   IF current_database() <> 'tor_ci'
     OR current_user <> 'tor_app'
-    OR inet_server_addr() IS DISTINCT FROM inet '127.0.0.1'
+    OR current_setting('tor.flow_scale_ci', true) IS DISTINCT FROM 'disposable'
     OR EXISTS (SELECT 1 FROM public.books LIMIT 1)
-  THEN RAISE EXCEPTION 'SCALE requires a fresh local tor_ci application database'; END IF;
+  THEN RAISE EXCEPTION 'SCALE requires the fresh marked tor_ci application database'; END IF;
 END $$;
 SELECT set_config('tor.flow_scale_fixture_size', :'catalog_size', true);
 DO $

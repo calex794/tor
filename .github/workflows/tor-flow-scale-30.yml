@@ -63,6 +63,7 @@ jobs:
           CREATE ROLE tor_migrator LOGIN PASSWORD 'tor-load-ci-migrate';
           CREATE ROLE tor_app LOGIN PASSWORD 'tor-load-ci-app';
           CREATE DATABASE tor_ci OWNER tor_migrator;
+          ALTER DATABASE tor_ci SET tor.flow_scale_ci = 'disposable';
           SQL
           psql -X -v ON_ERROR_STOP=1 -d tor_ci <<'SQL'
           REVOKE ALL ON DATABASE tor_ci FROM PUBLIC;
@@ -81,6 +82,7 @@ jobs:
       - name: Migrate and seed the full disposable scale catalogue
         run: |
           DATABASE_URL="$MIGRATOR_URL" cargo run -p tor-migrations --bin tor-migrate
+          [[ "$TEST_DATABASE_URL" =~ ^postgresql://tor_app:[a-zA-Z0-9._-]+@127\.0\.0\.1:5432/tor_ci$ ]]
           psql -X -v ON_ERROR_STOP=1 "$TEST_DATABASE_URL" -v catalog_size=1000000 -f tests/load/flow_next/seed_scale_catalog.sql
           psql -X -v ON_ERROR_STOP=1 "$MIGRATOR_URL" -c 'ANALYZE books'
           psql -X -v ON_ERROR_STOP=1 <<'SQL'
