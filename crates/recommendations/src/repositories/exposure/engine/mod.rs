@@ -13,6 +13,9 @@ use sqlx::{postgres::PgRow, PgPool, Postgres, Row, Transaction};
 use tor_contracts::exposure::CardObservation;
 
 mod admission;
+mod cohort;
+mod cohort_read;
+pub use cohort_read::ShadowCohortSummary;
 mod comparison;
 pub use comparison::ShadowHourComparison;
 mod editorial;

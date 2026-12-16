@@ -10,7 +10,7 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, false).await
+        self.register(keys, cards, epoch, false, None).await
     }
 
     /// Register trusted render occurrences, including current editorial placements.
@@ -20,7 +20,22 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
     ) -> Result<Tag, ExposureError> {
-        self.register(keys, cards, epoch, true).await
+        self.register(keys, cards, epoch, true, None).await
+    }
+
+    /// Shadow-only ephemeral correlation to the trusted renderer's legacy proofs.
+    pub async fn register_linked(
+        &self,
+        keys: &Keyring,
+        cards: &[CardObservation],
+        epoch: i64,
+        mixed: bool,
+        legacy: &[Tag],
+    ) -> Result<Tag, ExposureError> {
+        if cards.len() != legacy.len() {
+            return Err(ExposureError::Invalid);
+        }
+        self.register(keys, cards, epoch, mixed, Some(legacy)).await
     }
 
     async fn register(
@@ -29,6 +44,7 @@ impl PgFlowEngine {
         cards: &[CardObservation],
         epoch: i64,
         mixed: bool,
+        legacy: Option<&[Tag]>,
     ) -> Result<Tag, ExposureError> {
         if cards.is_empty()
             || cards.len() > manifest::MAX_CARDS
@@ -80,6 +96,9 @@ impl PgFlowEngine {
         .await?;
         if reserved.rows_affected() != 1 {
             return Err(ExposureError::Capacity);
+        }
+        if let Some(legacy) = legacy {
+            cohort::link(&mut tx, row.digest, cards, legacy).await?;
         }
         epoch_fence(&mut tx, Some(epoch), true).await?;
         tx.commit().await?;

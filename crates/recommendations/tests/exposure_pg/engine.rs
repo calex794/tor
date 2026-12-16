@@ -1,5 +1,8 @@
 //! Installed organic journal under the real restricted application role.
 use super::*;
+
+#[path = "engine_cohort.rs"]
+mod matched_cohort;
 use sha2::{Digest, Sha256};
 use tor_recommendations::{
     domain::{
