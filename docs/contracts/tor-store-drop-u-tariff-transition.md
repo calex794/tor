@@ -707,3 +707,39 @@ gate. Verify accepted real-process restart witness again.
 The 256-row bound applies to materialized candidate rows, not all SQL work;
 measure actual sparse/dense sweeps, due-queue latency, CPU/RAM and reader
 interference before rollout or raising concurrency. No production activation.
+
+## DROP-U2f9: sparse-catalog planner scale witness
+
+Exercise the existing accepted planning API on disposable PostgreSQL with
+100,000 synthetic books, 1,024 explicit settings and four real enabled
+policies. Start at the pre-fixture maximum ID. One locked first book must
+not prevent later pages from reaching the last enabled book. Require exact
+keyset coverage, 32-entry pages, an empty terminating page, recovery of the
+busy book on replay, unchanged caps, no duplicate slots or receipts. Report
+actual SQL/page-sweep elapsed time without the 15-second runtime pause.
+The current one-page-per-cycle runtime has a separate scheduling latency
+floor: 1,024 settings require 32 non-empty cycles (at least 480 seconds
+including initial delay), and 100,000 settings require 3,125 such cycles
+(at least 46,875 seconds). These bounds concern configured settings, not
+unconfigured catalog books. The fixture does not establish production
+throughput, worst-case due queue latency, or readiness to activate at that
+scale. Before enabling at high cardinality, shorten sweep latency without
+relaxing the existing bounded execution/lease or authorization fences.
+The fixture removes only its disposable, never-authorized scale books and
+preserves the four disabled authorization/slot histories. No production
+source, migration, dependency or activation change.
+
+### Paired baseline/ready replay on the same catalog
+
+Preserve the original cold/locked sweep. After all four active slots have
+been prepared, compare the baseline 32-row API with the ready 256-row API
+in baseline/ready/ready/baseline order. Every pass must visit the identical
+1,024 IDs in order, terminate in 33 versus 5 pages (including the empty
+terminator), preserve exact slot/cap/epoch snapshots and leave only four
+authorizations, four slots, four caps and zero receipts. Report all four
+elapsed times in microseconds via DROP_U_TARIFF_PLANNER_AB_OK. No claim
+of speedup before execution, and no timing-dependent CI assertion. This
+isolates repeated planning cost; due execution concurrency and reader
+interference need separate load evidence. Remove only the synthetic retired
+settings after disabling them, so explicit high fixture IDs cannot pollute
+later keyset tests. Preserve the four authorization/slot histories.
