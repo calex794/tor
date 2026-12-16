@@ -7,6 +7,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { approvePendingBookForIsolatedCi } = require('./site_moderation_ci.cjs');
+const { attachPageProbe } = require('./client_perf_metrics.cjs');
+const { captureHome, reportHome } = require('./client_perf_home.cjs');
 
 const base = 'http://127.0.0.1:3098';
 const output = process.env.TOR_COVER_BROWSER_SHOTS || 'cover-browser-shots';
@@ -549,9 +551,26 @@ async function readyCover(page, bookId, viewport, scheme) {
         await page.goto(base + '/catalog?q=' + encodeURIComponent(title));
         assert(await page.locator('img[src="/covers/' + bookId + '/card.webp"]').count() >= 1,
           'Cover missing from real search results');
+        const homeProbe = await attachPageProbe(page);
+        homeProbe.resetNetwork();
         await page.goto(base + '/');
-        assert(await page.locator('img[src="/covers/' + bookId + '/card.webp"]').count() >= 1,
+        const coverSelector = 'img[src="/covers/' + bookId + '/card.webp"]';
+        assert(await page.locator(coverSelector).count() >= 1,
           'Cover missing from real home showcase');
+        const initialHome = await captureHome(page, homeProbe, 'existing-context-home');
+        await page.locator(coverSelector).first().scrollIntoViewIfNeeded();
+        await page.waitForFunction(selector => {
+          const image = document.querySelector(selector);
+          return image?.complete && image.naturalWidth > 0;
+        }, coverSelector, { timeout: 15000 });
+        const decodedHome = await captureHome(page, homeProbe, 'real-cover-decoded');
+        assert(decodedHome.home.loadedCovers > 0 && decodedHome.home.loadedCoverPixels > 0,
+          'Missing decoded public WebP witness');
+        reportHome(browser, output, 'client-perf-home-cover-' + viewport + '-' + scheme + '.json',
+          'real-pg-minio-public-webp-authenticated-owner', [
+            {device:viewport,scheme,phase:'initial',sample:initialHome},
+            {device:viewport,scheme,phase:'decoded',sample:decodedHome},
+          ]);
 
         const anon = await browser.newContext();
         const denied = await anon.request.get(base + '/me/books/' + bookId + '/settings/covers', {

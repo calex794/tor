@@ -64,6 +64,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: tor-owner-cover-real-pg-s3-390-1440
-          path: ${{ runner.temp }}/cover-browser-shots/*.png
+          path: |
+            ${{ runner.temp }}/cover-browser-shots/*.png
+            ${{ runner.temp }}/cover-browser-shots/client-perf-home-*.json
           if-no-files-found: warn
           retention-days: 14
