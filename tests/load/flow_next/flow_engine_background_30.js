@@ -9,6 +9,7 @@ const duration = Number(__ENV.TOR_FLOW_SCALE_SECONDS || '30');
 if (![30, 60, 180, 1800].includes(duration)) {
   throw new Error('TOR_FLOW_SCALE_SECONDS must be 30, 60, 180 or 1800 on the disposable local fixture');
 }
+const plannedRequests = rate * duration;
 const routes = [
   ['/api/v1/books', 'catalog'],
   ['/api/v1/search/books?q=Load&limit=20', 'search'],
@@ -27,7 +28,7 @@ export const options = {
   // kept its schedule: every planned API request must actually return 200.
   thresholds: {
     dropped_iterations: ['count==0'],
-    iterations: ['count==' + (rate * duration)],
+    http_reqs: ['count==' + plannedRequests],
     checks: ['rate==1'],
     http_req_failed: ['rate==0'],
   },
@@ -35,6 +36,9 @@ export const options = {
 
 export default function () {
   const pos = execution.scenario.iterationInTest;
+  // k6 may start one more iteration at the duration boundary. The fixture
+  // sends only the declared positions; too few requests still fail the test.
+  if (pos >= plannedRequests) return;
   const second = Math.floor(pos / rate);
   const slot = pos % rate;
   // 31 is coprime to 99; every second has 39/20/40 of the three routes.
