@@ -28,7 +28,11 @@ async function captureHome(page,probe,label){
         zeroTransfer:resources.filter(r=>r.transferSize===0).length},
     };
   });
-  return {home,performance:await probe.snapshot(label)};
+  // CDP counters can include other documents in the renderer. Preserve the
+  // ordinary sample and an explicit GC diagnostic; neither is per-document RAM.
+  const performance=await probe.snapshot(label);
+  const collected=await probe.snapshot(label+'-gc',{gc:true});
+  return {home,performance,collected};
 }
 function reportHome(browser,dir,filename,fixture,results){
   const report={schema:'tor.client-perf-auth-home.v1',
@@ -39,6 +43,10 @@ function reportHome(browser,dir,filename,fixture,results){
     fixture,sha:report.sha,chromium:report.chromium,
     results:results.map(({sample,...row})=>({...row,home:sample.home,
       heap:sample.performance.heap.usedSize,dom:sample.performance.dom.nodes,
+      documentElements:sample.performance.page.elements,
+      heapAfterGc:sample.collected.heap.usedSize,domAfterGc:sample.collected.dom.nodes,
+      documentsAfterGc:sample.collected.dom.documents,
+      listenersAfterGc:sample.collected.dom.jsEventListeners,
       wireBytes:sample.performance.network.cdpEncodedBytes,
       visibility:sample.performance.page.visibility,
       lcpMs:sample.performance.page.webVitalsDiagnostic.lcpMs})),
