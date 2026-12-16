@@ -52,7 +52,7 @@ run_stage() {
   kill "$sample" 2>/dev/null || true; wait "$sample" 2>/dev/null || true
   snapshot "$url" >"$root/$stage/after-load.json"
   psql_app "$url" -c "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(),'$before')::bigint" >"$root/$stage/wal-bytes.txt"
-  if [[ "$stage" == compact-diagnostic ]]; then
+  if [[ "$stage" == *-diagnostic ]]; then
     psql_app "$url" -c "SELECT encode(digest,'hex') FROM flow_engine_pages ORDER BY digest" >"$root/$stage/registered-digests.txt"
     node - "$root/$stage" <<'NODE'
 const fs = require('node:fs');
@@ -64,7 +64,7 @@ const seen = new Set(browser.samples.map(row => row.marker).filter(Boolean));
 const tally = keys => keys.reduce((acc, key) => (acc[key] = (acc[key] || 0) + 1, acc), {});
 const progress = JSON.parse(fs.readFileSync(out + '/progress-k6.json', 'utf8'));
 console.log('FLOW_SCALE_DIAGNOSTIC ' + JSON.stringify({
-  planned: browser.planned, navigation200: browser.unique200,
+  stage: out.split('/').pop(), planned: browser.planned, navigation200: browser.unique200,
   markerStates: tally(browser.samples.map(row => row.markerState ?? String(row.status))),
   registered: registered.size, observed: seen.size,
   registeredNotObserved: [...registered].filter(digest => !seen.has(digest)).length,
@@ -97,12 +97,14 @@ NODE
   return "$blocked"
 }
 deny=0
+# Compare the same synthetic load on fresh databases, not reused signup sessions.
+if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
+  run_stage legacy-diagnostic tor_scale_legacy legacy 180 || deny=1
+  run_stage compact-diagnostic tor_ci compact 180 || deny=1
+  exit "$deny"
+fi
 run_stage legacy-smoke tor_scale_legacy legacy 30 || deny=1
 run_stage compact-smoke tor_scale_probe compact 30 || deny=1
-# Short diagnostic only, never a substitute for the quality gate.
-if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 ]]; then
-  run_stage compact-diagnostic tor_ci compact 180 || deny=1
-fi
 # A new candidate starts with smoke only; the user-authorized final window is explicit.
 if [[ "${TOR_SCALE_FINAL:-0}" == 1 ]]; then
   # Fit issuance in one database UTC hour where possible, without increasing load.

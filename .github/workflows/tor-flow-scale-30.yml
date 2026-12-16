@@ -95,7 +95,7 @@ jobs:
           SQL
       - name: Build exact release candidate
         run: cargo build --release -p tor-web
-      - name: Paired smoke or optional final 30-minute comparison
+      - name: Paired diagnostic, smoke, or explicit 30-minute acceptance
         env:
           TOR_SCALE_ORIGIN: http://127.0.0.1:3089
           TOR_SCALE_DIAGNOSTIC: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'i/tor-flow-scale-30' && github.event.pull_request.head.repo.full_name == github.repository && '1' || '0' }}

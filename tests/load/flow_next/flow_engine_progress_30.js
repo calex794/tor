@@ -34,7 +34,7 @@ export function setup() {
   }
   return {users};
 }
-const statusKeys=['401','403','409','429','5xx','transport','other'];
+const statusKeys=['401','403','409','429','500','502','503','504','5xx','transport','other'];
 const failureCounts=Object.fromEntries(['read','write'].flatMap(operation=>
   statusKeys.map(status=>[operation+'_'+status,new Counter('flow_progress_failure_'+operation+'_'+status)])));
 function failure(operation,status){
