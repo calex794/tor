@@ -290,7 +290,7 @@ async fn check_engine(
         .runtime
         .clone()
         .with_compact_engine(Keyring::new(key, None).unwrap());
-    let (compact, tag) = trial_home_tag(runtime, [organic, ad, ad]).await;
+    let (compact, tag) = trial_home_tag(runtime.clone(), [organic, ad, ad]).await;
     let mut frame = vec![1, 3, 1, 0];
     frame.extend_from_slice(&tag);
     frame.extend_from_slice(&[0, 0, 7]); // Click all three, no synthesized views.
@@ -331,7 +331,10 @@ async fn check_engine(
         engine.append_mixed(&keys, &frame, None, epoch).await,
         Ok(EngineReceipt::Existing([0, 0, 1]))
     );
-    assert!(engine.project_next().await.unwrap());
+    let worker = runtime.spawn_compact_worker().expect("trial enabled");
+    // All test HTTP operations above have returned; this fixture sends no new
+    // callbacks after requesting the worker to stop.
+    assert!(worker.shutdown_after_http_drained().await);
     assert_eq!(
         sql(
             &f.url,

@@ -125,6 +125,8 @@
   }
   document.addEventListener('visibilitychange', () => {
     for (const state of states.values()) { reset(state); update(state); }
+    // Mobile browsers may suspend timers while hidden without a pagehide event.
+    if (document.visibilityState === 'hidden') compact?.flush();
   });
   window.addEventListener('pagehide', () => { for (const state of states.values()) reset(state); });
 })();

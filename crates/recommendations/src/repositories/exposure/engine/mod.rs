@@ -15,6 +15,7 @@ use tor_contracts::exposure::CardObservation;
 mod admission;
 mod editorial;
 mod project;
+mod quiescent;
 mod rollup;
 
 #[derive(Clone)]

@@ -22,9 +22,11 @@ mod bootstrap;
 mod client;
 mod compact;
 mod compact_render;
+mod compact_worker;
 mod control;
 mod gate;
 mod ingest;
+pub use compact_worker::CompactWorker;
 pub use control::ObservationCollector;
 use gate::Gate;
 pub use gate::QueueProbe;
@@ -153,6 +155,13 @@ impl Runtime {
     ) -> Self {
         self.compact = Some(compact::Collector::new(&self.accounts, keys));
         self
+    }
+
+    /// The caller owns lifecycle and drains HTTP before stopping this trial worker.
+    pub fn spawn_compact_worker(&self) -> Option<CompactWorker> {
+        self.compact
+            .as_ref()
+            .map(|collector| CompactWorker::spawn(collector.store()))
     }
 
     pub fn issuer(&self) -> Arc<dyn ObservationIssuer> {

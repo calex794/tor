@@ -179,7 +179,19 @@ async fn engine_expired_pending_receipt_survives_until_projected() {
 
     let store = PgFlowEngine::new(f.pool.clone());
     assert!(!store.reap_next(30_000).await.unwrap());
+    assert!(!store.projection_is_clear().await.unwrap());
+    let mut blocker = f.pool.begin().await.unwrap();
+    sqlx::query("SELECT digest FROM flow_engine_pages WHERE digest=$1 FOR UPDATE")
+        .bind(row.digest.as_slice())
+        .fetch_one(&mut *blocker)
+        .await
+        .unwrap();
+    // SKIP LOCKED reports no work, not completion.
+    assert!(!store.project_next().await.unwrap());
+    assert!(!store.projection_is_clear().await.unwrap());
+    blocker.rollback().await.unwrap();
     assert!(store.project_next().await.unwrap());
+    assert!(store.projection_is_clear().await.unwrap());
     assert!(store.reap_next(30_000).await.unwrap());
     assert!(!store.reap_next(30_000).await.unwrap());
     for (index, expected) in [(0, (2, 1, 1, 1)), (1, (1, 0, 0, 1))] {

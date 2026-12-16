@@ -7,9 +7,9 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../crates/web/assets/flow_observations.js'),'utf8');
-function fixture(respond=()=>Promise.resolve({status:204})) {
+function fixture(respond=()=>Promise.resolve({status:204}), marker=null) {
   let now=0,next=0,intersection;
-  const timers=new Map(),callbacks=new Map(),sent=[];
+  const timers=new Map(),callbacks=new Map(),sent=[],compact=[];
   class Element {
     constructor(){this.isConnected=true;this.handlers=new Map();}
     getAttribute(){return 'A'.repeat(43);}
@@ -18,16 +18,24 @@ function fixture(respond=()=>Promise.resolve({status:204})) {
     closest(){return this;}
   }
   const element=new Element();element.link=new Element();
-  const document={visibilityState:'visible',querySelectorAll:()=>[element],addEventListener:(name,fn)=>callbacks.set(name,fn)};
+  const document={visibilityState:'visible',querySelector:selector=>{
+    assert.equal(selector,'meta[name="tor-flow-page"]');
+    return marker;
+  },querySelectorAll:()=>[element],addEventListener:(name,fn)=>callbacks.set(name,fn)};
   function IntersectionObserver(callback){intersection=callback;this.observe=()=>{};}
   const context={document,Element,IntersectionObserver,performance:{now:()=>now},
     window:{IntersectionObserver,addEventListener:(name,fn)=>callbacks.set(name,fn)},
     setTimeout:(fn,delay)=>{const id=++next;timers.set(id,{at:now+delay,fn});return id;},clearTimeout:id=>timers.delete(id),
-    fetch:(url,options)=>{sent.push({url,options,body:JSON.parse(options.body)});return respond();}};
+    atob,
+    fetch:(url,options)=>{
+      if(options.headers['Content-Type']==='application/octet-stream')compact.push(Buffer.from(options.body));
+      else sent.push({url,options,body:JSON.parse(options.body)});
+      return respond(url,options);
+    }};
   vm.runInNewContext(source,context);
   async function flush(){for(let i=0;i<8;i++)await Promise.resolve();}
   async function advance(duration){await flush();const until=now+duration;for(;;){const due=[...timers].filter(([,t])=>t.at<=until).sort((a,b)=>a[1].at-b[1].at)[0];if(!due)break;timers.delete(due[0]);now=due[1].at;due[1].fn();await flush();}now=until;await flush();}
-  return {sent,element,advance,ratio:value=>intersection([{target:element,intersectionRatio:value}]),
+  return {sent,compact,element,advance,ratio:value=>intersection([{target:element,intersectionRatio:value}]),
     visible:state=>{document.visibilityState=state;callbacks.get('visibilitychange')();},
     pagehide:()=>callbacks.get('pagehide')(),click:()=>element.handlers.get('click')({target:element.link})};
 }
@@ -50,4 +58,25 @@ test('registration/outage retries are bounded and loss never creates a successfu
   assert.equal(f.sent.length,4);assert.ok(f.sent.every(e=>e.body.kind==='rendered'));await f.advance(100000);assert.equal(f.sent.length,4);
   const disconnected=fixture(()=>Promise.reject(new Error('offline')));await disconnected.advance(5000);assert.equal(disconnected.sent.length,1);
   disconnected.ratio(1);disconnected.element.isConnected=false;await disconnected.advance(1200);assert.equal(disconnected.sent.filter(e=>e.body.kind==='view').length,0);
+});
+test('compact mode flushes before hidden suspension and retries the same bytes after a lost response',async()=>{
+  let attempts=0;
+  const f=fixture((_,options)=>{
+    if(options.headers['Content-Type']==='application/json')return Promise.resolve({status:204});
+    return attempts++===0 ? Promise.reject(new Error('response lost')) : Promise.resolve({status:409});
+  },{content:'A'.repeat(43),dataset:{cards:'1'}});
+  assert.equal(f.compact.length,0);
+  f.visible('hidden'); // Do not advance timers or emit pagehide first.
+  assert.equal(f.compact.length,1);
+  const bytes=Buffer.alloc(39);bytes.set([1,1,1,0]);bytes[36]=1;
+  assert.deepEqual(f.compact[0],bytes);
+  assert.deepEqual(f.sent.map(e=>e.body.kind),['rendered']);
+  await f.advance(3000);
+  assert.deepEqual(f.compact,[bytes,bytes]); // Rejection stops later retries.
+});
+test('a count mismatch keeps only legacy delivery',async()=>{
+  const f=fixture(undefined,{content:'A'.repeat(43),dataset:{cards:'2'}});
+  f.visible('hidden');f.pagehide();await f.advance(10000);
+  assert.deepEqual(f.sent.map(e=>e.body.kind),['rendered']);
+  assert.deepEqual(f.compact,[]);
 });

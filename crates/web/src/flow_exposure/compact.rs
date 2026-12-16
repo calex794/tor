@@ -37,6 +37,10 @@ impl Collector {
         }
     }
 
+    pub(super) fn store(&self) -> PgFlowEngine {
+        self.store.clone()
+    }
+
     pub(super) async fn register(
         &self,
         cards: &[CardObservation],
