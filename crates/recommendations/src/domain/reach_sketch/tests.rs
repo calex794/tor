@@ -79,9 +79,7 @@ fn canonical_wire_golden_vectors() {
     let mut h = sketch(8);
     h.insert_hash((1 << 63) | 2);
     h.insert_hash(5);
-    let golden = [
-        b'T', b'H', 1, 8, 0, 0, 0, 0, 0, 0, 0, 0, 42, 0, 129, 1, 121,
-    ];
+    let golden = [b'T', b'H', 1, 8, 0, 0, 0, 0, 0, 0, 0, 0, 42, 0, 129, 1, 121];
     assert_eq!(h.encode(), golden);
     assert_eq!(ReachSketch::decode(&golden).unwrap(), h);
 
