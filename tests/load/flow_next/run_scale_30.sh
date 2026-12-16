@@ -144,6 +144,8 @@ if [[ "${TOR_SCALE_DIAGNOSTIC:-0}" == 1 && "${TOR_SCALE_FINAL:-0}" != 1 ]]; then
   fi
   if start_server "$control_url" compact "$root/transport-server.log" 1; then
     TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_lost_html_30.cjs >"$root/transport-proof.log" 2>&1 || deny=1
+    TOR_TEST_PROOF_DB="$control_url" node tests/load/flow_next/flow_engine_lock_30.cjs >>"$root/transport-proof.log" 2>&1 || deny=1
+    grep -Eq 'compact collector unavailable phase=journal reason=(contended|unavailable)' "$root/transport-server.log" || deny=1
   else
     deny=1
   fi
