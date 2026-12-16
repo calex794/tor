@@ -3,6 +3,7 @@
 // authorized cursor responses. Real PG ownership/archival tests run separately.
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
+const {execFileSync}=require('node:child_process');
 const path=require('node:path');
 const { chromium }=require('playwright');
 const { attachPageProbe, writeReport }=require('./client_perf_metrics.cjs');
@@ -257,6 +258,7 @@ async function scenario(browser,mode,count,device,enabled){
 async function main(){
   const browser=await chromium.launch({headless:true});
   const report={schema:'tor.client-perf-private-toc.v1',
+    sha:execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
     fixture:'actual browser assets + synthetic authorized cursor JSON',chromium:browser.version(),results:[]};
   try{
     const count=process.env.TOR_CLIENT_PERF_PROFILE==='extended'?10000:1000;

@@ -21,6 +21,8 @@ use tor_web::paid_author_publish::switch_verified_illustrated_tariff;
 
 #[path = "drop_u_paid_asset_browser.rs"]
 mod browser;
+#[path = "client_perf_paid_media_scale.rs"]
+mod media_scale;
 #[path = "drop_u_tariff_superseded.rs"]
 mod superseded;
 
@@ -528,6 +530,7 @@ pub(super) async fn verify(
     direct(&fixture).await;
     layer(&fixture).await;
     Box::pin(superseded::verify(&fixture, store, kek)).await;
+    Box::pin(media_scale::verify(&fixture, (registry, store, kek))).await;
     println!("DROP_U_PAID_ASSET_VERIFIED_HTTP_OK");
     println!("DROP_U_PAID_ASSET_VERIFIED_CHROMIUM_OK");
 }
