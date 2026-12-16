@@ -134,8 +134,8 @@ impl AudienceSketch {
         let states = match kind {
             0 if payload.len() <= EXACT_LIMIT * 8 && payload.len().is_multiple_of(8) => {
                 let mut values = Vec::with_capacity(payload.len() / 8);
-                for chunk in payload.chunks_exact(8) {
-                    let value = u64::from_be_bytes(chunk.try_into().ok()?);
+                for &chunk in payload.as_chunks::<8>().0 {
+                    let value = u64::from_be_bytes(chunk);
                     if values.last().is_some_and(|last| *last >= value) {
                         return None;
                     }
