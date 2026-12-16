@@ -4,12 +4,14 @@ mod book_evidence;
 mod canonical;
 mod closed;
 mod intent;
+mod p10;
 mod time;
 mod transaction;
 
 use crate::services::audience::{
     validate_period, AudienceCounts, AudienceError, AudiencePeriod, AudienceReport,
 };
+pub use p10::{P10PeriodEstimate, P10ShadowReport};
 use sqlx::{postgres::PgRow, PgPool, Row};
 use transaction::ReportTimeout;
 
@@ -73,61 +75,7 @@ fn period(row: &PgRow) -> Result<AudiencePeriod, AudienceError> {
 // evidence. An arbitrary outbox payload, HTTP GET or delivery grant is not.
 // Current book visibility and later purchase revocation do not rewrite a past
 // authorized fact; no title, book ID, account ID, or paid content leaves SQL.
-const REPORT_SQL: &str = r#"
-WITH anchor AS (
-    SELECT transaction_timestamp() AS at, $1::int * interval '24 hours' AS span
-), periods AS (
-    SELECT 0 AS ordinal, at-span AS from_at, at AS until_at, at FROM anchor
-    UNION ALL
-    SELECT 1, at-span*2, at-span, at FROM anchor
-), evidence AS MATERIALIZED (
-    SELECT c.user_id,c.started_at AS occurred_at,0 AS kind
-    FROM reader_chapter_starts c
-    JOIN outbox_events e ON e.id=c.source_event_id
-    CROSS JOIN anchor a
-    WHERE c.started_at>=a.at-a.span*2 AND c.started_at<a.at
-      AND e.event_type='ChapterStartedV1' AND e.schema_version=1
-      AND e.aggregate_kind='chapter' AND e.aggregate_id=c.chapter_id
-      AND e.payload->>'user_id'=c.user_id::text
-      AND e.payload->>'book_id'=c.book_id::text
-      AND e.payload->>'chapter_id'=c.chapter_id::text
-      AND e.payload->>'version_id'=c.first_version_id::text
-      AND ((c.purchase_id IS NULL
-            AND e.payload->>'authority'='C-verified-free-start'
-            AND NOT(e.payload ? 'purchase_id'))
-        OR (c.purchase_id IS NOT NULL
-            AND e.payload->>'authority'='C-verified-purchased-start'
-            AND e.payload->>'purchase_id'=c.purchase_id::text))
-    UNION ALL
-    SELECT c.user_id,c.completed_at,1
-    FROM reader_chapter_completions c
-    JOIN outbox_events e ON e.id=c.source_event_id
-    CROSS JOIN anchor a
-    WHERE c.completed_at>=a.at-a.span*2 AND c.completed_at<a.at
-      AND e.event_type='ChapterCompletedV1' AND e.schema_version=1
-      AND e.aggregate_kind='chapter' AND e.aggregate_id=c.chapter_id
-      AND e.payload->>'user_id'=c.user_id::text
-      AND e.payload->>'book_id'=c.book_id::text
-      AND e.payload->>'chapter_id'=c.chapter_id::text
-      AND e.payload->>'version_id'=c.first_version_id::text
-      AND ((c.purchase_id IS NULL
-            AND e.payload->>'authority'='C-verified-free-position'
-            AND NOT(e.payload ? 'purchase_id'))
-        OR (c.purchase_id IS NOT NULL
-            AND e.payload->>'authority'='C-verified-purchased-position'
-            AND e.payload->>'purchase_id'=c.purchase_id::text))
-)
-SELECT p.ordinal,
-       to_char(p.at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS measured_at,
-       to_char(p.from_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS from_utc,
-       to_char(p.until_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS until_utc,
-       count(*) FILTER(WHERE e.kind=0) AS starts,
-       count(*) FILTER(WHERE e.kind=1) AS completions,
-       count(DISTINCT e.user_id) AS unique_readers,
-       count(DISTINCT e.user_id) FILTER(WHERE e.kind=0) AS unique_started,
-       count(DISTINCT e.user_id) FILTER(WHERE e.kind=1) AS unique_completed
-FROM periods p LEFT JOIN evidence e
-  ON e.occurred_at>=p.from_at AND e.occurred_at<p.until_at
-GROUP BY p.ordinal,p.from_at,p.until_at,p.at
-ORDER BY p.ordinal
-"#;
+const REPORT_SQL: &str = concat!(
+    include_str!("audience/evidence.sql"),
+    include_str!("audience/report.sql"),
+);

@@ -250,6 +250,20 @@ async fn flow_reading_periods_count_accounts_once_without_truncating_or_rebuildi
         assert_eq!(increase(&baseline.current, &report.current), current);
         assert_eq!(increase(&baseline.previous, &report.previous), previous);
         assert!(!format!("{report:?}").contains("Private analytics title"));
+        let shadow = repo.p10_shadow_report(baseline.days).await.unwrap();
+        for (exact, estimate) in [
+            (&shadow.exact.current, shadow.current),
+            (&shadow.exact.previous, shadow.previous),
+        ] {
+            match (exact.counts, estimate.unique_readers) {
+                (Some(counts), Some(value)) => {
+                    let truth = counts.unique_readers as f64;
+                    assert!((value - truth).abs() <= 2.0_f64.max(truth * 0.15));
+                }
+                (None, None) => {}
+                _ => panic!("exact and approximate evidence disagree on availability"),
+            }
+        }
     }
     // Moderation changes current access, not the historical authorized C fact.
     let before_hold = repo.report(7).await.unwrap();
