@@ -506,6 +506,101 @@ stat() {
         self.assertIn("parameter=TOR_PAID_AUTHOR_S3_ONLY_ENABLED reason=paid-author-not-enabled",
                       self.guard(diagnostic=True).stderr)
 
+    def test_drop_u_flags_default_off_strict_and_disjoint(self):
+        names = ("TOR_DROP_U_SELECTED_READER_ENABLED",
+                 "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED")
+        self.install("".join(name + "=0\n" for name in names))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for name in names:
+            self.install(name + "=true\n")
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("parameter=" + name + " reason=expected-boolean-01", result.stderr)
+            self.db.write_text(DB_LINE + "\n" + name + "=0\n")
+            self.install(name + "=0\n")
+            self.assertIn("reason=duplicate-across-files", self.guard(diagnostic=True).stderr)
+            self.db.write_text(DB_LINE + "\n")
+
+    def test_drop_u_selected_reader_does_not_enable_tariff_worker(self):
+        reader = "TOR_DROP_U_SELECTED_READER_ENABLED"
+        tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
+        values = {
+            "TOR_PAID_GRANTS_ENABLED": "1",
+            "TOR_PAID_S3_BUCKET": "paid-private-ci",
+            "TOR_PAID_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_CONTENT_KEK_V1": V1,
+            "TOR_FREE_S3_BUCKET": "free-private-ci",
+            "TOR_FREE_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            reader: "1",
+        }
+
+        def content(settings):
+            return "".join(f"{key}={value}\n" for key, value in settings.items())
+
+        self.install(content(values))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        for required in ("TOR_PAID_GRANTS_ENABLED", "TOR_FREE_S3_BUCKET",
+                         "TOR_FREE_S3_PUBLIC_ORIGIN"):
+            incomplete = dict(values)
+            del incomplete[required]
+            self.install(content(incomplete))
+            result = self.guard(diagnostic=True)
+            self.assertNotEqual(result.returncode, 0)
+            reason = "requires-" if required.endswith("_ENABLED") else "missing-"
+            self.assertIn("parameter=" + reader + " reason=" + reason + required,
+                          result.stderr)
+        self.install(content({**values, tariff: "1"}))
+        result = self.guard(diagnostic=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parameter=" + tariff + " reason=requires-TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
+                      result.stderr)
+
+    def test_drop_u_tariff_requires_complete_profile_without_rewriting(self):
+        tariff = "TOR_DROP_U_SCHEDULED_TARIFF_ENABLED"
+        values = {
+            "TOR_PAID_GRANTS_ENABLED": "1",
+            "TOR_PAID_AUTHOR_PUBLISH_ENABLED": "1",
+            "TOR_PAID_AUTHOR_S3_ONLY_ENABLED": "1",
+            "TOR_DROP_U_SELECTED_READER_ENABLED": "1",
+            "TOR_GUEST_PREFIX_WORKER_ENABLED": "1",
+            "TOR_CHAPTER_SEO_WORKER_ENABLED": "1",
+            "TOR_CHAPTER_SEO_RENDER_GENERATION": "17",
+            "TOR_SEO_MODE": "public",
+            "TOR_PAID_S3_BUCKET": "paid-private-ci",
+            "TOR_PAID_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_FREE_S3_BUCKET": "free-private-ci",
+            "TOR_FREE_S3_PUBLIC_ORIGIN": "https://storage.example.invalid",
+            "TOR_CONTENT_KEK_V1": V1,
+            tariff: "1",
+        }
+
+        def content(settings):
+            return "".join(f"{key}={value}\n" for key, value in settings.items())
+
+        self.install(content(values))
+        original = self.runtime.read_bytes()
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+        self.assertEqual(self.guard().returncode, 0)
+        self.assertEqual(self.runtime.read_bytes(), original)
+        for required in ("TOR_DROP_U_SELECTED_READER_ENABLED",
+                         "TOR_PAID_AUTHOR_S3_ONLY_ENABLED",
+                         "TOR_GUEST_PREFIX_WORKER_ENABLED",
+                         "TOR_CHAPTER_SEO_WORKER_ENABLED"):
+            for value in (None, "0"):
+                with self.subTest(required=required, value=value):
+                    incomplete = dict(values)
+                    if value is None:
+                        del incomplete[required]
+                    else:
+                        incomplete[required] = value
+                    self.install(content(incomplete))
+                    result = self.guard(diagnostic=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("parameter=" + tariff + " reason=requires-" + required,
+                                  result.stderr)
+        self.install(content({**values, tariff: "0"}))
+        self.assertEqual(self.guard(diagnostic=True).stdout, "TOR_RUNTIME_ENV_OK\n")
+
     def test_diagnostics_report_invalid_database_without_echoing_url(self):
         invalid = DB_LINE.replace("127.0.0.1", "private-host.invalid")
         self.db.write_text(invalid + "\n")

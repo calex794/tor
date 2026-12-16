@@ -641,3 +641,17 @@ not replace the durable cap/receipt ledger or prove remote-worker health.
 No migration, dependency or production configuration change. Actual binary
 PG/MinIO startup/restart/HTTP acceptance, scale/fairness testing and the
 operator deployment-environment allowlist review remain activation gates.
+
+### Deployment admission for selected reader and scheduled tariff
+
+The existing read-only VPS environment guard admits both reviewed default-off
+flags as strict booleans. Selected-reader admission requires explicit PAID
+grants plus the FREE bucket/origin; the existing PAID bucket/origin/key and
+S3-only author dependencies are not relaxed. Scheduled tariff additionally
+requires explicit selected reader, S3-only author, guest-prefix and chapter
+SEO preparation flags. The existing SEO worker admission validates the public
+SEO mode and reviewed generation. Preparation does not require public chapter
+SEO HTTP readiness; it remains separately controlled. The guard checks files
+without rewriting values or logging secrets. A valid configuration is not proof
+of provider access, schema readiness, binary acceptance or permission to enable
+production. No configuration is installed by this change.

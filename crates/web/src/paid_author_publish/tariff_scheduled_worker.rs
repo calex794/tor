@@ -130,7 +130,8 @@ fn cycle_outcome(report: &ScheduledTariffCycle) -> Outcome {
     {
         return Outcome::Failure;
     }
-    if report.execution.opened > 0 || report.execution.stop == ScheduledTariffTickStop::ClosedEmpty {
+    if report.execution.opened > 0 || report.execution.stop == ScheduledTariffTickStop::ClosedEmpty
+    {
         Outcome::Progress
     } else {
         // Prepared may be an exact replay; a business hold is not a technical failure.

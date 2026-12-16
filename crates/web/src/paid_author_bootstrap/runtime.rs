@@ -142,7 +142,10 @@ pub(crate) async fn configure_delivery(
         }
         if flags.scheduled_tariff {
             if preparation.0.is_none() || preparation.1.is_none() {
-                return Err("DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers".into());
+                return Err(
+                    "DROP-U tariff worker requires prepared guest-prefix and chapter SEO workers"
+                        .into(),
+                );
             }
             let authoring = tor_books::repositories::postgres::PgAuthoring::new(catalog.pool());
             if !matches!(
