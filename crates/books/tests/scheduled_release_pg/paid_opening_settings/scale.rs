@@ -239,12 +239,7 @@ async fn warm_sweep(
     (pages, started.elapsed().as_micros())
 }
 
-async fn compare_replay(
-    pool: &PgPool,
-    service: &PgAuthoring,
-    boundary: i64,
-    active: &[i64; 4],
-) {
+async fn compare_replay(pool: &PgPool, service: &PgAuthoring, boundary: i64, active: &[i64; 4]) {
     let before = snapshot(pool, active).await;
     assert_eq!(before.len(), 4);
     let mut old = Vec::new();
